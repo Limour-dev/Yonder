@@ -47,8 +47,7 @@ TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTION
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
 SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile',
                  'withdraw-message', 'block', 'unblock'}
-LIVE_OPS = ('show', 'hide', 'end', 'invite', 'accept', 'decline', 'leave', 'renew', 'refuse')
-WRITES = ({'live', 'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
+WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
           | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
           | {'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'ack-request'}
           | {'offer-handoff', 'decide-handoff', 'ack-handoff', 'snooze-handoff'}
@@ -81,7 +80,7 @@ READ_ACTIONS = frozenset({
     'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
     'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'situation', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'presence', 'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
+    'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
     'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
     'discussion-watches', 'discussion-updates', 'discussion-unread',
     'article-relations', 'revision-updates',

@@ -162,8 +162,6 @@ def profile_label(item):
     label = person(item)
     updated = when(item['bio_updated_at']) if item.get('bio_updated_at') else '时间未知'
     label += f'　成员自述 · 更新于 {updated}，非认证或本次承诺'
-    if item.get('online_until'):
-        label += '　当前在线至 ' + when(item['online_until'])
     if item.get('skills'):
         label += '　能力：' + '、'.join(item['skills'])
     return label

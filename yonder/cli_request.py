@@ -32,10 +32,6 @@ def retry_key(action, data, key):
     return key
 
 
-def live_target(data):
-    return {'public': True} if data.get('public') else {'room_id': data['room_id']}
-
-
 def needs_input(action, data):
     """Reject incomplete citations before asking for text; never read a body for a plain vote."""
     if action == 'send' and not ('room_id' in data or 'reply_to_id' in data):

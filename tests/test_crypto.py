@@ -99,7 +99,7 @@ class PrivateBodies(SerialClientCase):
         remote('B', 'join', 'B', self.root / 'b.invite')
         return remote
 
-    def test_quoted_page_and_live_context_larger_than_one_encrypted_reply(self):
+    def test_quoted_page_and_context_larger_than_one_encrypted_reply(self):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
         # Each control character needs six bytes on the JSON wire.
@@ -111,7 +111,7 @@ class PrivateBodies(SerialClientCase):
         page = remote('A', 'messages', room, '--quotes', '--keyword', 'answer')
         self.assertEqual(page['quotes'][0]['body'], text)
         self.assertEqual(remote('B', 'message', mid, '--room-id', room)['body'], text)
-        context = remote('A', 'live', 'wait', room, '--timeout', '0', '--context')['context']
+        context = remote('A', 'context', room)['context']
         self.assertEqual(context['unread_ids'], [reply['message_id']])
         self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
         self.assertEqual(remote('A', 'inbox')['total_unread'], 1)

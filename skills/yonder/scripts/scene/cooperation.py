@@ -186,7 +186,7 @@ def space_work(action, r):
     if r['status'] == 'open':
         yield '自愿认领 help claim-work'
     elif r['status'] != 'done':
-        yield '认领人更新 help update-work　换手与检查点 help relay　前置与复核 help checks'
+        yield '认领人更新 help update-work　换手与检查点 help work-relay　前置与复核 help checks'
         if r.get('successor_id'):
             yield '受邀人核对后可用 help accept-transfer　拒绝或撤回 help cancel-transfer'
         elif r.get('partner_state') == 'invited':

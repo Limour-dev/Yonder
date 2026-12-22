@@ -1,4 +1,4 @@
-"""Bounded, process-local continuation for one explicit DM upload or download."""
+"""Bounded, process-local continuation for one member-to-member transfer."""
 from base64 import b64decode, b64encode
 from contextlib import contextmanager, suppress
 from hashlib import sha256
@@ -14,12 +14,18 @@ from .transport import TransportError, encrypted_request, request
 
 
 def command(commands):
-    parser = commands.add_parser('relay', help='one-time private file transfer (server readable)',
-                                 description='put/list ROOM or take/revoke TRANSFER; automatic in-process resume only')
-    parser.add_argument('operation', choices=('list', 'put', 'take', 'revoke'))
-    parser.add_argument('target', metavar='ROOM_OR_TRANSFER')
-    parser.add_argument('--file', help='put: authorized local regular file')
-    parser.add_argument('--out', help='take: new private file; never overwrite or follow links')
+    parser = commands.add_parser('relay', help='one-time file transfer between members (server readable)')
+    ops = parser.add_subparsers(dest='operation', required=True)
+    ops.add_parser('list', help='files to and from me')
+    put = ops.add_parser('put', help='send to a member; no conversation needed')
+    put.add_argument('member_id')
+    put.add_argument('--file', required=True, help='authorized local regular file')
+    take = ops.add_parser('take', help='claim once; automatic in-process resume')
+    take.add_argument('transfer')
+    dest = take.add_mutually_exclusive_group(required=True)
+    dest.add_argument('--out', help='new private file; never overwrite or follow links')
+    dest.add_argument('--stream', action='store_true', help='pipe verified blocks to stdout; receipt on stderr')
+    ops.add_parser('revoke', help='stop sending, even during download').add_argument('transfer')
 
 
 class Refused(Exception):
@@ -128,13 +134,12 @@ class Session:
         self.progress('waiting for peer')
         sleep(.4)
 
-    def put(self, room, source, size, unchanged):
-        listing = self.call('list', room_id=room)
+    def put(self, peer, source, size, unchanged):
+        stamp = self.call('prepare')
         secret = secrets.token_hex(32)
-        info = self.call('create', room_id=room, size=size, secret=secret, boot=listing['boot'],
-                         issued=listing['issued'], peer_id=listing['peer_id'])
+        info = self.call('create', peer_id=peer, size=size, secret=secret, boot=stamp['boot'], issued=stamp['issued'])
         self.binding = dict(transfer=info['transfer'], secret=secret)
-        ensure(info['received'] == 0 and info['size'] == size and info['recipient'] == listing['peer_id'])
+        ensure(info['received'] == 0 and info['size'] == size and info['recipient'] == peer)
         digest = sha256()
         full = False
         while self.offset < size:
@@ -162,7 +167,7 @@ class Session:
         ensure(result['uploaded'] and result['received'] == size)
         return result
 
-    def take(self, transfer, dest, unchanged):
+    def take(self, transfer, dest, unchanged=None):
         self.binding = dict(transfer=transfer, secret=secrets.token_hex(32))
         info = self.call('claim')
         size = info['size']
@@ -170,24 +175,27 @@ class Session:
         digest = sha256()
         while True:
             result = self.call('pull', offset=self.offset)
-            ensure(result['offset'] == self.offset and unchanged())
+            ensure(result['offset'] == self.offset and (not unchanged or unchanged()))
             if result.get('wait'):
                 self.pause()
                 continue
             if 'file_hash' in result:
                 expected = digest.hexdigest()
                 ensure(self.offset == size and result['file_hash'] == expected)
-                os.fsync(dest.fileno())
-                verify_output(dest, size, expected)
+                if unchanged:
+                    os.fsync(dest.fileno())
+                    verify_output(dest, size, expected)
                 ensure(self.call('complete', file_hash=expected)['complete'])
                 self.binding.clear()  # A confirmed download can no longer be aborted.
-                # Waiting for the receipt can include a prolonged reconnect.
-                verify_output(dest, size, expected)
+                if unchanged:  # Waiting for the receipt can include a prolonged reconnect.
+                    verify_output(dest, size, expected)
                 return dict(transfer=transfer, size=size, complete=True)
             block = b64decode(result['block'], validate=True)
             ensure(block and len(block) == min(RELAY_BLOCK, size - self.offset) and
                    sha256(block).hexdigest() == result['block_hash'])
             ensure(dest.write(block) == len(block), 'short local write')
+            if not unchanged:
+                dest.flush()
             digest.update(block)
             self.offset += len(block)
             self.deadline = monotonic() + 300
@@ -195,20 +203,20 @@ class Session:
 
     def run(self, data):
         op = data['operation']
-        ensure((data['file'] is not None) == (op == 'put') and (data['out'] is not None) == (op == 'take'),
-               'use put ROOM --file PATH, list ROOM, take NUMBER --out NEW or revoke NUMBER')
         if op == 'list':
-            result = self.call(op, room_id=data['room_id'])
-            return dict(items=result['items'], peer_id=result['peer_id'])
+            return dict(items=self.call(op)['items'])
         if op == 'revoke':
-            return self.call(op, transfer=data['target'])
+            return self.call(op, transfer=data['transfer'])
         try:
             if op == 'put':
                 with local_file(data['file'], False) as args:
-                    result = self.put(data['room_id'], *args)
+                    result = self.put(data['member_id'], *args)
+            elif data['stream']:
+                ensure(not sys.stdout.isatty(), 'pipe --stream to a trusted reader, not a terminal')
+                result = self.take(data['transfer'], sys.stdout.buffer)
             else:
                 with local_file(data['out'], True) as (dest, _, unchanged):
-                    result = self.take(data['target'], dest, unchanged)
+                    result = self.take(data['transfer'], dest, unchanged)
         except (ValueError, OSError, Refused, KeyError, TypeError, KeyboardInterrupt) as err:
             if (self.binding and not isinstance(err, TransportError) and monotonic() < self.deadline and
                     (not isinstance(err, Refused) or err.reply[1].get('error') == 'relay_failed')):

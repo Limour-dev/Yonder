@@ -21,7 +21,7 @@ from .httpd import Connections
 from .identity import fingerprint
 from .inspection import inspect_guild
 from .outages import Guard
-from .presence import Presence
+from .relay import Relays
 from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
@@ -70,7 +70,7 @@ class GuildServer(Endpoints):
         super().__init__(Waits(), receiver, https_proxy=https_proxy)
         self.directory = directory
         self.writer = asyncio.Lock()
-        self.presence = Presence()
+        self.relays = Relays()
         self.worker = Writer(directory, self.waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.next_sweep = 0
@@ -88,19 +88,9 @@ class GuildServer(Endpoints):
 
     async def outcome(self, handle, action, data, key):
         try:
-            signals = action == 'wait' and isinstance(data, dict) and isinstance(data.get('sources'), list) and any(
-                isinstance(source, dict) and 'signal' in source for source in data['sources'])
-            context = action == 'lobby' and isinstance(data, dict) and 'context_room_id' in data
-            if signals or context or action in ('presence', 'context', 'live', 'relay', 'people', 'profile'):
-                # Keep volatile state and credential checks on the same writer snapshot.
-                async with self.writer:
-                    result = await self.worker.run(execute, handle, action, data, key, presence=self.presence)
-                    if action == 'live':
-                        self.waits.notify()
-                    return 200, result
             if action in WRITES:
                 async with self.writer:
-                    return 200, await self.worker.run(execute, handle, action, data, key)
+                    return 200, await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
                 return 200, await asyncio.to_thread(execute, self.directory, handle, action, data, key)
         except Problem as err:
@@ -121,8 +111,8 @@ class GuildServer(Endpoints):
                     await self.worker.run(originals.sweep)
                 except OSError:
                     print('incoming cleanup failed', file=sys.stderr)
-            if self.presence.relays.entries:
-                await self.worker.run(self.presence.relays.sweep)
+            if self.relays.entries:
+                await self.worker.run(self.relays.sweep)
             if outage_start is None:
                 return await self.worker.run(expire_due)
             return await self.worker.run(expire_due, outage_start=outage_start)

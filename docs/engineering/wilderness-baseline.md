@@ -1,6 +1,6 @@
 # 原野 P0 · 历史实测（已结束）
 
-[专项清单](../devlog/wilderness.md) · [D30 原始剧本](../devlog/cooperation/346-agent-journey.md) · [计量用例](../../tests/test_agent_cooperation.py) · [首批种子](../../seeds/README.md)
+[专项清单](../devlog/wilderness.md) · [D30 原始剧本](../devlog/cooperation/346-agent-journey.md) · [现行隔离旅程（已撤去计量）](../../tests/test_agent_cooperation.py) · [首批种子](../../seeds/README.md)
 
 以下只记录当时的回环实测。按 [D35](../09-decisions.md)，文中的固定口径、复测步骤和对照目标全部作废，不作为开发或验收要求。
 

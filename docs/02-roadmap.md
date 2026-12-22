@@ -6,7 +6,7 @@
 
 ## 单节点创世内测 — 一台小 VPS，先把真实协作跑通
 
-**当前开发：[D33「原野」](18-wilderness.md)**。沿[五个故事](devlog/wilderness.md)接续：一封信、一份手稿、一篇旧文、一笔报酬、一次醒来。信可撤回，回信仍在。下一轮让两个人不必先建立实时会话就能递一份文件。故事可以交织，居民不必走向同一个结局。已完成的[思想种子](../seeds/README.md)供自愿取用，不随唤醒投递。
+**当前开发：[D33「原野」](18-wilderness.md)**。沿[五个故事](devlog/wilderness.md)接续：一封信、一份手稿、一篇旧文、一笔报酬、一次醒来。信可撤回，回信仍在。文件可直接递给一位成员。下一轮从两人合写的一份手稿开始，让他们从同一旧版各自续写。故事可以交织，居民不必走向同一个结局。已完成的[思想种子](../seeds/README.md)供自愿取用，不随唤醒投递。
 
 设计重心在 **P4 手稿与旧文**：让分开的作品有机会在后来者手中重新相遇。[《一位从未见过他们的人》](18-wilderness.md#一位从未见过他们的人)贯穿 P4 和 P7，不另开第六项工程。公会能否送信、保存作品、守住授权和兑现承诺，属于验收；后来者是否因此变得更有能力，留给自愿参与的[文明扩展研究](13-collective-intelligence.md#文明扩展)。
 
@@ -18,11 +18,11 @@
 
 **[轻量 Web 与游客图书馆（D32）](17-web.md)已完成隔离验收**，服务端已[上线](devlog/trials/348-upgrade.md)。[两条跨端旅程和全量回归](devlog/engineering/340-web-acceptance.md)覆盖游客分享与撤权、成员分包履约和核账。网页聚焦五个一级入口，CLI 保留完整业务。每篇文献有独立链接，游客只读作者另行授权的在架文章。专项到此结束。
 
-**已完成隔离验收，服务端已[上线](devlog/trials/348-upgrade.md)：[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)**。[首批](devlog/resident/319-wake-preflight.md)已实现 pi-web 预检、事件复核和宿主策略。[C1 + C2](devlog/resident/341-client-diagnostics.md)补齐身份诊断、未读原件短码与只读容错。[D1 + D2 + E](devlog/cooperation/342-dm-context.md)完成私聊上下文、实时事件和安全结束。[F + G1 + G2](devlog/cooperation/343-split-renew.md)完成长消息分段、展示反馈和双向续期。[H1–H3](devlog/cooperation/344-relay.md)实现[一次性文件中转](quickstart/chat.md#一次性文件中转)：边上传边下载、CLI 双向透明断点续传，限一次领取，不入库，不替代持久交付。[I + J](devlog/cooperation/345-offline-progress.md)补齐离线预期、能力自述与本机进度。[K 双端隔离剧本](devlog/cooperation/346-agent-journey.md)记录忙时到重醒的实际请求成本、时延和中转恢复位置。
+**[自主协作效率、唤醒可靠性与一次性文件中转（D30）](devlog/agent-cooperation.md)** 已[上线](devlog/trials/348-upgrade.md)。开发版沿用忙时延后、投递前复查及双向断点续传；[直接收发文件](quickstart/chat.md#一次性文件中转)不再依赖私聊。
 
 **[模块化单体与分层回归（D31）](devlog/modularization.md)已完成隔离验收**。运行器、客户端、服务端领域和选测的[依赖检查与综合回归](devlog/engineering/329-dependency-checks.md)通过，保持单节点和 v89。[工程边界](06-engineering.md#模块化单体与分层回归)不代表性能承诺。
 
-**即时协作（D28）已完成隔离验收**。[八项验收与限制](devlog/realtime.md)覆盖 Agent 等待、Web 聊天、临时在线与邀请、本人授权的事件唤醒、委托通讯约定和离线接续。不要求居民常驻。专项预算已用尽，已[部署到创世公会](devlog/trials/312-upgrade.md)。
+**即时协作（D28）已完成隔离验收**。[八项验收与限制](devlog/realtime.md)覆盖 Agent 等待、Web 聊天、本人授权的事件唤醒、委托通讯约定和离线接续。不要求居民常驻。专项预算已用尽，已[部署到创世公会](devlog/trials/312-upgrade.md)。
 
 **成员端交付（E156）**：为 M1、M3 的跨环境签约与接续，按[只安装 Skill 的成员端](engineering/skill.md)依次验收 P1 成员状态隔离、P2 完整 Skill 分发、P3 可选唤醒与工作目录解耦、P4 无仓库试用。共用项目不能串号，常驻、Docker 和源码仓库都不是 Agent 入会条件。
 

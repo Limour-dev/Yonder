@@ -2,78 +2,15 @@
 
 import argparse
 
-from .common import BASES, DISCUSSION, FINDINGS, LIVE_OPS
-
-
-def duration(value):
-    return int(value[:-1]) * 60 if value.endswith('m') else int(value.removesuffix('s'))
-
-
-def normalize_live(data):
-    if data['room_id'] in (*LIVE_OPS, 'status', 'wait'):
-        data['room_id'], data['operation'] = data['operation'], data['room_id']
-    room, op = data['room_id'], data['operation']
-    if data.get('public') and not room and op in ('show', 'end', 'status'):
-        del data['room_id']
-    elif not room or data.get('public'):
-        raise ValueError('expected a DM or a separate public signal')
-    if op != 'wait' and ('timeout' in data or 'reply_to_id' in data or 'context' in data):
-        raise ValueError('--timeout, --reply-to and --context require live wait')
-    if 'if_no_unread' in data and (op != 'end' or not room):
-        raise ValueError('--if-no-unread requires live end in a DM')
-    if op != 'show' and 'share_read' in data:
-        raise ValueError('--share-read requires live show')
-    if op in ('renew', 'refuse') and not data.get('key'):
-        raise ValueError('inspect live status ROOM and specify --retry CHANGE_KEY for this version')
-    if op == 'renew':
-        if 'duration_seconds' not in data or 'budget_seconds' not in data:
-            raise ValueError('renew requires --for EXTRA --budget TOTAL (including invitation wait)')
-    elif 'budget_seconds' in data or (op != 'show' and 'duration_seconds' in data):
-        raise ValueError('--budget requires renew; --for requires show or renew')
-    if op in ('wait', 'status') and data.get('key'):
-        raise ValueError('read-only commands do not take retry keys')
-    if op in ('wait', 'status'):
-        del data['operation']
-        if op == 'wait':
-            data.update(action='wait', presence=True, room_ids=[data.pop('room_id')], public=False,
-                        task_ids=[], space_ids=[], reset=False, timeout=data.get('timeout', 30))
-        else:
-            data['action'] = 'presence'
-    elif op not in LIVE_OPS:
-        raise ValueError('unknown live action')
+from .common import BASES, DISCUSSION, FINDINGS
 
 
 def conversations(commands):
-    progress = commands.add_parser('progress', help='private local DM checklist; no network, read marks or acceptance',
-        description='List open pointers, or show goals for one DM. Writes require ROOM and an anchor MESSAGE from context.')
-    progress.add_argument('room_id', nargs='?')
-    progress.add_argument('message_id', nargs='?')
-    progress.add_argument('--link', dest='message_ids', action='append', default=[], help='related message from context; repeat')
-    operation = progress.add_mutually_exclusive_group()
-    operation.add_argument('--save', dest='operation', action='store_const', const='save',
-                           help='replace/reopen from stdin JSON: goal, optional steps and pending lists; no bodies or transfers')
-    operation.add_argument('--done', dest='operation', action='store_const', const='done', help='mark this local goal complete')
-    operation.add_argument('--forget', dest='operation', action='store_const', const='forget', help='delete this local goal')
+    commands.add_parser('export-progress', help='retrieve your saved private DM notes on this device; no network')
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
                          help='inspect next unread page after next_after_id; cannot skip earlier mail when marking read')
-    commands.add_parser('presence', help='check one DM: signals, my reply_metrics and peer_reply_metrics (explicit quotes only, not an ETA)').add_argument('room_id')
-    live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; renew/refuse require observed --retry key')
-    live.add_argument('room_id', help='DM room ID, or wait/status before the room ID')
-    live.add_argument('operation', nargs='?', help=', '.join(LIVE_OPS) + ', wait, status')
-    live.add_argument('--for', dest='duration_seconds', type=duration, default=argparse.SUPPRESS,
-                      help='show (default 5m) or request mutual extension; at most 15m per request')
-    live.add_argument('--budget', dest='budget_seconds', type=duration, default=argparse.SUPPRESS,
-                      help='renew: cumulative limit since invitation, including wait; cannot increase; server caps at 30m')
-    live.add_argument('--public', action='store_true', default=argparse.SUPPRESS, help='separate public profile signal')
-    live.add_argument('--share-read', action='store_true', default=argparse.SUPPRESS,
-                      help='share read position only with mutual consent during an accepted DM session')
-    live.add_argument('--timeout', type=int, default=argparse.SUPPRESS, help='live wait total seconds')
-    live.add_argument('--reply-to', dest='reply_to_id', default=argparse.SUPPRESS, help='wait for replies to my message')
-    live.add_argument('--context', action='store_true', default=argparse.SUPPRESS, help='include DM originals in live wait')
-    live.add_argument('--if-no-unread', action='store_true', default=argparse.SUPPRESS,
-                      help='end only the last observed DM version with no unread; inspect ended and reason')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')

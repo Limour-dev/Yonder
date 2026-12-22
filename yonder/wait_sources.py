@@ -18,8 +18,6 @@ def validate(action, data, key):
             raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
         fields['baseline'] = wait_baseline
     else:
-        if 'context' in data:
-            fields['context'] = bool
         if 'latest_incoming' in data:
             fields['latest_incoming'] = bool
         if data.get('latest_incoming') and data.get('timeout_seconds') == 0 and 'delivery' in data:
@@ -39,10 +37,6 @@ def validate(action, data, key):
         if not reserved or 'sources' in data:
             fields['sources'] = wait_sources
     check_fields(data, fields, bounds={'timeout_seconds': (0, 10)})
-    if data.get('context'):
-        sources = data.get('sources', ())
-        if (len(sources) != 1 or 'signal' not in sources[0] or 'public_after' in data or 'latest_incoming' in data):
-            raise Problem('invalid_fields', 'context requires a single live DM wait')
 
 
 def wait_baseline(sources):
@@ -76,10 +70,6 @@ def wait_sources(sources):
                 fields.add('incoming')
                 if source['incoming'] is not True:
                     raise Problem('invalid_fields', 'expected incoming=true')
-                if 'signal' in source:
-                    fields.add('signal')
-                    if not isinstance(source['signal'], str) or len(source['signal']) > 64:
-                        raise Problem('invalid_fields', 'invalid presence position')
                 if 'reply_to_id' in source:
                     fields.add('reply_to_id')
                     if not valid_id(source['reply_to_id']):
@@ -210,7 +200,7 @@ def baseline(db, actor, source):
     return dict(version=task['version'], state=task['state'])
 
 
-def transient(call, presence):
+def transient(call, relays):
     db, actor, data, now = call.db, call.actor, call.data, call.now
     if 'baseline' in data:
         return dict(member_id=actor, status='baseline', events=[],
@@ -233,11 +223,6 @@ def transient(call, presence):
             if source.get('incoming'):
                 if event := incoming_notice(db, actor, member, source):
                     events.append(event)
-                if 'signal' in source:
-                    if not presence:
-                        raise Problem('unavailable', 'use a running node', 503)
-                    if event := presence.notice(db, actor, room, now, source['signal']):
-                        events.append(event)
             elif message := next_message(db, actor, room, source['after'], incoming_for):
                 events.append(dict(kind=kind, room_id=room, message_id=message))
         elif 'space_id' in source:
@@ -250,7 +235,4 @@ def transient(call, presence):
         result['chat'] = social.preview(db, actor, now, 0)
         if 'context_room_id' in data:
             result['context'] = social.dm_context(db, actor, data['context_room_id'], now, prefetch=True)
-    if data.get('context'):
-        message = next((e['message_id'] for e in events if e['kind'] == 'dm'), None)
-        result['context'] = presence.context(db, actor, room, now, event=message)
     return result

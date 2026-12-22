@@ -1,4 +1,4 @@
-"""Single-writer, memory-only DM transfers. Never use event receipts or wait sources."""
+"""Single-writer, memory-only member-to-member transfers. Never use event receipts or wait sources."""
 from base64 import b64decode, b64encode
 from collections import deque
 from dataclasses import dataclass, field
@@ -24,15 +24,13 @@ BUSY = ('relay_full', 'transfer quota exhausted', 429)
 def validate(action, data, key):
     op = data.get('operation')
     fields = {'operation': 8}
-    if op in ('list', 'create'):
-        fields.update(room_id=16)
-    else:
-        fields.update(transfer=32)
-    if op not in ('list', 'revoke'):
-        fields.update(secret=64)
     if op == 'create':
-        fields.update(size=int, boot=32, issued=int, peer_id=16)
-    elif op in ('push', 'probe', 'pull'):
+        fields.update(size=int, boot=32, issued=int, peer_id=16, secret=64)
+    elif op not in ('prepare', 'list'):
+        fields.update(transfer=32)
+        if op != 'revoke':
+            fields.update(secret=64)
+    if op in ('push', 'probe', 'pull'):
         fields.update(offset=int)
         if op != 'pull':
             fields.update(block_hash=64)
@@ -40,7 +38,7 @@ def validate(action, data, key):
             fields.update(block=4 * ((RELAY_BLOCK + 2) // 3))
     elif op in ('finish', 'complete'):
         fields.update(file_hash=64)
-    elif op not in ('list', 'claim', 'revoke', 'abort'):
+    elif op not in ('prepare', 'list', 'create', 'claim', 'revoke', 'abort'):
         raise Problem('invalid_fields', 'unknown relay operation')
     check_fields(data, fields, bounds={'size': (0, MAX_G), 'offset': (0, MAX_G)})
     if key != RELAY_KEY or any(not re.fullmatch('[0-9a-f]{%d}' % fields[k], data[k])
@@ -48,10 +46,21 @@ def validate(action, data, key):
         raise Problem('invalid_fields', 'check relay identifiers')
 
 
-def transient(call, presence):
-    if presence is None:
+def transient(call, relays):
+    if relays is None:
         raise Problem('unavailable', 'use a running node', 503)
-    return presence.relays.handle(call, presence)
+    return relays.handle(call)
+
+
+def credentials(call, sender, recipient):
+    rows = call.db.execute('''SELECT id FROM credentials WHERE member_id IN (?,?)
+                            AND purpose=0 AND revoked_at IS NULL ORDER BY member_id''', (sender, recipient))
+    pair = tuple(row[0] for row in rows)
+    if len(pair) != 2:
+        raise Problem('not_found', 'choose another member by ID', 404)
+    for member in (sender, recipient):
+        moderation.enforce(call.db, member, 'send', call.now)
+    return pair
 
 
 def tick():
@@ -60,7 +69,6 @@ def tick():
 
 @dataclass
 class Transfer:
-    room: int
     sender: int
     recipient: int
     credentials: tuple
@@ -89,6 +97,14 @@ class Transfer:
         self.digest = self.last = None
         if reason != 'complete':
             self.file_hash = None
+
+    def authorize(self, call):
+        try:
+            if credentials(call, self.sender, self.recipient) != self.credentials:
+                raise Problem(*GONE)
+        except Problem:
+            self.close('restricted')
+            raise
 
     def info(self):
         return dict(transfer=self.transfer, size=self.size, received=self.sent, expires_at=self.expires_at,
@@ -144,7 +160,7 @@ class Transfer:
 
     def step(self, actor, data, now):
         op, secret = data['operation'], data.get('secret')
-        if op == 'revoke' and actor == self.sender and not self.download and self.closed in (None, 'revoke'):
+        if op == 'revoke' and actor == self.sender and self.closed in (None, 'revoke'):
             self.close(op)
             return dict(revoked=True)
         if op == 'claim' and actor == self.recipient and not self.closed and (self.sent or self.file_hash):
@@ -202,52 +218,49 @@ class Relays:
                                       (item.download and now >= item.download_until)):
                 item.close('expired')
 
-    def handle(self, call, presence):
+    def handle(self, call):
         self.sweep()
         now, actor, data = tick(), call.actor, call.data
         op = data['operation']
-        if op in ('list', 'create'):
-            room = data['room_id']
-        else:
-            item = self.entries.get(data['transfer'])
-            if not item or actor not in (item.sender, item.recipient):
-                raise Problem(*GONE)
-            room = item.room
-        _, channel, peer, _ = presence.channel(call.db, actor, room, call.now)
-        try:
-            for member in (actor, peer):
-                moderation.enforce(call.db, member, 'send', call.now)
-        except Problem:
-            for entry in self.entries.values():
-                if entry.room == room:
-                    entry.close('restricted')
-            raise
-        for entry in self.entries.values():
-            if entry.room == room and entry.credentials != channel.credentials:
-                entry.close('rotated')
+        if op == 'prepare':
+            # Bound create retries to this node lifetime without reading anyone's mail.
+            return dict(boot=self.boot, issued=now)
         if op == 'list':
-            return dict(boot=self.boot, issued=now, peer_id=peer, items=[
-                entry.info() for entry in self.entries.values() if entry.room == room and not entry.closed
-                and (entry.sender == actor or entry.sent or entry.file_hash)])
+            items = []
+            for item in self.entries.values():
+                if item.closed or not (actor == item.sender or
+                                       actor == item.recipient and (item.sent or item.file_hash)):
+                    continue
+                try:
+                    item.authorize(call)
+                except Problem:
+                    continue  # A revoked transfer does not hide unrelated files.
+                items.append(item.info())
+            return dict(items=items)
         if op == 'create':
-            if data['boot'] != self.boot or data['peer_id'] != peer or not 0 <= now - data['issued'] < GRACE:
+            if data['boot'] != self.boot or not 0 <= now - data['issued'] < GRACE:
                 raise Problem(*GONE)
+            peer = data['peer_id']
+            pair = credentials(call, actor, peer)
             for entry in self.entries.values():
                 if entry.sender == actor and entry.upload == data['secret']:
-                    if entry.closed or (entry.room, entry.size, entry.issued) != (room, data['size'], data['issued']):
+                    if entry.closed or (entry.recipient, entry.size, entry.issued) != (peer, data['size'], data['issued']):
                         raise Problem(*CONFLICT)
+                    entry.authorize(call)
                     return entry.info()
             active = [v for v in self.entries.values() if not v.closed]
             if len(self.entries) >= 256 or len(active) >= 32:
                 raise Problem(*BUSY)
-            for member in (actor, peer):
-                owned = [v for v in active if member in (v.sender, v.recipient)]
-                if len(owned) >= 4:
-                    raise Problem(*BUSY)
-            item = Transfer(room, actor, peer, channel.credentials, data['size'], data['secret'], data['issued'],
+            if sum(v.sender == actor for v in active) >= 4:
+                raise Problem(*BUSY)
+            item = Transfer(actor, peer, pair, data['size'], data['secret'], data['issued'],
                             call.now + TTL - (now - data['issued']), upload_until=now + GRACE)
             self.entries[item.transfer] = item
             return item.info()
+        item = self.entries.get(data['transfer'])
+        if not item or actor not in (item.sender, item.recipient):
+            raise Problem(*GONE)
+        item.authorize(call)
         progress = item.sent, item.ack
         result = item.step(actor, data, now)
         if progress != (item.sent, item.ack):

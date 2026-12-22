@@ -137,9 +137,6 @@ async function api(action, data = {}, key) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();
     }
-    if (action === 'live' && ['state_changed', 'idempotency_conflict'].includes(result.error)) {
-      throw Error('临时状态已变化或过期，请刷新临时在线与邀请，核对后再操作。');
-    }
     if (action === 'post' && data.target_member_id && result.error === 'invalid_fields') {
       throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
     }
@@ -281,7 +278,6 @@ function write(action, data, done, key = crypto.randomUUID()) {
     try {
       return await done(receipt);
     } catch {
-      if (action === 'live') return '已收到临时操作回执，请刷新临时在线与邀请核对当前状态。';
       return `操作已成功，后续加载失败，请重新查看。收据 ${receipt.event_id}`;
     }
   };

@@ -1,6 +1,6 @@
 import {$, text} from './ui.js';
 import {api, hold, member, notice, originals, preview, remember, run, write} from './runtime.js';
-import {presencePanel, stopChat, watchChat} from './live-chat.js';
+import {stopChat, watchChat} from './live-chat.js';
 import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
@@ -227,7 +227,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('groupForm').reset();
   $('messages').replaceChildren();
   $('messages').scrollTop = 0;
-  $('proposal').replaceChildren();
+  $('proposal').replaceChildren(relayPanel(recipient));
   const context = $('contactContext');
   context.replaceChildren();
   if (origin) {
@@ -290,13 +290,11 @@ function renderThread(page, {unread, before, origin}) {
   const {room_id} = room;
   if (!before) {
     if (!room_id) remember('public', {items});
-    composer(room_id ? 'send' : 'chat', {room_id, origin});
+    const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';
+    composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
-    if (room.kind === 'dm') {
-      const peer = room.members.find(m => m.member_id !== member).member_id;
-      $('proposal').append(targetButton(peer), presencePanel(room_id), relayPanel(room_id, peer));
-    }
+    if (peer) $('proposal').append(targetButton(peer));
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));
   if (!items.length && !before) $('messages').append(text('p',

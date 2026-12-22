@@ -54,40 +54,47 @@ with open('calls', 'a') as out:
   };
 }
 
-test('DM relay: Web and Skill require explicit upload and single download', async t => {
+test('No prior conversation: Web and Skill require explicit upload and single download', async t => {
   const {root, guild, cli, login, upload, click, check, download, evaluate} = await trial(t);
   const {member_id} = cli(['join', 'Sender', `${guild}/root.invite`]);
   cli(['invite', `${root}/new.invite`]);
-  cli(['join', 'Receiver', `${root}/new.invite`], '', 'C');
+  const receiver = cli(['join', 'Receiver', `${root}/new.invite`], '', 'C');
   const skill = skillClient(root, 'C');
   const run = (...args) => JSON.parse(skill(['--full', 'relay', ...args]));
-  const {room_id} = JSON.parse(skill(['--full', 'dm', member_id, '--retry', 'contact'], 'hello'));
   const source = `${root}/private-name.txt`;
   const body = '<script>not code</script>\0'.repeat(1800) + '\n';
   writeFileSync(source, body);
   await login('B');
   await click('#talk');
-  await click('#inbox button');
-  await evaluate(`q('relayFile').closest('details').open = true`);
+  await evaluate(`q('relayFile').closest('details').open = true; q('relayPeer').value = '${receiver.member_id}'`);
   await upload('relayFile', source);
-  assert.deepEqual(run('list', room_id).items, []);
+  assert.deepEqual(run('list').items, []);
   await click('#relayPut');
   await check(`q('message').textContent.includes('上传完成')`);
-  const [sent] = run('list', room_id).items;
+  const [sent] = run('list').items;
   assert.equal(sent.claimed, false);
   run('take', sent.transfer, '--out', `${root}/received`);
   assert.equal(readFileSync(`${root}/received`, 'utf8'), body);
-  run('put', room_id, '--file', source);
+  run('put', member_id, '--file', source);
   await click('#relayList');
   await check(`!q('proposal').textContent.includes('private-name')`);
-  assert.equal(run('list', room_id).items[0].claimed, false);
+  assert.equal(run('list').items[0].claimed, false);
   await click('.relayTake');
   await check(`q('message').textContent.includes('校验通过')`);
   assert.equal(readFileSync(await download('.bin'), 'utf8'), body);
-  assert.deepEqual(run('list', room_id).items, []);
+  assert.deepEqual(run('list').items, []);
+  // A file larger than the buffer stays in flight without a reader. Stop from this same tab.
+  writeFileSync(source, Buffer.alloc(2 ** 21));
+  await upload('relayFile', source);
+  await evaluate(`q('relayPut').click()`);
+  await until(async () => (await evaluate(`q('proposal').textContent.includes('等待接收端')`)).value);
+  await click('#notice button:not([hidden])');
+  await check(`q('message').textContent.includes('已停止中转')`);
+  assert.deepEqual(run('list').items, []);
+  assert.deepEqual(cli(['inbox']).items, []);
 });
 
-test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resume offline', async t => {
+test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
   cli(['invite', `${root}/worker.invite`]);
@@ -107,14 +114,6 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     await login('B');
     await click('#talk');
     await click('#inbox button');
-    await click('#checkPresence');
-    await click('[data-live=show]');
-    await check(`q('proposal').textContent.includes('请求展示 300 秒')`);
-    await click('[data-live=invite]');
-    const snapshot = worker(['presence', room_id]);
-    assert.ok(snapshot.peer_visible_until);
-    assert.equal(snapshot.meeting.state, 'pending');
-    worker(['live', room_id, 'accept', '--retry', snapshot.change_key]);
     attempt = worker(['take', task_id, '--version', '1', '--retry', 'take']).attempt_id;
     assert.match(skill(['wait', '--events-only', '--room', room_id, '--timeout', '0']), /正常超时/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
@@ -127,28 +126,6 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
     await until(async () => (await evaluate(`q('messages').textContent.includes('private-pong')`)).value);
     await host.ready();
     assert.equal(host.status().used, 0);
-    await click('#checkPresence');
-    await check(`q('proposal').textContent.includes('已接受')`);
-    const accepted = worker(['live', 'status', room_id]);
-    await click('[data-live=renew]');
-    const pending = worker(['live', 'status', room_id]);
-    assert.equal(pending.meeting.expires_at, accepted.meeting.expires_at);
-    assert.ok(pending.meeting.renewal.incoming);
-    assert.match(skill(['live', room_id, 'refuse', '--retry', pending.change_key]), /续期请求已取消/);
-    const propose = ['live', room_id, 'renew', '--for', '2m', '--budget', '15m', '--retry',
-      worker(['presence', room_id]).change_key];
-    assert.match(skill(propose), /等待对方确认/);
-    await click('#checkPresence');
-    await check(`q('proposal').textContent.includes('对方申请续期 120 秒')`);
-    await click('[data-live=renew]');
-    await check(`q('proposal').textContent.includes('双方已续期')`);
-    const renewed = worker(['presence', room_id]);
-    assert.equal(Date.parse(renewed.meeting.expires_at) - Date.parse(accepted.meeting.expires_at), 120000);
-    assert.equal(renewed.peer_visible_until, accepted.peer_visible_until);
-    assert.equal(worker(propose).extended, false); // historical receipt does not reapply intent
-    await click('[data-live=leave]');
-    assert.equal(worker(['presence', room_id]).meeting.state, 'ended');
-    assert.equal(worker(['presence', room_id]).peer_visible_until, undefined);
     await evaluate(`q('logout').click()`);
     await until(async () => (await evaluate(`document.getElementById('gate')?.checkVisibility()`)).value);
 
@@ -170,7 +147,6 @@ test('Web, CLI, Skill and simulated host: invite, collaborate, deliver and resum
   const outage = new Date().toISOString().replace('Z', '+00:00');
   await stop();
   await start('--resume-timers', '--outage-start', outage);
-  assert.equal(cli(['presence', room_id]).meeting, null);
   assert.deepEqual(cli(['unread', room_id]).items.map(m => m.body), ['private-hello', 'private-pong', 'private-offline']);
   await login('B');
   await click('#claimReminders button');

@@ -232,8 +232,7 @@ class Endpoints(ABC):
                     data = data.copy()
                     cursor = data.pop('reply_cursor')
                     if (not isinstance(cursor, dict) or type(cursor.get('offset')) is not int
-                            or cursor['offset'] <= 0 or not isinstance(cursor.get('sha256'), str)
-                            or action == 'live'):
+                            or cursor['offset'] <= 0 or not isinstance(cursor.get('sha256'), str)):
                         raise Problem('invalid_fields', 'check continuation')
             except Problem as err:
                 return err.status, {'error': err.code, 'hint': err.hint}

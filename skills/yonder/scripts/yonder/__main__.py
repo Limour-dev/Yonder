@@ -54,7 +54,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     automatic = {'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
-        command.add_argument('--retry', dest='key', default='' if action == 'live' else None,
+        command.add_argument('--retry', dest='key',
                              help='explicit request ID instead of local recovery; reuse on retries only')
     for command in commands.choices.values():
         command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)
@@ -110,8 +110,6 @@ def execute(data, compact, detail, after_output):
 
     if member:
         refs = brief.References(home, member, endpoint)
-        if action == 'relay' and data['operation'] in ('list', 'put'):
-            data['room_id'] = data.pop('target')
         if action in ('read', 'batch'):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
@@ -133,46 +131,23 @@ def execute(data, compact, detail, after_output):
             ids = data['object_ids']
             return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
 
-    if action == 'progress':
+    if action == 'export-progress':
         if not member:
             raise ValueError('missing member.key')
-        raw = read_input(sys.stdin.buffer) if data['operation'] == 'save' else None
-        try:
-            status, result = brief.local_progress(home, refs.scope, data, raw)
-        except OSError:
-            return 1, dict(error='progress_unavailable', hint='check private progress.sqlite3; verify originals with context')
-        return status, refs.render(action, result) if compact and status == 200 else result
+        return 200, brief.saved_notes(home, refs.scope)
 
     if action == 'relay':
         if not member:
             raise ValueError('missing member.key')
-        # Never pass transfer data through short codes, progress or receipt rendering.
+        # Never pass transfer data through short codes or receipt rendering.
         return relay_client.run(member, port, origin, public, data)
 
     def finish(reply):
         status, result = reply
-        if member:
-            try:
-                brief.resident_progress(home, refs.scope, action, data, reply, compact, after_output)
-            except OSError:
-                result['progress_unavailable'] = True
         if status == 200 and not (action == 'show' and compact):
             cli_writes.observe(home, refs.scope, action, result, after_output)
         if status == 200 and 'context' in result:
-            # Preserve originals and full IDs even in a compact Skill view. Only
-            # explicit reads update the default guard, never a refused end.
-            context = result['context']
-            # A host prefetch can be discarded before the session starts.
-            prefetch = action == 'wake' and os.getenv('YONDER_PREFETCH') == '1'
-            if action in ('context', 'wake', 'wait') and not prefetch:
-                def remember():
-                    wait_client.observed_key(home, refs.scope, context['room']['room_id'], context['change_key'])
-                    brief.observe_dm(home, refs.scope, context)
-                if after_output is None:
-                    remember()
-                else:
-                    after_output.append(remember)
-            return status, result | {'context': refs.unread_detail(context)}
+            return status, result | {'context': refs.unread_detail(result['context'])}
         if compact and status == 200:
             return status, refs.render(action, result, page)
         if page and status == 200:
@@ -188,22 +163,6 @@ def execute(data, compact, detail, after_output):
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
                                         scope=refs.scope, after_output=after_output))
-    if action == 'live' and not key and member:
-        if data.get('if_no_unread'):
-            key = wait_client.observed_key(home, refs.scope, data['room_id'])
-            if not key:
-                return 400, {'error': 'context_required', 'hint': 'inspect context ROOM before guarded end'}
-        else:
-            status, signal = send(member, 'presence', cli_request.live_target(data), '')
-            if status != 200:
-                return status, signal
-            key = signal['change_key']
-        # A timeout does not prove the change failed. Preserve the exact intent for a manual retry.
-        try:
-            status, result = send(member, action, data, key)
-        except TransportError as err:
-            return 1, {'error': 'client_error', 'reason': err.reason, 'hint': f'retry identical live action with --retry {key}'}
-        return finish((status, result | {'retry': key}))
     if key is not None:
         key = cli_request.retry_key(action, data, key)
     after_join = None
@@ -313,12 +272,8 @@ def execute(data, compact, detail, after_output):
 def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
-    if data['action'] == 'live':
-        try:
-            cli_social.normalize_live(data)
-        except ValueError as err:
-            parser.error(str(err))
     view, action = data.pop('view'), data['action']
+    streaming = action == 'relay' and data.get('stream')
     after_output = []
     try:
         status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail', after_output=after_output)
@@ -332,7 +287,7 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
-    stream = sys.stdout if status in (200, 207) else sys.stderr
+    stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     stream.buffer.write(cli_output.output(action, result, view, scene))
     if status in (200, 207) and after_output:
         stream.buffer.flush()

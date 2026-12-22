@@ -3,7 +3,7 @@ from .common import ID_CURSORS, WRITES, encode, page_cursor
 
 
 def output(action, result, view, scene):
-    text = scene(action, result, detail=view == 'detail') if scene and action not in ('relay', 'read', 'batch') and view in ('scene', 'detail') else None
+    text = scene(action, result, detail=view == 'detail') if scene and action not in ('relay', 'export-progress', 'read', 'batch') and view in ('scene', 'detail') else None
     return (text.encode() if text is not None else encode(result)) + b'\n'
 
 

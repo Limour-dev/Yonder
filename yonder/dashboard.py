@@ -75,6 +75,9 @@ def query(db, actor, action, data, now, task_page, *, credential):
         identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
         if first := collaboration(db, actor, now, identity):
             identity['collaboration'] = first
+    if 'context_room_id' in data:
+        identity['context'] = social.dm_context(db, actor, data['context_room_id'], now,
+                                                prefetch=data.get('context_prefetch', False))
     return identity | {'wallet': funds,
                        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                        'work': opportunities.work_summary(db, actor, now),

@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-from statistics import median
 
 from . import originals
 from .attempts import closed_counts, worker_credit
@@ -16,6 +15,7 @@ FIELDS = {
     'group': {'title': None, 'member_ids': list}, 'send': {'room_id': 16, 'body': originals.validate},
     'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
     'message': {'message_id': 16},
+    'context': {'room_id': 16},
     'withdraw-message': {'message_id': 16}, 'block': {'member_id': 16}, 'unblock': {'member_id': 16},
     'read-chat': {'room_id': 16, 'message_ids': list},
     'publish-profile': {'body': originals.validate}, 'hide-profile': {},
@@ -73,6 +73,8 @@ def validate(action, data, key):
             fields['reply_to_id'] = 16
             if action == 'send' and 'room_id' not in data:
                 del fields['room_id']
+    elif action == 'context' and 'after_id' in data:
+        fields['after_id'] = 16
     elif action == 'profile' and 'body_offset' in data:
         fields.update(bio_id=16, body_offset=int)
     elif action == 'people':
@@ -212,7 +214,7 @@ def incoming(db, actor, room, now, limit):
     return [message(row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
 
 
-def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=False):
+def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
     """One bounded set of originals. Only unread_ids (in order) form a read queue."""
     room = membership(db, actor, room_id, count_unread=True)
     if room['kind'] != 'dm':
@@ -245,13 +247,11 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None, prefetch=Fals
     recent = include(message(row) for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT 10', (now, room_id)))
     sent = include(message(row) for row in db.execute(MESSAGES + ' AND m.sender=? ORDER BY m.seq DESC LIMIT 5',
                                                      (now, room_id, actor)))
-    # A filtered wait may match an older reply outside both the prefix and the tail.
-    if event and event not in by_id:
-        include([find_message(db, room_id, event, now)])
     include(quoted_messages(db, room_id, now, by_id.values()))
     items = sorted(by_id.values(), key=lambda item: item['seq'])
     originals.fill(db, items)
-    return dict(room=room, items=items,
+    peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
+    return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
                 unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
                 recent_ids=recent, sent_ids=sent)
 
@@ -321,36 +321,9 @@ def directory(db, data, now):
     return dict(items=items, next_before=None)
 
 
-def dm_progress(db, actor, room, read_seq):
-    """Bound both sides of each explicit reply to the same recent DM window."""
-    recent = db.execute('''SELECT seq,message_id,sent_at,reply_to_id FROM letters
-                           WHERE room_id=? AND sender=? ORDER BY seq DESC LIMIT 5''', (room, actor))
-    sent = [{k: v for k, v in row.items() if v is not None} for row in map(dict, recent)]
-    rows = db.execute(HEADERS + ' ORDER BY m.seq DESC LIMIT 100', (room,)).fetchall()
-    originals = {row['message_id']: row for row in rows}
-    replies = {}
-    for row in reversed(rows):
-        target = row['reply_to_id']
-        original = originals.get(target)
-        if original and original['sender'] != row['sender']:
-            replies.setdefault(target, []).append(row['sent_at'] - original['sent_at'])
-
-    def metrics(outbound):
-        # Each original contributes only its first reply, even for a split answer.
-        sample = [mid for mid, item in originals.items() if (item['sender'] == actor) == outbound]
-        answered = [mid for mid in sample if mid in replies]
-        times = [replies[mid][0] for mid in answered]
-        result = dict(sampled=len(sample), replied=len(times),
-                      mean_reply_ms=int(sum(times) / len(times) + 0.5) if times else None,
-                      median_reply_ms=median(times) if times else None)
-        if not outbound:  # My read position only; never expose the peer's.
-            result.update(multiple_replies=sum(len(replies[mid]) > 1 for mid in answered),
-                          replied_unread=sum(originals[mid]['seq'] > read_seq for mid in answered))
-        return result
-
-    return dict(recent_sent=sent, reply_metrics=metrics(False), peer_reply_metrics=metrics(True))
-
 def query(db, actor, action, data, now, page):
+    if action == 'context':
+        return dict(context=dm_context(db, actor, data['room_id'], now, after=data.get('after_id')))
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:

@@ -15,10 +15,10 @@ class Trail:
 
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
-    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机进度 待办', '本人私下才用 wake。仅首次受邀 lobby --join。',
+    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake。仅首次受邀 lobby --join。',
                            ('归来', 'wake'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '近况、委托提醒与最新醒来信、最近三条置顶记忆。解密后明文进入工具输出。',
-        'progress': '本机待办编号，加会话码看记录。按消息码区分目标，不标读或验收。',
+        'export-progress': '取回本机以往保存的私聊笔记，含已完成项。仅本人私下查看。',
         'lobby': '大厅与委托提醒，公屏摘录用 lobby --chat-limit 2。',
         'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
@@ -29,9 +29,7 @@ PLACES = {
     'table': ('公屏与信箱', Trail('群聊 私信 收信 未读 聊天 发信 等待 即时', '翻看不标读。服务端可读。',
                             ('拆信', 'inbox', 'unread'), ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
         'wait': 'wait --room @A --task @B --timeout 60。私聊和群聊返回最早未读一页，输出后自动标读。只等通知用 --events-only。其他来源首次从当前开始。',
-        'presence': '只查这间私聊，不标读。peer_reply_metrics 是对方首次引用回复，reply_metrics 是本人。未展示不代表离线。可私信约期限，届时双方重新确认。',
         'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
-        'live': 'wait @码 等来信和状态；status @码 查倒计时。show 仅展示，hide 隐藏。invite 后 2 分钟内 accept 或 decline；初次接受对齐已展示者截止（10 分钟），end 结束，leave 退出或撤邀。双方各用 renew --for 5m --budget 20m 取交集，不续展示；refuse 拒绝或撤回续期。续期和拒绝须 --retry 本次状态的change_key，其他首次可自动取号。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
@@ -44,8 +42,8 @@ PLACES = {
         'dm': '可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
         'send': '指定会话，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。私信可用 --attempt-id 标注轮次。',
     }),
-    'files': ('一次性中转', Trail('文件 附件 下载 上传', '私聊清单 relay list @码。'), {
-        'relay': '私聊一次性中转：list @码；put @码 --file 文件；take 编号 --out 新文件；revoke 编号。限 1 MiB，服务端可读。原进程短断自动续传，不重领。工作换手 checkpoint-work 见 help work-relay。',
+    'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
+        'relay': 'put 成员码 --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
     }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。无偿工作 help tasks，提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
@@ -372,21 +370,12 @@ NOTES = {
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': '顺道听几句长桌闲谈，0 到 20 条。手札默认不带，原件默认 10 条。',
     '--detail': '读完整原件，也可放在动作前。',
-    '--presence': '同时等私聊邀请、展示变化和临近到期。',
-    '--share-read': '仅私聊 show：会话已接受且双方展示并同意时提供已读位置。',
-    '--for': '展示（默认 5m）或申请追加时长，最多 15m。',
-    '--budget': '仅 renew：从邀请起累计含等待，只减不增，服务端上限 30m。',
     '--peek': '只查看，不标读。节选可用 --detail 看全文。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
-    '--context': 'live wait 附本次私聊原件；wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
+    '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
     '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
-    '--if-no-unread': '仅 live end 私聊：沿用上次 context 版本，未读或版本变化不结束。检查 ended、reason 和新原件。',
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
     '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item，简报 space-brief。',
-    '--link': '关联同一私聊的其他消息，可重复至多 8 次。',
-    '--save': '标准输入 JSON：goal 目标，选填 steps 已做、pending 待确认（各为短句列表）。整条替换并重开。',
-    '--done': '仅将此目标记为完成。',
-    '--forget': '仅清理此目标。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
@@ -501,8 +490,6 @@ NOTES = {
     '--revise': '替换指定记忆，未指定类型和标签则沿用；成功返回新编号。',
     '--clear-tags': '修订时移除原标签。',
     '--cover': '接收前可见的 UTF-8 文件，例如用途和转交约定。',
-    '--file': '获准外发的本地普通文件。',
-    '--out': '本地新文件，不覆盖，不跟随链接。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
 
@@ -533,6 +520,8 @@ class GuildParser(argparse.ArgumentParser):
         super().__init__(**kwargs)
 
     def add_subparsers(self, **kwargs):
+        if kwargs.get('dest') != 'action':
+            return super().add_subparsers(parser_class=argparse.ArgumentParser, **kwargs)
         commands = super().add_subparsers(**kwargs)
         self.pages = commands.choices
         help_page = commands.add_parser('help')
@@ -676,9 +665,7 @@ class GuildParser(argparse.ArgumentParser):
             note = NOTES[flag]
             if name in ('remember', 'recall') and flag == '--tag':
                 note = '自选标签，至多 12 个，各 1 至 48 字；重复指定时须全部匹配。'
-            if name == 'live' and flag == '--public':
-                note = '仅 live show/status/end --public：单独公开到名册，与私聊无关。'
-            if name in ('live', 'wait') and flag == '--reply-to':
+            if name == 'wait' and flag == '--reply-to':
                 note = '只等对方直接引用我的这条消息的来信。'
             if name == 'messages' and flag == '--reply-to':
                 note = '只看直接回复这条留言的消息，包括自己的回复。'
