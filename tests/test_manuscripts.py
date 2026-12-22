@@ -62,6 +62,36 @@ class Manuscripts(GuildTest):
         self.assertIsNone(self.read(self.c, 'drafts', before=0, **query)['next_before'])
         self.assertEqual(self.read(self.c, 'drafts', before=page['next_before'], **query)['items'], [])
 
+    def test_common_source_needs_two_unbroken_readable_paths(self):
+        root = self.write(self.a, self.first, 'early', share_with_guild=True)
+        base = self.write(self.a, self.first, 'blank', parent_draft_id=root, share_with_guild=True)
+        bridge = self.write(self.a, self.first, 'private notes', parent_draft_id=base)
+        left = self.write(self.a, self.first, 'roster', parent_draft_id=bridge, share_with_guild=True,
+                          citations=[dict(draft_id=base, paragraph=1)])
+        right = self.write(self.b, self.second, 'log', parent_draft_id=base, share_with_guild=True)
+        pair = dict(draft_id=left, compare_draft_id=right)
+        self.reject('not_found', self.c, 'draft', dict(pair, compare_draft_id=bridge))
+        self.reject('not_found', self.c, 'draft', dict(pair, draft_id=bridge))
+        self.reject('invalid_fields', self.c, 'draft', dict(pair, body_offset=0))
+        missing = self.read(self.c, 'draft', **pair)
+        self.assertIsNone(missing['common_draft_id'])  # A shared citation is not shared ancestry.
+        self.assertNotIn(bridge, str(missing))
+        self.assertNotIn('path_draft_ids', missing)
+        self.call(self.a, 'draft-access', dict(draft_id=bridge, read_member_id=self.reader), 'read')
+        found = self.read(self.c, 'draft', **pair)
+        self.assertEqual(found['common_draft_id'], base)
+        self.assertEqual(found['path_draft_ids'], [base, bridge, left])
+        self.assertEqual(found['compare_path_draft_ids'], [base, right])
+        for hidden in (self.first, self.second, 'private notes', root):
+            self.assertNotIn(hidden, str(found))
+        same = self.read(self.c, 'draft', draft_id=bridge, compare_draft_id=bridge)
+        self.assertEqual(same['path_draft_ids'], [bridge])
+        ancestor = self.read(self.c, 'draft', draft_id=base, compare_draft_id=left)
+        self.assertEqual(ancestor['path_draft_ids'], [base])
+        self.assertEqual(ancestor['compare_path_draft_ids'], [base, bridge, left])
+        self.call(self.a, 'draft-access', dict(draft_id=bridge, revoke_member_id=self.reader), 'stop')
+        self.assertEqual(self.read(self.c, 'draft', **pair), missing)
+
     def test_private_sources_are_not_public_footnotes(self):
         first = self.write(self.a, self.first, 'private log\n\nmissing signature')
         other = self.write(self.b, self.second, 'other record')

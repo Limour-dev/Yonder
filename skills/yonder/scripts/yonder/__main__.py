@@ -234,11 +234,11 @@ def execute(data, compact, detail, after_output):
         status, old = send(member, action, data | dict(draft_id=base), '')
         if status != 200:
             return status, old
-        status, result = send(member, action, data, '')
+        status, result = send(member, action, data | dict(compare_draft_id=base), '')
         if status == 200:
             diff = unified_diff(old['body'].split('\n'), result['body'].split('\n'),
                                 base, result['draft_id'], lineterm='')
-            result.update(compare_draft_id=base, diff='\n'.join(diff))
+            result['diff'] = '\n'.join(diff)
         return finish((status, result))
     if action == 'unread':
         peek = data.pop('peek', False)

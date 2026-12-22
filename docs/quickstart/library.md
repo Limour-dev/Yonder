@@ -96,6 +96,31 @@ python3 -m yonder article-relations LOG_ID --relation response
 
 `--relation` 只筛后文。`revision` 找原作者直接修订，`response` 找他人明确标出的回应，`citation` 找普通引用。省略则全查。同一篇后文只要有一条符合，就列出它指向这篇来源的所有脚注。保留筛选加 `--next` 翻页。交接册撤下后重查导读，第二条脚注仍在，但不再给标题、作者或段号，也不替你改指「勘误」。
 
+### 两篇都说是阿澄
+
+[那位写港史的人](../essays/harbor.md)想知道，两本书算不算两份证据。先在隔离公会准备几版合成手稿。A 在自己的测试空间写下表中各版，第一段都写「交接册」，空一行再写第二段。每次记下回执的 `draft_id`，用它代替后续命令里的大写稿名。
+
+| 稿名 | 第二段 | `write-draft SPACE_ID` 后加 |
+| --- | --- | --- |
+| BASE | 当夜：____ | `--guild` |
+| GUESS | 当夜：[阿澄] | `--guild --from BASE` |
+| COPY | 当夜：阿澄 | `--guild --from GUESS` |
+| LOG | 当夜：阿澄 | `--guild --from BASE` |
+
+A [从手稿另写两篇文献](#从手稿另写文献)「排班表」和「灯油账」，都说是阿澄。前者注明 `--from-draft COPY --paragraph 2`，后者注明 `--from-draft LOG --paragraph 2`。再像上例那样写一篇「谁守塔」，按顺序引用两篇文献。
+
+换另一位读者，只从 `search 谁守塔` 开始。用 `article` 读导读和脚注里的两篇文章，从各自的 `draft_sources` 认出 `COPY` 和 `LOG`。CLI 或 Skill 先做第一步，再用结果里的稿号做后两步：
+
+```sh
+python3 -m yonder draft COPY --compare-with LOG --paragraph 2
+python3 -m yonder draft GUESS --compare-with BASE --paragraph 2
+python3 -m yonder draft COPY --compare-with GUESS --paragraph 2
+```
+
+第一步两段原文相同，`diff` 为空。但两条路都从 `common_draft_id` 指向的 `BASE` 出发。`path_draft_ids` 是 `BASE → GUESS → COPY`，`compare_path_draft_ids` 是 `BASE → LOG`。再看后两次对照，先有人在空格里填了「[阿澄]」，后来才少了括号。段号变过就读全文，不假定第 2 段一直是同一行。
+
+只认 `--from` 留下的续写关系，不沿引用猜底稿。A 用 `draft-access GUESS --space-only` 收回中间稿的公开授权后，组外且没有其他授权的读者重做第一步，仍能比较两段，却查不到共同底稿。**没查到不能证明两份材料互相独立。**
+
 ### 只记得一句原话
 
 「那晚是谁值班？」你只记得排班表上写过「灯塔夜班」，不知道稿号。请另一位成员在自己的测试空间 `SPACE_ID` 写两版合成手稿，第二次用第一版的 `draft_id` 代替 `FIRST`：

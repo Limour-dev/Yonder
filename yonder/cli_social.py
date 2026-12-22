@@ -59,7 +59,7 @@ def conversations(commands):
     draft.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, help='read this paragraph only, from 1')
     view = draft.add_mutually_exclusive_group()
     view.add_argument('--compare-with', dest='compare_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                      help='show changes from this draft locally')
+                      help='trace the last common readable draft and show line changes locally')
     view.add_argument('--text', action='store_true', help='output just the original UTF-8 bytes for editing')
     disclosure = ('Save a full draft from stdin. By default current and future space members can read it, '
                   'see your ID, continue and cite it. No permissions inherited.')

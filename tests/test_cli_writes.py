@@ -169,6 +169,39 @@ class Writes(SerialClientCase):
         return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
                                         '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
 
+    def test_identical_claims_lead_back_to_a_blank(self):
+        space = self.cli('A', 'create-space', 'Light')['space_id']
+
+        def version(line, *args):
+            return self.cli('A', 'write-draft', space, '--guild', *args, body=b'notes\n\n' + line)['draft_id']
+
+        base = version(b'____')
+        guess = version(b'[Lin]', '--from', base)
+        clean = version(b'Lin', '--from', guess)
+        log = version(b'Lin', '--from', base)
+        works = [self.cli('A', 'publish-article', title, '--from-draft', ref, '--paragraph', '2',
+                          body=b'Lin')['article_id'] for title, ref in [('Roster', clean), ('Oil', log)]]
+        self.cli('A', 'publish-article', 'Who kept watch?', '--cite', works[0], '--cite', works[1], body=b'[1] [2]')
+        hit, = self.cli('B', 'search', 'watch')['items']
+        links = self.cli('B', 'article', hit['article_id'])['citations']
+        left, right = [self.cli('B', '--brief', 'article', link['cite_id'])['draft_sources'][0]['draft_id']
+                       for link in links]
+        compare = ('draft', left, '--compare-with', right, '--paragraph', '2')
+        page = self.cli('B', '--brief', *compare)
+        self.assertEqual(page['diff'], '')
+        start, middle, tip = page['path_draft_ids']
+        self.assertEqual((start, tip), (page['common_draft_id'], left))
+        self.assertEqual(page['compare_path_draft_ids'], [start, right])
+        scene = self.skill('B', *compare)
+        self.assertIn(f'{start} → {middle} → {left}', scene)
+        self.assertIn(f'draft {right} --compare-with {start}', scene)
+        self.assertIn('-____\n+[Lin]', self.cli('B', 'draft', middle, '--compare-with', start, '--paragraph', '2')['diff'])
+        self.assertIn('-[Lin]\n+Lin', self.cli('B', 'draft', left, '--compare-with', middle)['diff'])
+        self.cli('A', 'draft-access', guess, '--space-only')
+        scene = self.skill('B', *compare)
+        self.assertNotIn(middle, scene)
+        self.assertIn('不能据此断定两稿独立', scene)
+
     def test_a_phrase_leads_to_a_change_and_back_to_a_new_reading(self):
         space = self.cli('A', 'create-space', 'Records')['space_id']
         first = self.cli('A', 'write-draft', space, '--guild', body=b'notes\n\nwatch: ?')['draft_id']

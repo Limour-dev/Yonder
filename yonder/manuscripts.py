@@ -49,6 +49,8 @@ def validate(action, data, key):
         optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16, 'shared': bool, 'keyword': None}
     else:
         optional = {'paragraph': int, 'body_offset': int}
+        if 'body_offset' not in data:
+            optional['compare_draft_id'] = 16
     fields.update({k: v for k, v in optional.items() if k in data})
     cursor_field(action, data, fields)
     check_fields(data, fields)
@@ -240,6 +242,23 @@ def drafts(db, actor, data, page):
     return dict(space_id=space, parent_draft_id=parent, cited_draft_id=source) | result
 
 
+def common_source(db, actor, draft, other):
+    """Merge two descending chains. A parent is always older than its child."""
+    require(db, actor, other)
+    path, comparison = [draft], [other]
+    while path[-1] != comparison[-1]:
+        newer = path if path[-1] > comparison[-1] else comparison
+        # A missing grant ends the chain, even if earlier versions are public.
+        parent = db.execute(VISIBLE + '''
+            SELECT p.draft_id FROM drafts d JOIN visible p ON p.draft_id=d.parent_draft_id
+            WHERE d.draft_id=?''', (actor, newer[-1])).fetchone()
+        if not parent:
+            return dict(compare_draft_id=other, common_draft_id=None)
+        newer.append(parent[0])
+    return dict(compare_draft_id=other, common_draft_id=path[-1],
+                path_draft_ids=path[::-1], compare_path_draft_ids=comparison[::-1])
+
+
 def query(db, actor, action, data, now, page):
     if action == 'draft-grants':
         return grants(db, actor, data, page)
@@ -250,6 +269,8 @@ def query(db, actor, action, data, now, page):
     if not row:
         raise Problem(*MISSING)
     result = dict(row)
+    if other := data.get('compare_draft_id'):
+        result.update(common_source(db, actor, ref, other))
     start = 0
     if number := data.get('paragraph'):
         start, end = paragraph_range(db, ref, number)

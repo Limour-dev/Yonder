@@ -178,7 +178,16 @@ def drafts(action, r):
         yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
         yield (f"第 {r['paragraph']} 段 / " if 'paragraph' in r else '') + f"共 {r['paragraph_count']} 段"
         if 'diff' in r:
-            yield f"{r['compare_draft_id']} → {ref}"
+            if common := r.get('common_draft_id'):
+                yield f'最近的共同底稿（按续写关系） · draft {common}'
+                for path in (r['compare_path_draft_ids'], r['path_draft_ids']):
+                    if len(path) > 1:
+                        yield '  ' + ' → '.join(path)
+                        if common not in (ref, r['compare_draft_id']):
+                            yield f'  对照底稿 draft {path[-1]} --compare-with {common}'
+            else:
+                yield '沿可读的续稿没找到共同底稿，不能据此断定两稿独立。'
+            yield f"逐行对照 · {r['compare_draft_id']} → {ref}"
             yield passage(r, 'diff') if r['diff'] else '所选原文相同'
         else:
             yield passage(r, 'body')

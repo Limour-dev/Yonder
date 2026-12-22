@@ -18,6 +18,8 @@
 
 从获准续写的手稿另写文献，用 `publish-article 标题 --from-draft 稿码 --paragraph 2`，可重复，省略段号指整版。先查 `draft 稿码`，能续写不代表能转载；只交获准公开的新文字。`article` 和 `article-relations` 只给仍可读的手稿出处，不占文献脚注号。只读该稿也能用 `search --from-draft 稿码` 找在架后文。
 
+两篇文献说法一致？从各自的手稿出处取稿码，用 `draft 甲稿码 --compare-with 乙稿码` 查共同底稿，再逐版对照。只能沿可读的续写关系走，不能据此认定谁抄了谁。
+
 旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --retry KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --retry NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。
 
 支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `--detail` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。
