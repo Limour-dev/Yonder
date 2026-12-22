@@ -33,6 +33,7 @@ def pages(commands):
                               ('experiments', 'search experiment records and reviews in one space'),
                               ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
+                              ('draft-grants', 'check who has a personal grant on one version I wrote'),
                               ('space-windows', 'outline trials and decisions since joining, newest first'),
                               ('space-work', 'unpaid space board including items posted before you joined'),
                               ('work-reviews', 'read independent opinions on current and older work item revisions'),
@@ -96,8 +97,12 @@ def pages(commands):
                                    help='awaiting my response, excluding postponed reminders')
                 queue.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
                                    help='only postponed reminders still awaiting my response')
+        if action == 'draft-grants':
+            page.add_argument('draft_id')
         if action == 'drafts':
             page.add_argument('space_id', nargs='?', default=argparse.SUPPRESS, help='limit to one of my spaces')
+            page.add_argument('--shared', action='store_true', default=argparse.SUPPRESS,
+                              help='only versions their authors shared with me individually')
             page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='only drafts citing a paragraph of this version')
             page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',

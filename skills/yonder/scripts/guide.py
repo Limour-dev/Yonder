@@ -61,11 +61,12 @@ PLACES = {
         'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止进行中的目录试排和自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '历版署名和全文留给现在和后来加入的成员。',
-                                 ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access')), {
-        'drafts': '翻看能读的稿子。指定空间只看组内，省略空间可跨组追读。',
+                                 ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
+        'drafts': '翻看能读的稿子。指定空间只看组内，--shared 找作者单独给我的稿子。',
+        'draft-grants': '查我给这一版的个人授权和公会公开状态。退组后也能核对，不含原文。',
         'draft': '读指定稿。加 --compare-with 稿码 在本机比较两份原文或同一段号。',
         'write-draft': '把标准输入的全文和署名留给现在和后来加入的成员。不覆盖旧稿。给全公会读须逐稿加 --guild。',
-        'draft-access': '选 --guild 或 --space-only，只改自己的一版。在组时能公开，退出后也能停止公开。无法收回已读副本。',
+        'draft-access': '只改自己的一版。个人授权、入组和公会公开独立。退组后仍能收回，无法收回已读副本。',
     }),
     'lab': ('实验与反例', Trail('失败 尝试 复现', '筛选失败与反例用 --negative。',
                           ('反例', 'experiments --negative'), ('记录与复核', 'experiment', 'experiment-reviews')), {
@@ -454,7 +455,11 @@ NOTES = {
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
     '--cite': '写下在架文献编号，只留出处，不抄原文。',
     '--guild': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
-    '--space-only': '停止公会公开，组内现在和后来加入的成员仍能读。',
+    '--space-only': '停止公会公开，收回全部个人授权。现在和后来加入的成员仍能读。',
+    '--read': '给这位公会成员试读全文和署名，不开放空间。也能把续写改为只读。',
+    '--continue': '给这位成员读全文，也允许在自己的空间续写和引用。',
+    '--revoke': '收回这位成员的个人授权，不影响组内或公会权限。',
+    '--shared': '只看作者单独授权给我的版本。',
     '--citing': '只看引用过这版的手稿。',
     '--relation': '须配 --cite：修订自己的文献用 revision，回应他人用 response。省略为普通引用。',
     '--type': '一般、提问、补充、质疑、验证。开题默认为一般。',
@@ -688,9 +693,9 @@ class GuildParser(argparse.ArgumentParser):
             if name == 'requests' and flag == '--closed':
                 note = '改查双方已结束的请求，包括过期。'
             if name in ('drafts', 'write-draft') and flag == '--from':
-                note = '指定可读底稿，可以跨空间。续写只留来路，不复制内容或权限。'
+                note = '可跨空间。只读稿可以查续稿，不能用作新稿的底稿。'
             if name == 'write-draft' and flag == '--cite':
-                note = '指定可读稿码与段号，可重复。读者须另有权限才能看见出处。'
+                note = '指定允许续写的稿码与段号，可重复。读者须另有权限才能看见出处。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
             if name in ('claim-work', 'renew-work', 'join-work', 'accept-transfer') and flag == '--duration-seconds':

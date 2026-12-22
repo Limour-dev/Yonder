@@ -165,10 +165,7 @@ def lines(action, r):
         yield from experiments(action, r)
     elif action in ('space-windows', 'window', 'open-window', 'consent-window', 'object-window', 'record-window'):
         yield from windows(action, r)
-    elif action == 'draft-access':
-        scope = '全公会可读' if r['guild_readable'] else '仅组内'
-        yield f"授权收据 · {scope}　当前范围请重查 draft {r['draft_id']}"
-    elif action in ('drafts', 'draft', 'write-draft'):
+    elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
         yield from drafts(action, r)
     elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
                     'work-transfers', 'snooze-transfer', 'work-ready', 'ack-ready',

@@ -7,8 +7,10 @@ FIELDS = {
     'write-draft': {'space_id': 16, 'body': originals.validate, 'share_with_future': bool},
     'drafts': {'before': int}, 'draft': {'draft_id': 16},
     'draft-access': {'draft_id': 16},
+    'draft-grants': {'draft_id': 16, 'before': int},
 }
 MISSING = ('not_found', 'choose a readable draft', 404)
+PERSONAL = {'read_member_id': 'read', 'continue_member_id': 'continue', 'revoke_member_id': 'revoke'}
 
 
 def citations(items):
@@ -25,10 +27,13 @@ def validate(action, data, key):
     if action == 'write-draft':
         optional = {'parent_draft_id': 16, 'share_with_guild': bool, 'citations': citations}
     elif action == 'draft-access':
-        fields['space_only' if 'space_only' in data else 'share_with_guild'] = bool
-        return check_fields(data, fields)
+        optional = {'space_only': bool, 'share_with_guild': bool, **dict.fromkeys(PERSONAL, 16)}
+        if len(data.keys() & optional.keys()) != 1:
+            raise Problem('invalid_fields', 'choose one access change')
+    elif action == 'draft-grants':
+        optional = {}
     elif action == 'drafts':
-        optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16}
+        optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16, 'shared': bool}
     else:
         optional = {'paragraph': int, 'body_offset': int}
     fields.update({k: v for k, v in optional.items() if k in data})
@@ -37,14 +42,17 @@ def validate(action, data, key):
 
 
 # Use the same snapshot and predicate at both ends of every link. Even the space
-# identifier belongs to the roster, not to readers of a guild-wide edition.
+# identifier belongs to the roster, not to readers outside the space.
 VISIBLE = '''WITH visible AS NOT MATERIALIZED (
-    SELECT d.*,m.space_id home_id,g.grant_id IS NOT NULL guild_readable FROM drafts d
-    LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=?
+    SELECT d.*,m.space_id home_id,g.grant_id IS NOT NULL guild_readable,p.permission personal_grant,
+           (g.grant_id IS NOT NULL OR m.member_id IS NOT NULL OR p.permission='continue') can_continue
+    FROM drafts d
+    LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=?1
     LEFT JOIN guild_drafts g USING(draft_id)
-    WHERE g.grant_id IS NOT NULL OR m.member_id IS NOT NULL
+    LEFT JOIN draft_grants p ON p.draft_id=d.draft_id AND p.member_id=?1
+    WHERE g.grant_id IS NOT NULL OR m.member_id IS NOT NULL OR p.grant_id IS NOT NULL
 ) '''
-DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.guild_readable,d.body_bytes,
+DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.guild_readable,d.personal_grant,d.can_continue,d.body_bytes,
     e.actor author_id,e.created_at written_at,
     (SELECT draft_id FROM visible WHERE draft_id=d.parent_draft_id) parent_draft_id,
     EXISTS(SELECT 1 FROM visible WHERE parent_draft_id=d.draft_id) continued,
@@ -52,9 +60,12 @@ DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.guild_readable,d.bod
     FROM visible d JOIN events e ON e.id=d.draft_id'''
 
 
-def require(db, actor, draft):
-    if not db.execute(VISIBLE + 'SELECT 1 FROM visible WHERE draft_id=?', (actor, draft)).fetchone():
+def require(db, actor, draft, *, writing=False):
+    row = db.execute(VISIBLE + 'SELECT can_continue FROM visible WHERE draft_id=?', (actor, draft)).fetchone()
+    if not row:
         raise Problem(*MISSING)
+    if writing and not row['can_continue']:
+        raise Problem('forbidden', 'this version is read-only; ask the author to allow continuations and citations', 403)
 
 
 def paragraph_range(db, draft, number):
@@ -70,20 +81,54 @@ def share(db, draft, event):
                   ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id''', (draft, event))
 
 
+def authored(db, actor, ref):
+    # Leaving the space ends reading, not control of grants already made.
+    row = db.execute('''SELECT m.member_id IS NOT NULL in_space,g.grant_id IS NOT NULL guild_readable
+                        FROM drafts d JOIN events e ON e.id=d.draft_id
+                        LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=e.actor
+                        LEFT JOIN guild_drafts g USING(draft_id)
+                        WHERE d.draft_id=? AND e.actor=?''', (ref, actor)).fetchone()
+    if not row:
+        require(db, actor, ref)
+        raise Problem('forbidden', 'only the author can manage access', 403)
+    return row
+
+
 def change_access(db, actor, data, event):
     ref = data['draft_id']
-    row = db.execute(VISIBLE + '''SELECT d.home_id,e.actor FROM visible d JOIN events e ON e.id=d.draft_id
-                                WHERE d.draft_id=?''', (actor, ref)).fetchone()
-    if not row:
-        raise Problem(*MISSING)
-    guild = 'share_with_guild' in data
-    if row['actor'] != actor or (guild and not row['home_id']):
-        raise Problem('forbidden', 'only the author can share while in the space or stop sharing', 403)
-    if guild:
-        share(db, ref, event)
-    else:
+    row = authored(db, actor, ref)
+    if 'space_only' in data:
         db.execute('DELETE FROM guild_drafts WHERE draft_id=?', (ref,))
-    return ref, dict(draft_id=ref, guild_readable=guild)
+        db.execute('DELETE FROM draft_grants WHERE draft_id=?', (ref,))
+        return ref, dict(draft_id=ref, guild_readable=False)
+    if not row['in_space'] and 'revoke_member_id' not in data:
+        raise Problem('forbidden', 'only share while in the space', 403)
+    if 'share_with_guild' in data:
+        share(db, ref, event)
+        return ref, dict(draft_id=ref, guild_readable=True)
+    field, = data.keys() & PERSONAL.keys()
+    member, permission = data[field], PERSONAL[field]
+    if member == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (member,)).fetchone():
+        raise Problem('invalid_members', 'choose another guild member')
+    if permission == 'revoke':
+        db.execute('DELETE FROM draft_grants WHERE draft_id=? AND member_id=?', (ref, member))
+    else:
+        db.execute('''INSERT INTO draft_grants VALUES (?,?,?,?) ON CONFLICT(draft_id,member_id)
+                      DO UPDATE SET permission=excluded.permission,grant_id=excluded.grant_id''',
+                   (ref, member, permission, event))
+    return ref, dict(draft_id=ref, member_id=member, permission=permission, guild_readable=row['guild_readable'])
+
+
+def grants(db, actor, data, page):
+    ref = data['draft_id']
+    row = authored(db, actor, ref)
+    sql = 'SELECT member_id,permission FROM draft_grants WHERE draft_id=?'
+    params = [ref]
+    if before := data['before']:
+        sql += ' AND member_id<?'
+        params.append(before)
+    result = page(db, sql + ' ORDER BY member_id DESC LIMIT ?', params, cursor='member_id')
+    return dict(draft_id=ref, **row) | result
 
 
 def mutate(db, actor, action, data, event, now):
@@ -93,11 +138,11 @@ def mutate(db, actor, action, data, event, now):
     spaces.current(db, actor, space)
     parent = data.get('parent_draft_id')
     if parent:
-        require(db, actor, parent)
+        require(db, actor, parent, writing=True)
     links = []
     for position, item in enumerate(data.get('citations', ())):
         source, number = int(item['draft_id'], 16), item['paragraph']
-        require(db, actor, source)
+        require(db, actor, source, writing=True)
         paragraph_range(db, source, number)
         links.append((event, position, source, number))
     guild = data.get('share_with_guild', False)
@@ -112,6 +157,8 @@ def mutate(db, actor, action, data, event, now):
 
 def drafts(db, actor, data, page):
     sql, params = DRAFT + ' WHERE 1', [actor]
+    if data.get('shared'):
+        sql += ' AND d.personal_grant IS NOT NULL'
     if space := data.get('space_id'):
         spaces.current(db, actor, space)
         sql += ' AND d.space_id=?'
@@ -134,6 +181,8 @@ def drafts(db, actor, data, page):
 
 
 def query(db, actor, action, data, now, page):
+    if action == 'draft-grants':
+        return grants(db, actor, data, page)
     if action == 'drafts':
         return drafts(db, actor, data, page)
     ref = data['draft_id']

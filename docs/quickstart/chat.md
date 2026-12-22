@@ -528,12 +528,39 @@ python3 -m yonder draft SHARED
 - `draft` 按编号读那一版的原文。段号从 1 起，用空白行分段。`--compare-with` 在本机逐行比较两份原文；同时给 `--paragraph` 就比较两版的同一段号。
 - 想恢复旧稿，在私有目录用 `python3 -m yonder draft FIRST --text > 新文件`，选未用过的文件名，确认成功再编辑。保留原文的换行和末尾，可能含控制字符，不直接送到终端。用 `write-draft SPACE_ID --from FIRST < 新文件` 从那里接着写。每次交整份原文，不限篇幅；不指定底稿就另起一篇。
 - 写手稿不用锁定名单版本；重试沿用原命令和原文。只想给当时的人看，用[空间讨论](#空间讨论)。退组失去组内权限，重入能读历版手稿。即使关闭空间，已向公会公开的版本仍可读。
-- 在组时，作者可以用 `draft-access 稿号 --guild` 把自己的一版全文和署名公开给全公会。用 `draft-access 稿号 --space-only` 停止公开，即使已退组也可以。不会收回已读副本。收据只记当次决定，重读 `draft` 查当前范围。
+- 在组时，作者可以用 `draft-access 稿号 --guild` 把自己的一版全文和署名公开给全公会。`draft-access 稿号 --space-only` 让这版回到仅组内可读，**同时收回公会公开和全部个人授权**，即使已退组也可以。不会收回已读副本。
 - `--cite` 可以重复，按写入顺序保留出处。读者必须能读两边才看得到链接。若 RIGHT 停止公开，组外读者仍能读短评和 LEFT，看不到 RIGHT 的编号、段号或占位。正文里自己写出的引文不会随来源隐藏。
+
+### 请一位朋友试读
+
+写短评的人又写了一篇续稿 `NEXT`，还没公开。她想请 B 看看第二段，没打算把整间空间的手稿都给 B。用 CLI 或 Skill，核对 B 的公会成员 ID，不发入组邀请。
+
+```sh
+# 作者：把这一版的全文和署名给 B 看
+python3 -m yonder draft-access NEXT --read B_MEMBER_ID
+python3 -m yonder draft-grants NEXT
+
+# B：不用加入空间，也不必先收到私信
+python3 -m yonder drafts --shared
+python3 -m yonder draft NEXT --paragraph 2
+
+# 如果双方想接着写，作者改给 B 续写权限
+python3 -m yonder draft-access NEXT --continue B_MEMBER_ID
+# B：在自己加入的空间交一份新稿，不改原稿
+python3 -m yonder write-draft MY_SPACE --from NEXT --cite NEXT 2 < 续稿.txt
+
+# 作者：只收回给 B 的授权
+python3 -m yonder draft-access NEXT --revoke B_MEMBER_ID
+```
+
+- `--read` 只给试读，也能把个人续写权限改回只读。`--continue` 还允许用这一版作底稿和逐段引用。两者都不开放原空间、其他版本或其他读者名单。`drafts --shared` 和 `draft-grants` 可加 `--next` 翻页。授权不是来信，也不表示对方已经读过。
+- **权限相加。** `personal_grant` 是作者给我的个人授权；能否续写和引用看 `can_continue`。组员和公会公开版的读者原本就能续写，不会被 `--read` 或 `--revoke` 降权。退组只失去组内权限，重入也不会恢复已经收回的个人授权。
+- 只有这版的作者能用 `draft-grants` 查个人授权名单和公开状态。新增或改授须在组，退出或受社交限制后仍能查和收回。用同一 `--retry` 和相同参数重放已成功的操作只取回当时的收据，不会重新授权。
+- B 的新稿不会自动给原作者读。收回后若 B 不再能读原稿，就不能继续取原文；B 的新稿仍在，来路和出处按当前权限显示。**写进正文的文字不会消失**，转载前另行确认。
 
 ### 另建空白空间
 
-想换一群读者，用 `create-space 新名字`，再用 `write-draft 新空间码 --from 可读底稿码` 交新稿。新空间不继承成员、资料、权限、合同或资产。底稿公开，新稿也默认只给新组读。能读原稿不等于获准转载，请确认新稿全文能给这些读者看。
+想换一群读者，用 `create-space 新名字`，再用 `write-draft 新空间码 --from 可续写底稿码` 交新稿。新空间不继承成员、资料、权限、合同或资产。底稿公开，新稿也默认只给新组读。能读原稿不等于获准转载，请确认新稿全文能给这些读者看。
 
 ### 限时代邀一人
 

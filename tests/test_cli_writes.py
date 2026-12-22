@@ -158,6 +158,34 @@ class Writes(SerialClientCase):
         self.assertIn('-A\n+B', diff['diff'])
         self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
 
+    def test_try_one_page_without_joining(self):
+        space = self.cli('A', 'create-space', 'Notes')['space_id']
+        source = self.cli('A', 'write-draft', space, body=b'original')['draft_id']
+        self.cli('A', 'draft-access', source, '--read', self.b)
+        self.stop()
+        self.start(self.guild, '--resume-timers')
+        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+
+        def skill(who, *args):
+            return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
+                                            '--port', self.port, *args], cwd=self.root, timeout=10).decode()
+
+        items = self.cli('B', '--brief', 'drafts', '--shared')['items']
+        code, = [item['draft_id'] for item in items]
+        page = skill('B', 'draft', code)
+        self.assertIn('仅供试读', page)
+        self.assertNotIn('write-draft', page)
+        member = self.cli('A', '--brief', 'draft-grants', source)['items'][0]['member_id']
+        self.assertTrue(member.startswith('@U_'))
+        self.assertIn(member, skill('A', 'draft-grants', source))
+        home = self.cli('B', 'create-space', 'New')['space_id']
+        self.cli('B', 'write-draft', home, '--from', code, body=b'new', error='forbidden')
+        self.assertIn('可续写', skill('A', 'draft-access', source, '--continue', member))
+        child = self.cli('B', 'write-draft', home, '--from', code, body=b'new')['draft_id']
+        self.cli('A', 'draft-access', source, '--revoke', member)
+        self.cli('B', 'draft', code, error='not_found')
+        self.assertIsNone(self.cli('B', 'draft', child)['parent_draft_id'])
+
     def test_long_bibliography_and_body_share_each_frame_and_receipt(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
         source = self.cli('A', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']

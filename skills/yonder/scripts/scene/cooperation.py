@@ -240,6 +240,16 @@ def windows(action, r):
         yield '尚无执行说明 · help record-window'
 
 
+GRANT = {'read': '试读', 'continue': '可续写和引用', 'revoke': '已收回'}
+
+
+def audience(item):
+    scope = '全公会可读' if item['guild_readable'] else '未向公会公开'
+    if item.get('personal_grant'):
+        scope += ' · 我的个人授权：' + GRANT[item['personal_grant']]
+    return scope
+
+
 def drafts(action, r):
     space, parent = r.get('space_id'), r.get('parent_draft_id')
     if action == 'drafts':
@@ -252,18 +262,32 @@ def drafts(action, r):
             yield '  暂无可读的稿子。'
         for item in r['items']:
             source = f" ← {item['parent_draft_id']}" if item.get('parent_draft_id') else ''
-            audience = '公会' if item['guild_readable'] else '组内'
-            yield f"  draft {item['draft_id']}{source}　{audience}　{item['author_id']}　{when(item['written_at'])}"
+            yield f"  draft {item['draft_id']}{source}　{audience(item)}　{item['author_id']}　{when(item['written_at'])}"
             yield passage(item, 'preview')
         if space:
             yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
         return
     ref = r['draft_id']
-    audience = '全公会可读' if r.get('guild_readable') else '现在和后来加入的成员可读'
+    if action == 'draft-access':
+        change = (f"{r['member_id']} · {GRANT[r['permission']]}" if 'member_id' in r else
+                  '全公会可读' if r['guild_readable'] else '已收回全部个人授权和公会公开')
+        yield f'授权收据 · {change}　当前范围请重查 draft-grants {ref}'
+        return
+    if action == 'draft-grants':
+        yield f"手稿 {ref}　{'全公会可读' if r['guild_readable'] else '未向公会公开'}"
+        yield '个人授权 · 不改变组内和公会权限'
+        for item in r['items']:
+            yield f"  {item['member_id']}　{GRANT[item['permission']]}"
+        if not r['items']:
+            yield '  本页没有个人授权。'
+        yield f'收回个人授权 draft-access {ref} --revoke 成员码'
+        return
     if action == 'write-draft':
-        yield f'留稿收据 · draft {ref}　交稿时{audience}'
+        scope = '全公会' if r['guild_readable'] else '现在和后来加入的成员'
+        yield f'留稿收据 · draft {ref}　交稿时{scope}可读'
+        yield f'给一位朋友试读 draft-access {ref} --read 成员码'
     else:
-        yield f"手稿 {ref}　{audience}　{r['author_id']}　{when(r['written_at'])}"
+        yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
         yield (f"第 {r['paragraph']} 段 / " if 'paragraph' in r else '') + f"共 {r['paragraph_count']} 段"
         if 'diff' in r:
             yield f"{r['compare_draft_id']} → {ref}"
@@ -278,7 +302,10 @@ def drafts(action, r):
         yield f'往下读 drafts --from {ref}'
     if r.get('cited'):
         yield f'谁引用了这版 drafts --citing {ref}'
-    yield f"续写 write-draft {space or '自己的空间码'} --from {ref}"
+    if action == 'write-draft' or r['can_continue']:
+        yield f"续写 write-draft {space or '自己的空间码'} --from {ref}"
+    else:
+        yield '仅供试读，不能续写或引用。'
 
 
 def spaces(action, r):

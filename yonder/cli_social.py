@@ -52,18 +52,23 @@ def conversations(commands):
     write.set_defaults(share_with_future=True)
     write.add_argument('space_id')
     write.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                       help='continue a readable version, even from another space; no text or permissions copied')
+                       help='continue a version open to continuation, even from another space; no text or permissions copied')
     write.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
                        help='share this version and your ID with the entire guild, not guests')
     write.add_argument('--cite', dest='citations', action='append', nargs=2, metavar=('DRAFT_ID', 'PARAGRAPH'),
                        default=argparse.SUPPRESS, help='link to an exact paragraph; repeat for more sources')
-    access = commands.add_parser('draft-access', allow_abbrev=False, help='change guild access to one version I wrote')
+    access = commands.add_parser('draft-access', allow_abbrev=False, help='change access to one version I wrote')
     access.add_argument('draft_id')
     scope = access.add_mutually_exclusive_group(required=True)
     scope.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
                        help='as a current space member, share this version and my ID with the guild')
     scope.add_argument('--space-only', action='store_true', default=argparse.SUPPRESS,
-                       help='end guild-wide reading; current and future space members retain access')
+                       help='end guild-wide reading and all personal grants; space members retain access')
+    for flag, description in (('read', 'let one member read this version'),
+                              ('continue', 'also let them continue and cite it in their own spaces'),
+                              ('revoke', 'remove their personal grant; guild and space access are independent')):
+        scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
+                           metavar='MEMBER_ID', help=description)
     experiments(commands)
     windows(commands)
     work_items(commands)

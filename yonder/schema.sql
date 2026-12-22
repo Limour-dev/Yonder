@@ -411,6 +411,14 @@ CREATE TABLE guild_drafts (
     draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
     grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
+CREATE TABLE draft_grants (
+    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    permission TEXT NOT NULL CHECK (permission IN ('read','continue')),
+    grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    PRIMARY KEY (draft_id,member_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX drafts_for_member ON draft_grants(member_id,draft_id);
 CREATE TABLE draft_paragraphs (
     draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
     paragraph INTEGER NOT NULL,
