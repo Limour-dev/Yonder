@@ -107,7 +107,7 @@ def conversations(commands):
     brief = commands.add_parser('space-brief', help='read the latest or a specified space brief')
     brief.add_argument('space_id')
     brief.add_argument('--revision', type=int, default=argparse.SUPPRESS, help='brief revision, starting at 1')
-    brief.add_argument('--compare-with', type=int, default=argparse.SUPPRESS, help='also show changes from this revision')
+    brief.add_argument('--compare-with', type=int, default=argparse.SUPPRESS, help='compare the two complete revisions locally')
     watch = commands.add_parser('watch-brief', help='follow one space brief without marking any revision')
     watch.add_argument('space_id')
     watch.add_argument('--version', type=int, help='current roster version from space-brief')
@@ -116,12 +116,12 @@ def conversations(commands):
     stop = commands.add_parser('unwatch-brief', help='stop following and clear this mark')
     for command in (mark, stop):
         command.add_argument('watch_id', help='your current watch ID from space-brief or brief-updates')
-    publish = commands.add_parser('publish-brief', help='append a complete space brief from plaintext stdin')
+    disclosure = 'Publish the full text from stdin and your ID to current and future members. Older revisions stay readable.'
+    publish = commands.add_parser('publish-brief', help=disclosure, description=disclosure)
+    publish.set_defaults(share_with_future=True)
     publish.add_argument('space_id')
     publish.add_argument('--version', type=int, help='current roster version from space')
     publish.add_argument('--base-revision', type=int, help='latest brief revision you read; 0 for first')
-    publish.add_argument('--share-with-future', action='store_true', default=True,
-                         help='share your ID and this full revision with current and future members, even after edits')
     experiments(commands)
     windows(commands)
     work_items(commands)
@@ -281,7 +281,7 @@ def polls(commands):
                           help='minimum turnout including abstentions; required only for majority')
         plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
         plan.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group or space')
-    poll = commands.add_parser('poll', help='read a proposal, turnout and, after close, named votes and outcome')
+    poll = commands.add_parser('poll', help='read proposal and your vote; see others only at normal close')
     poll.add_argument('poll_id')
     poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group or space; node can read now')
     poll_vote.add_argument('poll_id')

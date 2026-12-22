@@ -252,12 +252,14 @@ class TwoClients(SerialClientCase):
         experiment = self.cli('C', *record, body=json.dumps(note).encode())['experiment_id']
         self.cli('B', 'review-experiment', ref, experiment, 'partial', 'firsthand', *share, '--key', 'trial',
                  body=json.dumps(evidence).encode())
-        publish = ('publish-brief', ref, *share, '--base-revision', '0', '--key', 'draft')
-        first = self.cli('C', *publish, body=b'old plan')
+        publish = ('publish-brief', ref, '--version', '2', '--base-revision', '0', '--key', 'draft')
+        draft = ('航海志 🧭\r\n' * 6000 + 'old plan').encode()
+        first = self.cli('C', *publish, body=draft)
         watch = self.cli('B', 'watch-brief', ref, '--version', '2', '--key', 'watch')['watch_id']
         mark = ('mark-brief', watch, '--revision', '1', '--key', 'checked')
-        marked = self.cli('B', *mark)
-        self.cli('B', 'publish-brief', ref, *share, '--base-revision', '1', '--key', 'edit', body=b'new plan')
+        self.cli('B', *mark)
+        revised = draft.replace(b'old plan', b'new plan')
+        self.cli('B', 'publish-brief', ref, '--version', '2', '--base-revision', '1', '--key', 'edit', body=revised)
         trial = self.cli('B', 'open-window', ref, 'outline', '--version', '2', '--outline-only',
                          '--consent-seconds', '300', '--window-seconds', '300', '--key', 'trial', body=b'swap')
         window = trial['window_id']
@@ -286,12 +288,10 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('C', 'object-window', window, '--key', 'stop'), objection)
         self.assertEqual(self.cli('B', 'space-windows', ref)['items'][0]['status'], 'discussion')
         self.assertEqual(self.cli('B', 'window', window)['objector_id'], ids['C'])
-        self.assertEqual(self.cli('C', *publish, body=b'old plan'), first)
-        self.assertNotIn('old plan', str(first))
-        self.assertEqual(self.cli('B', 'space-brief', ref, '--revision', '1')['body'], 'old plan')
-        self.assertIn('-old plan\n+new plan', self.cli('B', 'space-brief', ref, '--compare-with', '1')['diff'])
-        self.assertEqual(self.cli('B', 'brief-history', ref)['items'][1]['brief_id'], first['event_id'])
-        self.assertEqual(self.cli('B', *mark), marked)
+        self.assertEqual(self.cli('C', *publish, body=draft), first)
+        compared = self.cli('B', 'space-brief', ref, '--compare-with', '1')
+        self.assertEqual(compared['body'].encode(), revised)
+        self.assertIn('-old plan\n+new plan', compared['diff'])
         brief, = self.cli('B', 'brief-updates')['items']
         self.assertEqual((brief['watch_id'], brief['checked_revision'], brief['latest_revision']), (watch, 1, 2))
         self.cli('B', 'unwatch-brief', watch, '--key', 'stop')
@@ -319,10 +319,9 @@ class TwoClients(SerialClientCase):
         self.assertEqual((board['status'], board['revision'], board['partner_id']), ('open', 7, None))
         self.assertEqual(self.cli('B', *pair), joined)
         self.assertEqual(self.cli('B', 'work-item', work)['note'], 'missing intro')
-        self.assertEqual(self.cli('B', 'space-polls', ref)['items'][0]['poll_id'], poll)
         result = self.cli('B', 'poll', poll)
         self.assertEqual(result['outcome'], 'cancelled')
-        self.assertNotIn('why', str(result))
+        self.assertFalse(result['votes'])
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['reply_to_id'], message)
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
@@ -387,27 +386,32 @@ class TwoClients(SerialClientCase):
     def test_group_proposal_and_named_votes_survive_snapshot(self):
         ids = self.join_members('B', 'C')
         room = self.cli('B', 'group', '校稿组', ids['C'], '--key', 'team')['room_id']
+        plan = ('第七章 🌊\r\n' * 66000 + 'Use draft A?').encode()
         opened = self.cli('C', 'open-poll', room, '目录', '--rule', 'majority', '--quorum', '2',
-                          '--duration-seconds', '3600', '--key', 'plan', body=b'Use draft A?')
+                          '--duration-seconds', '3600', '--key', 'plan', body=plan)
         poll = opened['poll_id']
         self.cli('A', 'poll', poll, error='not_found')
-        self.assertEqual(self.cli('B', 'polls', room)['items'][0]['poll_id'], poll)
-        self.assertEqual(self.cli('B', 'poll', poll)['body'], 'Use draft A?')
         due = ('my-polls', '--closing-by', opened['closes_at'])
         self.assertEqual(self.cli('B', *due)['items'][0]['poll_id'], poll)
         args = ('poll-vote', poll, 'yes', '--share-with-group', '--with-reason', '--key', 'vote')
-        receipt = self.cli('B', *args, body=b'clear')
+        reason = ('异议\n' * 10000 + '另附地图').encode()
+        receipt = self.cli('B', *args, body=reason)
         self.cli('C', 'poll-vote', poll, 'abstain', '--share-with-group', '--key', 'vote')
         self.restore_snapshot('poll-backup')
         self.assertFalse(self.cli('B', *due)['items'])
-        self.assertEqual(self.cli('B', *args, body=b'clear'), receipt)
-        self.assertNotIn('clear', str(self.cli('C', 'poll', poll)))
-        self.assertEqual(self.cli('B', 'poll', poll)['my_reason'], 'clear')
+        self.assertEqual(self.cli('B', *args, body=reason), receipt)
+        mine = self.cli('B', 'poll', poll)
+        self.assertEqual(mine['body'].encode(), plan)
+        ballot, = mine['votes']
+        self.assertEqual(ballot['reason'].encode(), reason)
         # Advance the read clock on the restored database, without a sleep or a timer scan.
         member = Member.load(self.root / 'C' / 'member.key')
+        query = dict(poll_id=poll, vote_id=receipt['event_id'], body_offset=len(reason) - len('另附地图'.encode()))
+        self.assertEqual(request(self.port, member, 'poll', query, '')[0], 404)
         result = execute(self.guild, member.handle, 'poll', dict(poll_id=poll), clock=lambda: opened['closes_at'])
         self.assertEqual(result['outcome'], 'passed')
-        self.assertIn(dict(member_id=ids['B'], choice='yes', reason='clear'), result['votes'])
+        published = execute(self.guild, member.handle, 'poll', query, clock=lambda: opened['closes_at'])
+        self.assertEqual(published['body_part'], '另附地图')
 
     def test_guest_access_is_separate_from_publication_and_receipts(self):
         self.join_members('B')

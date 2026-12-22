@@ -393,7 +393,7 @@ def poll_summary(item):
     if item.get('cancelled_at'):
         end = '选民退出，已终止 ' + when(item['cancelled_at'])
     yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{end}"
-    if item.get('my_choice'):
+    if 'votes' not in item and item.get('my_choice'):
         yield '  本人已投：' + CHOICES[item['my_choice']]
 
 
@@ -420,20 +420,18 @@ def polls(action, r):
         elif r['closed']:
             yield '结论：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
                 f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
-            for vote in r['votes']:
-                yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
-                if vote.get('reason'):
-                    yield passage(vote, 'reason')
         else:
             if 'space_id' in r:
                 yield '截止前选民退出即终止。正常截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
             else:
                 yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
             yield '一人一票，不可改。节点及备份可读明文。'
-            if r.get('my_reason'):
-                yield '  本人理由\n' + passage(r, 'my_reason')
             if not r.get('my_choice'):
                 yield f"原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
+        for vote in r['votes']:
+            yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
+            if vote.get('reason'):
+                yield passage(vote, 'reason')
         yield '空间提案 space-polls ' + r['space_id'] if 'space_id' in r else '本群提案 polls ' + r['room_id']
     else:
         if action == 'poll-vote':

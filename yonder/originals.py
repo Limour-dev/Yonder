@@ -123,8 +123,13 @@ def preview(db, item, characters):
 
 def fill(db, items, budget=INLINE_BYTES, *, ref='message_id', field='body'):
     """Return the length of the whole prefix. Only byte counts travel for the rest."""
+    return pack(db, ((item, ref, field) for item in items), budget)
+
+
+def pack(db, fields, budget=INLINE_BYTES):
+    """Inline a whole prefix of originals, sharing one budget across fields."""
     count = 0
-    for item in items:
+    for item, ref, field in fields:
         size = item['body_bytes']
         if size > budget:
             break

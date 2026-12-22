@@ -394,7 +394,7 @@ CREATE TABLE space_briefs (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     revision INTEGER NOT NULL CHECK (revision>0),
     brief_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     PRIMARY KEY (space_id,revision)
 ) STRICT, WITHOUT ROWID;
 
@@ -657,7 +657,7 @@ CREATE TABLE polls (
     seq INTEGER NOT NULL,
     proposer_id INTEGER NOT NULL REFERENCES members(id),
     title TEXT NOT NULL,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     rule INTEGER NOT NULL CHECK (rule IN (0,1)), -- survey, majority
     quorum INTEGER CHECK (quorum > 0),
     opened_at INTEGER NOT NULL,
@@ -686,7 +686,7 @@ CREATE TABLE poll_votes (
     member_id INTEGER NOT NULL,
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     choice INTEGER NOT NULL CHECK (choice BETWEEN 0 AND 2), -- yes, no, abstain
-    reason TEXT,
+    body_bytes INTEGER CHECK (body_bytes>0),
     PRIMARY KEY (poll_id,member_id),
     FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)
 ) STRICT, WITHOUT ROWID;

@@ -1,7 +1,5 @@
 """Opt-in spaces. A source room is a link, never an access grant in either direction."""
 
-from difflib import unified_diff
-
 from . import originals
 from .codes import OFFER
 from .common import deadline_after
@@ -22,7 +20,7 @@ FIELDS = {
     'space-brief': {'space_id': 16}, 'brief-history': {'space_id': 16, 'before': int},
     'brief-updates': {'before': int}, 'watch-brief': {'space_id': 16, 'version': int},
     'mark-brief': {'watch_id': 16, 'revision': int}, 'unwatch-brief': {'watch_id': 16},
-    'publish-brief': {'space_id': 16, 'version': int, 'base_revision': int, 'body': 4096, 'share_with_future': bool},
+    'publish-brief': {'space_id': 16, 'version': int, 'base_revision': int, 'body': originals.validate, 'share_with_future': bool},
 }
 MAX_SEATS = 32  # Includes pending invitations; keeps the roster and outgoing list bounded.
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
@@ -39,7 +37,10 @@ def validate(action, data, key):
     elif action == 'send-space' and 'reply_to_id' in data:
         fields['reply_to_id'] = 16
     elif action == 'space-brief':
-        fields.update({k: int for k in ('revision', 'compare_with') if k in data})
+        if 'body_offset' in data:
+            fields.update(revision=int, body_offset=int)
+        elif 'revision' in data:
+            fields['revision'] = int
     elif action == 'brief-updates' and 'all_watched' in data:
         fields['all_watched'] = bool
     cursor_field(action, data, fields)
@@ -168,8 +169,9 @@ def mutate(db, actor, action, data, event, now):
         latest = latest_brief(db, ref)
         if data['base_revision'] != latest:
             raise Problem('brief_changed', 'read space-brief and merge changes before publishing', 409)
-        db.execute('INSERT INTO space_briefs(space_id,revision,brief_id,body) VALUES (?,?,?,?)',
-                   (ref, latest + 1, event, data['body']))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO space_briefs(space_id,revision,brief_id,body_bytes) VALUES (?,?,?,?)',
+                   (ref, latest + 1, event, size))
         return ref, dict(space_id=ref, revision=latest + 1)
     if action == 'send-space':
         reply = data.get('reply_to_id')
@@ -344,21 +346,12 @@ def brief(db, space, data, page):
         return result | page(db, sql, (ref, bound), cursor='brief_id')
 
     revision = data.get('revision', latest)
-    if not revision and 'compare_with' not in data:
+    if not revision:
         return result | dict(revision=0)
-
-    def read(number):
-        row = db.execute(f'SELECT {columns},b.body {source} AND b.revision=?', (ref, number)).fetchone()
-        if not row:
-            raise Problem(*missing)
-        return dict(row)
-
-    result.update(read(revision))
-    if base := data.get('compare_with'):
-        old = read(base)['body']
-        diff = unified_diff(old.split('\n'), result['body'].split('\n'), f'r{base}', f'r{revision}', lineterm='')
-        result.update(compare_with=base, diff='\n'.join(diff))
-    return result
+    row = db.execute(f'SELECT {columns},b.body_bytes {source} AND b.revision=?', (ref, revision)).fetchone()
+    if not row:
+        raise Problem(*missing)
+    return originals.detail(db, result | dict(row), data.get('body_offset'), ref='brief_id')
 
 
 def query(db, actor, action, data, now, page):
@@ -367,7 +360,7 @@ def query(db, actor, action, data, now, page):
     if action in ('space-brief', 'brief-history'):
         ref = data['space_id']
         result = brief(db, current(db, actor, ref), data, page)
-        if action == 'space-brief':
+        if action == 'space-brief' and 'body_offset' not in data:
             watch = db.execute('SELECT watch_id,checked_revision FROM brief_watches WHERE space_id=? AND member_id=?',
                                (ref, actor)).fetchone()
             if watch:

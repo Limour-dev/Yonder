@@ -5,7 +5,6 @@ import hashlib
 from http.client import HTTPException
 import secrets
 from io import BytesIO
-from time import sleep
 
 from .brief import private_database
 from .cli_request import InvalidRequest
@@ -167,9 +166,6 @@ def deliver(send, member, action, data, key, source=None):
         part = b64encode(source.read(45 * 1024)).decode()
         payload = data | {'body': data['body'] | dict(offset=offset, part=part)}
         status, result = send(member, action, payload, key)
-        if status == 429:
-            sleep(0.25)
-            status, result = send(member, action, payload, key)
         if status != 200 or 'body_offset' not in result:
             return status, result
         next_offset = result['body_offset']

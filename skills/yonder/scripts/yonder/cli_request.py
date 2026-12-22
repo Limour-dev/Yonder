@@ -49,7 +49,7 @@ def needs_input(action, data):
                 flag = '--cite-post' if option == 'cite_post_id' else '--relation'
                 raise InvalidRequest('invalid_fields', f'{flag} requires --cite ARTICLE_ID; nothing sent')
     if action == 'poll-vote':
-        return data['with_reason']
+        return data.pop('with_reason')
     if action == 'respond':
         return data['response'] == 'complete'
     return action in TEXT or action in STRUCTURED
@@ -77,8 +77,6 @@ def payload(action, options, raw=None):
         notes = {k: data.pop(k) for k in COMMUNICATION if k in data}
         if notes:
             data['communication'] = notes
-    if action == 'poll-vote':
-        del data['with_reason']
     if raw is None:
         return data
     if action in STRUCTURED:

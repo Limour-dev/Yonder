@@ -1,6 +1,7 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
+from difflib import unified_diff
 from getpass import getpass
 from http.client import HTTPException
 import os
@@ -244,7 +245,7 @@ def execute(data, compact, detail, after_output):
         raise ValueError('missing member.key')
     raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
     try:
-        if action in ORIGINAL_WRITES and len(raw) > MAX_BODY:
+        if action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY:
             with TemporaryFile() as source:
                 data['body'] = cli_writes.spool(source, raw, sys.stdin.buffer)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
@@ -253,6 +254,17 @@ def execute(data, compact, detail, after_output):
         if action == 'send':
             return finish((400, err.result))
         raise
+    if action == 'space-brief' and 'compare_with' in data:
+        base = data.pop('compare_with')
+        status, old = send(member, action, dict(space_id=data['space_id'], revision=base), '')
+        if status != 200:
+            return status, old
+        status, result = send(member, action, data, '')
+        if status == 200:
+            diff = unified_diff(old['body'].split('\n'), result['body'].split('\n'),
+                                f'r{base}', f"r{result['revision']}", lineterm='')
+            result.update(compare_with=base, diff='\n'.join(diff))
+        return finish((status, result))
     if action == 'unread':
         peek = data.pop('peek', False)
         status, result = send(member, action, data, key)

@@ -137,15 +137,20 @@ class Writes(SerialClientCase):
         group = self.cli('A', 'group', 'notes', self.b)['room_id']
         space = self.cli('A', 'create-space', group, 'draft')['space_id']
         self.cli('A', 'space', space)
+        self.cli('A', 'space-brief', space)
+        original = ('后来的读者 🧭\r\n' * 50000 + '尾声').encode()
+        self.cli('A', 'publish-brief', space, body=original)
+        self.cli('A', 'publish-brief', space, body=b'stale', error='brief_changed')
+        poll = self.cli('A', 'open-space-poll', space, 'private', '--rule', 'survey', '--duration-seconds', '60',
+                        body=b'only us')['poll_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b)['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
+        self.assertEqual(self.cli('B', 'space-brief', space)['body'].encode(), original)
+        self.cli('B', 'poll', poll, error='not_found')
         self.cli('A', 'send-space', space, body=b'private', error='space_changed')
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
         self.cli('A', 'space', space)
         self.cli('A', 'send-space', space, body=b'new audience')
-        self.cli('A', 'space-brief', space)
-        self.cli('A', 'publish-brief', space, '--share-with-future', body=b'first')
-        self.cli('A', 'publish-brief', space, '--share-with-future', body=b'second', error='brief_changed')
         work = self.cli('A', 'open-work', space, 'test', '--share-with-future', body=b'note')['work_id']
         self.cli('A', 'work-item', work)
         self.cli('A', 'claim-work', work, '--duration-seconds', '60', '--share-with-future')

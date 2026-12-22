@@ -7,30 +7,27 @@ from tests.contracts import ContractCase, OPTIONS, at
 from tests.guild import key_hash
 from yonder import ownership, snapshots, store
 from yonder.inspection import inspect_guild
-from yonder.upgrade import V90_PROFILES, upgrade
+from yonder.upgrade import TEXT_EVENTS, definitions, upgrade, v90_layout
 
 
 def v90_copy(source, target):
-    """Put the fixture's short letters inline in the published layout, without changing its events."""
+    """Put the fixture's short originals inline in the published layout, without changing its events."""
     with store.connect(source) as db:
         db.execute('PRAGMA foreign_keys=OFF')
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN IMMEDIATE')
-        for table in ('messages', 'space_messages'):
-            schema, index = [r[0] for r in db.execute('''SELECT sql FROM sqlite_schema
-                WHERE tbl_name=? AND sql IS NOT NULL ORDER BY rowid''', (table,))]
-            fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})')]
-            fields[fields.index('body_bytes')] = 'CAST(content AS TEXT)'
+        layout = v90_layout(definitions(db))
+        for table, ref in (TEXT_EVENTS | {'profiles': 'bio_id'}).items():
+            fields = [r[1] for r in db.execute(f'PRAGMA table_info({table})') if r[1] not in ('skills', 'bio_id')]
+            fields[fields.index('body_bytes')] = f'(SELECT CAST(content AS TEXT) FROM originals o WHERE o.event_id=old.{ref})'
+            attached = list(db.execute('SELECT sql FROM sqlite_schema WHERE tbl_name=? AND name!=? AND sql IS NOT NULL',
+                                       (table, table)))
             db.execute(f'ALTER TABLE {table} RENAME TO old')
-            db.execute(schema.replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL'))
-            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old JOIN originals ON event_id=message_id")
+            db.execute(layout[table])
+            db.execute(f"INSERT INTO {table} SELECT {','.join(fields)} FROM old")
             db.execute('DROP TABLE old')
-            db.execute(index)
-        db.execute('ALTER TABLE profiles RENAME TO old')
-        db.execute(V90_PROFILES)
-        db.execute('''INSERT INTO profiles SELECT seq,member_id,CAST(content AS TEXT),share_record,share_credit
-                      FROM old JOIN originals ON event_id=bio_id''')
-        db.execute('DROP TABLE old')
+            for sql, in attached:
+                db.execute(sql)
         db.execute('DROP TABLE originals')
         db.execute('PRAGMA user_version=90')
         db.commit()

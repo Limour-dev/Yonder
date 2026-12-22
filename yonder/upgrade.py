@@ -22,19 +22,43 @@ def definitions(db):
                               WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' ORDER BY rowid'''))
 
 
-def move_letters(db, target):
+# Event IDs survive the conversion; no inference from body text or publication order.
+TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_briefs': 'brief_id',
+               'polls': 'poll_id', 'poll_votes': 'event_id'}
+
+
+def v90_layout(target):
+    original = target.copy()
+    del original['originals']
+    original['profiles'] = V90_PROFILES
+    for table in TEXT_EVENTS:
+        original[table] = target[table].replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL')
+    original['poll_votes'] = target['poll_votes'].replace('body_bytes INTEGER CHECK (body_bytes>0)', 'reason TEXT')
+    return original
+
+
+def move_text(db, target):
     db.execute(target['originals'])
-    for table, index in [('messages', 'messages_by_attempt'), ('space_messages', 'space_discussion')]:
+    for table, event in TEXT_EVENTS.items():
+        attached = [sql for sql, in db.execute('''SELECT sql FROM sqlite_schema
+            WHERE tbl_name=? AND type IN ('index','trigger') AND sql IS NOT NULL''', (table,))]
         db.execute(f'ALTER TABLE {table} RENAME TO previous')
         db.execute(target[table])
+        field = 'reason' if table == 'poll_votes' else 'body'
         columns = [row['name'] for row in db.execute('PRAGMA table_info(previous)')]
-        columns[columns.index('body')] = 'length(CAST(body AS BLOB))'
+        columns[columns.index(field)] = f'length(CAST({field} AS BLOB))'
         db.execute(f"INSERT INTO {table} SELECT {','.join(columns)} FROM previous")
-        for rowid, mid in db.execute('SELECT rowid,message_id FROM previous'):
-            with db.blobopen('previous', 'body', rowid, readonly=True) as source:
-                originals.save(db, mid, source)
+        if event == 'message_id':
+            for rowid, mid in db.execute('SELECT rowid,message_id FROM previous'):
+                with db.blobopen('previous', 'body', rowid, readonly=True) as source:
+                    originals.save(db, mid, source)
+        else:
+            # Published briefs, proposals and reasons fit in one block in v90.
+            for ref, text in db.execute(f'SELECT {event},{field} FROM previous WHERE {field} IS NOT NULL'):
+                originals.save(db, ref, text)
         db.execute('DROP TABLE previous')
-        db.execute(target[index])
+        for sql in attached:
+            db.execute(sql)
 
 
 def move_profiles(db, target):
@@ -62,11 +86,6 @@ def upgrade(directory):
         template.executescript(store.schema_sql())
         store.install_guards(template)
         target = definitions(template)
-        original = target.copy()
-        del original['originals']
-        original['profiles'] = V90_PROFILES
-        for table in ('messages', 'space_messages'):
-            original[table] = target[table].replace('body_bytes INTEGER NOT NULL CHECK (body_bytes>0)', 'body TEXT NOT NULL')
         uri = path.resolve().as_uri() + '?mode=rw'
         with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
             db.row_factory = sqlite3.Row
@@ -77,7 +96,7 @@ def upgrade(directory):
             db.execute('PRAGMA synchronous=FULL')
             db.execute('BEGIN IMMEDIATE')
             version = db.execute('PRAGMA user_version').fetchone()[0]
-            if version not in (90, store.SCHEMA_VERSION) or definitions(db) != (original if version == 90 else target):
+            if version not in (90, store.SCHEMA_VERSION) or definitions(db) != (v90_layout(target) if version == 90 else target):
                 raise ValueError('expected published v90 or current layout')
             store.check_rules(db)
             if ownership.read_state(directory) is not None:
@@ -85,7 +104,7 @@ def upgrade(directory):
                 ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
             issued = snapshots.check_snapshot(db)
             if version == 90:
-                move_letters(db, target)
+                move_text(db, target)
                 move_profiles(db, target)
                 db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
                 if definitions(db) != target or snapshots.check_snapshot(db) != issued:

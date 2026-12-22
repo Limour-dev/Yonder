@@ -22,26 +22,9 @@ def complete(route, status, result):
     page = result.get('context', result)
     if not isinstance(page, dict):
         return status, result
-    if 'body_bytes' in page:
-        items = [page]
-    elif page.get('room') or 'space_id' in page:
-        items = page.get('items', []) + page.get('quotes', [])
-    else:
-        return status, result
-    for item in items:
+    for item, action, query, ref, field in originals(page):
         if 'body_bytes' not in item:
             continue
-        if 'bio_id' in item:
-            action, ref, field = 'profile', 'bio_id', 'bio'
-            query = dict(member_id=item['member_id'], bio_id=item[ref])
-        else:
-            action, ref, field = 'message', 'message_id', 'body'
-            query = dict(message_id=item[ref])
-            if 'space_id' in page:
-                action = 'space-message'
-                query['space_id'] = page['space_id']
-            elif room := page.get('room', page).get('room_id'):
-                query['room_id'] = room
         size, offset, parts = item['body_bytes'], 0, []
         while offset < size:
             code, reply = exchange(*route, action, query | {'body_offset': offset}, '')
@@ -60,27 +43,55 @@ def complete(route, status, result):
     return status, result
 
 
+def originals(page):
+    """Pin each continuation to the exact event selected in the first reply."""
+    if 'poll_id' in page:
+        query = dict(poll_id=page['poll_id'])
+        yield page, 'poll', query, 'poll_id', 'body'
+        for vote in page.get('votes', ()):
+            yield vote, 'poll', query | dict(vote_id=vote['vote_id']), 'vote_id', 'reason'
+    elif 'brief_id' in page:
+        yield page, 'space-brief', dict(space_id=page['space_id'], revision=page['revision']), 'brief_id', 'body'
+    elif 'bio_id' in page:
+        yield page, 'profile', dict(member_id=page['member_id'], bio_id=page['bio_id']), 'bio_id', 'bio'
+    elif 'body_bytes' in page or page.get('room') or 'space_id' in page:
+        for item in [page] + page.get('items', []) + page.get('quotes', []):
+            if 'body_bytes' not in item:
+                continue
+            query = dict(message_id=item['message_id'])
+            if 'space_id' in page:
+                yield item, 'space-message', query | dict(space_id=page['space_id']), 'message_id', 'body'
+            else:
+                if room := page.get('room', page).get('room_id'):
+                    query['room_id'] = room
+                yield item, 'message', query, 'message_id', 'body'
+
+
 def exchange(port, origin, public, identity, action, data, key):
     def attempt(timeout):
         if public:
             return encrypted_request(origin, public, identity, action, data, key, timeout=timeout)
         return request(port, identity, action, data, key, origin, timeout=timeout)
 
-    if key or action not in READ_ACTIONS:
-        return attempt(15)
-    # Keep a portion of the original budget for one fresh challenge on the same route.
+    # A busy node explicitly declined admission. Give the next packet (or the
+    # next command after a long upload) one turn, never replay an uncertain write.
+    read = not key and action in READ_ACTIONS
     deadline = monotonic() + 15
     try:
-        return attempt(10)
+        status, result = attempt(10 if read else 15)
+        if status != 429 or result.get('error') != 'rate_limited':
+            return status, result
+        if monotonic() + 0.25 >= deadline:
+            return status, result
     except (TimeoutError, TransportError) as err:
-        if isinstance(err, TransportError) and not err.transient:
+        if not read or (isinstance(err, TransportError) and not err.transient):
             raise
         if monotonic() + 0.25 >= deadline:
             raise
-        sleep(0.25)
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise
+    sleep(0.25)
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError
     return attempt(remaining)
 
 

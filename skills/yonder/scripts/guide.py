@@ -67,7 +67,7 @@ PLACES = {
         'brief-updates': '跨空间查已关注且待核对的简报，每个空间一条。用 space-brief 看差异，阅读不会标记。',
         'mark-brief': '按 space-brief 的 watch_id 标记本人核对到哪一版，不会连带标记后续版本。',
         'unwatch-brief': '用本次关注的 watch_id 取消关注并清除标记；退出空间也会取消。',
-        'publish-brief': '核对 space 名单版本和 space-brief 最新版次。从标准输入发布完整新稿，最多 4096 字，旧版仍可读。',
+        'publish-brief': '核对名单和最新稿，从标准输入发布整版。署名和历版全文向现在和未来的空间成员公开。',
     }),
     'lab': ('实验与反例', Trail('失败 尝试 复现', '筛选失败与反例用 --negative。',
                           ('反例', 'experiments --negative'), ('记录与复核', 'experiment', 'experiment-reviews')), {
@@ -452,7 +452,7 @@ NOTES = {
     '--compare-with': '从指定版次到所读版次的逐行差异。',
     '--revision': '使用 work-item 的当前版次，失效后先重读，不自动重发。',
     '--note-id': '核对 work-item 中的最新记录码，原文被替换后不能再复核该记录。',
-    '--with-reason': '从标准输入读入投票理由。',
+    '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
     '--previous-poll-id': '引用同群或同空间可见旧案，不转移票。',
     '--after-id': '最近一次提案的凭据；首次提案用异议凭据。',

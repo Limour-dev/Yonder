@@ -2,14 +2,14 @@
 
 import re
 
-from . import spaces
+from . import originals, spaces
 from .codes import CHOICE, RULE
 from .common import deadline_after, epoch_ms, iso_time
 from .parameters import check_fields, cursor_field
 from .social import membership
 from .store import Problem
 
-PLAN = {'title': 120, 'body': 4096, 'rule': 8, 'duration_seconds': int}
+PLAN = {'title': 120, 'body': originals.validate, 'rule': 8, 'duration_seconds': int}
 FIELDS = {
     'open-poll': {'room_id': 16, **PLAN},
     'open-space-poll': {'space_id': 16, 'version': int, **PLAN},
@@ -47,7 +47,11 @@ def validate(action, data, key):
     elif action == 'poll-vote':
         fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
         if 'body' in data:
-            fields['body'] = 1000
+            fields['body'] = originals.validate
+    elif action == 'poll' and 'body_offset' in data:
+        fields['body_offset'] = int
+        if 'vote_id' in data:
+            fields['vote_id'] = 16
     elif action == 'my-polls':
         if 'closed' in data:
             fields['closed'] = bool
@@ -84,10 +88,11 @@ def open_poll(db, actor, data, event, now):
     elif rule != 'survey' or quorum is not None:
         raise Problem('invalid_fields', 'choose majority with quorum or survey without quorum')
     closes = deadline_after(now, data['duration_seconds'])
-    db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,proposer_id,title,body,
+    size = originals.save(db, event, data['body'])
+    db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,proposer_id,title,body_bytes,
                                      rule,quorum,opened_at,closes_at,previous_poll_id)
                    SELECT ?,?,?,?,coalesce(max(seq),0)+1,?,?,?,?,?,?,?,? FROM polls WHERE {scope}=?''',
-               (event, room, space, data.get('version'), actor, data['title'], data['body'], RULE.index(rule), quorum,
+               (event, room, space, data.get('version'), actor, data['title'], size, RULE.index(rule), quorum,
                 now, closes, previous, data[scope]))
     db.executemany('INSERT INTO poll_voters VALUES (?,?)', ((event, voter) for voter in voters))
     return event, dict(poll_id=event, closes_at=closes, eligible_count=len(voters), rule=rule,
@@ -112,7 +117,8 @@ def mutate(db, actor, action, data, event, now):
         raise Problem('already_voted', 'your vote is final; check poll', 409)
     if choice not in ('yes', 'no', 'abstain'):
         raise Problem('invalid_fields', 'choose yes, no or abstain')
-    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?,?)', (poll, actor, event, CHOICE.index(choice), data.get('body')))
+    size = originals.save(db, event, data['body']) if 'body' in data else None
+    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?,?)', (poll, actor, event, CHOICE.index(choice), size))
     return poll, dict(poll_id=poll, choice=choice, closes_at=row['closes_at'])
 
 
@@ -212,24 +218,41 @@ def query(db, actor, action, data, now, page):
             params += (anchor[0],)
         return summaries(page(db, sql + ' ORDER BY p.seq DESC LIMIT ?', params, cursor='poll_id'), now)
     poll = data['poll_id']
-    row = db.execute(f'SELECT {SUMMARY},p.body,mine.reason my_reason{VISIBLE} AND p.poll_id=?',
-                     (actor, poll)).fetchone()
+    row = db.execute(f'SELECT {SUMMARY},p.body_bytes{VISIBLE} AND p.poll_id=?', (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
     result = dict(row)
     describe(result, now)
+    # The same audience governs both the ballot and every subsequent read of its reason.
+    reveal = result['closed'] and not row['cancelled_at']
+    sql = '''SELECT member_id,choice,event_id AS vote_id,body_bytes FROM poll_votes
+             WHERE poll_id=? AND (? OR member_id=?)'''
+    params = (poll, reveal, actor)
+    if 'body_offset' in data:
+        if 'vote_id' not in data:
+            return originals.detail(db, result, data['body_offset'], ref='poll_id')
+        vote = db.execute(sql + ' AND event_id=?', params + (data['vote_id'],)).fetchone()
+        if not vote or not vote['body_bytes']:
+            raise Problem(*MISSING)
+        return originals.detail(db, vote, data['body_offset'], ref='vote_id')
+
     result['visibility'] = 'named_in_space_after_close' if row['space_id'] else 'named_in_group_after_close'
     result['voter_ids'] = [r[0] for r in db.execute(
         'SELECT member_id FROM poll_voters WHERE poll_id=? ORDER BY member_id', (poll,))]
-    # Even unanimous turnout must not expose another ballot before the deadline.
+    votes = result['votes'] = [dict(r) for r in db.execute(sql + ' ORDER BY member_id', params)]
+    fields = [(result, 'poll_id', 'body')]
+    counts = dict(yes=0, no=0, abstain=0)
+    for vote in votes:
+        vote['choice'] = CHOICE[vote['choice']]
+        counts[vote['choice']] += 1
+        if vote['body_bytes'] is None:
+            del vote['body_bytes']
+            vote['reason'] = None
+        else:
+            fields.append((vote, 'vote_id', 'reason'))
+    originals.pack(db, fields)
     if row['cancelled_at']:
         result.update(outcome='cancelled', visibility='own_vote_only')
-    elif result['closed']:
-        votes = [dict(r) for r in db.execute('''SELECT member_id,choice,reason FROM poll_votes
-                                                WHERE poll_id=? ORDER BY member_id''', (poll,))]
-        counts = dict(yes=0, no=0, abstain=0)
-        for vote in votes:
-            vote['choice'] = CHOICE[vote['choice']]
-            counts[vote['choice']] += 1
-        result.update(votes=votes, counts=counts, outcome=outcome(result, **counts))
+    elif reveal:
+        result.update(counts=counts, outcome=outcome(result, **counts))
     return result

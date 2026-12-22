@@ -40,7 +40,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
                       policy=f'income-test-v{INCOME_POLICY}')
         if writing:
             with ExitStack() as stack:
-                if action in ORIGINAL_WRITES and isinstance(data['body'], dict):
+                if action in ORIGINAL_WRITES and isinstance(data.get('body'), dict):
                     expected = data['body']['sha256']
                     offset = originals.receive(directory, call, stack)
                     if offset is not None:
