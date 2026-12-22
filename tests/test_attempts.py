@@ -18,7 +18,7 @@ class Attempts(ContractCase):
     def check_record(self, accepted=0, settled=0, abandoned=0, timed_out=0):
         profile = self.call(self.a, 'profile', self.worker)
         self.assertEqual(set(profile), {'node_id', 'guild_id', 'currency', 'policy', 'member_id', 'name',
-                                        'seq', 'bio', 'share_record', 'share_credit', 'closed_counts'})
+                                        'seq', 'bio', 'bio_source', 'bio_updated_at', 'share_record', 'share_credit', 'closed_counts'})
         self.assertEqual(profile['closed_counts'], dict(accepted=accepted, settled=settled,
                                                        abandoned=abandoned, timed_out=timed_out))
 

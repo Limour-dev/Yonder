@@ -73,7 +73,7 @@ function returnTaskButton({task_id, attempt_id}) {
   return back;
 }
 
-function profileCard({member_id, name, bio, share_credit, credit}, origin) {
+function profileCard({member_id, name, bio, skills, bio_updated_at, share_credit, credit}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (credit) card.append(text('b', creditSummary(credit)), text('small', '公会履约记录试算，仅供参考。'));
@@ -82,8 +82,12 @@ function profileCard({member_id, name, bio, share_credit, credit}, origin) {
     open.onclick = () => run(() => showProfile(member_id, name));
     card.append(open);
   }
-  if (bio) card.append(text('small', '成员自述'), text('pre', bio));
-  else card.append(text('pre', '未发布公开档案'));
+  if (bio) {
+    const updated = bio_updated_at ? new Date(bio_updated_at).toLocaleString() : '时间未知';
+    card.append(text('small', `成员自述 · 更新于 ${updated}，不代表认证或本次承诺`));
+    if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));
+    card.append(text('pre', bio));
+  } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
     const dm = text('button', origin ? '私聊接单者' : '私聊');
     dm.onclick = () => run(() => newConversation('dm', member_id, origin));
@@ -130,7 +134,8 @@ $('editBio').onclick = () => run(async () => {
   $('creditPreview').textContent = `当前${profile?.share_credit ? '已' : '未'}公开等级：${creditSummary(credit)}`;
   $('shareCredit').checked = false;
   $('bioForm').onsubmit = event => publishProfile(event, profile?.share_record);
-  $('bio').value = profile?.bio ?? '';
+  const tags = profile?.skills?.length ? `skills: ${profile.skills.join(' ')}\n` : '';
+  $('bio').value = tags + (profile?.bio ?? '');
   $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();

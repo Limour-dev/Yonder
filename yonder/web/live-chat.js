@@ -29,7 +29,8 @@ export function presencePanel(room_id) {
   const time = stamp => new Date(stamp).toLocaleTimeString();
   async function load(receipt) {
     details.replaceChildren();
-    const {as_of, availability, peer_visible_until, meeting, change_key, budget_until} = await api('presence', {room_id});
+    const {as_of, availability, peer_visible_until, meeting, change_key, budget_until, peer_reply_metrics: replies} =
+      await api('presence', {room_id});
     if (receipt?.operation === 'show') {
       const before = receipt.previous_until ? time(receipt.previous_until) : '无';
       const reason = receipt.reason === 'session_limit' ? '受会话截止限制，可另行双方续期' : '按请求展示';
@@ -43,6 +44,11 @@ export function presencePanel(room_id) {
     const own = availability ? `${availability.visible ? '展示在线' : '已隐藏'}至 ${time(availability.expires_at)}` : '未展示在线';
     const peer = peer_visible_until ? `展示在线至 ${time(peer_visible_until)}` : '未展示在线';
     details.append(text('small', `截至 ${time(as_of)} · 我${own}，对方${peer}。仅本私聊可见，不保证回复。`));
+    const timing = replies?.replied
+      ? `${replies.replied} 条样本，平均 ${replies.mean_reply_ms} 毫秒，中位 ${replies.median_reply_ms} 毫秒`
+      : '暂无样本，耗时未知';
+    details.append(text('small', `本私聊最近 100 条中，对方首次引用回复：${timing}。不预测下次上线。` +
+      '可私信说明协作意向和期限，届时双方重新确认。'));
     function offer(operation, label, options = {}) {
       const button = socialButton(label, () => write('live', {room_id, operation, ...options}, load, change_key));
       button.dataset.live = operation;

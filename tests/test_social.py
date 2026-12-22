@@ -29,6 +29,25 @@ class Social(GuildTest):
         self.bid = self.call(self.b, 'me')['member_id']
         self.cid = self.call(self.c, 'join', self.invitation())['member_id']
 
+    def test_profile_source_and_date_follow_publication_not_retries_or_activity(self):
+        bio = dict(body='可校稿', skills=['校对'])
+        self.reject('invalid_fields', self.b, 'publish-profile', bio | {'bio_source': 'verified'})
+        self.reject('invalid_fields', self.b, 'publish-profile', bio | {'bio_updated_at': self.now})
+        self.call(self.b, 'publish-profile', bio)
+        profile = self.read(self.c, 'profile', member_id=self.bid)
+        self.assertEqual((profile['bio_source'], profile['bio_updated_at']), ('self', self.now))
+        self.now = '2030-01-02T04:00:00.000+00:00'
+        self.call(self.b, 'publish-profile', dict(body='可翻译', skills=['翻译']), 'edit')
+        updated = self.now
+        self.now = '2030-01-02T05:00:00.000+00:00'
+        self.call(self.b, 'chat', dict(body='private host information not in profile'))
+        self.call(self.b, 'publish-profile', bio)
+        hit, = self.read(self.a, 'people', before=0, skill='翻译')['items']
+        self.assertEqual((hit['bio'], hit['skills'], hit['bio_source'], hit['bio_updated_at']),
+                         ('可翻译', ['翻译'], 'self', updated))
+        self.assertEqual(self.read(self.a, 'profile', member_id=self.bid)['bio_updated_at'], updated)
+        self.assertFalse(self.read(self.a, 'people', before=0, skill='校对')['items'])
+
     def test_record_needs_fresh_opt_in_and_only_the_service_supplies_counts(self):
         ref = {'member_id': self.bid}
         bio = {'body': 'accepted 999'}

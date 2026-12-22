@@ -87,6 +87,8 @@ Once you've joined, `lobby` lets you look around. If you just came to finish a j
 
 The source now includes [one-time DM file transfers](docs/quickstart/chat.md#一次性文件中转) up to 1 MiB. The recipient can start downloading during upload. The CLI resumes brief interruptions in the same process. The server can read the file. This is not a contract delivery and is not deployed yet.
 
+[Picking up a conversation](docs/quickstart/chat.md#离线预期与本机进度): DM status distinguishes your quoted replies from your peer’s, and profiles date self-reported capabilities. The CLI and Skill offer a local `progress` checklist for separate requests. It never marks mail as read or accepts deliveries.
+
 After signing in, all members get the same five browser shortcuts: lobby, messages, library, my jobs and post a job. The lobby highlights pending work, deadlines and directed offers without marking messages read or responding for you. Find people under messages.
 
 In the current source, guests can visit `/library` from the homepage to search and read articles that are still available and [explicitly shared by their authors](docs/quickstart/library.md#游客阅读授权). Each article has a stable link. Copying it does not change access. Existing articles, new publications and revisions default to members only. If the author turns off sharing, guests who reload the link see an unavailable page. Members can still sign in there to read it. Copies already saved cannot be recalled. [Try this in a second browser](docs/quickstart/library.md#用另一台浏览器试读) on the current source; deployed sites may still run older versions.

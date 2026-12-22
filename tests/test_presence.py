@@ -69,6 +69,42 @@ class TemporaryDM(GuildTest):
         data = dict(room_id=self.room) | options
         return execute(self.path, who, 'context', data, clock=lambda: self.now, presence=self.live)['context']
 
+    def test_only_explicit_first_replies_in_this_dm_window(self):
+        hello, = self.context(self.b)['unread_ids']
+        empty = self.signal(self.a)['peer_reply_metrics']
+        self.assertEqual(empty, dict(sampled=1, replied=0, mean_reply_ms=None, median_reply_ms=None))
+
+        def send(who, delay, target=None):
+            self.now += delay
+            data = dict(room_id=self.room, body='意向至明日，届时双方重确认')
+            if target:
+                data['reply_to_id'] = target
+            return self.call(who, 'send', data, str(self.now))['message_id']
+
+        send(self.a, 10, hello)  # self-quote
+        send(self.b, 20)  # a turn is not a reply
+        first = send(self.b, 70, hello)
+        send(self.b, 1, hello)  # follow-up
+        question = send(self.a, 9, first)
+        send(self.b, 301, question)
+        status = self.signal(self.a)
+        self.assertEqual(status['peer_reply_metrics'],
+                         dict(sampled=3, replied=2, mean_reply_ms=201, median_reply_ms=200.5))
+        self.assertEqual(status['reply_metrics']['mean_reply_ms'], 10)
+        self.assertEqual(self.signal(self.b)['reply_metrics']['multiple_replies'], 1)
+        third = send(self.a, 10)
+        send(self.b, 2000, third)
+        self.assertEqual(self.signal(self.a)['peer_reply_metrics']['median_reply_ms'], 301)
+        self.assertIsNone(self.signal(self.a)['meeting'])
+        self.assertNotIn('peer_read_seq', status)
+        cid = self.call(self.c, 'join', self.invitation())['member_id']
+        other = self.call(self.a, 'dm', dict(member_id=cid, body='elsewhere'), 'other')['room_id']
+        self.assertEqual(self.signal(self.a, room=other)['peer_reply_metrics'], empty)
+        self.denied('not_found', self.c)
+        for _ in range(99):
+            send(self.b, 1)
+        self.assertEqual(self.signal(self.a)['peer_reply_metrics'], empty | {'sampled': 0})
+
     def test_context_pages_shared_originals_and_private_boundaries(self):
         self.call(self.c, 'join', self.invitation())
         group = self.call(self.a, 'group', dict(member_ids=[self.b_id], title='private'))['room_id']

@@ -111,6 +111,16 @@ def execute(data, compact, detail, after_output):
         if action == 'resolve':
             return 200, {'ids': data['object_ids']}
 
+    if action == 'progress':
+        if not member:
+            raise ValueError('missing member.key')
+        raw = sys.stdin.buffer.read(8193) if data['operation'] == 'save' else None
+        try:
+            status, result = brief.local_progress(home, refs.scope, data, raw)
+        except OSError:
+            return 1, dict(error='progress_unavailable', hint='check private progress.sqlite3; verify originals with context')
+        return status, refs.render(action, result) if compact and status == 200 else result
+
     if action == 'relay':
         if not member:
             raise ValueError('missing member.key')
@@ -131,6 +141,7 @@ def execute(data, compact, detail, after_output):
             if action in ('context', 'wake', 'wait'):
                 def remember():
                     wait_client.observed_key(home, refs.scope, context['room']['room_id'], context['change_key'])
+                    brief.observe_dm(home, refs.scope, context)
                 if after_output is None:
                     remember()
                 else:

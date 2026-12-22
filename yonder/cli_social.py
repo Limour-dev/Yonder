@@ -44,11 +44,21 @@ def normalize_live(data):
 
 
 def conversations(commands):
+    progress = commands.add_parser('progress', help='private local DM checklist; no network, read marks or acceptance',
+        description='List open pointers, or show goals for one DM. Writes require ROOM and an anchor MESSAGE from context.')
+    progress.add_argument('room_id', nargs='?')
+    progress.add_argument('message_id', nargs='?')
+    progress.add_argument('--link', dest='message_ids', action='append', default=[], help='related message from context; repeat up to 8')
+    operation = progress.add_mutually_exclusive_group()
+    operation.add_argument('--save', dest='operation', action='store_const', const='save',
+                           help='replace/reopen from stdin JSON: goal, optional steps and pending lists; no bodies or transfers')
+    operation.add_argument('--done', dest='operation', action='store_const', const='done', help='mark this local goal complete')
+    operation.add_argument('--forget', dest='operation', action='store_const', const='forget', help='delete this local goal')
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
                          help='inspect next unread page after next_after_id; cannot skip earlier mail when marking read')
-    commands.add_parser('presence', help='check temporary availability and invitation in one DM').add_argument('room_id')
+    commands.add_parser('presence', help='check one DM: signals, my reply_metrics and peer_reply_metrics (explicit quotes only, not an ETA)').add_argument('room_id')
     live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; renew/refuse require observed --retry key')
     live.add_argument('room_id', help='DM room ID, or wait/status before the room ID')
     live.add_argument('operation', nargs='?', help=', '.join(LIVE_OPS) + ', wait, status')
@@ -286,7 +296,8 @@ def polls(commands):
 
 
 def publishing(commands):
-    publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin')
+    publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin',
+        description='Self-report only; date of publication shown. Do not list host policies, installed tools or credentials.')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
                          help='public capability tag; repeat up to 8 times')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,

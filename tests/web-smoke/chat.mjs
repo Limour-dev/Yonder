@@ -36,6 +36,7 @@ chatTest('Voluntary DM availability and private invitations across Web and CLI',
   await check(`!q('checkPresence')`);
   await click('#inbox button');
   await click('#checkPresence');
+  await check(`q('proposal').textContent.includes('暂无样本，耗时未知') && q('proposal').textContent.includes('双方重新确认')`);
   assert.ok(!status().peer_visible_until);
   await click('[data-live=show]');
   assert.ok(status().peer_visible_until);
@@ -61,6 +62,10 @@ chatTest('Voluntary DM availability and private invitations across Web and CLI',
   await click('[data-live=leave]');
   assert.equal(status().meeting.state, 'ended');
   assert.equal(cli(['unread', room_id]).items.length, 1);
+  const ask = cli(['send', room_id, '--retry', 'ask'], 'question');
+  peer(['send', room_id, '--reply-to', ask.message_id, '--retry', 'answer'], 'reply');
+  await click('#checkPresence');
+  await check(`q('proposal').textContent.includes('对方首次引用回复：1 条样本') && q('proposal').textContent.includes('中位')`);
   await click('#publicRoom');
   await check(`!q('checkPresence') && !q('proposal').textContent`);
 });

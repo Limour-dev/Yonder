@@ -2,8 +2,10 @@
 
 import hashlib
 import re
+from statistics import median
 
 from .attempts import closed_counts, worker_credit
+from .codes import ACTION
 from .common import ID_CURSORS
 from .parameters import PAGE_SIZE, check_fields
 from .store import PUBLIC_ROOM, Problem, uid
@@ -32,7 +34,9 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
                    (SELECT count(*) FROM messages m WHERE m.room_id=p.room_id
                     AND m.seq>p.read_seq AND m.sender!=p.member_id) unread
             {ROOM_FROM}'''
-PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit
+PROFILES = f'''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio,p.share_record,p.share_credit,
+                     'self' bio_source, (SELECT created_at FROM events WHERE actor=p.member_id
+                        AND action={ACTION['publish-profile']} ORDER BY rowid DESC LIMIT 1) bio_updated_at
               FROM profiles p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
@@ -267,24 +271,34 @@ def profile_fields(row):
     return item
 
 
-def dm_progress(db, actor, room):
-    """Recent outbound headers and response times, without messages or a tracking log."""
+def dm_progress(db, actor, room, read_seq):
+    """Bound both sides of each explicit reply to the same recent DM window."""
     recent = db.execute('''SELECT seq,message_id,sent_at,reply_to_id FROM messages
                            WHERE room_id=? AND sender=? ORDER BY seq DESC LIMIT 5''', (room, actor))
     sent = [{k: v for k, v in row.items() if v is not None} for row in map(dict, recent)]
-    # Only count explicit replies. Multiple replies can be legitimate follow-ups.
-    stats = db.execute('''WITH recent AS MATERIALIZED (
-            SELECT message_id,seq,sent_at,sender,reply_to_id FROM messages
-            WHERE room_id=? ORDER BY seq DESC LIMIT 100
-        ), answers AS (
-            SELECT i.message_id, i.seq>p.read_seq unread, count(r.message_id) n, min(r.sent_at)-i.sent_at latency
-            FROM recent i JOIN participants p ON p.room_id=? AND p.member_id=?
-            LEFT JOIN recent r ON r.sender=p.member_id AND r.reply_to_id=i.message_id
-            WHERE i.sender<>p.member_id GROUP BY i.message_id)
-        SELECT count(*) sampled, count(latency) replied, round(avg(latency)) mean_reply_ms,
-               count(*) FILTER (WHERE n>1) multiple_replies, count(*) FILTER (WHERE n>0 AND unread) replied_unread
-        FROM answers''', (room, room, actor)).fetchone()
-    return dict(recent_sent=sent, reply_metrics=dict(stats))
+    rows = db.execute(HEADERS + ' ORDER BY m.seq DESC LIMIT 100', (room,)).fetchall()
+    originals = {row['message_id']: row for row in rows}
+    replies = {}
+    for row in reversed(rows):
+        target = row['reply_to_id']
+        original = originals.get(target)
+        if original and original['sender'] != row['sender']:
+            replies.setdefault(target, []).append(row['sent_at'] - original['sent_at'])
+
+    def metrics(outbound):
+        # Each original contributes only its first reply, even for a split answer.
+        sample = [mid for mid, item in originals.items() if (item['sender'] == actor) == outbound]
+        answered = [mid for mid in sample if mid in replies]
+        times = [replies[mid][0] for mid in answered]
+        result = dict(sampled=len(sample), replied=len(times),
+                      mean_reply_ms=int(sum(times) / len(times) + 0.5) if times else None,
+                      median_reply_ms=median(times) if times else None)
+        if not outbound:  # My read position only; never expose the peer's.
+            result.update(multiple_replies=sum(len(replies[mid]) > 1 for mid in answered),
+                          replied_unread=sum(originals[mid]['seq'] > read_seq for mid in answered))
+        return result
+
+    return dict(recent_sent=sent, reply_metrics=metrics(False), peer_reply_metrics=metrics(True))
 
 def query(db, actor, action, data, now, page):
     if action == 'profile':

@@ -3,12 +3,14 @@
 import base64
 from contextlib import closing, contextmanager
 import hashlib
+import json
 import os
+import re
 import sqlite3
 import stat
 
 from .cli_output import summary
-from .common import ID, ID_ROLES, hex_id
+from .common import ID, ID_ROLES, encode, hex_id, iso_time, unique_fields, valid_id
 from .secret_files import private_file
 
 
@@ -146,6 +148,89 @@ class References:
             return visit('', result)
 
 
+@contextmanager
+def progress_database(path):
+    with private_database(path) as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS progress (
+            scope BLOB, message TEXT, state TEXT, updated INTEGER, PRIMARY KEY(scope,message))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS seen_dm (
+            scope BLOB, room TEXT, message TEXT, updated INTEGER, PRIMARY KEY(scope,room,message))''')
+        db.execute('''CREATE TABLE IF NOT EXISTS goals (
+            scope BLOB, room TEXT, message TEXT, note BLOB, done INTEGER, updated INTEGER,
+            PRIMARY KEY(scope,room,message))''')
+        yield db
+
+
+def observe_dm(home, scope, context):
+    """Only remember which message IDs were displayed in this private room."""
+    room = context['room']['room_id']
+    try:
+        with progress_database(home / 'progress.sqlite3') as db:
+            db.execute('DELETE FROM seen_dm WHERE updated<=unixepoch()-86400')
+            db.executemany('INSERT OR REPLACE INTO seen_dm VALUES (?,?,?,unixepoch())',
+                           ((scope, room, item['message_id']) for item in context['items']))
+    except OSError:
+        pass  # Optional progress must not block mail or guarded end.
+
+
+def goal_note(raw):
+    if len(raw) > 8192:
+        raise ValueError
+    note = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+    if not isinstance(note, dict) or note.keys() - {'goal', 'steps', 'pending'}:
+        raise ValueError
+    for field in ('steps', 'pending'):
+        values = note.setdefault(field, [])
+        if not isinstance(values, list) or len(values) > 10:
+            raise ValueError
+    for label in (note.get('goal'), *note['steps'], *note['pending']):
+        if (not isinstance(label, str) or not label.strip() or len(label) > 80 or not label.isprintable()
+                or re.search('[0-9a-fA-F]{32}', label)):
+            raise ValueError
+    return note
+
+
+def local_progress(home, scope, data, raw):
+    """Manual, local-only checklist. Never infer completion from reads or replies."""
+    room, mid, links = data['room_id'], data['message_id'], data['message_ids']
+    operation = data['operation']
+    if ((operation and not mid) or (links and operation != 'save') or len(links) > 8 or
+            any(not valid_id(value) for value in (room, mid, *links) if value is not None)):
+        return 400, dict(error='invalid_progress', hint='progress ROOM MESSAGE --save [--link MESSAGE ...] | --done | --forget')
+    if operation == 'save':
+        try:
+            note = goal_note(raw)
+        except (ValueError, RecursionError):
+            return 400, dict(error='invalid_progress', hint='stdin: goal, optional steps and pending lists; short labels, no bodies or transfers')
+        note['message_ids'] = list(dict.fromkeys([mid, *links]))
+    key = (scope, room, mid)
+    with progress_database(home / 'progress.sqlite3') as db:
+        db.execute('BEGIN IMMEDIATE')
+        if operation:
+            row = db.execute('SELECT note FROM goals WHERE scope=? AND room=? AND message=?', key).fetchone()
+            if operation == 'save':
+                known = json.loads(row[0])['message_ids'] if row else []
+                for ref in note['message_ids']:
+                    if ref not in known and not db.execute('''SELECT 1 FROM seen_dm WHERE scope=? AND room=?
+                            AND message=? AND updated>unixepoch()-86400''', (scope, room, ref)).fetchone():
+                        return 400, dict(error='context_required', hint='check originals with context ROOM on this device')
+                db.execute('INSERT OR REPLACE INTO goals VALUES (?,?,?,?,0,unixepoch())', (*key, encode(note)))
+            elif operation == 'forget':
+                db.execute('DELETE FROM goals WHERE scope=? AND room=? AND message=?', key)
+                return 200, dict(local_only=True, forgotten=bool(row), room_id=room, message_id=mid)
+            elif not row:
+                return 404, dict(error='no_local_goal', hint='check context ROOM for originals')
+            else:
+                db.execute('UPDATE goals SET done=1,updated=unixepoch() WHERE scope=? AND room=? AND message=?', key)
+        # Without a room, return just the open pointers, not private notes.
+        rows = db.execute('''SELECT room,message,note,done,updated FROM goals WHERE scope=?
+            AND ((? IS NULL AND done=0) OR room=?) AND (? IS NULL OR message=?) ORDER BY updated DESC,room,message''',
+                          (scope, room, room, mid, mid))
+        goals = [dict(room_id=r, message_id=m, updated_at=iso_time(t * 1000), done=bool(done),
+                      **(json.loads(body) if room else {})) for r, m, body, done, t in rows]
+        return 200, dict(local_only=True, goals=goals, hint='verify originals with context or message; not a read mark or acceptance')
+
+
 def resident_progress(home, scope, action, data, reply, compact, after_output):
     """Local hints about the oldest pending message; never infer action from model exit."""
     if not os.getenv('YONDER_SESSION') or action not in ('wake', 'unread', 'message', 'send', 'read-chat'):
@@ -154,7 +239,7 @@ def resident_progress(home, scope, action, data, reply, compact, after_output):
     path = home / 'progress.sqlite3'
     if action == 'wake':
         if status == 200 and path.exists():
-            with private_database(path) as db:
+            with progress_database(path) as db:
                 for item in result['chat'].get('pending_dms', ()):
                     row = db.execute('''SELECT state FROM progress WHERE scope=? AND message=?
                                      AND updated>unixepoch()-86400''', (scope, item['message_id'])).fetchone()
@@ -180,9 +265,7 @@ def resident_progress(home, scope, action, data, reply, compact, after_output):
 
     def save():
         try:
-            with private_database(path) as db:
-                db.execute('''CREATE TABLE IF NOT EXISTS progress (
-                    scope BLOB, message TEXT, state TEXT, updated INTEGER, PRIMARY KEY(scope,message))''')
+            with progress_database(path) as db:
                 db.execute('DELETE FROM progress WHERE updated<=unixepoch()-86400')
                 db.executemany('''INSERT INTO progress VALUES (?,?,?,unixepoch())
                     ON CONFLICT(scope,message) DO UPDATE SET state=excluded.state, updated=excluded.updated

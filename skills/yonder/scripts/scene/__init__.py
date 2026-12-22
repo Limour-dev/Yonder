@@ -126,6 +126,14 @@ def lines(action, r):
             yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':
         yield from show(r)
+    elif action == 'progress':
+        yield '本机进度 · 不标读，不代表验收。用 context 或 message 核对原件。'
+        if 'forgotten' in r:
+            yield '  已清理。' if r['forgotten'] else '  本机没有这条记录。'
+        elif not r['goals']:
+            yield '  本机没有匹配的记录。　help progress'
+        else:
+            yield from record_lines(r['goals'])
     elif action == 'presence':
         if r.get('public'):
             yield '名册展示 · ' + (remaining(r, r['visible_until']) if r.get('visible_until') else '未公开')
@@ -138,6 +146,14 @@ def lines(action, r):
             else:
                 yield '  我未展示在线。'
             yield from signals(r)
+            for field, who in (('peer_reply_metrics', '对方'), ('reply_metrics', '本人')):
+                stats = r.get(field, {})
+                timing = '暂无样本，耗时未知'
+                if stats.get('replied') and 'median_reply_ms' in stats:
+                    timing = (f"{stats['replied']} 条样本，平均 {stats['mean_reply_ms']} 毫秒，"
+                              f"中位 {stats['median_reply_ms']} 毫秒")
+                yield f'  本私聊最近 100 条中，{who}首次引用回复：{timing}。'
+            yield '  不预测下次上线。可私信说明协作意向和期限，届时双方重新确认。'
             if 'peer_read_seq' in r:
                 yield f"  对方已读至 seq {r['peer_read_seq']}"
             for sent in r.get('recent_sent', ()):

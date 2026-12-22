@@ -273,12 +273,13 @@ class Presence:
         if action == 'presence':
             result = self.snapshot(slot, channel, actor, peer, now) | target
             if room:
-                result.update(peer_id=peer, unread=social.membership(db, actor, room, count_unread=True)['unread'])
+                membership = social.membership(db, actor, room, count_unread=True)
+                result.update(peer_id=peer, unread=membership['unread'])
                 if (channel.meeting and channel.meeting['state'] == 'accepted' and
                         all(channel.leases.get(who, {}).get('share_read') and channel.leases[who]['visible']
                             for who in (actor, peer))):
                     result['peer_read_seq'] = social.membership(db, peer, room)['read_seq']
-                result.update(social.dm_progress(db, actor, room))
+                result.update(social.dm_progress(db, actor, room, membership['read_seq']))
                 result.setdefault('meeting', None)
             return result
 

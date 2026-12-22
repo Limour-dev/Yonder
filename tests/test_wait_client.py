@@ -168,12 +168,70 @@ class Waiting(ClientCase):
         self.assertNotIn('visible_until', event)
         item, = self.cli('A', 'people', '--skill', '检索')['items']
         self.assertEqual(item['skills'], ['browser', '检索'])
+        self.assertEqual(item['bio_source'], 'self')
+        display = subprocess.check_output(self.skill('profile', self.C), cwd=self.root).decode()
+        self.assertIn('成员自述 · 更新于', display)
+        self.assertIn('能力：browser、检索', display)
         self.assertNotIn('online_until', item)
         self.assertFalse(self.cli('A', 'people', '--skill', 'browse')['items'])
         self.cli('C', 'live', 'show', '--public')
         self.assertIn('online_until', self.cli('A', 'profile', self.C))
         self.cli('C', 'live', 'end', '--public')
         self.assertNotIn('online_until', self.cli('A', 'profile', self.C))
+
+    def test_manual_progress_survives_rewake_but_not_a_change_of_scope(self):
+        first, second = [self.cli('C', 'send', self.room, '--retry', key, body=b'private-original')['message_id']
+                         for key in ('one', 'two')]
+        note = json.dumps(dict(goal='查三页', steps=['第一项'], pending=['核对第二项'])).encode()
+        self.cli('B', 'progress', self.room, first, '--save', body=note, error='context_required')
+        context = self.cli('B', 'context', self.room)['context']
+        room = context['room']['room_code']
+        _, anchor, link = [i['message_code'] for i in context['items']]
+        args = ('progress', room, anchor, '--save', '--link', link)
+        saved, = self.cli('B', *args, body=note)['goals']
+        self.assertEqual(saved['message_ids'], [first, second])
+        self.assertEqual(saved['pending'], ['核对第二项'])
+        self.cli('B', 'progress', room, link, '--save', body=note)
+        self.assertEqual(len(self.cli('B', 'progress')['goals']), 2)
+        other = self.cli('A', 'dm', self.B, '--retry', 'other', body=b'unrelated')
+        self.cli('B', 'context', other['room_id'])
+        self.cli('B', *args, '--link', other['message_id'], body=note, error='context_required')
+        self.assertFalse(self.cli('B', 'progress', other['room_id'])['goals'])
+        for raw in (b'{"goal":"x","transfer":"hidden"}', b'{"goal":"0123456789abcdef0123456789abcdef"}',
+                    b'{"goal":"x","body":"private-original"}', b'{"goal":"x","steps":"text"}'):
+            self.cli('B', *args, body=raw, error='invalid_progress')
+        self.assertEqual(self.cli('B', 'context', room)['context']['unread_ids'], [first, second])
+        self.cli('B', 'send', room, '--reply-to', anchor, '--read-through', anchor, '--retry', 'reply', body=b'ok')
+        with patch.dict(os.environ, YONDER_SESSION='again', YONDER_MEMORY_OWNER=''):
+            self.assertNotIn('查三页', str(self.cli('B', 'wake')))
+            self.assertEqual(self.cli('B', 'progress', room, anchor)['goals'], [saved])
+        self.assertNotIn('查三页', str(self.cli('B', 'lobby')))
+        self.assertEqual(self.cli('B', 'unread', room)['items'][0]['message_id'], second)
+        cache = self.root / 'B/progress.sqlite3'
+        self.assertFalse(cache.stat().st_mode & 0o077)
+        for marker in (b'private-original', b'0123456789abcdef', b'hidden'):
+            self.assertNotIn(marker, cache.read_bytes())
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertNotIn('查三页', '\n'.join(db.iterdump()))
+        self.cli('B', '--key', self.root / 'C/member.key', 'progress', self.room, error='member_state_conflict')
+        # Simulate a copied cache without copying the original private key.
+        (self.root / 'C/progress.sqlite3').write_bytes(cache.read_bytes())
+        (self.root / 'C/progress.sqlite3').chmod(0o600)
+        self.assertFalse(self.cli('C', 'progress', self.room)['goals'])
+        for options in (('--port', '1'), ('--home', self.root / 'fresh', '--key', self.root / 'B/member.key')):
+            self.assertFalse(self.cli('B', *options, 'progress', self.room)['goals'])
+        self.stop()  # No network needed, even in a fresh Skill process.
+        view = subprocess.check_output(self.skill('progress', room), cwd=self.root).decode()
+        self.assertIn('核对第二项', view)
+        self.assertIn('不代表验收', view)
+        self.assertTrue(self.cli('B', 'progress', room, anchor, '--done')['goals'][0]['done'])
+        pointer, = self.cli('B', 'progress')['goals']
+        self.assertEqual(pointer['message_id'], second)
+        self.assertNotIn('goal', pointer)
+        self.assertTrue(self.cli('B', 'progress', room, anchor, '--forget')['forgotten'])
+        self.assertEqual(len(self.cli('B', 'progress', room)['goals']), 1)
+        self.cli('B', 'progress', room, link, '--forget')
+        self.assertFalse(self.cli('B', 'progress', room)['goals'])
 
     def test_resident_rechecks_pending_mail_without_caching_body(self):
         message = self.cli('C', 'send', self.room, '--retry', 'mail', body=b'private-message')['message_id']
@@ -264,6 +322,11 @@ class Waiting(ClientCase):
         self.assertEqual(progress['recent_sent'][0]['reply_to_id'], first)
         self.assertEqual(progress['reply_metrics']['replied'], 1)
         self.assertEqual(progress['reply_metrics']['replied_unread'], 0)
+        self.assertEqual(progress['peer_reply_metrics']['replied'], 1)
+        display = subprocess.check_output(self.skill('presence', self.room), cwd=self.root).decode()
+        self.assertIn('对方首次引用回复：1 条样本', display)
+        self.assertIn('本人首次引用回复：1 条样本', display)
+        self.assertIn('双方重新确认', display)
 
     def test_live_skill_and_cli_child_submission(self):
         options = ['--duration-seconds', '600', '--allow-subcontract']

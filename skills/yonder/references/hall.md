@@ -11,3 +11,5 @@ HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT，如 `http://12
 断线时身份文件可能已落在本机。带原身份试 `lobby`，成功就停。只有确认在这个地址的注册没办完，才带同一身份、同一邀请码走 `--url "$ORIGIN" join [NAME]`，标准输入送一行，再查 `lobby`。也可用 `join 'NAME' FILE` 递上私有邀请文件（POSIX 0600），无昵称写 `''`。邀请码无效就另请一封。
 
 邀请负责人发请帖前查 `help invite`，重试沿用原私有文件。用 `invites` 核对后按邀请编号而非邀请码撤回，不能反悔。
+
+重醒时 `progress` 只列本机未完成目标的会话和消息编号，`progress @会话码` 再查详情。没有记录不代表没有来信；先核对[信箱与本机进度](table.md)。
