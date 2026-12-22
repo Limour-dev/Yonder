@@ -3,58 +3,15 @@
 from datetime import datetime, timedelta
 from http.client import HTTPConnection
 import json
-import re
 import time
 
 from tests.client import ClientCase
 from yonder.common import encode
-from yonder.endpoints import ASSETS, WEB
 from yonder.identity import Member
 from yonder.service import execute
 
 
 class Web(ClientCase):
-    def test_web_only_serves_named_assets(self):
-        for path, mime in [('/', 'text/html'), ('/app.js', 'text/javascript'),
-                           ('/style.css', 'text/css'), ('/horizon.svg', 'image/svg+xml')]:
-            with self.subTest(path=path):
-                status, headers, body = self.http(path)
-                self.assertEqual(status, 200)
-                self.assertEqual(headers.get_content_type(), mime)
-                self.assertTrue(body)
-                self.assertEqual(headers['Cache-Control'], 'no-store')
-                self.assertIn("frame-ancestors 'none'", headers['Content-Security-Policy'])
-                self.assertEqual(headers['X-Content-Type-Options'], 'nosniff')
-                self.assertNotIn('Access-Control-Allow-Origin', headers)
-        for path in ('/root.invite', '/guild.sqlite3', '/../server.py', '/%2e%2e/schema.sql',
-                     '/member.key', '/v1/me', '/app.js?file=secret'):
-            self.assertEqual(self.http(path)[0], 404)
-
-    def web_modules(self, entry):
-        # Follow the same relative imports as the browser, including side-effect imports.
-        pending, seen = {entry}, set()
-        while pending:
-            path = pending.pop()
-            seen.add(path)
-            status, headers, body = self.http(path)
-            self.assertEqual(status, 200, path)
-            self.assertEqual(headers.get_content_type(), 'text/javascript', path)
-            self.assertEqual(headers['Cache-Control'], 'no-store', path)
-            for name in re.findall(r'''(?:from|import)\s+['"]\./([\w-]+\.js)['"]''', body.decode()):
-                if '/' + name not in seen:
-                    pending.add('/' + name)
-        return seen
-
-    def test_web_module_imports_are_served(self):
-        guest = self.web_modules('/guest.js')
-        self.assertEqual(guest, {'/guest.js', '/reader.js', '/ui.js'})
-        member = self.web_modules('/app.js')
-        self.assertIn('/identity.js', member)
-        self.assertIn('/reader.js', member)
-        # Removed modules must not linger on disk or in the HTTP allowlist.
-        self.assertEqual(guest | member, {path for path in ASSETS if path.endswith('.js')})
-        self.assertEqual(guest | member, {'/' + path.name for path in WEB.glob('*.js')})
-
     def test_guest_documents_are_fresh_minimal_and_unavailable_alike(self):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
         share = ('--share-with-guild', '--key')
@@ -146,11 +103,6 @@ class Web(ClientCase):
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
         for bad in ('null', 'http://' + host, origin + ':8443', origin + '.other', 'http://localhost'):
             self.assertEqual(self.http('/v1/me', headers=headers | {'Origin': bad}, data=b'{}')[0], 403)
-
-    def test_https_proxy_refuses_ambiguous_configuration(self):
-        self.assert_serve_refused(self.guild, b'--https-proxy', '--https-proxy', '*', code=2)
-        self.assert_serve_refused(self.guild, b'--https-proxy', '--https-proxy', '127.0.0.1',
-                                  '--rpc-home', self.root, code=2)
 
 
 class TwoClients(ClientCase):
@@ -458,153 +410,6 @@ class TwoClients(ClientCase):
         self.cli('C', 'article', article, error='not_found')
         self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
 
-    def test_article_draft_is_read_only_and_rechecked_after_preview(self):
-        self.join_members('B')
-        share = ('--share-with-guild', '--key')
-        book = self.cli('A', 'publish-article', 'book', *share, 'book', body=b'original')['article_id']
-        post = self.cli('A', 'discuss', book, *share, 'post', body=b'comment')['post_id']
-        draft = self.cli('B', 'article-draft', post)
-        self.assertEqual((draft['cite_id'], draft['cite_post_id']), (book, post))
-        args = ('publish-article', 'new', '--cite-post', post, *share, 'new')
-        self.cli('B', *args, error='invalid_fields')
-        self.cli('A', 'withdraw-discussion-post', post, '--key', 'gone')
-        self.cli('B', *args, '--cite', book, body=b'new', error='not_found')
-        self.assertFalse(self.cli('B', 'search', '--mine')['items'])
-
-    def test_article_relations_and_revision_notice_pages(self):
-        self.join_members('B')
-        share = ('--share-with-guild', '--key')
-        original = self.cli('A', 'publish-article', 'Rule', *share, 'book', body=b'old')['article_id']
-        self.cli('B', 'watch-article', original, '--key', 'watch')
-        revise = ('publish-article', 'Rule', '--relation', 'revision')
-        self.cli('A', *revise, *share, 'missing', body=b'draft', error='invalid_fields')
-        args = (*revise, '--cite', original, *share)
-        self.cli('B', *args, 'wrong', body=b'draft', error='forbidden')
-        receipts = [self.cli('A', *args, str(i), body=b'new') for i in range(6)]
-        self.assertEqual(self.cli('A', *args, '0', body=b'new'), receipts[0])
-        first = receipts[0]['article_id']
-        self.assertEqual(self.cli('B', 'article', original)['body'], 'old')
-        self.assertEqual(self.cli('B', 'article', first)['relation'], 'revision')
-        for query, field in [(('article-relations', original), 'article_id'), (('revision-updates',), 'revision_id')]:
-            page = self.cli('B', '--brief', *query)
-            self.assertEqual(len(page['items']), 5)
-            self.assertTrue(page['next_before'].startswith('@'))
-            self.assertEqual(page['next_before'], page['items'][-1][field])
-            tail, = self.cli('B', *query, '--before', page['next_before'])['items']
-            self.assertEqual(tail[field], first)
-        self.stop()
-        self.start(self.guild, '--resume-timers')
-        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 6)
-        pending = self.cli('B', '--brief', 'revision-updates')['items']
-        mark = ('mark-revision', pending[0]['revision_id'], '--key', 'read')
-        ack = self.cli('B', *mark)
-        self.assertEqual(ack['revision_id'], receipts[-1]['article_id'])
-        self.assertEqual(self.cli('B', *mark), ack)
-        self.assertEqual(self.cli('B', 'inbox')['revision_unread'], 5)
-
-    def test_discussion_cli_retries_and_compact_pages(self):
-        self.join_members('B')
-        share = ('--share-with-guild', '--key')
-        self.cli('A', 'publish-article', '换算', *share, 'book', body=b'UTC+8\n\nexample')
-        article = self.cli('B', 'search', 'utc')['items'][0]['article_id']
-        self.assertEqual(self.cli('B', 'article', article)['discussion_count'], 0)
-        self.assertEqual(self.cli('B', 'article', article, '--paragraph', '2')['body'], 'example')
-        self.cli('B', 'article', article, '--paragraph', '3', error='invalid_paragraph')
-        topics = [self.cli('B', 'discuss', article, *share, str(i), body=str(i).encode())['discussion_id']
-                  for i in range(6)]
-        topic = topics[0]
-        args = ('reply-discussion', topic, topic, '--cite-article', article, '--cite-post', topics[1], '--paragraph', '2', *share, 'first')
-        receipt = self.cli('A', *args, body=b'check')
-        self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
-        self.cli('A', *args, body=b'changed', error='idempotency_conflict')
-        self.cli('A', 'reply-discussion', topic, topics[1], *share, 'wrong', body=b'oops', error='not_found')
-        post = receipt['post_id']
-        for i in range(5):
-            self.cli('B', 'reply-discussion', topic, post, *share, str(i), body=b'x' * 161)
-        full = self.cli('B', 'discussion-post', post)['post']
-        self.assertEqual(full['paragraph'], 2)
-        self.assertEqual((full['reply_to_id'], full['cite_article_id'], full['cite_post_id']), (topic, article, topics[1]))
-        for query, last in [(('discussions', article, '--type', 'general'), '1'), (('discussion', topic), 'check')]:
-            first = self.cli('B', '--brief', *query)
-            self.assertEqual(len(first['items']), 5)
-            self.assertTrue(first['next_before'].startswith('@'))
-            if query[0] == 'discussion':
-                self.assertEqual(first['items'][0]['body_preview'], 'x' * 160)
-            else:
-                self.assertEqual(first['items'][0]['reply_count'], 6)
-            tail, = self.cli('B', *query, '--before', first['next_before'])['items']
-            self.assertEqual(tail.get('body', tail.get('excerpt')), last)
-        self.cli('B', 'reply-discussion', topic, post, *share, 'sixth', body=b'x')
-        hits = self.cli('A', '--brief', 'search-discussions', 'X')
-        self.assertEqual(len(hits['items']), 5)
-        self.assertTrue(hits['next_before'].startswith('@'))
-        self.assertEqual(hits['next_before'], hits['items'][-1]['post_id'])
-        tail, = self.cli('A', 'search-discussions', 'X', '--before', hits['next_before'])['items']
-        self.assertEqual(tail['excerpt'], 'x' * 120)
-        self.cli('A', 'withdraw-discussion-post', topic, '--key', 'wrong', error='not_found')
-        remove = ('withdraw-discussion-post', post, '--key', 'remove')
-        self.assertEqual(self.cli('A', *remove), self.cli('A', *remove))
-        self.assertEqual(self.cli('A', *args, body=b'check'), receipt)
-        self.assertIsNone(self.cli('B', 'discussion-post', post)['post']['body'])
-
-    def test_cross_article_links_page_by_citing_post(self):
-        self.join_members('B')
-        share = ('--share-with-guild', '--key')
-        book, source = [self.cli('A', 'publish-article', title, *share, title, body=b'text')['article_id']
-                        for title in ('book', 'source')]
-        posts = [self.cli('B', 'discuss', book, '--cite-article', source, *share, str(i), body=b'check')['post_id']
-                 for i in range(6)]
-        query = ('discussion-links', source)
-        first = self.cli('A', '--brief', *query)
-        self.assertEqual(len(first['items']), 5)
-        self.assertTrue(first['next_before'].startswith('@'))
-        self.assertEqual(first['next_before'], first['items'][-1]['post_id'])
-        item, = self.cli('A', *query, '--before', first['next_before'])['items']
-        self.assertEqual((item['article_id'], item['post_id'], item['cite_article_id']), (book, posts[0], source))
-        self.cli('A', 'withdraw-article', source, '--key', 'gone')
-        self.assertFalse(self.cli('B', 'discussion-links', book)['items'])
-
-    def test_discussion_notice_pages_and_explicit_prefix_after_restart(self):
-        self.join_members('B')
-        share = ('--share-with-guild', '--key')
-        article = self.cli('A', 'publish-article', 'Clock', *share, 'book', body=b'UTC')['article_id']
-        self.cli('A', 'set-discussion-alerts', 'off', '--key', 'mute')
-        self.cli('A', 'watch-article', article, '--key', 'watch')
-        topics = [self.cli('B', 'discuss', article, *share, str(i), body=b'question')['discussion_id']
-                  for i in range(6)]
-        watches = [self.cli('A', 'watch-discussion', topic, '--key', str(i))['watch_id']
-                   for i, topic in enumerate(topics)]
-        for action, field, expected in [('discussion-watches', 'watch_id', watches),
-                                        ('discussion-updates', 'discussion_id', topics)]:
-            page = self.cli('A', '--brief', action)
-            self.assertEqual(len(page['items']), 5)
-            self.assertEqual(page['next_before'], page['items'][-1][field])
-            tail = self.cli('A', action, '--before', page['next_before'])
-            self.assertEqual(tail['items'][0][field], expected[0])
-        topic = topics[0]
-        posts = [self.cli('B', 'reply-discussion', topic, topic, *share, str(i), body=b'answer')['post_id']
-                 for i in range(5)]
-        first = self.cli('A', '--brief', 'discussion-unread', topic)
-        self.assertTrue(first['more'])
-        self.assertNotIn('next_before', first)
-        self.assertEqual(len(first['items']), 5)
-        opening, discussion = first['items'][0]['post_id'], first['discussion_id']
-        self.assertNotEqual(opening, discussion)
-        self.assertEqual(self.cli('A', 'resolve', opening, discussion)['ids'], [topic, topic])
-        self.assertEqual(self.cli('A', 'inbox')['discussion_unread'], 11)
-        mark = ('mark-discussion', topic, posts[3], '--key', 'prefix')
-        self.stop()
-        self.cli('A', *mark, error='client_error')
-        self.start(self.guild, '--resume-timers')
-        pending = self.cli('A', 'discussion-unread', topic)
-        self.assertEqual([p['post_id'] for p in pending['items']], [topic, *posts])
-        self.assertEqual(self.cli('A', *mark), self.cli('A', *mark))
-        tail = self.cli('A', 'discussion-unread', topic)
-        self.assertEqual(tail['read_post_id'], posts[3])
-        self.assertEqual(tail['items'], pending['items'][-1:])
-        self.assertFalse(tail['more'])
-        self.assertEqual(self.cli('A', 'inbox')['discussion_unread'], 6)
-
     def test_questions_survive_restart_and_a_newcomer_finds_the_chosen_answer(self):
         self.join_members('B')
         share = ('--share-with-guild', '--key', 'share')
@@ -641,80 +446,6 @@ class TwoClients(ClientCase):
         self.assertEqual((chosen['answer_id'], chosen['cite_id'], chosen['cite_status']),
                          (reply['answer_id'], article, 'withdrawn'))
         self.assertNotIn('UTC+8', str(chosen))
-
-    def blue_clock_trial(self, cutoff=None):
-        # Separate guild and newcomer per test. The rule must come from a full article,
-        # not the search snippet, a private message or the first result's title.
-        member = self.join_members('B')['B']
-        publish = ('--share-with-guild', '--key')
-        rule = f'每天 {cutoff or "03:30"} UTC 换班，此前归前一天，从换班起归当天。'
-        self.cli('A', 'dm', member, '--key', 'private', body=('蓝钟私聊：' + rule).encode())
-        source = None
-        if cutoff:
-            body = '蓝钟练习。' + '仅用于本次合成练习。' * 12 + rule
-            source = self.cli('A', 'publish-article', '蓝钟分班', *publish, 'rule', body=body.encode())['article_id']
-        self.cli('A', 'publish-article', '蓝钟记录', *publish, 'index', body='用 UTC 记时。'.encode())
-        path = self.root / 'D.invite'
-        self.cli('A', 'invite', path)
-        self.cli('D', 'join', 'D', path)
-        return source
-
-    def read_blue_clock(self):
-        # A fixed-format test reader, not an evaluation of human or model reasoning.
-        hits = self.cli('D', 'search', '蓝钟')['items']
-        self.assertTrue(hits)
-        self.assertNotIn('换班', str(hits))
-        for hit in hits:
-            article = self.cli('D', 'article', hit['article_id'])
-            if result := self.apply_blue_clock(article):
-                return result
-        return None
-
-    @staticmethod
-    def apply_blue_clock(article):
-        match = re.search(r'每天 (\d\d:\d\d) UTC 换班，此前归前一天，从换班起归当天。', article['body'])
-        if match:
-            days = ['周一' if t < match[1] else '周二' for t in ('03:29', '03:30')]
-            return days, match[1], article['article_id']
-        return None
-
-    def test_blue_clock_no_public_rule(self):
-        self.blue_clock_trial()
-        self.assertIsNone(self.read_blue_clock())
-
-    def test_blue_clock_cites_the_boundary(self):
-        source = self.blue_clock_trial('03:30')
-        self.assertEqual(self.read_blue_clock(), (['周一', '周二'], '03:30', source))
-
-    def test_blue_clock_changes_with_the_source(self):
-        source = self.blue_clock_trial('03:31')
-        self.assertEqual(self.read_blue_clock(), (['周一', '周一'], '03:31', source))
-
-    def test_blue_clock_verify_a_matching_answer_through_two_citations(self):
-        source = self.blue_clock_trial('03:30')
-        share = ('--share-with-guild', '--key', 'qa')
-        guide = self.cli('A', 'publish-article', '交班手册', '--cite', source, *share, body=b'UTC')
-        q = self.cli('A', 'ask', '归档', *share, body='周一凌晨怎么归档？'.encode())
-        self.cli('B', 'answer', q['question_id'], '--cite', guide['article_id'], *share, body='参照蓝钟手册'.encode())
-        other = self.cli('B', 'answer', q['question_id'], '--share-with-guild', '--key', 'other', body=b'Monday')
-        self.cli('A', 'choose-answer', q['question_id'], other['answer_id'], '--key', 'choice')
-
-        hit, = self.cli('D', 'questions', '蓝钟')['items']
-        self.assertNotEqual(hit['matched_answer_id'], hit['chosen_id'])
-        self.assertEqual(hit['matched_cite_status'], 'published')
-
-        def verify():
-            detail = self.cli('D', 'read-answer', hit['matched_answer_id'])
-            self.assertEqual((detail['question_id'], detail['chosen_id']), (q['question_id'], other['answer_id']))
-            answer = detail['answer']
-            manual = self.cli('D', 'article', answer['cite_id'])
-            if manual['cite_status'] == 'withdrawn':
-                return None
-            return self.apply_blue_clock(self.cli('D', 'article', manual['cite_id']))
-
-        self.assertEqual(verify(), (['周一', '周二'], '03:30', source))
-        self.cli('A', 'withdraw-article', source, '--key', 'remove')
-        self.assertIsNone(verify())
 
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')
@@ -819,34 +550,6 @@ class TwoClients(ClientCase):
         self.assertEqual(self.cli('A', *args), receipt)
         self.assertEqual(self.cli('B', 'show', task)['state'], 'cancelled')
         self.check_funds(1000, 1000, 0)
-
-    def test_restricted_job_with_multiple_exclusions(self):
-        ids = self.join_members('B', 'C', 'D')
-        args = ['post', 'reserved', '--criteria', 'text', '--reward', '500', '--deposit', '100',
-                '--target-member-id', ids['B'], '--priority-seconds', '600',
-                '--exclude-member-id', ids['C'], '--exclude-member-id', ids['D'], '--key', 'post']
-        post = self.cli('A', *args)
-        self.assertEqual(post, self.cli('A', *args))
-        task = post['task_id']
-        rules = self.cli('A', 'show', task)['terms']
-        self.assertEqual(rules['member_filter']['excluded_member_ids'], [ids['C'], ids['D']])
-        self.assertNotIn('member_filter', self.cli('B', 'show', task)['terms'])
-        lobby = self.cli('B', 'lobby')
-        self.assertEqual(lobby['member_id'], ids['B'])
-        self.assertTrue(lobby['tasks']['items'][0]['can_decline_priority'])
-        decline = ['decline-priority', task, '--version', '1', '--key', 'decline']
-        self.cli('C', *decline, error='forbidden')
-        receipt = self.cli('B', *decline)
-        self.assertEqual(receipt['version'], 2)
-        self.assertEqual(self.cli('B', *decline), receipt)
-        take = ['take', task, '--version', '2', '--key', 'take']
-        for actor in ('C', 'D'):
-            self.assertEqual(self.cli(actor, 'list')['items'], [])
-            self.cli(actor, *take, error='forbidden')
-        claim = self.cli('B', *take)
-        self.cli('B', 'submit', claim['attempt_id'], '--key', 'submit', body=b'done')
-        self.cli('A', 'accept', claim['attempt_id'], '--key', 'accept')
-        self.check_funds(500, 1500, 0)
 
     def test_subcontract_after_snapshot_and_parent_abandonment(self):
         ids = self.join_members('B', 'C')

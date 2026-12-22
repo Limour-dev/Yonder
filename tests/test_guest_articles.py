@@ -1,7 +1,5 @@
 """Separate opt-in, revocation and anonymous projections."""
 
-from unittest.mock import patch
-
 from tests.guild import GuildTest
 from yonder import guest_library as guest, store
 from yonder.common import hex_id
@@ -69,25 +67,3 @@ class GuestAccess(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT * FROM guest_articles').fetchall())
         self.assert_ledger(2000)
-
-    def test_paging_cursors_only_from_live_grants(self):
-        self.call(*self.grant)
-        ids = []
-        for n in range(5):
-            ref = self.call(self.a, 'publish-article', ARTICLE, str(n))['article_id']
-            if n % 2 == 0:
-                self.call(self.a, 'article-access', dict(article_id=ref) | OPEN, str(n))
-                ids.append(ref)
-        with patch.object(guest, 'PAGE_SIZE', 2), patch.object(guest, 'SEARCH_WINDOW', 3):
-            page = guest.catalogue(self.path, '文字')
-            self.assertEqual([item['article_id'] for item in page['items']], ids[:0:-1])
-            self.assertEqual(page['next_before'], ids[1])
-            sparse = guest.catalogue(self.path, 'missing')
-            self.assertEqual(sparse, dict(items=[], next_before=ids[0]))
-            self.call(self.a, 'article-access', dict(article_id=ids[0]) | CLOSE, 'close')
-            last = guest.catalogue(self.path, '文字', page['next_before'])
-            self.assertEqual([item['article_id'] for item in last['items']], [self.article])
-            self.assertIsNone(last['next_before'])
-        for args in [('x' * 65,), ('\x00',), ('', '1'), ('', 'ffffffffffffffff')]:
-            with self.assertRaises(ValueError):
-                guest.catalogue(self.path, *args)

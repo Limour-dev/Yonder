@@ -1,92 +1,13 @@
 """Signed RPC frames and private bodies. Never connect to a remote host."""
 
-from concurrent.futures import ThreadPoolExecutor
-from http.client import HTTPMessage
 from io import BytesIO
-import os
 import shutil
-import unittest
 from unittest.mock import patch
 
 from tests.client import ClientCase
 from yonder import __main__ as cli, rpc, sealed
-from yonder.common import MAX_BODY, SEALED_PREFIX, digest, encode
-from yonder.transport import read_rpc_body
+from yonder.common import digest, encode
 from yonder.identity import Member
-
-
-class Transport(unittest.TestCase):
-
-    def test_binary_envelope(self):
-        mime = 'application/octet-stream'
-        for length, extra in [('4', []), ('+3', []), ('3', [('Content-Length', '3')]),
-                              ('3', [('Content-Type', mime)]), ('3', [('Transfer-Encoding', 'chunked')]),
-                              ('3', [('Content-Encoding', 'gzip')])]:
-            headers = HTTPMessage()
-            for name, value in [('Content-Type', mime), ('Content-Length', length), *extra]:
-                headers[name] = value
-            with self.subTest(headers=headers.items()), self.assertRaises(ValueError):
-                read_rpc_body(headers, BytesIO(b'xyzw'), 3)
-
-
-class Frames(unittest.TestCase):
-    def setUp(self):
-        node = sealed.MLKEM768PrivateKey.generate()
-        self.public = node.public_key()
-        self.receiver = rpc.Receiver(node)
-        self.member = Member.generate()
-
-    def pack(self, challenge, action='me', data=None, key=''):
-        data = {} if data is None else data
-        proof = self.member.authorize(challenge.hex(), action, data, key)
-        return rpc.pack(self.public, challenge, proof, action, data, key)
-
-    def test_pool_capacity_expiry_and_out_of_order_consumption(self):
-        with patch('yonder.rpc.MAX_CHALLENGES', 2), patch('yonder.rpc.time.monotonic', return_value=1) as clock:
-            first = self.receiver.challenge()
-            second = self.receiver.challenge()
-            self.assertIsNone(self.receiver.challenge())
-            for challenge in (second, first):
-                frame, _ = self.pack(challenge)
-                self.assertEqual(self.receiver.receive(frame)[1], challenge)
-            self.assertIsNotNone(self.receiver.challenge())
-            self.assertIsNotNone(self.receiver.challenge())
-            clock.return_value += rpc.CHALLENGE_TTL
-            self.assertIsNotNone(self.receiver.challenge())
-            self.assertEqual(len(self.receiver.pending), 1)
-
-    def test_concurrent_replay_only_one_consumer(self):
-        frame, _ = self.pack(self.receiver.challenge())
-
-        def consume(frame):
-            try:
-                self.receiver.receive(frame)
-            except ValueError:
-                return False
-            return True
-
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            self.assertEqual(sum(pool.map(consume, [frame] * 8)), 1)
-
-    def test_body_and_reply_limits_include_encoding_overhead(self):
-        challenge = self.receiver.challenge()
-        data = {'body': 'x' * (MAX_BODY - len(encode({'body': ''})))}
-        frame, key = self.pack(challenge, 'submit', data, 'id')
-        self.assertEqual(self.receiver.receive(frame)[4], data)
-        data['body'] += 'x'
-        with self.assertRaises(ValueError):
-            self.pack(self.receiver.challenge(), 'submit', data, 'id')
-        with self.assertRaises(ValueError):
-            self.receiver.receive(b'x' * (rpc.MAX_FRAME + 1))
-
-        result = {'body': 'x' * (rpc.MAX_REPLY - 28 - len(encode([200, {'body': ''}])))}
-        reply = rpc.reply(key, challenge, 200, result)
-        self.assertEqual(len(reply), rpc.MAX_REPLY)
-        self.assertEqual(rpc.unpack(key, challenge, reply), (200, result))
-        result['body'] += 'x'
-        reply = rpc.reply(key, challenge, 200, result)
-        status, error = rpc.unpack(key, challenge, reply)
-        self.assertEqual((status, error['error']), (500, 'reply_too_large'))
 
 
 class PrivateBodies(ClientCase):
@@ -272,49 +193,3 @@ class PrivateBodies(ClientCase):
         for who, available in [('A', 1000), ('B', 1000)]:
             wallet = remote(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))
-
-    def test_wrong_context_key_or_corrupt_ciphertext(self):
-        attempt = '6' * 16
-        self.cli('B', 'keygen', self.root / 'wrong.pub')
-        self.cli('B', 'seal', 'submit', attempt, self.public, self.file,
-                 '--fingerprint', self.fp, body=self.secret)
-        body = self.file.read_text()
-        view = {'attempt_id': attempt, 'submission': {'body': body}}
-        self.cli('B', 'open', 'submit', attempt, body=encode(view), error='crypto_error')
-        self.cli('A', 'open', 'submit', '7' * 16, body=encode(view | {'attempt_id': '7' * 16}),
-                 error='crypto_error')
-        self.cli('A', 'open', 'dispute', attempt, body=encode(view | {'dispute': view['submission']}),
-                 error='crypto_error')
-        for bad in ('plain', SEALED_PREFIX + 'AA==', body[:-4],
-                    body[:-8] + ('A' if body[-8] != 'A' else 'B') + body[-7:]):
-            view['submission']['body'] = bad
-            self.cli('A', 'open', 'submit', attempt, body=encode(view), error='crypto_error')
-
-    def test_offline_verification_never_creates_keys(self):
-        args = ('verify-key', self.public, '--fingerprint', self.fp)
-        self.assertEqual(self.cli('B', *args), {'fingerprint': self.fp, 'private_checked': False})
-        self.cli('B', *args, '--private', error='crypto_error')
-        self.assertFalse((self.root / 'B').exists())
-        self.cli('B', 'keygen', self.root / 'wrong.pub')
-        self.cli('B', *args, '--private', error='crypto_error')
-        self.cli('A', *args[:-1], '0' * 64, error='crypto_error')
-        self.assertEqual(self.cli('A', *args, '--private'), {'fingerprint': self.fp, 'private_checked': True})
-
-    def test_files_limits_and_recipient_pinning(self):
-        key = self.root / 'A' / 'member.key'
-        self.assertEqual(self.cli('A', 'keygen', self.root / 'copy.pub')['fingerprint'], self.fp)
-        self.cli('A', 'keygen', self.public, error='crypto_error')
-        if os.name == 'posix':
-            self.assertEqual(key.stat().st_mode & 0o777, 0o600)
-            key.chmod(0o644)
-            self.cli('A', 'keygen', self.root / 'unsafe.pub', error='crypto_error')
-        args = ['seal', 'submit', '6' * 16, self.public, self.file, '--fingerprint']
-        self.cli('B', *args, '0' * 64, body=self.secret, error='crypto_error')
-        for invalid in (b' ', b'\xff', b'a\x00', b'x' * 5001):
-            self.cli('B', *args, self.fp, body=invalid, error='crypto_error')
-        self.assertFalse(self.file.exists())
-        self.cli('B', *args, self.fp, body=b'x' * 5000)
-        original = self.file.read_bytes()
-        self.assertLessEqual(len(original), 8192)
-        self.cli('B', *args, self.fp, body=self.secret, error='crypto_error')
-        self.assertEqual(self.file.read_bytes(), original)

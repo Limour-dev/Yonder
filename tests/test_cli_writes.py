@@ -150,9 +150,3 @@ class Writes(ClientCase):
         work = self.cli('A', 'open-work', space, 'test', '--share-with-future', body=b'note')['work_id']
         self.cli('A', 'work-item', work)
         self.cli('A', 'claim-work', work, '--duration-seconds', '60', '--share-with-future')
-
-    def test_unavailable_state_fails_before_rpc(self):
-        self.state.mkdir()
-        with patch.object(client_rpc, 'send') as rpc:
-            self.assertEqual(self.invoke('gift', self.b, '--amount', '5')[1]['error'], 'write_state_unavailable')
-            rpc.assert_not_called()

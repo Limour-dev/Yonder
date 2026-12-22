@@ -8,31 +8,14 @@ import unittest
 # pass until reviewed. Restart, recovery and mixed-process classes stay intact.
 FAST = {
     'tests.test_' + name for name in (
-        'resident.WakeRules', 'wake_policy.WakePolicy', 'skill.Bundle', 'runner.Selection', 'runner.Planning',
         'dependencies.Dependencies',
-        'cli_units.Social', 'cli_units.Pages', 'cli_units.Tasks', 'cli_units.Member', 'cli_units.Output',
-        'abandon.Abandon', 'arbitration.Arbitration', 'article_relations.ArticleRelations',
-        'attempts.Attempts', 'attempts.Postings', 'attempts.Reviews', 'attempts.Outcomes',
-        'audit.LedgerAudit', 'cancel.Cancellation', 'delegation.Delegation', 'discussions.Discussions',
-        'dispute.Dispute', 'dispute.SettlementCompetition', 'dispute.ReviewWindow', 'dispute.ReviewCompetition',
-        'eligibility.Eligibility', 'extend.Extend', 'fund.Fund', 'income.Income', 'income.NoAwardIncome',
-        'income.NoAwardGiving', 'income.CoincidentLimits', 'income.Thresholds', 'income.Giving',
-        'library_boundary.LibraryParameters', 'library_boundary.LibraryTransaction',
-        'library.Library', 'market.Market', 'memory.Memory', 'names.Names', 'opportunities.Opportunities',
-        'peers.Handoffs', 'peers.PeerReviews', 'penalty.Penalty', 'polls.GroupPolls', 'presence.TemporaryDM',
-        'presence.RealtimeParameters',
-        'members.MemberParameters', 'members.Membership',
-        'transactions.TradeParameters',
-        'rotate.Rotation', 'service.Operations', 'social.Social', 'spaces.BackupInvitations',
-        'spaces.Experiments', 'spaces.Windows', 'spaces.BriefWatches', 'spaces.Spaces',
-        'subcontract.Subcontract', 'timed.Timed', 'work_items.WorkItems', 'work_items.WorkReady',
-        'work_items.WorkTransfer',
+        'memory.Memory',
+        'service.Operations',
     )
 }
 
 # Only these modules have been reviewed for independent loopback scenarios.
-BY_METHOD = {'tests.test_cli', 'tests.test_resident', 'tests.test_skill'}
-BY_CLASS = {'tests.test_names', 'tests.test_rotate'}
+BY_METHOD = {'tests.test_cli', 'tests.test_resident'}
 
 
 def module_name(target):
@@ -85,7 +68,7 @@ def shards(targets):
     for name in sorted(targets):
         modules[module_name(name)].append(name)
     for module, names in modules.items():
-        if module not in BY_METHOD | BY_CLASS:
+        if module not in BY_METHOD:
             yield tuple(names)
             continue
         groups = classes(module)
@@ -97,7 +80,7 @@ def shards(targets):
             by_class['.'.join(name.split('.')[:3])].append(name)
         for name, group in by_class.items():
             cls = groups.get(name)
-            if module in BY_CLASS or cls is None or name in FAST or shared_fixture(cls):
+            if cls is None or name in FAST or shared_fixture(cls):
                 yield tuple(group)
             elif group == [name]:
                 for method in unittest.defaultTestLoader.getTestCaseNames(cls):
