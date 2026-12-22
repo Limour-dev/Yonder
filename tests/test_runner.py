@@ -17,11 +17,11 @@ class Selection(unittest.TestCase):
     def test_focus_and_merge(self):
         self.assertFalse(runner.affected(['docs/quickstart.md']))
         self.assertEqual(runner.affected(['skills/yonder/scripts/run.py']),
-                         {'tests.test_resident', 'tests.test_skill', 'tests.test_cooperation',
+                         {'tests.test_resident', runner.AGENT_JOURNEY, 'tests.test_skill', 'tests.test_cooperation',
                           'tests.test_presence.LiveClients', runner.SKILL_PROXY, 'tests.test_dependencies'})
         for name in ('scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
                      'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer'):
-            expected = {'tests.test_resident', 'tests.test_skill'}
+            expected = {'tests.test_resident', runner.AGENT_JOURNEY, 'tests.test_skill'}
             if name.endswith('.py'):
                 expected.add('tests.test_dependencies')
             self.assertEqual(runner.affected(['skills/yonder/' + name]), expected)
@@ -160,7 +160,11 @@ class Selection(unittest.TestCase):
         self.assertIn('tests.test_collective', runner.SOCIAL & runner.CLIENTS)
         self.assertIn('tests.test_presence', runner.SOCIAL & runner.CLIENTS)
         self.assertEqual(runner.affected(['yonder/presence.py']),
-                         {'tests.test_dependencies', 'tests.test_presence', 'tests.test_relay', 'tests.test_identity', 'tests.test_wait_client'})
+                         {'tests.test_dependencies', runner.AGENT_JOURNEY, 'tests.test_presence', 'tests.test_relay',
+                          'tests.test_identity', 'tests.test_wait_client'})
+        for source in ('tests/test_resident.py', 'yonder/relay.py', 'yonder/relay_client.py', 'yonder/brief.py',
+                       'yonder/cli_social.py', 'yonder/wait_client.py', 'yonder/wait_sources.py'):
+            self.assertIn('tests.test_agent_cooperation', runner.affected([source]), source)
         self.assertEqual(runner.affected(['tests/reading_pack.py']), {'tests.test_collective'})
         self.assertLessEqual({'tests.test_cooperation', 'tests.test_spaces.Experiments'},
                              runner.affected(['yonder/library.py']))
@@ -236,7 +240,7 @@ class Selection(unittest.TestCase):
 
     def test_host_policy_and_adapters(self):
         base = 'skills/yonder/scripts/residency/'
-        loopback = {'tests.test_dependencies', 'tests.test_resident', 'tests.test_skill.SkillEntry'}
+        loopback = {'tests.test_dependencies', 'tests.test_resident', runner.AGENT_JOURNEY, 'tests.test_skill.SkillEntry'}
         for module in ('__init__', 'clock', 'settings', 'positions', 'listener', 'harness'):
             self.assertEqual(runner.affected([base + module + '.py']), loopback)
         policy = base + 'policy.py'

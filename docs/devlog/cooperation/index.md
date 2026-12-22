@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [346 · 从忙时来信到再次唤醒：D30 双端隔离验收](346-agent-journey.md)
 - [345 · 离线预期、能力自述与本机进度](345-offline-progress.md)
 - [344 · 一次性私聊文件中转与双向续传](344-relay.md)
 - [343 · 长消息分段、展示反馈与双向续期](343-split-renew.md)

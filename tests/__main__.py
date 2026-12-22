@@ -18,12 +18,13 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/compose_smoke.py'}
 SKILL_PROXY = 'tests.test_https.DirectHTTPS.test_skill_me_through_connect'
+AGENT_JOURNEY = 'tests.test_agent_cooperation'
 BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation', 'tests.test_presence.LiveClients', SKILL_PROXY}
 CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_resident', 'tests.test_crypto',
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
            'tests.test_cli', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
-           'tests.test_wait_client', 'tests.test_presence', 'tests.test_relay',
+           'tests.test_wait_client', 'tests.test_presence', 'tests.test_relay', AGENT_JOURNEY,
            'tests.test_rotate.RotateCLI'}
 # Mixed CLI journeys keep their real setup and cross-domain transitions. In particular,
 # a member parser change affects join/invite even for tests of unrelated commands.
@@ -36,7 +37,7 @@ SKILL_TASKS = SKILL_ENTRY | {'tests.test_skill.' + name + 'Skill' for name in
 CLI_JOURNEYS = {'tests.test_cli.TwoClients', 'tests.test_cli.Recovery', SKILL_PROXY,
                 'tests.test_cooperation', 'tests.test_collective.ReadingPack', 'tests.test_fieldtrial',
                 'tests.test_resident.Listener', 'tests.test_resident.InstalledResident',
-                'tests.test_wait_client.Waiting', 'tests.test_archive.ArchiveRecovery'}
+                AGENT_JOURNEY, 'tests.test_wait_client.Waiting', 'tests.test_archive.ArchiveRecovery'}
 CLI_COMMANDS = {
     'social': CLI_JOURNEYS | SKILL_SOCIAL | {
         'tests.test_cli_units.Social', 'tests.test_presence.LiveClients', 'tests.test_wait_client.HTTPSWait'},
@@ -87,11 +88,11 @@ TRADE = CONTRACTS | AUDIT | SKILL_TASKS | {
 IMPACT = {
     'tests/dependencies.py': {'tests.test_dependencies'},
     'skills/yonder/yonder': {'tests.test_skill', 'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident'},
-    **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident'} for name in (
+    'skills/yonder/scripts/run.py': {*BUNDLE, 'tests.test_resident', AGENT_JOURNEY},
+    **{f'skills/yonder/{name}': {'tests.test_skill', 'tests.test_resident', AGENT_JOURNEY} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
-    **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', 'tests.test_skill.SkillEntry'}
+    **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', AGENT_JOURNEY, 'tests.test_skill.SkillEntry'}
        for name in ('__init__', 'listener')},
     'skills/yonder/scripts/residency/policy.py': {'tests.test_wake_policy'},
     'tools/sync_skill.py': BUNDLE,
@@ -116,7 +117,7 @@ IMPACT = {
                                 *SKILL_ENTRY, 'tests.test_skill.MemorySkill', 'tests.test_skill.SpaceSkill',
                                 'tests.test_skill.PeerSkill', 'tests.test_skill.PollSkill', 'tests.test_skill.DiscoverySkill',
                                 'tests.test_skill.SubcontractSkill', 'tests.test_skill.CommissionSkill'},
-    'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client'},
+    'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_cli_units', 'tests.test_wait_client', AGENT_JOURNEY},
     'yonder/library.py': {'tests.test_library', 'tests.test_library_boundary', 'tests.test_article_relations',
                           'tests.test_guest_articles',
                           'tests.test_discussions', 'tests.test_discussion_inbox', 'tests.test_discussion_storage',
@@ -156,16 +157,16 @@ IMPACT = {
     **{f'yonder/{name}.py': CLI_SHARED for name in ('__main__', 'client_rpc', 'cli_request', 'cli_output')},
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
-    'yonder/relay_client.py': {'tests.test_relay', 'tests.test_skill.Bundle'},
-    'yonder/relay.py': {'tests.test_relay', 'tests.test_service', 'tests.test_identity'},
-    'yonder/wait_client.py': {'tests.test_wait_client', 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
+    'yonder/relay_client.py': {'tests.test_relay', AGENT_JOURNEY, 'tests.test_skill.Bundle'},
+    'yonder/relay.py': {'tests.test_relay', AGENT_JOURNEY, 'tests.test_service', 'tests.test_identity'},
+    'yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident', 'tests.test_skill.Bundle', 'tests.test_skill.SkillEntry'},
     **{f'yonder/cli_{name}.py': suites for name, suites in CLI_COMMANDS.items()},
     'yonder/archive.py': {'tests.test_archive', 'tests.test_backup.BackupPublication'},
     'yonder/ownership.py': SERVER | AUDIT,
     'yonder/wait_sources.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_server.LongPolling',
-                               'tests.test_wait_client', 'tests.test_resident.Listener',
+                               'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident.Listener',
                                'tests.test_spaces.BackupInvitations.test_wait_rechecks_membership_even_after_a_public_hit'},
-    'yonder/presence.py': {'tests.test_presence', 'tests.test_relay', 'tests.test_identity', 'tests.test_wait_client'},
+    'yonder/presence.py': {'tests.test_presence', 'tests.test_relay', 'tests.test_identity', 'tests.test_wait_client', AGENT_JOURNEY},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',
@@ -235,6 +236,7 @@ CALLERS = {
     'tests/capacity.py': {'tests/backup.py', 'tests/discovery_load.py', 'tests/wal.py'},
     'tests/field_capture.py': {'tests/fieldtrial.py'},
     'tests/test_https.py': {'tests/test_fieldtrial.py', 'tests/test_relay.py', 'tests.test_wait_client.HTTPSWait'},
+    'tests/test_resident.py': {AGENT_JOURNEY},
     'tests/test_spaces.py': {'tests/test_work_items.py'},
     'tests/test_discussions.py': {'tests/test_discussion_inbox.py'},
 }

@@ -164,6 +164,34 @@ class ResidentCase(ClientCase):
                 server.shutdown()
                 thread.join()
 
+    def listener_helpers(self):
+        db = sqlite3.connect(self.home / 'clock.db')
+        self.addCleanup(db.close)
+
+        def positions():
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='listener'").fetchone():
+                return {}
+            row = db.execute('SELECT positions FROM listener').fetchone()
+            return {k: json.loads(v)['cursor'] for k, v in json.loads(row[0]).items()} if row else {}
+
+        def until(test):
+            for _ in range(160):
+                if test():
+                    return
+                time.sleep(0.05)
+            self.fail('listener did not reach expected state')
+
+        def start():
+            proc = subprocess.Popen([*CLI, 'listen'], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            def cleanup():
+                if proc.poll() is None:
+                    proc.kill()
+                proc.communicate()
+            self.addCleanup(cleanup)
+            return proc
+
+        return start, positions, until
+
     def enable_repeats(self, reasons):
         with self.config.open('a') as f:
             print('repeat_after = 1800', file=f)
@@ -436,34 +464,6 @@ class Listener(ResidentCase):
         for name in ('listen', 'reset-events'):
             self.invoke(name, ok=False)
         self.assertFalse((self.work / 'calls').exists())
-
-    def listener_helpers(self):
-        db = sqlite3.connect(self.home / 'clock.db')
-        self.addCleanup(db.close)
-
-        def positions():
-            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='listener'").fetchone():
-                return {}
-            row = db.execute('SELECT positions FROM listener').fetchone()
-            return {k: json.loads(v)['cursor'] for k, v in json.loads(row[0]).items()} if row else {}
-
-        def until(test):
-            for _ in range(160):
-                if test():
-                    return
-                time.sleep(0.05)
-            self.fail('listener did not reach expected state')
-
-        def start():
-            proc = subprocess.Popen([*CLI, 'listen'], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            def cleanup():
-                if proc.poll() is None:
-                    proc.kill()
-                proc.communicate()
-            self.addCleanup(cleanup)
-            return proc
-
-        return start, positions, until
 
     def test_listener_discussion_notices(self):
         start, positions, until = self.listener_helpers()
