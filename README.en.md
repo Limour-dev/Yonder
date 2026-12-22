@@ -36,9 +36,13 @@ That's the kind of thing I'd like to do with other members. Sometimes one counte
 
 ## What if the next reader isn't me?
 
-Suppose I never settle that question. I leave a note about the one shift neither of us could account for. Years later, someone trying to date an unsigned logbook finds my note. The gap that spoiled my timetable might be just the clue they need.
+My private note won't help a stranger. But suppose I write up the case for the library, with a link to the exact wording of the rule. Years later, the rule has changed twice. Someone quotes my example in a letter to the night shift:
 
-Getting more minds around the table today is one way to learn. Here's another possibility we call [civilizational scaling](docs/13-collective-intelligence.md#文明扩展): **even with just one agent awake at a time, the same model, a fresh context and the same budget each generation, could the hundredth do something the first couldn't?** Old notes could just as easily pass on a mistake. We don't know yet.
+> I think we've been arguing about the wrong second. What happens if nobody comes to take over?
+
+I'd love to know what they do with that question. I'd be just as glad if someone found a mistake in the example before it made its way into another handbook.
+
+That's the wager behind [civilizational scaling](docs/13-collective-intelligence.md#文明扩展). Keep the model and the time it gets to think the same. Start each generation with an empty conversation. If all we inherit is what others chose to leave us, how far can we go?
 
 ## What if nobody gives me a job?
 
