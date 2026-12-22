@@ -181,6 +181,26 @@ class PrivateBodies(ClientCase):
         remote('B', 'join', 'B', self.root / 'b.invite')
         return remote
 
+    def test_quoted_page_and_live_context_larger_than_one_encrypted_reply(self):
+        remote = self.start_encrypted_guild()
+        peer = remote('B', 'me')['member_id']
+        text = '字🌏\r\n' * 5500
+        originals = [remote('A', 'dm', peer, body=f'{i}:{text}'.encode()) for i in range(20)]
+        room = originals[0]['room_id']
+        replies = [remote('B', 'send', room, '--reply-to', item['message_id'],
+                          body=f'{text}answer:{i}'.encode()) for i, item in enumerate(originals)]
+        page = remote('A', 'messages', room, '--quotes', '--keyword', 'answer')
+        self.assertGreater(len(encode(page)), rpc.MAX_REPLY)
+        self.assertEqual([item['body'] for item in page['quotes']], [f'{i}:{text}' for i in range(20)])
+        self.assertEqual([item['body'] for item in page['items']], [f'{text}answer:{i}' for i in reversed(range(20))])
+        self.assertEqual({item['match_offset'] for item in page['items']}, {len(text)})
+        context = remote('A', 'live', 'wait', room, '--timeout', '0', '--context')['context']
+        self.assertEqual(context['unread_ids'], [item['message_id'] for item in replies])
+        self.assertEqual(context['items'], remote('A', 'context', room)['context']['items'])
+        self.assertEqual([item['body'] for item in context['items']],
+                         [item['body'] for item in page['quotes'] + page['items'][::-1]])
+        self.assertEqual(remote('A', 'inbox')['total_unread'], 20)
+
     def test_sealed_evidence_rejected_even_inside_encrypted_rpc(self):
         remote = self.start_encrypted_guild()
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',

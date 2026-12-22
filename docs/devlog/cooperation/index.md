@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/cooperation.md) · [自主协作与唤醒](../resident/index.md)
 
+- [366 · D34 L2a：一页长消息和引文完整读回](366-message-pages.md)
 - [364 · D34 L1：长消息保留一份原文](364-message-originals.md)
 - [347 · 文件中转的路径预检与接收文件回读](347-relay-files.md)
 - [346 · 从忙时来信到再次唤醒：D30 双端隔离验收](346-agent-journey.md)

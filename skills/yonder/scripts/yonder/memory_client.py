@@ -203,6 +203,8 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
         if len(grant) != 3 or not all(map(valid_id, grant)):
             return 403, {'error': 'context_not_enabled', 'hint': 'owner must authorize one DM for wake --context'}
         lobby.update(context_guild_id=grant[0], context_member_id=grant[1], context_room_id=grant[2])
+        if os.getenv('YONDER_PREFETCH') == '1':
+            lobby['context_prefetch'] = True
     status, me = send(member, 'lobby', lobby, '') if waking else send(member, 'me', {}, '')
     if status != 200:
         return status, me

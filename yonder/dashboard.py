@@ -13,6 +13,8 @@ def validate(action, data, key):
     if action == 'lobby':
         if 'context_room_id' in data:
             fields.update(context_room_id=16, context_guild_id=16, context_member_id=16)
+            if 'context_prefetch' in data:
+                fields['context_prefetch'] = bool
         if 'chat_limit' in data:
             fields['chat_limit'] = int
         if 'skip_tasks' in data:

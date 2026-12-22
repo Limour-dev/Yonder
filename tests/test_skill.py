@@ -577,7 +577,7 @@ class SkillCase(ClientCase):
         text = (result.stderr if error else result.stdout).decode()
         self.assertNotRegex(text, r'^\s*\{')
         if not error and '--detail' not in args:
-            self.assertNotRegex(text, r'_id|\d{4}-\d\d-\d\dT|[0-7][0-9a-f]{15}|^摘录 ·')
+            self.assertNotRegex(text, r'\b[a-z][a-z_]*_ids?\b|\d{4}-\d\d-\d\dT|[0-7][0-9a-f]{15}|^摘录 ·')
         return text
 
     def pair(self):

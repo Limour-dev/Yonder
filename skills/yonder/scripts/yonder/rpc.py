@@ -9,13 +9,12 @@ import time
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .common import MAX_BODY, encode, unique_fields
+from .common import MAX_BODY, MAX_REPLY, encode, unique_fields
 from .sealed import suite
 
 REQUEST = b'yonder:rpc:v1:request:'
 RESPONSE = b'yonder:rpc:v1:response:'
 MAX_FRAME = MAX_BODY + 9216  # HPKE envelope plus member public key and signature
-MAX_REPLY = 2**21
 MAX_CHALLENGES = 4096
 CHALLENGE_TTL = 60
 

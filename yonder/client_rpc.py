@@ -10,6 +10,35 @@ from .transport import TransportError, encrypted_request, parse_origin, request
 
 
 def send(port, origin, public, identity, action, data, key):
+    route = port, origin, public, identity
+    reply = exchange(*route, action, data, key)
+    return complete(route, *reply)
+
+
+def complete(route, status, result):
+    """Keep page order, quotes and read positions from the initial snapshot."""
+    if status != 200:
+        return status, result
+    page = result.get('context', result)
+    if not isinstance(page, dict) or not page.get('room'):
+        return status, result
+    for item in page['items'] + page.get('quotes', []):
+        if 'body_bytes' not in item:
+            continue
+        query = dict(message_id=item['message_id'])
+        if 'room_id' in page['room']:
+            query['room_id'] = page['room']['room_id']
+        code, original = exchange(*route, 'message', query, '')
+        if code != 200:
+            return code, original
+        body = original['body']
+        if original['message_id'] != item['message_id'] or len(body.encode()) != item.pop('body_bytes'):
+            raise ValueError('incomplete original')
+        item['body'] = body
+    return status, result
+
+
+def exchange(port, origin, public, identity, action, data, key):
     def attempt(timeout):
         if public:
             return encrypted_request(origin, public, identity, action, data, key, timeout=timeout)

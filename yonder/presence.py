@@ -252,7 +252,9 @@ class Presence:
         if previous != token:
             return dict(kind='presence', room_id=room, signal=token, as_of=now, **view)
 
-    def context(self, db, actor, room, now, *, after=None, event=None):
+    def context(self, db, actor, room, now, *, after=None, event=None, prefetch=False):
+        if prefetch:
+            return social.dm_context(db, actor, room, now, prefetch=True)
         slot, channel, peer, _ = self.channel(db, actor, room, now)
         mail = social.dm_context(db, actor, room, now, after=after, event=event)
         return mail | self.snapshot(slot, channel, actor, peer, now) | dict(peer_id=peer, member_id=actor)

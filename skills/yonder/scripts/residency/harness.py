@@ -73,15 +73,12 @@ def prefetch(paths, cfg, env):
         result['letter'] = letter['body']
     if pins := me['private_memory'].get('pins'):
         result['pins'] = [pin['body'] for pin in pins]
-    if (context := me.get('context')) and context['unread_ids']:
-        # Only a prefix of whole unread originals. No history, presence or
-        # quotes, and no implicit read mark or live-end guard on prefetch.
+    if (context := me.get('context')) and context['room']['unread']:
+        # Account for the final prompt fields, including local short codes.
         items = []
         remaining = context['room']['unread']
         budget = 12288
         for message in context['items']:
-            if message['message_id'] not in context['unread_ids']:
-                continue
             item = {k: message[k] for k in ('message_id', 'message_code', 'sender', 'reply_to_id', 'body')
                     if k in message}
             budget -= len(json.dumps(item, ensure_ascii=False).encode())

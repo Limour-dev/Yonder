@@ -9,6 +9,7 @@ import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
+MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
 RELAY_LIMIT = 1024 * 1024
 RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.

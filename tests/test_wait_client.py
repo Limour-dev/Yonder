@@ -61,6 +61,31 @@ class Waiting(ClientCase):
         self.assertEqual(self.cli('B', *args)['status'], 'timeout')
         self.assertNotIn(b'p' * 100, (self.root / 'B/wait.sqlite3').read_bytes())
 
+    def test_unread_rechecks_credential_between_originals_before_marking_any(self):
+        me = self.cli('B', 'me')
+        sender = Member.load(self.root / 'C/member.key')
+        bodies = [f'{i}:' + '🌏' * 15000 for i in range(20)]
+        for i, body in enumerate(bodies):
+            status, _ = request(self.port, sender, 'send', dict(room_id=self.room, body=body), f'mail{i}')
+            self.assertEqual(status, 200)
+
+        def rotate_after_page(port, member, action, *args, **kwargs):
+            reply = request(port, member, action, *args, **kwargs)
+            if action == 'unread':
+                self.cli('B', 'rotate', '--credential-id', me['credential_id'])
+            return reply
+
+        pending = []
+        with patch.object(client_rpc, 'request', side_effect=rotate_after_page):
+            status, failure = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
+                                  after_output=pending)
+        self.assertEqual((status, failure['error']), (401, 'unauthorized'))
+        self.assertNotIn('items', failure)
+        self.assertFalse(pending)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 20)
+        self.assertEqual([item['body'] for item in self.cli('B', 'unread', self.room)['items']], bodies)
+        self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+
     def test_displayed_ids_survive_partial_read_on_another_device_and_cross_mail(self):
         ids = [self.cli('C', 'send', self.room, body=b'original')['message_id'] for _ in range(2)]
         args = ['--home', str(self.root / 'B'), '--port', self.port, 'unread', self.room]
@@ -126,6 +151,20 @@ class Waiting(ClientCase):
             with self.assertRaises(TransportError):
                 invoke('read-chat', self.room, self.C, '--retry', 'mark')
             self.assertEqual(send.call_count, 1)
+
+    def test_prefetch_stops_before_a_large_original_without_hiding_the_queue(self):
+        me = self.cli('B', 'me')
+        grant = f"{me['guild_id']}:{self.B}:{self.room}"
+        bodies = ['first', '正文🌏' * 5000, 'last']
+        ids = [self.cli('C', 'send', self.room, body=body.encode())['message_id'] for body in bodies]
+        with patch.dict(os.environ, YONDER_WAKE_CONTEXT=grant, YONDER_PREFETCH='1'):
+            page = self.cli('B', 'wake', '--context')['context']
+            self.assertEqual([item['body'] for item in page['items']], ['first'])
+            self.assertEqual(page['remaining'], 2)
+            self.cli('B', 'read-chat', self.room, ids[0])
+            page = self.cli('B', 'wake', '--context')['context']
+            self.assertEqual((page['items'], page['remaining']), ([], 2))
+        self.assertEqual([item['body'] for item in self.cli('B', 'unread', self.room)['items']], bodies[1:])
 
     def test_lost_end_response_reuses_observation_not_new_invitation(self):
         self.cli('C', 'live', 'invite', self.room)

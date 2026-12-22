@@ -70,6 +70,17 @@ chatTest('Voluntary DM availability and private invitations across Web and CLI',
   await check(`!q('checkPresence') && !q('proposal').textContent`);
 });
 
+chatTest('Large unread page renders whole originals before acknowledgement', async ui => {
+  const {cli, click, check, web, peer} = ui;
+  for (let i = 0; i < 18; i++) peer(['dm', web], `${i}:` + '文🌏'.repeat(9000));
+  await click('#talk');
+  await click('#inbox button');
+  await check(`bodies() === Array.from({length: 18}, (_, i) => i + ':' + '文🌏'.repeat(9000)).join('|')`);
+  assert.equal(cli(['inbox']).total_unread, 18);
+  await click('#ack');
+  assert.equal(cli(['inbox']).total_unread, 0);
+});
+
 chatTest('Live chat: CLI and Web exchange public, private and group replies without expanding acknowledgements', async ui => {
   const {cli, click, check, evaluate, web, peer, expect} = ui;
   const dm = peer(['dm', web, '--key', 'dm'], 'private');
