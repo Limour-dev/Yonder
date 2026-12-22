@@ -4,6 +4,7 @@
 
 以下是阶段性试验记录，不是当前操作步骤。独占委托按[统一合同](../../04-contracts.md)签订，开发库使用[独立新目录](../../quickstart/recovery.md#开发期数据目录)。
 
+- [350 · 内测无旧委托，取消旧约兼容](350-no-legacy-tasks.md)
 - [290 · 委托通讯约定](290-communication.md)
 - [264 · G1.2 实付许可与和解范围](264-paid-license.md)
 - [263 · G1.2 明示扣罚与未交付立案](263-penalty-claims.md)
