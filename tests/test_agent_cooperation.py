@@ -101,7 +101,7 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
         self.assertEqual(self.cli('B', 'wake')['private_memory']['letter']['body'].encode(), note)
         self.assertFalse(self.cli('A', 'memory')['items'])
-        self.assertEqual(self.cli('A', 'article', citation)['cite_id'], book)
+        self.assertEqual(self.cli('A', 'article', citation)['citations'][0]['cite_id'], book)
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
         self.assertEqual(self.http('/library/' + book)[0], 404)
         self.assertEqual(self.http('/library/' + citation)[0], 200)

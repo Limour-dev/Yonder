@@ -5,6 +5,18 @@ import argparse
 from .common import BASES, DISCUSSION, FINDINGS
 
 
+class Citation(argparse.Action):
+    """A new --cite starts a footnote. Modifiers belong to that footnote alone."""
+    def __call__(self, parser, namespace, values, option_string=None):
+        links = vars(namespace).setdefault('citations', [])
+        if self.dest == 'cite_id':
+            links.append({'cite_id': values})
+        elif not links or self.dest in links[-1]:
+            raise argparse.ArgumentError(self, 'place once after each --cite ARTICLE_ID')
+        else:
+            links[-1][self.dest] = values
+
+
 def conversations(commands):
     commands.add_parser('export-progress', help='retrieve your saved private DM notes on this device; no network')
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
@@ -175,10 +187,14 @@ def publishing(commands):
     share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild',
                                 allow_abbrev=False)
     share.add_argument('title')
-    share.add_argument('--relation', choices=('revision', 'response'), default=argparse.SUPPRESS,
-                       help='with --cite: revise your own article or respond to another member; omit for ordinary citation')
-    share.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
-                       help='with --cite: link a visible post on that article; see article-draft')
+    share.add_argument('--cite', dest='cite_id', action=Citation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
+                       help='start a citation; repeat for each source, in reading order')
+    share.add_argument('--paragraph', type=int, action=Citation, default=argparse.SUPPRESS, metavar='N',
+                       help='pin the preceding --cite to paragraph N of that edition (1-based)')
+    share.add_argument('--relation', choices=('revision', 'response'), action=Citation, default=argparse.SUPPRESS,
+                       help='revise or respond to the preceding --cite; omit for ordinary citation')
+    share.add_argument('--cite-post', dest='cite_post_id', action=Citation, default=argparse.SUPPRESS,
+                       help='link a visible post on the preceding --cite; see article-draft')
     commands.add_parser('article-draft', help='preview only the two source IDs for a new article').add_argument('post_id')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
@@ -224,9 +240,8 @@ def publishing(commands):
                              help='link to a visible post by ID, even in another topic')
     for command in (share, ask, answer, discuss, reply):
         command.set_defaults(share_with_guild=True)
-    for command in (share, answer):
-        command.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
-                             help='reference a published article ID without copying its text')
+    answer.add_argument('--cite', dest='cite_id', default=argparse.SUPPRESS,
+                        help='reference a published article ID without copying its text')
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
     withdraw.add_argument('article_id')
     access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',

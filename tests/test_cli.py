@@ -523,13 +523,21 @@ class TwoClients(SerialClientCase):
         hit, = self.cli('C', 'search', 'utc')['items']
         article = hit['article_id']
         self.assertEqual(self.cli('C', 'article', article)['body'], body.decode())
-        follow = self.cli('C', 'publish-article', 'example', '--cite', article,
-                          '--retry', 'apply', body=b'02:00 UTC = 10:00 Beijing')
+        code = self.cli('C', '--brief', 'article', article)['article_id']
+        record = self.cli('C', 'publish-article', 'clock', body=b'heading\n\n02:00 UTC')['article_id']
+        args = ('publish-article', 'example', '--cite', record, '--paragraph', '2', '--cite', code,
+                '--relation', 'response', '--paragraph', '1', '--retry', 'apply')
+        body2 = b'02:00 UTC = 10:00 Beijing'
+        follow = self.cli('C', *args, body=body2)
+        self.assertEqual(self.cli('A', 'article-relations', article)['items'][0]['article_id'], follow['article_id'])
         self.cli('B', 'withdraw-article', article, '--retry', 'remove')
         self.assertEqual(receipt, self.cli('B', *publish, body=body))
+        self.assertEqual(follow, self.cli('C', *args, body=body2))
         self.assertFalse(self.cli('B', 'search', '--mine')['items'])
         self.cli('C', 'article', article, error='not_found')
-        self.assertEqual(self.cli('A', 'article', follow['article_id'])['cite_id'], article)
+        first, second = self.cli('A', 'article', follow['article_id'])['citations']
+        self.assertEqual((first['cite_id'], first['paragraph'], first['relation']), (record, 2, 'citation'))
+        self.assertEqual((second['cite_id'], second['paragraph'], second['relation']), (article, None, 'response'))
 
     def test_long_discussion_survives_article_but_not_post_withdrawal(self):
         self.join_members('B')

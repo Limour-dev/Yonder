@@ -13,7 +13,7 @@ class GuestAccess(GuildTest):
     def setUp(self):
         super().setUp()
         self.source = self.call(self.a, 'publish-article', ARTICLE | dict(title='internal'))['article_id']
-        self.article = self.call(self.b, 'publish-article', ARTICLE | dict(cite_id=self.source))['article_id']
+        self.article = self.call(self.b, 'publish-article', ARTICLE | dict(citations=[dict(cite_id=self.source)]))['article_id']
         self.ref = dict(article_id=self.article)
         self.grant = self.b, 'article-access', self.ref | OPEN, 'grant'
 
@@ -42,7 +42,8 @@ class GuestAccess(GuildTest):
         self.assertEqual(receipt, replay)
         self.assertTrue(receipt['guest_readable'])
         self.reject('idempotency_conflict', self.b, 'article-access', self.ref | CLOSE, 'grant')
-        revision = self.call(self.b, 'publish-article', ARTICLE | dict(cite_id=self.article, relation='revision'), 'rev')
+        links = [dict(cite_id=self.article, relation='revision'), dict(cite_id=self.source, paragraph=1)]
+        revision = self.call(self.b, 'publish-article', ARTICLE | dict(citations=links), 'rev')
         self.assertFalse(self.read(self.a, 'article', article_id=revision['article_id'])['guest_readable'])
         self.assertEqual([row['guest_readable'] for row in self.read(self.a, 'search', before=0)['items']], [False, True, False])
         item = self.ref | dict(title=ARTICLE['title'], published_at=self.now)
@@ -67,3 +68,66 @@ class GuestAccess(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT * FROM guest_articles').fetchall())
         self.assert_ledger(2000)
+
+
+class ArticleCitations(GuildTest):
+    def publish(self, actor, title, links=None):
+        data = dict(title=title, body='one\n\ntwo', share_with_guild=True)
+        if links:
+            data['citations'] = links
+        return self.call(actor, 'publish-article', data, title)['article_id']
+
+    def test_merge_revision_and_response_are_independent(self):
+        left, right = [self.publish(self.a, title) for title in ('left', 'right')]
+        other = self.publish(self.b, 'other')
+        for ref in (left, right):
+            self.call(self.b, 'watch-article', dict(article_id=ref), ref)
+        post = self.call(self.a, 'discuss', dict(article_id=other, body='why', share_with_guild=True))['post_id']
+        links = [dict(cite_id=left, paragraph=2, relation='revision'),
+                 dict(cite_id=other, cite_post_id=post, relation='response'),
+                 dict(cite_id=right, relation='revision'), dict(cite_id=left, paragraph=1)]
+        for code, bad in [('invalid_paragraph', dict(cite_id=right, paragraph=3)),
+                          ('invalid_integer', dict(cite_id=left, paragraph=True)),
+                          ('invalid_fields', dict(cite_id=left, cite_post_id=post)),
+                          ('forbidden', dict(cite_id=other, relation='revision'))]:
+            self.reject(code, self.a, 'publish-article', ARTICLE | dict(citations=links + [bad]))
+        self.assertFalse(self.read(self.b, 'revision-updates', before=0)['items'])
+        essay = self.publish(self.a, 'essay', links)
+        self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
+        self.assertEqual(set(guest.article(self.path, essay)), {'article_id', 'title', 'body', 'published_at'})
+        self.assertIsNone(guest.article(self.path, left))
+        self.call(self.a, 'withdraw-article', dict(article_id=left))
+        self.reject('not_found', self.a, 'publish-article', ARTICLE | dict(citations=links))
+        self.reject('not_found', self.b, 'article-relations', dict(article_id=left, before=0))
+        self.assertEqual(self.read(self.b, 'search', before=0)['items'][0]['cite_status'], 'mixed')
+        page = self.read(self.b, 'article-relations', article_id=essay, before=0)
+        first, answer, third, last = page['citations']
+        for withdrawn in (first, last):
+            self.assertEqual(withdrawn['cite_status'], 'withdrawn')
+            self.assertIsNone(withdrawn['paragraph'])
+            self.assertIsNone(withdrawn['source_author_id'])
+            self.assertIsNone(withdrawn['source_title'])
+        self.assertEqual((answer['cite_post_id'], answer['relation']), (post, 'response'))
+        notice, = self.read(self.b, 'revision-updates', before=0)['items']
+        self.assertEqual([link['cite_id'] for link in notice['citations']], [left, right])
+        self.assertEqual(third['source_title'], 'right')
+        self.call(self.a, 'withdraw-discussion-post', dict(post_id=post))
+        item, = self.read(self.b, 'article-relations', article_id=other, before=0)['items']
+        link, = item['citations']
+        self.assertEqual((link['number'], link['cite_post_status']), (2, 'withdrawn'))
+        self.call(self.a, 'withdraw-article', dict(article_id=essay), 'remove')
+        self.assertFalse(self.read(self.b, 'revision-updates', before=0)['items'])
+        self.assertFalse(self.read(self.b, 'article-relations', article_id=other, before=0)['items'])
+        self.assert_ledger(2000)
+
+    def test_page_counts_works_not_paragraphs(self):
+        original = self.publish(self.a, 'original')
+        links = [dict(cite_id=original, paragraph=n) for n in (2, 1)]
+        ids = [self.publish(self.b, str(i), links) for i in range(21)]
+        page = self.read(self.a, 'article-relations', article_id=original, before=0)
+        self.assertEqual([item['article_id'] for item in page['items']], ids[:0:-1])
+        final = self.read(self.a, 'article-relations', article_id=original, before=page['next_before'])
+        item, = final['items']
+        self.assertEqual(item['article_id'], ids[0])
+        self.assertEqual([link['paragraph'] for link in item['citations']], [2, 1])
+        self.assertIsNone(final['next_before'])

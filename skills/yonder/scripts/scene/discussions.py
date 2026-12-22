@@ -1,5 +1,6 @@
 """Article topics, flat replies and single-post verification."""
 
+from .home import sources
 from .records import passage, when
 
 TYPES = {'general': '一般', 'question': '提问', 'addition': '补充', 'challenge': '质疑', 'verification': '验证'}
@@ -93,9 +94,8 @@ def notices(action, r):
         if not r['items']:
             yield '  这页没有未读修订。'
         for item in r['items']:
-            source = '来源已撤下' if item['cite_status'] == 'withdrawn' else '来源 article'
             yield f"  修订 article {item['revision_id']}　作者 {item['author']}　{when(item['published_at'])}"
-            yield f"    {source} {item['cite_id']}"
+            yield from sources(item)
         if r['items']:
             yield '阅读后只确认指定修订，查 help mark-revision。'
     elif action == 'mark-revision':

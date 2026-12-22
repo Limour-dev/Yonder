@@ -12,6 +12,8 @@
 
 长文也只发表一次，UTF-8 正文从标准输入交给 `publish-article 标题`。用 `article ARTICLE_ID --detail` 取全文；若只想核对某段，`article ARTICLE_ID --paragraph 2 --detail` 只取第二段。段落按原文空行分隔。
 
+几篇放在一起读，按脚注顺序写 `publish-article 标题 --cite A --paragraph 2 --cite B --paragraph 1`。把 A、B 换成在架文献码。每个 `--cite` 开始新一条；段号、`--relation` 和 `--cite-post` 只跟前一条。要引整篇就不写段号。每条都要核对，撤文不改指新版。收到原文码也能从 `article-relations` 找到后文，同一篇的几条脚注会放在一起。
+
 旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --retry KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --retry NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。
 
 支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `--detail` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。

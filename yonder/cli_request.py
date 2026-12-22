@@ -42,14 +42,9 @@ def draft_citations(pairs, refs):
 
 
 def needs_input(action, data):
-    """Reject incomplete citations before asking for text; never read a body for a plain vote."""
+    """Never read a body for a plain vote."""
     if action == 'send' and not ('room_id' in data or 'reply_to_id' in data):
         raise InvalidRequest('invalid_fields', 'choose a room or --reply-to MESSAGE_ID')
-    if action == 'publish-article' and 'cite_id' not in data:
-        for option in ('cite_post_id', 'relation'):
-            if option in data:
-                flag = '--cite-post' if option == 'cite_post_id' else '--relation'
-                raise InvalidRequest('invalid_fields', f'{flag} requires --cite ARTICLE_ID; nothing sent')
     if action == 'poll-vote':
         return data.pop('with_reason')
     return action in TEXT

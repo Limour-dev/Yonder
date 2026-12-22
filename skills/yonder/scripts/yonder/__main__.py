@@ -118,6 +118,9 @@ def execute(data, compact, detail, after_output):
         try:
             if action == 'write-draft' and 'citations' in data:
                 data['citations'] = cli_request.draft_citations(data['citations'], refs)
+            if action == 'publish-article':
+                for link in data.get('citations', ()):
+                    refs.expand(link, action)
             refs.expand(data, action)
             if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)

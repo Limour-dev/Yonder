@@ -164,17 +164,31 @@ class Writes(SerialClientCase):
         self.assertIn('-A\n+B', diff['diff'])
         self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
 
+    def skill(self, who, *args, body=b''):
+        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
+                                        '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
+
+    def test_footnotes_from_a_second_reader(self):
+        book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
+        log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
+        code = self.cli('B', '--brief', 'article', book)['article_id']
+        receipt = self.skill('B', 'publish-article', 'A new reading', '--cite', log, '--relation', 'revision',
+                             '--cite', code, '--paragraph', '2', '--relation', 'response', body=b'compare')
+        self.assertIn('修订', receipt)
+        self.assertIn(f'{code} --paragraph 2', receipt)
+        findings = self.skill('A', 'article-relations', book)
+        self.assertIn('A new reading', findings)
+        self.assertIn('[2] 回应', findings)
+        self.assertNotIn('修订', findings)
+
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
         source = self.cli('A', 'write-draft', space, '--space-access', 'none', body=b'original')['draft_id']
         self.cli('A', 'draft-access', source, '--read', self.b)
         self.stop()
         self.start(self.guild, '--resume-timers')
-        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
-
-        def skill(who, *args):
-            return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
-                                            '--port', self.port, *args], cwd=self.root, timeout=10).decode()
+        skill = self.skill
 
         items = self.cli('B', '--brief', 'drafts', '--shared')['items']
         code, = [item['draft_id'] for item in items]

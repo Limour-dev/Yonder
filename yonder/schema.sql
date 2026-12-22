@@ -267,8 +267,7 @@ CREATE TABLE articles (
     author INTEGER NOT NULL REFERENCES members(id),
     published_at INTEGER NOT NULL, -- seconds
     title TEXT NOT NULL,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    cite_id INTEGER REFERENCES events(id)
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE TABLE article_paragraphs (
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
@@ -981,25 +980,23 @@ CREATE TABLE discussion_reads (
     FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
 ) STRICT, WITHOUT ROWID;
 
--- articles.cite_id is still the single direct source, even after its withdrawal.
--- Only explicitly typed publications need a row. Never infer a revision from authorship.
-CREATE INDEX article_backlinks ON articles(cite_id,article_id) WHERE cite_id IS NOT NULL;
-CREATE TABLE article_relations (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
-    kind INTEGER NOT NULL CHECK (kind IN (0,1)) -- revision, response
-) STRICT;
+-- Only the citing work owns the link. The event ID survives source withdrawal.
+CREATE TABLE article_citations (
+    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    source_id INTEGER NOT NULL REFERENCES events(id) CHECK (source_id<article_id),
+    paragraph INTEGER CHECK (paragraph>0),
+    relation TEXT NOT NULL CHECK (relation IN ('citation','revision','response')),
+    cite_post_id INTEGER REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id),
+    PRIMARY KEY (article_id,position)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX article_backlinks ON article_citations(source_id,article_id);
 CREATE TABLE revision_notices (
     member_id INTEGER NOT NULL REFERENCES members(id),
-    revision_id INTEGER NOT NULL REFERENCES article_relations(article_id) ON DELETE CASCADE,
+    revision_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     PRIMARY KEY (member_id,revision_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
-
--- Optional pinpoint within the cited article's discussion. No text snapshot.
-CREATE TABLE article_post_sources (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
-    cite_post_id INTEGER NOT NULL REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id)
-) STRICT;
 
 -- v90: current opt-ins only. Withdrawal also ends guest access.
 CREATE TABLE guest_articles (

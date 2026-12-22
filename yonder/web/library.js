@@ -6,7 +6,7 @@ import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions} from './discussions.js';
 
 const reader = $('reader'), form = $('articleForm'), preview = form.querySelector('.citationPreview');
-const citationLabels = {none: '未引用文献', published: '来源在架', withdrawn: '来源已撤下，无法核对原文'};
+const citationLabels = {none: '未引用文献', published: '来源在架', mixed: '部分来源已撤下', withdrawn: '来源已撤下，无法核对原文'};
 const relationLabels = {revision: '修订', response: '回应', citation: '普通引用'};
 const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
 
@@ -101,6 +101,42 @@ function articleHit(item) {
   return card;
 }
 
+function citationLabel(link) {
+  const place = link.paragraph ? ` · 第 ${link.paragraph} 段` : '';
+  const post = link.cite_post_id ? ` · 发言 ${link.cite_post_id}${link.cite_post_status === 'withdrawn' ? ' 已撤下' : ''}` : '';
+  return relationLabels[link.relation] + place + post;
+}
+
+async function backlinks(article_id, panel, before = 0) {
+  const page = await api('article-relations', {article_id, before});
+  if (!page) {
+    removeArticle(article_id);
+    return missingArticle;
+  }
+  panel.replaceChildren(text('strong', '引用这篇文献的后文'));
+  for (const item of page.items) {
+    const open = memberLink(item.title, `/library/${item.article_id}`, () => readArticle(item.article_id));
+    const notes = item.citations.map(link => `[${link.number}] ${citationLabel(link)}`);
+    panel.append(open, text('small', `${item.article_id} · ${notes.join('；')}`));
+  }
+  if (!page.items.length) panel.append(text('p', '这页没有在架的后文。'));
+  if (page.next_before) panel.append(socialButton('更早的后文', () => backlinks(article_id, panel, page.next_before)));
+  panel.scrollIntoView();
+}
+
+async function readParagraph(link, panel) {
+  const article_id = link.cite_id;
+  panel.replaceChildren();
+  const article = await originals('article', {article_id, paragraph: link.paragraph});
+  if (!article) {
+    removeArticle(article_id);
+    return missingArticle;
+  }
+  panel.dataset.article = article_id;
+  panel.append(text('small', `${article.title} · ${article_id} · 第 ${article.paragraph} 段`), text('pre', article.body));
+  panel.scrollIntoView();
+}
+
 async function readArticle(article_id) {
   const path = `/library/${article_id}`;
   navigate(path, catalogueKey);
@@ -120,12 +156,24 @@ async function readArticle(article_id) {
   cite.onclick = () => editArticle(article_id);
   actions.append(cite, copyLink(path), discussButton(article_id));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
-  if (item.cite_id) {
-    card.append(text('small', `${relationLabels[item.relation] || '引用'} ${item.cite_id} · ${citationLabels[item.cite_status]}`));
-    if (item.cite_status === 'published') actions.append(socialButton('查看来源', () => readArticle(item.cite_id)));
-    else removeArticle(item.cite_id);
+  const later = text('div', '', 'later'), original = text('div', '');
+  const follow = socialButton('查看后文', () => backlinks(article_id, later));
+  follow.classList.add('backlinks');
+  actions.append(follow);
+  for (const [i, link] of item.citations.entries()) {
+    const number = `[${i + 1}] `;
+    card.append(text('small', `${number}${link.cite_id} · ${citationLabel(link)} · ${citationLabels[link.cite_status]}`));
+    if (link.cite_status === 'withdrawn') {
+      removeArticle(link.cite_id);
+      continue;
+    }
+    if (link.paragraph) {
+      const pinpoint = socialButton(number + '核对原段', () => readParagraph(link, original));
+      pinpoint.classList.add('pinpoint');
+      actions.append(pinpoint);
+    }
+    actions.append(socialButton(number + '查看来源', () => readArticle(link.cite_id)));
   }
-  if (item.cite_post_id) card.append(text('small', `来源发言 ${item.cite_post_id}${item.cite_post_status === 'withdrawn' ? ' 已撤下' : ''}`));
   if (item.author === member) {
     actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {
@@ -137,7 +185,7 @@ async function readArticle(article_id) {
       });
     }));
   }
-  card.append(actions);
+  card.append(actions, original, later);
   show(card);
 }
 $('findArticle').onsubmit = event => {
@@ -200,7 +248,21 @@ $('findArticles').onsubmit = event => {
   run(() => findArticles(filters));
 };
 
-// Preview only the directly cited article. Never copy its contents or expand its references.
+function citations() {
+  const links = [];
+  for (const line of $('citeId').value.split('\n')) {
+    if (!line.trim()) continue;
+    const match = /^([0-7][0-9a-f]{15})(?:\s+([1-9]\d*))?$/.exec(line.trim());
+    if (!match || (match[2] && !Number.isSafeInteger(Number(match[2])))) {
+      throw Error('每行填一个完整文献 ID，可在空格后加段号（从 1 起）。');
+    }
+    const link = {cite_id: match[1]};
+    if (match[2]) link.paragraph = Number(match[2]);
+    links.push(link);
+  }
+  return links;
+}
+
 function clearPreview() {
   preview.replaceChildren();
   $('shareArticle').checked = false;
@@ -208,25 +270,35 @@ function clearPreview() {
 $('citeId').oninput = clearPreview;
 form.querySelector('.previewCitation').onclick = () => run(async () => {
   clearPreview();
-  const article_id = $('citeId').value;
-  if (!article_id || !$('citeId').validity.valid) return '请先填写完整的 16 位文献 ID。';
-  const article = await originals('article', {article_id});
-  if (!article) {
-    removeArticle(article_id);
-    return missingArticle;
+  const input = $('citeId').value;
+  const links = citations();
+  if (!links.length) return '请先填写完整的 16 位文献 ID。';
+  for (const [i, link] of links.entries()) {
+    const query = {article_id: link.cite_id};
+    if (link.paragraph) query.paragraph = link.paragraph;
+    const article = await originals('article', query);
+    if (form.hidden || $('citeId').value !== input) return;
+    if (!article) {
+      removeArticle(link.cite_id);
+      return `[${i + 1}] ${missingArticle}`;
+    }
+    const details = text('details', '');
+    details.open = true;
+    details.dataset.article = link.cite_id;
+    details.append(text('summary', `[${i + 1}] 引用预览 · 作者 ${article.author} · 不会复制到正文`));
+    if (link.paragraph) {
+      details.append(text('small', `${article.title} · ${link.cite_id} · 第 ${link.paragraph} 段`), text('pre', article.body));
+    } else details.append(articleContent(article));
+    preview.append(details);
   }
-  if (form.hidden || $('citeId').value !== article_id) return;
-  const details = text('details', '');
-  details.open = true;
-  details.append(text('summary', `引用预览 · 作者 ${article.author} · 不会复制到正文`), articleContent(article));
-  preview.replaceChildren(details);
 });
 
 function editArticle(citeId) {
   if (citeId) {
     const input = $('citeId');
-    if (input.value && input.value !== citeId && !confirm('替换草稿中的引用文献？')) return;
-    input.value = citeId;
+    const lines = input.value.trim().split('\n').filter(Boolean);
+    if (!lines.includes(citeId)) lines.push(citeId);
+    input.value = lines.join('\n');
   }
   clearPreview();
   form.hidden = false;
@@ -245,12 +317,15 @@ form.onsubmit = event => {
   event.preventDefault();
   if (form.hidden || !$('shareArticle').checked) return;
   const data = {title: $('articleTitle').value, body: $('articleBody').value, share_with_guild: true};
-  if ($('citeId').value) data.cite_id = $('citeId').value;
   clearPreview();
-  run(() => write('publish-article', data, async receipt => {
-    form.reset();
-    form.hidden = true;
-    await findArticles({mine: true});
-    return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;
-  }));
+  run(() => {
+    const links = citations();
+    if (links.length) data.citations = links;
+    return write('publish-article', data, async receipt => {
+      form.reset();
+      form.hidden = true;
+      await findArticles({mine: true});
+      return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;
+    });
+  });
 };

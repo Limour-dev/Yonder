@@ -141,7 +141,8 @@ async function api(action, data = {}, key) {
       throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
     }
     if (action === 'profile' && result.error === 'state_changed') throw Error('对方刚刚改写了自述，请重新打开档案。');
-    if (['profile', 'article'].includes(action) && result.error === 'not_found') return null;
+    if (['profile', 'article', 'article-relations'].includes(action) && result.error === 'not_found') return null;
+    if (result.error === 'invalid_paragraph') throw Error('请核对来源段号。按原文空行分段，从 1 起。');
     if (action === 'show' && result.error === 'not_found') {
       pages.delete(`show:${data.task_id}`);
       $('detailPreview').hidden = true;
@@ -162,7 +163,7 @@ async function api(action, data = {}, key) {
       throw Error('本轮状态已变化，本次操作未生效。请刷新详情，核对异议或结案事件。');
     }
     if (['publish-article', 'withdraw-article', 'article-access'].includes(action) && result.error === 'not_found') {
-      invalidateSource(data.cite_id || data.article_id);
+      if (data.article_id) invalidateSource(data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }
     throw Error(errors[result.error] || `${result.error}: ${result.hint}`);
@@ -225,7 +226,7 @@ export async function originals(action, data, signal) {
     if (!('body_bytes' in item)) continue;
     const {body_bytes, bio_id, member_id, message_id, article_id, post_id} = item;
     const route = post_id ? ['discussion-post', 'post_id', {post_id}] :
-      article_id ? ['article', 'article_id', {article_id}] :
+      article_id ? ['article', 'article_id', item.paragraph ? {article_id, paragraph: item.paragraph} : {article_id}] :
       bio_id ? ['profile', 'bio_id', {member_id, bio_id}] :
       ['message', 'message_id', {room_id: (page.room ?? page).room_id, message_id}];
     reads.push([item, bio_id ? 'bio' : 'body', body_bytes, ...route]);

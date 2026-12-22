@@ -38,42 +38,34 @@ def lobby(r):
 RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}
 
 
-def source_line(item):
-    label = RELATIONS.get(item.get('relation'), '引用')
-    if item['cite_status'] == 'withdrawn':
-        return f"{label} · 来源已撤下 {item['cite_id']}"
-    source = f"{label} · 来源 article {item['cite_id']}"
-    if 'source_title' in item:
-        source += f"　{quote(item['source_title'])}　作者 {item['source_author_id']}"
-    return source
+def sources(work, *, receipt=False):
+    for index, link in enumerate(work['citations'], 1):
+        label = RELATIONS[link.get('relation', 'citation')]
+        source = '发布时来源' if receipt else '来源已撤下' if link['cite_status'] == 'withdrawn' else '来源 article'
+        place = f" --paragraph {link['paragraph']}" if link.get('paragraph') else ''
+        yield f"    [{link.get('number', index)}] {label} · {source} {link['cite_id']}{place}"
+        if link.get('source_title'):
+            yield f"        {quote(link['source_title'])}　作者 {link['source_author_id']}"
+        if link.get('cite_post_id'):
+            post = '发布时引用发言' if receipt else '发言已撤下' if link['cite_post_status'] == 'withdrawn' else '发言 discussion-post'
+            yield f"        {post} {link['cite_post_id']}"
 
 
 def publication(r):
     yield f"文献发布回执 {r['event_id']}　复查现状 article {r['article_id']}"
-    if r.get('cite_id'):
-        label = RELATIONS[r.get('relation', 'citation')]
-        yield f"{label} · 发布时来源 {r['cite_id']}"
-    if r.get('cite_post_id'):
-        yield '发布时引用发言 ' + r['cite_post_id']
-
-
-def post_source(item):
-    if item.get('cite_post_id'):
-        label = '发言已撤下' if item['cite_post_status'] == 'withdrawn' else '发言 discussion-post'
-        yield f"    {label} {item['cite_post_id']}"
+    yield from sources(r, receipt=True)
 
 
 def relations(r):
     yield f"文献关系 · article {r['article_id']}　作者 {r['author']}"
-    yield source_line(r) if r.get('cite_id') else '未引用其他文献'
-    yield from post_source(r)
+    yield from sources(r)
     yield '反向引用 · 只列直接引用本文的在架文献'
     if not r['items']:
         yield '  这页没有反向引用。'
     for item in r['items']:
-        yield f"  {RELATIONS[item['relation']]}　article {item['article_id']}　{quote(item['title'])}"
+        yield f"  article {item['article_id']}　{quote(item['title'])}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
-        yield from post_source(item)
+        yield from sources(item)
     yield '跨文献讨论 discussion-links ' + r['article_id']
     yield '另写文献前查 help publish-article'
 
@@ -109,11 +101,10 @@ def library(action, r):
             yield passage(item, 'body')
         elif 'excerpt' in item:
             yield passage(item, 'excerpt')
-        if item.get('cite_id'):
-            yield '    ' + source_line(item)
-            yield from post_source(item)
-        elif item.get('cite_status') == 'withdrawn':
-            yield '    引用已撤下'
+        if action == 'article':
+            yield from sources(item)
+        elif item.get('cite_status') in ('withdrawn', 'mixed'):
+            yield '    部分来源已撤下' if item['cite_status'] == 'mixed' else '    来源已撤下'
     if action in ('question', 'read-answer'):
         for answer in [r.get('chosen'), r.get('answer'), *r.get('items', [])]:
             if answer:
