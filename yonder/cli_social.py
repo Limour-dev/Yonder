@@ -74,8 +74,8 @@ def conversations(commands):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
     experiments(commands)
-    windows(commands)
-    work_items(commands)
+    commands.add_parser('window', help='read an archived outline trial').add_argument('window_id')
+    commands.add_parser('work-item', help='read an archived board item and last note').add_argument('work_id')
     commands.add_parser('old-paper', help='read a private record from old-papers').add_argument('paper_id')
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
@@ -117,7 +117,6 @@ def experiments(commands):
     record = commands.add_parser('record-experiment', help='share a space experiment; free text on stdin')
     record.add_argument('--failed-attempts', action='store_true', default=argparse.SUPPRESS,
                         help='mark this record as containing failed attempts for experiments --negative')
-    record.add_argument('--work-id', default=argparse.SUPPRESS, help='link to one work item in this space, no claim needed')
     review = commands.add_parser('review-experiment', help='review another member’s experiment; evidence on stdin')
     for command in (read, record, review):
         command.add_argument('space_id')
@@ -128,71 +127,6 @@ def experiments(commands):
             command.set_defaults(share_with_future=True)
     review.add_argument('finding', choices=FINDINGS)
     review.add_argument('basis', choices=BASES)
-
-
-def windows(commands):
-    commands.add_parser('window', help='read a named outline trial and its result').add_argument('window_id')
-    proposal = commands.add_parser('open-window', help='propose a reversible internal outline order; plan and rollback on stdin')
-    proposal.add_argument('space_id')
-    proposal.add_argument('title')
-    proposal.add_argument('--version', type=int, help='current roster version from space')
-    proposal.add_argument('--consent-seconds', type=int, required=True, help='time to collect every explicit consent')
-    proposal.add_argument('--window-seconds', type=int, required=True, help='objection period after the last consent')
-    proposal.add_argument('--outline-only', action='store_true', required=True, help='outline trial only; no binding effect')
-    proposal.add_argument('--previous-window-id', default=argparse.SUPPRESS, help='revise a closed trial in this space')
-    consent = commands.add_parser('consent-window', help='opt in by name to this proposal and its objection period')
-    consent.add_argument('window_id')
-    consent.add_argument('--accept-silence', action='store_true', required=True,
-                         help='after unanimous opt-in, no objection by the deadline means passage')
-    commands.add_parser('object-window', help='object by name; stop the trial for discussion').add_argument('window_id')
-    commands.add_parser('record-window', help='one named execution note on stdin after passage').add_argument('window_id')
-
-
-def work_items(commands):
-    commands.add_parser('work-item', help='read an unpaid space item and latest note').add_argument('work_id')
-    open_work = commands.add_parser('open-work', help='post unpaid space work; plaintext description on stdin')
-    open_work.add_argument('space_id')
-    open_work.add_argument('title')
-    claim_work = commands.add_parser('claim-work', help='volunteer for an open item')
-    renew_work = commands.add_parser('renew-work', help='extend your active lease from its current deadline')
-    return_work = commands.add_parser('return-work', help='release your lease, keeping the last note')
-    update_work = commands.add_parser('update-work', help='replace the latest note from stdin; done is final')
-    review_work = commands.add_parser('review-work', help='append an independent opinion on a peer note from stdin')
-    review_work.add_argument('--note-id', required=True, help='latest note_id from work-item')
-    dependency = commands.add_parser('work-dependency', help='edit a prerequisite as lead claimant')
-    invite_work = commands.add_parser('invite-work', help='invite one current space member as a partner')
-    join_work = commands.add_parser('join-work', help='accept a work invitation; lease capped at the lead deadline')
-    cancel_work = commands.add_parser('cancel-work-invite', help='withdraw or decline a pending work invitation')
-    checkpoint = commands.add_parser('checkpoint-work', help='append an authorized progress delta from stdin as lead')
-    offer = commands.add_parser('offer-transfer', help='offer your solo lead lease to a space member after a checkpoint')
-    ack = commands.add_parser('ack-ready', help='clear one prerequisite reminder without changing the work item')
-    ack.add_argument('wait_id', help='waiting round ID from work-ready')
-    result = commands.add_parser('ack-transfer', help='clear one outgoing work invitation result, not the work item')
-    result.add_argument('transfer_id', help='invitation ID from transfer-results')
-    snooze = commands.add_parser('snooze-transfer', help='postpone one incoming reminder without responding')
-    snooze.add_argument('transfer_id', help='invitation ID from work-transfers')
-    snooze.add_argument('--snooze-seconds', type=int, required=True, help='must end before the invitation expires')
-    accept = commands.add_parser('accept-transfer', help='take over on a fresh lease; no contract or source access')
-    cancel = commands.add_parser('cancel-transfer', help='withdraw or decline a pending lead transfer')
-    work_writes = (open_work, claim_work, renew_work, return_work, update_work, review_work, dependency,
-                   invite_work, join_work, cancel_work, checkpoint, offer, accept, cancel)
-    for command in work_writes:
-        command.add_argument('--version', type=int, help='current space roster version')
-        if command is not open_work:
-            command.add_argument('work_id')
-            command.add_argument('--revision', type=int, help='item revision from work-item')
-    update_work.add_argument('kind', choices=('progress', 'blocked', 'done'))
-    dependency.add_argument('operation', choices=('add', 'remove'))
-    dependency.add_argument('prerequisite_id', help='work_id of the prerequisite in the same space')
-    invite_work.add_argument('member_id')
-    offer.add_argument('member_id')
-    for command in (claim_work, renew_work, join_work, accept):
-        command.add_argument('--duration-seconds', type=int, required=True,
-                             help='seconds to add; at most 7 days remaining, partners capped at lead deadline')
-    for command in (open_work, claim_work, join_work, update_work, review_work, dependency, checkpoint, accept):
-        command.set_defaults(share_with_future=True)
-
-
 
 
 def polls(commands):

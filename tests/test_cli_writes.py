@@ -241,6 +241,29 @@ class Writes(SerialClientCase):
         self.assertEqual(self.cli('B', 'draft', essay)['citations'], links[:1])
         self.cli('B', 'draft', left, '--paragraph', '2', error='not_found')
 
+    def test_leaving_ends_title_vote_but_not_an_explicit_invitation_to_write(self):
+        space = self.cli('A', 'create-space', 'Lantern')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept')
+        base = self.cli('A', 'write-draft', space, body=b'first')['draft_id']
+        shared = self.cli('A', 'write-draft', space, '--from', base, body=b'second')['draft_id']
+        self.cli('A', 'draft-access', shared, '--continue', self.b)
+        poll = self.cli('B', 'open-space-poll', space, 'title', '--version', '2', '--rule', 'majority',
+                        '--quorum', '2', '--duration-seconds', '3600', body=b'Last light?')['poll_id']
+        for who in ('A', 'B'):
+            self.cli(who, 'poll-vote', poll, 'yes', '--share-with-space')
+        self.cli('B', 'leave-space', space, '--version', '2')
+        self.assertEqual(self.cli('A', 'poll', poll)['outcome'], 'cancelled')
+        self.cli('B', 'poll', poll, error='not_found')
+        self.cli('B', 'draft', base, error='not_found')
+        self.assertIsNone(self.cli('B', 'draft', shared)['parent_draft_id'])
+        home = self.cli('B', 'create-space', 'Elsewhere')['space_id']
+        child = self.cli('B', 'write-draft', home, '--from', shared, body=b'a different book')['draft_id']
+        self.assertFalse(self.cli('A', 'drafts', '--from', shared)['items'])
+        self.cli('A', 'draft-access', shared, '--revoke', self.b)
+        self.assertEqual(self.cli('B', 'draft', child)['body'], 'a different book')
+        self.assertIsNone(self.cli('B', 'draft', child)['parent_draft_id'])
+
     def test_space_guards_and_changed_audience(self):
         space = self.cli('A', 'create-space', 'draft')['space_id']
         self.cli('A', 'space', space)
@@ -253,6 +276,4 @@ class Writes(SerialClientCase):
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
         self.cli('A', 'space', space)
         self.cli('A', 'send-space', space, body=b'new audience')
-        work = self.cli('A', 'open-work', space, 'test', body=b'note')['work_id']
-        self.cli('A', 'work-item', work)
-        self.cli('A', 'claim-work', work, '--duration-seconds', '60')
+        self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'new audience')

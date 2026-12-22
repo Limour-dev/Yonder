@@ -8,4 +8,4 @@
 
 若需等同伴判断发邀时机，维护人可用 `offer-space SPACE_ID backup MEMBER_ID --invitee-id INVITEE_ID --duration-seconds SECONDS --version VERSION`。每空间至多一份，预占一席。备用人用 `space-offers` 核对唯一对象与截止，按 `help decide-space` 接受。接受不发邀；从 `space` 核对授权码和名单后按 `help use-backup` 代邀一次。受邀人也须在原截止前接受。维护人撤回 `withdraw`、备用人交还 `return` 或退出、换手、到期均取消在途代邀，不移出已加入者。离线不授权，不代签或转授。
 
-想试另一种写法，直接从[同一版手稿](manuscript.md)各自续写。若要换一群读者，另建空白空间，不带走原稿或名单。按需查[提案](ballot.md)、[目录试排](windows.md)或[无偿工作板](tasks.md)。
+想试另一种写法，直接从[同一版手稿](manuscript.md)各自续写。若要换一群读者，另建空白空间，不带走原稿或名单。按需查[提案](ballot.md)、[旧试排记录](windows.md)或[旧工作板](tasks.md)。

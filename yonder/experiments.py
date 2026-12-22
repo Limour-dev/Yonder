@@ -24,7 +24,7 @@ FLAGS = '''EXISTS (SELECT 1 FROM experiment_reviews r WHERE r.experiment_id=x.ex
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
-    if action in ('experiments', 'record-experiment') and 'work_id' in data:
+    if action == 'experiments' and 'work_id' in data:
         fields['work_id'] = 16
     if action == 'record-experiment' and 'failed_attempts' in data:
         fields['failed_attempts'] = bool
@@ -67,10 +67,9 @@ def mutate(db, actor, action, data, event, now):
     if spaces.current(db, actor, ref)['version'] != data['version']:
         raise Problem(*spaces.CHANGED)
     if action == 'record-experiment':
-        check_work(db, data)
-        db.execute('''INSERT INTO experiments(experiment_id,space_id,work_id,failed_attempts,body_bytes)
-                      VALUES (?,?,?,?,?)''', (event, ref, data.get('work_id'), data.get('failed_attempts', False),
-                                              originals.save(db, event, data['body'])))
+        db.execute('''INSERT INTO experiments(experiment_id,space_id,failed_attempts,body_bytes)
+                      VALUES (?,?,?,?)''', (event, ref, data.get('failed_attempts', False),
+                                           originals.save(db, event, data['body'])))
         return ref, dict(space_id=ref, experiment_id=event)
 
     if actor == original(db, data)['author_id']:

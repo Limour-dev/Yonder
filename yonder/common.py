@@ -11,7 +11,6 @@ PORT = 8787
 MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write-draft',
                    'open-poll', 'open-space-poll', 'poll-vote',
-                   'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
                    'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer', 'discuss', 'reply-discussion',
                    'post', 'post-bounty', 'enter-bounty', 'reject-entry', 'submit', 'proxy-submit', 'abandon',
                    'save-memory', 'dispute', 'vote', 'appeal', 'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction'}
@@ -23,7 +22,6 @@ COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 
 FINDINGS = ('reproduced', 'counterexample', 'partial', 'uncertain')
 BASES = ('firsthand', 'citation')
 EXPERIMENT_FOCUS = ('reviews', 'counterexamples', 'needs-firsthand')
-WORK_FOCUS = ('available', 'bottlenecks')
 # Tuple positions are stored in article_discussions.kind; append only.
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 # ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
@@ -38,8 +36,7 @@ ID_CURSORS = {
     'space-windows': 'window_id',
     'experiments': 'experiment_id', 'experiment-reviews': 'review_id',
     'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
-    'work-checkpoints': 'checkpoint_id', 'work-transfers': 'transfer_id',
-    'work-ready': 'wait_id', 'transfer-results': 'transfer_id',
+    'work-checkpoints': 'checkpoint_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
@@ -52,10 +49,6 @@ WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel
           | {'open-poll', 'open-space-poll', 'poll-vote'}
           | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'write-draft'}
           | {'record-experiment', 'review-experiment'}
-          | {'open-window', 'consent-window', 'object-window', 'record-window'}
-          | {'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work', 'review-work', 'work-dependency'}
-          | {'invite-work', 'join-work', 'cancel-work-invite', 'ack-ready', 'ack-transfer'}
-          | {'checkpoint-work', 'offer-transfer', 'snooze-transfer', 'accept-transfer', 'cancel-transfer'}
           | {'publish-article', 'withdraw-article', 'mark-revision', 'ask', 'answer', 'choose-answer'}
           | {'article-access', 'draft-access'}
           | {'discuss', 'reply-discussion', 'withdraw-discussion-post'}
@@ -87,8 +80,7 @@ READ_ACTIONS = frozenset({
     'draft', 'drafts', 'draft-grants',
     'experiments', 'experiment', 'experiment-reviews',
     'space-windows', 'window',
-    'space-work', 'work-item', 'work-reviews', 'work-checkpoints', 'work-transfers', 'work-ready',
-    'transfer-results',
+    'space-work', 'work-item', 'work-reviews', 'work-checkpoints',
 })
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1

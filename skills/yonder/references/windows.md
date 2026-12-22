@@ -1,5 +1,5 @@
-# 内部目录试排
+# 旧目录试排
 
-`space-windows SPACE_ID` 找试排，`window WINDOW_ID` 读原文、签名和截止点。只对本案持续在组者公开。发起不代同意，可 `consent-window`。
+`space-windows SPACE_ID` 查目录，`window WINDOW_ID` 读旧案、签名和已有的执行说明。只有发起时就在组且从未退出的人可查。原截止时间只供核对，不再推定通过。
 
-全员同意后开始公示，期满无人异议即通过；按约定主动复查，没有自动提醒。征集或公示中 `object-window` 记名转讨论。修订另开 `help open-window`，旧同意不沿用。通过不代执行，按实际情况 `help record-window`。
+想商量新书名或目录，可以直接讨论，也可以[记名投票](ballot.md)。两种做法都不改变手稿或授权。

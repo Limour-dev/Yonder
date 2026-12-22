@@ -12,7 +12,6 @@ from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, encode, original_f
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
-GUARDS = ('version', 'revision')
 
 
 class ReadMarkError(OSError):
@@ -48,18 +47,18 @@ def index(scope, action, target):
 
 def observe(home, scope, action, result, after_output):
     """Capture the exact object displayed, not a list, notification or fresh preflight."""
-    sources = {'show': 'task_id', 'space': 'space_id', 'work-item': 'work_id'}
+    sources = {'show': 'task_id', 'space': 'space_id'}
     if action not in sources:
         return
     target = result[sources[action]]
-    rows = [(index(scope, action, target), result['version'], result.get('revision'))]
+    rows = [(index(scope, action, target), result['version'])]
     if action == 'space' and result.get('backup'):
-        rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version'], None))
+        rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version']))
 
     def save():
         with private_database(home / 'writes.sqlite3') as db:
             schema(db)
-            db.executemany('INSERT OR REPLACE INTO observed VALUES (?,?,?)', rows)
+            db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
 
     if after_output is None:
         save()
@@ -68,25 +67,23 @@ def observe(home, scope, action, result, after_output):
 
 
 def schema(db):
-    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER, revision INTEGER)')
+    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER)')
     db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
-                  version INTEGER, revision INTEGER, shared INTEGER DEFAULT 0)''')
+                  version INTEGER, shared INTEGER DEFAULT 0)''')
 
 
 def observed(db, scope, action, data):
     if 'task_id' in data:
         source, target = 'show', data['task_id']
-    elif 'work_id' in data and 'revision' in data:
-        source, target = 'work-item', data['work_id']
     elif action == 'use-backup':
         source, target = 'backup', data['offer_id']
     else:
         source, target = 'space', data['space_id']
-    row = db.execute('SELECT version,revision FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
+    row = db.execute('SELECT version FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
     if not row:
         command = {'show': '--detail show', 'backup': 'space'}.get(source, source)
         raise InvalidRequest('observation_required', f'inspect {command} on this device first; nothing sent')
-    return dict(version=row[0], revision=row[1])
+    return row[0]
 
 
 def reserve(path, scope, action, data, intent, missing):
@@ -95,19 +92,17 @@ def reserve(path, scope, action, data, intent, missing):
     with private_database(path) as db:
         db.execute('BEGIN IMMEDIATE')
         schema(db)
-        row = db.execute('SELECT token,version,revision FROM pending WHERE intent=?', (intent,)).fetchone()
+        row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
         if row:
             db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
-            token, *values = row
-            guards = dict(zip(GUARDS, values))
+            token, version = row
         else:
             token = 'auto:' + secrets.token_hex(16)
-            guards = observed(db, scope, action, data) if missing else {}
-            db.execute('INSERT INTO pending(intent,token,version,revision) VALUES (?,?,?,?)',
-                       (intent, token, *(guards.get(k) for k in GUARDS)))
-        if any(type(guards[k]) is not int for k in missing):
+            version = observed(db, scope, action, data) if missing else None
+            db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
+        if missing and type(version) is not int:
             raise OSError('missing guard')
-        return token, data | {k: guards[k] for k in missing}, bool(row)
+        return token, data | {'version': version} if missing else data, bool(row)
 
 
 def append_text(source, digest, raw, reader):
@@ -180,7 +175,7 @@ def deliver(send, member, action, data, key, source=None):
 
 
 def submit(home, scope, send, member, action, data, key, after_output, source=None):
-    missing = [k for k in GUARDS if k in data and data[k] is None]
+    missing = 'version' in data and data['version'] is None
     if key is not None:
         if missing:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
@@ -216,7 +211,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
     elif 400 <= status < 500:
         # A re-authentication failure cannot rule out an earlier commit. A stale
         # version rejected after server receipt lookup can release the old guard.
-        stale = missing and result.get('error') in ('state_changed', 'space_changed', 'work_changed')
+        stale = missing and result.get('error') in ('state_changed', 'space_changed')
         clear(exclusive=not stale)
     else:
         if status == 200:

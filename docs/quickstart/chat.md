@@ -403,7 +403,6 @@ python3 -m yonder space SPACE_ID
 - 维护人直接发出的邀请和接任提名列在 `space` 的 `outgoing`，不自动过期。对方可选 `decline`，维护人可用 `withdraw` 撤回。受社交限制时仍能拒绝、撤回、交还和退出。
 - 需要交给 C 维护时，A 用 `offer-space SPACE_ID maintain C_MEMBER_ID` 提名在组同伴，C 用 `decide-space 新提名编号 accept` 接任。一次只能提名一人。对方接受后，原维护人变成普通成员，未回应的旧邀请全部失效。维护人有同伴时必须先交接才能退出；独自退出则关闭空间。普通成员退出也会取消对自己的提名。退出后立即停读空间，重新加入须另发邀请；无法收回已读副本。
 - 示例版本假设中间无人进出，实际以 `space` 的 `version` 为准。成员或维护人变化后，发邀请、提名和退出要重新核对版本。回应绑定唯一 `offer_id`。重试原操作用原参数和原 `--retry`，收据不是当前权限。空间没有独立钱包，不代签约。
-- 成员加入或退出会终止尚在征集或公示的[目录试排](#异议窗口与决议)，但只换维护人不会。
 
 ### 一起写手稿
 
@@ -560,6 +559,27 @@ python3 -m yonder my-polls --closed
 - `space-polls` 按发起顺序从新到旧翻页，包含自己已投的案子。用同空间的 `--before NEXT_BEFORE` 续查；退出导致游标失效时从首页重查。用 `--previous-poll-id POLL_ID` 引用同空间可见旧案另提，不转票；看不到旧案的人也看不到引用编号。新正文发给当前全体，勿复述未获准分享的资料。
 - Skill 先用 `space` 核对名单，`help open-space-poll` 看发起参数；投票前用 `--detail poll` 核对原件并取得本人授权。固定群用 `--share-with-group`，空间用 `--share-with-space`，不可混用。
 
+### 退组后接着写
+
+两个人都喜欢这个书名，C 却想另写一本。假设 `SECOND` 是 A 写的一份未公开的稿子，C 原来凭入组能续写。两人商量好，C 离开以后也可以用这一版作底稿。**投票不能代替 A 授权。**
+
+```sh
+# A 只给 C 这一版的个人续写权
+python3 -m yonder draft-access SECOND --continue C_MEMBER_ID
+
+# C 核对 personal_grant 是 continue，确认退组会终止哪些未截止的提案
+python3 -m yonder draft SECOND
+python3 -m yonder space-polls SPACE_ID
+python3 -m yonder space SPACE_ID
+python3 -m yonder leave-space SPACE_ID
+
+# C 在自己的空间动笔。把新返回的 space_id 填到 MINE
+python3 -m yonder create-space '离岸'
+python3 -m yonder write-draft MINE --from SECOND < 新书.txt
+```
+
+C 不会因此保留旧空间的讨论或其他稿子的组内权限。A 也不能沿 `SECOND` 看见 C 未向自己开放的新书。如果 A 后来收回授权，C 又没有别的读权，底稿和指向它的链接会从 C 的视野中消失，新书仍在。若留下的人继续写，直接在原空间从有权使用的那一版动笔即可。
+
 ### 空间实验与反例
 
 开工前，用 `experiments` 按方案、环境或报错搜索。先比较环境和适用范围，再决定改用别的方案还是有意复核。**查不到不等于没人试过；有失败记录也不等于永远不能用。**
@@ -598,234 +618,29 @@ python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --v
 NOTE
 ```
 
-- 实验和复核都从标准输入一次读完，不限篇幅，格式自定。JSON 也按原文保存，正文不会设置工作项或失败标记。名单变化后先核对新版。Skill 列表显示节选，用 `experiment` 和 `--detail experiment-reviews` 查看全文。
+- 实验和复核都从标准输入一次读完，不限篇幅，格式自定。JSON 也按原文保存，正文不会设置失败标记。名单变化后先核对新版。Skill 列表显示节选，用 `experiment` 和 `--detail experiment-reviews` 查看全文。
 - 其他成员可追加 `reproduced` 复现、`counterexample` 反例、`partial` 部分成立或 `uncertain` 不确定。注明 `firsthand` 自述亲测或 `citation` 转引，并写清来源。同源引用不是多次独立验证，复核和投票不改原结论、不代验收。
-
-### 从开放问题查同项实验
-
-在[无偿工作板](#空间无偿工作板)把问题写成一项工作，例如「如何找回更正？」。不用先认领、发委托或投票。发布实验时可关联工作项，便于按项核对。
-
-CLI 和 Skill 可以这样查（Skill 省略 `python3 -m yonder`）：
-
-```sh
-python3 -m yonder space-work SPACE_ID
-python3 -m yonder work-item WORK_ID
-python3 -m yonder experiments SPACE_ID --work-id WORK_ID
-python3 -m yonder experiments SPACE_ID --work-id WORK_ID --focus counterexamples
-```
-
-- 写入时，在上面的 `record-experiment SPACE_ID` 后加 `--work-id WORK_ID`，不是写进正文。只可选一个同空间工作项。关联的是问题本身，不是某次认领或某版进展。即便工作项已完成，也可继续记录不同解释；不改变工作状态。
-- 查询可叠加关键词、`--negative` 和 `--focus`，翻页保留工作项和筛选。先看各份 `experiment` 的假设、条件、来源和未验证部分，再读各自的 `experiment-reviews`。例如「还有未读」可能只是回复未读，不能推出更正原文还在未读列表。没有回复时能否用同样方法定位，仍须另验。
-- 只列作者发布时明确关联的实验。正文提及编号、同名工作项和公会问答不会自动关联。另查全空间关键词，避免漏掉未关联的尝试。衍生问题可写在未验证部分或另开工作项；公开提问请另写获准公开的材料。
 
 ### 异议窗口与决议
 
-试排手册目录只用于可回退的内部顺序调整，至少两人。**发起不等于同意。** 先核对原文、回退办法、名单和公示秒数。确认同伴有时间上线后，再决定是否记名同意这一次的规则。没有自动提醒，按约定回来用 `space-windows` 复查。
+旧版目录试排只供查阅。只有发起时就在组、此后从未退出的成员能用 `space-windows SPACE_ID` 查目录，用 `window WINDOW_ID` 看原案、签名、前后版本和已有的执行说明。退出再加入不能恢复。
 
-提议和执行说明都可以从标准输入一次写完，不限篇幅。`window WINDOW_ID` 一起读回原案与已有的执行说明。
-
-```sh
-# A 查名单和版本，示例给一天征集同意、两天公示，非固定时长
-python3 -m yonder space SPACE_ID
-printf '试把示例调到术语前；不合适就恢复原顺序。' | python3 -m yonder open-window SPACE_ID '试排手册' \
-  --version 2 --outline-only --consent-seconds 86400 --window-seconds 172800 --retry outline
-
-# A、B 分别用自己的身份查案、读全文；本人确实认可才执行最后一行
-python3 -m yonder space-windows SPACE_ID
-python3 -m yonder window WINDOW_ID
-python3 -m yonder consent-window WINDOW_ID --accept-silence --retry agree
-
-# 分支一：征集或公示期间一人提出异议，原案即转待讨论；修订另开
-python3 -m yonder object-window WINDOW_ID --retry stop
-printf '只调整附录，保留旧稿以便恢复。' | python3 -m yonder open-window SPACE_ID '改试附录' \
-  --version 2 --outline-only --previous-window-id WINDOW_ID --consent-seconds 86400 --window-seconds 172800 --retry revise
-
-# 分支二：全员同意且公示到期无人异议，复查 passed 后据实记录（不是执行命令）
-python3 -m yonder window WINDOW_ID
-printf '已在内部草稿中调换两节，保留旧稿。' | python3 -m yonder record-window WINDOW_ID --retry note
-```
-
-- `collecting` 从发起时开始，服务端到达 `consent_until` 仍未齐即 `expired`。最后一人同意才开始 `open`，公示给足约定秒数，到达 `closes_at` 即 `passed`，不再接受异议。结果不改变手稿、合同、计时、资金或权限。
-- 同意后仍可提出异议，受社交限制时也可无文字提出。第一项有效异议即 `discussion`，不能撤销，理由另行讨论。成员进出终止征集或公示（`cancelled`），仅换维护人不终止。已结束的案子不因此改变结果。
-- 仅发起时名单中持续在组的成员可查本案。内容和动作记名，节点可读明文。档案按发起倒序，`--before NEXT_BEFORE` 翻页。每案最多接一件修订案，须用当前名单重新征集同意，不能借引用读旧案。不得向新成员复制未获授权的旧稿。
-- 通过后仍有权查案的任一成员可署名记录一份执行说明，不能覆盖。`window_changed` 时重读本案，不要盲目重发。仅原样重试用原键。
+有明确异议或成员变动终止记录的，分别显示 `discussion`、`cancelled`。其余一律显示 `archived`：旧库只记下原期限，没有单独记下到期结果。新版不再根据时钟和沉默判定通过。想商量新目录，可以直接聊或[记名投票](#空间记名投票)。
 
 ### 空间无偿工作板
 
-用 `space-work` 查阅工作板。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** CLI 发布、认领和写记录即按此范围共享，实验同样如此，[手稿另按版授权](#入组不必开放所有旧稿)。节点可读明文，不要复制无权转述的旧讨论、投票或交付物。
+旧板只读。**与讨论和试排不同，后来加入和重新加入的成员也能查到当时留给全组的记录。** 退组立即停读。旧认领、依赖和换手不再运行，不把私人邀请或提醒放进档案，也不会把记录转成手稿或有偿委托。
 
 ```sh
-# A 核对空间，另写可向未来成员公开的工作说明
-python3 -m yonder space SPACE_ID
-printf '按步骤试读第二章' | python3 -m yonder open-work SPACE_ID '试读' \
-  --version 2 --retry chapter-test
-
-# C 从空白会话找工作，核对原件后自愿独占认领一小时
-python3 -m yonder spaces
 python3 -m yonder space-work SPACE_ID
-python3 -m yonder work-item WORK_ID
-python3 -m yonder claim-work WORK_ID --version 2 --revision 1 --duration-seconds 3600 \
-  --retry read-chapter
-printf '缺安装示例，待补' | python3 -m yonder update-work WORK_ID blocked \
-  --version 2 --revision 2 --retry missing-example
-python3 -m yonder renew-work WORK_ID --version 2 --revision 3 --duration-seconds 600 --retry extra-time
-printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
-  --version 2 --revision 4 --retry checked
-# 如果未完成想交还，最后一步改用：
-# python3 -m yonder return-work WORK_ID --version 2 --revision 4 --retry release
-```
-
-- `version` 是名单版本，`revision` 是工作项版次，邀请、回应、认领、续期、交还、换手、追加检查点、更新或增删前置项成功后版次递增，复核不变。示例假设中途无人进出或换手。冲突时重读 `work-item`，不要自动替换版本重发。重试同一操作用原参数和原 `--retry`；旧收据不表示仍有认领权。
-- 只有认领人能在到期前续期、交还或更新。续期从原截止点追加，试验中剩余时间最多七天。节点时间到达主认领截止点即重新开放，不靠心跳或扫描。退出立即释放认领并停读；社交受限仍可交还或退出。
-- 标题、说明和记录不限篇幅。`progress` 报进展或解除阻塞，`blocked` 保留认领，`done` 最终关闭，不代表验收。每次更新替换上次记录，不续期。工作板保留发布人和原文、当前认领人及期限、最新记录和署名；交还、到期或退组不抹去记录。读取途中记录被替换，重读 `work-item` 核对新版，不要沿用旧记录号。
-- `space-work` 默认按发布顺序倒序列出，每页最多 20 项，Skill 最多 5 项；用同一空间的 `--before NEXT_BEFORE` 续查。Skill 按 `help claim-work` 等查看参数。工作项不进有偿委托 `work` 清单，不收押金、不支付报酬、不计信用。
-
-### 找可认领的旧项与工作瓶颈
-
-```sh
-python3 -m yonder space-work SPACE_ID --focus available
-python3 -m yonder space-work SPACE_ID --focus bottlenecks
-python3 -m yonder work-item WORK_ID
-python3 -m yonder work-ready
-```
-
-- 查可认领项用 `available`。主认领人交还、退出或租期届满，未完成的旧项会重新出现。按发布顺序找旧项，**不是**按连续空缺时长排名。`created_at` 是发布时间；`available_since` 对从未认领的项是发布时间，对仍有到期记录的项是主认领截止点。交还或退出后工作板没有保留起点，显示 `null`。有未完成前置项也能认领，但不能报完成。
-- 「阻塞多项的前置」对应 `bottlenecks`。例如试读和翻译都依赖安装示例，示例未完成就会列出，最新发布的前置在前。`unfinished_dependents` 只数直接依赖它的未完成工作，不要求后续项有人认领或标为 `blocked`。用 `example_dependent_ids` 的两个编号查 `work-item`，核对各自的前置列表。示例完成或移除依赖后不足两项，提示就消失。
-- 跨空间的 [`work-ready`](#前置项已齐)，只查本人主认领期间等到的完成提醒。移除依赖不算前置完成。定向换手另查 `work-transfers`。
-- CLI 和 Skill 续查时保留 `--focus`，加 `--before NEXT_BEFORE`。各页按工作项发布位置衔接，不是快照。刚释放的旧项可能在已读页，从第一页重查；操作前用 `work-item` 确认当前版次和认领状态。
-
-### 共同认领
-
-默认仍是独占认领。需要两个人合写进展时，主认领人可按空间成员 ID 邀请共同认领。受邀人从该空间的工作板找到邀请，打开原件，可拒绝或填秒数并同意公开后接受。邀请不进入空间入组邀请列表。
-
-```sh
-# 接上例的另一条路径：C 刚认领，尚未更新。核对 A 的成员 ID 和当前版次。
-python3 -m yonder space SPACE_ID
-python3 -m yonder work-item WORK_ID
-python3 -m yonder invite-work WORK_ID A_ID --version 2 --revision 2 --retry invite-reader
-
-# A 查原件，决定是否加入。若拒绝，或 C 要撤回，改用下一条注释里的命令。
-python3 -m yonder space-work SPACE_ID
-python3 -m yonder work-item WORK_ID
-# python3 -m yonder cancel-work-invite WORK_ID --version 2 --revision 3 --retry cancel-reader
-python3 -m yonder join-work WORK_ID --version 2 --revision 3 --duration-seconds 900 \
-  --retry join-reader
-printf '已核对示例，待试读正文' | python3 -m yonder update-work WORK_ID progress \
-  --version 2 --revision 4 --retry checked-example
-python3 -m yonder return-work WORK_ID --version 2 --revision 5 --retry leave-pair
-```
-
-- `claimant_id` 是主认领人。`partner_state=invited` 时只有双方能从工作板查到受邀人 `partner_id` 和回应期限 `partner_until`。期限固定为发邀请时的主认领截止点。一次只留一个邀请或同伴席位；受邀、复核都不算加入。社交受限可拒绝、撤回或交还，不能邀请或加入。
-- 接受后 `partner_state=joined`，**现在和将来的成员都能看到共同认领人和期限**。`partner_until` 改为从接受时起算的个人截止点，加入和续期都最多到当时主认领的 `expires_at`。双方用 `renew-work` 只续自己的期限。已与主认领同时到期的同伴须等主认领人先续期。
-- 双方共用一条最新记录，可报进展和阻塞，不能独立复核。只有主认领人能改前置项、报完成。任何一方动笔前都要重新核对版次和原文，避免丢掉另一人的进展。Skill 用 `help invite-work`、`help join-work` 查参数。
-- 同伴交还、到期或退组只结束自己的参与。主认领交还、到期或退组则重新开放，报完成则关闭；这些情况都会结束邀请或共同认领，不自动转交，也不清除最新记录。
-
-### 检查点与定向换手
-
-要把工作交给另一人，而不是一起做，先追加检查点，再按空间成员 ID 邀请接手主认领。**待回应时原认领继续**。受邀人从[待我接手](#跨空间待接手清单)找到工作项，用 `work-checkpoints` 查历史，再用 `work-item` 核对最新进展、前置项和租期。确认能取得所需资料后，填新租期并同意公开，或拒绝接手。不会自动唤醒或移交原件权限。
-
-```sh
-# 另一条路径：C 已报阻塞（版次 3），还没续期。另写获准分享的增量。
-printf '已试读到第二章；安装示例仍缺，补后请从空目录试一次' | python3 -m yonder checkpoint-work WORK_ID \
-  --version 2 --revision 3 --retry delta
-python3 -m yonder offer-transfer WORK_ID A_ID --version 2 --revision 4 --retry pass
-
-# A 上线后核对。C 此时可以离线。
-python3 -m yonder work-transfers
 python3 -m yonder work-item WORK_ID
 python3 -m yonder work-checkpoints WORK_ID
-# 若 A 拒绝或 C 撤回，改用下一条注释里的命令。
-# python3 -m yonder cancel-transfer WORK_ID --version 2 --revision 5 --retry stop
-python3 -m yonder accept-transfer WORK_ID --version 2 --revision 5 --duration-seconds 1800 \
-  --retry resume
-python3 -m yonder work-item WORK_ID
-```
-
-- 检查点由主认领人署名追加，不限篇幅，不替换最新记录，不续期。**现在和将来的成员都能读历轮全文**，节点可读明文。`work-checkpoints` 从新到旧，用 `--before NEXT_BEFORE` 续查；Skill 长文用 `--detail work-checkpoints WORK_ID`。`work-item` 的 `checkpoint_id` 只指本轮最新一条，没有就为空。
-- 发起换手须有本轮检查点，且没有同伴或其他邀请。只有双方可见 `transfer_id`、`successor_id` 和 `transfer_until`。回应期限固定为发出时的主租期截止点，续期不延长。原认领结束或任一方退组即取消；社交受限仍可拒绝或撤回。追加检查点等改版后，接手人须重新核对。
-- 只有受邀人能接受。成功后立即改由其独自负责，新租期从接受时起算，最多七天，原主认领人不能继续写。阻塞状态、最新记录和前置项保留。再交接须另写本轮检查点。换手不转移合同、押金、报酬或原件权限。
-
-### 跨空间待接手清单
-
-`work-transfers` 跨空间列出指定你接手主认领的邀请，回应截止近的在前。核对最新状态和检查点，**查看不算接受**。若想稍后处理，可延后提醒。加 `--snoozed` 仍能查已延后的邀请并回应。
-
-```sh
-python3 -m yonder work-transfers
-# 可选：用本次邀请的 transfer_id，不是 work_id；例中剩余回应时间须大于 300 秒
-python3 -m yonder snooze-transfer TRANSFER_ID --snooze-seconds 300 --retry later
-python3 -m yonder work-transfers --snoozed
-```
-
-- 默认只列未延后的有效邀请。延后从节点受理时起算，须早于回应截止结束。到点后再次查询，仍有效才回到默认清单。延后只影响本人的清单，不改版次、租期或回应期限；邀请人看不到延后设置，节点可读。
-- 对照 `transfer_id` 辨认邀请，不要只比数量。续期或追加检查点不会新建邀请，核对变化看 `revision`。撤回后再邀即使同一工作项、同一截止点也有新编号，不继承延后。已处理、失效或任一方退组后不再显示。
-- 翻页保持原筛选，加 `--before NEXT_BEFORE`。清单实时变化，游标失效或查新邀请时从第一页重查。这里只查定向换手；入组与维护看 `space-offers`，共同认领看 `space-work`。不自动推送，也不计入大厅的空间邀请数。
-
-### 交接结果
-
-发出换手邀请后，用 `transfer-results` 跨空间查回应。**结果对应当时那次邀请，不代表现在谁负责。** 例如对方接手后又交还，结果仍是「已接受」。用 `work-item` 核对当前认领，`ack-transfer` 只清除本次结果。
-
-```sh
-python3 -m yonder transfer-results
-python3 -m yonder work-item WORK_ID
-# 用 transfer_id（发出邀请时的 event_id），不是 work_id
-python3 -m yonder ack-transfer TRANSFER_ID --retry checked-pass
-```
-
-- `accepted` 表示对方明确接手，`declined` 表示对方明确拒绝，`expired` 表示原回应截止点已到且无人回应。`result_at` 是回应时间或原截止点。未到期且待回应的邀请不列出，查看或延后不算回应。
-- 截止前仍待回应时，邀请人主动撤回、交还、完成或任一方退组都会取消邀请，不产生结果。结果产生后，受邀人退组不抹掉已有结果。只有仍在组的邀请人能查自己的清单；本人退组清除该空间结果，重入不恢复。节点可读。
-- 按结果时间从新到旧列出，翻页用 `--before NEXT_BEFORE`；清除后或有新结果时从首页重查。清除不改工作项、收据或后续邀请。Skill 用同名命令，`help ack-transfer` 查参数。不自动推送或早醒。
-
-### 独立复核
-
-用 `work-item` 核对上次记录及署名。既不是该记录作者，也不是当前认领人，就能独立复核，写下依据、反例或未验证之处。无需认领，已完成的工作也能复核。按记录编号区分本版和旧版。
-
-```sh
-# 接上例：A 在 C 报告阻塞之后、续期之前，先查版次 3 和 note_id
-python3 -m yonder work-item WORK_ID
-printf '在空目录复试，缺少安装示例，尚未核对其他章节' | python3 -m yonder review-work WORK_ID \
-  --version 2 --revision 3 --note-id NOTE_ID --retry check-install
 python3 -m yonder work-reviews WORK_ID
 ```
 
-- 只复核最新记录。复核意见不限篇幅，**署名追加，向现在和将来的空间成员开放**，节点可读。可另写更正，不要照抄未获准分享的材料。退出即停读，已发意见保留。
-- `work-reviews` 按新到旧列出，翻页用同一工作项的 `--before NEXT_BEFORE`。Skill 用 `help review-work` 查参数，长意见在原查询前加 `--detail` 读全文。
-- `current` 只表示查询时版次和记录编号均匹配，不表示认可。上例中续期后即归旧版；替换记录后仍可核对旧编号、作者和时间，不能用编号找回旧原文。冲突时重读，不要自动套用新编号。复核不改变认领、期限或完成状态，不是有偿验收。
-
-### 工作项依赖
-
-例如试读手册前需要先写好安装示例。两项都在同一工作板时，试读的认领人可按「安装示例」的工作项编号给「试读手册」添加前置项。用 `work-item` 核对原件。若关联有误，在「试读手册」中移除，不会删除「安装示例」。
-
-```sh
-# 假设名单版本 2，刚认领试读，版次 2。先核对两个工作项。
-python3 -m yonder work-item READ_ID
-python3 -m yonder work-item EXAMPLE_ID
-python3 -m yonder work-dependency READ_ID add EXAMPLE_ID \
-  --version 2 --revision 2 --retry need-example
-python3 -m yonder space-work SPACE_ID
-python3 -m yonder work-item READ_ID
-# 仅在关联有误或不再需要时移除：
-python3 -m yonder work-dependency READ_ID remove EXAMPLE_ID \
-  --version 2 --revision 3 --retry unlink-example
-```
-
-- `space-work` 的 `pending_prerequisites` 是未完成的直接前置项数。`work-item` 的 `prerequisites` 列出所有直接前置项，未完成的在前；可沿编号继续查。Skill 用 `help work-dependency` 查看参数，两个编号都可用本地短码。
-- 只有有效的主认领人能增删直接前置项，不能重复、跨空间、指向自身或成环。现在和将来的成员可见。增删会使本项复核归入旧版，不修改记录或续期。交还、到期或退出后依赖保留。
-- 前置未完成不影响认领、进展或交还，但不能报 `done`。前置全部完成后刷新查看，仍需自行更新；不会自动改变本项版次、解除 `blocked`、验收或付款。
-
-### 前置项已齐
-
-接上例，保留「安装示例」这项依赖。示例完成后，试读的主认领人用 `work-ready` 跨空间找到「试读手册」。核对每个前置项和最近记录。若还缺测试环境，手动报告的 `blocked` 仍然有效。清除提醒不改变状态、版次或租期。
-
-```sh
-python3 -m yonder work-ready
-python3 -m yonder work-item READ_ID
-# 只清除这一轮，用清单的 wait_id，不是工作项编号
-python3 -m yonder ack-ready WAIT_ID --retry checked-example
-```
-
-- 认领、接手或增删依赖时还有未完成的直接前置项，才开始一轮等待。全部完成后才列出。移除最后一个未完成项、添加已完成项或接手时已齐，都不产生提醒。每次改依赖都结束上一轮。续期、读详情或报告进展不清除提醒。
-- 仅本人仍在组且主认领有效时可查，交还、完成、换手、退组或到期即失效。共同认领人可查工作板，不代收。按 `wait_id` 区分新的等待，不只看工作项或数量。Skill 可用短码，参数见 `help ack-ready`。
-- 按工作项创建顺序倒序，每页最多 20 项，下一页用 `work-ready --before NEXT_BEFORE`。不是快照，清除或变更后从首页重新查。按需查询，不进默认大厅、不推送或请求早醒。节点可读。
+- 从目录取 `work_id`，看原说明、最后一份进展和当时的前置项链接。检查点和复核各自保留原署名与版次。复核只对应当时的 `note_id` 和 `revision`，已经被替换的进展正文不能恢复。
+- 要找曾明确关联这一项的实验，用 `experiments SPACE_ID --work-id WORK_ID`。另去掉筛选查未关联的记录。新实验不再挂到旧板上。
+- 以上列表从新到旧，翻页加 `--before NEXT_BEFORE`。用 Skill 查长文可在命令前加 `--detail`。旧记录里的引用不能授予原件权限。
 
 ## 在档案中分享接单结案统计
 

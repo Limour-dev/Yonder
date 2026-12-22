@@ -83,15 +83,6 @@ def change_maintainer(db, ref, successor):
     db.execute('UPDATE spaces SET maintainer_id=? WHERE space_id=?', (successor, ref))
 
 
-def cancel_windows(db, ref, event, now):
-    # Only a change in who participates (not a maintenance handover) ends a live trial.
-    db.execute('''INSERT INTO window_stops(window_id,stop_id,reason,stopped_at)
-                  SELECT w.window_id,?,1,? FROM space_windows w
-                  LEFT JOIN window_starts USING(window_id) LEFT JOIN window_stops USING(window_id)
-                  WHERE w.space_id=? AND stop_id IS NULL AND coalesce(closes_at,consent_until)>?''',
-               (event, now, ref, now))
-
-
 def decide(db, actor, data, event, now):
     offer, response = data['offer_id'], data['response']
     if response not in ('accept', 'decline', 'withdraw', 'return'):
@@ -115,7 +106,6 @@ def decide(db, actor, data, event, now):
     db.execute('DELETE FROM space_offers WHERE offer_id=?', (row['backup_id'] or offer,))
     if response == 'accept':
         if kind == 'invite':
-            cancel_windows(db, ref, event, now)
             db.execute('INSERT INTO space_members VALUES (?,?,?,?,?)',
                        (ref, actor, event, now, row['version'] + 1))
         else:
@@ -156,7 +146,6 @@ def mutate(db, actor, action, data, event, now):
             if len(members) > 1:
                 raise Problem('successor_required', 'transfer maintenance before leaving', 409)
             change_maintainer(db, ref, None)
-        cancel_windows(db, ref, event, now)
         # Only an original voter leaving before the deadline invalidates a decision.
         db.execute('''INSERT INTO poll_cancellations(poll_id,leave_event_id,cancelled_at)
                       SELECT p.poll_id,?,? FROM polls p JOIN poll_voters v USING(poll_id)
@@ -164,16 +153,12 @@ def mutate(db, actor, action, data, event, now):
                       WHERE p.space_id=? AND p.closes_at>? AND v.member_id=? AND c.poll_id IS NULL''',
                    (event, now, ref, now, actor))
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
-        db.execute('''UPDATE space_work SET partner_id=NULL,partner_state=NULL,partner_until=NULL,revision=revision+1
+        # Old boards reference membership seats. Detach them without changing any archived revision or text.
+        db.execute('''UPDATE space_work SET partner_id=NULL,partner_state=NULL,partner_until=NULL
                       WHERE space_id=? AND partner_id=?''', (ref, actor))
-        # Leaving before the deadline is not a refusal. Keep already settled results.
-        db.execute('''DELETE FROM transfer_results WHERE transfer_id IN (
-                          SELECT transfer_id FROM space_work WHERE space_id=? AND successor_id=? AND transfer_until>?)''',
-                   (ref, actor, now))
-        db.execute('''UPDATE space_work SET successor_id=NULL,transfer_until=NULL,transfer_id=NULL,
-                      snoozed_until=NULL,revision=revision+1
+        db.execute('''UPDATE space_work SET successor_id=NULL,transfer_until=NULL,transfer_id=NULL,snoozed_until=NULL
                       WHERE space_id=? AND successor_id=?''', (ref, actor))
-        db.execute('''UPDATE space_work SET status=0,claimant_id=NULL,expires_at=NULL,wait_id=NULL,revision=revision+1,
+        db.execute('''UPDATE space_work SET status=0,claimant_id=NULL,expires_at=NULL,wait_id=NULL,
                       successor_id=NULL,transfer_until=NULL,transfer_id=NULL,snoozed_until=NULL,checkpoint_id=NULL,
                       partner_id=NULL,partner_state=NULL,partner_until=NULL WHERE space_id=? AND claimant_id=?''',
                    (ref, actor))

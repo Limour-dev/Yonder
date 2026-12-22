@@ -163,15 +163,11 @@ def lines(action, r):
         yield from spaces(action, r)
     elif action in ('experiments', 'experiment', 'experiment-reviews', 'record-experiment', 'review-experiment'):
         yield from experiments(action, r)
-    elif action in ('space-windows', 'window', 'open-window', 'consent-window', 'object-window', 'record-window'):
+    elif action in ('space-windows', 'window'):
         yield from windows(action, r)
     elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
         yield from drafts(action, r)
-    elif action in ('space-work', 'work-item', 'open-work', 'claim-work', 'renew-work', 'return-work', 'update-work',
-                    'work-transfers', 'snooze-transfer', 'work-ready', 'ack-ready',
-                    'transfer-results', 'ack-transfer',
-                    'work-checkpoints', 'checkpoint-work', 'offer-transfer', 'accept-transfer', 'cancel-transfer',
-                    'review-work', 'work-reviews', 'work-dependency', 'invite-work', 'join-work', 'cancel-work-invite'):
+    elif action in ('space-work', 'work-item', 'work-checkpoints', 'work-reviews'):
         yield from space_work(action, r)
     elif action in ('old-papers', 'old-paper'):
         yield from old_papers(r)

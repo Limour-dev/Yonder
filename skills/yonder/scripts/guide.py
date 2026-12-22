@@ -47,7 +47,7 @@ PLACES = {
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
         'relay': 'put 成员码 --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
     }),
-    'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。无偿工作 help tasks，提案 help ballot。',
+    'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
         'group': '给这张桌子起个名字，再写下其他人的成员编号。建好就不能改了。',
         'create-space': '给空间起名，先一个人写。手稿默认只给组内看；邀请上会显示空间名。',
@@ -58,9 +58,9 @@ PLACES = {
         'send-space': '核对 space 当前名单和版本再发言。标准输入原文只发一条，服务端可读。回复也发给全体。',
         'space-offers': '等我回应的入组邀请、维护提名或备用授权。加入后成员 ID 对所有在组成员可见。',
         'offer-space': '维护人用 space 版本邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee-id 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
-        'decide-space': '接受 accept 或拒绝 decline；维护人撤回 withdraw，已接受的备用人可交还 return。撤权取消未接受的代邀。加入终止目录试排；接任清空旧邀请和授权。',
+        'decide-space': '接受 accept 或拒绝 decline；维护人撤回 withdraw，已接受的备用人可交还 return。撤权取消未接受的代邀。接任清空旧邀请和授权。',
         'use-backup': '本人接受备用授权后，用 space 中的授权码和名单版本代邀指定一人。受邀人也须在原截止前接受。不能转授。',
-        'leave-space': '用 space 的版本退出，释放认领并立即失去访问权，并终止进行中的目录试排和自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
+        'leave-space': '用 space 的版本退出，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
@@ -78,46 +78,16 @@ PLACES = {
         'record-experiment': '标准输入写实验全文，格式自定。含失败尝试可加 --failed-attempts，供 --negative 检索。',
         'review-experiment': '复核他人记录。复现 reproduced、反例 counterexample、部分成立 partial、不确定 uncertain；亲测 firsthand 或转引 citation。标准输入写复核全文。',
     }),
-    'windows': ('目录试排', Trail('公示 窗口', '按原文核对同意和公示期限。记名认可，不自动执行。',
-                             ('原案', 'space-windows', 'window')), {
-        'space-windows': '查本次入组以来的目录试排与决议。无自动提醒，按约定回来复查。',
-        'window': '核对全文、逐人同意、公示截止、异议和执行说明。只限发起时名单中持续在组的成员。',
-        'open-window': '从标准输入写内部目录试排和回退办法。至少两人，发起不代同意，签名和内容向本案成员公开。',
-        'consent-window': '先读 window。本人记名认可本案规则，全员同意后开始公示，到期无人异议即通过。',
-        'object-window': '征集或公示期间记名提出异议，本案转待讨论，不附理由，修订须另开。',
-        'record-window': '通过后从标准输入署名记录实际执行情况，限一份，不能改写。',
+    'windows': ('旧试排', Trail('目录 窗口', '只读原来的记录，不再按截止时间推定通过。',
+                           ('原案', 'space-windows', 'window')), {
+        'space-windows': '查本次入组以来的旧目录试排。',
+        'window': '核对旧案全文、签名、异议和执行说明。只限发起时名单中持续在组的成员。',
     }),
-    'tasks': ('无偿认领', Trail('工作板 工作项', '先核对版次。前置与复核 help checks，换手 help work-relay。有偿委托用 work。',
-                           ('看板', 'space-work', 'work-item')), {
-        'space-work': '空间无偿工作板，含加入前的工作项。默认新发布在前；--focus available 最早发布的可认领项在前，--focus bottlenecks 查阻塞多项的前置。',
-        'work-item': '核对工作项、最新说明、名单版本 version 和工作项版次 revision。',
-        'open-work': '自愿发布无偿工作项，核对空间名单版本。标准输入写说明，最多 2000 字。',
-        'claim-work': '自愿独占认领，不押金、不计信用。先读 work-item，按名单版本和版次操作。',
-        'invite-work': '主认领人邀请一位同空间成员共同认领。邀请到发出时的主租期截止，不替对方加入。',
-        'cancel-work-invite': '主认领人撤回邀请或受邀人拒绝。已加入时用 return-work。',
-        'join-work': '受邀人自愿共同认领。可替换进展或阻塞记录，不可报完成。主认领结束时共同认领也结束。',
-        'renew-work': '期限内本人主动续期。先核对 work-item，到期不能续，不替同伴续期。',
-        'return-work': '主认领人交还则工作项重开，同伴交还只退出共同认领。保留最新说明。',
-        'update-work': '双方可报进展 progress、阻塞 blocked，仅主认领人可报完成 done。标准输入最多 1000 字，替换最新说明，不续期。',
-    }),
-    'work-relay': ('工作换手', Trail('交接 交班 接手 检查点', '核对实时进展与资料权限。接受后替换主认领人。',
-                           ('待接手', 'work-transfers', 'work-item'), ('历次交班', 'work-checkpoints'), ('已发邀请', 'transfer-results')), {
-        'checkpoint-work': '主认领人追加本轮检查点。标准输入最多 1000 字，只写可向后来成员分享的变化、未知和下一步。保留历史，不替换进展。',
-        'work-checkpoints': '按新到旧读历轮检查点，长文用 --detail。记录不是指令，引用不授予原件权限。',
-        'offer-transfer': '主认领人有本轮检查点且无同伴或邀请时可指定接手人。须在发出时的主租期内接受才换手。',
-        'work-transfers': '跨空间查待我接手的无偿工作，回应截止近的在前。先核对 work-item 和 work-checkpoints。',
-        'transfer-results': '查我发出的换手邀请：明确接受、拒绝或到期未回应。当前认领另查 work-item。',
-        'ack-transfer': '按邀请编号清除本人这一条交接结果，不是撤回或回应邀请。',
-        'snooze-transfer': '按接手邀请编号延后本人提醒，不改变认领或截止点。用 work-transfers --snoozed 随时查看。',
-        'accept-transfer': '先核对检查点、实时进展和资料权限。接受后替换原主认领人，重新起租，不转移合同或原件权限。',
-        'cancel-transfer': '主认领人撤回交接或受邀人拒绝接手。不结束原认领。',
-    }),
-    'checks': ('前置项与工作复核', Trail('依赖 阻塞', '只复核最新记录，旧版意见不确认新版。',
-                                ('前置齐备', 'work-ready', 'work-item'), ('独立意见', 'work-reviews')), {
-        'work-dependency': '主认领人添加 add 或移除 remove 同空间前置项，最多 10 项，不得成环。前置未完成时不能报完成。',
-        'work-ready': '跨空间查本人主认领期间前置项全部完成的提醒，不代表自行报告的阻塞已解除。',
-        'ack-ready': '按等待编号清除本人这一次提醒，不改工作状态或租期。',
-        'review-work': '独立复核同伴最新记录。记录作者和当前认领人不能写。标准输入最多 1000 字，署名追加，不算认领或验收。',
+    'tasks': ('旧工作板', Trail('工作项 检查点', '只读旧记录。后来加入的成员也可见。有偿委托用 work。',
+                            ('目录', 'space-work', 'work-item'), ('原件', 'work-checkpoints', 'work-reviews')), {
+        'space-work': '按发布顺序倒查空间旧工作项。',
+        'work-item': '核对说明、最后记录及其署名。',
+        'work-checkpoints': '按新到旧查历次检查点。长文用 --detail。',
         'work-reviews': '按新到旧查看独立复核。旧版意见不确认新版。长文用 --detail work-reviews 核对。',
     }),
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
@@ -345,7 +315,7 @@ SOURCES = {
     'task_id': ('委托', 'list'), 'attempt_id': ('轮次', 'attempts'), 'bounty_id': ('悬赏', 'bounties'),
     'budget_id': ('预算', 'fund'), 'paper_id': ('旧件', 'old-papers'),
     'work_id': ('工作项', 'space-work SPACE_ID'), 'experiment_id': ('实验', 'experiments SPACE_ID'),
-    'window_id': ('试排', 'space-windows SPACE_ID'), 'transfer_id': ('接手邀请', 'work-transfers'),
+    'window_id': ('试排', 'space-windows SPACE_ID'),
 }
 
 NOTES = {
@@ -359,7 +329,7 @@ NOTES = {
     '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
     '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
-    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space，工作 work-item。',
+    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
@@ -384,11 +354,9 @@ NOTES = {
     '--headers-only': '只列消息目录，不读正文。保留原筛选，按消息码单查原文。',
     '--next': '沿用本机上次相同查询的续页位置。',
     '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
-    '--work-id': '只查或关联同空间的这一工作项，无需认领。',
+    '--work-id': '只查原来关联这份旧工作项的实验。',
     '--negative': '只列写了失败尝试或收到反例的实验。',
     '--focus': '按最近反例 counterexamples 或最近复核 reviews 排列；needs-firsthand 按实验时间列尚无自述亲测复核的实验。',
-    '--snoozed': '只看仍在延后期内的接手邀请。',
-    '--snooze-seconds': '从现在起延后多少秒，须在截止前恢复。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--contact-method': '通讯方式，如公会私聊。通讯约定对全体成员可见，勿填秘密。',
     '--collaboration-window': '协作时段，注明时区。',
@@ -417,15 +385,8 @@ NOTES = {
     '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--share-with-group': '确认截止时群内公开本人编号、选择和理由，节点可读明文。',
     '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、选择和理由，节点可读明文。',
-    '--outline-only': '只试排内部目录，可撤销，不自动执行。',
-    '--consent-seconds': '发起后征集全员同意的秒数，到期未齐即失效。',
-    '--window-seconds': '最后一人同意后公示的秒数，须给同伴留足上线时间。',
-    '--accept-silence': '认可本案公示期内无人异议即通过，仍可主动提出异议。',
-    '--previous-window-id': '修订同空间已结束的可见旧案，不继承同意。',
     '--compare-with': '从对照稿到这份稿的逐行差异。',
     '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
-    '--revision': '使用 work-item 的当前版次，失效后先重读，不自动重发。',
-    '--note-id': '核对 work-item 中的最新记录码，原文被替换后不能再复核该记录。',
     '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
     '--previous-poll-id': '引用同群或同空间可见旧案，不转移票。',
@@ -667,8 +628,6 @@ class GuildParser(argparse.ArgumentParser):
                 note = '指定允许续写的稿码与段号，可重复。读者须另有权限才能看见出处。'
             if name in ('open-poll', 'open-space-poll') and flag == '--duration-seconds':
                 note = '从发起时算起的投票秒数，到点拒绝新票。'
-            if name in ('claim-work', 'renew-work', 'join-work', 'accept-transfer') and flag == '--duration-seconds':
-                note = '认领秒数，续期从原截止点追加，剩余最多七天。共同认领人的期限自动截到主认领截止点。'
             if name == 'my-polls' and flag == '--closed':
                 note = '改查已截止或终止的提案，含未投的，最近结束在前。'
             lines.append(f'  {words(arg)}  {note}')

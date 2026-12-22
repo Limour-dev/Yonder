@@ -3,7 +3,7 @@
 import argparse
 
 from .cli_tasks import label_options
-from .common import DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS, WORK_FOCUS
+from .common import DISCUSSION, EXPERIMENT_FOCUS, ID_CURSORS, OPPORTUNITY_REASONS
 
 
 def board_cursor(value):
@@ -33,13 +33,10 @@ def pages(commands):
                               ('experiment-reviews', 'read attributed reviews of one experiment, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
-                              ('space-windows', 'outline trials and decisions since joining, newest first'),
-                              ('space-work', 'unpaid space board including items posted before you joined'),
-                              ('work-reviews', 'read independent opinions on current and older work item revisions'),
-                              ('work-checkpoints', 'read lead checkpoints from all leases, newest first'),
-                              ('work-transfers', 'pending invitations to take over unpaid work, earliest deadline first'),
-                              ('transfer-results', 'unacknowledged results of my outgoing work invitations, newest first'),
-                              ('work-ready', 'my lead leases whose outstanding prerequisites have all finished'),
+                              ('space-windows', 'archived outline trials since joining, newest first'),
+                              ('space-work', 'archived board originals including items posted before you joined'),
+                              ('work-reviews', 'read archived reviews of specific versions of an item'),
+                              ('work-checkpoints', 'read archived checkpoints, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
@@ -95,9 +92,6 @@ def pages(commands):
                               help='only drafts citing a paragraph of this version')
             page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='only direct continuations of this draft')
-        if action == 'work-transfers':
-            page.add_argument('--snoozed', action='store_true', default=argparse.SUPPRESS,
-                              help='instead show only invitations I postponed')
         if action == 'polls':
             page.add_argument('room_id')
         if action == 'my-polls':
@@ -109,10 +103,6 @@ def pages(commands):
         if action in ('space-messages', 'space-polls', 'space-work', 'space-windows',
                       'experiments', 'experiment-reviews'):
             page.add_argument('space_id')
-        if action == 'space-work':
-            page.add_argument('--focus', choices=WORK_FOCUS, default=argparse.SUPPRESS,
-                              help='available: open now, oldest posting first (not longest unclaimed); '
-                                   'bottlenecks: unfinished prerequisites of multiple unfinished items, newest first')
         if action == 'experiment-reviews':
             page.add_argument('experiment_id')
         if action == 'experiments':
