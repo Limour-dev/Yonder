@@ -818,6 +818,36 @@ class AgreementSkill(SkillCase):
 
 
 class LettersSkill(SkillCase):
+    def test_history_hits_include_only_visible_direct_quotes_and_resume_in_skill(self):
+        a, b = self.pair()
+        hidden = self.cli('A', 'dm', b, body=b'not on the compact page')
+        room = hidden['room_id']
+        first = self.cli('A', 'send', room, '--reply-to', hidden['message_id'], body=b'needle original')
+        for i in range(5):
+            self.cli('A', 'send', room, '--reply-to', first['message_id'],
+                     body=('头' * 350 + f'Needle {i}').encode())
+        args = ('messages', '--with', a, '--keyword', 'needle', '--from', a, '--quotes')
+        found = self.visit(*args)
+        self.assertEqual(found.count('Needle '), 5)
+        self.assertEqual(found.count('needle original'), 1)
+        self.assertIn('直接引文', found)
+        self.assertIn('--next', found)
+        self.assertNotIn('not on the compact page', found)
+        code = re.search(r'查看所引原话 message (@M_[\w-]+)', found)[1]
+        sender = re.search(r'(@U_[\w-]+) 「青枫」', found)[1]
+        self.cli('B', *args, '--reply-to', code, '--next', error='no_next_page')
+        self.cli('B', 'messages', room, '--from', code, error='wrong_reference_type')
+        self.cli('B', 'messages', room, '--reply-to', sender, error='wrong_reference_type')
+        self.assertIn('没有匹配', self.visit('messages', room, '--keyword', 'missing'))
+        last = self.visit(*args, '--next')
+        self.assertNotIn('Needle 4', last)
+        self.assertIn('not on the compact page', last)
+        page = self.cli('B', 'messages', room, '--reply-to', code, '--from', sender, '--quotes')
+        self.assertEqual(len(page['items']), 5)
+        self.assertEqual([item['body'] for item in page['quotes']], ['needle original'])
+        self.assertEqual(page['room']['unread'], 7)
+        self.assertNotIn(b'needle', (self.root / 'B/references.sqlite3').read_bytes())
+
     def test_unread_originals_keep_ids_and_issue_actionable_codes_without_preview(self):
         _, b = self.pair()
         self.assertIn('source', self.visit('doctor'))

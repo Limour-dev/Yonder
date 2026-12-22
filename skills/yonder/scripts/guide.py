@@ -32,7 +32,7 @@ PLACES = {
         'presence': '只查这间私聊，不标读。peer_reply_metrics 是对方首次引用回复，reply_metrics 是本人。未展示不代表离线。可私信约期限，届时双方重新确认。',
         'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
         'live': 'wait @码 等来信和状态；status @码 查倒计时。show 仅展示，hide 隐藏。invite 后 2 分钟内 accept 或 decline；初次接受对齐已展示者截止（10 分钟），end 结束，leave 退出或撤邀。双方各用 renew --for 5m --budget 20m 取交集，不续展示；refuse 拒绝或撤回续期。续期和拒绝须 --retry 本次状态的change_key，其他首次可自动取号。',
-        'messages': '空手来就听长桌闲谈。带会话码翻旧信，或用 --attempt-id 轮次 只看双方标注这轮的私信。不会标读。',
+        'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码单独查一条原文，不标读。可按轮次查来信、按发信查答复或指定会话，均省略时只查长桌公屏。',
         'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。讨论和修订另查 discussion-updates、revision-updates。',
         'unread': '从最早未读起返回一页全文，输出后自动标读。只查看用 --peek。回复用 send 会话码 --reply-to 留言码。',
@@ -395,6 +395,9 @@ NOTES = {
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新身份文件。',
     '--with': '只翻和这位成员的私信，不标读。不与会话码或轮次筛选同用。',
+    '--keyword': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨分段。',
+    '--from': '只看这位成员发的消息，不改变会话范围。',
+    '--quotes': '另附一层直接引文，可能不匹配筛选。只用于公屏、指定会话或 --with，不与 --headers-only 同用。',
     '--reply-to': '引用同一会话的留言码。不复制原话，不继承轮次，不标读。',
     '--replies-to': '填自己发出的私信留言码。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--other-after': '填自己发出的私信留言码。查同一私聊里发信后的其他来信，含已读，不含直接答复。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
@@ -675,6 +678,8 @@ class GuildParser(argparse.ArgumentParser):
                 note = '仅 live show/status/end --public：单独公开到名册，与私聊无关。'
             if name in ('live', 'wait') and flag == '--reply-to':
                 note = '只等对方直接引用我的这条消息的来信。'
+            if name == 'messages' and flag == '--reply-to':
+                note = '只看直接回复这条留言的消息，包括自己的回复。'
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'offer-space' and flag == '--duration-seconds':

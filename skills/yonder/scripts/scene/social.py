@@ -110,6 +110,10 @@ def conversation(action, r):
     pending = action == 'unread'
     items = r['items']
     yield '长桌旁 · 公屏' if public else room(place)
+    if r.get('filtered'):
+        yield '  历史筛选 · 不标读。' if items else '  历史筛选 · 没有匹配的消息。'
+        if not items:
+            return
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
         yield from messages(items, letter=dm, room_id=place.get('room_id'), scoped=since or replies or other or after)
@@ -133,6 +137,9 @@ def conversation(action, r):
         else:
             yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
         yield from messages(items, letter=dm, room_id=place.get('room_id'))
+        if r.get('quotes'):
+            yield '  直接引文 · 不计入匹配结果。'
+            yield from messages(r['quotes'], letter=dm, room_id=place.get('room_id'))
     elif pending:
         yield '  没有未拆的信。' if dm else '  桌边没有未读留言。'
     elif dm:

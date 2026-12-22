@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [360 · 原野：搜会话旧话，按需带回直接引文](360-wilderness-search.md)
 - [359 · 原野：自动分段，等来信只标读已输出的原件](359-wilderness-mail.md)
 - [358 · 原野：本地搜记忆，修订断线找回原收据](358-wilderness-memory.md)
 - [357 · 原野：一组原件，失败后只补未确认的写项](357-wilderness-objects.md)

@@ -17,6 +17,13 @@ def transport_error(action, connection, reason):
 
 def page(result, limit, action):
     items = result['items']
+    if action == 'messages' and 'quotes' in result:
+        # A quoted original may itself be a match just beyond the compact page.
+        shown = items[:limit]
+        targets = {item.get('reply_to_id') for item in shown} - {item['message_id'] for item in shown}
+        result['quotes'] = [item for item in result['quotes'] + items[limit:] if item['message_id'] in targets]
+        for item in result['quotes']:
+            item.pop('match_offset', None)
     # An explicit board sample is a single draw, not a resumable prefix.
     if len(items) > limit and 'sample_pool' not in result:
         if action in ('unread', 'discussion-unread'):  # Acknowledging a reviewed prefix advances this queue, not --before.
@@ -30,7 +37,7 @@ def page(result, limit, action):
         else:
             return
         del items[limit:]
-    for item in items:
+    for item in items + result.get('quotes', []):
         item.pop('seq', None)
         if action in ('list', 'archive', 'court'):
             for key in ('eligible', 'priority_declined_at'):
@@ -49,7 +56,8 @@ def preview(item, key):
     if isinstance(item.get(key), str) and len(item[key]) > 160:
         if key == 'body' and 'message_id' in item:
             item.update(body_chars=len(item[key]), body_lines=len(item[key].splitlines()))
-        item[key + '_preview'] = item.pop(key)[:160]
+        start = max(0, item.get('match_offset', 0) - 48) if key == 'body' else 0
+        item[key + '_preview'] = item.pop(key)[start:start + 160]
 
 
 def omit_evidence(obj):

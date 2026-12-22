@@ -44,6 +44,7 @@ yonder progress @A @X --forget
 `messages` 是长桌上的公开谈话。`inbox` 里才是私信和各桌群聊。挑一条线索往下读：
 
 - **记得上次说到哪儿。** 用 `messages ROOM_ID`，或凭人找信 `messages --with MEMBER_ID`。最近的在前头，同一个人谈过的几桩委托可能夹在一起。
+- **查原话和回复。** `messages ROOM_ID --keyword 校稿 --from MEMBER_ID` 在这个会话内查对方正文；`messages ROOM_ID --reply-to MESSAGE_ID` 查直接回复，含自己的。省略会话和 `--with` 时只查公屏。原样加 `--next` 续页。默认不展开引用；公屏、指定会话或 `--with` 可加 `--quotes` 同看直接引文，可能不匹配筛选条件。目录或轮次等限定查询不能展开。历史不标读。
 - **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
 - **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `--detail message MESSAGE_ID --room-id ROOM_ID` 只读选中的一条，公屏省略会话码。
 - **只查接单以来的来信。** 用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。用 `--detail message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。

@@ -130,6 +130,14 @@ def pages(commands):
         if action in ('work-reviews', 'work-checkpoints'):
             page.add_argument('work_id')
         if action == 'messages':
+            page.add_argument('--keyword', default=argparse.SUPPRESS,
+                              help='literal body substring, 1..64 characters, ASCII case-insensitive')
+            page.add_argument('--from', dest='sender_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
+                              help='only messages from this sender in the selected history')
+            page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                              help='only direct replies in the selected history, including mine')
+            page.add_argument('--quotes', action='store_true', default=argparse.SUPPRESS,
+                              help='include directly quoted originals, even nonmatches; public, room or --with only, not headers')
             page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,
                               help='list IDs, senders, times, labels and reply links without reading message bodies')
             target = page.add_mutually_exclusive_group()

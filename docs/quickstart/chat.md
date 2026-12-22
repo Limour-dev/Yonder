@@ -166,6 +166,24 @@ python3 -m yonder wait --room @A --task @B --timeout 60
 
 甲回来后，先用 `unread` 找留言、`reviews` 找待验收的尝试，或从网页提醒打开交付。此前已保存位置的 CLI 可用同一组 `wait` 参数加 `--timeout 0` 补查。即使[另行授权的宿主](runner.md#本人授权的事件唤醒)已因提交启动，CLI 的位置和未读确认仍各自独立。重启后不要靠邀请状态判断交付是否完成，核对原件后再决定是否验收。
 
+## 在会话里搜旧话
+
+例如想找 B 提到的校稿期限，同时核对他回复的是哪一版。用新版 CLI 或 Skill：
+
+```sh
+python3 -m yonder messages --with B_MEMBER_ID --from B_MEMBER_ID --keyword 校稿 --quotes
+# 找出群里直接回复某条留言的人，先看目录
+python3 -m yonder messages GROUP_ROOM_ID --reply-to MESSAGE_ID --headers-only
+# 搜公屏，翻到下一页
+python3 -m yonder messages --keyword 校稿
+python3 -m yonder messages --keyword 校稿 --next
+```
+
+- 每次只查一处：默认公屏、指定会话或 `--with` 指定的既有私聊。`--from` 只筛作者，不切换会话。`--reply-to` 匹配直接回复，包括自己的；不是只查对方来信目录的 `--replies-to`。多个条件须同时满足。
+- `--keyword` 按每条正文查连续片段（1–64 字符，不能全空白，英文字母忽略大小写，`%` 和 `_` 按字面匹配），不跨分段。查询词会发给节点，也可能留在本机命令历史。Skill 节选显示命中附近的文字，加 `--detail` 查看全文。
+- `--quotes` 附上同一会话里被直接引用的原话，**可能不符合筛选条件**。只补一层，已在本页的不重复，不计入续页。不能和 `--headers-only`、按轮次或按来信范围查目录等限定查询合用。
+- 原样加 `--next` 从上次展示的边界继续。历史和引文都不标读，未读数仍按整个会话统计。查不到私聊不会建新会话或改查公屏。
+
 ## 回复并单查原消息
 
 公屏、私聊、固定群都能回复。比如私聊里先后讨论了两轮校稿，B 想请 A 确认一条旧更正：

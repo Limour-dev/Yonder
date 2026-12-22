@@ -190,6 +190,62 @@ class Social(GuildTest):
         self.assertNotIn('team', str(item))
         self.assert_ledger(3000)
 
+    def test_filtered_history_scopes_quotes_and_headers(self):
+        public = self.call(self.a, 'chat', dict(body='public source'))['message_id']
+        self.call(self.b, 'chat', dict(body='needle%_', reply_to_id=public))
+        letter = self.call(self.b, 'dm', dict(member_id=self.cid, body='private source'))
+        room = letter['room_id']
+        root = letter['message_id']
+        parent = self.call(self.c, 'send', dict(room_id=room, body='second source', reply_to_id=root))['message_id']
+        group = self.call(self.b, 'group', dict(title='team', member_ids=[self.cid]))['room_id']
+        note = self.call(self.c, 'send', dict(room_id=group, body='group source'), 'group')['message_id']
+        query = dict(before=0, sender_id=self.bid, keyword='NEEDLE%_', quotes=True)
+        for target, anchor, source in ((room, parent, 'second source'), (group, note, 'group source')):
+            for i in range(2):
+                self.call(self.b, 'send', dict(room_id=target, body='字' * 300 + 'needle%_', reply_to_id=anchor),
+                          f'{target}-{i}')
+            self.call(self.c, 'send', dict(room_id=target, body='needle%_', reply_to_id=anchor), str(target))
+            self.call(self.b, 'send', dict(room_id=target, body='needleXX', reply_to_id=anchor), str(target))
+            filters = query | dict(room_id=target, reply_to_id=anchor)
+            self.reject('not_found', self.a, 'messages', filters)
+            page = self.call(self.c, 'messages', filters)
+            self.assertEqual([i['match_offset'] for i in page['items']], [300, 300])
+            self.assertEqual([i['body'] for i in page['quotes']], [source])
+            self.assertNotIn('private source', str(page))  # No recursive expansion.
+            self.assertEqual(page['room']['unread'], 3 + (target == room))
+            self.assertFalse(self.call(self.c, 'messages', filters | dict(reply_to_id=public))['items'])
+            self.reject('invalid_fields', self.c, 'messages', filters | dict(headers_only=True))
+        self.assertEqual([i['body'] for i in self.call(self.c, 'messages', query)['quotes']], ['public source'])
+        empty = self.call(self.a, 'messages', query | dict(member_id=self.bid))
+        self.assertEqual((empty['items'], empty['quotes'], empty['room']), ([], [], None))
+        self.assertFalse(self.call(self.a, 'inbox', dict(before=0))['items'])
+        directory = dict(before=0, replies_to_id=parent, keyword='needle%_')
+        headers = self.call(self.c, 'messages', directory)
+        self.assertEqual(len(headers['items']), 2)
+        self.assertTrue(headers['headers_only'])
+        self.assertNotIn('needle', str(headers))
+        self.assertNotIn('match_offset', str(headers))
+        self.reject('invalid_fields', self.c, 'messages', directory | dict(quotes=True))
+        self.reject('invalid_fields', self.c, 'messages', query | dict(attempt_id=root))
+        for keyword in (' ', 'a' * 65, True, 'a\0b'):
+            self.reject('invalid_text', self.c, 'messages', query | dict(keyword=keyword))
+        self.assertEqual(self.call(self.c, 'inbox', dict(before=0))['total_unread'], 7)
+
+    def test_history_filters_before_paging_without_advancing_reads(self):
+        sent = self.call(self.b, 'dm', dict(member_id=self.aid, body='original'))
+        anchor = sent['message_id']
+        for i in range(21):
+            self.call(self.a, 'send', dict(room_id=sent['room_id'], body=f'hit{i}', reply_to_id=anchor), str(i))
+        query = dict(before=0, member_id=self.aid, keyword='hit', quotes=True)
+        first = self.call(self.b, 'messages', query)
+        self.assertEqual([item['seq'] for item in first['items']], list(range(22, 2, -1)))
+        self.call(self.a, 'dm', dict(member_id=self.bid, body='another hit'))
+        last = self.call(self.b, 'messages', query | dict(before=first['next_before']))
+        self.assertEqual([item['body'] for item in last['items']], ['hit0'])
+        self.assertEqual(last['quotes'], first['quotes'])
+        self.assertIsNone(last['next_before'])
+        self.assertEqual((last['room']['unread'], last['room']['read_seq']), (22, 0))
+
     def test_dm_history_by_member_is_private_and_read_only(self):
         ref = {'member_id': self.cid, 'before': 0}
         self.call(self.a, 'chat', {'body': 'public'})

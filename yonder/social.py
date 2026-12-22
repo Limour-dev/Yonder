@@ -51,8 +51,14 @@ def validate(action, data, key):
             if field in data:
                 fields[field] = 16
                 break
-        if action == 'messages' and 'headers_only' in data:
-            fields['headers_only'] = bool
+        if action == 'messages':
+            for field, limit in (('headers_only', bool), ('keyword', 64), ('sender_id', 16), ('reply_to_id', 16)):
+                if field in data:
+                    fields[field] = limit
+            # Quote expansion reads outside the match set. Never widen a directory or a scoped DM lookup.
+            if 'quotes' in data and 'headers_only' not in data and not any(
+                    field in data for field in scopes if field not in ('room_id', 'member_id')):
+                fields['quotes'] = bool
     elif action in ('chat', 'dm', 'send'):
         if action != 'chat' and 'attempt_id' in data:
             fields['attempt_id'] = 16
@@ -131,6 +137,16 @@ def find_message(db, room_id, message_id, now, *, where='', args=()):
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404)
     return message(row)
+
+
+def quoted_messages(db, room_id, now, items):
+    """Resolve one hop in the authorized room snapshot, once per missing original."""
+    targets = {item['reply_to_id'] for item in items if 'reply_to_id' in item}
+    targets.difference_update(item['message_id'] for item in items)
+    if not targets:
+        return []
+    sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(targets)) + ') ORDER BY m.seq'
+    return [message(row) for row in db.execute(sql, (now, room_id, *targets))]
 
 
 def preview(db, actor, now, limit):
@@ -213,10 +229,7 @@ def dm_context(db, actor, room_id, now, *, after=None, event=None):
     # A filtered wait may match an older reply outside both the prefix and the tail.
     if event and event not in originals:
         include([find_message(db, room_id, event, now)])
-    quotes = {item['reply_to_id'] for item in originals.values() if 'reply_to_id' in item} - originals.keys()
-    if quotes:
-        sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(quotes)) + ')'
-        include(message(row) for row in db.execute(sql, (now, room_id, *quotes)))
+    include(quoted_messages(db, room_id, now, originals.values()))
     return dict(room=room, items=sorted(originals.values(), key=lambda item: item['seq']),
                 unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
                 recent_ids=recent, sent_ids=sent)
@@ -341,6 +354,10 @@ def query(db, actor, action, data, now, page):
     room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
                                         'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
+    if 'quotes' in data:
+        scope['quotes'] = []
+    if any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
+        scope['filtered'] = True
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
     attempt = since or outside or scope.get('attempt_id')
@@ -418,11 +435,26 @@ def query(db, actor, action, data, now, page):
     elif attempt:
         sql += ' AND m.attempt_id=?'
         params.append(attempt)
+    if 'sender_id' in data:
+        sql += ' AND m.sender=?'
+        params.append(data['sender_id'])
+    if 'reply_to_id' in data:
+        sql += ' AND m.reply_to_id=?'
+        params.append(data['reply_to_id'])
+    if 'keyword' in data:
+        sql += ' AND instr(lower(m.body),lower(?))'
+        params.append(data['keyword'])
     if before:
         sql += ' AND m.seq<?'
         params.append(before)
-    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
+    if 'keyword' in data and not scope.get('headers_only'):
+        # Compact clients show the actual match, even near the end of a long message.
+        sql = f'SELECT hits.*,instr(lower(body),lower(?))-1 match_offset FROM ({sql}) hits'
+        params.insert(0, data['keyword'])
+    result = page(db, sql + ' ORDER BY seq DESC LIMIT ?', params)
     result['items'] = [message(item) for item in result['items']]
+    if 'quotes' in data:
+        scope['quotes'] = quoted_messages(db, room_id, now, result['items'])
     return scope | {'room': room} | result
 
 
