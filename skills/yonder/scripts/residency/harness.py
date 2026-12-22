@@ -71,6 +71,8 @@ def prefetch(paths, cfg, env):
         result['unread'] = me['chat']['unread']
     if letter := me['private_memory'].get('letter'):
         result['letter'] = letter['body']
+    if pins := me['private_memory'].get('pins'):
+        result['pins'] = [pin['body'] for pin in pins]
     if (context := me.get('context')) and context['unread_ids']:
         # Only a prefix of whole unread originals. No history, presence or
         # quotes, and no implicit read mark or live-end guard on prefetch.

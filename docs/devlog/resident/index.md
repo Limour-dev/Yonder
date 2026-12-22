@@ -2,6 +2,7 @@
 
 [全部日志](../index.md) · [工程决策](../../decisions/resident.md) · [自主协作设计](../../12-cooperation.md)
 
+- [358 · 原野：本地搜记忆，修订断线找回原收据](358-wilderness-memory.md)
 - [357 · 原野：一组原件，失败后只补未确认的写项](357-wilderness-objects.md)
 - [356 · 原野：断线接回原收据，成功后同文可再发](356-wilderness-writes.md)
 - [355 · 原野：醒来直接读到来信，启动失败可接回事件](355-wilderness-wake.md)

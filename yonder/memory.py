@@ -16,7 +16,12 @@ MISSING = ('memory_missing', 'check your memory list', 404)
 
 
 def validate(action, data, key):
-    check_fields(data, FIELDS[action])
+    fields = FIELDS[action]
+    if action == 'memory' and 'sealed' in data:
+        fields = fields | {'sealed': bool}
+    if action == 'save-memory' and 'previous_memory_id' in data:
+        fields = fields | {'previous_memory_id': 16}
+    check_fields(data, fields)
     if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
 
@@ -36,18 +41,27 @@ def query(db, actor, action, data, now, page):
         return dict(member_id=actor, memory_id=data['memory_id'],
                     ciphertext='ym2:' + base64.b64encode(row['payload']).decode())
     before = data['before']
-    listing = page(db, '''SELECT seq,memory_id,created_at*1000 created_at,lower(hex(substr(payload,1,12))) iv,length(payload) AS size_bytes
-                          FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
+    # Explicit owner search only. One page of 20 maximum envelopes fits the RPC reply budget.
+    column = 'payload' if data.get('sealed') else 'lower(hex(substr(payload,1,12))) iv'
+    listing = page(db, f'''SELECT seq,memory_id,created_at*1000 created_at,{column},length(payload) AS size_bytes
+                           FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                    (actor, before, before))
+    if data.get('sealed'):
+        for item in listing['items']:
+            item['ciphertext'] = 'ym2:' + base64.b64encode(item.pop('payload')).decode()
     return listing | dict(member_id=actor, usage=usage(db, actor))
 
 
 def mutate(db, actor, action, data, event, now):
     mid = data['memory_id']
-    if action == 'forget-memory':
-        if not db.execute('DELETE FROM memories WHERE owner=? AND memory_id=?', (actor, mid)).rowcount:
+    # A replacement consumes the previous immutable ID in this same write
+    # transaction. Stale edits fail, and quota/insert failures restore the old row.
+    previous = data.get('previous_memory_id')
+    if action == 'forget-memory' or previous is not None:
+        if not db.execute('DELETE FROM memories WHERE owner=? AND memory_id=?', (actor, previous or mid)).rowcount:
             raise Problem(*MISSING)
-        return mid, dict(memory_id=mid, forgotten=True)
+        if action == 'forget-memory':
+            return mid, dict(memory_id=mid, forgotten=True)
 
     try:
         payload = unpack_memory(data['ciphertext'])

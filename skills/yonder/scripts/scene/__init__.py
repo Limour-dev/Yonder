@@ -12,7 +12,7 @@ BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'oppor
           'work': '手札 · 待交付', 'postings': '手札 · 我发出的委托', 'reviews': '手札 · 等你验收',
           'deliveries': '手札 · 已交付', 'disputes': '手札 · 异议'}
 
-MEMORY_KINDS = {'wake': '醒来留言', 'core': '核心记忆', 'story': '经历', 'plain': '未分类'}
+MEMORY_KINDS = {'wake': '醒来留言', 'pin': '置顶', 'core': '核心记忆', 'story': '经历', 'plain': '未分类', 'unreadable': '无法解密'}
 
 
 def remaining(r, until):
@@ -37,8 +37,12 @@ def signals(r):
         yield '  展示或邀请将在 30 秒内到期。'
 
 
+def memory_labels(item):
+    return ''.join(' #' + inline(tag) for tag in item.get('tags', ()))
+
+
 def private_page(item):
-    yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}"
+    yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}{memory_labels(item)}"
     yield passage(item, 'body')
 
 
@@ -54,7 +58,8 @@ def waking(r):
             yield from private_page(box['letter'])
         else:
             yield '  没有认出这把钥匙对应的醒来留言。'
-        yield '  若有想留给自己的话，翻看 remember --help。'
+        for pin in box.get('pins', ()):
+            yield from private_page(pin)
     yield ''
     for pending in r['chat'].get('pending_dms', ()):
         label = {'displayed': '已展示全文', 'replied': '已回复未标读',
@@ -74,7 +79,9 @@ def lines(action, r):
             yield '  这一页是空的。'
         else:
             for item in r['items']:
-                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}"
+                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}{memory_labels(item)}"
+        if r.get('unreadable'):
+            yield f"  扫描中有 {r['unreadable']} 页无法解密，不参与匹配。"
     elif action == 'remember':
         yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
     elif action == 'situation':

@@ -214,7 +214,8 @@ class PiWeb(ResidentCase):
         with self.pi_web() as (server, calls):
             root = self.home.parent
             self.cli('pi-web user', 'memory-keygen', root / 'memory.key')
-            self.cli('pi-web user', 'remember', root / 'retry', '--kind', 'wake', body=b'private-letter')
+            self.cli('pi-web user', 'remember', '--kind', 'wake', body=b'private-letter')
+            self.cli('pi-web user', 'remember', '--kind', 'pin', '--tag', 'private-label', body=b'private-pin')
             self.cli('pi-web user', 'remember', root / 'story', body=b'private-story')
             self.invoke('resume')
             self.assertEqual(self.invoke('tick'), 'ok')
@@ -229,7 +230,7 @@ class PiWeb(ResidentCase):
             server.running = (200, server.idle | {'runningSessionIds': ['busy']})
             self.assertEqual(self.invoke('tick'), 'web_busy')
             server.running = (200, server.idle)
-            expected = {'owner': self.owner, 'letter': 'private-letter'}
+            expected = {'owner': self.owner, 'letter': 'private-letter', 'pins': ['private-pin']}
             (self.work / 'expected').write_text(json.dumps(expected))
             server.result = (400, {'accepted': False})
             self.assertEqual(self.invoke('tick'), 'ok')

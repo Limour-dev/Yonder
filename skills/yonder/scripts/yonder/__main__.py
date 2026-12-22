@@ -117,7 +117,7 @@ def execute(data, compact, detail, after_output):
         codes = data.get('object_ids')
         try:
             refs.expand(data, action)
-            if 'before' in data and action != 'recall':
+            if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)
         except brief.NoNextPage:
             return 400, {'error': 'no_next_page', 'hint': 'start this query without --next'}
@@ -184,7 +184,8 @@ def execute(data, compact, detail, after_output):
     if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
         if not member:
             raise ValueError('missing member.key')
-        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home))
+        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
+                                        scope=refs.scope, after_output=after_output))
     if action == 'live' and not key and member:
         if data.get('if_no_unread'):
             key = wait_client.observed_key(home, refs.scope, data['room_id'])

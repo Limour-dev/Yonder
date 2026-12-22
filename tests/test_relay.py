@@ -147,8 +147,14 @@ class Lifecycle(GuildTest):
             self.rpc(self.a, 'push', **up, **part(b'x'))
             self.rpc(self.a, 'finish', **up, file_hash=checksum(b'x'))
             try:
-                results = await asyncio.gather(*(app.admit(self.b, 'relay', dict(operation='claim', **down | dict(secret=key_hash())),
-                                                          RELAY_KEY, None) for _ in range(3)))
+                # Hold both admission slots until the third claim has been checked.
+                # Otherwise a fast writer can free a slot before the last task starts.
+                async with app.writer:
+                    requests = [down | dict(operation='claim', secret=key_hash()) for _ in range(3)]
+                    claims = [asyncio.create_task(app.admit(self.b, 'relay', data, RELAY_KEY, None)) for data in requests]
+                    done, pending = await asyncio.wait(claims, timeout=5, return_when=asyncio.FIRST_COMPLETED)
+                    self.assertEqual((len(done), len(pending)), (1, 2))
+                results = await asyncio.gather(*claims)
                 self.assertEqual(sorted(status for status, _ in results), [200, 409, 429])
                 self.tick.return_value += GRACE
                 await app.scan()

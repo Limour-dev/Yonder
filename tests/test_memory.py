@@ -1,11 +1,16 @@
 """Private storage, quota boundaries, and a portable encrypted retry."""
 import base64
+from contextlib import closing
 import json
 import os
 import secrets
+import shutil
+import sqlite3
+import sys
 from unittest.mock import patch
 
-from yonder import memory_client
+from yonder import client_rpc, memory_client
+from yonder.__main__ import build_parser, run
 from yonder.snapshots import backup
 from yonder.store import DB_NAME, connect
 from .client import ClientCase
@@ -48,6 +53,31 @@ class Memory(GuildTest):
             self.assertEqual(db.execute('SELECT count(*) FROM memories').fetchone()[0], 0)
             self.assertNotIn(op[2]['ciphertext'], str([tuple(r) for r in db.execute('SELECT * FROM events')]))
 
+    def test_replace_is_owner_scoped_atomic_and_consumes_one_version(self):
+        original = save(self.b)
+        mid = self.call(*original)['memory_id']
+        self.assertFalse(self.read(self.a, 'memory', before=0, sealed=True)['items'])
+        self.assertEqual(self.read(self.b, 'memory', before=0, sealed=True)['items'][0]['ciphertext'],
+                         original[2]['ciphertext'])
+
+        def replace(actor, size=128):
+            who, action, data, key = save(actor, size)
+            return who, action, data | dict(previous_memory_id=mid), key
+
+        self.reject('memory_missing', *replace(self.a))
+        for _ in range(31):
+            self.call(*save(self.b, size=32768))
+        self.call(*save(self.b, size=32768 - 128))
+        self.reject('memory_full', *replace(self.b, 129))
+        self.assertEqual(self.read(self.b, 'read-memory', memory_id=mid)['ciphertext'], original[2]['ciphertext'])
+        edits = replace(self.b), replace(self.b)
+        results = self.race(*edits)
+        self.assertEqual(results.count('memory_missing'), 1)
+        winner, = [result for result in results if isinstance(result, dict)]
+        self.assertEqual(self.call(*next(op for op in edits if op[-1] == winner['memory_id'])), winner)
+        self.reject('memory_missing', self.b, 'read-memory', {'memory_id': mid})
+        self.assertEqual(self.listing(self.b)['usage']['used_bytes'], 1 << 20)
+
     def test_rotation_blocks_old_reads_and_replays_but_keeps_owner(self):
         op = save(self.b)
         receipt = self.call(*op)
@@ -81,6 +111,110 @@ class Memory(GuildTest):
 
 
 class MemoryCLI(ClientCase):
+    def test_move_search_revise_and_select_wake_content(self):
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        key = self.root / 'A/memory.key'
+        self.cli('A', 'memory-keygen', key)
+        self.cli('A', 'remember', '--kind', 'wake', self.root / 'old', body=b'old letter')
+        tag = '潮汐记录'
+        note = self.cli('A', 'remember', '--tag', tag, '--tag', 'east', body=b'private pier')
+        mid = note['memory_id']
+        self.cli('A', 'remember', '--tag', '', body=b'check', error='invalid_memory_tags')
+        self.cli('A', 'remember', '--kind', 'pin', body=b'x' * 1025, error='invalid_memory_size')
+        other = self.root / 'other'
+        other.mkdir(mode=0o700)
+        shutil.copy2(key.with_name('member.key'), other / 'member.key')
+        self.cli('other', 'recall', mid, error='memory_not_enabled')
+        self.cli('other', 'memory-keygen', other / 'memory.key')
+        self.cli('other', 'recall', mid, error='memory_auth_failed')
+        self.cli('other', 'remember', '--revise', mid, body=b'wrong', error='memory_auth_failed')
+        self.assertEqual(self.cli('other', 'recall', '--find', 'pier')['unreadable'], 2)
+        self.assertNotIn('letter', self.cli('other', 'wake')['private_memory'])
+        shutil.copy2(key, other / 'memory.key')
+        for n in range(4):
+            self.cli('other', 'remember', '--kind', 'pin', '--tag', tag, body=f'pin{n}'.encode())
+        search = ('recall', '--find', 'pier', '--tag', 'east', '--tag', tag)
+        item, = self.cli('other', '--brief', *search)['items']
+        self.assertNotIn('body', item)
+        self.assertNotIn('ciphertext', item)
+        code = item['memory_id']
+        self.assertTrue(code.startswith('@K_'))
+        self.assertEqual(self.cli('other', 'recall', code)['body'], 'private pier')
+        revised = self.cli('other', 'remember', '--revise', code, '--kind', 'wake', body=b'new letter')['memory_id']
+        self.assertEqual(self.cli('A', *search)['items'], [])
+        self.cli('A', 'remember', '--revise', mid, body=b'stale', error='memory_missing')
+        box = self.cli('A', 'wake')['private_memory']
+        self.assertEqual(box['letter']['body'], 'new letter')
+        self.assertEqual(box['letter']['tags'], [tag, 'east'])
+        self.assertEqual([pin['body'] for pin in box['pins']], ['pin3', 'pin2', 'pin1'])
+        cleared = self.cli('A', 'remember', '--revise', revised, '--clear-tags', body=b'rewrite')['memory_id']
+        self.assertEqual(self.cli('other', 'recall', cleared)['tags'], [])
+        self.cli('other', 'forget-memory', cleared)
+        self.assertEqual(self.cli('A', 'wake')['private_memory']['letter']['body'], 'old letter')
+        snapshot = self.root / 'snapshot'
+        backup(self.guild, snapshot)
+        for path in (snapshot / DB_NAME, other / 'references.sqlite3', other / 'writes.sqlite3'):
+            raw = path.read_bytes()
+            for value in (tag.encode(), b'private pier', b'new letter'):
+                self.assertNotIn(value, raw)
+
+    def test_lost_receipt_replays_same_ciphertext_even_after_replacement(self):
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        home = self.root / 'A'
+        self.cli('A', 'memory-keygen', home / 'memory.key')
+        state = home / 'writes.sqlite3'
+        original = client_rpc.send
+        body = b'synthetic private marker'
+        args = ['remember', '--tag', 'secret-marker']
+        for turn in range(2):
+            sent = []
+
+            def lose(*request):
+                status, reply = original(*request)
+                if request[4] == 'save-memory':
+                    self.assertEqual(status, 200, reply)
+                    sent.append(reply)
+                    raise ConnectionResetError
+                return status, reply
+
+            options = vars(build_parser().parse_args(['--home', str(home), '--port', self.port, *args]))
+            options.pop('view')
+            with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', side_effect=lose):
+                stdin.buffer.read.return_value = body
+                with self.assertRaises(ConnectionResetError):
+                    run(options)
+            self.assertNotIn(body, state.read_bytes())
+            self.assertNotIn(b'secret-marker', state.read_bytes())
+            with closing(sqlite3.connect(state)) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM sealed').fetchone()[0], 1)
+            recovered = self.cli('A', *args, body=body)
+            self.assertEqual(recovered, sent[0] | {'resumed': True})
+            self.assertEqual(self.cli('A', 'memory')['usage']['items'], 1)
+            with closing(sqlite3.connect(state)) as db:
+                self.assertEqual(db.execute('SELECT count(*) FROM sealed').fetchone()[0], 0)
+            if not turn:
+                args += ['--revise', recovered['memory_id']]
+        again = self.cli('A', 'remember', '--tag', 'secret-marker', body=body)
+        self.assertNotEqual(again['memory_id'], recovered['memory_id'])
+
+    def test_local_search_across_pages_and_filter_bound_next(self):
+        self.cli('A', 'join', '', self.guild / 'root.invite')
+        home = self.root / 'A'
+        self.cli('A', 'memory-keygen', home / 'memory.key')
+        args = vars(build_parser().parse_args(['--home', str(home), '--port', self.port, 'remember', '--tag', 'east']))
+        args.pop('view')
+        with patch.object(sys, 'stdin') as stdin:
+            for n in range(26):
+                stdin.buffer.read.return_value = b'match' if n < 6 else b'unrelated'
+                self.assertEqual(run(args)[0], 200)
+        search = ('recall', '--find', 'match', '--tag', 'east')
+        page = self.cli('A', '--brief', *search)
+        self.assertEqual(len(page['items']), 5)
+        self.cli('A', 'recall', '--find', 'other', '--next', error='no_next_page')
+        last, = self.cli('A', *search, '--next')['items']
+        self.assertLess(last['seq'], page['next_before'])
+        self.cli('A', *search, '--next', error='no_next_page')
+
     def test_wake_only_fetches_one_authenticated_letter_across_pages(self):
         self.cli('A', 'join', '', self.guild / 'root.invite')
         me = self.cli('A', 'me')

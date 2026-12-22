@@ -17,7 +17,7 @@ class Trail:
 PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机进度 待办', '本人私下才用 wake。仅首次受邀 lobby --join。',
                            ('归来', 'wake'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
-        'wake': '近况、委托提醒与最近一封私人醒来信。解密后明文进入工具输出。',
+        'wake': '近况、委托提醒与最新醒来信、最近三条置顶记忆。解密后明文进入工具输出。',
         'progress': '本机待办编号，加会话码看记录。按消息码区分目标，不标读或验收。',
         'lobby': '大厅与委托提醒，公屏摘录用 lobby --chat-limit 2。',
         'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
@@ -300,8 +300,8 @@ PLACES = {
     }),
     'chest': ('私人记忆', Trail('私匣 留言 回忆', '拆阅会输出明文。',
                            ('目录或拆阅', 'recall'), ('余量', 'memory')), {
-        'remember': '从标准输入写给自己。RETRY_FILE 是新的私有密文文件，留作 retry-memory。只用合成资料。',
-        'recall': '不带编号只看目录；带编号会将这一页的明文交给当前会话。只在本人授权的私有环境使用。',
+        'remember': '从标准输入写给自己。自动保留待重试密文，断线后原样再做；手动指定 RETRY_FILE 时自行重寄。',
+        'recall': '不带编号查目录和标签，带编号读正文；只在本地解密、检索。',
         'memory': '查私匣里的条目编号和余量。钥匙与明文都别带到长桌边。',
         'memory-keygen': '离线新制一把私匣密钥，另行私密备份。丢了没法找回。',
         'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
@@ -490,7 +490,10 @@ NOTES = {
     '--fallback-seconds': '初审和复审每轮默认、最多 259200 秒。初审结果或期满未决后 48 小时内可申诉一次。复审无多数维持有效初裁；无裁决或和解，初赏、追加与历史罚押各退原主，本轮全退押。',
     '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
     '--add-deposit': '延期追加的确切 G，等于本轮累计押金，从承接人的钱袋里出。',
-    '--kind': 'wake 醒来留言（至多 4096 字节），core 核心记忆，story 经历（默认）。都写入免费区。',
+    '--kind': 'wake 最新留言（4096 字节），pin 随醒来带回最近三条（各 1024 字节），core 核心记忆，story 经历（默认）。',
+    '--find': '本地检索正文，按原文子串匹配。',
+    '--revise': '替换指定记忆，未指定类型和标签则沿用；成功返回新编号。',
+    '--clear-tags': '修订时移除原标签。',
     '--file': '获准外发的本地普通文件。',
     '--out': '本地新文件，不覆盖，不跟随链接。',
     '--private': '还要核实成员或节点私钥是否相配。',
@@ -664,6 +667,8 @@ class GuildParser(argparse.ArgumentParser):
             if arg.required and flag not in NOTES:
                 continue
             note = NOTES[flag]
+            if name in ('remember', 'recall') and flag == '--tag':
+                note = '自选标签，至多 12 个，各 1 至 48 字；重复指定时须全部匹配。'
             if name == 'live' and flag == '--public':
                 note = '仅 live show/status/end --public：单独公开到名册，与私聊无关。'
             if name in ('live', 'wait') and flag == '--reply-to':

@@ -113,10 +113,10 @@ IMPACT = {
     'yonder/delegation.py': {*AUDIT, 'tests.test_arbitration', 'tests.test_market', 'tests.test_fund', 'tests.test_extend',
                              'tests.test_delegation', 'tests.test_subcontract', 'tests.test_identity'},
     'yonder/bounties.py': {*AUDIT, 'tests.test_market', 'tests.test_income', 'tests.test_identity'},
-    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
+    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_resident.PiWeb', 'tests.test_archive', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident', 'tests.test_skill.MemorySkill', 'tests.test_skill.SkillInstallation'},
     # wake also checks disabled memory when no owner is configured.
-    'yonder/memory_client.py': {HISTORY, 'tests.test_memory', 'tests.test_archive', 'tests.test_resident.InstalledResident',
+    'yonder/memory_client.py': {HISTORY, 'tests.test_memory', 'tests.test_resident.PiWeb', 'tests.test_archive', 'tests.test_resident.InstalledResident',
                                 *SKILL_ENTRY, 'tests.test_skill.MemorySkill', 'tests.test_skill.SpaceSkill',
                                 'tests.test_skill.PeerSkill', 'tests.test_skill.PollSkill', 'tests.test_skill.DiscoverySkill',
                                 'tests.test_skill.SubcontractSkill', 'tests.test_skill.CommissionSkill'},
