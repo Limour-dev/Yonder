@@ -70,8 +70,10 @@ def pages(commands):
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
         cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
-        page.add_argument('--before', type=cursor_type, default=0,
-                          help='next_before from previous page; keep the same filters and sort')
+        cursor = page.add_mutually_exclusive_group()
+        cursor.add_argument('--before', type=cursor_type, default=0, help='manual next_before from previous page')
+        cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
+                            help='continue this exact query on this device')
         if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
         if action == 'search-discussions':

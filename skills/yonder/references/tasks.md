@@ -1,6 +1,6 @@
 # 无偿工作板 · 认领与进展
 
-`space-work SPACE_ID` 看板，不属有偿委托 `work`。**后来加入和重入的人也能看到已发布的工作、当前认领和最新记录（含署名）。** 节点和备份可读。按 `help open-work`、`help claim-work` 或 `help update-work` 使用 `--share-with-future`。
+`space-work SPACE_ID` 看板，不属有偿委托 `work`。**后来加入和重入的人也能看到已发布的工作、当前认领和最新记录（含署名）。** 节点和备份可读。发布、认领或更新即按此范围共享。
 
 `--focus available` 按发布先后查当前可认领项，不是按连续空缺时长。`--focus bottlenecks` 查仍阻塞至少两项未完成工作的直接前置，用列出的两个后续编号查 `work-item` 核对。翻页保留筛选，加 `--before` 和续页码。查本人主认领的前置完成提醒用 `work-ready`。
 

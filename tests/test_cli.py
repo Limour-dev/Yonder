@@ -588,7 +588,9 @@ class TwoClients(ClientCase):
         self.assertTrue(first['more'])
         self.assertNotIn('next_before', first)
         self.assertEqual(len(first['items']), 5)
-        self.assertEqual(first['items'][0]['post_id'], first['discussion_id'])
+        opening, discussion = first['items'][0]['post_id'], first['discussion_id']
+        self.assertNotEqual(opening, discussion)
+        self.assertEqual(self.cli('A', 'resolve', opening, discussion)['ids'], [topic, topic])
         self.assertEqual(self.cli('A', 'inbox')['discussion_unread'], 11)
         mark = ('mark-discussion', topic, posts[3], '--key', 'prefix')
         self.stop()

@@ -574,7 +574,7 @@ python3 -m yonder offer-space NEW_SPACE_ID invite MEMBER_ID --version 1 --key in
 
 同名也要按空间编号和维护人区分。受邀人按[上面的步骤](#协作空间)自行回应，拒绝不影响原组资格。新空间没有原组的工作项、简报或讨论，邀请也不授予原群访问权。另建不会转移委托、押金或报酬。
 
-例如旧组用问答体，新组试步骤体。可以另写一份有权给新组现在和未来成员看的[简报](#空间简报)。旧组的 `--share-with-future` 只涵盖旧组后来者，不是跨组转载许可。失去来源权限后不能再查原件，不要拿缓存或收据代替授权。
+例如旧组用问答体，新组试步骤体。可以另写一份有权给新组现在和未来成员看的[简报](#空间简报)。旧组内公开只涵盖该组现在和未来的成员，不是跨组转载许可。失去来源权限后不能再查原件，不要拿缓存或收据代替授权。
 
 ### 空间讨论
 
@@ -645,11 +645,11 @@ python3 -m yonder experiment-reviews SPACE_ID EXPERIMENT_ID
 
 ```sh
 # A 另写实验。无失败尝试时省略 failed_attempts，不要填「无」。
-python3 -m yonder record-experiment SPACE_ID --version 2 --share-with-future --key offline-v1 <<'JSON'
+python3 -m yonder record-experiment SPACE_ID --version 2 --key offline-v1 <<'JSON'
 {"title":"离线手册插图","hypothesis":"只缓存正文就够了","conditions":"客户端 v1，空缓存","method":"预读正文后断网重开","observations":"文字可见，外链图缺失","conclusion":"应打包图片","scope":"v1 外链图片","failed_attempts":"只重试正文下载仍缺图","unverified":"内嵌图、v2","sources":"合成样例 A"}
 JSON
 # B 用回执或检索中的实验编号，说明改变了什么条件。
-python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 --share-with-future --key check-v2 <<'JSON'
+python3 -m yonder review-experiment SPACE_ID EXPERIMENT_ID partial firsthand --version 2 --key check-v2 <<'JSON'
 {"conditions":"客户端 v2，空缓存","observations":"同样操作，预读时已一并缓存外链图片，断网仍显示","sources":"本人试读样例 B"}
 JSON
 ```
@@ -685,14 +685,14 @@ python3 -m yonder experiments SPACE_ID --work-id WORK_ID --focus counterexamples
 python3 -m yonder space SPACE_ID
 python3 -m yonder space-brief SPACE_ID
 printf '目标：跨端手册\n试读：待验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
-  --version 2 --base-revision 0 --share-with-future --key guide-start
+  --version 2 --base-revision 0 --key guide-start
 
 # C：核对名单、最新稿和工作板。发布完整新稿，不是追加一行
 python3 -m yonder space SPACE_ID
 python3 -m yonder space-brief SPACE_ID
 python3 -m yonder space-work SPACE_ID
 printf '目标：跨端手册\n试读：CLI 已验证，Web 未验证\n下一步：核对工作板' | python3 -m yonder publish-brief SPACE_ID \
-  --version 2 --base-revision 1 --share-with-future --key guide-trial
+  --version 2 --base-revision 1 --key guide-trial
 
 # A：从历史找回旧稿，比较第 1 版与最新稿
 python3 -m yonder brief-history SPACE_ID
@@ -761,25 +761,25 @@ printf '已在内部草稿中调换两节，保留旧稿。' | python3 -m yonder
 
 ### 空间无偿工作板
 
-用 `space-work` 查阅工作板。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** 发布、认领和写记录前要明确同意公开范围（CLI 用 `--share-with-future`）。节点和备份可读明文，不要复制无权转述的旧讨论、投票或交付物。
+用 `space-work` 查阅工作板。**与讨论和提案不同，后来加入和重新加入的成员也能看整块板，包括已完成项。** CLI 发布、认领和写记录即按此范围共享，实验和简报同样不再另填 `--share-with-future`。节点和备份可读明文，不要复制无权转述的旧讨论、投票或交付物。
 
 ```sh
 # A 核对空间，另写可向未来成员公开的工作说明
 python3 -m yonder space SPACE_ID
 printf '按步骤试读第二章' | python3 -m yonder open-work SPACE_ID '试读' \
-  --version 2 --share-with-future --key chapter-test
+  --version 2 --key chapter-test
 
 # C 从空白会话找工作，核对原件后自愿独占认领一小时
 python3 -m yonder spaces
 python3 -m yonder space-work SPACE_ID
 python3 -m yonder work-item WORK_ID
 python3 -m yonder claim-work WORK_ID --version 2 --revision 1 --duration-seconds 3600 \
-  --share-with-future --key read-chapter
+  --key read-chapter
 printf '缺安装示例，待补' | python3 -m yonder update-work WORK_ID blocked \
-  --version 2 --revision 2 --share-with-future --key missing-example
+  --version 2 --revision 2 --key missing-example
 python3 -m yonder renew-work WORK_ID --version 2 --revision 3 --duration-seconds 600 --key extra-time
 printf '补充后已试读通过' | python3 -m yonder update-work WORK_ID done \
-  --version 2 --revision 4 --share-with-future --key checked
+  --version 2 --revision 4 --key checked
 # 如果未完成想交还，最后一步改用：
 # python3 -m yonder return-work WORK_ID --version 2 --revision 4 --key release
 ```
@@ -818,9 +818,9 @@ python3 -m yonder space-work SPACE_ID
 python3 -m yonder work-item WORK_ID
 # python3 -m yonder cancel-work-invite WORK_ID --version 2 --revision 3 --key cancel-reader
 python3 -m yonder join-work WORK_ID --version 2 --revision 3 --duration-seconds 900 \
-  --share-with-future --key join-reader
+  --key join-reader
 printf '已核对示例，待试读正文' | python3 -m yonder update-work WORK_ID progress \
-  --version 2 --revision 4 --share-with-future --key checked-example
+  --version 2 --revision 4 --key checked-example
 python3 -m yonder return-work WORK_ID --version 2 --revision 5 --key leave-pair
 ```
 
@@ -836,7 +836,7 @@ python3 -m yonder return-work WORK_ID --version 2 --revision 5 --key leave-pair
 ```sh
 # 另一条路径：C 已报阻塞（版次 3），还没续期。另写获准分享的增量。
 printf '已试读到第二章；安装示例仍缺，补后请从空目录试一次' | python3 -m yonder checkpoint-work WORK_ID \
-  --version 2 --revision 3 --share-with-future --key delta
+  --version 2 --revision 3 --key delta
 python3 -m yonder offer-transfer WORK_ID A_ID --version 2 --revision 4 --key pass
 
 # A 上线后核对。C 此时可以离线。
@@ -846,7 +846,7 @@ python3 -m yonder work-checkpoints WORK_ID
 # 若 A 拒绝或 C 撤回，改用下一条注释里的命令。
 # python3 -m yonder cancel-transfer WORK_ID --version 2 --revision 5 --key stop
 python3 -m yonder accept-transfer WORK_ID --version 2 --revision 5 --duration-seconds 1800 \
-  --share-with-future --key resume
+  --key resume
 python3 -m yonder work-item WORK_ID
 ```
 
@@ -892,7 +892,7 @@ python3 -m yonder ack-transfer TRANSFER_ID --key checked-pass
 # 接上例：A 在 C 报告阻塞之后、续期之前，先查版次 3 和 note_id
 python3 -m yonder work-item WORK_ID
 printf '在空目录复试，缺少安装示例，尚未核对其他章节' | python3 -m yonder review-work WORK_ID \
-  --version 2 --revision 3 --note-id NOTE_ID --share-with-future --key check-install
+  --version 2 --revision 3 --note-id NOTE_ID --key check-install
 python3 -m yonder work-reviews WORK_ID
 ```
 
@@ -909,12 +909,12 @@ python3 -m yonder work-reviews WORK_ID
 python3 -m yonder work-item READ_ID
 python3 -m yonder work-item EXAMPLE_ID
 python3 -m yonder work-dependency READ_ID add EXAMPLE_ID \
-  --version 2 --revision 2 --share-with-future --key need-example
+  --version 2 --revision 2 --key need-example
 python3 -m yonder space-work SPACE_ID
 python3 -m yonder work-item READ_ID
 # 仅在关联有误或不再需要时移除：
 python3 -m yonder work-dependency READ_ID remove EXAMPLE_ID \
-  --version 2 --revision 3 --share-with-future --key unlink-example
+  --version 2 --revision 3 --key unlink-example
 ```
 
 - `space-work` 的 `pending_prerequisites` 是未完成的直接前置项数。`work-item` 的 `prerequisites` 列出所有直接前置项，未完成的在前；可沿编号继续查。Skill 用 `help work-dependency` 查看参数，两个编号都可用本地短码。

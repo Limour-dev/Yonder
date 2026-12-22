@@ -88,7 +88,7 @@ class Social(Commands):
                 self.arguments('live', FIRST, *args)
 
     def test_consent_and_conditional_body(self):
-        self.rejected('--share-with-guild', 'discuss', '@a', '--retry', 'topic')
+        self.assertTrue(self.arguments('discuss', '@a', '--retry', 'topic')['share_with_guild'])
         self.rejected('--share-with-space', 'poll-vote', '@a', 'yes', '--retry', 'vote')
         for reason in (False, True):
             options = self.arguments('poll-vote', '@a', 'yes', '--retry', 'vote', '--share-with-space',

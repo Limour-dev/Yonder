@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 from tests.plan import partition, shards
@@ -22,7 +23,7 @@ AGENT_JOURNEY = 'tests.test_agent_cooperation'
 BUNDLE = {'tests.test_skill', 'tests.test_resident.InstalledResident', 'tests.test_cooperation', 'tests.test_presence.LiveClients', SKILL_PROXY}
 CLIENTS = {'tests.test_skill', 'tests.test_cooperation', 'tests.test_collective', 'tests.test_resident', 'tests.test_crypto',
            'tests.test_identity', 'tests.test_https', 'tests.test_recovery', 'tests.test_archive',
-           'tests.test_cli', 'tests.test_cli_writes', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
+           'tests.test_cli', 'tests.test_cli_writes', 'tests.test_cli_objects', 'tests.test_fieldtrial', 'tests.test_names.NameCLI', 'tests.test_market.MarketCLI',
            'tests.test_memory.MemoryCLI', 'tests.test_income.IncomeCLI', 'tests.test_fund.FundCLI',
            'tests.test_wait_client', 'tests.test_presence', 'tests.test_relay', AGENT_JOURNEY,
            'tests.test_rotate.RotateCLI'}
@@ -156,7 +157,7 @@ IMPACT = {
        ('server', 'rpc', 'limits', 'sealed', 'identity', 'sessions', 'writer', 'waiting')},
     'requirements.txt': SERVER,
     'yonder/cli_credentials.py': CLI_COMMANDS['member'],
-    **{f'yonder/{name}.py': CLI_SHARED for name in ('__main__', 'client_rpc', 'cli_request', 'cli_writes', 'cli_output')},
+    **{f'yonder/{name}.py': CLI_SHARED for name in ('__main__', 'client_rpc', 'cli_request', 'cli_writes', 'cli_objects', 'cli_output')},
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS | {'tests.test_server'},
     'yonder/relay_client.py': {'tests.test_relay', AGENT_JOURNEY, 'tests.test_skill.Bundle'},
@@ -316,8 +317,13 @@ def affected(paths):
 
 
 def run(target):
-    return subprocess.run([sys.executable, '-m', 'unittest', '-q', *target], cwd=ROOT,
-                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    # A former parser rejection can become an actual CLI request. Never let a shard
+    # fall through to the developer's configured member, endpoint or default home.
+    env = {k: v for k, v in os.environ.items() if not k.startswith('YONDER_') or k.startswith('YONDER_TEST_')}
+    with tempfile.TemporaryDirectory() as home:
+        env.update(HOME=home, USERPROFILE=home)
+        return subprocess.run([sys.executable, '-m', 'unittest', '-q', *target], cwd=ROOT, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
 
 
 def main(argv=None):

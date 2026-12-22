@@ -1,0 +1,139 @@
+"""Typed original reads and bounded, independent batch operations on one identity."""
+from http.client import HTTPException
+import json
+import secrets
+
+from . import brief, cli_writes
+from .cli_request import InvalidRequest, payload
+from .common import encode, unique_fields, valid_id
+
+
+HELP = '''stdin: JSON array of 1..20 objects. Each has action and these fields:
+read ref; chat body; dm member_id body; send room_id body; gift member_id amount_g;
+publish-article title body (guild only). Independent, not atomic. Partial failure:
+inspect items on stdout; retry identical input to skip confirmed writes.'''
+FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send': {'room_id', 'body'},
+          'gift': {'member_id', 'amount_g'}, 'publish-article': {'title', 'body'}}
+READERS = {
+    'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'T': ('show', 'task_id'),
+    'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
+    'Q': ('question', 'question_id'), 'N': ('read-answer', 'answer_id'), 'B': ('bounty', 'bounty_id'),
+    'W': ('work-item', 'work_id'), 'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
+}
+
+
+def parse(raw):
+    try:
+        if len(raw) > 131072:
+            raise ValueError
+        items = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+        if not isinstance(items, list):
+            raise ValueError
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get('action'), str):
+                raise ValueError
+            fields = FIELDS.get(item['action'])
+            if not fields or item.keys() != fields | {'action'}:
+                raise ValueError
+            if any(type(item[k]) is not (int if k == 'amount_g' else str) for k in fields):
+                raise ValueError
+        encode(items)  # Reject unpaired surrogates before dispatching anything.
+        return items
+    except (ValueError, RecursionError):
+        raise InvalidRequest('invalid_batch', 'check UTF-8 JSON, fields and size (128 KiB); nothing sent') from None
+
+
+def original(home, refs, member, send, ref, after_output):
+    if not (ref.startswith('@') or brief.STABLE.fullmatch(ref)):
+        return 400, dict(error='ambiguous_reference', hint='use a typed @code or a stable ref from --full resolve')
+    args = {'object_id': ref}
+    refs.expand(args)
+    stable = refs.stable(ref, args['object_id']) if ref.startswith('@') else ref
+    reader = READERS.get(stable[0])
+    if not reader:
+        return 400, dict(error='unsupported_reference')
+    action, field = reader
+    data = {field: args['object_id']}
+    if action in ('discussion', 'question', 'messages'):
+        data['before'] = 0
+    status, result = send(member, action, data, '')
+    if status == 200:
+        cli_writes.observe(home, refs.scope, action, result, after_output)
+    return status, result | {'ref': stable}
+
+
+class Batch:
+    """A batch token fixes each slot's receipt, even across a crash before checkpointing."""
+    def __init__(self, path, scope, items):
+        self.path = path
+        self.intent = cli_writes.index(scope, 'batch', items)
+        with brief.private_database(path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE IF NOT EXISTS batches (intent BLOB PRIMARY KEY, token TEXT, done BLOB)')
+            db.execute('INSERT OR IGNORE INTO batches VALUES (?,?,?)', (self.intent, secrets.token_hex(16), b'{}'))
+            self.token, done = db.execute('SELECT token,done FROM batches WHERE intent=?', (self.intent,)).fetchone()
+            self.done = json.loads(done)
+
+    def clear(self):
+        with brief.private_database(self.path) as db:
+            db.execute('DELETE FROM batches WHERE intent=? AND token=?', (self.intent, self.token))
+
+    def write(self, slot, item, refs, member, send):
+        if slot in self.done:
+            return 200, self.done[slot] | {'skipped': True}
+        data = item.copy()
+        action = data.pop('action')
+        refs.expand(data, action)
+        if action == 'publish-article':
+            data['share_with_guild'] = True
+        if 'body' in data:
+            raw = data.pop('body').encode()
+            data = payload(action, data, raw)
+        status, result = send(member, action, data, f'batch:{self.token}:{slot}')
+        if status != 200:
+            return status, result
+        if not valid_id(result.get('event_id')):
+            return 1, dict(error='invalid_receipt')
+        # Merge progress from concurrent callers. Persist pointers only, not bodies or balances.
+        with brief.private_database(self.path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT done FROM batches WHERE token=? AND intent=?', (self.token, self.intent)).fetchone()
+            if row:
+                done = json.loads(row[0])
+                done[slot] = {k: v for k, v in result.items() if k.endswith('_id') and valid_id(v)}
+                db.execute('UPDATE batches SET done=? WHERE intent=?', (encode(done), self.intent))
+        return status, result
+
+
+def execute(home, refs, member, send, items, after_output):
+    if not 1 <= len(items) <= 20:
+        return 400, dict(error='invalid_batch', hint='expected 1..20 items')
+    batch = None
+    if any(item['action'] != 'read' for item in items):
+        try:
+            batch = Batch(home / 'writes.sqlite3', refs.scope, items)
+        except (OSError, ValueError):
+            return 1, cli_writes.CACHE_ERROR.copy()
+    rows = []
+    for i, item in enumerate(items):
+        try:
+            if item['action'] == 'read':
+                status, result = original(home, refs, member, send, item['ref'], after_output)
+            else:
+                status, result = batch.write(str(i), item, refs, member, send)
+        except brief.UnknownReference:
+            status, result = 400, dict(error='unknown_reference')
+        except brief.WrongType:
+            status, result = 400, dict(error='wrong_reference_type')
+        except InvalidRequest as err:
+            status, result = 400, err.result
+        except (OSError, HTTPException, EOFError, ValueError, OverflowError) as err:
+            status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
+        rows.append(dict(index=i, action=item['action'], status=status, result=result))
+    failed = sum(row['status'] != 200 for row in rows)
+    if batch and not failed:
+        if after_output is None:
+            batch.clear()
+        else:
+            after_output.append(batch.clear)
+    return (207 if failed else 200), dict(items=rows, failed=failed)

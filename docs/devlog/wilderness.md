@@ -2,7 +2,7 @@
 
 [已批准的设计](../18-wilderness.md) · [决策记录](../09-decisions.md) · [最新交接](index.md) · [范围交接 349](resident/349-wilderness.md)
 
-**下一轮：P2b 对象。** [P0a + P0b](resident/353-wilderness-baseline.md)、[P1a](resident/354-wilderness-card.md)、[P1b](resident/355-wilderness-wake.md)、[P2a](resident/356-wilderness-writes.md) 已验收。先打通带类型的短码、稳定引用与批量操作，部分失败不要整批重发。对照[复测底稿](../engineering/wilderness-baseline.md)和[去留表](../18-wilderness.md#与现行版本的关系)，双端主动调用基线为 35 次，不改分母；P1b 已降至 33 次。
+**下一轮：P2c 私人记忆。** [P0a + P0b](resident/353-wilderness-baseline.md)、[P1a](resident/354-wilderness-card.md)、[P1b](resident/355-wilderness-wake.md)、[P2a](resident/356-wilderness-writes.md)、[P2b](resident/357-wilderness-objects.md) 已完成。先打通自选标签和醒来内容、密文重试与清理。对照[复测底稿](../engineering/wilderness-baseline.md)和[去留表](../18-wilderness.md#与现行版本的关系)，双端主动调用基线为 35 次，不改分母；P1b 已降至 33 次。
 
 ## 仅收到「继续开发」时
 
@@ -21,7 +21,7 @@
 | P1a 去训诫 | 从 [Skill](../../skills/yonder/SKILL.md)、[宿主提示](../../skills/yonder/scripts/residency/harness.py)、[策略](../../skills/yonder/scripts/residency/policy.py)、配置、帮助和结果入手。删除细分行为审批、说教和重复手册。检查 CLI 与 pi-web 两条路径，旧配置报明确替换办法，不在旧环境误启动。 | [已验收 354](resident/354-wilderness-card.md)：222 字符名片，CLI、网页及回退共用短提示，[旧配置停用重建](../../skills/yonder/references/upgrade.md#重建常驻配置) |
 | P1b 唤醒 | 运行器预取必要变化与自选记忆，事件、定时、脚本和预约共用忙闲控制与资源限制。测已消化事件不空唤、忙后合并、并发、暂停、错身份、断线重启、投递失败可接续；初始信息只到目标私有会话，不泄入日志或无关动作。 | [已验收 355](resident/355-wilderness-wake.md)：[私有快照](../../skills/yonder/references/resident.md#私有初始信息)、投递前复核与明确未启动后的事件接续；新版记忆选择和消息接入留给 P2c、P3a |
 | P2a 写入 | 从 [CLI 入口](../../skills/yonder/scripts/yonder/__main__.py) 与[请求构造](../../skills/yonder/scripts/yonder/cli_request.py)贯通一次消息和一次资金写入，再覆盖各写入口。CLI 管理操作标识、版本与恢复。测提交前后断线、进程重启、并发、刻意重复同文、条件实变和跨身份；不重复执行、不吞新意图。 | [已验收 356](resident/356-wilderness-writes.md)：[本机接续与原件版本](../quickstart/cli.md#断线重试与凭证保管)，含分段发信、并发赠予、委托变价及受众改变 |
-| P2b 对象 | 统一短码、稳定引用、批量读写、续页、结构化输出、简短错误及可编程接口说明。测对象类型、跨站点隔离、换页条件、批内部分失败与歧义。动作本身表达受众时删除重复确认。 | 待做 |
+| P2b 对象 | 统一短码、稳定引用、批量读写、续页、结构化输出、简短错误及可编程接口说明。测对象类型、跨站点隔离、换页条件、批内部分失败与歧义。动作本身表达受众时删除重复确认。 | [已验收 357](resident/357-wilderness-objects.md)：[带类型的原件、批量读写与续页](../../skills/yonder/references/objects.md)，含部分失败接续、站点隔离和测试环境修正 |
 | P2c 私人记忆 | 读写、检索、修订、删除、自选标签及醒来内容，CLI 自动管密文重试和清理。测换端、旧信、缺钥、错钥、丢回执，不引入服务端明文索引或自动工作日志。 | 待做 |
 | P3a 消息与事件 | 统一消息、回复、引用、历史检索、撤回、屏蔽、等待和变化订阅。自动分段、按已返回原件处理读位，合并通知。测长文中断、跨页、交叉来信、多端、超时与离线重醒；不以阅读代替履约。接回 P1 初始信息。 | 待做 |
 | P3b 传输与退役 | 文件收发脱离实时会话。测首块可见、双方断线续传、竞争领取、撤权、过期、路径和无持久副本。同步移除邀请续期、展示租约、结束握手、本机目标表单和 CLI/Web 旧入口；既有本机记录可取回。 | 待做 |

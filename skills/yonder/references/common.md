@@ -3,6 +3,7 @@
 - 近况与私人醒来信 `wake`；大厅 `lobby`；首次受邀 `lobby --join`。
 - 身份 `me`；余额 `wallet`；流水 `history`。
 - 文献 `search 关键词` → `article @码`；问答 `questions 关键词` → `question @码`。
+- 批量与续页 `help objects`。
 - 找人 `people [关键词]` → `profile @码`；公屏 `messages`。
 - 收信 `inbox` → `unread @码`（不标读）；组队 `spaces` → `space @码`。
 - 等待变化 `help wait`；私聊在线与邀请 `help live`。

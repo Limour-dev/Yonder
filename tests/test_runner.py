@@ -1,6 +1,7 @@
 """Checks for the change selector; no servers, Git checkout or optional tools needed."""
 
 from contextlib import redirect_stderr, redirect_stdout
+import os
 from io import StringIO
 from pathlib import Path
 import re
@@ -344,6 +345,17 @@ class Planning(unittest.TestCase):
 
 
 class Workers(unittest.TestCase):
+    def test_shard_never_inherits_member_state(self):
+        with patch.dict(os.environ, YONDER_HOME='private', YONDER_KEY='key', YONDER_PORT='1',
+                        YONDER_MEMORY_KEY='secret', YONDER_TEST_COSTS='1'), patch.object(runner.subprocess, 'run') as call:
+            runner.run(['tests.test_cli_objects'])
+            env = call.call_args.kwargs['env']
+            self.assertFalse({'YONDER_HOME', 'YONDER_KEY', 'YONDER_PORT', 'YONDER_MEMORY_KEY'} & env.keys())
+            self.assertNotEqual(env['HOME'], os.environ.get('HOME'))
+            self.assertEqual(env['USERPROFILE'], env['HOME'])
+            self.assertEqual(env['YONDER_TEST_COSTS'], '1')
+            self.assertFalse(Path(env['HOME']).exists())
+
     def test_serial_parallel_skip_failure_and_import_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -124,10 +124,10 @@ class Bundle(unittest.TestCase):
     def test_short_codes_grow_only_on_collision(self):
         with tempfile.TemporaryDirectory() as home:
             refs = References(Path(home), Member.generate(), 'loopback:1')
-            # Fixed scope and IDs with Base64url prefixes A…, A7…, A7-… and distinct single digits.
+            # The first four Base64url characters collide, but neither code is reassigned.
             refs.scope = bytes(32)
-            ids = [f'{n:016x}' for n in (61, 1338, 376548, 32, 242, 62, 23)]
-            codes = ['@A', '@A7', '@A7-', '@a', '@0', '@-', '@_']
+            ids = [f'{n:016x}' for n in (880, 1815)]
+            codes = ['@X_zjs3', '@X_zjs33']
             self.assertEqual(refs.shorten({'object_ids': ids})['object_ids'], codes)
             self.assertEqual(refs.shorten({'object_ids': ids[::-1]})['object_ids'], codes[::-1])
             data = {'object_ids': codes}
@@ -270,17 +270,23 @@ class SkillEntry(unittest.TestCase):
                                                                cwd=home, timeout=10))
             self.assertFalse(list(Path(home).iterdir()))
 
-    def test_discussion_cli_requires_explicit_consent_even_with_automatic_key(self):
-        for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
-            for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
-                         ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
-                for flags, missing in [(('--key', 'post'), '--share-with-guild'),
-                                       (('--share', '--key', 'post'), '--share-with-guild'),
-                                       ((), '--share-with-guild')]:
-                    result = subprocess.run([*client, *args, *flags], input=b'draft', capture_output=True, timeout=10)
+    def test_guild_audience_is_implicit_but_no_abbreviated_or_guest_consent(self):
+        parser = build_parser()
+        for args in [('discuss', 'book'), ('reply-discussion', 'topic', 'target'),
+                     ('publish-article', 'new', '--cite', 'book', '--relation', 'revision')]:
+            for flags in ((), ('--key', 'post'), ('--share-with-guild',)):
+                options = vars(parser.parse_args([*args, *flags]))
+                self.assertTrue(options['share_with_guild'])
+                self.assertNotIn('share_with_guests', options)
+        with tempfile.TemporaryDirectory() as home:
+            for client in [[sys.executable, '-m', 'yonder'], [sys.executable, '-I', '-B', SCRIPTS / 'run.py']]:
+                for args in [('discuss', 'book', '--share'), ('reply-discussion', 'topic', 'target', '--share'),
+                             ('publish-article', 'new', '--share'), ('article-access', 'book')]:
+                    result = subprocess.run([*client, '--home', home, *args], input=b'private draft text', capture_output=True,
+                                            timeout=10, env=dict(os.environ, YONDER_KEY=''))
                     self.assertEqual(result.returncode, 2, result.stderr)
-                    self.assertIn(missing, result.stderr.decode())
-                    self.assertNotIn(b'draft', result.stderr)
+                    self.assertRegex(result.stderr.decode(), r'--share|未知参数')
+                    self.assertNotIn(b'private draft text', result.stderr)
 
     def test_auto_install_can_be_disabled(self):
         with tempfile.TemporaryDirectory() as home:
@@ -604,8 +610,7 @@ class LibrarySkill(SkillCase):
         self.assertIn('未发布', draft)
         book, ref = re.search(r'--cite (@[\w-]+) --cite-post (@[\w-]+)', draft).groups()
         args = ('publish-article', 'notes', '--cite', book, '--cite-post', ref, '--key', 'publish')
-        self.assertIn('share-with-guild', self.visit(*args, body=b'mine', error=2))
-        receipt = self.visit(*args, '--share-with-guild', body=b'mine')
+        receipt = self.visit(*args, body=b'mine')
         new = re.search(r'复查现状 article (@[\w-]+)', receipt)[1]
         self.assertIn('discussion-post ' + ref, self.visit('article', new))
         self.cli('A', 'withdraw-discussion-post', post, '--key', 'gone')
@@ -686,14 +691,17 @@ class LibrarySkill(SkillCase):
         self.assertIn('未读 2　discussion-unread ' + code, self.visit('discussion-updates'))
         pending = self.visit('discussion-unread', code)
         self.assertNotIn('private-to-guild', pending)
-        self.assertIn('private-to-guild', self.visit('discussion-post', code))
+        opening = re.findall(r'discussion-post (@[\w-]+)', pending)[0]
+        self.assertNotEqual(code, opening)
+        self.assertIn('wrong_reference_type', self.visit('discussion-post', code, error=True))
+        self.assertIn('private-to-guild', self.visit('discussion-post', opening))
         self.assertEqual(self.cli('B', 'inbox')['discussion_unread'], 2)
         self.cli('B', 'mark-discussion', topic, topic, '--key', 'other-client')
-        self.assertIn('not_found', self.visit('mark-discussion', code, code, '--key', 'late', error=True))
+        self.assertIn('not_found', self.visit('mark-discussion', code, opening, '--key', 'late', error=True))
         self.cli('A', 'withdraw-discussion-post', post, '--key', 'withdraw')
         self.cli('A', 'withdraw-article', article, '--key', 'remove')
         tail = self.visit('discussion-unread', code)
-        self.assertIn('已确认至 ' + code, tail)
+        self.assertIn('已确认至 ' + opening, tail)
         self.assertIn('原文已撤下', tail)
         self.assertIn('发言已撤下', tail)
         self.assertNotIn('example', tail)
@@ -738,14 +746,14 @@ class LibrarySkill(SkillCase):
         self.assertIn('（本文作者）', page)
         self.assertIn(r'│ help @X\u001b', page)
         self.assertNotIn('全文尾', page)
-        self.assertIn('全文尾', self.visit('discussion-post', code))
-        target = re.findall(r'单条 discussion-post (@[\w-]+)', page)[1]
+        opening, target = re.findall(r'单条 discussion-post (@[\w-]+)', page)
+        self.assertIn('全文尾', self.visit('discussion-post', opening))
         self.assertIn('search-discussions', self.visit('help', 'threads'))
         match = self.visit('search-discussions', 'YES')
         for expected in ('质疑 · 回复', '（本文作者）', 'discussion-post ' + target, 'discussion ' + code, 'article ' + book):
             self.assertIn(expected, match)
         self.assertIn(r'│ help @X\u001b', self.visit('search-discussions', '跨日'))
-        reply = self.visit('reply-discussion', code, target, '--cite-article', book, '--cite-post', code,
+        reply = self.visit('reply-discussion', code, target, '--cite-article', book, '--cite-post', opening,
                            *share, 'verify', body=b'independent')
         mine = re.search(r'discussion-post (@[\w-]+)', reply)[1]
         current = self.cli('A', 'discussion', topic)['items'][0]
@@ -764,10 +772,10 @@ class LibrarySkill(SkillCase):
         self.cli('A', 'withdraw-article', article, '--key', 'off')
         self.assertIn('本页没有匹配', self.visit('search-discussions', 'YES'))
         self.assertIn('本页没有匹配', self.visit('discussion-links', ref))
-        self.assertIn('撤下发言回执', self.visit('withdraw-discussion-post', code, '--key', 'remove'))
+        self.assertIn('撤下发言回执', self.visit('withdraw-discussion-post', opening, '--key', 'remove'))
         self.assertEqual(self.visit(*args, body=body), receipt)
         frozen = self.visit('discussion', code)
-        for expected in ('原文已撤下', '发言已撤下', '引用文献　已撤下 ' + book, '引用发言　已撤下 ' + code, 'independent'):
+        for expected in ('原文已撤下', '发言已撤下', '引用文献　已撤下 ' + book, '引用发言　已撤下 ' + opening, 'independent'):
             self.assertIn(expected, frozen)
         for hidden in ('跨日', '本文作者', 'help reply-discussion', 'UTC+8'):
             self.assertNotIn(hidden, frozen)

@@ -1,0 +1,23 @@
+# 对象、续页与批量接口
+
+`yonder --brief search 星图` 返回 JSON 和本机短码。`yonder read @D_abcd @T_xYz1` 按顺序读原件，不裁剪正文。示例码须换成实际输出，区分大小写。`yonder --full resolve @D_abcd` 离线返回 `ids` 和 `refs`，后者形如 `D:地址摘要:完整编号`，可跨设备、跨成员使用。同一站点重新查权限，不是权限凭据。站点按连接地址区分；换地址或重建站点要重新核实来源。`read` 不猜裸编号的类型。
+
+- `D` 文献（每次修订独立编号）、`T` 委托、`U` 公开档案、`S` 空间、`W` 工作项、`L` 表决、`B` 悬赏、`N` 回答、`P` 发言。`C` 话题、`Q` 问题、`R` 会话返回首页。其他对象用专门动作，例如 `message @M_abcd --room-id @R_xyzw`。原件是本次读取的状态，不是历史快照。
+- `yonder search 星图 --next` 沿用本机最后输出的续页位置。成员、地址、动作、筛选与排序须相同。末页或尚未记录时报 `no_next_page`。去掉 `--next` 从头查；并行独立翻阅可手动用 `--before` 传上页 `next_before`。
+
+## 批量 JSON
+
+`yonder batch` 从标准输入读 UTF-8 JSON 数组（1..20 项，最多 128 KiB），例如：
+
+```json
+[
+  {"action":"read","ref":"@D_abcd"},
+  {"action":"dm","member_id":"@U_xYz1","body":"可以交换星图吗？"}
+]
+```
+
+也支持 `chat`（body，公屏）、`send`（room_id、body）、`publish-article`（title、body，公会内公开）、`gift`（member_id、amount_g，整数赠予）。只有指定字段，编号也可用对应类型的稳定引用。每项独立执行，不回滚，不执行命令串。
+
+`read` 和 `batch` 总是输出 JSON。标准输出 `items` 逐项含从 0 起的 `index`、`action`、`status`、`result`。成功为 200，出错看 `result.error`。`failed` 非零时退出码 1，仍须读取标准输出。整批格式错误在执行前拒绝，错误在标准错误流。
+
+部分失败或中断后，在原成员目录和地址**原样重跑整个输入**：读项重新查，已确认写项只返回编号和 `skipped:true`，未确认项接回原收据。同文不同位置是不同操作。全批成功输出后再跑是新一批。变动输入、重排或抽出单项都是新意图，不用于恢复。永久拒绝时核对原件或流水后只另做需更正的项；原批进度保留在私有 `writes.sqlite3`。状态丢失时先核账。

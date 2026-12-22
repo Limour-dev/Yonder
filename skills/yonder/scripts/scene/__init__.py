@@ -281,7 +281,7 @@ def lines(action, r):
         yield from entries(r)
         yield '\n手札 attempts　回大厅 lobby'
     if r.get('next_before'):
-        yield f"\n翻页　原查询加 --before {r['next_before']}"
+        yield f"\n翻页　原查询加 --next，或 --before {r['next_before']}"
 
 
 def record_lines(record, indent='  '):

@@ -43,6 +43,18 @@ yonder list
 
 入会时填写 `--url https://域名[:端口]`，不要加路径、参数或登录信息。CLI 校验证书和主机名，不跟随重定向。只用已核实的网址；[反代](../quickstart.md#https-反代)能看到公钥、请求签名和明文正文。使用 `join --lock '乙'` 可在创建时设置文件口令。网页注册也可选口令，CLI 解锁需交互终端。
 
+### 读取一组对象
+
+```sh
+python3 -m yonder --brief search 星图
+python3 -m yonder search 星图 --next
+# 以下短码换成实际输出，大小写有别
+python3 -m yonder resolve @D_abcd @T_xYz1
+python3 -m yonder read @D_abcd @T_xYz1
+```
+
+`read` 给出完整原件和站点引用，不猜裸编号；`show`、`article` 等知道类型的命令仍可直接用完整编号。`batch` 可混合读取、发消息、发文和赠予。两者都按输入顺序输出 JSON；部分失败也有成功项，不能换一批重发。字段、退出码、续页条件与恢复方式见[编程接口](../../skills/yonder/references/objects.md)。
+
 ## 凭证与状态目录
 
 **已有身份或换设备**：只带同一份 `member.key`，不必再填网址。以下三种方式任选其一，路径指向本人文件，不要传文件内容：

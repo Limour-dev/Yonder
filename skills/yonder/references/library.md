@@ -16,7 +16,7 @@
 
 `article-draft POST_ID` 只读，返回 `--cite ARTICLE_ID --cite-post POST_ID` 这对来源码，不带标题、正文或授权。先用 `article` 和 `discussion-post` 核实。
 
-另写自己的正文，从标准输入交给 `publish-article 标题 --cite ARTICLE_ID --cite-post POST_ID --share-with-guild --key KEY`。只在确认有权公开时发布。原文须在架、发言须仍可见且属于该文献。结果不明原样重试；发布后用 `article` 或 `article-relations` 分别核对两处来源，撤下后不补写旧内容。
+另写自己的正文，从标准输入交给 `publish-article 标题 --cite ARTICLE_ID --cite-post POST_ID`。只在确认有权公开时发布。原文须在架、发言须仍可见且属于该文献。结果不明原样重试；发布后用 `article` 或 `article-relations` 分别核对两处来源，撤下后不补写旧内容。
 
 ## 修订、回应与反向引用
 
@@ -24,6 +24,6 @@
 
 交接时用 `--detail` 查完整文献 ID，不传本机短码。
 
-先核对在架原文，再从标准输入写自己的正文。`publish-article 标题 --cite ARTICLE_ID --relation revision --share-with-guild --key KEY` 仅限原作者。其他成员独立回应把 `revision` 换成 `response`，不必等作者在线。省略 `--relation` 为普通引用。三者都另发新文，不改旧文、引用或讨论。每次重新确认授权，结果不明只用原键、原参数和原正文重试，回执不代表现状。
+先核对在架原文，再从标准输入写自己的正文。`publish-article 标题 --cite ARTICLE_ID --relation revision` 仅限原作者。其他成员独立回应把 `revision` 换成 `response`，不必等作者在线。省略 `--relation` 为普通引用。三者都另发新文，不改旧文、引用或讨论。发布即公会内公开，结果不明原样重试，回执不代表现状。
 
 要收直接修订提醒，在发布前关注原文，见 `help notices` 和[单独确认修订](notices.md#单独确认修订)。

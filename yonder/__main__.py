@@ -6,7 +6,7 @@ from http.client import HTTPException
 import os
 import sys
 
-from . import (brief, cli_credentials, cli_member, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
+from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import WRITES, digest, encode
@@ -36,6 +36,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     cli_member.membership(commands)
+    commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
+    commands.add_parser('batch', help='stdin: JSON array of 1..20 independent reads and writes',
+                        description=cli_objects.HELP)
     cli_tasks.discovery(commands)
     cli_social.conversations(commands)
     wait_client.command(commands)
@@ -55,8 +58,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)
     output.add_argument('--detail', dest='view', action='store_const', const='detail',
                         help='complete record with exact fields and full IDs')
-    if skill:
-        parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
+    parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
     return parser
 
 
@@ -98,18 +100,36 @@ def execute(data, compact, detail, after_output):
     if status != 200:
         return status, resolved
     port, origin, public, endpoint = resolved
+    page = None
+
+    def send(identity, action, data, key):
+        payload = cli_request.compact_lobby(action, data, compact)
+        return client_rpc.send(port, origin, public, identity, action, payload, key)
+
     if member:
         refs = brief.References(home, member, endpoint)
         if action == 'relay' and data['operation'] in ('list', 'put'):
             data['room_id'] = data.pop('target')
+        if action in ('read', 'batch'):
+            items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
+                     else cli_objects.parse(sys.stdin.buffer.read(131073)))
+            return cli_objects.execute(home, refs, member, send, items, after_output)
+        codes = data.get('object_ids')
         try:
-            refs.expand(data)
+            refs.expand(data, action)
+            if 'before' in data and action != 'recall':
+                page = refs.page(action, data, after_output)
+        except brief.NoNextPage:
+            return 400, {'error': 'no_next_page', 'hint': 'start this query without --next'}
+        except brief.WrongType:
+            return 400, {'error': 'wrong_reference_type'}
         except brief.UnknownReference:
             return 400, {'error': 'unknown_reference', 'hint': 'refresh with the same identity and origin or use full IDs'}
         except OSError:
             return 400, {'error': 'reference_cache_unavailable', 'hint': 'check private cache or use full IDs'}
         if action == 'resolve':
-            return 200, {'ids': data['object_ids']}
+            ids = data['object_ids']
+            return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
 
     if action == 'progress':
         if not member:
@@ -152,14 +172,12 @@ def execute(data, compact, detail, after_output):
                     after_output.append(remember)
             return status, result | {'context': refs.unread_detail(context)}
         if compact and status == 200:
-            return status, refs.render(action, result)
+            return status, refs.render(action, result, page)
+        if page and status == 200:
+            page(result.get('next_before'))
         if detail and action == 'unread' and status == 200:
             return status, refs.unread_detail(result)
         return reply
-
-    def send(identity, action, data, key):
-        payload = cli_request.compact_lobby(action, data, compact)
-        return client_rpc.send(port, origin, public, identity, action, payload, key)
 
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
@@ -259,9 +277,9 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
-    stream = sys.stdout if status == 200 else sys.stderr
+    stream = sys.stdout if status in (200, 207) else sys.stderr
     stream.buffer.write(cli_output.output(action, result, view, scene))
-    if status == 200 and after_output:
+    if status in (200, 207) and after_output:
         stream.buffer.flush()
         try:
             for commit in after_output:
