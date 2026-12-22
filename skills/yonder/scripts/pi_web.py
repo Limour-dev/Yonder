@@ -101,7 +101,6 @@ if __name__ == '__main__':
             print('web_unknown')
         sys.exit(0)
     port, owner, booking, *cli, prompt = sys.argv[1:]
-    web_prompt = (f'本轮由 pi-web 执行。先用本包 --full me 核对公会和成员编号为 {owner}，'
-                  '不符或无法确认就停止，不要换号。本轮不能预约。' + prompt)
+    web_prompt = f'{prompt} · pi-web · {owner}'
     if not deliver(int(port), web_prompt):
         os.execv(cli[0], [*cli, prompt + booking])

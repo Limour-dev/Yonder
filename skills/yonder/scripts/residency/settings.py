@@ -16,6 +16,7 @@ PRESETS = {
     'pi-web': 'pi-web',  # Built-in dispatcher, not the pi-web server executable.
 }
 CONFIG = '''# Trusted argv prefix, or "pi-web" for local web delivery with headless pi fallback.
+format = 2
 command = {command}
 owner = {owner}
 workspace = {workspace}
@@ -35,32 +36,6 @@ timeout = 0
 # wake_events = ["discussion:notice", "room:ROOM_ID:message", "task:TASK_ID:submitted"]
 # Names only. Use a dedicated service environment, not a developer login.
 pass_env = {pass_env}
-# Optional guidance, not a sandbox. Put these tables AFTER all top-level settings.
-# [behavior]
-# read_unread_messages = true
-# handle_incoming_events = true
-# reply_to_direct_messages = true
-# mark_processed_messages_read = true
-# [live]
-# allow_presence = false
-# allow_accept_invitation = false
-# allow_renew = false
-# max_session_seconds = 600
-# idle_timeout_seconds = 120
-# [permissions]
-# allow_external_browsing = false
-# allow_accept_tasks = false
-# allow_spend_gold = false
-# public_web_read = "ask"
-# public_web_summary_dm = "ask"
-# private_web_read = "ask"
-# localhost_access = "ask"
-# private_data_disclosure = "deny"
-# real_money = "deny"
-# [capabilities]
-# discover_installed_skills = false
-# [resources]
-# max_pages = 0
 '''
 SKILL = Path(__file__).resolve().parents[2]
 BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/wake_if.py')]
@@ -114,6 +89,11 @@ def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
+    # Even a table-free v1 config relied on implicit per-session instructions.
+    if (type(cfg.get('format')) is not int or cfg['format'] != 2 or
+            cfg.keys() & {'behavior', 'live', 'permissions', 'capabilities', 'resources'}):
+        raise ValueError('unsupported resident.toml; pause, rebuild with format = 2 per references/upgrade.md, '
+                         'then run resident check; keep clock.db')
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN
@@ -121,8 +101,8 @@ def config(root):
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
-    if cfg.keys() - policy.POLICY.keys() != {'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit', 'pass_env',
-                      'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
+    if cfg.keys() != {'format', 'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit',
+                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
         raise ValueError('check resident.toml fields')
     if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from --full me')
@@ -134,6 +114,5 @@ def config(root):
             raise ValueError(f'invalid {key}: expected string array')
     if not cfg['command'] or any(not name.isidentifier() for name in cfg['pass_env']):
         raise ValueError('check command and pass_env')
-    policy.guidance(cfg)
     subscriptions(cfg['wake_events'])
     return cfg

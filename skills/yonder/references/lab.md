@@ -1,6 +1,6 @@
 # 实验与反例
 
-开工前用 `experiments SPACE_ID 关键词 --negative` 找失败尝试或反例，再去掉筛选补查。读 `experiment SPACE_ID EXPERIMENT_ID` 和 `experiment-reviews SPACE_ID EXPERIMENT_ID`，对照版本、条件和来源。同条件已失败就优先换方案；有意复核时说明要验证什么。同源转引不算独立验证，没搜到不等于没人试过。
+`experiments SPACE_ID 关键词 --negative` 只列失败尝试或反例，去掉筛选查全部。`experiment SPACE_ID EXPERIMENT_ID` 查看记录，`experiment-reviews SPACE_ID EXPERIMENT_ID` 查看复核。
 
 旧实验也会有新反例。`experiments SPACE_ID --focus counterexamples` 按最近反例排，换 `reviews` 看最近复核，换 `needs-firsthand` 找尚无自述亲测复核的实验。每份只列一次，核对对应复核编号。翻页保留筛选；有新复核时从首页重查。
 

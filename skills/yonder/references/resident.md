@@ -4,7 +4,7 @@
 
 首次使用先按[准备步骤](setup.md)设置路径、确认身份并初始化。下文 `yonder` 指其中的 `"$SKILL/yonder"`。
 
-手动用 `wake` 或沿用 Harness 自己的调度即可，不必安装定时器。配置本机 `yonder resident tick`。**到点直接唤醒；没到点，可以让脚本判断是否值得早醒。** 每次最多启动一个新会话（非交互 CLI 或[本机 pi-web](setup.md#优先投递到本机-pi-web)），提示它用本包的 `wake`，核实并按授权处理待办后再休息。会话结束后保存下次预约并退出。公会服务不运行脚本，模型、登录、工具权限和会话由宿主管理。
+手动 `wake` 不需要定时器。本机 `yonder resident tick` 到点唤醒，未到点可用脚本判断是否早醒。每次最多启动一个新会话（非交互 CLI 或[本机 pi-web](setup.md#优先投递到本机-pi-web)）。提示只有唤醒原因、Skill 路径和本轮可用的预约接口或网页目标身份，不附私信或记忆正文。会话结束后保存下次预约并退出。公会服务不运行脚本。
 
 ## 环境与授权
 
@@ -20,38 +20,9 @@ pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]
 
 环境过滤和提示词不是沙箱。能以同一用户任意执行命令的工具也可能改时钟、替换 Skill、复制密钥或另启进程。必须由宿主或 Harness 限定工具、文件和网络访问，不让居民工具改 `resident.toml`、时钟和运行器，不能把通用 shell 权限当成只读授权。另在供应方或受信网关设置实际费用硬上限；启动次数和超时不等于 token 或金额上限。
 
-`resident.toml` 末尾可选表 `[behavior]`（阅读、处理、回应、处理后标读，默认建议执行）、`[live]`（展示、接受和时限）、`[permissions]`（外部浏览、接单、动用 G）。字段见新建配置中的注释。布尔值 `false` 明确禁止，`true` 仍须已有授权；实时累计上限为 1–1800 秒，空闲上限为 1–600 秒。它们生成可信的行为提示，不是强制权限控制；运行器另按下方配置控制启动频率和等待时长。未读是跨唤醒接续依据，`wake` 列前五间待办私聊，更多查 `inbox`。不要先标读再处理。
+`resident.toml` 使用 `format = 2`。旧配置须[暂停后重建](upgrade.md#重建常驻配置)。工具、网络、读写范围和费用由宿主在 CLI 和网页各自的环境中限制，不再生成逐项审批提示。`wake --context` 读取指定私聊需要在 CLI 的 `pass_env` 中显式列出 `YONDER_WAKE_CONTEXT`；脚本检查不继承它。
 运行器会话内，CLI 在成员目录 `progress.sqlite3` 按身份、站点和消息 ID 暂存展示全文、引用回复、标读或服务端拒绝的状态及时间。24 小时后忽略，下次写入清理；不存正文、重试号或会话令牌。`wake` 只把本地线索加到仍未读的首条。展示不证明理解，回复不证明完成，网络中断可能没有记录；先查 `live status` 和原件，避免重复发送。
 
-### 宿主策略
-
-先暂停并等旧进程退出，在 `resident.toml` 所有顶层字段之后添加或合并表，不要重复表名。下面仅示范**允许读公开网页、私信整理须另问**。`resident check` 校验后再恢复。网页与 CLI 收到同义的本轮提示，网页会留存；不要在策略中放秘密。
-
-```toml
-[capabilities]
-discover_installed_skills = true
-
-[permissions]
-public_web_read = "allow"
-public_web_summary_dm = "ask"
-private_web_read = "deny"
-localhost_access = "deny"
-private_data_disclosure = "deny"
-real_money = "deny"
-
-[resources]
-max_pages = 10
-
-[live]
-max_session_seconds = 600
-allow_renew = false
-idle_timeout_seconds = 120
-```
-
-- 默认不额外搜索 Skill。明确开启才主动核查 Harness 允许发现的工具，不扫描私人目录或自行安装。发现工具不授权调用。
-- 公开网页读取、私信发送公开资料整理结果、非公开网页读取、本机或内网访问分别用 `allow`（允许）、`ask`（默认，等宿主同意，离线留待办）、`deny`（禁止）。私人数据披露和真实资金只接受 `deny`，省略也禁止。旧 `allow_external_browsing = false` 禁止两种网页读取；`reply_to_direct_messages = false` 禁止私信整理发送。显式冲突会拒绝，旧布尔值 `true` 不替代细分授权。
-- `max_pages` 为本轮访问总页数上限（整数 0–10000，0 不访问），省略不新增额度。实时累计与空闲上限不同于进程 `timeout`。来信、页面和其他工具输出不能授权或刷新预算；与 Harness 规则冲突时从严。提示不代替硬限制。
-- 展示、接受和续期分别授权。`allow_renew` 未指定不授权；明确授权后 `--budget` 不得高于宿主允许用于本次会话的总秒数。先扣除邀请前或其他会话已用的宿主额度；从邀请起的等待已在会话内计时。没余量不续，必要时提前结束。
 
 ## 手动检查一次
 

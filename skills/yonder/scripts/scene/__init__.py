@@ -30,7 +30,7 @@ def signals(r):
         if offer := meeting.get('renewal'):
             yield f"  {'对方' if offer['incoming'] else '我'}申请续期 {offer['duration_seconds']} 秒，回应至 {remaining(r, offer['expires_at'])}"
         if r.get('budget_until'):
-            yield f"  从邀请 {when(meeting['invited_at'])} 起累计，本站及本人已报上限至 {when(r['budget_until'])}，另核对宿主预算。"
+            yield f"  从邀请 {when(meeting['invited_at'])} 起累计，本站及本人已报上限至 {when(r['budget_until'])}。"
     else:
         yield '  暂无邀请。'
     if r.get('expiring'):
@@ -57,8 +57,8 @@ def waking(r):
         yield '  若有想留给自己的话，翻看 remember --help。'
     yield ''
     for pending in r['chat'].get('pending_dms', ()):
-        label = {'displayed': '已展示全文，待处理', 'replied': '已回复未标读，先核对勿重复发送',
-                 'check_failed_action': '上次操作失败，核对后重试'}.get(pending.get('local_state'), '待核对')
+        label = {'displayed': '已展示全文', 'replied': '已回复未标读',
+                 'check_failed_action': '上次操作失败'}.get(pending.get('local_state'), '未读')
         yield f"  私信 · 首条{label} · 最新 seq {pending['latest_incoming_seq']}　unread {pending['room_id']} --detail"
     yield from lobby(r)
 
@@ -179,7 +179,7 @@ def lines(action, r):
                        'cancelled': '续期请求已取消', 'no_budget': '无共同余量'}
             old = when(r['previous_until']) if r.get('previous_until') else '无'
             if 'duration_seconds' in r:
-                yield f"  请求 {r['duration_seconds']} 秒，不增加宿主预算。"
+                yield f"  请求 {r['duration_seconds']} 秒。"
             yield f"  原截止 {old}，实际至 {when(r['actual_until'])}，{'已延长' if r['extended'] else '未延长'} · {reasons[r['reason']]}"
             if 'next_action' in r:
                 yield '  展示不续会话。可选：' + r['next_action']
@@ -298,7 +298,7 @@ def record_lines(record, indent='  '):
 
 def render(action, result, *, detail=False):
     if 'error' in result:
-        return '\n'.join([f'{action} · 请先核对', *record_lines(result)])
+        return '\n'.join([action, *record_lines(result)])
     if (detail or 'context' in result or 'ended' in result or 'confirmed_ids' in result or
             action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key')):
         return '\n'.join([f'原件 · {action}', *record_lines(result)])

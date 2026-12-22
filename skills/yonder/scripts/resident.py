@@ -159,6 +159,8 @@ def dispatch(args, paths, db, stopping):
         clock.change_request(root, db, getattr(args, 'seconds', None))
         return 0
     if action in ('pause', 'resume'):
+        if action == 'resume':
+            settings.config(root)  # Keep pause available even with a retired or broken config.
         with db:
             db.execute('UPDATE clock SET paused=?', (action == 'pause',))
             if action == 'pause':
@@ -222,7 +224,7 @@ def run(argv):
         'probe': 'query the bundled lobby check without a model or scheduler',
         'schedule': 'request an earlier wake after this successful session',
         'cancel': 'withdraw this session’s request',
-        'check': 'validate local files, host policy and executable without probing or launching',
+        'check': 'validate local files, clock configuration and executable without probing or launching',
         'status': 'show clock, appointment and usage',
         'pause': 'pause and request cancellation of an active session',
         'resume': 'allow future ticks to launch sessions',

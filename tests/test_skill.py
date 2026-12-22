@@ -18,7 +18,7 @@ from zipfile import ZipFile
 import cryptography
 
 from tests.client import ClientCase
-from tools.sync_skill import FILES, LOCAL, ROOT, SCRIPTS, common_page
+from tools.sync_skill import FILES, LOCAL, ROOT, SCRIPTS
 from yonder.brief import References
 from yonder.identity import Member
 from skills.yonder.scripts.guide import GuildParser, PLACES
@@ -84,16 +84,20 @@ class Bundle(unittest.TestCase):
 
     def test_common_shortcuts_match_the_entry_and_parser(self):
         guide = build_parser(skill=True, parser_class=GuildParser)
-        self.assertEqual(guide.visit('common') + '\n', common_page(), 'refresh with python3 tools/sync_skill.py')
+        routes = guide.visit('common')
+        self.assertEqual(routes + '\n', (SCRIPTS.parent / 'references/common.md').read_text(encoding='utf-8'))
         skill = (SCRIPTS.parent / 'SKILL.md').read_text(encoding='utf-8')
         self.assertNotIn('https://', skill)
         self.assertNotIn('创世公会', skill)
-        routes = skill.split('## 常走的路')[1].split('##')[0]
+        card = skill.split('---', 2)[2].strip()
+        self.assertLessEqual(len(card), 240)
+        self.assertIn('`wake`', card)
+        self.assertIn('`help common`', card)
         commands = re.findall(r'`([^`]+)`', routes)
-        for command in commands:
+        for command in commands + re.findall(r'`([^`]+)`', card):
             if command.startswith('help '):
                 guide.visit(command.split()[1])
-            elif command != 'yonder':
+            elif command not in ('yonder', '@码'):
                 guide.parse_args(command.split())
         for direct in ('me', 'wallet', 'history', 'reviews', 'work', 'deliveries', 'list [关键词]',
                        'opportunities --new', 'inbox', 'unread @码', 'messages', 'people [关键词]', 'profile @码',

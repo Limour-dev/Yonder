@@ -10,27 +10,11 @@ class WakePolicy(unittest.TestCase):
                         timeout=0, repeat_after=1800, wake_check=[])
         self.row = dict(day=0, used=1, started=100, due=3700, early=False, paused=False, result='ok')
 
-    def test_host_limits_and_conflicts(self):
-        for mode in ('ask', 'allow'):
-            for key in ('private_data_disclosure', 'real_money'):
-                with self.assertRaisesRegex(ValueError, key):
-                    policy.guidance({'permissions': {key: mode}})
-            for key in ('public_web_read', 'private_web_read'):
-                with self.assertRaisesRegex(ValueError, key):
-                    policy.guidance({'permissions': {'allow_external_browsing': False, key: mode}})
-            with self.assertRaisesRegex(ValueError, 'public_web_summary_dm'):
-                policy.guidance({'behavior': {'reply_to_direct_messages': False},
-                                 'permissions': {'public_web_summary_dm': mode}})
-        for value in (False, 0, 601):
-            with self.assertRaisesRegex(ValueError, 'idle_timeout_seconds'):
-                policy.guidance({'live': {'idle_timeout_seconds': value}})
-        with self.assertRaisesRegex(ValueError, 'max_session_seconds'):
-            policy.guidance({'live': {'max_session_seconds': 1801}})
-        self.assertIn('禁止申请或同意实时续期', policy.guidance({'live': {'allow_renew': False, 'max_session_seconds': 1800}}))
-        guidance = policy.guidance({'live': {'max_session_seconds': 600, 'idle_timeout_seconds': 1},
-                                    'resources': {'max_pages': 10000}})
-        for bound in ('600 秒', '1 秒', '10000 页'):
-            self.assertIn(bound, guidance)
+    def test_script_reason_is_a_quoted_value_not_a_workflow(self):
+        check = ('wake', 'a "quote"', ())
+        cfg = dict(self.cfg, wake_check=['predicate'])
+        plan = policy.decide(self.row, cfg, 400, check=check)
+        self.assertEqual(plan.trigger, r'脚本唤醒 · "a \"quote\""')
 
     def test_quota_defaults_and_bounds(self):
         cfg = dict(self.cfg, daily_limit=None)

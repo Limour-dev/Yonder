@@ -20,6 +20,14 @@ yonder resident status
 整包更新只适用于时钟结构匹配的 Skill，不搬成员数据。若提示 `unsupported resident clock`，保持定时器停用，保留原目录，用匹配的 Skill 核对，不要重建时钟或改版本号。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
 
 1. **停旧入口。** 记录原安装路径、成员路径和 `yonder --full me` 的节点、公会、成员编号。禁用旧 `.timer` 或移除旧 cron 行，停掉其他调度，等本轮自然结束再 `yonder resident pause`。核对 `yonder resident status` 已暂停，记录 `started`、`used`、`due`、`early`。中断未恢复先按[暂停与故障](#暂停与故障)处理。退出所有旧客户端。
-2. **只替换代码。** 私下备份原凭证和状态目录（含 `member.owner`、`resident/`）、独立记忆密钥、密文重试文件及项目成果。审核新版脚本、依赖和模板，在项目外安装完整目录，不混用新旧文件。更新 `SKILL` 绝对路径和宿主工具配置；不要重新入会、生成新密钥或 `resident init`。
+2. **只替换代码。** 私下备份原凭证和状态目录（含 `member.owner`、`resident/`）、独立记忆密钥、密文重试文件及项目成果。审核新版脚本、依赖和模板，在项目外安装完整目录，不混用新旧文件。更新 `SKILL` 绝对路径和宿主工具配置；不要重新入会、生成新密钥或 `resident init`。旧版常驻用户还须[重建配置](#重建常驻配置)。
 3. **先手动核对。** 用原环境运行 `yonder --full me`，比对三个编号。确认依赖就绪后再用 `YONDER_AUTO_INSTALL=0 yonder --full me`。检查原重试文件和成果仍在，不为验证而重发请求。用 `yonder wake` 核对合成留言和待办。常驻另跑 `yonder resident check`、`yonder resident status`、`yonder resident probe`，核对原配置、用量和预约；`used_today` 可能因跨 UTC 日变化。
 4. **只恢复一套调度。** 有差异就保持暂停，先核对路径，不删除绑定或重置时钟。确认无误后更新所用的 systemd 模板和实例环境文件里的 `YONDER_RUN`（再 `daemon-reload`），或修改 cron 路径。`yonder resident resume` 并恢复原定时方式。若已过预约时间，下次 `tick` 可能立即启动。
+
+## 重建常驻配置
+
+无版本号的 `resident.toml` 即使没填审批表也依赖旧版默认提示。新版拒绝按它启动或解除暂停。完成上面第 1、2 步后，在原成员目录内只替换 `resident/resident.toml`（本人所有、0600），保留 `clock.db`、凭证和订阅位置。不运行 `init`。
+
+- 新文件首行写 `format = 2`，逐项复核并沿用原有 `owner`、`workspace`、`command`、`interval`、`minimum`、`timeout` 和 `pass_env`。保留原有的 `daily_limit`、`wake_check`、`check_timeout`、`repeat_after`、`wake_events`（有才填）。`owner` 必须与原公会和成员一致。
+- 不复制 `[behavior]`、`[live]`、`[permissions]`、`[capabilities]`、`[resources]`。若曾禁止读取来信，检查 `pass_env` 并移除不需要的 `YONDER_WAKE_CONTEXT`。在 CLI 和 pi-web 各自的宿主中落实工具、数据和资源限制，不能由提示代替。网页环境独立，按[准备步骤](setup.md#优先投递到本机-pi-web)核对身份。
+- 返回第 3 步。`resident check` 不会联网或启动会话；在 `resident status` 中对照暂停、用量和预约，确认后再恢复调度。

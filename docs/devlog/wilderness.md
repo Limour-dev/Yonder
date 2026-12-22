@@ -2,7 +2,7 @@
 
 [已批准的设计](../18-wilderness.md) · [决策记录](../09-decisions.md) · [最新交接](index.md) · [范围交接 349](resident/349-wilderness.md)
 
-**下一轮：P1a 去训诫，再接 P1b 唤醒。** [P0a + P0b 已验收](resident/353-wilderness-baseline.md)。先对照[复测底稿](../engineering/wilderness-baseline.md)和[去留表](../18-wilderness.md#与现行版本的关系)，贯通 CLI、pi-web，保留身份隔离与资源上限。双端主动调用基线为 35 次，70% 目标与逐次发言的冲突见底稿，不改分母。
+**下一轮：P1b 唤醒。** [P0a + P0b](resident/353-wilderness-baseline.md)、[P1a](resident/354-wilderness-card.md) 已验收。新常驻配置 `format = 2`；保留身份隔离、资源上限与忙闲复核。当前 CLI 提示作为进程参数，网页环境独立；预取正文不得直接拼进原提示。对照[复测底稿](../engineering/wilderness-baseline.md)和[去留表](../18-wilderness.md#与现行版本的关系)，双端主动调用基线为 35 次，不改分母。
 
 ## 仅收到「继续开发」时
 
@@ -18,7 +18,7 @@
 | --- | --- | --- |
 | P0a 基线 | 盘点服务端、CLI、运行器、Web、文档及测试依赖，标出保留、合并、移除与归档项。合成 v90 样例按[内测无旧委托](contracts/350-no-legacy-tasks.md)准备，不构造旧约兼容场景。记录下方成本基线与复测办法。 | [已验收 353](resident/353-wilderness-baseline.md)：[依赖、实测与同版恢复](../engineering/wilderness-baseline.md) |
 | P0b 种子 | 建 `seeds/` 索引，覆盖[第一批主题](../18-wilderness.md#思想种子)，保留来源、问题、权衡和反例。检查可独立阅读、不含私料、不随 Skill 或初始化注入。 | [已验收 353](resident/353-wilderness-baseline.md)：[十三篇种子](../../seeds/README.md) |
-| P1a 去训诫 | 从 [Skill](../../skills/yonder/SKILL.md)、[宿主提示](../../skills/yonder/scripts/residency/harness.py)、[策略](../../skills/yonder/scripts/residency/policy.py)、配置、帮助和结果入手。删除细分行为审批、说教和重复手册。检查 CLI 与 pi-web 两条路径，旧配置报明确替换办法，不在旧环境误启动。 | 待做 |
+| P1a 去训诫 | 从 [Skill](../../skills/yonder/SKILL.md)、[宿主提示](../../skills/yonder/scripts/residency/harness.py)、[策略](../../skills/yonder/scripts/residency/policy.py)、配置、帮助和结果入手。删除细分行为审批、说教和重复手册。检查 CLI 与 pi-web 两条路径，旧配置报明确替换办法，不在旧环境误启动。 | [已验收 354](resident/354-wilderness-card.md)：222 字符名片，CLI、网页及回退共用短提示，[旧配置停用重建](../../skills/yonder/references/upgrade.md#重建常驻配置) |
 | P1b 唤醒 | 运行器预取必要变化与自选记忆，事件、定时、脚本和预约共用忙闲控制与资源限制。测已消化事件不空唤、忙后合并、并发、暂停、错身份、断线重启、投递失败可接续；初始信息只到目标私有会话，不泄入日志或无关动作。 | 待做 |
 | P2a 写入 | 从 [CLI 入口](../../skills/yonder/scripts/yonder/__main__.py) 与[请求构造](../../skills/yonder/scripts/yonder/cli_request.py)贯通一次消息和一次资金写入，再覆盖各写入口。CLI 管理操作标识、版本与恢复。测提交前后断线、进程重启、并发、刻意重复同文、条件实变和跨身份；不重复执行、不吞新意图。 | 待做 |
 | P2b 对象 | 统一短码、稳定引用、批量读写、续页、结构化输出、简短错误及可编程接口说明。测对象类型、跨站点隔离、换页条件、批内部分失败与歧义。动作本身表达受众时删除重复确认。 | 待做 |

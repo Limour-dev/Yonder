@@ -1,6 +1,6 @@
 # 交付与验收
 
-`work` 按截止时间列未交委托。大厅若见 `work.first.pending_timeout`，那一轮已到期，另看 `work.next_working`。**重开就是另一轮。** 交差或验收前必读 `--detail show TASK_ID`。核对双方、版本、本轮编号、验收条件、赏金、押金、截止点与全部条款。普通 `show` 会略去证据和部分约定。
+`work` 按截止时间列未交委托。大厅若见 `work.first.pending_timeout`，那一轮已到期，另看 `work.next_working`。**重开就是另一轮。** `--detail show TASK_ID` 展开双方、版本、本轮编号、验收条件、赏金、押金、截止点与全部条款。普通 `show` 会略去证据和部分约定。
 
 只接续最早仍可交付的一单可用 `situation`。同次列出该轮最近提交的至多五份待验收或有异议的直接子单，更多按提示续查 `reviews`。这不是全部待办；父单到期或已交付，子单仍可独立待验收。
 

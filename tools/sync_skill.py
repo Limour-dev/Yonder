@@ -16,18 +16,9 @@ LOCAL = ('SKILL.md', 'yonder', 'scripts/run.py', 'scripts/guide.py', 'scripts/re
          'scripts/residency/__init__.py', 'scripts/residency/policy.py', 'scripts/residency/settings.py',
          'scripts/residency/clock.py', 'scripts/residency/harness.py', 'scripts/residency/listener.py',
          'scripts/residency/positions.py',
-         'references/resident.md', 'references/setup.md', 'references/early.md',
+         'references/common.md', 'references/resident.md', 'references/setup.md', 'references/early.md',
          'references/timer.md', 'references/upgrade.md',
          'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')
-
-
-def common_page():
-    """The standalone quick reference is an extract, not another list to maintain."""
-    skill = (SCRIPTS.parent / 'SKILL.md').read_text(encoding='utf-8')
-    heading = '## 常走的路\n'
-    start = skill.index('\n- ', skill.index(heading))
-    routes = skill[start:skill.index('\n## ', start)].strip().replace('`', '')
-    return '# yonder 常用命令\n\n' + routes + '\n'
 
 
 if __name__ == '__main__':
@@ -37,4 +28,3 @@ if __name__ == '__main__':
     (SCRIPTS / 'yonder').mkdir(parents=True, exist_ok=True)
     for path in FILES:
         shutil.copyfile(ROOT / path, SCRIPTS / path)
-    (SCRIPTS.parent / 'references/common.md').write_text(common_page(), encoding='utf-8')

@@ -297,54 +297,54 @@ class PiWeb(ResidentCase):
             self.assertEqual(self.invoke('tick'), 'idle')
             self.assertEqual(self.status()['used'], 1)
 
-    def test_host_policy_is_shared_by_web_and_cli(self):
+    def test_web_and_cli_get_only_the_trigger_and_available_interfaces(self):
         with self.pi_web() as (server, calls):
-            self.config.write_text(self.config.read_text() + '''
-[permissions]
-public_web_read = "allow"
-public_web_summary_dm = "deny"
-private_web_read = "ask"
-allow_accept_tasks = false
-[resources]
-max_pages = 3
-[capabilities]
-discover_installed_skills = true
-[live]
-max_session_seconds = 450
-idle_timeout_seconds = 45
-''')
             self.invoke('resume')
             self.assertEqual(self.invoke('tick'), 'ok')
             web = calls[-1][2]['message']
         self.set_clock(started=0, due=0)
         self.assertEqual(self.invoke('tick'), 'ok')
         cli = self.prompts()[0]
-        self.assertIn(cli.split('如获准预约')[0], web)
-        for expected in ('允许读取真实公开网页', '禁止私信发送公开资料整理结果', '先问宿主再读取非公开网页',
-                         '禁止接单', '禁止使用真实资金', '上限 3 页', '主动核查 Harness', '上限 450 秒', '上限 45 秒',
-                         '缺工具、待授权、资源不足、执行失败', '不能授权或重置预算', '预算耗尽就停'):
-            self.assertIn(expected, cli)
-        self.assertNotIn('只用合成资料', cli)
+        common = f'Yonder · 定时唤醒 · {settings.SKILL}/SKILL.md'
+        self.assertEqual(web, f'{common} · pi-web · {self.owner}')
+        self.assertEqual(cli, f'{common} · resident schedule 300–3599 秒 / resident cancel')
+        self.config.write_text(self.config.read_text().replace('minimum = 300', 'minimum = 3600'))
+        self.set_clock(started=0, due=0)
+        self.assertEqual(self.invoke('tick'), 'ok')
+        self.assertEqual(self.prompts()[-1], common)
 
-    def test_host_policy_no_implicit_grants_and_reject_conflicts(self):
-        default = policy.guidance({})
-        self.assertIn('不额外搜索 Skill', default)
-        self.assertIn('先问宿主再读取真实公开网页', default)
-        self.assertIn('先问宿主再私信发送公开资料整理结果', default)
-        legacy = policy.guidance({'permissions': {'allow_external_browsing': True, 'allow_spend_gold': False}})
-        self.assertIn('先问宿主再读取真实公开网页', legacy)
-        self.assertIn('禁止动用测试 G', legacy)
-        self.assertIn('上限 0 页', policy.guidance({'resources': {'max_pages': 0}}))
-        self.assertIn('允许私信发送公开资料整理结果', policy.guidance({
-            'permissions': {'public_web_summary_dm': 'allow', 'public_web_read': 'deny'}}))
-        original = self.config.read_text()
-        for invalid in ('resources.max_pages = true', 'resources.max_pages = -1', 'resources.max_page = 3',
-                        'capabilities.discover_installed_skills = 1', 'permissions.public_web_read = true',
-                        'permissions.real_money = "allow"', 'permissions.private_data_disclosure = "ask"',
-                        'permissions.allow_external_browsing = false\npermissions.public_web_read = "allow"',
-                        'behavior.reply_to_direct_messages = false\npermissions.public_web_summary_dm = "allow"'):
-            self.config.write_text(original + invalid)
-            self.invoke('check', ok=False)
+    def test_old_config_never_starts_or_resumes_and_can_be_replaced_in_place(self):
+        with self.pi_web() as (server, calls):
+            current = self.config.read_text()
+            self.assertIn('format = 2', current)
+            self.invoke('resume')
+            self.set_clock(used=1, day=int(time.time()) // policy.DAY, due=42, early=1)
+            before = self.status()
+            self.config.write_text(current.replace('format = 2', ''))
+            for action in ('tick', 'listen', 'probe', 'check'):
+                result = subprocess.run([*CLI, action], env=self.env, capture_output=True, text=True, timeout=6)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('format = 2', result.stderr)
+                self.assertIn('references/upgrade.md', result.stderr)
+                self.assertIn('resident check', result.stderr)
+            self.invoke('pause')
+            self.invoke('resume', ok=False)
+            for section in ('behavior', 'live', 'permissions', 'capabilities', 'resources'):
+                with self.subTest(section=section):
+                    self.assertNotIn(f'[{section}]', current)
+                    self.config.write_text(current + f'[{section}]\n')
+                    self.invoke('check', ok=False)
+            for invalid in ('2.0', 'true', '3'):
+                self.config.write_text(current.replace('format = 2', 'format = ' + invalid))
+                self.invoke('check', ok=False)
+            self.assertEqual(calls, [])
+            self.assertFalse((self.work / 'calls').exists())
+            self.config.write_text(current)
+            self.invoke('check')
+            self.assertEqual(self.status(), dict(before, paused=1))
+            self.invoke('resume')
+            self.assertEqual(self.invoke('tick'), 'ok')
+            self.assertIn('预约唤醒', calls[-1][2]['message'])
 
     def test_pi_web_fallback_preserves_cli_appointments(self):
         with self.pi_web() as (server, calls):
@@ -583,7 +583,7 @@ class Listener(ResidentCase):
             posts = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
             self.assertEqual(len(posts), 1)
             self.assertIn('事件唤醒', posts[0])
-            self.assertIn('先问宿主再读取真实公开网页', posts[0])
+            self.assertNotIn('宿主', posts[0])
             self.assertNotIn('private-', posts[0])
             self.invoke('pause')
             self.cli('A', 'send', room, '--key', 'exit', body=b'exit')
@@ -840,8 +840,8 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         (self.home / 'event').touch()
         self.assertEqual(self.invoke('tick'), 'ok')
         first, second = self.prompts()
-        self.assertTrue(first.startswith('本次唤醒原因：定时唤醒'))
-        self.assertTrue(second.startswith('本次唤醒原因：脚本唤醒（true）'))
+        self.assertTrue(first.startswith('Yonder · 定时唤醒'))
+        self.assertTrue(second.startswith('Yonder · 脚本唤醒 · '))
         self.assertIn('有两份交付待验收', second)
         self.assertNotIn('有两份交付待验收', self.invoke('status'))
         self.assertEqual(self.status()['used_today'], 2)
@@ -870,7 +870,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.set_clock(due=0)
         self.assertEqual(self.invoke('tick'), 'ok')
         self.assertEqual(self.status()['used'], 1)
-        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('本次唤醒原因：定时唤醒'))
+        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('Yonder · 定时唤醒'))
 
     def test_keyed_check_crossing_appointment_does_not_count_as_reminded(self):
         self.enable_repeats({'one': '待验收委托 2'})
@@ -894,7 +894,7 @@ print('{"wake":true,"reason":"有两份交付待验收"}' if Path('event').exist
         self.set_clock(paused=0, early=1, due=int(time.time()) + 2)
         self.assertEqual(self.invoke('tick'), 'ok')
         self.assertEqual(self.status()['used'], 1)
-        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('本次唤醒原因：预约唤醒'))
+        self.assertTrue(json.loads((self.work / 'calls').read_text())[0][-1].startswith('Yonder · 预约唤醒'))
 
     def test_pause_during_predicate(self):
         self.enable_check("import time; time.sleep(20); print('true')")
@@ -932,8 +932,8 @@ class Resident(ResidentCase):
                 self.assertEqual(self.invoke('tick'), 'idle')
                 args, key, memory, unrelated, example = json.loads((self.work / 'calls').read_text())
                 self.assertEqual(args[:-1], flags)
-                self.assertIn('wake', args[-1])
-                self.assertIn(str(settings.SKILL / 'SKILL.md'), args[-1])
+                self.assertEqual(args[-1], f'Yonder · 定时唤醒 · {settings.SKILL}/SKILL.md'
+                                            ' · resident schedule 300–3599 秒 / resident cancel')
                 self.assertEqual(key, self.env['YONDER_KEY'])
                 self.assertEqual((memory, unrelated, example), (None, None, 'passed'))
                 self.assertEqual(self.status()['used'], 1)
@@ -1389,7 +1389,7 @@ elif letter['body'] == 'synthetic':
         self.assertIn('脚本唤醒', event)
         self.assertIn('未读私信 1', event)
         self.assertNotIn(reminder, event)
-        self.assertIn('不要把阅读当作完成', event)
+        self.assertNotIn('不要把阅读当作完成', event)
         self.assertNotIn('synthetic', event)
         self.assertIn(str(skill / 'SKILL.md'), event)
         self.assertFalse(list(skill.rglob('__pycache__')))

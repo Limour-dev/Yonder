@@ -156,18 +156,6 @@ class Journey(Meter, ResidentCase):
             self.cli(B, 'read-chat', self.room, hello['message_id'], '--retry', 'ready')
             self.config.write_text(self.config.read_text().replace('minimum = 300', 'minimum = 1') + f'''
 wake_events = ["room:{self.room}:message"]
-[permissions]
-public_web_read = "allow"
-public_web_summary_dm = "allow"
-private_web_read = "deny"
-[capabilities]
-discover_installed_skills = true
-[resources]
-max_pages = 4
-[live]
-allow_accept_invitation = true
-allow_renew = true
-max_session_seconds = 900
 ''')
             self.start_listener, self.positions, self.until = self.listener_helpers()
             self.quiet = defaultdict(Event)
@@ -236,9 +224,9 @@ max_session_seconds = 900
         context = self.cli(B, 'context', self.room)['context']
         self.assertEqual(context['unread_ids'], [question])
         self.assertEqual(context['items'][-1]['body'].encode(), QUESTION)
-        for rule in ('主动核查 Harness', '允许读取真实公开网页', '允许私信发送公开资料整理结果',
-                     '禁止读取非公开网页', '上限 4 页', '实时会话上限 900 秒'):
-            self.assertIn(rule, prompt)
+        self.assertIn(self.owner, prompt)
+        self.assertIn('定时唤醒，订阅也有变化', prompt)  # busy_then_wake also made the timer due.
+        self.assertNotIn('宿主策略', prompt)
         # An explicitly available mock tool; there is no network or real browser behind it.
         pages = {'index': [f'{n}. /public/{n:02} ' + '合成资料' * 8 for n in range(1, 31)],
                  '/public/03': 'red', '/public/15': 'green', '/public/29': 'blue'}

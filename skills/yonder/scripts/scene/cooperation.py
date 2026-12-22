@@ -15,7 +15,7 @@ def experiments(action, r):
         route = 'experiment-reviews' if 'review_id' in r else 'experiment'
         yield f"收据 {r['event_id']}　{route} {ref} {r['experiment_id']}"
         return
-    yield f"空间实验 · 名单版本 {r['version']} · 核对条件和来源，同源引用不算独立验证"
+    yield f"空间实验 · 名单版本 {r['version']}"
     if r.get('work_id'):
         yield f"关联 work-item {r['work_id']}　同项实验 experiments {ref} --work-id {r['work_id']}"
     if action == 'experiments':
@@ -34,7 +34,7 @@ def experiments(action, r):
             yield f"  范围节选 {quote(item['scope_preview'])}"
             if item.get('failure_preview'):
                 yield f"  失败节选 {quote(item['failure_preview'])}"
-        yield '核对原文和复核再决定是否重试。记录 help record-experiment'
+        yield '记录 help record-experiment'
         return
     target = f"{ref} {r['experiment_id']}"
     if action == 'experiment-reviews':
@@ -53,7 +53,7 @@ def experiments(action, r):
         if r.get(field):
             yield f'{label} {quote(r[field])}'
     if r['has_counterexample']:
-        yield '有反例，请先核对。'
+        yield '有反例。'
     yield f'查复核 experiment-reviews {target}　复核他人记录 help review-experiment'
 
 
@@ -228,7 +228,7 @@ def windows(action, r):
         yield f"修订案 window {r['next_window_id']}"
     elif r['status'] in ('collecting', 'open'):
         if not r['consented']:
-            yield '先核对全文和时间，再决定是否同意 · help consent-window'
+            yield '同意规则 · help consent-window'
         yield '提出异议 help object-window'
     else:
         yield '另开修订案 help open-window'
@@ -317,7 +317,7 @@ def spaces(action, r):
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  无偿工作板 space-work {r['space_id']}"
         yield f"  空间简报 space-brief {r['space_id']}"
-        yield f"  实验 experiments {r['space_id']}　开工先查反例 experiments {r['space_id']} --negative"
+        yield f"  实验 experiments {r['space_id']}　失败与反例 experiments {r['space_id']} --negative"
         yield f"  异议窗口与决议 space-windows {r['space_id']}"
         if 'room_id' in r:
             yield f"  原群（与空间独立） messages {r['room_id']}　polls {r['room_id']}"
@@ -433,7 +433,7 @@ def polls(action, r):
             if r.get('my_reason'):
                 yield '  本人理由\n' + passage(r, 'my_reason')
             if not r.get('my_choice'):
-                yield f"先核对原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
+                yield f"原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
         yield '空间提案 space-polls ' + r['space_id'] if 'space_id' in r else '本群提案 polls ' + r['room_id']
     else:
         if action == 'poll-vote':
