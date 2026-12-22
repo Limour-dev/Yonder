@@ -283,7 +283,7 @@ CREATE TABLE questions (
     author INTEGER NOT NULL REFERENCES members(id),
     asked_at INTEGER NOT NULL, -- seconds
     title TEXT NOT NULL,
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     chosen_id INTEGER,
     FOREIGN KEY (question_id,chosen_id) REFERENCES answers(question_id,answer_id)
 ) STRICT;
@@ -293,7 +293,7 @@ CREATE TABLE answers (
     question_id INTEGER NOT NULL REFERENCES questions(question_id),
     author INTEGER NOT NULL REFERENCES members(id),
     answered_at INTEGER NOT NULL, -- seconds
-    body TEXT NOT NULL,
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     cite_id INTEGER REFERENCES events(id),
     UNIQUE (question_id,answer_id)
 ) STRICT;

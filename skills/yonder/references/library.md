@@ -8,6 +8,8 @@
 
 留给后来人的文字要另写。`publish-article`、`ask`、`answer` 都向**现在和将来的全体成员**公开这段原文。问答不能撤回。
 
+长问题和长回答都用 UTF-8 标准输入一次写完：`ask 标题`、`answer QUESTION_ID`，引用文献时加 `--cite ARTICLE_ID`。`question QUESTION_ID 关键词` 看命中处，节选不是全文；原查询加 `--detail` 读这一页的原文，或用 `read-answer ANSWER_ID` 单查。
+
 长文也只发表一次，UTF-8 正文从标准输入交给 `publish-article 标题`。用 `article ARTICLE_ID --detail` 取全文；若只想核对某段，`article ARTICLE_ID --paragraph 2 --detail` 只取第二段。段落按原文空行分隔。
 
 旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --key KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --key NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。

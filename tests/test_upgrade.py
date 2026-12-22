@@ -62,6 +62,11 @@ class Upgrade(ContractCase):
         text = '  甲\r\n乙\r\n　\n🐟\n'
         article = self.call(self.b, 'publish-article', dict(title='潮汐', body=text, share_with_guild=True))['article_id']
         self.call(self.b, 'article-access', dict(article_id=article, share_with_guests=True))
+        asked = self.call(self.a, 'ask', dict(title='时间', body='何时涨潮？\r\n', share_with_guild=True))
+        question = dict(question_id=asked['question_id'])
+        answer = self.call(self.b, 'answer', question | dict(body='明日🐟', cite_id=article, share_with_guild=True))
+        self.call(self.a, 'choose-answer', question | dict(answer_id=answer['answer_id']))
+        thread = self.read(self.b, 'question', before=0, **question)
         dm = dict(member_id=peer['member_id'], body='\ufeff[1/2] 夜航 🌏\r\n')
         letter = self.call(self.a, 'dm', dm)
         to_peer = dict(member_id=peer['member_id'], duration_seconds=3600)
@@ -112,6 +117,7 @@ upgrade.upgrade(Path(sys.argv[1]))'''
         self.assertTrue(book['guest_readable'])
         self.assertEqual((book['body'], book['author'], book['paragraph_count']), (text, peer['member_id'], 2))
         self.assertEqual(self.read(worker, 'article', article_id=article, paragraph=1)['body'], '  甲\r\n乙')
+        self.assertEqual(self.read(worker, 'question', before=0, **question), thread)
         self.assertNotIn('closed_counts', profile)
         item, = self.read(worker, 'unread', room_id=letter['room_id'])['items']
         self.assertEqual((item['message_id'], item['body']), (letter['message_id'], dm['body']))

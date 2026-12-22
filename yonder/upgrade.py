@@ -26,7 +26,8 @@ def definitions(db):
 TEXT_EVENTS = {'messages': 'message_id', 'space_messages': 'message_id', 'space_briefs': 'brief_id',
                'polls': 'poll_id', 'poll_votes': 'event_id', 'review_requests': 'request_id', 'review_endings': 'event_id',
                'space_windows': 'window_id', 'window_notes': 'note_id', 'space_work': 'work_id',
-               'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id'}
+               'work_checkpoints': 'checkpoint_id', 'work_reviews': 'review_id', 'articles': 'article_id',
+               'questions': 'question_id', 'answers': 'answer_id'}
 OPTIONAL_TEXT = {'poll_votes': 'reason', 'review_endings': 'report'}
 COVER = ('purpose', 'forwarding')
 MATERIAL = ('goal', 'progress', 'unverified', 'next_step', 'sources')

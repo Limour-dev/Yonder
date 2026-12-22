@@ -105,8 +105,10 @@ def library(action, r):
         if 'paragraph_count' in item:
             scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
             yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
-        if 'body' in item or 'excerpt' in item:
-            yield passage(item, 'body' if 'body' in item else 'excerpt')
+        if 'body' in item or 'body_preview' in item:
+            yield passage(item, 'body')
+        elif 'excerpt' in item:
+            yield passage(item, 'excerpt')
         if item.get('cite_id'):
             yield '    ' + source_line(item)
             yield from post_source(item)
@@ -136,6 +138,8 @@ def library(action, r):
     elif action in ('question', 'read-answer'):
         if action == 'read-answer':
             yield '原帖 question ' + r['question_id']
+        elif any('body_preview' in post for post in [r, r.get('chosen') or {}, *r['items']]):
+            yield '核对全文　原查询加 --detail，或用 read-answer 回答码 单查'
         if not r.get('chosen_id'):
             yield '公开作答前查 help answer'
     if action == 'search' and not r['items']:

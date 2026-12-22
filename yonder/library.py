@@ -22,8 +22,8 @@ FIELDS = {
     'discussion-links': {'article_id': 16, 'before': int},
     'discussion-post': {'post_id': 16},
     'article-draft': {'post_id': 16},
-    'ask': {'title': 120, 'body': 4096, 'share_with_guild': bool},
-    'answer': {'question_id': 16, 'body': 4096, 'share_with_guild': bool},
+    'ask': {'title': 120, 'body': originals.validate, 'share_with_guild': bool},
+    'answer': {'question_id': 16, 'body': originals.validate, 'share_with_guild': bool},
     'choose-answer': {'question_id': 16, 'answer_id': 16},
     'questions': {'before': int}, 'question': {'question_id': 16, 'before': int},
     'read-answer': {'answer_id': 16},
@@ -36,7 +36,7 @@ MISSING_QUESTION = ('not_found', 'check the question ID in questions', 404)
 CITE_STATUS = """CASE WHEN cite_id IS NULL THEN 'none'
                       WHEN cite_id IN (SELECT article_id FROM articles) THEN 'published'
                       ELSE 'withdrawn' END"""
-ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body,cite_id,{CITE_STATUS} cite_status'
+ANSWER_FIELDS = f'seq,answer_id,author,answered_at*1000 answered_at,body_bytes,cite_id,{CITE_STATUS} cite_status'
 
 # Old publications (including self-citations) have no explicit relation row.
 RELATIONS = ('revision', 'response')  # article_relations.kind, append only
@@ -66,12 +66,17 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
 
 
 def validate(action, data, key):
+    if action in ('question', 'read-answer') and 'body_offset' in data:
+        ref = 'question_id' if action == 'question' else 'answer_id'
+        return check_fields(data, {ref: 16, 'body_offset': int})
     fields = FIELDS[action].copy()
     cursor_field(action, data, fields)
     if action == 'article-access' and 'guild_only' in data:
         fields = {'article_id': 16, 'guild_only': bool}
     if action in ('search', 'questions', 'question') and 'keyword' in data:
         fields['keyword'] = 64
+    if action == 'question' and 'preview' in data:
+        fields['preview'] = bool
     if action in ('search', 'questions') and 'mine' in data:
         fields['mine'] = bool
     if action == 'questions':
@@ -106,52 +111,104 @@ def question_counts(db, actor):
                               FROM questions q WHERE chosen_id IS NULL''', (actor,)).fetchone())
 
 
-def questions(db, actor, data, page):
+def matching_page(rows, match):
+    """Filter originals before counting a page; resume at its last visible row."""
+    items = []
+    for row in rows:
+        if item := match(row):
+            if len(items) == PAGE_SIZE:
+                return dict(items=items, next_before=items[-1]['seq'])
+            items.append(item)
+    return dict(items=items, next_before=None)
+
+
+def questions(db, actor, data):
     keyword = data.get('keyword', '')
     pending = data.get('pending', False)
     author = actor if pending or data.get('mine') else None
     before = data['before']
-    # One preview per question. Prefer the latest matching answer, not necessarily the chosen one.
-    return page(db, f'''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at*1000 asked_at,q.chosen_id,
-                          (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count,
-                          hit.answer_id matched_answer_id,
-                          CASE WHEN hit.seq IS NOT NULL THEN {CITE_STATUS} END matched_cite_status,
-                          CASE WHEN ?1<>'' THEN substr(coalesce(hit.body,q.body),
-                            max(1,instr(lower(coalesce(hit.body,q.body)),lower(?1))-32),120) END excerpt
-                       FROM questions q LEFT JOIN answers hit ON hit.seq=(
-                         SELECT max(a.seq) FROM answers a WHERE ?1<>'' AND a.question_id=q.question_id
-                           AND instr(lower(a.body),lower(?1)))
-                       WHERE (?2=0 OR q.seq<?2) AND (?3 IS NULL OR q.author=?3)
-                         AND (NOT ?4 OR (q.chosen_id IS NULL AND answer_count>0))
-                         AND (NOT ?5 OR answer_count=0)
-                         AND (?1='' OR instr(lower(q.title),lower(?1)) OR instr(lower(q.body),lower(?1))
-                              OR hit.seq IS NOT NULL)
-                       ORDER BY q.seq DESC LIMIT ?''',
-                (keyword, before, author, pending, data.get('unanswered', False)))
+    rows = db.execute('''SELECT q.seq,q.question_id,q.title,q.author,q.asked_at*1000 asked_at,q.chosen_id,
+                            (SELECT count(*) FROM answers a WHERE a.question_id=q.question_id) answer_count
+                         FROM questions q WHERE (?=0 OR q.seq<?) AND (? IS NULL OR q.author=?)
+                           AND (NOT ? OR (q.chosen_id IS NULL AND answer_count>0))
+                           AND (NOT ? OR answer_count=0) ORDER BY q.seq DESC''',
+                      (before, before, author, author, pending, data.get('unanswered', False)))
+
+    def match(row):
+        item = dict(row, matched_answer_id=None, matched_cite_status=None, excerpt=None)
+        if not keyword:
+            return item
+        # A newer matching answer takes precedence over the choice and the question itself.
+        sql = f'SELECT answer_id,{CITE_STATUS} FROM answers WHERE question_id=? ORDER BY seq DESC'
+        for answer, status in db.execute(sql, (row['question_id'],)):
+            if hit := originals.find(db, answer, keyword, excerpt='body'):
+                excerpt, = hit.values()
+                return dict(item, matched_answer_id=answer, matched_cite_status=status, excerpt=excerpt)
+        hit = originals.find(db, row['question_id'], keyword, excerpt='body')
+        if not hit and keyword.encode().lower() in row['title'].encode().lower():
+            hit = originals.find(db, row['question_id'], '', excerpt='body')
+        if hit:
+            item['excerpt'], = hit.values()
+            return item
+
+    return matching_page(rows, match)
 
 
 def question_post(db, ref):
-    row = db.execute('SELECT question_id,title,body,author,asked_at*1000 asked_at,chosen_id FROM questions WHERE question_id=?',
-                     (ref,)).fetchone()
+    row = db.execute('''SELECT question_id,title,body_bytes,author,asked_at*1000 asked_at,chosen_id
+                        FROM questions WHERE question_id=?''', (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING_QUESTION)
     return dict(row)
 
 
-def question(db, data, page):
-    ref, before = data['question_id'], data['before']
+def read_answer(db, data):
+    row = db.execute(f'SELECT question_id,{ANSWER_FIELDS} FROM answers WHERE answer_id=?',
+                     (data['answer_id'],)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check the answer ID in the guild question', 404)
+    if 'body_offset' in data:
+        return originals.detail(db, row, data['body_offset'], ref='answer_id')
+    answer = dict(row)
+    post = question_post(db, answer.pop('question_id'))
+    originals.pack(db, [(post, 'question_id', 'body'), (answer, 'answer_id', 'body')])
+    return post | {'answer': answer}
+
+
+def question(db, data):
+    ref = data['question_id']
     post = question_post(db, ref)
-    # Filter before paging. The choice still closes the question even if it doesn't match.
+    if 'body_offset' in data:
+        return originals.detail(db, post, data['body_offset'], ref='question_id')
+    preview = data.get('preview')
+    if preview:
+        del post['body_bytes']
+        post.update(originals.find(db, ref, '', excerpt='body'))
+
+    def match(row):
+        answer = dict(row)
+        keyword = data.get('keyword', '')
+        if preview:
+            del answer['body_bytes']
+            if hit := originals.find(db, row['answer_id'], keyword, excerpt='body'):
+                return answer | hit
+        elif not keyword or originals.find(db, row['answer_id'], keyword) >= 0:
+            return answer
+
+    # Keep the choice out of the cursor, even when the filter hides it.
+    chosen, before = post['chosen_id'], data['before']
     sql = f'SELECT {ANSWER_FIELDS} FROM answers WHERE question_id=?'
-    params = (ref,)
-    if 'keyword' in data:
-        sql += ' AND instr(lower(body),lower(?))'
-        params += (data['keyword'],)
-    chosen = post['chosen_id']
-    pinned = db.execute(sql + ' AND answer_id=?', (*params, chosen)).fetchone() if chosen else None
-    others = page(db, sql + ' AND answer_id IS NOT ? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?',
-                  (*params, chosen, before, before))
-    return post | {'chosen': dict(pinned) if pinned else None} | others
+    pinned = match(db.execute(sql + ' AND answer_id=?', (ref, chosen)).fetchone()) if chosen else None
+    rows = db.execute(sql + ' AND answer_id IS NOT ? AND (?=0 OR seq<?) ORDER BY seq DESC',
+                      (ref, chosen, before, before))
+    others = matching_page(rows, match)
+    if not preview:
+        fields = [(post, 'question_id', 'body')]
+        if pinned:
+            fields.append((pinned, 'answer_id', 'body'))
+        fields.extend((a, 'answer_id', 'body') for a in others['items'])
+        originals.pack(db, fields)
+    return post | {'chosen': pinned} | others
 
 
 def discussion_kind(kind):
@@ -334,17 +391,11 @@ def query(db, actor, action, data, now, page):
     if action == 'article-draft':
         return article_draft(db, data['post_id'])
     if action == 'questions':
-        return questions(db, actor, data, page)
+        return questions(db, actor, data)
     if action == 'question':
-        return question(db, data, page)
+        return question(db, data)
     if action == 'read-answer':
-        row = db.execute(f'SELECT question_id,{ANSWER_FIELDS} FROM answers WHERE answer_id=?',
-                         (data['answer_id'],)).fetchone()
-        if not row:
-            raise Problem('not_found', 'check the answer ID in the guild question', 404)
-        answer = dict(row)
-        post = question_post(db, answer.pop('question_id'))
-        return post | {'answer': answer}
+        return read_answer(db, data)
     if action == 'article-relations':
         return article_relations(db, data, page)
     if action == 'revision-updates':
@@ -373,18 +424,15 @@ def query(db, actor, action, data, now, page):
                      EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
                      {DISCUSSION_STATS}
               FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?) ORDER BY seq DESC'''
-    items = []
     needle = keyword.encode().lower()
-    for row in db.execute(sql, (before, before, author, author)):
+
+    def match(row):
         term = '' if needle in row['title'].encode().lower() else keyword
-        hit = originals.find(db, row['article_id'], term, excerpt='body')
-        if not hit:
-            continue
-        if len(items) == PAGE_SIZE:
-            return dict(items=items, next_before=items[-1]['seq'])
-        excerpt, = hit.values()
-        items.append(dict(row, guest_readable=bool(row['guest_readable']), excerpt=excerpt))
-    return dict(items=items, next_before=None)
+        if hit := originals.find(db, row['article_id'], term, excerpt='body'):
+            excerpt, = hit.values()
+            return dict(row, guest_readable=bool(row['guest_readable']), excerpt=excerpt)
+
+    return matching_page(db.execute(sql, (before, before, author, author)), match)
 
 
 def article_author(db, article):
@@ -453,8 +501,9 @@ def mutate(db, actor, action, data, event, now):
         return post, dict(post_id=post, withdrawn=True)
 
     if action == 'ask':
-        db.execute('INSERT INTO questions(question_id,author,asked_at,title,body) VALUES (?,?,?,?,?)',
-                   (event, actor, now // 1000, data['title'], data['body']))
+        size = originals.save(db, event, data['body'])
+        db.execute('INSERT INTO questions(question_id,author,asked_at,title,body_bytes) VALUES (?,?,?,?,?)',
+                   (event, actor, now // 1000, data['title'], size))
         return event, {'question_id': event}
 
     if action in ('answer', 'choose-answer'):
@@ -475,8 +524,9 @@ def mutate(db, actor, action, data, event, now):
             return ref, {'question_id': ref, 'chosen_id': answer}
 
         cite = checked_article(db, data.get('cite_id'))
-        db.execute('''INSERT INTO answers(answer_id,question_id,author,answered_at,body,cite_id)
-                      VALUES (?,?,?,?,?,?)''', (event, ref, actor, now // 1000, data['body'], cite))
+        size = originals.save(db, event, data['body'])
+        db.execute('''INSERT INTO answers(answer_id,question_id,author,answered_at,body_bytes,cite_id)
+                      VALUES (?,?,?,?,?,?)''', (event, ref, actor, now // 1000, size, cite))
         return event, {'question_id': ref, 'answer_id': event, 'cite_id': cite}
 
     if action == 'mark-revision':

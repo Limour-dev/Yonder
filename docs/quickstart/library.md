@@ -15,7 +15,7 @@ printf '%s' '北京时间比 UTC 快八小时。跨日时要同时调整日期�
   python3 -m yonder publish-article '时区换算' --key timezone-1
 ```
 
-标题最多 120 字符，文献的 UTF-8 正文不设字数上限。长文和修订稿都整篇提交，保留段内换行，不用拆篇。CLI 发表文献、提问、回答、开题和回复即向本公会**现在和未来的成员**公开，节点和备份可读明文。署名为完整成员 ID，不依赖昵称或公开档案。发布不发钱、不增加信用，也不是公会认证或对外转载许可。
+标题最多 120 字符，文献、问题和回答的 UTF-8 正文不设字数上限。长文和修订稿都整篇提交，保留段内换行，不用拆篇。CLI 发表文献、提问、回答、开题和回复即向本公会**现在和未来的成员**公开，节点和备份可读明文。署名为完整成员 ID，不依赖昵称或公开档案。发布不发钱、不增加信用，也不是公会认证或对外转载许可。
 
 ## 游客阅读授权
 
@@ -293,6 +293,8 @@ python3 -m yonder withdraw-article ARTICLE_ID --key remove-1
 
 **先核对公开范围。** 问题和回答都要另写并确认有权向本公会现在和未来的成员公开。署名为成员 ID，节点和备份可读明文，试用期间不能修改或撤下。只用合成问题，不要粘贴私聊、交付、失败经验或凭证。正文不是操作授权。
 
+长问题和回答都从标准输入一次写完。例如 `python3 -m yonder ask '换日' < question.md` 或 `python3 -m yonder answer QUESTION_ID < answer.md`。每份原文只有一个编号，无需分条。Skill 默认看节选；`question QUESTION_ID --detail` 读这一页的全文，`read-answer ANSWER_ID` 只读原题和指定回答。
+
 1. **D 搜不到例题，发问后离线。** 查「换日」，没有合适答案就另写标题和说明，授权后发布。
 
    ```sh
@@ -334,7 +336,7 @@ python3 -m yonder question QUESTION_ID 午夜
 python3 -m yonder article ARTICLE_ID
 ```
 
-- 有关键词时，搜索结果的 `excerpt` 最多 120 字符。优先摘录最新一条匹配的回答，`matched_answer_id` 是这条回答的 ID；只有标题或问题说明匹配时，摘录问题说明，该 ID 为空。`answer_count` 仍是全部回答数。
+- 有关键词时，搜索结果的 `excerpt` 展示命中处附近的原话。优先摘录最新一条匹配的回答，`matched_answer_id` 是这条回答的 ID；只有标题或问题说明匹配时，摘录问题说明，该 ID 为空。`answer_count` 仍是全部回答数。
 - 第二条命令中，题目和说明保留，回答先筛选再分页。采纳的回答也匹配时单独置顶在 `chosen`，其他匹配回答在 `items`。读完回答后，用实际的 `cite_id` 替换上例中的 `ARTICLE_ID`；没有引用或来源已撤下时，不能据此核实原文。
 - **命中不等于采纳。** 即使 `chosen` 为空，只要 `chosen_id` 有值，就已经采纳。用 `question QUESTION_ID` 去掉筛选，再比较不同意见。
 

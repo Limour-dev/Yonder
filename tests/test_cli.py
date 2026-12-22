@@ -521,11 +521,17 @@ class TwoClients(SerialClientCase):
         self.join_members('B')
         share = ('--share-with-guild', '--key', 'share')
         article = self.cli('B', 'publish-article', 'offset', *share, body=b'UTC+8')['article_id']
-        self.cli('A', 'ask', 'conversion', *share, body=b'18:00 UTC in Beijing?')
-        question, = self.cli('B', 'questions', '--unanswered')['items']
+        # Each original exceeds the inline reply budget; the search terms cross block boundaries.
+        prefix = '"' * (9 * 65536 - 3)
+        prompt = prefix + '北京🌏\r\n18:00 UTC?'
+        solution = prefix + '02:00 next day\r\n☀️'
+        self.cli('A', 'ask', 'conversion', *share, body=prompt.encode())
+        question, = self.cli('B', 'questions', '北京🌏', '--unanswered')['items']
+        self.assertIn('北京🌏', question['excerpt'])
         ref = question['question_id']
-        reply = self.cli('B', 'answer', ref, '--cite', article, *share, body=b'02:00 next day')
-        self.cli('B', 'answer', ref, '--share-with-guild', '--key', 'second', body=b'add eight hours')
+        args = ('answer', ref, '--cite', article, *share)
+        reply = self.cli('B', *args, body=solution.encode())
+        self.cli('B', 'answer', ref, '--key', 'second', body=b'add eight hours')
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli('A', 'lobby')['questions']['pending'], 1)
@@ -535,24 +541,50 @@ class TwoClients(SerialClientCase):
         self.assertEqual(item['answer_id'], reply['answer_id'])
         opened = self.cli('A', 'read-answer', reply['answer_id'])
         self.assertEqual(opened['answer'], item)
+        self.assertEqual(opened['body'], prompt)
+        self.assertEqual(item['body'], solution)
         self.assertIsNone(opened['chosen_id'])
         self.cli('A', 'choose-answer', ref, item['answer_id'], '--key', 'ok')
         self.cli('A', 'invite', self.root / 'C.invite')
         self.cli('C', 'join', 'C', self.root / 'C.invite')
-        reused, = self.cli('C', 'questions', 'next day')['items']
+        reused, = self.cli('C', 'questions', '02:00 NEXT')['items']
         self.assertEqual(reused['matched_answer_id'], reply['answer_id'])
+        self.assertIn('02:00 next day', reused['excerpt'])
         self.assertEqual(reused['matched_cite_status'], 'published')
-        detail = self.cli('C', 'question', reused['question_id'], 'next day')
+        detail = self.cli('C', '--brief', 'question', ref, 'next day')
         self.assertEqual(detail['items'], [])
-        chosen = detail['chosen']
-        self.assertEqual(chosen['body'], '02:00 next day')
+        self.assertIn('02:00 next day', detail['chosen']['body_preview'])
+        self.assertEqual(detail['chosen_id'], detail['chosen']['answer_id'])
+        self.assertIn('body_preview', detail)
+        self.assertEqual(self.cli('C', 'read-answer', detail['chosen_id'])['answer']['body'], solution)
+        chosen = self.cli('C', 'question', ref)['chosen']
+        self.assertEqual(chosen['body'], solution)
         self.assertEqual(chosen['cite_status'], 'published')
         self.assertEqual(self.cli('C', 'article', chosen['cite_id'])['body'], 'UTC+8')
         self.cli('B', 'withdraw-article', article, '--key', 'remove')
-        chosen = self.cli('C', 'question', ref)['chosen']
-        self.assertEqual((chosen['answer_id'], chosen['cite_id'], chosen['cite_status']),
-                         (reply['answer_id'], article, 'withdrawn'))
-        self.assertNotIn('UTC+8', str(chosen))
+        self.assertEqual(self.cli('B', *args, body=solution.encode()), reply)
+        opened = self.cli('C', 'read-answer', reply['answer_id'])
+        self.assertEqual(opened['answer'], chosen | dict(cite_status='withdrawn'))
+        self.assertEqual(opened['chosen_id'], reply['answer_id'])
+        self.assertEqual(self.cli('C', 'questions', 'next day')['items'][0]['matched_cite_status'], 'withdrawn')
+
+    def test_filtered_answers_page_independently_of_the_choice(self):
+        self.join_members('B')
+        ref = self.cli('A', 'ask', '索引', body=b'index')['question_id']
+        ids = [self.cli('B', 'answer', ref, body=f'index {i}'.encode())['answer_id'] for i in range(22)]
+        self.cli('B', 'answer', ref, body=b'appendix')
+        chosen = ids.pop(10)
+        self.cli('A', 'choose-answer', ref, chosen)
+        hit, = self.cli('B', 'questions', 'index')['items']
+        self.assertEqual((hit['matched_answer_id'], hit['answer_count']), (ids[-1], 23))
+        first = self.cli('B', 'question', ref, 'INDEX')
+        last = self.cli('B', 'question', ref, 'INDEX', '--before', first['next_before'])
+        self.assertEqual(first['chosen']['answer_id'], chosen)
+        self.assertEqual(last['chosen'], first['chosen'])
+        self.assertEqual([a['answer_id'] for a in first['items'] + last['items']], ids[::-1])
+        other = self.cli('B', 'question', ref, 'appendix')
+        self.assertIsNone(other['chosen'])
+        self.assertEqual(other['chosen_id'], chosen)
 
     def test_resume_subscription_and_dismissal_on_another_session(self):
         self.join_members('B')

@@ -12,7 +12,7 @@ MAX_BODY = 65536
 ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'publish-brief',
                    'open-poll', 'open-space-poll', 'poll-vote', 'request-review', 'respond', 'offer-handoff',
                    'open-window', 'record-window', 'open-work', 'update-work', 'checkpoint-work', 'review-work',
-                   'record-experiment', 'review-experiment', 'publish-article'}
+                   'record-experiment', 'review-experiment', 'publish-article', 'ask', 'answer'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
 RELAY_LIMIT = 1024 * 1024
