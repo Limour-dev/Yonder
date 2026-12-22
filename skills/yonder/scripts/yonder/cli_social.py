@@ -17,8 +17,10 @@ def normalize_live(data):
         del data['room_id']
     elif not room or data.get('public'):
         raise ValueError('expected a DM or a separate public signal')
-    if op != 'wait' and ('timeout' in data or 'reply_to_id' in data):
-        raise ValueError('--timeout and --reply-to require live wait')
+    if op != 'wait' and ('timeout' in data or 'reply_to_id' in data or 'context' in data):
+        raise ValueError('--timeout, --reply-to and --context require live wait')
+    if 'if_no_unread' in data and (op != 'end' or not room):
+        raise ValueError('--if-no-unread requires live end in a DM')
     if op != 'show' and ('duration_seconds' in data or 'share_read' in data):
         raise ValueError('--for and --share-read require live show')
     if op in ('wait', 'status') and data.get('key'):
@@ -35,6 +37,10 @@ def normalize_live(data):
 
 
 def conversations(commands):
+    context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
+    context.add_argument('room_id')
+    context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
+                         help='inspect next unread page after next_after_id; cannot skip earlier mail when marking read')
     commands.add_parser('presence', help='check temporary availability and invitation in one DM').add_argument('room_id')
     live = commands.add_parser('live', help='live ROOM ACTION or live wait/status ROOM; automatic fresh retry key')
     live.add_argument('room_id', help='DM room ID, or wait/status before the room ID')
@@ -46,6 +52,9 @@ def conversations(commands):
                       help='share read position only with mutual consent during an accepted DM session')
     live.add_argument('--timeout', type=int, default=argparse.SUPPRESS, help='live wait total seconds')
     live.add_argument('--reply-to', dest='reply_to_id', default=argparse.SUPPRESS, help='wait for replies to my message')
+    live.add_argument('--context', action='store_true', default=argparse.SUPPRESS, help='include DM originals in live wait')
+    live.add_argument('--if-no-unread', action='store_true', default=argparse.SUPPRESS,
+                      help='end only the last observed DM version with no unread; inspect ended and reason')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')

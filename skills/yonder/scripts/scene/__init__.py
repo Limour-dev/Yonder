@@ -267,7 +267,8 @@ def record_lines(record, indent='  '):
 def render(action, result, *, detail=False):
     if 'error' in result:
         return '\n'.join([f'{action} · 请先核对', *record_lines(result)])
-    if detail or action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key'):
+    if (detail or 'context' in result or 'ended' in result or
+            action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key')):
         return '\n'.join([f'原件 · {action}', *record_lines(result)])
     if action == 'resolve':
         return '\n'.join(result['ids'])

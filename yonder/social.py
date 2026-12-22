@@ -175,6 +175,46 @@ def incoming(db, actor, room, now, limit):
             ORDER BY m.seq LIMIT ?''', (now, room['room_id'], room['read_seq'], actor, limit))]
 
 
+def dm_context(db, actor, room_id, now, *, after=None, event=None):
+    """One bounded set of originals. Only unread_ids (in order) form a read queue."""
+    room = membership(db, actor, room_id, count_unread=True)
+    if room['kind'] != 'dm':
+        raise Problem('not_found', 'choose a private conversation', 404)
+    room['members'] = roster(db, room_id, now)
+    cursor = room['read_seq']
+    skipped = 0
+    if after is not None:
+        anchor = find_message(db, room_id, after, now, where=' AND m.sender!=? AND m.seq>?', args=(actor, cursor))
+        skipped = db.execute('''SELECT count(*) FROM messages WHERE room_id=? AND sender!=? AND seq>? AND seq<=?''',
+                             (room_id, actor, cursor, anchor['seq'])).fetchone()[0]
+        cursor = anchor['seq']
+    originals = {}
+
+    def include(items):
+        ids = []
+        for item in items:
+            mid = item['message_id']
+            originals[mid] = item
+            ids.append(mid)
+        return ids
+
+    unread = include(incoming(db, actor, room | {'read_seq': cursor}, now, PAGE_SIZE))
+    remaining = room['unread'] - skipped - len(unread)
+    recent = include(message(row) for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT 10', (now, room_id)))
+    sent = include(message(row) for row in db.execute(MESSAGES + ' AND m.sender=? ORDER BY m.seq DESC LIMIT 5',
+                                                     (now, room_id, actor)))
+    # A filtered wait may match an older reply outside both the prefix and the tail.
+    if event and event not in originals:
+        include([find_message(db, room_id, event, now)])
+    quotes = {item['reply_to_id'] for item in originals.values() if 'reply_to_id' in item} - originals.keys()
+    if quotes:
+        sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(quotes)) + ')'
+        include(message(row) for row in db.execute(sql, (now, room_id, *quotes)))
+    return dict(room=room, items=sorted(originals.values(), key=lambda item: item['seq']),
+                unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
+                recent_ids=recent, sent_ids=sent)
+
+
 def find_dm(db, actor, peer):
     pair = sorted((actor, peer))
     row = db.execute('SELECT id FROM rooms WHERE dm_low_id=? AND dm_high_id=?', pair).fetchone()

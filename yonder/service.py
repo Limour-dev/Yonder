@@ -5,7 +5,7 @@ from functools import partial
 from . import access, board, dashboard, kernel, members, opportunities
 from .domains import BY_ACTION, TRANSIENT
 from .parameters import PAGE_SIZE
-from .store import utc_now, wallet
+from .store import Problem, utc_now, wallet
 from .validation import validate
 
 
@@ -22,6 +22,12 @@ def _read(call, presence):
     if action in TRANSIENT:
         return TRANSIENT[action].transient(call, presence)
     result = query(db, actor, action, data, now, credential=call.credential)
+    if action == 'lobby' and 'context_room_id' in data:
+        if presence is None:
+            raise Problem('unavailable', 'use a running node', 503)
+        if data['context_member_id'] != actor or data['context_guild_id'] != call.guild['guild_id']:
+            raise Problem('context_owner_mismatch', 'verify guild, member and room before opting in', 403)
+        result['context'] = presence.context(db, actor, data['context_room_id'], now)
     if presence and action in ('people', 'profile'):
         presence.decorate(db, result['items'] if action == 'people' else [result], now)
     return result

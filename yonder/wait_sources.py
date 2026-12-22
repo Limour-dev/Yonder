@@ -19,6 +19,8 @@ def validate(action, data, key):
             raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
         fields['baseline'] = wait_baseline
     else:
+        if 'context' in data:
+            fields['context'] = bool
         if 'latest_incoming' in data:
             fields['latest_incoming'] = bool
         reserved = 0
@@ -34,6 +36,10 @@ def validate(action, data, key):
         if not reserved or 'sources' in data:
             fields['sources'] = lambda sources: wait_sources(sources, reserved)
     check_fields(data, fields, bounds={'timeout_seconds': (0, 10)})
+    if data.get('context'):
+        sources = data.get('sources', ())
+        if (len(sources) != 1 or 'signal' not in sources[0] or 'public_after' in data or 'latest_incoming' in data):
+            raise Problem('invalid_fields', 'context requires a single live DM wait')
 
 
 def wait_baseline(sources):
@@ -234,4 +240,8 @@ def transient(call, presence):
                 events.append(dict(kind='space', space_id=source['space_id'], message_id=message))
         elif event := task_change(db, actor, source):
             events.append(event)
-    return {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    if data.get('context'):
+        message = next((e['message_id'] for e in events if e['kind'] == 'dm'), None)
+        result['context'] = presence.context(db, actor, room, now, event=message)
+    return result

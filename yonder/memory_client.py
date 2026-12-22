@@ -32,7 +32,9 @@ def commands(parsers):
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
-    parsers.add_parser('wake', help='lobby plus latest private letter in an opted-in owner environment')
+    waking = parsers.add_parser('wake', help='lobby plus latest private letter in an opted-in owner environment')
+    waking.add_argument('--context', action='store_true',
+                        help='include one DM authorized by YONDER_WAKE_CONTEXT=GUILD_ID:MEMBER_ID:ROOM_ID')
     remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
     remember.add_argument('retry_file', type=Path, help='new private ciphertext file for retry-memory')
     remember.add_argument('--kind', choices=KINDS, default='story', help='letter, long-term note or experience')
@@ -162,9 +164,17 @@ def journal(action, data, stdin, member, send, home):
         return 400, unavailable
     if not waking and path is None:
         return 403, {'error': 'memory_not_enabled', 'hint': 'owner must configure private memory access'}
-    status, me = send(member, 'lobby', {'chat_limit': 0}, '') if waking else send(member, 'me', {}, '')
+    lobby = {'chat_limit': 0}
+    if waking and data.get('context'):
+        grant = os.getenv('YONDER_WAKE_CONTEXT', '').split(':')
+        if len(grant) != 3 or not all(map(valid_id, grant)):
+            return 403, {'error': 'context_not_enabled', 'hint': 'owner must authorize one DM for wake --context'}
+        lobby.update(context_guild_id=grant[0], context_member_id=grant[1], context_room_id=grant[2])
+    status, me = send(member, 'lobby', lobby, '') if waking else send(member, 'me', {}, '')
     if status != 200:
         return status, me
+    if 'context_room_id' in lobby and grant != [me['guild_id'], me['member_id'], me['context']['room']['room_id']]:
+        return 403, {'error': 'context_owner_mismatch', 'hint': 'verify guild, member and room before opting in'}
     if path is None:
         return 200, me | {'private_memory': {'enabled': False}}
     if owner is None:

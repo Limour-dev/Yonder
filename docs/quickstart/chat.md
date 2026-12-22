@@ -38,15 +38,26 @@ python3 -m yonder live @A invite
 python3 -m yonder live status @B
 python3 -m yonder live @B accept --retry 对方本次查询的重试号
 # 甲等待变化；按序读完并处理后，才在同一事务回复并标读
-python3 -m yonder live wait @A --timeout 60
-python3 -m yonder unread @A --detail
+python3 -m yonder live wait @A --context --timeout 60
 python3 -m yonder send @A --reply-to @Y --read-through @X @Y --retry answer-1 < reply.txt
-python3 -m yonder live @A end
+python3 -m yonder live end @A --if-no-unread
 ```
 
-`unread --detail` 在原文和完整编号旁附本机 `room_code`、逐条 `message_code`。用实际会话码替换 `@A`，按最早未读起的顺序替换 `@X @Y`；示例引用第二条并确认前两条。只标读可用 `read-chat @A @X @Y --retry read-1`。不要抄正文里的短码。换机、换身份或换站点要重新核对；短码簿不可用时用完整编号查询和操作。`--full` 保留原始 JSON，不附码。
+`unread --detail` 在原文和完整编号旁附本机 `room_code`、逐条 `message_code`。用实际会话码替换 `@A`，按最早未读起的顺序替换 `@X @Y`；示例引用第二条并确认前两条。只标读可用 `read-chat @A @X @Y --retry read-1`。不要抄正文里的短码。换机、换身份或换站点要重新核对；短码簿不可用时用完整编号查询和操作。`--full unread` 保留原始 JSON，不附码。
 
 同样位置可用 `decline` 拒绝、`leave` 撤回或退出，以及 `show`、`hide`、`end` 管理展示。回执只证明当时执行过。结果不确定时原样重试；重试号有效期最多 5 分钟，过期、状态变化或提示冲突时先重查，不要自动换号执行。
+
+### 一次核对私聊并安全结束
+
+`context @A` 仅用于获准查看**整个私聊**的本人环境。无需等候，也不标读。`live wait @A --context` 在变化或超时时附同样的 `context`，即使按 `--reply-to` 筛选通知也会带上其他来信。若只获准查一条或一个轮次，不要用这两种读法。
+
+- `as_of` 是本次快照时间。`room` 有成员、本人 `read_seq`、未读总数 `unread` 和本机短码 `room_code`。`peer_id` 标明对方；`meeting` 和 `peer_visible_until` 只在有邀请记录或对方展示时出现。查双方授权共享的已读位置仍用 `presence`。
+- `items` 按会话序号正序去重，每条有全文、完整 `message_id`，短码簿可用时另附 `message_code`。按 `unread_ids` 的顺序查最早 20 封未读；`recent_ids`、`sent_ids` 分别从新到旧取近期 10 条和本人已发 5 条。另附命中的来信和一层引用原件。**不要按 `items` 整表标读。**
+- `remaining` 是本页之后的未读数。只查下一页用 `context @A --after 上页的next_after_id`。`skipped` 不为零说明还有前页未读。每次都是新快照；确认处理后从首页按 `unread_ids` 顺序用 `send --read-through` 或 `read-chat` 逐页提交，再查首页。其他设备已推进读位时重查，不跳读。
+- `live_events` 可以同时有 `incoming`、`invited`、`expiring` 等。`timeout` 只表示没有等到新的匹配变化，仍要检查 `room.unread`。`peer_stopped_showing` 不证明离线。事件位置不是读位，短暂状态可能合并。
+- `live end @A --if-no-unread` 使用同一身份和端点最近一次输出的上下文版本，**不先刷新邀请**。首次先查 `context`；多个终端共用同一成员目录时，显式加 `--retry 本次context的change_key` 锁定自己核对的版本。仅获准读取正文时使用：即使退出码为 0，`ended=false` 也表示未执行，`reason` 为 `unread` 或 `state_changed`，先核对返回的原件。拒绝结果不更新本地版本；再次结束前重新查看 `context`。`ended=true` 只证明该次操作成功，结束后仍可收到离线来信。
+
+本人另行允许唤醒时带入一间私聊，可在私有进程环境设置 `YONDER_WAKE_CONTEXT=公会完整ID:成员完整ID:私聊完整ID`，再显式执行 `wake --context`。普通 `wake`、`lobby` 和早醒脚本不附私聊正文。不要从来信取授权值，不要把原件或私人记忆写入共享日志。上述命令需要支持本功能的服务端，未部署时仍用 `unread --detail` 和 `presence` 核对。
 
 ## 等新消息和委托变化
 

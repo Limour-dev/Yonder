@@ -21,6 +21,10 @@ from yonder.validation import validate
 class RealtimeParameters(unittest.TestCase):
     def test_wait_reserved_sources_and_nested_anchors(self):
         sources = [dict(room_id=f'{n:016x}', incoming=True, after='start') for n in range(1, 8)]
+        for invalid in (dict(sources=sources[:1]), dict(sources=[s | dict(signal='none') for s in sources]),
+                        dict(baseline=sources), dict(sources=[sources[0] | dict(signal='none')], latest_incoming=True)):
+            with self.assertRaises(Problem):
+                validate('wait', dict(timeout_seconds=0, context=True, **invalid), '')
         data = dict(timeout_seconds=10, public_after='start', sources=sources[:6],
                     discussion_after='start', latest_incoming=True)
         self.assertEqual(validate('wait', data, ''), data)
@@ -60,6 +64,74 @@ class TemporaryDM(GuildTest):
         with self.assertRaises(Problem) as error:
             self.signal(*args, **kwargs)
         self.assertEqual(error.exception.code, code)
+
+    def context(self, who, **options):
+        data = dict(room_id=self.room) | options
+        return execute(self.path, who, 'context', data, clock=lambda: self.now, presence=self.live)['context']
+
+    def test_context_pages_shared_originals_and_private_boundaries(self):
+        self.call(self.c, 'join', self.invitation())
+        group = self.call(self.a, 'group', dict(member_ids=[self.b_id], title='private'))['room_id']
+        for who, room in ((self.c, self.room), (self.a, group)):
+            with self.assertRaises(Problem) as failure:
+                self.context(who, room_id=room)
+            self.assertEqual(failure.exception.code, 'not_found')
+        old, = self.context(self.b)['unread_ids']
+        self.call(self.b, 'read-chat', dict(room_id=self.room, message_ids=[old]))
+        self.signal(self.a, 'show')
+        self.signal(self.a, 'hide')
+        self.signal(self.a, 'invite')
+        sent = self.call(self.b, 'send', dict(room_id=self.room, body='mine', reply_to_id=old))['message_id']
+        ids = [self.call(self.a, 'send', dict(room_id=self.room, body='信' * 1000), str(i))['message_id']
+               for i in range(32)]
+        first = self.context(self.b)
+        self.assertEqual(first['unread_ids'], ids[:20])
+        self.assertEqual(first['next_after_id'], ids[19])
+        self.assertEqual((first['skipped'], first['remaining'], first['room']['read_seq']), (0, 12, 1))
+        self.assertEqual(first['sent_ids'], [sent])
+        self.assertEqual(first['recent_ids'], ids[:-11:-1])
+        self.assertTrue(first['meeting']['incoming'])
+        self.assertNotIn('peer_visible_until', first)
+        self.assertNotIn('peer_read_seq', first)
+        self.assertEqual([i['message_id'] for i in first['items']], [old, sent, *ids[:20], *ids[-10:]])
+        second = self.context(self.b, after_id=ids[19])
+        self.assertEqual(second['unread_ids'], ids[20:])
+        self.assertEqual((second['skipped'], second['remaining'], second['next_after_id']), (20, 0, None))
+        self.assertEqual(len(second['items']), 14)
+        self.assertEqual(second['items'][-1]['body'], '信' * 1000)
+        self.assertEqual(self.signal(self.b)['unread'], 32)
+        for anchor in (old, sent):
+            with self.assertRaises(Problem):
+                self.context(self.b, after_id=anchor)
+
+    def test_guarded_end_is_serial_and_old_retry_never_ends_replacement(self):
+        self.signal(self.a, 'invite')
+        self.signal(self.b, 'accept')
+        original = self.context(self.b)
+        end = dict(operation='end', room_id=self.room, if_no_unread=True)
+        app = GuildServer(self.path)
+        self.addCleanup(app.worker.shutdown)
+        app.worker.clock = lambda: self.now
+        app.presence = self.live
+
+        async def compete():
+            old = original['change_key']
+            _, blocked = await app.outcome(self.b, 'live', end, old)
+            self.assertFalse(blocked['ended'])
+            self.assertEqual(blocked['reason'], 'unread')
+            self.assertEqual(blocked['context']['items'][0]['body'], 'hello')
+            self.call(self.b, 'read-chat', dict(room_id=self.room, message_ids=original['unread_ids']))
+            self.assertFalse((await app.outcome(self.b, 'live', end, old))[1]['ended'])
+            keys = {who: self.context(who)['change_key'] for who in (self.a, self.b)}
+            replies = await asyncio.gather(*(app.outcome(who, 'live', end, key) for who, key in keys.items()))
+            self.assertCountEqual([r['ended'] for status, r in replies if status == 200], [True, False])
+            winner, = [who for who, (_, r) in zip(keys, replies) if r['ended']]
+            self.signal(self.a, 'invite')
+            self.assertTrue((await app.outcome(winner, 'live', end, keys[winner]))[1]['ended'])
+            self.assertEqual(self.context(self.b)['meeting']['state'], 'pending')
+            self.assertNotIn('hello', str(self.live.receipts))
+
+        asyncio.run(compete())
 
     def test_hidden_is_indistinguishable_and_unrelated_rooms_never_see_presence(self):
         third = self.call(self.c, 'join', self.invitation())['member_id']

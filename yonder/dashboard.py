@@ -11,6 +11,8 @@ FIELDS = {'me': {}, 'lobby': {}}
 def validate(action, data, key):
     fields = FIELDS[action].copy()
     if action == 'lobby':
+        if 'context_room_id' in data:
+            fields.update(context_room_id=16, context_guild_id=16, context_member_id=16)
         if 'chat_limit' in data:
             fields['chat_limit'] = int
         if 'skip_tasks' in data:

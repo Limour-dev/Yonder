@@ -61,7 +61,7 @@ PORTS = {
         'opportunities': 'alerts work_summary',
         'library': 'question_counts', 'social': 'preview',
     },
-    'presence': {'social': 'membership dm_progress', 'moderation': 'enforce'},
+    'presence': {'social': 'membership dm_progress dm_context', 'moderation': 'enforce'},
     'wait_sources': {'social': 'membership', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
     'spaces': {'social': 'membership'},
     'polls': {'social': 'membership'},

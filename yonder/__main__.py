@@ -115,6 +115,18 @@ def execute(data, compact, detail, after_output):
                 brief.resident_progress(home, refs.scope, action, data, reply, compact, after_output)
             except OSError:
                 result['progress_unavailable'] = True
+        if status == 200 and 'context' in result:
+            # Preserve originals and full IDs even in a compact Skill view. Only
+            # explicit reads update the default guard, never a refused end.
+            context = result['context']
+            if action in ('context', 'wake', 'wait'):
+                def remember():
+                    wait_client.observed_key(home, refs.scope, context['room']['room_id'], context['change_key'])
+                if after_output is None:
+                    remember()
+                else:
+                    after_output.append(remember)
+            return status, result | {'context': refs.unread_detail(context)}
         if compact and status == 200:
             return status, refs.render(action, result)
         if detail and action == 'unread' and status == 200:
@@ -132,10 +144,15 @@ def execute(data, compact, detail, after_output):
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home))
     if action == 'live' and not key and member:
-        status, signal = send(member, 'presence', cli_request.live_target(data), '')
-        if status != 200:
-            return status, signal
-        key = signal['change_key']
+        if data.get('if_no_unread'):
+            key = wait_client.observed_key(home, refs.scope, data['room_id'])
+            if not key:
+                return 400, {'error': 'context_required', 'hint': 'inspect context ROOM before guarded end'}
+        else:
+            status, signal = send(member, 'presence', cli_request.live_target(data), '')
+            if status != 200:
+                return status, signal
+            key = signal['change_key']
         # A timeout does not prove the change failed. Preserve the exact intent for a manual retry.
         try:
             status, result = send(member, action, data, key)

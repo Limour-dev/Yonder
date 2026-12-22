@@ -49,6 +49,94 @@ class Waiting(ClientCase):
                 invoke('read-chat', self.room, self.C, '--retry', 'mark')
             self.assertEqual(send.call_count, 1)
 
+    def test_lost_end_response_reuses_observation_not_new_invitation(self):
+        self.cli('C', 'live', 'invite', self.room)
+        self.cli('B', 'live', 'accept', self.room)
+        key = self.cli('B', 'context', self.room)['context']['change_key']
+        args = ['--home', str(self.root / 'B'), '--port', self.port, 'live', self.room, 'end', '--if-no-unread']
+        data = vars(build_parser().parse_args(args))
+        data.pop('view')
+
+        def lose(*args, **kwargs):
+            self.assertTrue(request(*args, **kwargs)[1]['ended'])
+            raise TransportError('direct', ConnectionResetError())
+
+        with patch('yonder.client_rpc.request', side_effect=lose) as send:
+            status, failure = run(data)
+            self.assertNotEqual(status, 200)
+            self.assertIn('--retry ' + key, failure['hint'])
+            self.assertEqual(send.call_count, 1)
+        self.cli('C', 'live', 'invite', self.room)
+        self.assertTrue(run(data)[1]['ended'])
+        self.assertEqual(self.cli('B', 'presence', self.room)['meeting']['state'], 'pending')
+
+    def test_context_and_wake_only_for_authorized_room(self):
+        me = self.cli('B', 'me')
+        grant = f"{me['guild_id']}:{self.B}:{self.room}"
+        self.cli('C', 'send', self.room, '--retry', 'new', body=b'private-one')
+        self.cli('A', 'dm', self.B, '--retry', 'other', body=b'private-two')
+        with patch.dict(os.environ, YONDER_WAKE_CONTEXT=''):
+            self.cli('B', 'wake', '--context', error='context_not_enabled')
+        with patch.dict(os.environ, YONDER_WAKE_CONTEXT=grant.replace(self.B, self.C)):
+            self.cli('B', 'wake', '--context', error='context_owner_mismatch')
+        with patch.dict(os.environ, YONDER_WAKE_CONTEXT=grant):
+            for action in ('wake', 'lobby', 'me', 'inbox'):
+                self.assertNotIn('private-', str(self.cli('B', action)))
+            result = self.cli('B', 'wake', '--context')
+            self.assertNotIn('private-two', str(result))
+            self.assertIn('private-one', str(result))
+        code = result['context']['room']['room_code']
+        view = subprocess.check_output(self.skill('context', code), cwd=self.root).decode()
+        self.assertIn('private-one', view)
+        self.assertNotIn('private-two', view)
+        item = result['context']['items'][-1]
+        self.assertIn(item['message_id'], view)
+        self.assertIn(item['message_code'], view)
+        self.cli('C', 'send', self.room, '--retry', 'cross', body=b'cross')
+        self.cli('B', 'send', code, '--reply-to', item['message_code'], '--read-through', item['message_code'],
+                 '--retry', 'response', body=b'done')
+        context = self.cli('B', '--brief', 'context', code)['context']
+        self.assertEqual(context['items'][-1]['reply_to_id'], item['message_id'])
+        self.assertEqual(context['unread_ids'], [context['items'][-2]['message_id']])
+        for name in ('references', 'wait'):
+            self.assertNotIn(b'private-', (self.root / f'B/{name}.sqlite3').read_bytes())
+
+    def test_timeout_then_late_mail_replacement_and_guarded_end(self):
+        end = ('live', 'end', self.room, '--if-no-unread')
+        poll = ('live', 'wait', self.room, '--timeout', '0', '--context')
+        self.cli('B', *end, error='context_required')
+        self.cli('C', 'live', 'show', self.room, '--for', '25s')
+        self.cli('C', 'live', 'invite', self.room)
+        self.cli('C', 'send', self.room, '--retry', 'before', body=b'private-before')
+        first = self.cli('B', *poll)
+        self.assertCountEqual(first['live_events'], ['incoming', 'invited', 'expiring'])
+        self.assertEqual(first['context']['items'][-1]['body'], 'private-before')
+        self.cli('B', 'read-chat', self.room, *first['context']['unread_ids'], '--retry', 'seen')
+        self.cli('C', 'live', 'hide', self.room)
+        self.assertIn('peer_stopped_showing', self.cli('B', *poll)['live_events'])
+        self.cli('B', 'live', 'accept', self.room)
+        self.assertIn('accepted', self.cli('B', *poll)['live_events'])
+        self.assertEqual(self.cli('B', *poll)['live_events'], ['timeout'])
+        self.cli('C', 'send', self.room, '--retry', 'last', body=b'private-confirm')
+        blocked = self.cli('B', *end)
+        self.assertFalse(blocked['ended'])
+        self.assertEqual(blocked['context']['items'][-1]['body'], 'private-confirm')
+        self.assertEqual(blocked['context']['meeting']['state'], 'accepted')
+        message = self.cli('B', *poll)['context']['items'][-1]['message_code']
+        self.cli('B', 'send', self.room, '--reply-to', message, '--read-through', message, '--retry', 'ok', body=b'ok')
+        self.cli('C', 'live', 'leave', self.room)
+        self.cli('C', 'live', 'invite', self.room)
+        self.assertEqual(self.cli('B', *end)['reason'], 'state_changed')
+        self.assertIn('invited', self.cli('B', *poll)['live_events'])
+        self.cli('B', 'live', 'accept', self.room)
+        self.assertIn('accepted', self.cli('B', *poll)['live_events'])
+        self.assertTrue(self.cli('B', *end)['ended'])
+        self.cli('C', 'send', self.room, '--retry', 'later', body=b'offline')
+        later = self.cli('B', *poll)
+        self.assertCountEqual(later['live_events'], ['incoming', 'ended'])
+        self.assertEqual(later['context']['items'][-1]['body'], 'offline')
+        self.assertNotIn(b'private-', (self.root / 'B/wait.sqlite3').read_bytes())
+
     def test_live_wait_status_and_profile_consent(self):
         code = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
         poll = ('live', 'wait', code, '--timeout', '0')
@@ -300,6 +388,14 @@ class HTTPSWait(HTTPSCase):
 
 
 class SessionTests(unittest.TestCase):
+    def test_expiry_requires_visible_prior_invitation(self):
+        pending = dict(invitation='old', state='pending', expires_at='2030-01-01T12:00:00.000+00:00')
+        event = dict(kind='presence', as_of=pending['expires_at'])
+        self.assertEqual(wait_client.live_events([event], {}), ['presence_changed'])
+        self.assertEqual(wait_client.live_events([event], dict(meeting=pending)), ['invitation_expired'])
+        replacement = pending | dict(invitation='new', incoming=True)
+        self.assertEqual(wait_client.live_events([event | dict(meeting=replacement)], dict(meeting=pending)), ['invited'])
+
     def test_transient_read_retries_once_without_changing_route_or_signer(self):
         origin = parse_origin('https://test.invalid')
         member = object()

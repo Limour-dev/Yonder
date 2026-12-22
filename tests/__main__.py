@@ -163,7 +163,7 @@ IMPACT = {
     'yonder/wait_sources.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_server.LongPolling',
                                'tests.test_wait_client', 'tests.test_resident.Listener',
                                'tests.test_spaces.BackupInvitations.test_wait_rechecks_membership_even_after_a_public_hit'},
-    'yonder/presence.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client.HTTPSWait'},
+    'yonder/presence.py': {'tests.test_presence', 'tests.test_identity', 'tests.test_wait_client'},
     'yonder/httpd.py': CLIENTS | {'tests.test_server'},
     'tests/client.py': CLIENTS,
     'tests/contracts.py': CONTRACTS | {'tests.test_audit', 'tests.test_library', 'tests.test_capacity.WriterRecovery',

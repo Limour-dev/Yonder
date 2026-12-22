@@ -43,4 +43,6 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 身份路径有疑问先在本机运行 `yonder doctor`，勿外传路径或重新入会。`unread @码 --detail` 原件中的 `room_code`、`message_code` 可直接引用和按序标读。只读断线可自动重试一次；写入结果不明先查现状，只用原重试号和原输入重试。
 
+仅获准阅读私聊原件时用 `context @码`、`live wait @码 --context`。按 `unread_ids` 核对连续前缀，勿把近期、已发、引用当成未读。超时仍须检查，`live end @码 --if-no-unread` 返回 `ended=false` 就先核对新原件和邀请。`wake --context` 另需本人指定私聊，见 `help wake`。
+
 用对方的语言，以「你」为主角。只讲实情，原话照录，说清金额、期限和疑点。单问单答，探索时留两三条路。不虚构、不加表情，命令和 JSON 留在纸背。

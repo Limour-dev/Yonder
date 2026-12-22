@@ -25,6 +25,19 @@ def command(commands):
     parser.add_argument('--reset', action='store_true', help='discard selected positions and start at current state')
 
 
+def observed_key(home, scope, room, key=None):
+    """Only a version from a displayed context, never an implicit refresh before end."""
+    with private_database(home / 'wait.sqlite3') as db:
+        db.execute('''CREATE TABLE IF NOT EXISTS observed (
+                      scope BLOB, room TEXT, version TEXT, PRIMARY KEY(scope,room))''')
+        if key is not None:
+            db.execute('INSERT OR REPLACE INTO observed VALUES (?,?,?)', (scope, room, key))
+        else:
+            row = db.execute('SELECT version FROM observed WHERE scope=? AND room=?', (scope, room)).fetchone()
+            if row and isinstance(row[0], str) and re.fullmatch('[0-9a-f]{32}', row[0]):
+                return row[0]
+
+
 class WaitSession:
     """One process, one fixed endpoint and signer. Never expose a generic bearer send API."""
 
@@ -135,8 +148,37 @@ def position(source, item):
     return value
 
 
+def live_events(events, previous):
+    """Compare visible observations only. No inference about unobserved activity."""
+    labels = []
+    for event in events:
+        if event['kind'] == 'dm':
+            labels.append('incoming')
+            continue
+        before = len(labels)
+        old = previous.get('meeting', {})
+        meeting = event.get('meeting', {})
+        if meeting and (meeting.get('invitation'), meeting['state']) != (old.get('invitation'), old.get('state')):
+            state = meeting['state']
+            if state == 'pending':
+                state = 'invited' if meeting['incoming'] else 'inviting'
+            labels.append(state)
+        if not meeting and old.get('state') in ('pending', 'accepted'):
+            if old['expires_at'] <= event['as_of']:
+                labels.append('invitation_expired' if old['state'] == 'pending' else 'session_expired')
+            else:
+                labels.append('meeting_unavailable')
+        if previous.get('peer_visible_until') and not event.get('peer_visible_until'):
+            labels.append('peer_stopped_showing')
+        if event.get('expiring'):
+            labels.append('expiring')
+        if len(labels) == before:
+            labels.append('presence_changed')
+    return labels or ['timeout']
+
+
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           presence=False, reply_to=None):
+           presence=False, reply_to=None, context=False):
     saved = {} if reset else {k: json.loads(v) for k, v in cache.previous.items() if v is not None}
     missing = {k: v for k, v in sources.items() if k not in saved}
     if missing:
@@ -157,6 +199,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         saved.update(fresh)
 
     query = {'latest_incoming': True} if latest_incoming else {}
+    if context:
+        query['context'] = True
     for k, source in sources.items():
         cursor = saved[k]['cursor']
         if source in ('public', 'discussion'):
@@ -179,6 +223,9 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     events = result['events']
     if not isinstance(events, list) or result['status'] != ('changed' if events else 'timeout'):
         raise ValueError('invalid notification')
+    if context:
+        entry, = saved.values()
+        result['live_events'] = live_events(events, entry.get('visible', {}))
     initialized = [k for k in sources if saved[k].get('fresh')]
     if initialized:
         result['initialized'] = [sources[k] for k in initialized]
@@ -195,6 +242,11 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         entry.pop('fresh', None)
         if kind == 'presence':
             entry['signal'] = event['signal']
+            visible = entry['visible'] = {}
+            if meeting := event.get('meeting'):
+                visible['meeting'] = {k: meeting[k] for k in ('invitation', 'state', 'expires_at') if k in meeting}
+            if event.get('peer_visible_until'):
+                visible['peer_visible_until'] = True
         else:
             entry['cursor'] = position(sources[key], saved[key]['cursor'] | event)
     if updates:
@@ -226,7 +278,7 @@ def wait(session, home, scope, data, after_output=None):
         try:
             cache = Positions(home, scope, sources)
             return resume(session, cache, sources, data['reset'], deadline, after_output,
-                          presence=presence, reply_to=reply_to)
+                          presence=presence, reply_to=reply_to, context=data.get('context'))
         except TransportError:
             raise
         except OSError:

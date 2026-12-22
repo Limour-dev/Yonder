@@ -76,7 +76,7 @@ READ_ACTIONS = frozenset({
     'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
     'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'credit', 'work', 'situation', 'postings', 'reviews', 'deliveries',
     'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'presence', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
+    'presence', 'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search', 'questions', 'question', 'read-answer',
     'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
     'discussion-watches', 'discussion-updates', 'discussion-unread',
     'article-relations', 'revision-updates',

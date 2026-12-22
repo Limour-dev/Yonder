@@ -9,12 +9,15 @@ from .common import LIVE_OPS, encode
 from .parameters import check_fields
 from .store import Problem
 
-FIELDS = {'presence': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7}}
+FIELDS = {'presence': {'room_id': 16}, 'context': {'room_id': 16}, 'live': {'room_id': 16, 'operation': 7}}
 
 
 def validate(action, data, key):
     fields = FIELDS[action].copy()
-    if 'public' in data:
+    if action == 'context':
+        if 'after_id' in data:
+            fields['after_id'] = 16
+    elif 'public' in data:
         del fields['room_id']
         fields['public'] = bool
     if action == 'live' and data.get('operation') == 'show':
@@ -22,6 +25,8 @@ def validate(action, data, key):
             fields['share_read'] = bool
         if 'duration_seconds' in data:
             fields['duration_seconds'] = int
+    if action == 'live' and data.get('operation') == 'end' and 'room_id' in data and 'if_no_unread' in data:
+        fields['if_no_unread'] = bool
     check_fields(data, fields)
 
 
@@ -106,7 +111,8 @@ class Channel:
             del self.keys[actor]  # Never invalidate the peer's key for a hidden change.
             return
         if operation == 'invite' and state not in ('pending', 'accepted'):
-            self.meeting = dict(invited_by=actor, state='pending', expires_at=now + 2 * MINUTE)
+            self.meeting = dict(invited_by=actor, state='pending', expires_at=now + 2 * MINUTE,
+                                invitation=secrets.token_hex(16))
         elif operation in ('accept', 'decline') and state == 'pending' and meeting['invited_by'] != actor:
             accepted = operation == 'accept'
             self.meeting = meeting | dict(state='accepted' if accepted else 'declined',
@@ -181,16 +187,26 @@ class Presence:
         if previous != token:
             return dict(kind='presence', room_id=room, signal=token, as_of=now, **view)
 
+    def context(self, db, actor, room, now, *, after=None, event=None):
+        slot, channel, peer, _ = self.channel(db, actor, room, now)
+        mail = social.dm_context(db, actor, room, now, after=after, event=event)
+        return mail | self.snapshot(slot, channel, actor, peer, now) | dict(peer_id=peer, member_id=actor)
+
+    def snapshot(self, slot, channel, actor, peer, now):
+        if slot not in self.rooms:
+            if len(self.rooms) >= MAX_ROOMS:
+                raise Problem('busy', 'retry after temporary signals expire', 503)
+            self.rooms[slot] = channel
+        return channel.snapshot(actor, peer, now)
+
     def handle(self, db, actor, action, data, key, now):
         room = data.get('room_id')
         target = {'room_id': room} if room else {'public': True}
+        if action == 'context':
+            return dict(context=self.context(db, actor, room, now, after=data.get('after_id')))
         slot, channel, peer, credential = self.channel(db, actor, room, now)
         if action == 'presence':
-            if slot not in self.rooms:
-                if len(self.rooms) >= MAX_ROOMS:
-                    raise Problem('busy', 'retry after temporary signals expire', 503)
-                self.rooms[slot] = channel
-            result = channel.snapshot(actor, peer, now) | target
+            result = self.snapshot(slot, channel, actor, peer, now) | target
             if room:
                 result.update(peer_id=peer, unread=social.membership(db, actor, room, count_unread=True)['unread'])
                 if (channel.meeting and channel.meeting['state'] == 'accepted' and
@@ -207,11 +223,21 @@ class Presence:
             raise Problem('invalid_fields', 'choose a supported action; show for at most 900 seconds')
         scope = (credential, key)
         prior = self.receipts.get(scope)
+        guarded = data.get('if_no_unread')
         if prior:
             if prior != dict(data, at=prior['at']):
                 raise Problem('idempotency_conflict', 'refresh presence before a new action', 409)
-            return prior
-        if actor not in channel.keys or channel.keys[actor][0] != key:
+            return prior | {'ended': True} if guarded else prior
+        current = actor in channel.keys and channel.keys[actor][0] == key
+        if guarded:
+            # Never refresh a stale key and apply it to a replacement invitation. No
+            # body in receipts; retire a refused key so retries can't end later.
+            if not current or social.membership(db, actor, room, count_unread=True)['unread']:
+                if current:
+                    del channel.keys[actor]
+                return dict(ended=False, reason='unread' if current else 'state_changed',
+                            context=self.context(db, actor, room, now))
+        elif not current:
             raise Problem(*STALE)
         if operation in ('show', 'invite', 'accept'):
             moderation.enforce(db, actor, 'dm', now)
@@ -219,4 +245,4 @@ class Presence:
         if len(self.receipts) >= MAX_RECEIPTS:
             self.receipts.popitem(last=False)
         receipt = self.receipts[scope] = dict(data, at=now)
-        return receipt
+        return receipt | {'ended': True} if guarded else receipt
