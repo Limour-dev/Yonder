@@ -56,7 +56,8 @@ def verify_request(proof, challenge, action, data, key):
     if action in KEY_CHANGES:
         if not isinstance(data, dict) or not isinstance(data.get('candidate_proof'), str):
             raise ValueError('missing candidate proof')
-        # Discard randomized signatures before idempotency hashing or persistence.
+        # Verification must leave the original signed body intact for schema validation.
+        data = data.copy()
         candidate = data.pop('candidate_proof')
         if verify(candidate, challenge, CANDIDATE_PREFIX + action, [handle, data], key) != data.get('new_key_hash'):
             raise ValueError('wrong candidate proof')

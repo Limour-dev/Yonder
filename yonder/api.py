@@ -17,7 +17,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
 from . import contract, relay_stream, rpc
-from .common import READ_ACTIONS, RELAY_KEY, REQUEST_KEY
+from .common import READ_ACTIONS
 from .domains import BY_ACTION
 from .endpoints import Endpoints, Member
 from .responses import response_model
@@ -149,10 +149,10 @@ async def session_header(token=Security(bearer)):
         return 'Bearer ' + token.credentials
 
 
-Key = Annotated[str, Header(alias='Idempotency-Key', pattern='^' + REQUEST_KEY.pattern + '$',
-                            description='Reuse only for retries of the same operation with identical input')]
-RelayKey = Annotated[str, Header(alias='Idempotency-Key', pattern=f'^{RELAY_KEY}$',
-                                 description='Volatile control, not a durable receipt')]
+Key = Annotated[contract.WriteKey, Header(alias='Idempotency-Key',
+                                          description='Reuse only for retries with identical input')]
+RelayKey = Annotated[contract.RelayKey, Header(alias='Idempotency-Key',
+                                               description='Volatile control, not a durable receipt')]
 
 
 async def required_proof(auth=Depends(member_proof)):
@@ -184,9 +184,12 @@ async def logout(data: contract.Empty, request: Request, endpoints: Node, auth=D
 
 
 def member_endpoint(action, authorize):
-    model = contract.request_model(action)
+    """Bind both annotations before FastAPI inspects this operation's signature."""
+    request_type = contract.request_model(action)
+    result_type = response_model(action)
 
-    async def invoke(data: model, request: Request, endpoints: Node, member: Member = Depends(authorize)):
+    async def invoke(data: request_type, request: Request, endpoints: Node,
+                     member: Annotated[Member, Depends(authorize)]) -> result_type:
         try:
             status, result = await endpoints.member_post(action, request, data, member)
         except ConnectionError:
@@ -278,8 +281,8 @@ def member_router():
         else:
             authorize, tag = signed, 'write'
         router.add_api_route('/' + action, member_endpoint(action, authorize), methods=['POST'], name=action,
-                             tags=[tag], response_model=response_model(action),
-                             summary=action.replace('-', ' ').capitalize(), description=contract.DESCRIPTIONS.get(action))
+                             tags=[tag], summary=action.replace('-', ' ').capitalize(),
+                             description=contract.DESCRIPTIONS.get(action))
     return router
 
 
@@ -306,12 +309,12 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
         if (request.scope['route'].endpoint is article and isinstance(exc.body, dict) and 'article_id' in exc.body
                 and all(error['loc'] == ('body', 'article_id') for error in exc.errors())):
             return JSONResponse({'error': 'not_found', 'hint': 'article unavailable'}, 404)
-        return JSONResponse({'error': 'invalid_fields', 'hint': 'check request fields'}, 400)
+        return JSONResponse(contract.INVALID_FIELDS, 400)
 
     @app.exception_handler(ResponseValidationError)
     async def invalid_response(request, exc):
         # Validation errors can include private originals. Never log the input.
-        return JSONResponse({'error': 'invalid_response', 'hint': 'retry with the same key and input'}, 500)
+        return JSONResponse(contract.INVALID_RESPONSE, 500)
 
     @app.exception_handler(HTTPException)
     async def unmatched(request, exc):
@@ -326,7 +329,7 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app.state.endpoints = endpoints
     app.include_router(binary_router(encrypted))
     if not encrypted:
-        errors = {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 410, 413, 429, 503, 'default')}
+        errors = {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 410, 413, 429, 500, 503, 'default')}
         app.include_router(public, responses=errors)
         app.include_router(member_router(), responses=errors)
     return app

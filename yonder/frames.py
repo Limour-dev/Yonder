@@ -5,7 +5,9 @@ from contextlib import ExitStack
 from hashlib import sha256
 import json
 
-from . import originals, rpc
+from pydantic import ValidationError
+
+from . import contract, originals, rpc
 from .access import authenticate, fingerprint as signing_key
 from .common import encoded_size, encoded_slice, unique_fields
 from .secret_files import read_input
@@ -70,6 +72,10 @@ def receive_packet(directory, handle, action, data, key, *, connection, clock=ut
             result = decode_json(raw)
         except (ValueError, RecursionError):
             raise Problem('invalid_json', 'expected UTF-8 JSON') from None
-        if not isinstance(result, dict) or (action == 'join' and result.get('invite') != data['invite']):
+        try:
+            result = contract.adapter(contract.operation_input(action)).validate_python(result)
+        except ValidationError:
+            raise Problem(contract.INVALID_FIELDS['error'], contract.INVALID_FIELDS['hint']) from None
+        if 'read_session' in result or (action == 'join' and result['invite'] != data['invite']):
             raise Problem('invalid_fields', 'check original request')
         return result

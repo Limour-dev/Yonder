@@ -4,13 +4,17 @@ import asyncio
 from dataclasses import dataclass
 import re
 
-from . import rpc, relay_stream
+from pydantic import ValidationError
+
+from . import contract, rpc, relay_stream
 from .channels import Channels
 from .common import MAX_BODY, WRITES, rpc_body_size
+from .domains import BY_ACTION
 from .frames import decode_json, reply_page
 from .httpd import WEB_ORIGIN_PATTERN, read_body
 from .identity import KEY_CHANGES, verify_request
 from .limits import RATE_LIMITED, Buckets, client_address
+from .responses import response_model
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import Problem
 
@@ -87,8 +91,28 @@ class Endpoints:
             handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
             return 400, b''
-        status, result = await self.admit(handle, action, data, key, reader)
+        status, result = await self.rpc_operation(action, reader, data, Member(handle, key))
         return 200, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
+
+    async def rpc_operation(self, action, reader, data, member):
+        """The decrypted operation has the same contract as a signed JSON route."""
+        if action not in BY_ACTION:
+            return 404, {'error': 'unknown_action', 'hint': 'check the action name'}
+        try:
+            contract.adapter(contract.key_type(action)).validate_python(member.key)
+        except ValidationError:
+            return 400, {'error': 'invalid_key', 'hint': 'check the operation key'}
+        try:
+            data = contract.adapter(contract.request_model(action)).validate_python(data)
+        except ValidationError:
+            return 400, contract.INVALID_FIELDS
+        status, result = await self.member_post(action, reader, data, member)
+        if status != 200:
+            return status, result
+        try:
+            return 200, contract.adapter(response_model(action)).validate_python(result)
+        except ValidationError:
+            return 500, contract.INVALID_RESPONSE
 
     async def json_input(self, action, reader, address, trusted_proxy):
         headers = reader.headers
@@ -130,10 +154,6 @@ class Endpoints:
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
             data = await request.json()
-            # Candidate verification removes a randomized signature. Keep the
-            # original object intact for subsequent strict body validation.
-            if action in KEY_CHANGES and isinstance(data, dict):
-                data = data.copy()
             handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
             return Member(handle, key)
         except ValueError:
@@ -141,8 +161,10 @@ class Endpoints:
 
     async def member_post(self, action, request, data, member):
         if action in KEY_CHANGES:
-            del data['candidate_proof']
-        issue = action in READ_ACTIONS and not member.token and data.pop('read_session', False)
+            del data['candidate_proof']  # Never persist or hash randomized signatures.
+        issue = data.pop('read_session', False)
+        if issue and (member.token or self.receiver is not None):
+            return 400, {'error': 'invalid_fields', 'hint': 'request a session on a signed JSON read'}
         status, result = await self.admit(member.handle, action, data, member.key, request, token=member.token)
         if issue and status == 200:
             result = result | self.sessions.issue(member.handle)
@@ -154,25 +176,16 @@ class Endpoints:
         budget = self.write_limits if action in WRITES else self.read_limits
         if not budget.allow(handle):
             return 429, RATE_LIMITED
-        cursor = None
-        if isinstance(data, dict):
+        if 'packet' in data:
             try:
-                if 'packet' in data:
-                    if action in KEY_CHANGES or not isinstance(data['packet'], dict):
-                        raise Problem('invalid_fields', 'expected a structured request')
-                    data = await self.receive_packet(handle, action, data, key)
-                    if type(data) is int:
-                        return 200, {'packet_offset': data}
-                if 'reply_cursor' in data:
-                    data = data.copy()
-                    cursor = data.pop('reply_cursor')
-                    if (not isinstance(cursor, dict) or type(cursor.get('offset')) is not int
-                            or cursor['offset'] <= 0 or not isinstance(cursor.get('sha256'), str)):
-                        raise Problem('invalid_fields', 'check continuation')
+                data = await self.receive_packet(handle, action, data, key)
             except Problem as err:
                 return err.status, {'error': err.code, 'hint': err.hint}
             except (OSError, MemoryError):
                 return 503, {'error': 'resource_unavailable', 'hint': 'check storage; retry same input'}
+            if type(data) is int:
+                return 200, {'packet_offset': data}
+        cursor = data.pop('reply_cursor', None)
         if action == 'wait':
             def check_session():
                 if token is not None and self.sessions.resolve(token) != handle:

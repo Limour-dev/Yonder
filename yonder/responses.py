@@ -79,13 +79,19 @@ Budget = projection('Budget', budget_id=ID, title=str, reviewer_id=ID, authorize
 BOUNTY = dict(bounty_id=ID, title=str, reward_g=int, state=str)
 DELTAS = dict(available_delta_g=int, escrow_delta_g=int)
 TRANSFER = dict(transfer=str, size=int, received=int, sender=ID, recipient=ID, expires_at=Time, claimed=bool, uploaded=bool)
-Terms = projection('Terms', duration_seconds=int, review_seconds=int, communication=dict)
+DisputeTerms = projection('DisputeTerms', max_publisher_refund_g=int, fallback_refund_g=int, fallback_seconds=int,
+                          allocation_rule=str, when=str, who=str, requires=str, visibility=str, release=str)
+Terms = projection('Terms', duration_seconds=int, review_seconds=int, communication=dict,
+                   tags=list[str], language=str, eligible=str, priority_until=Time, dispute=DisputeTerms,
+                   subcontract=bool | dict, window_rule=str, attempt_limit_seconds=int, execution_seconds=int,
+                   open_seconds=int, reopen_seconds=int, license_rule=dict)
 TASK = dict(task_id=ID, version=int, title=str, state=str, reward_g=int, deposit_g=int, publisher=ID,
             parent_attempt_id=ID | None, duration_seconds=int, created_at=Time, eligible_to_take=bool,
             can_decline_priority=bool, tags=list[str], language=str | None, terms=Terms)
 CHANGE = dict(task_id=ID, version=int, state=str, attempt_id=ID | None)
 ATTEMPT = dict(**CHANGE, worker=ID | None, title=str, seq=int, reward_g=int, deposit_g=int,
-               deadline_at=Time | None, review_until=Time | None)
+               deadline_at=Time | None, review_until=Time | None, pending_timeout=bool,
+               incoming_extension_seconds=int, child_reviews=int, original_refs=Refs)
 SUMMARY = dict(total=int, counts=dict)
 Task = projection('Task', **TASK)
 Attempt = projection('Attempt', **ATTEMPT)
@@ -95,6 +101,12 @@ Periods = projection('Periods', duration_seconds=int, review_seconds=int, fallba
                      attempt_limit_seconds=int, execution_seconds=int, open_seconds=int,
                      reopen_seconds=int, appeal_seconds=int)
 Rules = projection('Rules', contract=Periods, lease_days=int, renewal_days=int)
+WorkSummary = projection('WorkSummary', total=int, counts=dict[str, int], as_of=Time,
+                         first=Attempt | None, next_working=Attempt | None)
+AlertSummary = projection('AlertSummary', total=int, reason_counts=dict[str, int], earliest_priority_until=Time)
+ReviewWindow = projection('ReviewWindow', count=int, task_id=ID, attempt_id=ID, review_until=Time)
+ReviewPhases = projection('ReviewPhases', ready=ReviewWindow, upcoming=ReviewWindow)
+ReviewWindows = projection('ReviewWindows', publisher=ReviewPhases, worker=ReviewPhases)
 MESSAGE = dict(message_id=ID, room_id=ID, body=str, sender=ID, seq=int, sent_at=Time,
                name=str, profile_published=bool, preview=str, truncated=bool,
                reply_to_id=ID | None, attempt_id=ID | None, original_refs=Refs)
@@ -137,9 +149,9 @@ RESULTS = {
     'unread': dict(room=Room, items=list[Message], latest_message_id=ID | None, more=bool),
     'invites': dict(items=list[projection('Invitation', invite_id=ID, created_at=Time, state=str, seq=int)]),
     'enroll-recovery': dict(member_id=ID, recovery_id=ID), 'revoke-recovery': dict(recovery_id=ID),
-    'lobby': dict(**ACCOUNT, wallet=Wallet, tasks=projection('Tasks', items=list[Task]), chat=Chat,
-                  work=dict, opportunities=dict, context=Conversation | None, rules=Rules,
-                  collaboration=dict, review_windows=dict),
+    'lobby': dict(**ACCOUNT, wallet=Required[Wallet], tasks=projection('Tasks', items=list[Task], next_before=int | None),
+                  chat=Required[Chat], work=WorkSummary, opportunities=AlertSummary, context=Conversation | None,
+                  rules=Rules, collaboration=dict, review_windows=ReviewWindows),
     'wallet': WALLET,
     'ubi': dict(as_of=Time, available_g=int, owned_g=int, pending_g=int, pending_remainder=int, units_per_g=int,
                 total_whole_g=int, stopped_by=list[str], giftable_g=int, reserved_sponsorship_g=int),
@@ -155,9 +167,13 @@ RESULTS = {
     'enter-bounty': dict(bounty_id=ID, entry_id=ID, seq=int),
     'award-bounty': dict(**BOUNTY, entry_id=ID, winner_id=ID),
     'reject-entry': dict(bounty_id=ID, entry_id=ID, reason_bytes=int),
-    'wait': dict(member_id=ID, events=list[Event], positions=list[projection('Position', **POSITION)],
-                 status=Literal['baseline', 'timeout', 'changed'], chat=Chat, context=Conversation | None),
-    'show': dict(**TASK, criteria=str), 'post': TASK,
+    'wait': dict(member_id=Required[ID], events=Required[list[Event]], positions=list[projection('Position', **POSITION)],
+                 status=Required[Literal['baseline', 'timeout', 'changed']], chat=Chat, context=Conversation | None),
+    'show': dict(**TASK, criteria=str, preview=bool, worker=ID | None, attempt_id=ID | None, can_cancel=bool,
+                 deadline_at=Time | None, review_until=Time | None, can_abandon=bool, can_subcontract=bool,
+                 sponsorship_open=bool, jury_ready=bool, pending_timeout=bool, parent_task_id=ID, parent_version=int,
+                 submission=projection('Submission', event_id=ID, submitted_at=Time, body=str, original_refs=Refs)),
+    'post': TASK,
     'article': dict(**SHELF, body=str, paragraph_count=int, paragraph=int, citations=list[Citation], draft_sources=list[dict]),
     'search': dict(items=list[projection('SearchHit', **SHELF, seq=int, excerpt=str, matched_paragraph=int | None,
                                          cite_status=Literal['none', 'published', 'mixed', 'withdrawn'])]),
@@ -236,7 +252,8 @@ RESULTS = {
 
 @cache
 def response_model(action):
-    fields = dict(node_id=Required[ID], guild_id=Required[ID], currency=str, policy=str, **RESULTS[action])
+    fields = dict(node_id=Required[ID], guild_id=Required[ID], currency=Required[str], policy=Required[str],
+                  **RESULTS[action])
     if action in common.READ_ACTIONS:
         fields.update(access_token=AccessToken, expires_in=SessionLifetime, original_refs=Refs)
         if 'before' in BY_ACTION[action].FIELDS[action]:
@@ -248,6 +265,8 @@ def response_model(action):
     if action in ('article', 'message', 'draft', 'discussion-post', 'space-message', 'read-memory', 'show', 'bounty',
                   'profile', 'poll', 'reports', 'restrictions', 'failures'):
         fields.update(body_part=str, body_offset=int, body_bytes=int)
+    if action in ('show', 'failures', 'reports', 'restrictions'):
+        fields['evidence_id'] = ID
     result = projection(action.title().replace('-', '') + 'Result', **fields)
     if action == 'relay':
         return result

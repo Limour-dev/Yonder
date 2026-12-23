@@ -1,6 +1,8 @@
 """Server-side FastAPI invariants. No client checkout or generated bindings required."""
 
 import asyncio
+from base64 import b64encode
+from hashlib import sha256
 import inspect
 import json
 import unittest
@@ -11,8 +13,12 @@ from pydantic import TypeAdapter, ValidationError
 from yonder.api import create_app
 from yonder.contract import request_model
 from yonder.domains import BY_ACTION
-from yonder.endpoints import Endpoints
+from yonder.endpoints import Endpoints, Member
+from yonder.frames import receive_packet
+from yonder.store import Problem, connect
 from yonder.waiting import Waits
+
+from .guild import GuildTest
 
 
 class Contract(unittest.TestCase):
@@ -32,6 +38,23 @@ class Contract(unittest.TestCase):
             self.assertEqual(send.validate_python(data), data)
         with self.assertRaises(ValidationError):
             send.validate_python({'body': 'text'})
+
+    def test_closed_relay_and_wait_variants(self):
+        relay = TypeAdapter(request_model('relay'))
+        transfer = 'a' * 32
+        data = dict(operation='pull', secret='b' * 64, transfer=transfer, offset=0,
+                    stream_key=b64encode(bytes(1184)).decode())
+        self.assertEqual(relay.validate_python(data), data)
+        for invalid in (data | {'offset': False}, data | {'operation': 'probe'},
+                        data | {'operation': 'revoke'}, {'operation': 'claim', 'transfer': transfer}):
+            with self.assertRaises(ValidationError):
+                relay.validate_python(invalid)
+        wait = TypeAdapter(request_model('wait'))
+        ref = '0000000000000001'
+        for invalid in ({'baseline': [{}]}, {'baseline': [dict(task_id=ref, room_id=ref)]},
+                        {'sources': [dict(room_id=ref, after='start', reply_to_id=ref)]}):
+            with self.assertRaises(ValidationError):
+                wait.validate_python(dict(timeout_seconds=0, **invalid))
 
     def test_routes(self):
         plain = create_app()
@@ -61,6 +84,11 @@ class Contract(unittest.TestCase):
         relay = api['paths']['/v1/relay']['post']
         self.assertEqual(list(relay['requestBody']['content']), ['application/json'])
         self.assertTrue(relay['parameters'][0]['required'])
+        selector = relay['requestBody']['content']['application/json']['schema']['discriminator']
+        self.assertEqual(selector['propertyName'], 'operation')
+        create = api['components']['schemas'][selector['mapping']['create'].split('/')[-1]]
+        self.assertIn('stream_key', create['required'])
+        self.assertFalse(create['additionalProperties'])
         for action in BY_ACTION:
             op = api['paths']['/v1/' + action]['post']
             with self.subTest(operation=action):
@@ -78,7 +106,42 @@ class Contract(unittest.TestCase):
                     self.assertTrue(item.get('$ref') or item.get('properties'))
 
 
+class Reassembly(GuildTest):
+    def test_reassembled_input_is_not_another_transport_frame(self):
+        def receive(data):
+            raw = json.dumps(data).encode()
+            manifest = dict(bytes=len(raw), sha256=sha256(raw).hexdigest(), offset=0, part=b64encode(raw).decode())
+            return receive_packet(self.path, self.a, 'lobby', {'packet': manifest}, '',
+                                  connection=connect(self.path), clock=lambda: self.now)
+
+        self.assertEqual(receive({'chat_limit': 0}), {'chat_limit': 0})
+        for body in ({'read_session': True}, {'skip_tasks': 1}, {'reply_cursor': {'offset': 1, 'sha256': 'a' * 64}}):
+            with self.assertRaises(Problem) as caught:
+                receive(body)
+            self.assertEqual(caught.exception.code, 'invalid_fields')
+
+
 class Concurrency(unittest.IsolatedAsyncioTestCase):
+    async def test_inner_rpc_checks_input_key_and_output(self):
+        calls = []
+
+        async def outcome(handle, action, data, key):
+            calls.append((action, data, key))
+            return 200, {'member_id': 'private invalid response'}
+
+        endpoints = Endpoints(Waits(), object(), https_proxy=None, outcome=outcome, guest_read=None, receive_packet=None)
+        for action, data, key, error in [('lobby', {'skip_tasks': 1}, '', 'invalid_fields'),
+                                         ('lobby', {'read_session': True}, '', 'invalid_fields'),
+                                         ('me', {}, 'write', 'invalid_key'), ('chat', {'body': 'test'}, '', 'invalid_key'),
+                                         ('relay', {'operation': 'list'}, 'write', 'invalid_key')]:
+            status, result = await endpoints.rpc_operation(action, None, data, Member('member', key))
+            self.assertEqual((status, result['error']), (400, error))
+        self.assertEqual(calls, [])
+        status, result = await endpoints.rpc_operation('me', None, {}, Member('member'))
+        self.assertEqual(calls, [('me', {}, '')])
+        self.assertEqual((status, result['error']), (500, 'invalid_response'))
+        self.assertNotIn('private', str(result))
+
     async def test_parked_wait_yields_and_logout_wakes_it(self):
         waits = Waits()
         parked = asyncio.Event()
