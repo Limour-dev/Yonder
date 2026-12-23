@@ -193,19 +193,15 @@ async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: 
 
 
 def member_endpoint(action, authorize):
-    """Bind both annotations before FastAPI inspects this operation's signature."""
+    """Bind the signed body and its security dependency before FastAPI builds the route."""
     request_type = contract.request_model(action)
-    result_type = response_model(action)
 
     async def invoke(data: request_type, request: Request, endpoints: Node,
-                     member: Annotated[Member, Depends(authorize)]) -> result_type:
+                     member: Annotated[Member, Depends(authorize)]):
         try:
-            status, result = await endpoints.member_post(action, request, data, member)
+            return await endpoints.member_post(action, request, data, member)
         except ConnectionError:
             return Response(status_code=400)  # disconnected long poll
-        if status != 200:
-            return JSONResponse(result, status)
-        return result
 
     return invoke
 
@@ -318,7 +314,7 @@ def member_router():
         else:
             authorize, tag = signed, 'write'
         router.add_api_route('/' + action, member_endpoint(action, authorize), methods=['POST'], name=action,
-                             tags=[tag], summary=action.replace('-', ' ').capitalize(),
+                             response_model=response_model(action), tags=[tag], summary=action.replace('-', ' ').capitalize(),
                              description=contract.DESCRIPTIONS.get(action))
     return router
 
@@ -336,7 +332,7 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
 
     @app.exception_handler(Problem)
     async def rejected(request, exc):
-        return JSONResponse({'error': exc.code, 'hint': exc.hint}, exc.status)
+        return JSONResponse(contract.error_payload(exc), exc.status)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
@@ -359,8 +355,6 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
             return PlainTextResponse('Method not allowed', 405, {'Allow': 'POST'})
         if encrypted or isinstance(request.scope.get('route'), BinaryRoute):
             return BinaryResponse(status_code=400)
-        if request.scope['path'].startswith('/v1/') and request.headers.get('authorization', '').startswith('Bearer '):
-            return JSONResponse({'error': 'unauthorized', 'hint': 'expected signed member request'}, 401)
         return JSONResponse({'error': 'not_found', 'hint': 'see /openapi.json'}, 404)
 
     app.state.endpoints = endpoints

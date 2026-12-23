@@ -106,9 +106,10 @@ class Endpoints:
             data = contract.adapter(contract.request_model(action)).validate_python(data)
         except ValidationError:
             return 400, contract.INVALID_FIELDS
-        status, result = await self.member_post(action, reader, data, member)
-        if status != 200:
-            return status, result
+        try:
+            result = await self.member_post(action, reader, data, member)
+        except Problem as exc:
+            return exc.status, contract.error_payload(exc)
         try:
             return 200, contract.adapter(response_model(action)).validate_python(result)
         except ValidationError:
@@ -164,11 +165,17 @@ class Endpoints:
             del data['candidate_proof']  # Never persist or hash randomized signatures.
         issue = data.pop('read_session', False)
         if issue and (member.token or self.receiver is not None):
-            return 400, {'error': 'invalid_fields', 'hint': 'request a session on a signed JSON read'}
+            raise Problem('invalid_fields', 'request a session on a signed JSON read')
         status, result = await self.admit(member.handle, action, data, member.key, request, token=member.token)
-        if issue and status == 200:
-            result = result | self.sessions.issue(member.handle)
-        return status, result
+        if status != 200:
+            # Additional FastAPI response models are documentation only. Validate
+            # the failure before exposing any of it to HTTP or encrypted callers.
+            try:
+                error = contract.Error.model_validate(result)
+            except ValidationError:
+                raise Problem(contract.INVALID_RESPONSE['error'], contract.INVALID_RESPONSE['hint'], 500) from None
+            raise Problem(error.error, error.hint, status)
+        return result | self.sessions.issue(member.handle) if issue else result
 
     async def admit(self, handle, action, data, key, reader, *, token=None):
         if action == 'relay':

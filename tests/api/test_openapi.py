@@ -40,6 +40,45 @@ class Contract(unittest.TestCase):
             self.assertEqual(send.validate_python(data), data)
         with self.assertRaises(ValidationError):
             send.validate_python({'body': 'text'})
+        with self.assertRaises(ValidationError):
+            send.validate_python(dict(room_id=identifier, body='text', message_ids=[identifier, identifier]))
+
+    def test_roster_and_ballot_alternatives(self):
+        ref = '0000000000000001'
+        for action, scope in [('open-poll', dict(room_id=ref)), ('open-space-poll', dict(space_id=ref, version=1))]:
+            plan = TypeAdapter(request_model(action))
+            survey = dict(scope, title='Question', body='text', duration_seconds=1, rule='survey')
+            majority = dict(survey, rule='majority', quorum=1)
+            for data in (survey, majority):
+                self.assertEqual(plan.validate_python(data), data)
+            for data in (dict(survey, quorum=1), dict(survey, rule='majority'), dict(majority, quorum=True)):
+                with self.subTest(action=action, data=data), self.assertRaises(ValidationError):
+                    plan.validate_python(data)
+        offer = TypeAdapter(request_model('offer-space'))
+        direct = dict(space_id=ref, version=1, member_id=ref, kind='invite')
+        backup = dict(direct, kind='backup', invitee_id='0000000000000002', duration_seconds=86400)
+        for data in (direct, backup):
+            self.assertEqual(offer.validate_python(data), data)
+        for data in (dict(direct, kind='backup'), dict(backup, kind='maintain'), dict(backup, duration_seconds=86401)):
+            with self.assertRaises(ValidationError):
+                offer.validate_python(data)
+
+    def test_original_queries_keep_their_own_anchors(self):
+        ref = '0000000000000001'
+        for action, query, invalid in [
+                ('poll', dict(poll_id=ref), dict(vote_id=ref)),
+                ('profile', dict(member_id=ref), dict(body_offset=0)),
+                ('draft', dict(draft_id=ref), dict(compare_draft_id=ref, body_offset=0)),
+                ('my-polls', dict(before=0), dict(closed=True, closing_by='2030-01-01T10:00:00Z'))]:
+            model = TypeAdapter(request_model(action))
+            self.assertEqual(model.validate_python(query), query)
+            with self.subTest(action=action), self.assertRaises(ValidationError):
+                model.validate_python(query | invalid)
+        write = TypeAdapter(request_model('write-draft'))
+        data = dict(space_id=ref, body='text', share_with_future=True)
+        for citations in ([], [dict(draft_id=ref)]):
+            with self.assertRaises(ValidationError):
+                write.validate_python(dict(data, citations=citations))
 
     def test_closed_relay_and_wait_variants(self):
         relay = TypeAdapter(request_model('relay'))
@@ -135,6 +174,26 @@ class Contract(unittest.TestCase):
         results = [models[v['$ref'].split('/')[-1]]['properties'] for v in variants]
         events, = [fields['events'] for fields in results if 'events' in fields]
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
+        # A packet is an alternative to the entire operation, not a discriminator value.
+        for action, discriminator, variant, field in [('offer-space', 'kind', 'backup', 'invitee_id'),
+                                                      ('open-poll', 'rule', 'majority', 'quorum'),
+                                                      ('open-space-poll', 'rule', 'majority', 'quorum')]:
+            op = api['paths']['/v1/' + action]['post']
+            choices = op['requestBody']['content']['application/json']['schema']['anyOf']
+            selector, = [v['discriminator'] for v in choices if 'discriminator' in v]
+            self.assertEqual(selector['propertyName'], discriminator)
+            for key, ref in selector['mapping'].items():
+                schema = models[ref.split('/')[-1]]
+                self.assertEqual(field in schema['required'], key == variant)
+                self.assertEqual(field in schema['properties'], key == variant)
+                self.assertFalse(schema['additionalProperties'])
+        for action, required in [('space', {'joined_version', 'backup', 'member_ids'}),
+                                 ('poll', {'visibility', 'voter_ids', 'votes', 'outcome', 'counts'}),
+                                 ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
+            op = api['paths']['/v1/' + action]['post']
+            variants = op['responses']['200']['content']['application/json']['schema']['anyOf']
+            shapes = [models[v['$ref'].split('/')[-1]]['properties'] for v in variants]
+            self.assertTrue(any(required <= shape.keys() for shape in shapes), action)
         relay = api['paths']['/v1/relay']['post']
         self.assertEqual(list(relay['requestBody']['content']), ['application/json'])
         self.assertTrue(relay['parameters'][0]['required'])
@@ -185,6 +244,8 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
 
         async def outcome(handle, action, data, key):
             calls.append((action, data, key))
+            if action == 'wallet':
+                return 409, {'error': 'state_changed', 'internal': 'private'}
             return 200, {'member_id': 'private invalid response'}
 
         endpoints = Endpoints(Waits(), object(), https_proxy=None, outcome=outcome, guest_read=None, receive_packet=None)
@@ -197,6 +258,10 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls, [])
         status, result = await endpoints.rpc_operation('me', None, {}, Member('member'))
         self.assertEqual(calls, [('me', {}, '')])
+        self.assertEqual((status, result['error']), (500, 'invalid_response'))
+        self.assertNotIn('private', str(result))
+
+        status, result = await endpoints.rpc_operation('wallet', None, {}, Member('member'))
         self.assertEqual((status, result['error']), (500, 'invalid_response'))
         self.assertNotIn('private', str(result))
 

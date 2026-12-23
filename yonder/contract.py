@@ -1,7 +1,7 @@
 """Public wire schemas for FastAPI. Never expose storage columns or Python types."""
 
 from functools import cache
-from typing import Annotated, Literal, NotRequired, TypedDict, Union
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, model_validator, with_config
 
@@ -89,10 +89,14 @@ def key_type(action):
     return RelayKey if action == 'relay' else WriteKey
 
 
-class Error(BaseModel):
+class Error(BaseModel, strict=True, extra='forbid'):
     error: str = Field(description='Machine-readable code. New values may appear.',
                        examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
     hint: str | None = Field(default=None, description='Optional human-readable guidance')
+
+
+def error_payload(exc):
+    return Error(error=exc.code, hint=exc.hint).model_dump(exclude_none=True)
 
 
 class Challenge(BaseModel):
@@ -159,8 +163,7 @@ def enabled(value):
 Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
-@with_config(strict=True, extra='forbid')
-class Manifest(TypedDict):
+class Manifest(Empty):
     """One contiguous part. bytes and sha256 describe the entire unencoded upload; offset counts bytes."""
     bytes: Positive
     sha256: Digest
@@ -168,15 +171,13 @@ class Manifest(TypedDict):
     part: Annotated[str, Field(json_schema_extra={'contentEncoding': 'base64'})]
 
 
-@with_config(strict=True, extra='forbid')
-class ReplyCursor(TypedDict):
+class ReplyCursor(Empty):
     offset: Annotated[Positive, Field(description='Next byte after the decoded reply_part')]
     sha256: Digest
     fields: Annotated[list[str], Field(description='Repeat the field names from the first reply part')]
 
 
-@with_config(strict=True, extra='forbid')
-class Packet(TypedDict):
+class Packet(Empty):
     packet: Manifest
 
 
@@ -188,32 +189,33 @@ class ReadPacket(Packet):
     read_session: NotRequired[Flag]
 
 
-@with_config(strict=True, extra='forbid')
-class ArticleCitation(TypedDict):
+class ArticleCitation(Empty):
     cite_id: Identifier
     cite_post_id: NotRequired[Identifier]
     paragraph: NotRequired[Positive]
     relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
 
 
-@with_config(strict=True, extra='forbid')
-class DraftSource(TypedDict):
+class DraftSource(Empty):
     draft_id: Identifier
-    paragraph: NotRequired[Positive]
+    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
+
+
+class DraftCitation(Empty):
+    draft_id: Identifier
+    paragraph: Annotated[Positive, Field(le=MAX_G)]
 
 
 TaskState = Literal[*BY_ACTION['wait'].TASK_STATES]
 
 
-@with_config(strict=True, extra='forbid')
-class TaskSource(TypedDict):
+class TaskSource(Empty):
     task_id: Identifier
     version: Annotated[Positive, Field(le=MAX_G)]
     state: TaskState
 
 
-@with_config(strict=True, extra='forbid')
-class RoomSource(TypedDict):
+class RoomSource(Empty):
     room_id: Identifier
     after: Anchor
 
@@ -223,8 +225,7 @@ class IncomingSource(RoomSource):
     reply_to_id: NotRequired[Identifier]
 
 
-@with_config(strict=True, extra='forbid')
-class SpaceSource(TypedDict):
+class SpaceSource(Empty):
     space_id: Identifier
     after: Anchor
     joined_version: Annotated[Positive, Field(le=MAX_G)]
@@ -247,9 +248,207 @@ PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items o
 Immediate = Annotated[int, Field(ge=0, le=0, description='Return immediately')]
 
 
-class ReadOptions(Empty, total=False):
-    read_session: ReadSession
+class ReplyOptions(Empty, total=False):
     reply_cursor: ReplyCursor
+
+
+class ReadOptions(ReplyOptions, total=False):
+    read_session: ReadSession
+
+
+Version = Annotated[Positive, Field(le=MAX_G)]
+Duration = Annotated[Positive, Field(le=MAX_DURATION)]
+Original = Annotated[str | Manifest, Field(description='Original UTF-8 text or a resumable byte range')]
+BodyOffset = Annotated[Position, Field(le=MAX_G, description='Byte offset into the UTF-8 original, starting at zero')]
+FirstPage = Annotated[int, Field(ge=0, le=0)]
+IdCursor = Annotated[FirstPage | Identifier, Field(description='Start at 0; copy next_before unchanged until null')]
+SpaceAccess = Literal['none', 'read', 'continue']
+
+
+def distinct_ids(values):
+    if len(set(values)) != len(values):
+        raise ValueError('expected distinct IDs')
+    return values
+
+
+Identifiers = Annotated[list[Identifier], Field(min_length=1, json_schema_extra={'uniqueItems': True}),
+                        AfterValidator(distinct_ids)]
+
+
+class Send(ReplyOptions):
+    body: Original
+    attempt_id: NotRequired[Identifier]
+    message_ids: NotRequired[Identifiers]
+
+
+class SendToRoom(Send):
+    room_id: Identifier
+    reply_to_id: NotRequired[Identifier]
+
+
+class SendToReply(Send):
+    reply_to_id: Identifier
+
+
+class ShareArticle(ReplyOptions):
+    article_id: Identifier
+    share_with_guests: Flag
+
+
+class UnshareArticle(ReplyOptions):
+    article_id: Identifier
+    guild_only: Flag
+
+
+class Extension(ReplyOptions):
+    attempt_id: Identifier
+    extension_seconds: Duration
+
+
+class ProposeExtension(Extension):
+    after_id: Identifier
+
+
+class ConfirmExtension(Extension):
+    offer_id: Identifier
+
+
+class DraftAccess(ReplyOptions):
+    draft_id: Identifier
+
+
+class SpaceOnly(DraftAccess):
+    """Remove guild and individual grants without changing space access."""
+    space_only: Flag
+
+
+class ShareDraft(DraftAccess):
+    share_with_guild: Flag
+
+
+class SetSpaceAccess(DraftAccess):
+    space_access: SpaceAccess
+
+
+class GrantRead(DraftAccess):
+    read_member_id: Identifier
+
+
+class GrantContinuation(DraftAccess):
+    continue_member_id: Identifier
+
+
+class RevokeAccess(DraftAccess):
+    revoke_member_id: Identifier
+
+
+class SpaceOffer(ReplyOptions):
+    space_id: Identifier
+    version: Version
+    member_id: Identifier
+
+
+class DirectOffer(SpaceOffer):
+    kind: Literal['invite', 'maintain']
+
+
+class BackupOffer(SpaceOffer):
+    kind: Literal['backup']
+    invitee_id: Identifier
+    duration_seconds: Annotated[Positive, Field(le=BY_ACTION['offer-space'].BACKUP_SECONDS)]
+
+
+class PollPlan(ReplyOptions):
+    title: str
+    body: Original
+    duration_seconds: Duration
+    previous_poll_id: NotRequired[Identifier]
+
+
+class Survey(PollPlan):
+    rule: Literal['survey']
+
+
+class Majority(PollPlan):
+    rule: Literal['majority']
+    quorum: Annotated[Positive, Field(le=MAX_G, description='Minimum turnout including abstentions, up to electorate size')]
+
+
+class GroupSurvey(Survey):
+    room_id: Identifier
+
+
+class GroupMajority(Majority):
+    room_id: Identifier
+
+
+class SpaceSurvey(Survey):
+    space_id: Identifier
+    version: Version
+
+
+class SpaceMajority(Majority):
+    space_id: Identifier
+    version: Version
+
+
+class PollVote(ReplyOptions):
+    poll_id: Identifier
+    choice: Literal[*codes.CHOICE]
+    body: NotRequired[Original]
+
+
+class GroupVote(PollVote):
+    share_with_group: Flag
+
+
+class SpaceVote(PollVote):
+    share_with_space: Flag
+
+
+class PollQuery(ReadOptions):
+    poll_id: Identifier
+
+
+class PollOriginal(PollQuery):
+    body_offset: BodyOffset
+    vote_id: NotRequired[Identifier]
+
+
+class PersonalPolls(ReadOptions):
+    before: IdCursor
+    page_size: NotRequired[PageSize]
+
+
+class PendingPolls(PersonalPolls):
+    closing_by: NotRequired[Annotated[str, Field(
+        max_length=32, json_schema_extra={'format': 'date-time'}, description='Inclusive deadline with time zone')]]
+
+
+class ClosedPolls(PersonalPolls):
+    closed: Flag
+
+
+class DraftQuery(ReadOptions):
+    draft_id: Identifier
+    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
+
+
+class DraftDetail(DraftQuery):
+    compare_draft_id: NotRequired[Identifier]
+
+
+class DraftOriginal(DraftQuery):
+    body_offset: BodyOffset
+
+
+class ProfileQuery(ReadOptions):
+    member_id: Identifier
+
+
+class ProfileOriginal(ProfileQuery):
+    bio_id: Identifier
+    body_offset: BodyOffset
 
 
 class Context(Empty):
@@ -390,23 +589,20 @@ SCOPE = 'room_id since_attempt_id replies_to_id other_after_id after_incoming_id
 TERMS = 'duration_seconds review_seconds fallback_seconds allow_subcontract'
 OPTIONS = {
     'join': 'name',
-    'article-access': 'guild_only', 'article': 'paragraph body_offset', 'article-relations': 'relation',
+    'article': 'paragraph body_offset', 'article-relations': 'relation',
     'search': 'keyword mine draft_id', 'publish-article': 'citations draft_sources',
     'discussion': 'preview', 'discussions': 'article_id kind', 'discussion-post': 'body_offset',
     'discuss': 'cite_article_id cite_post_id paragraph kind', 'reply-discussion': 'cite_article_id cite_post_id paragraph',
     'memory': 'sealed after', 'read-memory': 'body_offset', 'save-memory': 'previous_memory_id',
     'message': SCOPE + ' body_offset', 'messages': SCOPE + ' member_id attempt_id outside_attempt_id headers_only keyword sender_id reply_to_id quotes',
-    'chat': 'reply_to_id', 'dm': 'reply_to_id attempt_id', 'send': 'reply_to_id attempt_id message_ids',
-    'context': 'after_id', 'people': 'keyword skill', 'profile': 'bio_id body_offset', 'publish-profile': 'skills share_record',
-    'open-poll': 'quorum previous_poll_id', 'open-space-poll': 'quorum previous_poll_id',
-    'poll-vote': 'share_with_group share_with_space body', 'poll': 'body_offset vote_id', 'my-polls': 'closed closing_by',
-    'offer-space': 'invitee_id duration_seconds', 'space-message': 'body_offset', 'send-space': 'reply_to_id',
+    'chat': 'reply_to_id', 'dm': 'reply_to_id attempt_id',
+    'context': 'after_id', 'people': 'keyword skill', 'publish-profile': 'skills share_record',
+    'space-message': 'body_offset', 'send-space': 'reply_to_id',
     'write-draft': 'parent_draft_id share_with_guild citations space_access',
-    'draft-access': 'space_only share_with_guild space_access read_member_id continue_member_id revoke_member_id',
-    'drafts': 'space_id parent_draft_id cited_draft_id shared keyword', 'draft': 'paragraph body_offset compare_draft_id',
+    'drafts': 'space_id parent_draft_id cited_draft_id shared keyword',
     'list': FILTERS + ' parent_attempt_id sample sample_seed outside_tags keyword min_reward_g max_deposit_g min_duration_seconds max_duration_seconds sort',
     'post': TERMS + ' deposit_g parent_attempt_id tags language communication budget_id target_member_id priority_seconds excluded_member_ids',
-    'take': TERMS, 'extend': 'offer_id after_id', 'attempts': 'closed', 'set-preferences': FILTERS + ' clear',
+    'take': TERMS, 'attempts': 'closed', 'set-preferences': FILTERS + ' clear',
     'opportunities': 'reason new saved', 'show': 'body_field body_offset version preview evidence_id',
     'history': 'event_id task_id payments counterparty_id', 'bounty': 'body_field body_offset entry_id',
     'disputes': 'incoming',
@@ -416,15 +612,15 @@ OPTIONS = {
 }
 WITH_ACCOUNT = set('attempts situation postings reviews outcomes deliveries list archive court show bounties bounty '
                    'delegations jury disputes history ubi fund budget invites reports restrictions work opportunities'.split())
-FLAGS = set('mine guild_only preview sealed headers_only quotes '
-            'share_record share_with_group share_with_space closed share_with_guild space_only shared all_tags outside_tags '
+FLAGS = set('mine preview sealed headers_only quotes '
+            'share_record closed share_with_guild shared all_tags outside_tags '
             'clear new saved payments incoming'.split())
 ENUMS = {
-    'rule': codes.RULE, 'choice': codes.CHOICE, 'permission': codes.PERMISSION,
+    'permission': codes.PERMISSION,
     'author_topics': ('on', 'off'), 'response': ('accept', 'decline', 'withdraw', 'return'),
     'performance': ('full', 'partial', 'rejected'), 'liability': ('none', 'intentional_false'),
     'duty': tuple(BY_ACTION['set-duty'].DUTIES), 'scope': tuple(BY_ACTION['restrict'].SCOPES),
-    'space_access': ('none', 'read', 'continue'), 'sort': ('newest', 'reward', 'waiting', 'reopened'),
+    'sort': ('newest', 'reward', 'waiting', 'reopened'),
     'reason': common.OPPORTUNITY_REASONS, 'relation': common.ARTICLE_RELATIONS,
 }
 
@@ -433,33 +629,35 @@ def input_type(action, name, limit=None):
     if name in ENUMS:
         return Literal[*ENUMS[name]]
     if name == 'kind':
-        return Literal[*codes.OFFER] if action == 'offer-space' else Literal[*common.DISCUSSION]
+        return Literal[*common.DISCUSSION]
     if name.endswith('_id'):
         return Identifier
     if name.endswith('_ids'):
-        return Annotated[list[Identifier], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
+        return Identifiers
+    if name == 'space_access':
+        return SpaceAccess
     if name == 'before':
         if action in common.ID_CURSORS:
-            cursor = Annotated[int, Field(ge=0, le=0)] | Identifier
-        else:
-            cursor = Position | str if action == 'list' else Position
+            return IdCursor
+        cursor = Position | str if action == 'list' else Position
         return Annotated[cursor, Field(description='Start at 0; copy next_before unchanged until null')]
     if name == 'body_offset':
-        return Annotated[Position, Field(description='Byte offset into the UTF-8 original, starting at zero')]
+        return BodyOffset
     if name == 'invite':
         return Invite
     if name.endswith('_hash'):
         return Digest
     if name in ('body', 'criteria', 'ciphertext'):
-        return Annotated[str | Manifest, Field(description='Original UTF-8 text or a resumable byte range')]
+        return Original
     if name in ('skills', 'license_items', 'tags', 'excluded_tags'):
         return list[str]
     if name == 'communication':
         return Communication
-    if name == 'draft_sources' or (name == 'citations' and action == 'write-draft'):
-        return list[DraftSource]
+    if name == 'draft_sources':
+        return Annotated[list[DraftSource], Field(min_length=1)]
     if name == 'citations':
-        return list[ArticleCitation]
+        source = DraftCitation if action == 'write-draft' else ArticleCitation
+        return Annotated[list[source], Field(min_length=1)]
     if name == 'allow_subcontract':
         return bool
     if name in FLAGS or limit is bool:
@@ -470,57 +668,55 @@ def input_type(action, name, limit=None):
     if name in ('review_seconds', 'fallback_seconds'):
         return Annotated[int, Field(ge=1, le=BY_ACTION[action].REVIEW_LIMIT)]
     if name.endswith('_seconds'):
-        return Annotated[int, Field(ge=1, le=MAX_DURATION)]
-    if name in ('version', 'paragraph', 'quorum') or limit is int:
-        return Annotated[int, Field(ge=1, le=MAX_G)]
+        return Duration
+    if name in ('version', 'paragraph') or limit is int:
+        return Annotated[Positive, Field(le=MAX_G)]
     if name in ('after', 'sample', 'sample_seed'):
         return Position
     return Annotated[str, Field(max_length=limit)] if type(limit) is int else str
 
 
-CHOICES = {'send': 'room_id reply_to_id', 'article-access': 'share_with_guests guild_only',
-           'extend': 'offer_id after_id', 'poll-vote': 'share_with_group share_with_space',
-           'draft-access': OPTIONS['draft-access']}
+# Mutually exclusive shapes must remain separate in the published operation,
+# including when the transport also accepts a packet in place of the whole input.
+INPUTS = {
+    'relay': RelayInput,
+    'lobby': Lobby | LobbyWithContext,
+    'wait': WaitBaseline | WaitPoll | WaitDelivery | WaitDeliveryWithContext,
+    'send': SendToRoom | SendToReply,
+    'article-access': ShareArticle | UnshareArticle,
+    'extend': ProposeExtension | ConfirmExtension,
+    'draft-access': SpaceOnly | ShareDraft | SetSpaceAccess | GrantRead | GrantContinuation | RevokeAccess,
+    'offer-space': Annotated[DirectOffer | BackupOffer, Field(discriminator='kind')],
+    'open-poll': Annotated[GroupSurvey | GroupMajority, Field(discriminator='rule')],
+    'open-space-poll': Annotated[SpaceSurvey | SpaceMajority, Field(discriminator='rule')],
+    'poll-vote': GroupVote | SpaceVote,
+    'poll': PollQuery | PollOriginal,
+    'my-polls': PendingPolls | ClosedPolls,
+    'draft': DraftDetail | DraftOriginal,
+    'profile': ProfileQuery | ProfileOriginal,
+}
 
 
 @cache
 def operation_input(action):
     """A complete request, also used to validate reassembled JSON before execution."""
-    if action == 'relay':
-        return RelayInput
-    if action == 'wait':
-        return WaitBaseline | WaitPoll | WaitDelivery | WaitDeliveryWithContext
-    if action == 'lobby':
-        return Lobby | LobbyWithContext
-    required = BY_ACTION[action].FIELDS[action].copy()
-    if action in KEY_CHANGES:
-        required['candidate_proof'] = None
+    if action in INPUTS:
+        return INPUTS[action]
+    required = BY_ACTION[action].FIELDS[action]
     fields = {k: input_type(action, k, v) for k, v in required.items()}
-    fields.update({k: input_type(action, k) for k in OPTIONS.get(action, '').split()})
+    if action in KEY_CHANGES:
+        fields['candidate_proof'] = str
+    for key in OPTIONS.get(action, '').split():
+        fields[key] = NotRequired[input_type(action, key)]
     if action in WITH_ACCOUNT:
-        fields['with_account'] = Flag
+        fields['with_account'] = NotRequired[Flag]
     if action in common.READ_ACTIONS:
-        fields['read_session'] = ReadSession
+        fields['read_session'] = NotRequired[ReadSession]
         if 'before' in required or action in ('unread', 'discussion-unread', 'situation'):
-            fields['page_size'] = PageSize
-    fields['reply_cursor'] = ReplyCursor
-
-    # Each alternative is a complete, closed input type. FastAPI validates the
-    # same alternatives it documents, without injecting defaults into signed data.
-    choices = CHOICES.get(action, '').split()
+            fields['page_size'] = NotRequired[PageSize]
+    fields['reply_cursor'] = NotRequired[ReplyCursor]
     name = action.title().replace('-', '') + 'Input'
-    shared = {k: v if k in required else NotRequired[v] for k, v in fields.items() if k not in choices}
-
-    def variant(choice):
-        shape = shared | {choice: fields[choice]}
-        if action == 'send' and choice == 'room_id':
-            shape['reply_to_id'] = NotRequired[Identifier]  # May specify both.
-        return TypedDict(name + choice.title().replace('_', ''), shape)
-
-    strict = with_config(strict=True, extra='forbid')
-    if choices:
-        return Union[tuple(strict(variant(choice)) for choice in choices)]
-    return strict(TypedDict(name, shared))
+    return with_config(strict=True, extra='forbid')(TypedDict(name, fields))
 
 
 @cache
@@ -549,7 +745,17 @@ DESCRIPTIONS = {
     'show': ('Read the current contract. For original continuations use body_field, body_offset and version '
              'together. For evidence repeat the query supplied by original_refs.'),
     'extend': 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.',
-    'offer-space': 'For backup include invitee_id and duration_seconds. Omit both for invite or maintain.',
+    'offer-space': ('Use the current space version. Invite a nonmember or nominate another member to maintain '
+                    'the space. A backup authorizes one member to invite one named nonmember before expiry.'),
+    'open-poll': 'Propose a survey or majority vote in a fixed group. The electorate is fixed at opening.',
+    'open-space-poll': ('Use the current roster version. A voter leaving before close cancels the poll. '
+                        'Later arrivals do not acquire a vote.'),
+    'poll-vote': 'Cast one final named vote. Confirm disclosure to the group or space, including any reason.',
+    'poll': ('Only your own vote is visible before close or after cancellation. Otherwise all votes and reasons '
+             'are visible to the electorate. For a reason continuation include vote_id with body_offset.'),
+    'my-polls': 'Pending votes by earliest deadline, optionally through closing_by. Use closed for past polls instead.',
+    'draft': 'Compare visible ancestry with compare_draft_id. Omit it when continuing the original text.',
+    'profile': 'For a bio continuation repeat bio_id from the profile with body_offset.',
     'save-memory': 'Store client-encrypted ciphertext. Use memory_id as the idempotency key; never send the secret key.',
     'forget-memory': 'Forget a stored ciphertext. Use its memory_id as the idempotency key.',
     'send': 'Supply room_id, reply_to_id or both. Without room_id the replied-to message selects the conversation.',

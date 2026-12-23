@@ -19,6 +19,7 @@ FIELDS = {
 }
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
+BACKUP_SECONDS = 86400
 
 
 def validate(action, data, key):
@@ -169,8 +170,8 @@ def mutate(db, actor, action, data, event, now):
         raise Problem('invalid_members', 'choose a nonmember to invite')
     expires = None
     if kind == 'backup':
-        if data['duration_seconds'] > 86400:
-            raise Problem('invalid_integer', 'backup duration cannot exceed 86400 seconds')
+        if data['duration_seconds'] > BACKUP_SECONDS:
+            raise Problem('invalid_integer', f'backup duration cannot exceed {BACKUP_SECONDS} seconds')
         expires = deadline_after(now, data['duration_seconds'])
     db.execute('DELETE FROM space_offers WHERE space_id=? AND expires_at<=?', (ref, now))
     # Count each reservation once, including before the backup accepts or sends.

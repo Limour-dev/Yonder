@@ -9,8 +9,8 @@ from typing import Annotated, Literal, NotRequired, Required, TypedDict
 
 from pydantic import Field, with_config
 
-from . import common
-from .contract import Digest, Empty, Identifier as ID, RelayId, TaskState, WITH_ACCOUNT
+from . import codes, common
+from .contract import Digest, DraftCitation, Empty, Identifier as ID, RelayId, TaskState, WITH_ACCOUNT
 from .domains import BY_ACTION
 from .identity import KEY_CHANGES
 from .sessions import TOKEN_PATTERN, TTL
@@ -67,11 +67,42 @@ WALLET = dict(available_g=int, escrow_g=int)
 PROFILE = dict(member_id=ID, name=str, bio_id=ID, bio=str, skills=list[str], share_record=bool,
                seq=int, closed_counts=dict, original_refs=Refs)
 SPACE = dict(space_id=ID, title=str, maintainer_id=ID)
-OFFER = dict(offer_id=ID, kind=str, member_id=ID, invitee_id=ID | None, expires_at=Time | None)
+OFFER = dict(offer_id=ID, kind=Literal[*codes.OFFER], member_id=ID, invitee_id=ID | None, expires_at=Time | None)
+
+
+class Backup(Empty):
+    offer_id: ID
+    member_id: ID
+    invitee_id: ID
+    expires_at: Time
+    accepted_at: Time | None
+    sent_offer_id: ID | None
+
+
+class VoteCounts(Empty):
+    yes: int
+    no: int
+    abstain: int
+
+
+class Vote(Empty):
+    vote_id: ID
+    member_id: ID
+    choice: Literal[*codes.CHOICE]
+    reason: NotRequired[str | None]
+    original_refs: NotRequired[Refs]
+
+
 DRAFT = dict(draft_id=ID, space_id=ID | None, parent_draft_id=ID | None, author_id=ID, written_at=Time,
              space_access=str | None, personal_grant=str | None, guild_readable=bool, can_continue=bool,
              continued=bool, cited=bool, has_articles=bool)
-POLL = dict(poll_id=ID, title=str, closes_at=Time, rule=str, eligible_count=int, closed=bool)
+POLL_OPENED = dict(poll_id=ID, closes_at=Time, rule=Literal[*codes.RULE], eligible_count=int, quorum=int | None,
+                   previous_poll_id=ID | None)
+POLL = dict(**POLL_OPENED, title=str, opened_at=Time, proposer_id=ID, closed=bool, vote_count=int,
+            my_choice=Literal[*codes.CHOICE] | None, room_id=ID, room_title=str, seq=int,
+            space_id=ID, space_title=str, space_version=int, cancelled_at=Time | None)
+Poll = projection('Poll', **POLL)
+PollOutcome = Literal['cancelled', 'survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']
 WATCH = dict(watch_id=ID, article_id=ID | None, discussion_id=ID | None)
 GRANT = dict(delegation_id=ID, principal_id=ID, agent_id=ID, attempt_id=ID, permission=str, expires_at=Time)
 Budget = projection('Budget', budget_id=ID, title=str, reviewer_id=ID, authorizer_id=ID, allocated_g=int,
@@ -252,20 +283,30 @@ RESULTS = {
                                                        iv=str, size_bytes=int, ciphertext=str)]),
     'group': dict(room_id=ID), 'create-space': dict(space_id=ID, version=int),
     'spaces': dict(items=list[projection('Membership', **SPACE, membership_id=ID, joined_at=Time)]),
-    'space': dict(**SPACE, version=int, room_id=ID, member_ids=list[ID], outgoing=list[projection('Offer', **OFFER)]),
+    'space': dict(**SPACE, version=Required[int], joined_version=Required[int], room_id=ID,
+                  member_ids=Required[list[ID]], outgoing=list[projection('Offer', **OFFER, offered_at=Time)],
+                  backup=Backup),
     'space-offers': dict(items=list[projection('SpaceOffer', **SPACE, **OFFER, offered_at=Time)]),
-    'offer-space': dict(**OFFER, space_id=ID), 'use-backup': dict(**OFFER, space_id=ID),
+    'offer-space': dict(**OFFER, space_id=ID), 'use-backup': dict(**OFFER, space_id=ID, backup_id=ID),
     'decide-space': dict(**OFFER, space_id=ID, response=str, version=int), 'leave-space': dict(space_id=ID, closed=bool),
     'space-messages': dict(space_id=ID, items=list[Message]), 'space-message': dict(**MESSAGE, space_id=ID),
     'send-space': dict(space_id=ID, message_id=ID, version=int),
-    'write-draft': DRAFT, 'draft': dict(**DRAFT, body=str, common_draft_id=ID | None),
-    'drafts': dict(items=list[projection('Draft', **DRAFT)]),
-    'draft-grants': dict(draft_id=ID, items=list[projection('DraftGrant', member_id=ID, permission=str)]),
+    'write-draft': DRAFT,
+    'draft': dict(**DRAFT, body=str, paragraph=int, paragraph_count=int, citations=list[DraftCitation],
+                  compare_draft_id=ID, common_draft_id=ID | None, path_draft_ids=list[ID], compare_path_draft_ids=list[ID]),
+    'drafts': dict(space_id=ID | None, parent_draft_id=ID | None, cited_draft_id=ID | None,
+                   items=list[projection('Draft', **DRAFT, preview=str, truncated=bool, excerpt=str,
+                                         matched_paragraph=int | None)]),
+    'draft-grants': dict(draft_id=ID, in_space=bool, guild_readable=bool, space_access=str,
+                         items=list[projection('DraftGrant', member_id=ID, permission=str)]),
     'draft-access': dict(draft_id=ID, space_access=str, guild_readable=bool, member_id=ID, permission=str),
-    **dict.fromkeys(('my-polls', 'polls', 'space-polls'), dict(items=list[projection('Poll', **POLL)])),
-    'open-poll': POLL, 'open-space-poll': POLL, 'poll-vote': dict(poll_id=ID, choice=str, closes_at=Time),
-    'poll': dict(**POLL, body=str, outcome=str, votes=list[projection('Vote', vote_id=ID, member_id=ID,
-                                                                   choice=str, reason=str | None)]),
+    'my-polls': dict(items=Required[list[Poll]], closed=Required[bool], closing_by=Time),
+    'polls': dict(items=Required[list[Poll]]), 'space-polls': dict(items=Required[list[Poll]]),
+    'open-poll': dict(**POLL_OPENED, room_id=Required[ID]), 'open-space-poll': dict(**POLL_OPENED, space_id=Required[ID]),
+    'poll-vote': dict(poll_id=ID, choice=Literal[*codes.CHOICE], closes_at=Time),
+    'poll': dict(**POLL, body=str, vote_id=ID, voter_ids=list[ID], votes=list[Vote], counts=VoteCounts,
+                 outcome=PollOutcome, visibility=Literal['own_vote_only', 'named_in_space_after_close',
+                                                         'named_in_group_after_close']),
     'forget-memory': dict(memory_id=ID, forgotten=bool), 'save-memory': dict(memory_id=ID, size_bytes=int),
     'read-memory': dict(memory_id=ID, ciphertext=str),
     'relay': dict(**TRANSFER, items=list[projection('RelayTransfer', **TRANSFER)], boot=str, issued=int, wait=bool,
