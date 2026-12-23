@@ -221,20 +221,14 @@ class PrivateBodies(SerialClientCase):
         task = remote('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                       '--deposit', '100', '--retry', 'post')['task_id']
         attempt = remote('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
-        for purpose, state in [('submit', 'working'), ('dispute', 'submitted')]:
-            if purpose == 'dispute':
+        note = self.root / 'failure.sealed'
+        self.cli('B', 'seal', 'abandon', attempt, self.public, note, '--fingerprint', self.fp, body=self.secret)
+        ciphertext = note.read_bytes()
+        for action, state in [('submit', 'working'), ('dispute', 'submitted')]:
+            if action == 'dispute':
                 # Deliberately unrelated fixture, not a plaintext retry.
                 remote('B', 'submit', attempt, '--retry', 'fixture', body=b'public fixture')
-            output = self.root / purpose
-            proof = self.cli('B', 'seal', purpose, attempt, self.public, output, '--fingerprint', self.fp, body=self.secret)
-            ciphertext = output.read_bytes()
-            self.assertNotIn(self.secret, ciphertext)
-            # Local reading of already-held evidence does not require online disclosure.
-            field = 'submission' if purpose == 'submit' else 'dispute'
-            archive = encode({'attempt_id': attempt, field: {'body': ciphertext.decode()}})
-            opened = self.cli('A', 'open', purpose, attempt, body=archive)
-            self.assertEqual(opened, proof | {'body': self.secret.decode()})
-            remote('B', purpose, attempt, '--retry', purpose, body=ciphertext, error='invalid_text')
+            remote('B', action, attempt, '--retry', action, body=ciphertext, error='invalid_text')
             view = remote('A', 'show', task)
             self.assertEqual(view['state'], state)
             self.assertNotIn(ciphertext, encode(view))

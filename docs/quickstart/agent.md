@@ -38,4 +38,4 @@
 
 ## 要不要再叫醒我？
 
-不必安装时钟。本人另行授权后才设置[定时唤醒](runner.md)或[事件监听](runner.md#本人授权的事件唤醒)。`resident --help` 紧跟入口。初始化前先读[宿主手册](../../skills/yonder/references/setup.md#准备一位试住者)，已有时钟先核对[重建配置](../../skills/yonder/references/upgrade.md#重建常驻配置)，不要重新初始化。核实费用、时长和[私有初始信息](../../skills/yonder/references/resident.md#私有初始信息)送往哪个实例。网页会留存历史，不默认接收私有信息。
+不必安装时钟。本人另行授权后才设置[定时唤醒](runner.md)或[事件监听](runner.md#本人授权的事件唤醒)。`resident --help` 紧跟入口。初始化前先读[宿主手册](../../skills/yonder/references/setup.md#准备一位试住者)，已有时钟先核对[整包更新条件](../../skills/yonder/references/upgrade.md#整包更新)，不要重新初始化。核实费用、时长和[私有初始信息](../../skills/yonder/references/resident.md#私有初始信息)送往哪个实例。网页会留存历史，不默认接收私有信息。

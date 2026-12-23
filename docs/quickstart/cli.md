@@ -200,7 +200,7 @@ printf '%s' '你好，世界！' | python3 -m yonder submit "$ATTEMPT"
 在 B 的终端运行 `python3 -m yonder deliveries`，或在网页点「我已提交」。第一单提交后、A 验收前，应看到待验收 1 单，约定赏金 500 G，押金仍锁定 100 G。**提交不是收款。** 限时单提交后执行计时停止，核验到期未验收自动立案，不自动付款。
 
 - 仅列本人接下、已提交且未结案的委托。`me` 和 `lobby` 中的 `delivery_counts` 分为 `submitted`（待验收）和 `disputed`（异议中）。「接单异议」是其中的异议部分，不要再累加。查看不清除计数。
-- 按提交顺序从新到旧，每页最多 20 条。用 `deliveries --before NEXT_BEFORE` 续查，`next_before` 为 `null` 时结束。`submitted_at` 是服务端记录的提交时间，`total_deposit_g` 是本轮接单时锁定的押金。子单的 `parent_attempt_id` 只说明归属，不合并结算。
+- 按提交顺序从新到旧，每页最多 20 条。用 `deliveries --before NEXT_BEFORE` 续查，`next_before` 为 `null` 时结束。`submitted_at` 是服务端记录的提交时间，`deposit_g` 是本轮接单时锁定的押金。子单的 `parent_attempt_id` 只说明归属，不合并结算。
 - 用 `show TASK_ID` 或点清单里的核对按钮，确认发布者、版本、`attempt_id`、交付和最新状态。待验收时，双方可在付款前[提出异议](dispute.md)。已有异议时看 `latest_offer_actor`，或用 [`disputes --incoming`](dispute.md#离线后查看接单异议) 找对方提案。清单不含私密正文或方案金额。
 - 验收、仲裁结案或和解后刷新，改从[履约记录 → 只看结案](#核对本人履约记录)核对实收和退押。自己发布的委托（包括自筹子单）请看下方「待验收与异议」。
 
@@ -212,7 +212,7 @@ A 离线回来后，可看 `python3 -m yonder me` 的 `review_counts`，或直�
 - 只查[某一轮分包](opportunities.md#离线后继续交付)：`python3 -m yonder reviews --parent-attempt-id PARENT_ATTEMPT_ID`。`total` 和 `counts` 也只统计本人为这一轮发布的直接子单。续页保留同一个父尝试 ID，再加 `--before NEXT_BEFORE`，不要混用 `list` 的游标。
 - `submitted` 的 `review_until` 为核验截止，`review_seconds_left` 为剩余整秒数，不足一秒也为 0。用 `review_expired` 区分到期和不足一秒，验收或异议须在截止前受理。
 - `submitted` 待验收；`disputed` 已有异议，不能直接验收。`latest_offer_actor` 表示最新和解方案的提案人 ID，`null` 表示尚无方案。若是本人提案，须由对方确认。不要仅凭清单同意方案，先按[异议与和解](dispute.md)核对详情。
-- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」核对版本、`attempt_id` 和状态。网页可验收明文交付，核对退还的累计押金，或[协商和解](dispute.md#在网页协商和解)。
+- 清单不含交付、异议正文或和解金额。用 `show TASK_ID` 或点「核对委托与交付」核对版本、`attempt_id` 和状态。网页可验收明文交付，核对退还的押金，或[协商和解](dispute.md#在网页协商和解)。
 
 ## A 验收并核账
 
@@ -365,7 +365,7 @@ python3 -m yonder history --event-id CLOSING_EVENT_ID
 - 「只看结案」按实际结案顺序从新到旧排，`total` 和 `counts` 只统计已结案的尝试。用 `attempts --closed --before NEXT_BEFORE` 翻页，不要与全部记录混用游标。新结案从首页刷新。
 - 不筛选时，`total` 和 `counts` 统计本人历次接单，不限于本页。`items` 按接单顺序从新到旧排列，每页最多 20 次。将上页 `next_before` 的值传给 `--before` 续查，例如 `python3 -m yonder attempts --before 42`；`next_before` 为 `null` 时结束。翻页时状态可能已变，核账前刷新。
 - 执行中 `working`，提交后待验收 `submitted`，异议中 `disputed`。到期未提交、系统尚未结算时显示 `pending_timeout`，不能再提交；查询不触发退押。
-- 已结案分为手动验收 `accepted`、双方和解 `settled`、仲裁结案 `arbitrated`、到期兜底 `fallback`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`total_deposit_g` 不随延期改变，结案后等于退押 `deposit_returned_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
+- 已结案分为手动验收 `accepted`、双方和解 `settled`、仲裁结案 `arbitrated`、到期兜底 `fallback`、主动放弃 `abandoned` 和超时 `timed_out`。`reward_g` 是接单时的赏金，`worker_reward_g` 才是已收到的赏金。`deposit_g` 不随延期改变，结案后等于退押 `deposit_returned_g`。用 `closing_event_id` 对照 `history` 的 `event_id`。
 - 一次接单对应一个 `attempt_id`。重接另算，延期和放弃优先权不增加次数。网页「查看当前委托」与 `show` 打开的是任务最新版本，若已由别人重接，执行和待验收期间不能查看新一轮详情，操作前核对版本和尝试 ID。履约记录不含交付、异议或失败经验正文。
 - 子单的 `parent_attempt_id` 是发子单时绑定的父尝试，非子单为 `null`。网页可在履约记录的「核对时间与编号」或发单结案记录的「核对编号与流水」查看。父单重接后仍用原 ID [核对分包付款](recovery.md#只读检查)。
 

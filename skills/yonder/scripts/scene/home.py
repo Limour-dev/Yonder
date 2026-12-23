@@ -117,7 +117,7 @@ def library(action, r):
 
 
 def assessment(record):
-    counts = record.get('closed_counts', record.get('counts'))
+    counts = record.get('closed_counts')
     if counts is not None:
         summary = '　'.join(f'{STATES[k]} {n} 次' for k, n in counts.items() if n)
         yield '  ' + (summary or '这几栏还没有记录。')

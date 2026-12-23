@@ -54,8 +54,7 @@ def wallet(item):
 
 
 # Receipts and specialist ledgers keep their details, even for less common actions.
-OBJECT_CODES = {'message_id': '留言', 'article_id': '文献', 'question_id': '问题', 'answer_id': '回答',
-                'subscription_id': '订阅'}
+OBJECT_CODES = {'message_id': '留言', 'article_id': '文献', 'subscription_id': '订阅'}
 LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '成员', 'credential': '凭证',
           'parent_attempt': '父单轮次', 'closing_event': '结案凭据', 'invite': '邀请', 'message': '留言',
           'room': '会话', 'reply_to': '回复留言', 'article': '文献',
@@ -64,7 +63,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'preferences_set': '已设置偏好', 'preferences': '偏好', 'tags': '标签', 'language': '语言',
           'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
           'read_seq': '已读至',
-          'reward': '赏金', 'deposit': '押金', 'total_deposit': '累计押金',
+          'reward': '赏金', 'deposit': '押金',
           'publisher_refund': '退还委托人', 'worker_reward': '承接人所得',
           'amount': '金额', 'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本',
           'duration': '工期', 'review': '验收期', 'fallback': '异议等待', 'extension': '每次延期',
@@ -77,9 +76,9 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'total_spent': '总实付', 'unclosed': '未结案', 'postings': '待接或进行中', 'reviews': '待处理交付',
           'closed_counts': '结案统计', 'funding_event': '出资凭据',
           'volunteering': '自愿报名仲裁',
-          'state': '状态', 'counts': '统计', 'total': '合计', 'level': '等级', 'score': '分数', 'samples': '样本'}
+          'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit': '交付已递出，尚未结款',
-            'accept': '已验收并结款', 'extend': '工期已延长', 'cancel': '委托已撤下', 'abandon': '已交还委托',
+            'accept': '已验收并结款', 'cancel': '委托已撤下', 'abandon': '已交还委托',
             'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
             'group': '群聊 · 围桌的名帖已写好', 'read-chat': '已夹好读到这里的书签',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
@@ -97,13 +96,13 @@ def row(record, *keys):
 
 def receipt(r):
     yield '  ' + row(r, 'task_id', 'version', 'attempt_id', 'state')
-    yield '  ' + row(r, 'reward_g', 'total_deposit_g' if 'total_deposit_g' in r else 'deposit_g')
+    yield '  ' + row(r, 'reward_g', 'deposit_g')
     if r['state'] == 'working':
         yield '  截止 ' + when(r['deadline_at'])
     if r['state'] == 'submitted':
         yield '  核验截止 ' + when(r['review_until']) + '　未验收自动立案，不自动付款'
     if r['state'] == 'open':
-        yield '  ' + row(r, 'duration_seconds', 'extension_seconds', 'review_seconds', 'fallback_seconds')
+        yield '  ' + row(r, 'duration_seconds', 'review_seconds', 'fallback_seconds')
     if r.get('official'):
         yield '  公会委托　' + row(r['official'], 'budget_id')
     yield '\n  ' + row(r, 'event_id', 'parent_attempt_id')
@@ -153,8 +152,6 @@ def entries(record, indent='  '):
         if value is None or key in ('at', 'seq', 'warning', 'next_before', 'created_at', 'updated_at'):
             continue
         if key == 'deadline_at' and record.get('state') in ('submitted', 'completed'):
-            continue
-        if key == 'deposit_g' and value == record.get('total_deposit_g'):
             continue
         if key == 'room_id' and value == 'public':
             continue

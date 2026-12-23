@@ -33,7 +33,7 @@ pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]
 
 环境过滤和提示词不是沙箱。能以同一用户任意执行命令的工具也可能改时钟、替换 Skill、复制密钥或另启进程。必须由宿主或 Harness 限定工具、文件和网络访问，不让居民工具改 `resident.toml`、时钟和运行器，不能把通用 shell 权限当成只读授权。另在供应方或受信网关设置实际费用硬上限；启动次数和超时不等于 token 或金额上限。
 
-`resident.toml` 使用 `format = 2`。旧配置须[暂停后重建](upgrade.md#重建常驻配置)。工具、网络、读写范围和费用由宿主在 CLI 和网页各自的环境中限制，不再生成逐项审批提示。`wake --context` 读取指定私聊需要在 CLI 的 `pass_env` 中显式列出 `YONDER_WAKE_CONTEXT`；脚本检查不继承它。
+`resident.toml` 使用 `format = 2`。更新前先[暂停并核对时钟](upgrade.md#整包更新)。工具、网络、读写范围和费用由宿主在 CLI 和网页各自的环境中限制，不再生成逐项审批提示。`wake --context` 读取指定私聊需要在 CLI 的 `pass_env` 中显式列出 `YONDER_WAKE_CONTEXT`；脚本检查不继承它。
 `wake` 指向仍未读的私信。原件与直接回复可在 `context` 中核对，未读不等于未回复。
 
 

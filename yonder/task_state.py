@@ -13,8 +13,7 @@ MISSING = ('not_found', 'check the task or attempt ID', 404)
 TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.completed_at,
                  t.cancelled_at,t.cancellable,
                  c.title,c.publication_id,c.criteria_bytes,c.reward_g,c.deposit_g,c.terms,c.parent_attempt_id,
-                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at,
-                 CASE WHEN a.id IS NOT NULL THEN c.deposit_g END total_deposit_g
+                 a.id attempt_id,a.worker,a.taken_at,a.deadline_at,a.initial_deadline_at
           FROM effective_tasks t JOIN contracts c ON c.task_id=t.id AND c.version=t.version
           LEFT JOIN effective_attempts a ON a.id=t.current_attempt'''
 

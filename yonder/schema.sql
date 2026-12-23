@@ -615,7 +615,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 16), -- codes.TRANSFER
+    kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,7,8,9,10,11,12,13,14,15,16)), -- codes.TRANSFER
     reference INTEGER NOT NULL,
     source INTEGER NOT NULL REFERENCES accounts(id),
     destination INTEGER NOT NULL REFERENCES accounts(id),

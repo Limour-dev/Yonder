@@ -84,10 +84,10 @@ const looksSealed = body => body.trimStart().startsWith('yonder:hpke:');
 function settlementScope(terms, items) {
   return items.length ? `非独占使用权仅授 ${terms.license_rule.beneficiary_id}，仅限：${JSON.stringify(items)}` : '全退初赏，不授权';
 }
-function distribution({publisher_refund_g, worker_reward_g, total_deposit_g, extras_refund_g}) {
+function distribution({publisher_refund_g, worker_reward_g, deposit_g, extras_refund_g}) {
   const source = `${task.terms.official ? '公款' : '发布者'}退款 ${money(publisher_refund_g)}`;
   const extras = extras_refund_g ? ` · 追加款退源 ${money(extras_refund_g)}` : '';
-  return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(total_deposit_g)}${extras}`;
+  return `${source} · 接单者实收赏金 ${money(worker_reward_g)} · 退押 ${money(deposit_g)}${extras}`;
 }
 
 function verdictText({performance, initial_paid_g, license_items, liability}) {
@@ -118,8 +118,8 @@ function renderArbitration(row, details) {
     details.append(text('small', `初审截止 ${row.dispute.initial_until}（不含） · 期满未决也可申诉`));
   }
   if (info.panel_formed === false) details.append(text('p', '独立志愿者不足三人，本轮未组成裁判席。'));
-  for (const d of info.departures ?? []) {
-    details.append(text('small', `${d.case_id === case_id ? '本轮' : '初审'} · ${d.juror} ${d.action === 'recuse' ? '回避' : '被补选替换'} → ${d.successor ?? '空缺'} · 收据 ${d.event_id}`));
+  for (const d of info.departures) {
+    details.append(text('small', `${d.case_id === case_id ? '本轮' : '初审'} · ${d.juror} 回避 → ${d.successor ?? '空缺'} · 收据 ${d.event_id}`));
   }
   if (info.initial) {
     const {decision_id, publisher_refund_g, appeal_until} = info.initial;
@@ -163,11 +163,10 @@ function renderNegotiation(row) {
   $('negotiation').hidden = !dispute && !(submission && state === 'submitted');
   if ($('negotiation').hidden) return;
 
-  const sealedReason = dispute && looksSealed(dispute.body);
   const actor = id => `${id === row.publisher ? '发布者' : '接单者'}${id === member ? '（你）' : ''} ${id}`;
   if (dispute) {
     details.append(text('small', `${dispute.actor ? actor(dispute.actor) : '系统立案'} · 异议 ${dispute.event_id}`),
-      text('pre', sealedReason ? '疑似加密异议理由，请用 CLI 核对。' : dispute.body));
+      text('pre', dispute.body));
     if (row.auto_release && state === 'disputed') {
       const timer = row.auto_release;
       details.append(text('p', `${timer.due ? '已到期，等待结算' : '当前自动结算时间'} ${timer.release_at} · ${timer.basis === 'fallback' ? '按约兜底' : '无新多数按初裁'} · ${distribution(timer)}`));
@@ -181,10 +180,6 @@ function renderNegotiation(row) {
     } else details.append(text('p', '暂无和解方案。'));
   }
   if (state === 'completed' || row.auto_release?.due) return;
-  if (looksSealed(submission.body) || sealedReason) {
-    details.append(text('p', '涉及疑似密文，请用 CLI 核对并处理异议与和解。'));
-    return;
-  }
   if (state === 'submitted') {
     if (row.review_expired) return;
     $('dispute').hidden = false;
@@ -372,8 +367,7 @@ async function show(task_id, expectedAttempt) {
   renderClosing(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
-    `赏金 ${money(row.reward_g)} · 初始押金 ${money(row.deposit_g)}` +
-    (row.total_deposit_g ? ` · 累计押金 ${money(row.total_deposit_g)}` : '');
+    `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)}`;
   if (row.terms.sponsored_g) $('amounts').textContent += ` · 含公众追加 ${money(row.terms.sponsored_g)}`;
   if (row.sponsorship_open) $('amounts').textContent += ' · 追加赏金请用本人 CLI sponsor';
   $('taskLabels').textContent = taskLabels(row.terms);
@@ -381,8 +375,7 @@ async function show(task_id, expectedAttempt) {
   showCommunication(row.terms.communication);
   $('delivery').hidden = !row.submission;
   $('submittedAt').textContent = row.submission ? `尝试 ${row.attempt_id} · 提交于 ${row.submission.submitted_at} · ${states[row.state]}` : '';
-  const sealed = row.submission && looksSealed(row.submission.body);
-  $('body').textContent = sealed ? '疑似加密交付。请用 CLI 解密、核对并验收，不要向网页提供解密私钥。' : row.submission?.body || '';
+  $('body').textContent = row.submission?.body || '';
   const deadline = row.deadline_at ? (row.state === 'working' ? ` · 执行截止 ${row.deadline_at}` : ' · 执行已停表') : '';
   $('terms').textContent = signedTerms(row) + deadline;
   if (row.state === 'open') $('terms').textContent += ` · 待接截止 ${row.terms.open_until}`;
@@ -423,7 +416,7 @@ async function show(task_id, expectedAttempt) {
   $('withdrawal').hidden = !row.can_abandon;
   $('staleReview').hidden = true;
   $('accept').disabled = $('submitDispute').disabled = false;
-  $('accept').hidden = sealed || row.review_expired || row.state !== 'submitted' || member !== row.publisher || !row.submission;
+  $('accept').hidden = row.review_expired || row.state !== 'submitted' || member !== row.publisher || !row.submission;
   renderNegotiation(row);
   renderAccount(row.account, row.wallet);
   renderExtension(row);
@@ -459,7 +452,7 @@ function commit(action, data, prompt) {
 function receiptMessage(action, receipt) {
   if (action === 'extend') {
     if (receipt.after_id) return `已提议延期至 ${receipt.proposed_deadline_at}，等待对方确认 · 当时截止 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
-    return `已为尝试 ${receipt.attempt_id} 延期 · 押金仍为 ${money(receipt.total_deposit_g)} ` +
+    return `已为尝试 ${receipt.attempt_id} 延期 · 押金仍为 ${money(receipt.deposit_g)} ` +
       `· 延期至 ${receipt.deadline_at} · 收据 ${receipt.event_id}`;
   }
   if (action === 'abandon') {
@@ -505,12 +498,12 @@ $('abandon').onsubmit = event => {
   const body = event.target.elements.body.value;
   if (!body.trim()) return notice('请填写非空白的失败经验。');
   if (looksSealed(body)) return notice('疑似密文，请用 CLI 核对并发送。');
-  const {attempt_id, deadline_at, total_deposit_g, terms} = task;
+  const {attempt_id, deadline_at, deposit_g, terms} = task;
   commit('abandon', {attempt_id, body}, `确认主动放弃尝试 ${attempt_id}？不可撤销，经验不能修改。\n` +
-    `累计押金 ${money(total_deposit_g)}，须在 ${deadline_at} 前由服务端受理。${abandonRule()}` +
+    `押金 ${money(deposit_g)}，须在 ${deadline_at} 前由服务端受理。${abandonRule()}` +
     (terms.subcontract ? '\n已发布的子单仍须独立履约和结算。' : ''));
 };
 $('accept').onclick = () => commit('accept', {attempt_id: task.attempt_id},
-  `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.total_deposit_g)}？` +
+  `确认已核对尝试 ${task.attempt_id} 的交付，支付 ${money(task.reward_g)} 并退还押金 ${money(task.deposit_g)}？` +
   `\n授 ${task.terms.license_rule.beneficiary_id} 整份交付的非独占使用权。` +
   '\n验收后立即结算，双方不能再提出异议。');

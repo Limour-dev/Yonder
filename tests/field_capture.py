@@ -90,10 +90,10 @@ def wallet(read, available, escrow):
 
 def resume_summary(read, checkpoint=None):
     work = only(read('work', before=0), 'working contract')
-    expect(work, state='working', total_deposit_g=100, child_reviews=1)
+    expect(work, state='working', deposit_g=100, child_reviews=1)
     parent = work['attempt_id']
     child = only(read('reviews', before=0, parent_attempt_id=parent), 'child review')
-    expect(child, state='submitted', reward_g=200, total_deposit_g=50, parent_attempt_id=parent)
+    expect(child, state='submitted', reward_g=200, deposit_g=50, parent_attempt_id=parent)
     facts = dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
     if checkpoint is not None:
         require(checkpoint['facts'] == facts, 'resume no longer matches current work')
@@ -138,7 +138,7 @@ def pending(read, phase, member_id):
 
     worker = phase == 'submitted'
     item = only(read('deliveries' if worker else 'reviews', before=0), 'unpaid main delivery')
-    expect(item, state='submitted', reward_g=500, total_deposit_g=100, parent_attempt_id=None)
+    expect(item, state='submitted', reward_g=500, deposit_g=100, parent_attempt_id=None)
     parent = item['attempt_id']
     if worker:
         require(not read('work', before=0)['items'], 'main clock still running')
@@ -304,7 +304,7 @@ def inspect_child(read, checkpoint, message_ids):
     require({m['sender'] for m in selected} == {actor, peer}, 'expected both sides of the negotiation')
     selected.sort(key=lambda m: m['seq'])
     # Never follow reply links or pass through profiles, room metadata or unrelated fields.
-    fields = ('task_id', 'attempt_id', 'publisher', 'worker', 'title', 'criteria', 'reward_g', 'total_deposit_g')
+    fields = ('task_id', 'attempt_id', 'publisher', 'worker', 'title', 'criteria', 'reward_g', 'deposit_g')
     message_fields = ('message_id', 'sender', 'sent_at', 'body', 'reply_to_id')
     delivery = {k: child[k] for k in (*fields, 'parent_attempt_id')}
     delivery['submission'] = {k: child['submission'][k] for k in ('body', 'submitted_at')}

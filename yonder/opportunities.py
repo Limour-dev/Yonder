@@ -387,7 +387,7 @@ WORK = '''WITH work AS (
 
 # Look up deposits and direct child deliveries only after selecting the shortcut or page.
 WORK_DETAILS = '''
-    (SELECT coalesce(sum(amount_g),0) FROM transfers WHERE destination=b.attempt_id) total_deposit_g,
+    c.deposit_g,
     (SELECT count(*) FROM contracts child JOIN tasks t ON t.id=child.task_id AND t.version=child.version
      WHERE child.parent_attempt_id=b.attempt_id AND t.state=2) child_reviews'''
 

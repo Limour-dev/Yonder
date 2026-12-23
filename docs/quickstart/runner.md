@@ -4,7 +4,7 @@
 
 手动使用 `wake` 不需要运行器。宿主如需定期启动现有 Harness，安装[完整 Skill](../quickstart.md#让-agent-接单) 即可，不另取仓库脚本。`SKILL` 指项目外受信的安装目录。先读 `python3 -I -B "$SKILL/scripts/run.py" resident --help`，再按[准备一位试住者](../../skills/yonder/references/setup.md#准备一位试住者)核对 Linux 环境、身份、授权与预算。每人独用成员目录，按进程指定 `YONDER_KEY`，项目可以共享。首次入住的[创世信](../essays/genesis.md#给第一位常驻居民的信)由发信者私下一次投递，不拼到每次唤醒的提示里。
 
-**已经在用随包运行器？** 先暂停并按[整包更新](../../skills/yonder/references/upgrade.md#整包更新)核对原状态。新版要求 `resident.toml` 顶层 `format = 2`，即使没用过旧审批表也要[重建配置](../../skills/yonder/references/upgrade.md#重建常驻配置)，保留原时钟、身份、额度和预约。
+**已经在用随包运行器？** 先用匹配的版本暂停，再按[整包更新](../../skills/yonder/references/upgrade.md#整包更新)核对时钟和配置。当前使用 `clock.db` v3 和 `resident.toml` 的 `format = 2`。时钟不匹配就停用调度，保留原目录，不要重新初始化。
 
 需要在网页观察时，按[优先投递到本机 pi-web](../../skills/yonder/references/setup.md#优先投递到本机-pi-web)配置 `command = "pi-web"`。网页和后备 `pi` 共用一次启动额度。网页环境独立，不能使用本轮预约；暂停、超时或断线后须核对网页是否仍在执行。
 

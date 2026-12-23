@@ -183,7 +183,10 @@ class Writes(SerialClientCase):
         task = self.cli('A', 'post', 'Translation', '--criteria', 'full text', '--reward', '20')['task_id']
         self.cli('B', 'show', task)
         attempt = self.cli('B', 'take', task)['attempt_id']
-        self.cli('A', 'extend', attempt, '--after-id', attempt, '--seconds', '120')
+        self.assertIn('最多可提议延期', self.skill('B', 'show', task))
+        proposal = self.skill('A', 'extend', attempt, '--after-id', attempt, '--seconds', '120')
+        self.assertIn('对方确认前仍按原截止', proposal)
+        self.assertIn('尚未生效', self.skill('B', 'show', task))
         work, = json.loads(self.skill('B', '--brief', 'work'))['items']
         job = self.skill('B', 'work')
         self.assertIn('submit ' + work['attempt_id'], job)
@@ -209,6 +212,8 @@ class Writes(SerialClientCase):
         self.assertIn('new tide', hall)
         self.assertNotIn('new tide', self.skill('B', 'lobby', '--chat-limit', '0'))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        offer = self.cli('B', 'show', task)['next_extension']['offer_id']
+        self.assertIn('已确认延期 120 秒', self.skill('B', 'extend', attempt, '--offer-id', offer, '--seconds', '120'))
         self.cli('B', 'submit', attempt, body=b'complete')
         self.assertIn('等你核验', self.skill('A', 'wake'))
         self.assertIn('等对方核验', self.skill('B', 'wake'))

@@ -91,11 +91,8 @@ def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
-    # Even a table-free v1 config relied on implicit per-session instructions.
-    if (type(cfg.get('format')) is not int or cfg['format'] != 2 or
-            cfg.keys() & {'behavior', 'live', 'permissions', 'capabilities', 'resources'}):
-        raise ValueError('unsupported resident.toml; pause, rebuild with format = 2 per references/upgrade.md, '
-                         'then run resident check; keep clock.db')
+    if type(cfg.get('format')) is not int or cfg['format'] != 2:
+        raise ValueError('expected format = 2 in resident.toml')
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN

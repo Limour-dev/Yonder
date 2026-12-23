@@ -1,4 +1,4 @@
-"""Offline single-recipient envelopes for the existing private text fields."""
+"""Offline single-recipient envelopes for private failure notes."""
 
 import base64
 import json
@@ -75,19 +75,10 @@ def seal(data, stream):
     return {'ciphertext_sha256': digest(body)}
 
 
-def extract(result, purpose, attempt):
-    if purpose == 'abandon':
-        [row] = [item for item in result['items'] if item['attempt_id'] == attempt]
-    else:
-        if result['attempt_id'] != attempt:
-            raise ValueError('wrong attempt')
-        row = result['submission' if purpose == 'submit' else 'dispute']
-    return row['body']
-
-
 def unseal(paths, purpose, attempt, stream):
-    page = read_input(stream)
-    body = extract(json.loads(page, object_pairs_hook=unique_fields), purpose, attempt)
+    page = json.loads(read_input(stream), object_pairs_hook=unique_fields)
+    [note] = [item for item in page['items'] if item['attempt_id'] == attempt]
+    body = note['body']
     ciphertext = decode_sealed(body)
     member = paths.load()
     if member is None:

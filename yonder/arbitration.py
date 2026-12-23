@@ -2,7 +2,6 @@
 
 import json
 
-from .codes import ACTIONS
 from .common import deadline_after, encode
 from .outages import tick
 from . import jury_pool, originals
@@ -212,9 +211,7 @@ def details(db, row, actor, now):
         info['ballots'] = votes
     info['panel_formed'] = bool(db.execute('SELECT 1 FROM arbitration_seats WHERE attempt_id=? AND case_id=?',
                                            (attempt, case['case_id'])).fetchone())
-    info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.action,e.actor,e.created_at,s.case_id
+    info['departures'] = [dict(r) for r in db.execute('''SELECT d.*,e.created_at,s.case_id
         FROM seat_departures d JOIN events e ON e.id=d.event_id JOIN arbitration_seats s USING(attempt_id,juror)
         WHERE d.attempt_id=? ORDER BY d.rowid''', (attempt,))]
-    for departure in info['departures']:
-        departure['action'] = ACTIONS[departure['action']]
     return {'arbitration': info}

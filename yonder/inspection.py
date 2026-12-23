@@ -85,9 +85,9 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         due = tick(db, now)
         timers = db.execute(f'''
             SELECT count(*) AS active_count, min(deadline_at) AS earliest_deadline_at,
-                   coalesce(sum(total_deposit_g), 0) AS active_deposit_g,
+                   coalesce(sum(deposit_g), 0) AS active_deposit_g,
                    count(*) FILTER (WHERE deadline_at <= :now) AS due_count,
-                   coalesce(sum(total_deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
+                   coalesce(sum(deposit_g) FILTER (WHERE deadline_at <= :now), 0) AS due_deposit_g
             FROM ({ACTIVE})''', {'now': due}).fetchone()
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers)}
         report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]

@@ -63,7 +63,7 @@ CLASSIFIED = ''', mine AS (
 # an earlier worker (even the same member) never earned a later round's pay.
 DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
                     EXISTS(SELECT 1 FROM contracts WHERE parent_attempt_id=m.attempt_id) has_children,
-                    c.deposit_g total_deposit_g,
+                    c.deposit_g,
                     coalesce(p.amount_g,0) worker_reward_g,coalesce(b.amount_g,0) deposit_returned_g
              FROM mine m JOIN contracts c ON c.task_id=m.task_id AND c.version=m.version
              LEFT JOIN transfers p ON p.kind=3 AND p.reference=m.task_id AND p.event_id=m.closing_event_id
@@ -75,7 +75,7 @@ DETAILS = '''SELECT m.*,c.title,c.reward_g,c.parent_attempt_id,
 INSPECT = '''WITH taken AS (
     SELECT id attempt_id,task_id,version,deadline_at FROM effective_attempts WHERE id=?
 ) ''' + CLASSIFIED + f'''
-    SELECT a.state,a.version,a.deadline_at,a.total_deposit_g,a.deposit_returned_g,
+    SELECT a.state,a.version,a.deadline_at,a.deposit_g,a.deposit_returned_g,
            a.parent_attempt_id,a.worker_reward_g,
            c.version reopened_version,c.reward_g reopened_reward_g
     FROM ({DETAILS}) a LEFT JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version+1
@@ -285,7 +285,7 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
              )
              SELECT p.*,
                     a.worker,c.title,c.reward_g,c.parent_attempt_id,c.terms,
-                    c.deposit_g total_deposit_g,
+                    c.deposit_g,
                     e.actor latest_offer_actor
              FROM batch p
              JOIN attempts a ON a.id=p.attempt_id

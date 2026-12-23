@@ -584,7 +584,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'work')['total'], 0)
         self.cli('C', 'submit', claim, '--retry', 'submit', body=b'private delivery')
         delivery, = self.cli('C', 'deliveries', '--before', '0')['items']
-        self.assertEqual((delivery['attempt_id'], delivery['parent_attempt_id'], delivery['total_deposit_g']),
+        self.assertEqual((delivery['attempt_id'], delivery['parent_attempt_id'], delivery['deposit_g']),
                          (claim, attempt, 50))
         self.assertNotIn('private delivery', str(delivery))
         review, = self.cli('B', 'reviews', *link)['items']
@@ -618,7 +618,7 @@ class TwoClients(SerialClientCase):
         for actor, amount, expected in [('B', 'publisher_spent_g', 200), ('C', 'deposit_returned_g', 50)]:
             closing = self.cli(actor, 'show', post['task_id'])['closing']
             self.assertEqual((closing['closing_event_id'], closing[amount]), (latest['closing_event_id'], expected))
-        self.assertEqual(latest['deposit_returned_g'], child['total_deposit_g'])
+        self.assertEqual(latest['deposit_returned_g'], child['deposit_g'])
         self.assertEqual(self.cli('B', 'accept', claim, '--retry', 'pay'), paid)
         for actor, owned in (('A', 1000), ('B', 800), ('C', 1200)):
             self.assertEqual(self.cli(actor, 'ubi')['owned_g'], owned)
@@ -758,12 +758,12 @@ class TwoClients(SerialClientCase):
         extend = ['extend', attempt, '--seconds', '300', '--offer-id', proposal['event_id'], '--retry', 'more']
         receipt = self.cli('B', *extend)
         self.assertEqual(receipt['deadline_at'], proposal['proposed_deadline_at'])
-        self.assertEqual(receipt['total_deposit_g'], 100)
+        self.assertEqual(receipt['deposit_g'], 100)
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *extend), receipt)
         active, = self.cli('B', 'work')['items']
-        self.assertEqual((active['attempt_id'], active['deadline_at'], active['total_deposit_g']),
+        self.assertEqual((active['attempt_id'], active['deadline_at'], active['deposit_g']),
                          (attempt, self.compensated(receipt['deadline_at']), 100))
         row = self.cli('A', 'show', task)
         self.assertEqual(row['initial_deadline_at'], self.compensated(claim['deadline_at']))

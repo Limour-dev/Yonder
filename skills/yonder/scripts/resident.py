@@ -41,6 +41,10 @@ def init(paths, preset, owner, work):
             ) STRICT;
             CREATE TABLE reminders (digest BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT, WITHOUT ROWID;
             CREATE INDEX reminders_expiry ON reminders(expires);
+            CREATE TABLE listener (
+                id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, positions TEXT NOT NULL
+            ) STRICT;
+            INSERT INTO listener VALUES (1,0,'{}');
             INSERT INTO clock VALUES (1, 0, 0, 0, 0, 0, NULL, 0);
         ''')
         db.execute(f'PRAGMA user_version={clock.CLOCK_VERSION}')
@@ -207,12 +211,10 @@ def dispatch(args, paths, db, stopping):
             db.execute('UPDATE clock SET paused=?', (action == 'pause',))
             if action == 'pause':
                 db.execute('UPDATE clock SET result=3 WHERE result IN (1,2)')
-                positions.event_table(db)
                 db.execute('UPDATE listener SET generation=generation+1')
         return 0
     if action == 'reset-events':
         with db:
-            positions.event_table(db)
             if not clock.state(db)['paused']:
                 raise ValueError('pause before reset-events')
             db.execute("UPDATE listener SET generation=generation+1, positions='{}'")

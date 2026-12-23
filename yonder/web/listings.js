@@ -121,7 +121,7 @@ function renderLobby(snapshot) {
     reminder.replaceChildren();
     if (current) {
       const remaining = current.remaining_seconds ? `${current.remaining_seconds} 秒` : '不足 1 秒';
-      status.push(`最近截止 ${current.deadline_at}`, `查询时还剩 ${remaining}`, `本轮锁押 ${money(current.total_deposit_g)}`);
+      status.push(`最近截止 ${current.deadline_at}`, `查询时还剩 ${remaining}`, `本轮锁押 ${money(current.deposit_g)}`);
       const open = text('button', '核对当前工作', 'quiet');
       open.onclick = () => run(() => show(current.task_id, current.attempt_id));
       reminder.append(open);

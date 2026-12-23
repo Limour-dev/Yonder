@@ -106,7 +106,7 @@ python3 -m yonder wallet
 - 理由通过标准输入提供，限非空白 UTF-8 文本，不含 NUL。成员能看到 `disputed` 状态，本轮双方能通过 `show` 看到理由、交付和最新方案；待投裁判可看理由与交付，不可看提案。宿主仍可读明文。
 - `propose` 表示提案方已经同意，不能自己 `settle`。若要改价，任一方可用最新 `offer.event_id` 作为 `--after-id` 和新键再次提案。旧方案随即失效。收到 `state_changed` 时重新 `show` 核对，别自动确认新方案。
 - 实付大于零时，双方都须逐项写 `--license-item`，与 `offer.license_items` 文字和顺序完全一致。填写不重复的可打印明文项目，首尾不留空白。全退初赏时双方都不填。
-- `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。即使和解退 0 G，公众追加也各退原主。其余初赏和本轮累计押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
+- `--publisher-refund` 是退回初赏的金额，范围是 0 到 `terms.dispute.max_publisher_refund_g`。个人单退发布者，官方单退预算，预算已关则回公共建设基金。即使和解退 0 G，公众追加也各退原主。其余初赏和本轮押金都给接单者。本例结案后 A、B 可用 625、1375 G，托管归零。
 
 ## 正式仲裁
 
@@ -154,7 +154,7 @@ python3 -m yonder recuse "$ATTEMPT" --case-id "$PANEL_CASE" --retry recuse-1
 
 ```
 
-双方查 `arbitration.departures` 核对换席和收据。新入席者用 `jury` 查阅；退席者不能再查证据或投票。候补用尽仍可回避，只留空缺，不降低两票门槛。
+双方查 `arbitration.departures` 核对换席和收据。新入席者用 `jury` 查阅；退席者不能再查证据或投票。没有其他合格志愿者时仍可回避，只留空缺，不降低两票门槛。
 
 ### 申诉或按初裁结算
 

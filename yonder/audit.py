@@ -184,7 +184,7 @@ class Replay:
         require(source in self.accounts and destination in self.accounts and source != destination,
                 'invalid endpoint', seq)
         require(source == store.ISSUANCE or self.balances[source] >= value, 'overdraft', seq)
-        require((event, codes.TRANSFER[actual_kind], reference, source, destination, value) == (self.event, kind, ref, src, dst, amount),
+        require((event, codes.TRANSFER.get(actual_kind), reference, source, destination, value) == (self.event, kind, ref, src, dst, amount),
                 'receipt mismatch', seq)
         self.seq = seq
         self.balances[source] -= value
@@ -613,7 +613,7 @@ class Replay:
             self.disputes.member(action, actor, data, funding, worker, immediate, self.volunteers)
             if action in ('propose', 'settle'):
                 # Even a superseded proposal is returned verbatim on a retry.
-                split = data['worker_reward_g'], data['total_deposit_g']
+                split = data['worker_reward_g'], data['deposit_g']
                 require(all(type(n) is int for n in split) and
                         split == (stake - data['publisher_refund_g'], locked) and
                         data.get('extras_refund_g', 0) == self.balances[pool] - stake, 'offer split')
@@ -641,14 +641,14 @@ class Replay:
 
         if action == 'accept':
             require(actor == publisher, 'acceptance')
-            refund, payment = 0, data.get('worker_reward_g', data['reward_g'])
+            refund, payment = 0, data['reward_g']
         else:
             refund, payment = data['publisher_refund_g'], data['worker_reward_g']
         by_source = (action in ('settle', 'fallback-dispute') or
                      (action == 'award-dispute' and data['verdict']['performance'] != 'full'))
         extras = sum(entry[3] for entry in self.extras[task]) if by_source else 0
         require(0 <= refund <= stake and data.get('extras_refund_g', 0) == extras and
-                refund + extras + payment == self.balances[pool] and locked == data['total_deposit_g'],
+                refund + extras + payment == self.balances[pool] and locked == data['deposit_g'],
                 'settlement split')
         if refund:
             self.move('return', pool, pool, refund_to, refund)

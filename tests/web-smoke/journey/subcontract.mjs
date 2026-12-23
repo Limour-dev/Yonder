@@ -76,7 +76,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await click('#workReminder button:last-child');
   await check(`q('listSummary').textContent.includes('未提交 1 单') && q('items').textContent.includes('${main.deadline_at}')`);
   await check(`q('items').textContent.includes('查看子单 · 待验收与异议 1') && !q('items').textContent.includes('协调世界时')`);
-  await check(`q('items').textContent.includes('${main.attempt_id}') && q('items').textContent.includes('累计押金 25 G')`);
+  await check(`q('items').textContent.includes('${main.attempt_id}') && q('items').textContent.includes('押金 25 G')`);
   await click('#items button:last-child');
   await check(`q('childJobs').childElementCount === 1 && q('childJobs').textContent.includes('查词')`);
   await check(`!q('submit').elements.body.value`); // No draft after reopening the page.
@@ -86,7 +86,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`q('submit').hidden && !q('submit').elements.body.value`);
   await check(`q('taskId').textContent.includes('父尝试 ${main.attempt_id}') && q('amounts').textContent.includes('赏金 30 G')`);
   const pendingChild = cli(['deliveries'], '', 'C').items[0];
-  assert.deepEqual([pendingChild.attempt_id, pendingChild.total_deposit_g], [lookup.attempt_id, 5]);
+  assert.deepEqual([pendingChild.attempt_id, pendingChild.deposit_g], [lookup.attempt_id, 5]);
   assert.equal(balance('C'), before[2] - 5);
   // B asks C for clarification in their existing DM, not the upstream conversation with A.
   await check(`!q('contactParty').hidden && q('contactParty').textContent === '私聊接单者'`);
@@ -170,7 +170,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await check(`!q('parentContext') && !q('budget') && !q('post').elements.target_member_id.value`);
   assert.equal(cli(['lobby']).work.total, 0);
   const pendingMain = cli(['deliveries']).items[0];
-  assert.deepEqual([pendingMain.attempt_id, pendingMain.total_deposit_g], [main.attempt_id, 25]);
+  assert.deepEqual([pendingMain.attempt_id, pendingMain.deposit_g], [main.attempt_id, 25]);
   assert.equal(balance('B'), before[1] - 30 - 25);
   assert.throws(() => cli(['accept', main.attempt_id, '--retry', 'wrong-publisher'], '', 'C'), /forbidden/);
   assert.equal(cli(['show', job.task_id]).state, 'submitted');

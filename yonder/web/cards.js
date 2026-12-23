@@ -77,10 +77,10 @@ function review(row) {
   }
   const mine = row.worker === member;
   const party = mine ? `发布者 ${row.publisher}` : `接单者 ${row.worker}`;
-  const deposit = mine ? '仍锁定押金' : '累计押金';
+  const deposit = mine ? '仍锁定押金' : '押金';
   const stage = `${new Date(row.submitted_at).toLocaleString()} 提交`;
   node.append(text('span', `${status} · ${stage}`),
-    text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.total_deposit_g)}`),
+    text('small', `约定赏金 ${money(row.reward_g)} · ${deposit} ${money(row.deposit_g)}`),
     text('small', `${party} · v${row.version} · 尝试 ${row.attempt_id}`));
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
   node.append(text('small', '限时委托，执行已停表。请在详情核对条款和交付。'));
@@ -101,7 +101,7 @@ function unfinished(row) {
   const open = text('button', '核对当前工作', 'quiet');
   open.onclick = () => run(() => show(row.task_id, row.attempt_id));
   node.append(text('span', `${workStates[row.state]} · ${limit}`),
-    text('small', `赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)} · 发布者 ${row.publisher}`),
+    text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`),
     text('small', `委托 ${row.task_id} · v${row.version} · 尝试 ${row.attempt_id}`));
   extensionNotice(node, row);
   if (row.parent_attempt_id) node.append(text('small', `子单 · 父尝试 ${row.parent_attempt_id}（独立结算）`));
@@ -188,7 +188,7 @@ function attemptCard(row, currentLink) {
   const node = workEntry(row);
   const when = time => new Date(time).toLocaleString();
   node.append(text('span', `${workStates[row.state]} · v${row.version} · 接单 ${when(row.taken_at)}`),
-    text('small', `约定赏金 ${money(row.reward_g)} · 累计押金 ${money(row.total_deposit_g)}`));
+    text('small', `约定赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)}`));
   if (row.closed_at) {
     node.append(text('span', `结案 ${when(row.closed_at)}`));
     node.append(text('strong', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)}`));

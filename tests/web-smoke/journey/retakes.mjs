@@ -90,10 +90,10 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
     pending.next_extension.offer_id, '--retry', 'another-segment'], '', 'C');
   await click('#retry');
   await check(`q('message').textContent.includes('已提议延期') && q('message').textContent.includes('${pending.next_extension.deadline_at}')`);
-  await check(`q('amounts').textContent.includes('累计押金 20 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
+  await check(`q('amounts').textContent.includes('押金 20 G') && q('terms').textContent.includes('${secondSegment.deadline_at}')`);
   assert.equal(balance('B'), initialB - 20);
   await click('#work');
-  await check(`q('items').textContent.includes('${secondSegment.deadline_at}') && q('items').textContent.includes('累计押金 20 G')`);
+  await check(`q('items').textContent.includes('${secondSegment.deadline_at}') && q('items').textContent.includes('押金 20 G')`);
   await click('#items button');
   await click('#withdrawal summary');
   await evaluate(`q('abandon').elements.body.value = '   '`);
@@ -113,7 +113,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
       throw Error('lost abandonment response');
     }`);
   await click('#abandon button');
-  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('累计押金 20 G') && promptText.includes('无裁全退押')`);
+  await check(`!q('retry').hidden && promptText.includes('${firstRound.attempt_id}') && promptText.includes('押金 20 G') && promptText.includes('无裁全退押')`);
   const reopened = cli(['show', failedId]);
   assert.equal(reopened.version, 2);
   assert.equal(reopened.reward_g, 40);
@@ -164,7 +164,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   const holdFunds = cli(['post', '另单', '--reward', String(balance('B')), '--deposit', '5', '--criteria', '翻译', '--retry', 'reserve']);
   await evaluate(`q('extensionSeconds').value = 5`);
   await click('#extend');
-  await check(`q('message').textContent.includes('已提议延期') && q('amounts').textContent.includes('累计押金 20 G')`);
+  await check(`q('message').textContent.includes('已提议延期') && q('amounts').textContent.includes('押金 20 G')`);
   assert.equal(balance('B'), 0);
   cli(['cancel', holdFunds.task_id, '--version', '1', '--retry', 'release']);
   await evaluate(`q('submit').elements.body.value = '找到出处'`);
@@ -173,7 +173,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await login('C');
   await click('#reviews');
   await click('#items button');
-  await check(`q('extension').hidden && q('amounts').textContent.includes('累计押金 20 G')`);
+  await check(`q('extension').hidden && q('amounts').textContent.includes('押金 20 G')`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; }`);
   assert.deepEqual(cli(['failures', failedId], '', 'C').items.map(note => note.body), ['yonder:hpke:v1:invalid', privateLesson]);
   await check(`q('terms').textContent.includes('failures ${failedId}') && !q('detail').textContent.includes('yonder:hpke:')`);

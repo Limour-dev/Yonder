@@ -211,14 +211,14 @@ def contract_details(db, row):
         contract_visibility='members', delivery_visibility='parties',
         acceptance='manual_before_review_until_else_automatic_case',
         release='pay_reward_and_return_deposit_on_accept',
-        deadline='exclusive_from_take_utc', timeout='return_all_deposits_without_fault',
+        deadline='exclusive_from_take_utc', timeout='return_deposit_without_fault',
         downtime='verified_outages_excluded', timer_stops='on_submit',
         cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
                           no_reopen='refund_all_including_deposit', refund='full_by_source'),
-        abandon=dict(when='working_before_deadline', requires='nonblank_text_max_8192',
-                     visibility='publisher_and_attempt_worker', refund='return_all_deposits_without_fault'),
+        abandon=dict(when='working_before_deadline', requires='nonblank_text',
+                     visibility='publisher_and_attempt_worker', refund='return_deposit_without_fault'),
         extension=dict(when='working_before_deadline', period='append_agreed_seconds_to_deadline',
-                       release='other_party_confirms_latest_offer_id_and_seconds', additional_deposit='none'),
+                       release='other_party_confirms_latest_offer_id_and_seconds'),
         subcontract=False)
     if terms.pop('allow_subcontract'):
         terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
@@ -226,9 +226,9 @@ def contract_details(db, row):
                                     settlement='independent', parent_responsibility='unchanged')
     terms['dispute'] = dict(
         max_publisher_refund_g=initial, allocation_rule='dispute-sources-v1', fallback_refund_g=initial,
-        when='submitted_before_review_until', who='either_party', requires='nonblank_text_max_8192',
+        when='submitted_before_review_until', who='either_party', requires='nonblank_plaintext',
         visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_refund_and_ordered_license_items',
-        worker='remaining_initial_and_all_attempt_deposits',
+        worker='remaining_initial_and_deposit',
         extras='pay_only_on_full_performance_award_else_return_by_source',
         no_agreement='return_by_source_unless_awarded',
         fallback_seconds=terms.pop('fallback_seconds'))

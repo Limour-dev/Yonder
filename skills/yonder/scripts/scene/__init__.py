@@ -94,11 +94,19 @@ def lines(action, r):
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)
-    elif action in ('post', 'take', 'extend', 'submit', 'accept'):
-        yield HEADINGS[action] + '\n'
+    elif action in ('post', 'take', 'extend', 'proxy-extend', 'submit', 'accept'):
+        if action in ('extend', 'proxy-extend'):
+            if 'after_id' in r:
+                yield f"已提议延期至 {when(r['proposed_deadline_at'])}，对方确认前仍按原截止。"
+            else:
+                yield f"已确认延期 {r['extension_seconds']} 秒。"
+        else:
+            yield HEADINGS[action] + '\n'
         yield from receipt(r)
-        book = {'post': 'postings', 'accept': 'outcomes', 'submit': 'deliveries'}.get(action, 'work')
-        yield f"查看 show {r['task_id']}　手札 {book}　回大厅 lobby"
+        yield f"查看 show {r['task_id']}"
+        if action not in ('extend', 'proxy-extend'):
+            book = {'post': 'postings', 'accept': 'outcomes', 'submit': 'deliveries'}.get(action, 'work')
+            yield f'手札 {book}　回大厅 lobby'
     elif action in ('attempts', 'outcomes', 'attempt'):
         yield from adventures(action, r)
     elif action in BOARDS:

@@ -6,7 +6,7 @@ import stat
 from . import policy
 from .settings import config, private
 
-CLOCK_VERSION = 2
+CLOCK_VERSION = 3
 RESULTS = ('new', 'running', 'checking', 'stopping', 'stopped', 'interrupted', 'timeout', 'ok', 'failed', 'launch_error')
 
 

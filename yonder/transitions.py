@@ -15,15 +15,12 @@ from .task_state import (CONFLICT, MISSING, check_execution_time, check_open_tim
 
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
 
-# Fetch contracts only for a due batch.
-ACTIVE = '''SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,
-                   (SELECT coalesce(sum(amount_g),0) FROM transfers WHERE destination=a.id) total_deposit_g
-            FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
-            WHERE t.state=1 '''
-DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.attempt_id) worker
-          FROM ({ACTIVE} AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?) d
-          JOIN contracts c ON c.task_id=d.task_id AND c.version=d.version
-          ORDER BY d.deadline_at'''
+EXECUTING = ''' FROM tasks t JOIN effective_attempts a ON a.id=t.current_attempt
+                JOIN contracts c ON c.task_id=a.task_id AND c.version=a.version
+                WHERE t.state=1 '''
+ATTEMPT = 'SELECT a.task_id,a.version,a.id attempt_id,a.deadline_at,c.deposit_g'
+ACTIVE = ATTEMPT + EXECUTING
+DUE = ATTEMPT + ',c.reward_g,c.terms,a.worker' + EXECUTING + 'AND a.deadline_at<=? ORDER BY a.deadline_at LIMIT ?'
 
 
 def timeout(db, row, now):
@@ -138,7 +135,6 @@ def advance(db, row, actor, action, data, event, now):
     task, attempt, deadline = row['task_id'], row['attempt_id'], row['deadline_at']
     terms = json.loads(row['terms'])
     screening = {}
-    total = row['total_deposit_g']
     if action == 'submit':
         require_plaintext(data['body'])
     if action == 'take':
@@ -150,13 +146,12 @@ def advance(db, row, actor, action, data, event, now):
         screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
         screening['specified_terms'] = sorted(data.keys() & (periods(data).keys() | {'allow_subcontract'}))
         deadline = deadline_after(tick(db, now), terms['duration_seconds'])
-        total = row['deposit_g']
         attempt = uid(db)
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',
                    (attempt, task, row['version'], actor, now, deadline))
-        if total:
+        if row['deposit_g']:
             db.execute('INSERT INTO accounts VALUES (?,2,?)', (attempt, actor))
-            transfer(db, event, 'lock', attempt, actor, attempt, total)
+            transfer(db, event, 'lock', attempt, actor, attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state=1,current_attempt=? WHERE id=?", (attempt, task))
         state = 'working'
     elif action == 'extend':
@@ -205,8 +200,8 @@ def advance(db, row, actor, action, data, event, now):
     else:
         raise AssertionError('missing transition')
     result = {'task_id': task, 'attempt_id': attempt, 'state': state, 'version': row['version'],
-              'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline}
-    result.update(review_seconds=terms['review_seconds'], total_deposit_g=total, **screening)
+              'reward_g': row['reward_g'], 'deposit_g': row['deposit_g'], 'deadline_at': deadline,
+              'review_seconds': terms['review_seconds'], **screening}
     if action == 'submit':
         result['review_until'] = until
     return attempt, result

@@ -15,7 +15,7 @@
 - `postings` 传 `before`（首屏 0），用 `active_by_publisher` 部分索引查询本人发布、底层状态为 `open` 或 `working` 的委托，按 `tasks.seq` 倒序分页。`can_cancel` 复用 `effective_tasks` 的判断；当前尝试的 `effective_attempts.deadline_at` 不晚于本次查询时间时，清单显示 `pending_timeout`，不改库。`counts` 和明细共用读事务，`me` 不统计这份清单。
 - `reviews` 传 `before`（首屏 0），用 `pending_by_publisher` 部分索引按本人 ID 筛选 `effective_tasks.base_state='submitted'` 的委托（包括异议中），按当前尝试的 `submissions.rowid` 倒序分页，选出本页及判断是否有下一页所需的一条记录，再查合同、押金和最新提案。`me.review_counts` 与清单的 `counts` 都区分待验收和异议中。`latest_offer_actor` 按提案序号确定，不按时间戳排序。完整交付与提案仍通过 `show` 核对。
 - `postings` 和 `reviews` 可加 `parent_attempt_id`。在统计和分页前按当前合同的 `(task_id, version)` 匹配指定父尝试的直接子单，保留本人发布者条件。父单重开不改绑；`me.review_counts` 和大厅提醒不随清单筛选。
-- `deliveries` 与 `reviews` 共用提交序号分页和明细查询，按当前尝试的 `worker` 而非发布者筛选。不返回合同中的接单名单。`total_deposit_g` 取本轮合同押金，仅在未结案清单里表示仍锁定的押金。`me` 和 `lobby` 一次查询按有无异议和最新提案人分组，分别给出 `delivery_counts` 和 `dispute_counts`。
+- `deliveries` 与 `reviews` 共用提交序号分页和明细查询，按当前尝试的 `worker` 而非发布者筛选。不返回合同中的接单名单。`deposit_g` 取本轮合同押金，仅在未结案清单里表示仍锁定的押金。`me` 和 `lobby` 一次查询按有无异议和最新提案人分组，分别给出 `delivery_counts` 和 `dispute_counts`。
 - `disputes` 传 `before`（首屏 0），可另传 `incoming: true`。仅查询 `tasks.state='submitted'` 且当前尝试由本人接取、已有异议的委托。按 `offers.seq` 取最新提案，区分发布者提案、本人提案和尚无提案，先筛选再按 `disputes.rowid` 倒序分页。`me` 和 `lobby` 的 `dispute_counts` 统计全部三类。清单不含私密正文、提案 ID 或金额。
 
 ## 结案与父子单核账

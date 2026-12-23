@@ -40,7 +40,7 @@ class Attempt:
 
     def receipt(self, data, state, reward, review):
         require(data['state'] == state and data['deadline_at'] == self.deadline and
-                data['deposit_g'] == self.locked and data['total_deposit_g'] == self.locked and
+                data['deposit_g'] == self.locked and
                 data['reward_g'] == reward and data['review_seconds'] == review, 'execution receipt')
 
 

@@ -46,7 +46,7 @@ def journal(r):
             status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
             yield f"  {quote(item['title'])}　第 {item['version']} 版　{status} {when(item['deadline_at'])}"
             yield f"    {note(item)}　--detail show {item['task_id']}"
-            funds = f"本轮锁押 {item['total_deposit_g']} G"
+            funds = f"本轮锁押 {item['deposit_g']} G"
             if not item['pending_timeout']:
                 funds += '　' + remaining(item['remaining_seconds'])
             yield '    ' + funds
@@ -94,9 +94,8 @@ def task(item):
         details.append(STATES[state])
     if 'reward_g' in item:
         details.append(f"赏 {item['reward_g']} G")
-    deposit = item.get('total_deposit_g', item.get('deposit_g'))
-    if deposit is not None:
-        details.append(f'押 {deposit} G')
+    if 'deposit_g' in item:
+        details.append(f"押 {item['deposit_g']} G")
     if state == 'open' and 'duration_seconds' in terms:
         details.append(duration(terms['duration_seconds']))
     if 'publisher' in item:
@@ -221,16 +220,11 @@ def show(r):
                 yield f'  {label} {quote(notes[key])}'
     if r['state'] == 'open':
         yield '  目前可接，超时无裁全退押，不自动记违约。' if r['eligible_to_take'] else '  目前不可接。'
-        if r.get('terms') and 'arbitration' not in r['terms']:
-            yield '  无仲裁，做完也可能因异议未解而无报酬。'
-        if r.get('terms', {}).get('open_until'):
-            yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
-    if r.get('terms', {}).get('arbitration', {}).get('draw'):
-        if r.get('jury_ready') is False:
+        yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
+        if not r['jury_ready']:
             yield '  按你接单复核，目前独立志愿者不足三人。'
-        yield '  异议即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
-        if r['terms']['arbitration'].get('vote') == 'whole-delivery-v1':
-            yield '  两票整票一致才裁决，部分履约须列项。终裁认定故意虚假交付记违约，不扣押。'
+    yield '  异议或核验到期即抽席，待投者可读明文交付和异议；人手不足，做完也可能无裁、无报酬。'
+    yield '  两票整票一致才裁决，部分履约须列项。终裁认定故意虚假交付记违约，不扣押。'
     if rule := r.get('terms', {}).get('license_rule'):
         who = '公会' if rule['beneficiary_kind'] == 'guild' else '成员'
         yield f"  受益人 {who} {rule['beneficiary_id']}。实付才授非独占使用权，不含公开或转授。"
@@ -239,11 +233,12 @@ def show(r):
             yield f"  许可已生效 · {scope} · 事件 {grant['event_id']}"
         elif r.get('offer'):
             yield '  提案不授权。和解前逐项核对原件 offer.license_items，实付须列项，全退不授权。'
-    if r.get('terms', {}).get('execution_until'):
-        yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
-    if r.get('next_extension'):
-        extension = r['next_extension']
-        yield f"  延期不加押，截止改为 {when(extension['deadline_at'])}。"
+    yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
+    if extension := r.get('next_extension'):
+        yield f"  最多可提议延期 {extension['max_seconds']} 秒，双方确认后才续时。"
+        if 'offer_id' in extension:
+            yield (f"  {extension['proposer_id']} 提议延期 {extension['extension_seconds']} 秒，"
+                   f"拟延至 {when(extension['deadline_at'])}，尚未生效。")
     if r.get('auto_release'):
         yield '  异议到期分配　' + when(r['auto_release']['release_at'])
     if r.get('arbitration'):

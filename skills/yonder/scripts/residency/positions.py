@@ -3,17 +3,7 @@ import json
 
 
 def pause_generation(db):
-    # Older clocks have no listener table until first pause or subscription.
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='listener'").fetchone():
-        return 0
     return db.execute('SELECT generation FROM listener').fetchone()[0]
-
-
-def event_table(db):
-    # Additive, private host state. Existing v2 clocks, appointments and counters stay intact.
-    db.execute('''CREATE TABLE IF NOT EXISTS listener (
-                  id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, positions TEXT NOT NULL) STRICT''')
-    db.execute("INSERT OR IGNORE INTO listener VALUES (1,0,'{}')")
 
 
 class EventPositions:
@@ -21,9 +11,7 @@ class EventPositions:
 
     def __init__(self, db, owner, sources):
         self.db, self.owner = db, owner
-        with db:
-            event_table(db)
-            self.generation, raw = db.execute('SELECT generation,positions FROM listener').fetchone()
+        self.generation, raw = db.execute('SELECT generation,positions FROM listener').fetchone()
         saved = json.loads(raw)
         self.previous = {key: saved.get(key) for key in sources}
 

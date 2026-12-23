@@ -24,8 +24,10 @@ ACTIONS = (
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward')
-TRANSFER = ('fund', 'return', 'lock', 'pay', 'grant', 'forfeit', 'forfeit_refund', 'ubi', 'gift', 'sponsor',
-            'sponsor_refund', 'release_budget', 'bounty_fund', 'bounty_pay', 'bounty_refund', 'seed_fund', 'allocate')
+TRANSFER = {0: 'fund', 1: 'return', 2: 'lock', 3: 'pay', 4: 'grant', 7: 'ubi', 8: 'gift', 9: 'sponsor',
+            10: 'sponsor_refund', 11: 'release_budget', 12: 'bounty_fund', 13: 'bounty_pay', 14: 'bounty_refund',
+            15: 'seed_fund', 16: 'allocate'}
+TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 TASK = ('open', 'working', 'submitted', 'completed', 'cancelled')
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')

@@ -21,10 +21,10 @@ def membership(commands):
     verify.add_argument('public', type=Path, help='node or recipient public key file')
     verify.add_argument('--fingerprint', required=True, help='independently verified public key SHA-256')
     verify.add_argument('--private', action='store_true', help='require matching member or RPC node private key')
-    seal = commands.add_parser('seal', help='encrypt UTF-8 stdin locally (only abandon accepts ciphertext online)')
-    unseal = commands.add_parser('open', help='decrypt one body locally from show or failures JSON on stdin')
+    seal = commands.add_parser('seal', help='encrypt a failure note locally from UTF-8 stdin')
+    unseal = commands.add_parser('open', help='decrypt one note locally from failures JSON on stdin')
     for command in (seal, unseal):
-        command.add_argument('purpose', choices=('submit', 'abandon', 'dispute'))
+        command.add_argument('purpose', choices=('abandon',))
         command.add_argument('attempt_id')
     seal.add_argument('public', type=Path, help='recipient public key file')
     seal.add_argument('output', type=Path, help='new ciphertext file; keep for retries')

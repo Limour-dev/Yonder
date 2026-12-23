@@ -27,7 +27,7 @@ def allocation(row, refund, *, full=False):
     # A zero-refund offer is still a settlement, not a finding of full performance.
     base = row['reward_g'] if full else json.loads(row['terms'])['initial_reward_g']
     result = dict(publisher_refund_g=refund, worker_reward_g=base - refund,
-                  total_deposit_g=row['total_deposit_g'])
+                  deposit_g=row['deposit_g'])
     if base < row['reward_g']:
         result['extras_refund_g'] = row['reward_g'] - base
     return result
@@ -63,8 +63,8 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
                                 task_id=task, version=row['version'], attempt_id=attempt, rights='nonexclusive_use',
                                 scope='whole_delivery' if full else 'listed_items_only', license_items=list(items),
                                 basis=basis, event_id=event, effective_at=now)
-    if row['total_deposit_g']:
-        transfer(db, event, 'return', attempt, attempt, worker, row['total_deposit_g'])
+    if row['deposit_g']:
+        transfer(db, event, 'return', attempt, attempt, worker, row['deposit_g'])
     db.execute("UPDATE tasks SET state=3,completed_at=? WHERE id=?", (now, task))
     return split
 
@@ -92,7 +92,7 @@ def reopen(db, row, event, now, start):
     # A take ending exactly on day 30 fits. Use an exclusive millisecond cutoff.
     latest = terms['execution_until'] - terms['duration_seconds'] * 1000
     terms['open_until'] = min(deadline_after(start, WEEK), latest + 1)
-    refund = row['total_deposit_g']
+    refund = row['deposit_g']
     if refund:
         transfer(db, event, 'return', attempt, attempt, row['worker'], refund)
     if tick(db, now) >= terms['open_until']:

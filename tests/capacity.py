@@ -35,7 +35,7 @@ TIMERS = 45  # more than two scan batches
 GRANT = 100_000
 POST = dict(title='test', criteria='text', reward_g=2, deposit_g=1)
 LOBBY_MODES = ('lobby-idle', 'lobby', 'lobby-all')
-ATTEMPT_FIELDS = ('state', 'version', 'reward_g', 'total_deposit_g',
+ATTEMPT_FIELDS = ('state', 'version', 'reward_g', 'deposit_g',
                   'worker_reward_g', 'deposit_returned_g')
 
 
