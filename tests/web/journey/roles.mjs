@@ -122,10 +122,10 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`document.querySelectorAll('.entry').length === 3`);
   await click('#create');
   await evaluate(`const f = q('post').elements;
-    f.title.value = 'Mistake'; f.criteria.value = '🌊'.repeat(270000) + '校对末尾';
+    f.title.value = 'Mistake'; f.criteria.value = '🌊'.repeat(17000) + '校对末尾';
     f.reward_g.value = 200; f.deposit_g.value = 50;`);
   await click('#post button');
-  await check(`q('criteria').textContent === '🌊'.repeat(270000) + '校对末尾'`);
+  await check(`q('criteria').textContent === '🌊'.repeat(17000) + '校对末尾'`);
   await check(`!q('cancel').hidden && q('escrow').textContent === '200 G'`);
   await click('#postings');
   await check(`q('listSummary').textContent.includes('待接单 1') && q('items').textContent.includes('可在详情撤单')`);

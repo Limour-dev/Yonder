@@ -11,7 +11,6 @@ PAGES = {
 CROSS_PAGE = {'journey'}
 TOPICS = CROSS_PAGE.union(*PAGES.values())
 SUITES = {f'tests/web/{topic}.mjs': {topic} for topic in TOPICS}
-SUITES['tests/web/skill.mjs'] = {'realtime'}
 SUITES.update({f'web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.items()})
 
 

@@ -42,6 +42,8 @@ test('A verified member.key overrides the selection without changing the next jo
   })()`);
 });
 
+// Each original exceeds both the 64 KiB upload frame and the trial's inline budget.
+// Keep the Markdown fence open across parts, including multi-byte characters.
 test('A long article is one Markdown document for both the author and a guest', async t => {
   const {cli, guild, login, click, check, evaluate, open} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -49,11 +51,11 @@ test('A long article is one Markdown document for both the author and a guest', 
   await click('#library');
   await click('#newArticle');
   await evaluate(`q('articleTitle').value = '夜航';
-    q('articleBody').value = '开头\\n\\n~~~\\n' + '海🌏'.repeat(151000) + '<img>\\n~~~\\n\\n**尾声**'`);
+    q('articleBody').value = '开头\\n\\n~~~\\n' + '海🌏'.repeat(10000) + '<img>\\n~~~\\n\\n**尾声**'`);
   await click('#shareArticle');
   await click('#articleForm button[type=submit]');
   await click('#articles button');
-  const complete = `document.querySelector('.articleBody code')?.textContent === '海🌏'.repeat(151000) + '<img>' &&
+  const complete = `document.querySelector('.articleBody code')?.textContent === '海🌏'.repeat(10000) + '<img>' &&
     document.querySelector('.articleBody strong')?.textContent === '尾声' && !document.querySelector('img')`;
   await check(complete);
   await click('#reader .guestAccess');
@@ -79,16 +81,16 @@ test('Discussion posts and replies open as complete Markdown, together or separa
   await click('#articles .discuss');
   for (const label of ['首帖', '回复']) {
     await click('#reader .composePost');
-    await evaluate(`q('discussionBody').value = '~~~\\n' + '海🌏'.repeat(151000) + '${label}\\n~~~'`);
+    await evaluate(`q('discussionBody').value = '~~~\\n' + '海🌏'.repeat(10000) + '${label}\\n~~~'`);
     await click('#shareDiscussion');
     await click('#discussionForm button[type=submit]');
   }
   await check(`[...q('discussionPosts').querySelectorAll('code')].map(n => n.textContent).join('') ===
-    '海🌏'.repeat(151000) + '首帖' + '海🌏'.repeat(151000) + '回复'`);
+    '海🌏'.repeat(10000) + '首帖' + '海🌏'.repeat(10000) + '回复'`);
   const {post_id} = cli(['search-discussions', '回复'], '', 'A').items[0];
   await evaluate(`q('discussionId').value = '${post_id}'`);
   await click('#findPost');
-  await check(`q('discussionPosts').querySelector('code').textContent === '海🌏'.repeat(151000) + '回复'`);
+  await check(`q('discussionPosts').querySelector('code').textContent === '海🌏'.repeat(10000) + '回复'`);
 });
 
 

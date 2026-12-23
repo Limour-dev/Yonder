@@ -61,7 +61,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`visible('directory')`);
   await click('#directory');
   await click('#editBio');
-  const bio = `('skills: Python\\n' + '潮汐🌏。'.repeat(64).concat('\\n').repeat(1300) + '可以校稿')`;
+  const bio = `('skills: Python\\n' + '潮汐🌏。'.repeat(64).concat('\\n').repeat(81) + '可以校稿')`;
   await evaluate(`q('bio').value = ${bio}; q('bioSkills').value = '译注'`);
   await click('#bioForm button');
   const [hit] = cli(['people', '校稿', '--skill', '译注']).items;

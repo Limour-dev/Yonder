@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import {setTimeout as wait} from 'node:timers/promises';
-import {until} from '../trial.mjs';
 import {terms} from './terms.mjs';
 
-export async function checkRetakes({login, click, check, evaluate, cli}, balance) {
+export async function checkRetakes({login, click, check, evaluate, cli, advance}, balance) {
   // A late submission cannot cross into the reopened version or carry over consent.
   const short = cli(['post', '短时翻译', '--criteria', 'Hello', '--reward', '10', '--deposit', '5',
     '--duration-seconds', '1', '--retry', 'short'], '', 'D');
@@ -17,7 +15,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#withdrawal summary');
   await evaluate(`q('abandon').elements.body.value = 'late failure'`);
   await evaluate(`q('extensionSeconds').value = 30`);
-  await wait(1100);
+  advance(1100);
   await click('#extend');
   await check(`q('message').textContent.includes('本轮已超时') && q('retry').hidden`);
   await click('#submit button');
@@ -40,8 +38,8 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await click('#take');
   const oldParent = cli(['show', late.task_id]).attempt_id;
   await check(`q('subcontractHint').textContent.includes('${oldParent}')`);
-  await wait(2100);
-  await until(() => cli(['show', late.task_id]).version === 2);
+  advance(2100);
+  assert.equal(cli(['show', late.task_id]).version, 2);
   const again = cli(['take', late.task_id, '--version', '2', ...brief, '--retry', 'again'], '', 'C');
   const afterRetake = balance('C');
   assert.throws(() => cli(['post', '旧草稿', '--criteria', '检查', '--reward', '10', '--deposit', '5',

@@ -167,6 +167,7 @@ def bind_routes(endpoints, *, encrypted):
 class SerialClientCase(ClientCase):
     """Reuse the CLI parser, not identities or responses. Only for serial calls: stdio is global."""
     inline_bytes = None
+    listen_port = 0  # Browser credentials require the original address across restarts.
 
     @classmethod
     def setUpClass(cls):
@@ -203,7 +204,7 @@ class SerialClientCase(ClientCase):
 
         read, write = os.pipe()
         with os.fdopen(read) as output:
-            argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', '0']
+            argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', str(self.listen_port)]
             with (os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream),
                   patch('yonder.api.create_app', bind_routes)):
                 self.server = multiprocessing.get_context('fork').Process(target=start)
@@ -287,6 +288,10 @@ class ServiceClientCase(SerialClientCase):
     channel = None
 
     def setUp(self):
+        self.use_service_client()
+        super().setUp()
+
+    def use_service_client(self):
         from skills.yonder.scripts.client import transport
         from copy import copy, deepcopy
         from skills.yonder.scripts.client.identity import Member
@@ -320,7 +325,6 @@ class ServiceClientCase(SerialClientCase):
             return self.channel.recv()
 
         self.enterContext(patch.object(transport, 'http_frame', frame))
-        super().setUp()
 
     def fork_server(self, main, guild, *options):
         import asyncio

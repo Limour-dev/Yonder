@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {spawn, execFileSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
+import {after} from 'node:test';
+import {commands} from './commands.mjs';
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
@@ -9,17 +11,19 @@ import {setTimeout as wait} from 'node:timers/promises';
 delete process.env.YONDER_KEY;
 
 export async function until(condition) {
-  for (let i = 0; i < 100; i++) {
+  const deadline = performance.now() + 5000;
+  do {
     const result = await condition();
     if (result) return result;
-    await wait(50);
-  }
+    await wait(5);
+  } while (performance.now() < deadline);
   throw Error(`Timed out: ${condition}`);
 }
 
-async function bidi(call) {
-  await call('session.new', {capabilities: {}});
-  const {context} = await call('browsingContext.create', {type: 'tab'});
+async function bidi(t, call) {
+  const {userContext} = await call('browser.createUserContext', {});
+  t?.after(() => call('browser.removeUserContext', {userContext}));
+  const {context} = await call('browsingContext.create', {type: 'tab', userContext});
   async function evaluate(expression) {
     const reply = await call('script.evaluate', {target: {context}, expression, awaitPromise: true});
     if (reply.type === 'exception') throw Error(reply.exceptionDetails.text);
@@ -73,8 +77,7 @@ async function devTools(call, socket) {
   };
 }
 
-// Each client uses a fresh browser profile, even when sharing a trial guild.
-async function browser(t, home, engine) {
+async function launch(t, home, engine) {
   mkdirSync(`${home}/profile`);
   mkdirSync(`${home}/Downloads`);
   assert.ok(['chrome', 'firefox'].includes(engine), `Unsupported browser: ${engine}`);
@@ -118,13 +121,36 @@ async function browser(t, home, engine) {
       return reply.result;
     }
   }
-  const {evaluate, navigate, upload, viewport} = chrome ? await devTools(call, socket) : await bidi(call);
+  if (!chrome) await call('session.new', {capabilities: {}});
+  return chrome ? devTools(call, socket) : t => bidi(t, call);
+}
+
+// Each trial serves a new origin. Reuse the first tab, clearing its storage on exit.
+const home = mkdtempSync('/tmp/yonder-browser-');
+const runner = commands();
+after(runner.close);
+const firefox = await launch({after}, home, 'firefox');
+const primary = await firefox();
+after(() => rmSync(home, {recursive: true, force: true, maxRetries: 3}));
+
+async function browser(t, root, engine, first) {
+  const dir = engine === 'firefox' ? home : mkdtempSync(`${root}/${engine}-`);
+  const {evaluate, navigate, upload, viewport} = engine === 'firefox' ?
+    (first ? primary : await firefox(t)) : await launch(t, dir, engine);
   const value = async expr => (await evaluate(expr)).value;
+  const install = () => evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id);
+    window.visible = id => q(id).checkVisibility()`);
   return {
     async open(url) {
       await navigate(url);
-      await evaluate(`window.confirm = () => true; window.q = id => document.getElementById(id)`);
-      await evaluate(`window.visible = id => q(id).checkVisibility()`);
+      await install();
+    },
+    async gate() {
+      const gate = await value(`document.getElementById('gate')?.checkVisibility() && !document.getElementById('returning').open`);
+      if (!gate) return false;
+      // Logout reloads the document, losing the helpers but leaving the gate ready.
+      await install();
+      return true;
     },
     upload,
     viewport,
@@ -134,16 +160,28 @@ async function browser(t, home, engine) {
         const links = button.closest('.navLinks');
         if (links?.hidden) document.querySelector('[aria-controls="' + links.id + '"]').click();
         button.click();
+        const main = document.querySelector('main');
+        if (!main.hasAttribute('aria-busy')) return;
+        return new Promise(resolve => {
+          const observer = new MutationObserver(() => {
+            if (!main.hasAttribute('aria-busy')) {
+              observer.disconnect();
+              resolve();
+            }
+          });
+          observer.observe(main, {attributeFilter: ['aria-busy']});
+        });
       })()`);
-      await until(() => value(`!document.querySelector('main').hasAttribute('aria-busy')`));
     },
-    async check(expr) { assert.ok(await value(expr), expr); },
+    async check(expr) {
+      if (!await value(expr)) assert.fail(`${expr}: ${await value(`q('message')?.textContent`)}`);
+    },
     evaluate,
     async download(suffix, previous) {
       // Firefox may briefly expose a random *.key before renaming it to member(1).key.
-      const name = await until(() => readdirSync(`${home}/Downloads`).find(n =>
-        n.endsWith(suffix) && (suffix !== '.key' || n.startsWith('member')) && `${home}/Downloads/${n}` !== previous));
-      const file = `${home}/Downloads/${name}`;
+      const name = await until(() => readdirSync(`${dir}/Downloads`).find(n =>
+        n.endsWith(suffix) && (suffix !== '.key' || n.startsWith('member')) && `${dir}/Downloads/${n}` !== previous));
+      const file = `${dir}/Downloads/${name}`;
       // Firefox may create an empty placeholder before completing the download.
       await until(() => readFileSync(file, 'utf8').endsWith('\n'));
       chmodSync(file, 0o600);
@@ -155,7 +193,11 @@ async function browser(t, home, engine) {
 export async function trial(t, policy = [], engines = ['firefox']) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
-  execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', ...policy]);
+  t.after(() => {
+    runner.call('finish');
+    rmSync(root, {recursive: true, force: true, maxRetries: 3});
+  });
+  const python = runner.call('init', guild, ...policy);
   // Plain static hosting under a subdirectory, with no rewrites or API proxy.
   const asset = name => readFileSync(new URL('../../web/' + name, import.meta.url), 'utf8');
   const headers = Object.fromEntries(asset('_headers').trim().split('\n').slice(1).map(line => line.trim().split(/: (.*)/)));
@@ -171,44 +213,36 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   await once(site, 'listening');
   t.after(() => site.close());
   const url = `http://127.0.0.1:${site.address().port}/tools/yonder/`;
-  let server, api;
-  async function start(...args) {
-    server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', api ? new URL(api).port : '0', ...args]);
-    const [out] = await Promise.race([
-      once(server.stdout, 'data'),
-      once(server, 'exit').then(([code]) => { throw Error(`Test server exited before listening (${code})`); }),
-    ]);
-    api = out.toString().trim().split(' ').pop();
+  let api;
+  function start(...args) {
+    api = runner.call('start', guild, api ? new URL(api).port : 0, ...args);
   }
-  async function stop() {
-    if (server.kill()) await once(server, 'exit');
-  }
-  t.after(stop);
-  await start();
-  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'skills.yonder.scripts.client',
-    '--port', new URL(api).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
+  const stop = () => runner.call('stop');
+  const advance = ms => runner.call('advance', ms);
+  start();
+  const cli = (args, input = '', who = 'B') => runner.call('cli', `${root}/${who}`, args, input);
+  const skillClient = who => (args, input = '') => runner.call('skill', root, who, args, input);
   const clients = [];
-  try {
-    for (const engine of engines) {
-      const ui = await browser(t, mkdtempSync(`${root}/${engine}-`), engine);
-      const open = (path = '') => ui.open(url + path);
-      await open();
-      await ui.check(`q('apiOrigin').value === 'https://yonder.limour.top' && !q('genesisNotice').hidden`);
-      await ui.evaluate(`q('apiOrigin').value = '${api}'`);
-      await ui.click('#connection button');
-      await ui.check(`q('siteOrigin').textContent === '${api}' && q('genesisNotice').hidden`);
-      async function login(who) {
-        await open();
-        await ui.click('#returning summary');
-        await ui.upload('key', `${root}/${who}/member.key`);
-        await ui.click('#enter');
-      }
-      clients.push({...ui, open, login});
-    }
-  } finally {
-    t.after(async () => {
-      rmSync(root, {recursive: true, force: true, maxRetries: 3});
+  for (const engine of engines) {
+    const ui = await browser(t, root, engine, clients.length === 0);
+    if (engine === 'firefox' && !clients.length) t.after(async () => {
+      await ui.evaluate(`sessionStorage.clear(); localStorage.clear()`);
+      for (const file of readdirSync(`${home}/Downloads`)) rmSync(`${home}/Downloads/${file}`, {force: true});
     });
+    const open = (path = '') => ui.open(url + path);
+    await open();
+    await ui.check(`q('apiOrigin').value === 'https://yonder.limour.top' && !q('genesisNotice').hidden`);
+    await ui.evaluate(`q('apiOrigin').value = '${api}'`);
+    await ui.click('#connection button');
+    await ui.check(`q('siteOrigin').textContent === '${api}' && q('genesisNotice').hidden`);
+    async function login(who) {
+      if (!await ui.gate()) await open();
+      await ui.click('#returning summary');
+      await ui.upload('key', `${root}/${who}/member.key`);
+      await ui.click('#enter');
+    }
+    clients.push({...ui, open, login});
   }
-  return {...clients[0], clients, root, guild, cli, start, stop};
+  const resident = (...args) => runner.call('resident', root, ...args);
+  return {...clients[0], clients, root, guild, cli, skillClient, resident, python, start, stop, advance};
 }
