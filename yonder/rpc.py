@@ -7,22 +7,22 @@ from threading import Lock
 import time
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .common import MAX_BODY, MAX_REPLY, encode, unique_fields
+from .common import encode, unique_fields
 from .sealed import suite
 
 REQUEST = b'yonder:rpc:v1:request:'
 RESPONSE = b'yonder:rpc:v1:response:'
-MAX_FRAME = MAX_BODY + 9216  # HPKE envelope plus member public key and signature
+UPLOAD = b'yonder:rpc:upload:'
+DOWNLOAD = b'yonder:rpc:download:'
 MAX_CHALLENGES = 4096
 CHALLENGE_TTL = 60
 
 
 def reply(reply_key, challenge, status, result):
     payload = encode([status, result])
-    if len(payload) + 28 > MAX_REPLY:  # 12-byte nonce and 16-byte tag
-        payload = encode([500, {'error': 'reply_too_large', 'hint': 'check outcome; retry same key/input'}])
     nonce = os.urandom(12)
     return nonce + AESGCM(reply_key).encrypt(nonce, payload, RESPONSE + challenge)
 
@@ -57,21 +57,36 @@ class Receiver(Challenges):
         super().__init__()
         self.private = private
 
-    def receive(self, frame):
-        if not 32 < len(frame) <= MAX_FRAME:
-            raise ValueError('invalid frame size')
+    def receive(self, frame, *, upload=False):
         challenge = frame[:32]
         self.consume(challenge)
         try:
-            message = suite().decrypt(frame[32:], self.private, REQUEST + challenge)
+            info = (UPLOAD if upload else REQUEST) + challenge
+            message = suite().decrypt(frame[32:], self.private, info)
         except InvalidTag:
             raise ValueError('invalid request') from None
-        fields = json.loads(message[32:].decode(), object_pairs_hook=unique_fields)
+        payload = message[32:]
+        decryptor = None
+        if upload:
+            # Detached GCM tag inside the authenticated HPKE envelope. No
+            # provisional plaintext is acted on until finalize() succeeds.
+            decryptor = Cipher(algorithms.AES256(payload[:32]), modes.GCM(payload[32:44], payload[44:60])).decryptor()
+            decryptor.authenticate_additional_data(info)
+            payload = payload[60:]
+        fields = json.loads(payload.decode(), object_pairs_hook=unique_fields)
         if not isinstance(fields, list) or len(fields) != 4:
             raise ValueError('invalid field count')
         proof, action, data, key = fields
         if not all(isinstance(s, str) for s in (proof, action, key)) or not isinstance(data, dict):
             raise ValueError('invalid request format')
-        if len(encode(data)) > MAX_BODY:
-            raise ValueError('request too large')
-        return message[:32], challenge, proof, action, data, key
+        return message[:32], challenge, proof, action, data, key, decryptor
+
+
+async def encrypt_original(source, key, challenge):
+    nonce = os.urandom(12)
+    encryptor = Cipher(algorithms.AES256(key), modes.GCM(nonce)).encryptor()
+    encryptor.authenticate_additional_data(DOWNLOAD + challenge)
+    yield nonce
+    async for block in source:
+        yield encryptor.update(block)
+    yield encryptor.finalize() + encryptor.tag

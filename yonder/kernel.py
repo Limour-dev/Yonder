@@ -1,13 +1,12 @@
 """One authenticated snapshot or one atomic event, independent of business actions."""
 
-from contextlib import ExitStack
 from dataclasses import dataclass
 import json
 import sqlite3
 
 from . import originals
 from .codes import ACTION
-from .common import ORIGINAL_WRITES, WRITES, encode, epoch_ms, original_field, wire_ids
+from .common import WRITES, encode, epoch_ms, original_field, wire_ids
 from .outages import project
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
 
@@ -39,19 +38,18 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if writing:
-            with ExitStack() as stack:
-                field = original_field(action)
-                if action in ORIGINAL_WRITES and isinstance(data.get(field), dict):
-                    manifest = data[field]
-                    offset = originals.receive(directory, call, stack, field)
-                    if offset is not None:
-                        return {'body_offset': offset}
-                    request_hash = originals.verified_digest(data, field, manifest)
-                else:
-                    request_hash = request_digest(data)
-                result = _record(call, origin, access, write, request_hash)
+            field = original_field(action)
+            upload = data.get(field)
+            if isinstance(upload, originals.Upload):
+                request_hash = originals.verified_digest(data, field, upload)
+            else:
+                request_hash = request_digest(data)
+            result = _record(call, origin, access, write, request_hash)
         else:
-            result = origin | read(call)
+            projection = read(call)
+            if isinstance(projection, originals.Source):
+                return projection
+            result = origin | projection
             if not transient:
                 project(db, result, now)
     return wire_ids(result, action)

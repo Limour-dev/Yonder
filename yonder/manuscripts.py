@@ -1,59 +1,11 @@
 """A draft has its own audience. Links name exact versions; they never confer access."""
 from . import originals, spaces
-from .parameters import check_fields, cursor_field
 from .store import Problem
 
-FIELDS = {
-    'write-draft': {'space_id': 16, 'body': originals.validate, 'share_with_future': bool},
-    'drafts': {'before': int}, 'draft': {'draft_id': 16},
-    'draft-access': {'draft_id': 16},
-    'draft-grants': {'draft_id': 16, 'before': int},
-}
 MISSING = ('not_found', 'choose a readable draft', 404)
 PERSONAL = {'read_member_id': 'read', 'continue_member_id': 'continue', 'revoke_member_id': 'revoke'}
 
 
-def space_access(value):
-    if value not in ('none', 'read', 'continue'):
-        raise Problem('invalid_fields', 'choose none, read or continue for space_access')
-
-
-def citations(items, *, whole=False):
-    if not isinstance(items, list) or not items:
-        raise Problem('invalid_fields', 'provide draft sources or omit them')
-    for item in items:
-        if not isinstance(item, dict):
-            raise Problem('invalid_fields', 'choose a draft source')
-        fields = {'draft_id': 16}
-        if not whole or 'paragraph' in item:
-            fields['paragraph'] = int
-        check_fields(item, fields)
-
-
-def article_sources(items):
-    citations(items, whole=True)
-
-
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'write-draft':
-        optional = {'parent_draft_id': 16, 'share_with_guild': bool, 'citations': citations, 'space_access': space_access}
-    elif action == 'draft-access':
-        optional = {'space_only': bool, 'share_with_guild': bool, 'space_access': space_access,
-                    **dict.fromkeys(PERSONAL, 16)}
-        if len(data.keys() & optional.keys()) != 1:
-            raise Problem('invalid_fields', 'choose one access change')
-    elif action == 'draft-grants':
-        optional = {}
-    elif action == 'drafts':
-        optional = {'space_id': 16, 'parent_draft_id': 16, 'cited_draft_id': 16, 'shared': bool, 'keyword': None}
-    else:
-        optional = {'paragraph': int, 'body_offset': int}
-        if 'body_offset' not in data:
-            optional['compare_draft_id'] = 16
-    fields.update({k: v for k, v in optional.items() if k in data})
-    cursor_field(action, data, fields)
-    check_fields(data, fields)
 
 
 # Use the same snapshot and predicate at both ends of every link. Even the space
@@ -293,10 +245,9 @@ def query(db, actor, action, data, now, page):
     if number := data.get('paragraph'):
         start, end = paragraph_range(db, ref, number)
         result.update(paragraph=number, body_bytes=end - start)
-    if 'body_offset' not in data:
-        result['paragraph_count'] = db.execute('SELECT max(paragraph) FROM draft_paragraphs WHERE draft_id=?',
-                                               (ref,)).fetchone()[0]
-        result['citations'] = [dict(link) for link in db.execute(VISIBLE + '''
-            SELECT v.draft_id,c.paragraph FROM draft_citations c JOIN visible v ON v.draft_id=c.source_id
-            WHERE c.draft_id=? ORDER BY c.position''', (actor, ref))]
-    return originals.detail(db, result, data.get('body_offset'), ref='draft_id', start=start)
+    result['paragraph_count'] = db.execute('SELECT max(paragraph) FROM draft_paragraphs WHERE draft_id=?',
+                                           (ref,)).fetchone()[0]
+    result['citations'] = [dict(link) for link in db.execute(VISIBLE + '''
+        SELECT v.draft_id,c.paragraph FROM draft_citations c JOIN visible v ON v.draft_id=c.source_id
+        WHERE c.draft_id=? ORDER BY c.position''', (actor, ref))]
+    return originals.detail(db, result, ref='draft_id', start=start)

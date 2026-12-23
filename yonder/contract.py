@@ -3,33 +3,36 @@
 from functools import cache
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, model_validator, with_config
+from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, field_validator,
+                      model_validator, with_config)
 
 from . import codes, common, rpc, relay_stream
 from .domains import BY_ACTION
-from .identity import CANDIDATE_PREFIX, KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import CHAT_PREVIEW, MAX_DURATION, PAGE_SIZE, WAIT_SECONDS
+from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
+from .parameters import CHAT_PREVIEW, MAX_DURATION, PAGE_SIZE, REVIEW_LIMIT, WAIT_SECONDS
 from .store import MAX_G
 
-RPC_DESCRIPTION = '''Encrypted transport only. POST length-delimited application/octet-stream without
+RPC_DESCRIPTION = '''Encrypted transport only. Send length-delimited application/octet-stream without
 Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
 and member operation schemas describe the inner messages. Always sign, use an empty key for reads,
 omit read_session and obtain a fresh challenge for each request.
-HTTP 200 carries an encrypted reply; check its inner status. Other responses have an empty body.'''
+HTTP 200 carries an encrypted reply; check its inner status. Other responses are JSON errors.'''
 
-DESCRIPTION = f'''Length-delimited POST, no query parameters. The JSON API supports CORS without
+DESCRIPTION = f'''Length-delimited POST or PUT, no query parameters. The JSON API supports CORS without
 cookies from any HTTPS site or HTTP localhost/127.0.0.1. Include exactly one such Origin
 when using an HTTPS proxy; a non-browser client can send the API origin. Encrypted RPC rejects Origin.
-JSON is UTF-8 with unique keys, at most {common.MAX_BODY} bytes per frame. IDs are positive
+JSON is UTF-8 with unique keys at every level. Use integers only for numbers. IDs are positive
 16-digit lowercase hex strings. Start member pages with before=0, then reuse next_before verbatim.
 Stop on null. Treat cursors as opaque. The `protocol` response defaults publish wire parameters
 for offline clients. Use operationId, not the URL, component name, tag or summary, to identify an operation.
-Read only the response fields you need: visibility, requested options and continuations affect presence.
+Read only the response fields you need: visibility and requested options affect presence.
 
 Fetch a single-use challenge (valid {rpc.CHALLENGE_TTL}s) and send
 `Authorization: {PROOF_SCHEME} <challenge> <base64 public key> <base64 signature>`.
 Sign the compact UTF-8 JSON array `["{SIGNATURE_DOMAIN}",challenge,operationId,key,input]`
-with ML-DSA-65. Sort object keys, do not escape non-ASCII. Use an empty key for reads;
+with ML-DSA-65. Sort keys recursively by Unicode code point, no whitespace, no Unicode normalization,
+UTF-8 with only required JSON escaping (short escapes for backspace, tab, LF, FF, CR; lowercase hex
+for other controls). Use standard padded base64. Use an empty key for reads;
 retry writes with the same Idempotency-Key and input but a fresh proof. For candidate_proof
 sign `{CANDIDATE_PREFIX}<operationId>` with the new key over `[old public key SHA256 hex,input without candidate_proof]`.
 Signed reads may include read_session=true; use the returned bearer token only for reads or logout.
@@ -40,13 +43,14 @@ For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext i
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
 
-For large inputs send successive packet manifests over the compact UTF-8 JSON input, repeating invite
-for join. Keep read_session on the outer signed frame only. A packet contains one complete operation
-input, never another packet. Resume at packet_offset. Original text fields may instead carry a
-manifest over UTF-8 bytes; resume at body_offset. Offsets start at zero. For reply_part concatenate
-decoded bytes, repeating input with reply_cursor (fields, sha256, next byte offset), verify size and
-SHA256, parse JSON and merge with inline. For original_refs repeat the indicated action/query with
-body_offset until size. Each body_part is text; advance by its UTF-8 byte length.
+For large originals PUT the complete UTF-8 text with Content-Length. Yonder-Input is ASCII JSON
+(escape non-ASCII) matching the corresponding POST input except the original text field holds
+the lowercase SHA256 hex of those exact bytes. Sign this object with the PUT operationId.
+Retries, including after a lost response, use the same key and original. A JSON result may
+contain {{source,size}} instead of text. POST {{"query":input,"source":source}} with the same input
+without read_session, using the download operationId for signing,
+to its /original endpoint. Visibility is checked again. Size counts UTF-8 bytes.
+Structured requests require Content-Length and available parsing memory; retry 503 later.
 '''
 
 
@@ -54,9 +58,6 @@ class Protocol(BaseModel):
     """Public wire parameters for this release. Defaults are the values returned by the node."""
 
     port: int = Field(common.PORT, description='Default loopback port, not the current listener')
-    max_body: int = Field(common.MAX_BODY, description='Maximum encoded JSON request bytes per frame')
-    max_reply: int = Field(common.MAX_REPLY, description='Maximum reply bytes per frame')
-    chunk_bytes: int = Field(45 * 1024, description='Suggested chunk before base64; keep the whole frame within max_body')
     proof_scheme: str = PROOF_SCHEME
     signature_domain: str = SIGNATURE_DOMAIN
     candidate_prefix: str = CANDIDATE_PREFIX
@@ -66,7 +67,7 @@ class Protocol(BaseModel):
     sealed_family: str = common.SEALED_PREFIX.rsplit(':', 2)[0] + ':'
     original_fields: dict[str, str] = Field(
         {a: common.original_field(a) for a in sorted(common.ORIGINAL_WRITES)},
-        description='Operation ID to resumable original field (UTF-8 text or upload manifest)')
+        description='POST operation ID to original field; PUT to the same path to stream it')
     id_cursors: dict[str, str] = Field(common.ID_CURSORS, description='Operation ID to item field used for next_before')
     id_roles: list[str] = Field(sorted(common.ID_ROLES), description='Additional ID field names without an _id suffix')
     relay_key: str = Field(common.RELAY_KEY, description='Required Idempotency-Key for signed relay controls')
@@ -75,6 +76,8 @@ class Protocol(BaseModel):
     stream_operations: tuple[str, ...] = relay_stream.OPERATIONS
     request_domain: str = Field(rpc.REQUEST.decode(), description='RPC request HPKE info prefix, UTF-8')
     response_domain: str = Field(rpc.RESPONSE.decode(), description='RPC response AAD prefix, UTF-8')
+    upload_domain: str = rpc.UPLOAD.decode()
+    download_domain: str = rpc.DOWNLOAD.decode()
 
 
 WriteKey = Annotated[str, Field(pattern=f'^{common.REQUEST_KEY.pattern}$')]
@@ -127,7 +130,6 @@ class CatalogueQuery(TypedDict, total=False):
 @with_config(strict=True, extra='forbid')
 class ArticleQuery(TypedDict):
     article_id: Identifier
-    offset: NotRequired[Annotated[int, Field(ge=0, lt=2**63, description='UTF-8 byte offset from next_offset')]]
 
 
 class ArticleSummary(BaseModel):
@@ -141,9 +143,6 @@ class Catalogue(BaseModel):
     next_before: Identifier | None
 
 
-class GuestArticle(ArticleSummary):
-    body: str
-    next_offset: int | None = None
 
 
 Digest = Annotated[str, Field(pattern='^[0-9a-f]{64}$')]
@@ -163,36 +162,12 @@ def enabled(value):
 Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
-class Manifest(Empty):
-    """One contiguous part. bytes and sha256 describe the entire unencoded upload; offset counts bytes."""
-    bytes: Positive
-    sha256: Digest
-    offset: Position
-    part: Annotated[str, Field(json_schema_extra={'contentEncoding': 'base64'})]
-
-
-class ReplyCursor(Empty):
-    offset: Annotated[Positive, Field(description='Next byte after the decoded reply_part')]
-    sha256: Digest
-    fields: Annotated[list[str], Field(description='Repeat the field names from the first reply part')]
-
-
-class Packet(Empty):
-    packet: Manifest
-
-
-class JoinPacket(Packet):
-    invite: Invite
-
-
-class ReadPacket(Packet):
-    read_session: NotRequired[Flag]
 
 
 class ArticleCitation(Empty):
     cite_id: Identifier
     cite_post_id: NotRequired[Identifier]
-    paragraph: NotRequired[Positive]
+    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
     relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
 
 
@@ -248,18 +223,14 @@ PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items o
 Immediate = Annotated[int, Field(ge=0, le=0, description='Return immediately')]
 
 
-class ReplyOptions(Empty, total=False):
-    reply_cursor: ReplyCursor
-
-
-class ReadOptions(ReplyOptions, total=False):
+class ReadOptions(Empty, total=False):
     read_session: ReadSession
 
 
 Version = Annotated[Positive, Field(le=MAX_G)]
 Duration = Annotated[Positive, Field(le=MAX_DURATION)]
-Original = Annotated[str | Manifest, Field(description='Original UTF-8 text or a resumable byte range')]
-BodyOffset = Annotated[Position, Field(le=MAX_G, description='Byte offset into the UTF-8 original, starting at zero')]
+Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
+Original = Annotated[Text, Field(description='Complete original UTF-8 text')]
 FirstPage = Annotated[int, Field(ge=0, le=0)]
 IdCursor = Annotated[FirstPage | Identifier, Field(description='Start at 0; copy next_before unchanged until null')]
 SpaceAccess = Literal['none', 'read', 'continue']
@@ -275,7 +246,7 @@ Identifiers = Annotated[list[Identifier], Field(min_length=1, json_schema_extra=
                         AfterValidator(distinct_ids)]
 
 
-class Send(ReplyOptions):
+class Send(Empty):
     body: Original
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
@@ -290,17 +261,17 @@ class SendToReply(Send):
     reply_to_id: Identifier
 
 
-class ShareArticle(ReplyOptions):
+class ShareArticle(Empty):
     article_id: Identifier
     share_with_guests: Flag
 
 
-class UnshareArticle(ReplyOptions):
+class UnshareArticle(Empty):
     article_id: Identifier
     guild_only: Flag
 
 
-class Extension(ReplyOptions):
+class Extension(Empty):
     attempt_id: Identifier
     extension_seconds: Duration
 
@@ -313,7 +284,7 @@ class ConfirmExtension(Extension):
     offer_id: Identifier
 
 
-class DraftAccess(ReplyOptions):
+class DraftAccess(Empty):
     draft_id: Identifier
 
 
@@ -342,7 +313,7 @@ class RevokeAccess(DraftAccess):
     revoke_member_id: Identifier
 
 
-class SpaceOffer(ReplyOptions):
+class SpaceOffer(Empty):
     space_id: Identifier
     version: Version
     member_id: Identifier
@@ -358,8 +329,8 @@ class BackupOffer(SpaceOffer):
     duration_seconds: Annotated[Positive, Field(le=BY_ACTION['offer-space'].BACKUP_SECONDS)]
 
 
-class PollPlan(ReplyOptions):
-    title: str
+class PollPlan(Empty):
+    title: Text
     body: Original
     duration_seconds: Duration
     previous_poll_id: NotRequired[Identifier]
@@ -392,7 +363,7 @@ class SpaceMajority(Majority):
     version: Version
 
 
-class PollVote(ReplyOptions):
+class PollVote(Empty):
     poll_id: Identifier
     choice: Literal[*codes.CHOICE]
     body: NotRequired[Original]
@@ -410,22 +381,19 @@ class PollQuery(ReadOptions):
     poll_id: Identifier
 
 
-class PollOriginal(PollQuery):
-    body_offset: BodyOffset
-    vote_id: NotRequired[Identifier]
 
 
-class PersonalPolls(ReadOptions):
+class IdPage(ReadOptions):
     before: IdCursor
     page_size: NotRequired[PageSize]
 
 
-class PendingPolls(PersonalPolls):
+class PendingPolls(IdPage):
     closing_by: NotRequired[Annotated[str, Field(
         max_length=32, json_schema_extra={'format': 'date-time'}, description='Inclusive deadline with time zone')]]
 
 
-class ClosedPolls(PersonalPolls):
+class ClosedPolls(IdPage):
     closed: Flag
 
 
@@ -438,17 +406,12 @@ class DraftDetail(DraftQuery):
     compare_draft_id: NotRequired[Identifier]
 
 
-class DraftOriginal(DraftQuery):
-    body_offset: BodyOffset
 
 
 class ProfileQuery(ReadOptions):
     member_id: Identifier
 
 
-class ProfileOriginal(ProfileQuery):
-    bio_id: Identifier
-    body_offset: BodyOffset
 
 
 class Context(Empty):
@@ -467,11 +430,25 @@ class LobbyWithContext(Lobby, Context):
     context_prefetch: NotRequired[Flag]
 
 
+def distinct_sources(sources):
+    seen = set()
+    for source in sources:
+        if isinstance(source, str):
+            identity = source
+        else:
+            identity = next((k, source[k]) for k in ('task_id', 'room_id', 'space_id') if k in source)
+        if identity in seen:
+            raise ValueError('choose distinct sources')
+        seen.add(identity)
+    return sources
+
 class WaitBaseline(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
     timeout_seconds: Immediate
     baseline: Annotated[list[Literal['public', 'discussion'] | TaskAnchor | RoomAnchor | SpaceAnchor],
                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
+
+    _distinct = field_validator('baseline')(distinct_sources)
 
 
 WAIT_TARGETS = ('sources', 'public_after', 'discussion_after')
@@ -485,6 +462,8 @@ class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
     discussion_after: Anchor
+
+    _distinct = field_validator('sources')(distinct_sources)
 
     @model_validator(mode='after')
     def check_targets(self):
@@ -521,15 +500,21 @@ class RelayQuery(Empty):
     operation: Literal['prepare', 'list']
 
 
-class RelayCreate(Empty):
+class CreateTransfer(Empty):
     operation: Literal['create']
     boot: RelayId
-    issued: Positive
+    issued: Version
     peer_id: Identifier
     size: RelayOffset
     secret: Digest
+
+
+class WithStream(Empty):
     stream_key: StreamKey
 
+
+class RelayCreate(CreateTransfer, WithStream):
+    pass
 
 class RelayRevoke(Empty):
     operation: Literal['revoke']
@@ -541,10 +526,12 @@ class RelayBinding(Empty):
     secret: Digest
 
 
-class RelayClaim(RelayBinding):
+class ClaimTransfer(RelayBinding):
     operation: Literal['claim']
-    stream_key: StreamKey
 
+
+class RelayClaim(ClaimTransfer, WithStream):
+    pass
 
 class RelayAbort(RelayBinding):
     operation: Literal['abort']
@@ -557,128 +544,666 @@ class RelayFinish(RelayBinding):
 
 class RelayBlock(RelayBinding):
     offset: RelayOffset
-    stream_key: StreamKey
 
 
-class RelayPull(RelayBlock):
+class Pull(RelayBlock):
     operation: Literal['pull']
 
 
-class RelayProbe(RelayBlock):
+class Probe(RelayBlock):
     operation: Literal['probe']
     block_hash: Digest
 
 
-class RelayPush(RelayBlock):
+class Push(RelayBlock):
     operation: Literal['push']
     block_hash: Digest
     block: Annotated[str, Field(min_length=4, max_length=4 * ((common.RELAY_BLOCK + 2) // 3),
                                 json_schema_extra={'contentEncoding': 'base64'})]
 
 
+class RelayPull(Pull, WithStream):
+    pass
+
+
+class RelayProbe(Probe, WithStream):
+    pass
+
+
+class RelayPush(Push, WithStream):
+    pass
+
+
+RelayControl = Annotated[RelayQuery | CreateTransfer | ClaimTransfer | RelayRevoke | RelayAbort | RelayFinish |
+                         Pull | Probe | Push, Field(discriminator='operation')]
 RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayRevoke | RelayAbort | RelayFinish |
                        RelayPull | RelayProbe | RelayPush, Field(discriminator='operation')]
 
-Communication = with_config(strict=True, extra='forbid')(TypedDict(
-    'Communication', dict.fromkeys(common.COMMUNICATION, str | Positive), total=False))
-
-# Additional public fields beyond each operation's mandatory FIELDS. Group shared
-# options by their wire type, not by the module implementing an operation.
-FILTERS = 'tags excluded_tags language all_tags'
-SCOPE = 'room_id since_attempt_id replies_to_id other_after_id after_incoming_id'
-TERMS = 'duration_seconds review_seconds fallback_seconds allow_subcontract'
-OPTIONS = {
-    'join': 'name',
-    'article': 'paragraph body_offset', 'article-relations': 'relation',
-    'search': 'keyword mine draft_id', 'publish-article': 'citations draft_sources',
-    'discussion': 'preview', 'discussions': 'article_id kind', 'discussion-post': 'body_offset',
-    'discuss': 'cite_article_id cite_post_id paragraph kind', 'reply-discussion': 'cite_article_id cite_post_id paragraph',
-    'memory': 'sealed after', 'read-memory': 'body_offset', 'save-memory': 'previous_memory_id',
-    'message': SCOPE + ' body_offset', 'messages': SCOPE + ' member_id attempt_id outside_attempt_id headers_only keyword sender_id reply_to_id quotes',
-    'chat': 'reply_to_id', 'dm': 'reply_to_id attempt_id',
-    'context': 'after_id', 'people': 'keyword skill', 'publish-profile': 'skills share_record',
-    'space-message': 'body_offset', 'send-space': 'reply_to_id',
-    'write-draft': 'parent_draft_id share_with_guild citations space_access',
-    'drafts': 'space_id parent_draft_id cited_draft_id shared keyword',
-    'list': FILTERS + ' parent_attempt_id sample sample_seed outside_tags keyword min_reward_g max_deposit_g min_duration_seconds max_duration_seconds sort',
-    'post': TERMS + ' deposit_g parent_attempt_id tags language communication budget_id target_member_id priority_seconds excluded_member_ids',
-    'take': TERMS, 'attempts': 'closed', 'set-preferences': FILTERS + ' clear',
-    'opportunities': 'reason new saved', 'show': 'body_field body_offset version preview evidence_id',
-    'history': 'event_id task_id payments counterparty_id', 'bounty': 'body_field body_offset entry_id',
-    'disputes': 'incoming',
-    **dict.fromkeys(('postings', 'reviews', 'outcomes'), 'parent_attempt_id'),
-    **dict.fromkeys(('failures', 'reports', 'restrictions'), 'evidence_id body_offset'),
-    **dict.fromkeys(('vote', 'propose', 'settle'), 'license_items'),
-}
-WITH_ACCOUNT = set('attempts situation postings reviews outcomes deliveries list archive court show bounties bounty '
-                   'delegations jury disputes history ubi fund budget invites reports restrictions work opportunities'.split())
-FLAGS = set('mine preview sealed headers_only quotes '
-            'share_record closed share_with_guild shared all_tags outside_tags '
-            'clear new saved payments incoming'.split())
-ENUMS = {
-    'permission': codes.PERMISSION,
-    'author_topics': ('on', 'off'), 'response': ('accept', 'decline', 'withdraw', 'return'),
-    'performance': ('full', 'partial', 'rejected'), 'liability': ('none', 'intentional_false'),
-    'duty': tuple(BY_ACTION['set-duty'].DUTIES), 'scope': tuple(BY_ACTION['restrict'].SCOPES),
-    'sort': ('newest', 'reward', 'waiting', 'reopened'),
-    'reason': common.OPPORTUNITY_REASONS, 'relation': common.ARTICLE_RELATIONS,
-}
+class Communication(Empty, total=False):
+    contact_method: Text
+    collaboration_window: Text
+    expected_duration: Text
+    response_expectation: Text
+    offline_plan: Text
 
 
-def input_type(action, name, limit=None):
-    if name in ENUMS:
-        return Literal[*ENUMS[name]]
-    if name == 'kind':
-        return Literal[*common.DISCUSSION]
-    if name.endswith('_id'):
-        return Identifier
-    if name.endswith('_ids'):
-        return Identifiers
-    if name == 'space_access':
-        return SpaceAccess
-    if name == 'before':
-        if action in common.ID_CURSORS:
-            return IdCursor
-        cursor = Position | str if action == 'list' else Position
-        return Annotated[cursor, Field(description='Start at 0; copy next_before unchanged until null')]
-    if name == 'body_offset':
-        return BodyOffset
-    if name == 'invite':
-        return Invite
-    if name.endswith('_hash'):
-        return Digest
-    if name in ('body', 'criteria', 'ciphertext'):
-        return Original
-    if name in ('skills', 'license_items', 'tags', 'excluded_tags'):
-        return list[str]
-    if name == 'communication':
-        return Communication
-    if name == 'draft_sources':
-        return Annotated[list[DraftSource], Field(min_length=1)]
-    if name == 'citations':
-        source = DraftCitation if action == 'write-draft' else ArticleCitation
-        return Annotated[list[source], Field(min_length=1)]
-    if name == 'allow_subcontract':
-        return bool
-    if name in FLAGS or limit is bool:
-        return Flag
-    if name.endswith('_g'):
-        minimum = 1 if name in ('reward_g', 'amount_g') else 0
-        return Annotated[int, Field(ge=minimum, le=MAX_G)]
-    if name in ('review_seconds', 'fallback_seconds'):
-        return Annotated[int, Field(ge=1, le=BY_ACTION[action].REVIEW_LIMIT)]
-    if name.endswith('_seconds'):
-        return Duration
-    if name in ('version', 'paragraph') or limit is int:
-        return Annotated[Positive, Field(le=MAX_G)]
-    if name in ('after', 'sample', 'sample_seed'):
-        return Position
-    return Annotated[str, Field(max_length=limit)] if type(limit) is int else str
+class Page(ReadOptions):
+    before: Annotated[int, Field(ge=0, le=MAX_G)]
+    page_size: NotRequired[PageSize]
 
 
-# Mutually exclusive shapes must remain separate in the published operation,
-# including when the transport also accepts a packet in place of the whole input.
+class AccountRead(ReadOptions, total=False):
+    with_account: Flag
+
+
+class AccountPage(AccountRead, Page):
+    pass
+
+
+class DiscussionUnread(ReadOptions):
+    discussion_id: Identifier
+    page_size: NotRequired[PageSize]
+
+
+class DiscussionId(Empty):
+    discussion_id: Identifier
+
+
+class MarkDiscussion(DiscussionId):
+    post_id: Identifier
+
+
+class Watch(Empty):
+    watch_id: Identifier
+
+
+class Alerts(Empty):
+    author_topics: Literal['on', 'off']
+
+
+class PublishArticle(Empty):
+    title: Text
+    body: Original
+    share_with_guild: Flag
+    citations: NotRequired[Annotated[list[ArticleCitation], Field(min_length=1)]]
+    draft_sources: NotRequired[Annotated[list[DraftSource], Field(min_length=1)]]
+
+
+class Article(ArticleQuery, ReadOptions):
+    paragraph: NotRequired[Version]
+
+
+class Relations(IdPage, ArticleQuery):
+    relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
+
+
+class Revision(Empty):
+    revision_id: Identifier
+
+
+class Search(Page, total=False):
+    keyword: Text
+    mine: Flag
+    draft_id: Identifier
+
+
+class DiscussionText(Empty):
+    body: Original
+    share_with_guild: Flag
+    cite_article_id: NotRequired[Identifier]
+    cite_post_id: NotRequired[Identifier]
+    paragraph: NotRequired[Version]
+
+
+class Discuss(DiscussionText, ArticleQuery):
+    kind: NotRequired[Literal[*common.DISCUSSION]]
+
+
+class ReplyDiscussion(DiscussionText, DiscussionId):
+    reply_to_id: Identifier
+
+
+class PostId(Empty):
+    post_id: Identifier
+
+
+class DiscussionPost(PostId, ReadOptions):
+    pass
+
+
+class Discussions(IdPage, total=False):
+    article_id: Identifier
+    kind: Literal[*common.DISCUSSION]
+
+
+class Discussion(IdPage, DiscussionId):
+    preview: NotRequired[Flag]
+
+
+class SearchDiscussion(IdPage):
+    keyword: Text
+
+
+class Links(IdPage, ArticleQuery):
+    pass
+
+
+class Memory(Page, total=False):
+    sealed: Flag
+    after: Version
+
+
+class MemoryId(Empty):
+    memory_id: Identifier
+
+
+class ReadMemory(MemoryId, ReadOptions):
+    pass
+
+
+class SaveMemory(MemoryId):
+    ciphertext: Original
+    previous_memory_id: NotRequired[Identifier]
+
+
+class Chat(Empty):
+    body: Original
+    reply_to_id: NotRequired[Identifier]
+
+
+class MemberId(Empty):
+    member_id: Identifier
+
+
+class DirectMessage(Chat, MemberId):
+    attempt_id: NotRequired[Identifier]
+
+
+class Title(Empty):
+    title: Text
+
+
+class Group(Title):
+    member_ids: Identifiers
+
+
+class MessageScope(ReadOptions, total=False):
+    room_id: Identifier
+    since_attempt_id: Identifier
+    replies_to_id: Identifier
+    other_after_id: Identifier
+    after_incoming_id: Identifier
+
+    @model_validator(mode='after')
+    def single_scope(self):
+        scopes = self.keys() & {'room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id',
+                                'member_id', 'attempt_id', 'outside_attempt_id'}
+        if len(scopes) > 1 or ('quotes' in self and ('headers_only' in self or scopes - {'room_id', 'member_id'})):
+            raise ValueError('choose one scope; expand quotes only in a conversation')
+        return self
+
+
+class Messages(MessageScope, Page, total=False):
+    member_id: Identifier
+    attempt_id: Identifier
+    outside_attempt_id: Identifier
+    headers_only: Flag
+    keyword: Text
+    sender_id: Identifier
+    reply_to_id: Identifier
+    quotes: Flag
+
+
+class MessageId(Empty):
+    message_id: Identifier
+
+
+class Message(MessageId, MessageScope):
+    pass
+
+
+class Unread(RoomAnchor, ReadOptions):
+    page_size: NotRequired[PageSize]
+
+
+class Conversation(RoomAnchor, ReadOptions):
+    after_id: NotRequired[Identifier]
+
+
+class ReadChat(RoomAnchor):
+    message_ids: Identifiers
+
+
+class PublishProfile(Empty):
+    body: Original
+    skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]], Field(min_length=1), AfterValidator(distinct_ids)]]
+    share_record: NotRequired[Flag]
+
+
+class People(Page, total=False):
+    keyword: Text
+    skill: Text
+
+
+class Polls(Page, RoomAnchor):
+    pass
+
+
+class SpaceQuery(SpaceAnchor, ReadOptions):
+    pass
+
+
+class SpacePage(SpaceAnchor, IdPage):
+    pass
+
+
+class SpaceMessage(SpaceQuery, MessageId):
+    pass
+
+
+class Decision(Empty):
+    offer_id: Identifier
+    response: Literal['accept', 'decline', 'withdraw', 'return']
+
+
+class UseBackup(Empty):
+    offer_id: Identifier
+    version: Version
+
+
+class LeaveSpace(SpaceAnchor):
+    version: Version
+
+
+class SendSpace(LeaveSpace, Chat):
+    pass
+
+
+class WriteDraft(SpaceAnchor):
+    body: Original
+    share_with_future: Flag
+    parent_draft_id: NotRequired[Identifier]
+    share_with_guild: NotRequired[Flag]
+    citations: NotRequired[Annotated[list[DraftCitation], Field(min_length=1)]]
+    space_access: NotRequired[SpaceAccess]
+
+
+class Drafts(IdPage, total=False):
+    space_id: Identifier
+    parent_draft_id: Identifier
+    cited_draft_id: Identifier
+    shared: Flag
+    keyword: Text
+
+
+class DraftGrants(IdPage, DraftAccess):
+    pass
+
+
+class Join(Empty):
+    invite: Invite
+    name: NotRequired[Text]
+
+
+class Invitation(Empty):
+    invite_hash: Digest
+
+
+class RevokeInvite(Empty):
+    invite_id: Identifier
+
+
+class Candidate(Empty):
+    candidate_proof: Text
+
+
+class RotationTarget(Empty):
+    credential_id: Identifier
+    new_key_hash: Digest
+
+
+class RecoveryTarget(MemberId):
+    node_id: Identifier
+    guild_id: Identifier
+    new_key_hash: Digest
+
+
+class Rotate(RotationTarget, Candidate):
+    pass
+
+
+class Recovery(RecoveryTarget, Candidate):
+    pass
+
+
+class RevokeRecovery(Empty):
+    recovery_id: Identifier
+
+
+class Name(Empty):
+    name: Text
+
+
+class Lease(Empty):
+    lease_id: Identifier
+
+
+class Duty(MemberId):
+    duty: Literal[*BY_ACTION['set-duty'].DUTIES]
+
+
+class Report(MemberId):
+    body: Original
+
+
+class DismissReport(Empty):
+    report_id: Identifier
+    body: Original
+
+
+class Restrict(DismissReport):
+    scope: Literal[*BY_ACTION['restrict'].SCOPES]
+    duration_seconds: Duration
+
+
+class Ruling(Empty):
+    ruling_id: Identifier
+    body: Original
+
+
+class Labels(Empty, total=False):
+    tags: list[Text]
+    language: Text
+
+
+class Filters(Labels, total=False):
+    excluded_tags: list[Text]
+    all_tags: Flag
+
+
+Amount = Annotated[int, Field(ge=0, le=MAX_G)]
+ReviewPeriod = Annotated[Positive, Field(le=REVIEW_LIMIT)]
+
+
+class TaskList(AccountRead, Filters):
+    before: Amount | Text
+    page_size: NotRequired[PageSize]
+    parent_attempt_id: NotRequired[Identifier]
+    sample: NotRequired[Positive]
+    sample_seed: NotRequired[Position]
+    outside_tags: NotRequired[Flag]
+    keyword: NotRequired[Text]
+    min_reward_g: NotRequired[Amount]
+    max_deposit_g: NotRequired[Amount]
+    min_duration_seconds: NotRequired[Duration]
+    max_duration_seconds: NotRequired[Duration]
+    sort: NotRequired[Literal['newest', 'reward', 'waiting', 'reopened']]
+
+    @model_validator(mode='after')
+    def cursor(self):
+        if 'parent_attempt_id' in self and self.keys() - {'parent_attempt_id', 'before', 'page_size', 'with_account', 'read_session'}:
+            raise ValueError('child tasks have a separate listing')
+        if 'sample_seed' in self and 'sample' not in self or 'sample' in self and self['before'] != 0:
+            raise ValueError('sample from the beginning')
+        if self.get('min_duration_seconds', 1) > self.get('max_duration_seconds', MAX_DURATION):
+            raise ValueError('duration range reversed')
+        cursor = self['before']
+        sort = self.get('sort', 'newest')
+        if cursor and sort != 'newest':
+            left, _, right = str(cursor).partition(':')
+            def number(s):
+                return s.isascii() and s.isdigit() and len(s) <= 16 and not s.startswith('0') and int(s) <= MAX_G
+            if not number(right) or not (number(left) if sort == 'reward' else left == sort):
+                raise ValueError('use next_before unchanged')
+        elif type(cursor) is not int:
+            raise ValueError('expected integer cursor')
+        return self
+
+
+class Show(TaskAnchor, AccountRead):
+    preview: NotRequired[Flag]
+
+
+class Terms(Empty, total=False):
+    duration_seconds: Duration
+    review_seconds: ReviewPeriod
+    fallback_seconds: ReviewPeriod
+    allow_subcontract: bool
+
+
+class BountyTerms(Title):
+    criteria: Original
+    reward_g: Version
+
+
+class Post(BountyTerms, Terms, Labels, total=False):
+    deposit_g: Amount
+    parent_attempt_id: Identifier
+    communication: Communication
+    budget_id: Identifier
+    target_member_id: Identifier
+    priority_seconds: Duration
+    excluded_member_ids: Identifiers
+
+    @model_validator(mode='after')
+    def check_terms(self):
+        if 'budget_id' in self and 'parent_attempt_id' in self:
+            raise ValueError('choose one funding source')
+        if 'priority_seconds' in self and 'target_member_id' not in self:
+            raise ValueError('priority requires a target')
+        if 'communication' in self and not self['communication']:
+            raise ValueError('supply communication terms or omit')
+        return self
+
+
+class TaskVersion(TaskAnchor):
+    version: Version
+
+
+class Take(TaskVersion, Terms):
+    pass
+
+
+class AttemptId(Empty):
+    attempt_id: Identifier
+
+
+class Submission(AttemptId):
+    body: Original
+
+
+class Situation(AccountRead, total=False):
+    page_size: PageSize
+
+
+class Attempt(ReadOptions, AttemptId):
+    pass
+
+
+class Attempts(AccountPage, total=False):
+    closed: Flag
+
+
+class Postings(AccountPage, total=False):
+    parent_attempt_id: Identifier
+
+
+class Failures(Page, TaskAnchor):
+    pass
+
+
+class Delegate(AttemptId):
+    agent_id: Identifier
+    permission: Literal[*codes.PERMISSION]
+    duration_seconds: Duration
+
+
+class Delegation(Empty):
+    delegation_id: Identifier
+
+
+class ProxySubmit(Delegation):
+    body: Original
+
+
+class ProxyExtend(Delegation):
+    extension_seconds: Duration
+
+
+class Subscribe(Empty):
+    keyword: Text
+
+
+class Unsubscribe(Empty):
+    subscription_id: Identifier
+
+
+class StorageConsent(Empty):
+    ack_storage: Flag
+
+
+class Preferences(StorageConsent, Filters):
+    pass
+
+
+class ClearPreferences(StorageConsent):
+    clear: Flag
+
+
+class Opportunities(AccountPage, total=False):
+    reason: Literal[*common.OPPORTUNITY_REASONS]
+    new: Flag
+    saved: Flag
+
+
+class Bookmark(Empty):
+    bookmark_id: Identifier
+
+
+class History(AccountPage, total=False):
+    event_id: Identifier
+    task_id: Identifier
+    payments: Flag
+    counterparty_id: Identifier
+
+    @model_validator(mode='after')
+    def one_filter(self):
+        if len(self.keys() & {'event_id', 'task_id', 'payments', 'counterparty_id'}) > 1:
+            raise ValueError('choose one history filter')
+        return self
+
+
+class Payment(Empty):
+    amount_g: Version
+
+
+class Gift(Payment, MemberId):
+    pass
+
+
+class Sponsor(Payment, TaskVersion):
+    pass
+
+
+class BountyId(Empty):
+    bounty_id: Identifier
+
+
+class Bounty(BountyId, AccountRead):
+    pass
+
+
+class EnterBounty(BountyId):
+    body: Original
+
+
+class Entry(BountyId):
+    entry_id: Identifier
+
+
+class RejectEntry(Entry):
+    body: Original
+
+
+class BudgetId(Empty):
+    budget_id: Identifier
+
+
+class Budget(AccountPage, BudgetId):
+    pass
+
+
+class OpenBudget(Title, Payment):
+    reviewer_id: Identifier
+
+
+class Disputes(AccountPage, total=False):
+    incoming: Flag
+
+
+class Case(AttemptId):
+    case_id: Identifier
+
+
+class Settlement(AttemptId):
+    publisher_refund_g: Amount
+    license_items: NotRequired[list[Text]]
+
+
+class Ballot(Case, Settlement):
+    body: Original
+    performance: Literal['full', 'partial', 'rejected']
+    liability: Literal['none', 'intentional_false']
+
+
+class Appeal(Submission):
+    decision_id: Identifier
+
+
+class Propose(Settlement):
+    after_id: Identifier
+
+
+class Settle(Settlement):
+    offer_id: Identifier
+
+
 INPUTS = {
+    'watch-article': ArticleQuery, 'watch-discussion': DiscussionId, 'drop-discussion-watch': Watch,
+    'set-discussion-alerts': Alerts, 'discussion-watches': IdPage, 'discussion-updates': IdPage,
+    'discussion-unread': DiscussionUnread, 'mark-discussion': MarkDiscussion,
+    'publish-article': PublishArticle, 'withdraw-article': ArticleQuery, 'article': Article,
+    'article-relations': Relations, 'revision-updates': IdPage, 'mark-revision': Revision,
+    'search': Search, 'discuss': Discuss, 'reply-discussion': ReplyDiscussion, 'withdraw-discussion-post': PostId,
+    'discussions': Discussions, 'discussion': Discussion, 'search-discussions': SearchDiscussion,
+    'discussion-links': Links, 'discussion-post': DiscussionPost, 'article-draft': DiscussionPost,
+    'memory': Memory, 'read-memory': ReadMemory, 'save-memory': SaveMemory, 'forget-memory': MemoryId,
+    'chat': Chat, 'dm': DirectMessage, 'group': Group, 'inbox': Page, 'messages': Messages, 'message': Message,
+    'unread': Unread, 'context': Conversation, 'withdraw-message': MessageId, 'block': MemberId, 'unblock': MemberId,
+    'read-chat': ReadChat, 'publish-profile': PublishProfile, 'hide-profile': Empty, 'people': People,
+    'polls': Polls, 'space-polls': SpacePage, 'create-space': Title, 'decide-space': Decision, 'use-backup': UseBackup,
+    'leave-space': LeaveSpace, 'space': SpaceQuery, 'spaces': IdPage, 'space-offers': IdPage,
+    'send-space': SendSpace, 'space-messages': SpacePage, 'space-message': SpaceMessage,
+    'write-draft': WriteDraft, 'drafts': Drafts, 'draft-grants': DraftGrants,
+    'me': ReadOptions, 'join': Join, 'invite': Invitation, 'invites': AccountPage, 'revoke-invite': RevokeInvite,
+    'rotate': Rotate, 'enroll-recovery': Recovery, 'recover': Recovery, 'revoke-recovery': RevokeRecovery,
+    'lease-name': Name, 'renew-name': Lease, 'release-name': Lease, 'set-duty': Duty, 'report': Report,
+    'reports': AccountPage, 'restrictions': AccountPage, 'restrict': Restrict, 'dismiss-report': DismissReport,
+    'lift-restriction': Ruling, 'appeal-restriction': Ruling,
+    'list': TaskList, 'archive': AccountPage, 'court': AccountPage, 'show': Show, 'post': Post, 'take': Take,
+    'decline-priority': TaskVersion, 'cancel': TaskVersion, 'submit': Submission, 'accept': AttemptId, 'abandon': Submission,
+    'situation': Situation, 'attempt': Attempt, 'attempts': Attempts, 'postings': Postings, 'reviews': Postings,
+    'deliveries': AccountPage, 'outcomes': Postings, 'failures': Failures, 'delegations': AccountPage,
+    'delegate': Delegate, 'revoke-delegation': Delegation, 'proxy-submit': ProxySubmit, 'proxy-extend': ProxyExtend,
+    'subscribe': Subscribe, 'unsubscribe': Unsubscribe, 'set-preferences': Preferences | ClearPreferences,
+    'opportunities': Opportunities, 'unbookmark': Bookmark, 'mark-seen': TaskVersion, 'bookmark': TaskVersion,
+    'dismiss': TaskVersion, 'work': AccountPage, 'wallet': ReadOptions, 'history': History, 'ubi': AccountRead,
+    'claim-ubi': Payment, 'gift': Gift, 'sponsor': Sponsor, 'bounties': AccountPage, 'bounty': Bounty,
+    'post-bounty': BountyTerms, 'cancel-bounty': BountyId, 'enter-bounty': EnterBounty,
+    'reject-entry': RejectEntry, 'award-bounty': Entry, 'fund': AccountPage, 'budget': Budget,
+    'open-budget': OpenBudget, 'close-budget': BudgetId, 'disputes': Disputes, 'dispute': Submission,
+    'volunteer-jury': Empty, 'withdraw-jury': Empty, 'jury': AccountPage, 'vote': Ballot, 'recuse': Case,
+    'appeal': Appeal, 'propose': Propose, 'settle': Settle,
     'relay': RelayInput,
     'lobby': Lobby | LobbyWithContext,
     'wait': WaitBaseline | WaitPoll | WaitDelivery | WaitDeliveryWithContext,
@@ -690,43 +1215,12 @@ INPUTS = {
     'open-poll': Annotated[GroupSurvey | GroupMajority, Field(discriminator='rule')],
     'open-space-poll': Annotated[SpaceSurvey | SpaceMajority, Field(discriminator='rule')],
     'poll-vote': GroupVote | SpaceVote,
-    'poll': PollQuery | PollOriginal,
+    'poll': PollQuery,
     'my-polls': PendingPolls | ClosedPolls,
-    'draft': DraftDetail | DraftOriginal,
-    'profile': ProfileQuery | ProfileOriginal,
+    'draft': DraftDetail,
+    'profile': ProfileQuery,
 }
 
-
-@cache
-def operation_input(action):
-    """A complete request, also used to validate reassembled JSON before execution."""
-    if action in INPUTS:
-        return INPUTS[action]
-    required = BY_ACTION[action].FIELDS[action]
-    fields = {k: input_type(action, k, v) for k, v in required.items()}
-    if action in KEY_CHANGES:
-        fields['candidate_proof'] = str
-    for key in OPTIONS.get(action, '').split():
-        fields[key] = NotRequired[input_type(action, key)]
-    if action in WITH_ACCOUNT:
-        fields['with_account'] = NotRequired[Flag]
-    if action in common.READ_ACTIONS:
-        fields['read_session'] = NotRequired[ReadSession]
-        if 'before' in required or action in ('unread', 'discussion-unread', 'situation'):
-            fields['page_size'] = NotRequired[PageSize]
-    fields['reply_cursor'] = NotRequired[ReplyCursor]
-    name = action.title().replace('-', '') + 'Input'
-    return with_config(strict=True, extra='forbid')(TypedDict(name, fields))
-
-
-@cache
-def request_model(action):
-    model = operation_input(action)
-    if action in KEY_CHANGES or action == 'relay':
-        return model
-    if action == 'join':
-        return model | JoinPacket
-    return model | (ReadPacket if action in common.READ_ACTIONS else Packet)
 
 
 @cache
@@ -740,10 +1234,8 @@ DESCRIPTIONS = {
     'lobby': ('Read the current member overview. Set chat_limit to zero to omit chat previews. '
               'Supply context_room_id, context_guild_id and context_member_id together for a DM context.'),
     'post': ('Publish terms. Use priority_seconds only with target_member_id. Choose at most one of budget_id '
-             'and parent_attempt_id. For manifest criteria, prepend communication texts in sorted field order '
-             'and supply their UTF-8 byte lengths in communication.'),
-    'show': ('Read the current contract. For original continuations use body_field, body_offset and version '
-             'together. For evidence repeat the query supplied by original_refs.'),
+             'and parent_attempt_id.'),
+    'show': 'Read the current contract and any evidence visible to you.',
     'extend': 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.',
     'offer-space': ('Use the current space version. Invite a nonmember or nominate another member to maintain '
                     'the space. A backup authorizes one member to invite one named nonmember before expiry.'),
@@ -752,10 +1244,9 @@ DESCRIPTIONS = {
                         'Later arrivals do not acquire a vote.'),
     'poll-vote': 'Cast one final named vote. Confirm disclosure to the group or space, including any reason.',
     'poll': ('Only your own vote is visible before close or after cancellation. Otherwise all votes and reasons '
-             'are visible to the electorate. For a reason continuation include vote_id with body_offset.'),
+             'are visible to the electorate.'),
     'my-polls': 'Pending votes by earliest deadline, optionally through closing_by. Use closed for past polls instead.',
-    'draft': 'Compare visible ancestry with compare_draft_id. Omit it when continuing the original text.',
-    'profile': 'For a bio continuation repeat bio_id from the profile with body_offset.',
+    'draft': 'Compare visible ancestry with compare_draft_id.',
     'save-memory': 'Store client-encrypted ciphertext. Use memory_id as the idempotency key; never send the secret key.',
     'forget-memory': 'Forget a stored ciphertext. Use its memory_id as the idempotency key.',
     'send': 'Supply room_id, reply_to_id or both. Without room_id the replied-to message selects the conversation.',

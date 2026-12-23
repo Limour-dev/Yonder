@@ -5,16 +5,8 @@ import json
 from . import originals
 from .common import deadline_after, encode
 from .outages import tick
-from .parameters import check_fields
 from .store import Problem, transfer, uid
 
-FIELDS = {
-    'bounties': {'before': int}, 'bounty': {'bounty_id': 16},
-    'post-bounty': {'title': None, 'criteria': originals.validate, 'reward_g': int},
-    'cancel-bounty': {'bounty_id': 16}, 'enter-bounty': {'bounty_id': 16, 'body': originals.validate},
-    'reject-entry': {'bounty_id': 16, 'entry_id': 16, 'body': originals.validate},
-    'award-bounty': {'bounty_id': 16, 'entry_id': 16},
-}
 BOARD = '''SELECT b.*,e.created_at,e.result publication,t.last_at,
                   c.id closing_event_id,c.created_at closed_at,c.result closing_receipt
            FROM bounties b JOIN events e ON e.id=b.bounty_id
@@ -28,15 +20,6 @@ ENTRIES = '''SELECT i.seq,i.entry_id,i.author,i.body_bytes,e.created_at,r.id rej
              WHERE i.bounty_id=? '''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('bounties', 'bounty') and 'with_account' in data:
-        fields['with_account'] = bool
-    if action == 'bounty' and 'body_offset' in data:
-        fields.update(body_field=16, body_offset=int)
-        if data.get('body_field') != 'criteria':
-            fields['entry_id'] = 16
-    check_fields(data, fields)
 
 
 def describe(db, row, now):
@@ -103,19 +86,17 @@ def query(db, actor, action, data, now, page):
     else:
         row['my_entry'] = entry(db, bounty, actor)
     item = row.get('review') or row.get('my_entry')
-    if 'entry_id' in data and (not item or data['entry_id'] != item['entry_id']):
-        raise Problem('not_found', 'check current entry access', 404)
     fields = {'criteria': (bounty, 0, row.pop('criteria_bytes'))}
     if item:
         fields['body'] = item['entry_id'], 0, item.pop('body_bytes')
         if size := item.pop('reason_bytes'):
             fields['rejection_reason'] = item['rejection_id'], 0, size
-    result = originals.named(db, row, 'bounty_id', data, fields)
-    if item and 'body_offset' not in data:
+    originals.named(row, fields)
+    if item:
         item['rejection_reason'] = row.pop('rejection_reason', None)
         if 'body' in row:
             item['body'] = row.pop('body')
-    return result
+    return row
 
 
 def refund(db, event, row, state):

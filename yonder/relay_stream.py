@@ -5,12 +5,13 @@ import ssl
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from .common import MAX_BODY, encode, unique_fields
+from .common import RELAY_BLOCK, encode, unique_fields
 from .identity import b64, unpack
 from .sealed import suite
 
 HEADER = 'Yonder-Relay'
-LIMIT = MAX_BODY + 4096
+RECORD_PAYLOAD = 4 * ((RELAY_BLOCK + 2) // 3) + 2048  # base64 relay block and control fields
+LIMIT = RECORD_PAYLOAD + 4096  # TLS record overhead and handshake
 INFO = b'yonder:relay:tls13:psk:'
 OPERATIONS = ('push', 'probe', 'pull')
 
@@ -37,7 +38,7 @@ class Stream:
 
     def send(self, value):
         raw = encode(value) + b'\n'
-        if len(raw) > MAX_BODY or self.tls.write(raw) != len(raw):
+        if len(raw) > RECORD_PAYLOAD or self.tls.write(raw) != len(raw):
             raise ValueError('invalid relay frame')
         return self.outgoing.read()
 
@@ -46,8 +47,8 @@ class Stream:
         self.tls.do_handshake()
         raw = bytearray()
         while self.incoming.pending or self.tls.pending():
-            part = self.tls.read(MAX_BODY)
-            if not part or len(raw) + len(part) > MAX_BODY:
+            part = self.tls.read(RECORD_PAYLOAD)
+            if not part or len(raw) + len(part) > RECORD_PAYLOAD:
                 raise ValueError('invalid relay frame')
             raw.extend(part)
         # Only execute a complete, authenticated message, even on a truncated HTTP body.

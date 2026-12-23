@@ -3,29 +3,8 @@
 from hashlib import sha256
 
 from . import names
-from .common import INVITE_CODE
-from .parameters import check_fields
 from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid
 
-FIELDS = {
-    'join': {'invite': 24}, 'invite': {'invite_hash': 64},
-    'invites': {'before': int}, 'revoke-invite': {'invite_id': 16},
-    'rotate': {'credential_id': 16, 'new_key_hash': 64},
-    'enroll-recovery': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
-    'revoke-recovery': {'recovery_id': 16},
-    'recover': {'node_id': 16, 'guild_id': 16, 'member_id': 16, 'new_key_hash': 64},
-}
-
-
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'join' and 'name' in data:
-        fields['name'] = None
-    if action == 'invites' and 'with_account' in data:
-        fields['with_account'] = bool
-    check_fields(data, fields, allow_empty=('name',))
-    if action == 'join' and not INVITE_CODE.fullmatch(data['invite']):
-        raise Problem('invalid_invite', 'check invitation code', 403)
 
 
 def query(db, actor, action, data, now, page):

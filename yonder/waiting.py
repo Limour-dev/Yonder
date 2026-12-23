@@ -3,6 +3,8 @@
 import asyncio
 from collections import Counter
 
+from .store import Problem
+
 MAX_WAITS = 64
 PER_MEMBER = 2
 
@@ -37,13 +39,13 @@ class Waits:
         # Capture BEFORE each snapshot. A commit between the query and parking
         # completes this exact future. asyncio.wait never cancels it for peers.
         signal = self.generation()
-        status, result = await snapshot()
-        if status != 200 or result['events'] or not data['timeout_seconds']:
-            return status, result
+        result = await snapshot()
+        if result['events'] or not data['timeout_seconds']:
+            return result
         deadline = started + data['timeout_seconds']
         member = result['member_id']
         if self.active[member] >= PER_MEMBER or self.active.total() >= MAX_WAITS:
-            return 429, {'error': 'wait_limit', 'hint': 'close another wait or retry later'}
+            raise Problem('wait_limit', 'close another wait or retry later', 429)
 
         # The complete body was consumed before authentication. Only an ASGI
         # disconnect can now wake this receive; never read from the next request.
@@ -51,17 +53,18 @@ class Waits:
         self.active[member] += 1
         try:
             while True:
-                await asyncio.wait((signal, disconnected), timeout=max(0, deadline - loop.time()),
+                # Even a quiet guild must notice a token expiring without a commit.
+                await asyncio.wait((signal, disconnected), timeout=min(1, max(0, deadline - loop.time())),
                                    return_when=asyncio.FIRST_COMPLETED)
                 if disconnected.done():
                     raise ConnectionError('wait abandoned')
                 final = loop.time() >= deadline
                 signal = self.generation()
-                status, result = await snapshot()
+                result = await snapshot()
                 if disconnected.done():
                     raise ConnectionError('wait abandoned')
-                if status != 200 or result['events'] or final:
-                    return status, result
+                if result['events'] or final:
+                    return result
         finally:
             self.active[member] -= 1
             if not self.active[member]:

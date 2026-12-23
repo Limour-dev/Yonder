@@ -1,73 +1,76 @@
 """One immutable UTF-8 original per event. Wire and storage boundaries are independent."""
-from base64 import b64decode
+from dataclasses import dataclass
 from codecs import getincrementaldecoder, utf_8_decode
 from hashlib import sha256
 from io import BytesIO
-import os
 import re
 
-from .common import MAX_REPLY, encode
+from .common import encode
 from .parameters import PAGE_SIZE
-from .store import Problem, utc_now
+from .store import Problem, connect
 
 BLOCK = 64 * 1024
-INLINE_BYTES = MAX_REPLY // 2  # Reserve space for context, metadata and the encrypted envelope.
 LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 
 
-def validate(body):
-    if isinstance(body, str):
-        if not body.strip() or '\x00' in body:
-            raise Problem(*INVALID)
-        return
-    if (not isinstance(body, dict) or body.keys() != {'bytes', 'sha256', 'offset', 'part'} or
-            type(body['bytes']) is not int or type(body['offset']) is not int or
-            not 0 <= body['offset'] < body['bytes'] or not isinstance(body['part'], str) or
-            not isinstance(body['sha256'], str) or not re.fullmatch('[0-9a-f]{64}', body['sha256'])):
-        raise Problem('invalid_fields', 'check original size, digest and byte position')
+@dataclass(frozen=True)
+class Upload:
+    file: object
+    size: int
+    digest: str
 
 
-def receive(directory, call, stack, field):
-    """Under the single writer. Only the signed sender can advance this exact input."""
-    return stage(directory, call.credential, call.action, call.key, call.data, stack, field)
+@dataclass(frozen=True)
+class Source:
+    event: int
+    start: int
+    size: int
+
+    @property
+    def name(self):
+        return sha256(encode([self.event, self.start, self.size])).hexdigest()
+
+    def read(self, directory, position):
+        # One short read per block: slow receivers cannot pin a WAL snapshot.
+        offset = self.start + position
+        with connect(directory, readonly=True) as db:
+            row = db.execute('SELECT content FROM originals WHERE event_id=? AND offset=?',
+                             (self.event, offset - offset % BLOCK)).fetchone()
+        if row:
+            part = row[0][offset % BLOCK:offset % BLOCK + self.size - position]
+            if part:
+                return part
+        raise Problem('storage_error', 'incomplete original', 503)
 
 
-def stage(directory, credential, action, key, data, stack, field):
-    body = data[field]
-    try:
-        part = b64decode(body['part'], validate=True)
-    except ValueError:
-        part = b''
-    if not part or len(part) + body['offset'] > body['bytes']:
-        raise Problem('invalid_size', 'check original bytes')
-    manifest = dict(bytes=body['bytes'], sha256=body['sha256'])
-    scope = [credential, action, key, data | {field: manifest}]
-    folder = directory / 'incoming'
-    folder.mkdir(mode=0o700, exist_ok=True)
-    path = folder / sha256(encode(scope)).hexdigest()
-    source = stack.enter_context(open(path, 'a+b', opener=lambda name, flags: os.open(name, flags, 0o600)))
-    if source.tell() == body['offset']:
-        source.write(part)
-        source.flush()
-    if source.tell() < body['bytes']:
-        return source.tell()
-    # The open descriptor now owns the bytes. No completed or rejected draft to sweep.
-    path.unlink()
-    source.seek(0)
-    data[field] = source
-    return None
+def project(db, result, wanted=None):
+    """Only resolve sources left visible after the domain and page selection."""
+    selected = None
+    # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
+    remaining = BLOCK
 
+    def visit(value):
+        nonlocal selected, remaining
+        if isinstance(value, Source):
+            if wanted == value.name:
+                selected = value
+            if wanted is None and value.size <= remaining:
+                remaining -= value.size
+                return portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
+            return dict(source=value.name, size=value.size)
+        if isinstance(value, dict):
+            return {k: visit(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [visit(v) for v in value]
+        return value
 
-def sweep(directory, *, connection, clock=utc_now):
-    folder = directory / 'incoming'
-    if folder.exists():
-        cutoff = clock() / 1000 - 3600
-        with os.scandir(folder) as files:
-            for entry in files:
-                if re.fullmatch('[0-9a-f]{64}', entry.name) and entry.stat().st_mtime < cutoff:
-                    os.unlink(entry.path)
-
+    page = visit(result)
+    if wanted is None:
+        return page
+    if selected is None:
+        raise Problem('not_found', 'original unavailable', 404)
+    return selected
 
 def stream_digest(data, field, size, blocks, expected=None):
     """Hash encode(parsed_input) in key order. Sorted notes precede the main text."""
@@ -102,7 +105,7 @@ def stream_digest(data, field, size, blocks, expected=None):
             request.update((b',' if i else b'') + encode(key) + b':')
             if notes:
                 string(values[key])
-            elif key == 'communication':
+            elif key == 'communication' and expected is None:
                 mapping(values[key], True)
             elif key == field:
                 string(size)
@@ -119,13 +122,13 @@ def stream_digest(data, field, size, blocks, expected=None):
     return request.digest()
 
 
-def verified_digest(data, field, manifest):
-    source = data[field]
-    size = manifest['bytes'] - sum(data.get('communication', {}).values())
-    result = stream_digest(data, field, size, iter(lambda: source.read(BLOCK), b''), manifest['sha256'])
+def verified_digest(data, field, upload):
+    source = upload.file
     source.seek(0)
+    result = stream_digest(data, field, upload.size, iter(lambda: source.read(BLOCK), b''), upload.digest)
+    source.seek(0)
+    data[field] = source
     return result
-
 
 def stored_digest(db, event, data, field):
     def source():
@@ -139,17 +142,18 @@ def stored_digest(db, event, data, field):
 
 
 def save_terms(db, event, criteria, notes):
-    if isinstance(criteria, str):
-        criteria = ''.join(notes[k] for k in sorted(notes)) + criteria
-        notes = {k: len(v.encode()) for k, v in notes.items()}
-    total = save(db, event, criteria)
-    return total - sum(notes.values()), notes
+    prefix = ''.join(notes[k] for k in sorted(notes)).encode()
+    total = save(db, event, criteria, prefix=prefix)
+    return total - len(prefix), {k: len(v.encode()) for k, v in notes.items()}
 
-
-def save(db, event, body):
+def save(db, event, body, *, prefix=b''):
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     size = 0
-    while raw := source.read(BLOCK):
+    while True:
+        raw = prefix[size:size + BLOCK]
+        raw += source.read(BLOCK - len(raw))
+        if not raw:
+            break
         db.execute('INSERT INTO originals VALUES (?,?,?)', (event, size, raw))
         size += len(raw)
     return size
@@ -220,59 +224,19 @@ def preview(db, item, characters, *, ref='message_id'):
     item.update(preview=text[:characters], truncated=len(text) > characters)
 
 
-def fill(db, items, budget=INLINE_BYTES, *, ref='message_id', field='body'):
-    """Return the length of the whole prefix. Only byte counts travel for the rest."""
-    return pack(db, ((item, ref, field) for item in items), budget)
+def fill(db, items, *, ref='message_id', field='body'):
+    for item in items:
+        detail(db, item, ref=ref, field=field)
 
 
-def pack(db, fields, budget=INLINE_BYTES, *, start=0):
-    """Inline a whole prefix of originals, sharing one budget across fields."""
-    count = 0
-    for item, ref, field in fields:
-        size = item['body_bytes']
-        if size > budget:
-            break
-        text = portion(db, item[ref], start + size, start, budget) if size else ''
-        budget -= len(encode(text))
-        if budget < 0:
-            break
-        del item['body_bytes']
-        item[field] = text
-        count += 1
-    return count
-
-
-def detail(db, item, offset, *, ref='message_id', field='body', start=0):
-    if offset is None:
-        pack(db, [(item, ref, field)], start=start)
-        return item
-    return chunk(db, ref, item[ref], offset, item[ref], start, start + item['body_bytes'])
-
-
-def chunk(db, ref, target, offset, event, start, end):
-    # A byte can cost six in JSON. Leave incomplete characters for the next read.
-    text = portion(db, event, end, start + offset, (INLINE_BYTES - 2) // 6)
-    return {ref: target, 'body_bytes': end - start, 'body_offset': offset, 'body_part': text}
-
-
-def named(db, item, ref, data, fields):
-    """Only the caller's visible fields, each an immutable (event, start, end) byte range."""
-    if 'body_offset' in data:
-        field, offset = data['body_field'], data['body_offset']
-        if field not in fields:
-            raise Problem('not_found', 'check current reading access', 404)
-        return chunk(db, ref, item[ref], offset, *fields[field])
-    budget = INLINE_BYTES
-    for field, (event, start, end) in fields.items():
-        if end - start <= budget:
-            text = portion(db, event, end, start, budget)
-            cost = len(encode(text))
-            if cost <= budget:
-                item[field] = text
-                budget -= cost
-                continue
-        item.setdefault('deferred', {})[field] = end - start
+def detail(db, item, *, ref='message_id', field='body', start=0):
+    item[field] = Source(item[ref], start, item.pop('body_bytes'))
     return item
+
+
+def named(item, fields):
+    for field, (event, start, end) in fields.items():
+        item[field] = Source(event, start, end - start)
 
 
 def evidence_fields(page, action):
@@ -298,30 +262,12 @@ def evidence_fields(page, action):
                     yield row, name, row.pop(name + '_id'), row.pop(name + '_bytes')
 
 
-def evidence(db, page, action, requested, query):
-    budget = INLINE_BYTES // 2
+def evidence(page, action, preview):
     for row, field, event, size in evidence_fields(page, action):
-        if requested:
-            ref, offset = requested
-            if ref == f'{event:016x}' and type(offset) is int and 0 <= offset < size:
-                return chunk(db, 'evidence_id', event, offset, event, 0, size)
-            continue
-        row.pop(field, None)
-        if query.get('preview'):
+        if preview:
             row[field + '_bytes'] = size
-            continue
-        if size <= budget:
-            text = portion(db, event, size, 0, size)
-            cost = len(encode(text))
-            if cost <= budget:
-                row[field] = text
-                budget -= cost
-                continue
-        row.setdefault('original_refs', {})[field] = dict(action=action, ref='evidence_id', size=size,
-                                                         query=query | dict(evidence_id=event))
-    if requested:
-        raise Problem('not_found', 'check current evidence access', 404)
-    return page
+        else:
+            row[field] = Source(event, 0, size)
 
 
 def matching_page(rows, match, cursor='seq'):

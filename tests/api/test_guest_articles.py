@@ -47,7 +47,7 @@ class GuestAccess(GuildTest):
         self.assertFalse(self.read(self.a, 'article', article_id=revision['article_id'])['guest_readable'])
         self.assertEqual([row['guest_readable'] for row in self.read(self.a, 'search', before=0)['items']], [False, True, False])
         item = self.ref | dict(title=ARTICLE['title'], published_at=self.now)
-        self.assertEqual(guest.article(self.path, self.article), item | dict(body=ARTICLE['body']))
+        self.assertEqual(guest.article(self.path, self.article).read(self.path, 0), ARTICLE['body'].encode())
         for query in ('', 'utc', '%_CLOCK'):
             self.assertEqual(guest.catalogue(self.path, query), dict(items=[item], next_before=None))
         for query in ('internal', 'discussion', '%clock'):
@@ -87,7 +87,7 @@ class ArticleCitations(GuildTest):
                  dict(cite_id=other, cite_post_id=post, relation='response'),
                  dict(cite_id=right, relation='revision'), dict(cite_id=left, paragraph=1)]
         for code, bad in [('invalid_paragraph', dict(cite_id=right, paragraph=3)),
-                          ('invalid_integer', dict(cite_id=left, paragraph=True)),
+                          ('invalid_fields', dict(cite_id=left, paragraph=True)),
                           ('invalid_fields', dict(cite_id=left, cite_post_id=post)),
                           ('forbidden', dict(cite_id=other, relation='revision'))]:
             self.reject(code, self.a, 'publish-article', ARTICLE | dict(citations=links + [bad]))
@@ -98,7 +98,7 @@ class ArticleCitations(GuildTest):
         self.assertEqual(chat['revision_unread'], self.read(self.b, 'inbox', before=0)['revision_unread'])
         self.assertEqual(chat['unread'], dict(dm=0, group=0))
         self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
-        self.assertEqual(set(guest.article(self.path, essay)), {'article_id', 'title', 'body', 'published_at'})
+        self.assertEqual(guest.article(self.path, essay).read(self.path, 0), b'one\n\ntwo')
         self.assertIsNone(guest.article(self.path, left))
         self.call(self.a, 'withdraw-article', dict(article_id=left))
         self.reject('not_found', self.a, 'publish-article', ARTICLE | dict(citations=links))

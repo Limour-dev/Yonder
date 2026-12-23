@@ -1,89 +1,13 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
 from . import social, spaces
-from .common import valid_id
-from .parameters import WAIT_SECONDS, check_fields
-from .store import MAX_G, PUBLIC_ROOM, Problem
+from .store import PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
 
-FIELDS = {'wait': {'timeout_seconds': int}}
 
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if 'baseline' in data:
-        if data.get('timeout_seconds') != 0:
-            raise Problem('invalid_fields', 'baseline requires timeout_seconds=0')
-        fields['baseline'] = wait_baseline
-    else:
-        if 'latest_incoming' in data:
-            fields['latest_incoming'] = bool
-        if data.get('latest_incoming') and data.get('timeout_seconds') == 0 and 'delivery' in data:
-            fields['delivery'] = bool
-            if 'context_room_id' in data:
-                fields.update(context_room_id=16, context_guild_id=16, context_member_id=16)
-        reserved = 0
-        for field in ('public_after', 'discussion_after'):
-            if field not in data:
-                continue
-            if field == 'discussion_after' and data.get('latest_incoming') is not True:
-                raise Problem('invalid_fields', 'discussion_after requires latest_incoming')
-            if data[field] != 'start' and not valid_id(data[field]):
-                raise Problem('invalid_fields', f'use start or a valid anchor ID for {field}')
-            fields[field] = 16
-            reserved += 1
-        if not reserved or 'sources' in data:
-            fields['sources'] = wait_sources
-    check_fields(data, fields, bounds={'timeout_seconds': (0, WAIT_SECONDS)})
-
-
-def wait_baseline(sources):
-    if type(sources) is not list or not sources:
-        raise Problem('invalid_fields', 'choose wait sources')
-    seen = []
-    for source in sources:
-        if source in seen or not (source in ('public', 'discussion') or (
-                type(source) is dict and len(source) == 1 and
-                any(valid_id(source.get(k)) for k in ('task_id', 'room_id', 'space_id')))):
-            raise Problem('invalid_fields', 'use distinct public, discussion, task_id, room_id or space_id sources')
-        seen.append(source)
-
-
-def wait_sources(sources):
-    if type(sources) is not list or not sources:
-        raise Problem('invalid_fields', 'choose wait sources')
-    seen = set()
-    for source in sources:
-        if type(source) is not dict:
-            raise Problem('invalid_fields', 'expected a wait source object')
-        if 'task_id' in source:
-            key = 'task_id'
-            if (source.keys() != {key, 'version', 'state'} or source['state'] not in TASK_STATES or
-                    type(source['version']) is not int or not 1 <= source['version'] <= MAX_G):
-                raise Problem('invalid_fields', 'use task_id, version and state from show')
-        else:
-            key = 'space_id' if 'space_id' in source else 'room_id'
-            fields = {key, 'after'}
-            if key == 'room_id' and 'incoming' in source:
-                fields.add('incoming')
-                if source['incoming'] is not True:
-                    raise Problem('invalid_fields', 'expected incoming=true')
-                if 'reply_to_id' in source:
-                    fields.add('reply_to_id')
-                    if not valid_id(source['reply_to_id']):
-                        raise Problem('invalid_fields', 'invalid reply target')
-            if key == 'space_id':
-                fields.add('joined_version')
-                version = source.get('joined_version')
-                if type(version) is not int or not 1 <= version <= MAX_G:
-                    raise Problem('invalid_fields', 'use joined_version from space')
-            if source.keys() != fields or (source['after'] != 'start' and not valid_id(source['after'])):
-                raise Problem('invalid_fields', 'use start or a message ID in this conversation')
-        if not valid_id(source[key]) or (key, source[key]) in seen:
-            raise Problem('invalid_fields', 'use distinct source IDs')
-        seen.add((key, source[key]))
 
 
 def incoming_notice(db, actor, member, source):

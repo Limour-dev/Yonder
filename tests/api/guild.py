@@ -8,6 +8,8 @@ import threading
 import unittest
 
 from yonder.common import digest
+from yonder.contract import adapter
+from yonder.responses import RESULTS
 from yonder.secret_files import invite_code
 from yonder.service import execute
 from yonder import audit
@@ -42,11 +44,15 @@ class GuildTest(unittest.TestCase):
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
             return expire_due(self.path, clock=lambda: self.now)
-        return execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
+        result = execute(self.path, actor, op, data or {}, key, clock=lambda: self.now)
+        self.assertEqual(adapter(RESULTS[op]).validate_python(result), result)
+        return result
 
     def read(self, actor, action, **data):
-        return execute(self.path, actor, action, data, clock=lambda: self.now,
-                       connection=connect(self.path, readonly=True))
+        result = execute(self.path, actor, action, data, clock=lambda: self.now,
+                         connection=connect(self.path, readonly=True))
+        self.assertEqual(adapter(RESULTS[action]).validate_python(result), result)
+        return result
 
     def invitation(self):
         code = invite_code()

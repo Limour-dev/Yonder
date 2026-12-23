@@ -28,10 +28,10 @@ GROUPS = {
     'economy': 'economy income history fund bounties',
     'settlement': 'settlement',
     'dashboard': 'dashboard',
-    'assembly': 'access domains service validation projection',
+    'assembly': 'access domains service validation projection contract',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
-    'node': 'server api contract responses endpoints channels frames httpd limits sessions waiting writer',
+    'node': 'server api responses endpoints channels middleware limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',
@@ -40,7 +40,7 @@ LOWER = {
     'transport': {'credentials'}, 'commands': {'credentials', 'presentation'},
     'client': {'commands', 'presentation', 'credentials', 'transport'},
     **{group: {'storage'} for group in BUSINESS | {'kernel', 'audit'}},
-    'assembly': {'storage', 'kernel'},
+    'assembly': {'storage', 'kernel', 'credentials'},
     'lifecycle': {'storage', 'credentials', 'audit'},
     'node': {'storage', 'credentials', 'assembly', 'lifecycle'},
 }
@@ -51,7 +51,7 @@ PORTS = {
     'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
                 'board': 'task_page', 'opportunities': ''},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
-    'library': {'manuscripts': 'article_sources source_rows visible_sources require DERIVED'},
+    'library': {'manuscripts': 'source_rows visible_sources require DERIVED'},
     'dashboard': {
         'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
         'arbitration': 'pending_count first_pending APPEAL_SECONDS', 'task_state': 'periods windows',
@@ -167,7 +167,7 @@ def check(graph):
             if layer in {'protocol', group} | LOWER.get(group, set()):
                 continue
             if caller == 'domains' and layer in BUSINESS and not names:
-                continue  # module objects registered by FIELDS, not business calls
+                continue  # module objects registered by domain, not business calls
             port = PORTS.get(caller, {}).get(owner)
             if port is None:
                 raise ValueError(f'forbidden dependency: {edge}')

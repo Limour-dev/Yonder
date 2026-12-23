@@ -4,29 +4,12 @@ from io import BytesIO
 
 from . import originals
 from .common import MEMORY_PREFIX
-from .parameters import check_fields
 from .store import Problem
 
-FIELDS = {
-    'memory': {'before': int}, 'read-memory': {'memory_id': 16},
-    'save-memory': {'memory_id': 16, 'ciphertext': originals.validate},
-    'forget-memory': {'memory_id': 16},
-}
 MISSING = ('memory_missing', 'check your memory list', 404)
 
 
 def validate(action, data, key):
-    fields = FIELDS[action]
-    if action == 'memory':
-        if 'sealed' in data:
-            fields = fields | {'sealed': bool}
-        if 'after' in data:
-            fields = fields | {'after': int}
-    if action == 'read-memory' and 'body_offset' in data:
-        fields = fields | {'body_offset': int}
-    if action == 'save-memory' and 'previous_memory_id' in data:
-        fields = fields | {'previous_memory_id': 16}
-    check_fields(data, fields)
     if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
         raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
 
@@ -43,8 +26,6 @@ def query(db, actor, action, data, now, page):
             raise Problem(*MISSING)
         event, size = row[0], envelope_bytes(row[1])
         mid = data['memory_id']
-        if 'body_offset' in data:
-            return originals.chunk(db, 'memory_id', mid, data['body_offset'], event, 0, size)
         item = dict(member_id=actor, memory_id=mid, body_bytes=size, event_id=event)
         originals.fill(db, [item], ref='event_id', field='ciphertext')
         del item['event_id']

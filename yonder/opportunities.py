@@ -9,15 +9,7 @@ from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .outages import tick
 from .store import Problem, balance
-from .parameters import PAGE_SIZE, check_fields
-
-FIELDS = {
-    'subscribe': {'keyword': None}, 'unsubscribe': {'subscription_id': 16},
-    'set-preferences': {'ack_storage': bool},
-    'opportunities': {'before': int}, 'unbookmark': {'bookmark_id': 16},
-    **{action: {'task_id': 16, 'version': int} for action in ('mark-seen', 'bookmark', 'dismiss')},
-    'work': {'before': int},
-}
+from .parameters import PAGE_SIZE
 
 
 def tag_keys(tags):
@@ -25,25 +17,13 @@ def tag_keys(tags):
 
 
 def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'opportunities':
-        if 'reason' in data:
-            if data['reason'] not in OPPORTUNITY_REASONS:
-                raise Problem('invalid_fields', 'choose target, priority, preference or keyword')
-            fields['reason'] = 10
-        for flag in ('new', 'saved'):
-            if flag in data:
-                fields[flag] = bool
-    if action in ('work', 'opportunities') and 'with_account' in data:
-        fields['with_account'] = bool
-    if action == 'set-preferences':
-        if 'clear' in data:
-            fields['clear'] = bool
-        else:
-            fields.update({k: v for k, v in FILTERS.items() if k in data})
-    check_fields(data, fields)
+    for name in ('tags', 'excluded_tags'):
+        if name in data:
+            check_tags(data[name])
+    if 'language' in data:
+        check_language(data['language'])
     if action == 'set-preferences' and not data.get('clear'):
-        if not FILTERS.keys() & data.keys():
+        if not data.keys() & FILTERS:
             raise Problem('invalid_fields', 'choose a preference or explicitly clear')
         LabelFilter(data)  # Reject conflicting filters before storage.
 
@@ -67,8 +47,8 @@ def check_language(value):
         raise Problem('invalid_language', 'use a short language code such as en or zh-Hans')
 
 
-LABELS = {'tags': check_tags, 'language': check_language}
-FILTERS = LABELS | {'all_tags': bool, 'excluded_tags': check_tags}
+LABELS = ('tags', 'language')
+FILTERS = (*LABELS, 'all_tags', 'excluded_tags')
 
 
 class LabelFilter:

@@ -2,27 +2,8 @@
 
 from . import discussion_inbox, manuscripts, originals
 from .codes import label
-from .common import ARTICLE_RELATIONS, DISCUSSION
-from .parameters import check_fields, cursor_field
+from .common import DISCUSSION
 from .store import Problem
-
-FIELDS = {
-    **discussion_inbox.FIELDS,
-    'publish-article': {'title': None, 'body': originals.validate, 'share_with_guild': bool},
-    'withdraw-article': {'article_id': 16}, 'article': {'article_id': 16},
-    'article-access': {'article_id': 16, 'share_with_guests': bool},
-    'article-relations': {'article_id': 16, 'before': int},
-    'revision-updates': {'before': int}, 'mark-revision': {'revision_id': 16},
-    'search': {'before': int},
-    'discuss': {'article_id': 16, 'body': originals.validate, 'share_with_guild': bool},
-    'reply-discussion': {'discussion_id': 16, 'reply_to_id': 16, 'body': originals.validate, 'share_with_guild': bool},
-    'withdraw-discussion-post': {'post_id': 16},
-    'discussions': {'before': int}, 'discussion': {'discussion_id': 16, 'before': int},
-    'search-discussions': {'keyword': None, 'before': int},
-    'discussion-links': {'article_id': 16, 'before': int},
-    'discussion-post': {'post_id': 16},
-    'article-draft': {'post_id': 16},
-}
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
 
@@ -55,54 +36,6 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
            LEFT JOIN discussion_posts cited ON cited.post_id=p.cite_post_id'''
 
 
-def check_relation(value):
-    if value not in ARTICLE_RELATIONS:
-        raise Problem('invalid_fields', 'choose citation, revision or response')
-
-
-def citations(items):
-    if not isinstance(items, list) or not items:
-        raise Problem('invalid_fields', 'provide citations or omit them')
-    optional = {'paragraph': int, 'relation': check_relation, 'cite_post_id': 16}
-    for item in items:
-        if not isinstance(item, dict):
-            raise Problem('invalid_fields', 'cite a published article')
-        check_fields(item, {'cite_id': 16, **{k: v for k, v in optional.items() if k in item}})
-
-
-def validate(action, data, key):
-    if action == 'discussion-post' and 'body_offset' in data:
-        return check_fields(data, {'post_id': 16, 'body_offset': int})
-    fields = FIELDS[action].copy()
-    cursor_field(action, data, fields)
-    if action == 'article-access' and 'guild_only' in data:
-        fields = {'article_id': 16, 'guild_only': bool}
-    if action == 'search':
-        if 'keyword' in data:
-            fields['keyword'] = None
-        if 'mine' in data:
-            fields['mine'] = bool
-    if action == 'discussion' and 'preview' in data:
-        fields['preview'] = bool
-    if action == 'article-relations' and 'relation' in data:
-        fields['relation'] = check_relation
-    if action == 'publish-article' and 'citations' in data:
-        fields['citations'] = citations
-    if action == 'publish-article' and 'draft_sources' in data:
-        fields['draft_sources'] = manuscripts.article_sources
-    if action == 'search' and 'draft_id' in data:
-        fields['draft_id'] = 16
-    if action == 'article' and 'body_offset' in data:
-        fields['body_offset'] = int
-    if action in ('article', 'discuss', 'reply-discussion') and 'paragraph' in data:
-        fields['paragraph'] = int
-    if action in ('discuss', 'reply-discussion'):
-        fields.update({k: 16 for k in ('cite_article_id', 'cite_post_id') if k in data})
-    if action in ('discuss', 'discussions') and 'kind' in data:
-        fields['kind'] = 12
-    if action == 'discussions' and 'article_id' in data:
-        fields['article_id'] = 16
-    check_fields(data, fields)
 
 
 def excerpt(db, event, keyword=''):
@@ -208,10 +141,6 @@ def discussion(db, data, page):
     if not row or (not single and row['discussion_id'] != ref):
         raise Problem('not_found', 'check the discussion or post ID', 404)
     post = dict(row)
-    if 'body_offset' in data:
-        if post['body_bytes'] is None:
-            raise Problem('not_found', 'post withdrawn', 404)
-        return originals.detail(db, post, data['body_offset'], ref='post_id')
     topic = post['discussion_id']
     result = dict(db.execute(f'''SELECT d.discussion_id,{label('d.kind', DISCUSSION)} kind,d.article_id,
                                         a.author article_author_id
@@ -320,7 +249,7 @@ def paragraph_range(db, article, number):
 
 
 def query(db, actor, action, data, now, page):
-    if action in discussion_inbox.FIELDS:
+    if action in discussion_inbox.ACTIONS:
         return discussion_inbox.query(db, actor, action, data, page)
     if action == 'discussions':
         return discussions(db, data, page)
@@ -346,14 +275,13 @@ def query(db, actor, action, data, now, page):
         if not row:
             raise Problem(*MISSING)
         result = dict(row, guest_readable=bool(row['guest_readable']))
-        if 'body_offset' not in data:
-            result['citations'] = sources(db, row['article_id'], identify=True)
-            result['draft_sources'] = manuscripts.visible_sources(db, actor, row['article_id'])
+        result['citations'] = sources(db, row['article_id'], identify=True)
+        result['draft_sources'] = manuscripts.visible_sources(db, actor, row['article_id'])
         start = 0
         if number := data.get('paragraph'):
             start, end = paragraph_range(db, row['article_id'], number)
             result.update(paragraph=number, body_bytes=end - start)
-        return originals.detail(db, result, data.get('body_offset'), ref='article_id', start=start)
+        return originals.detail(db, result, ref='article_id', start=start)
 
     keyword = data.get('keyword', '')
     before = data['before']
@@ -432,7 +360,7 @@ def add_post(db, actor, data, event, now):
 
 
 def mutate(db, actor, action, data, event, now):
-    if action in discussion_inbox.FIELDS:
+    if action in discussion_inbox.ACTIONS:
         return discussion_inbox.mutate(db, actor, action, data, event)
     if action in ('discuss', 'reply-discussion'):
         return add_post(db, actor, data, event, now)

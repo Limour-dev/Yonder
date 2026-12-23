@@ -2,24 +2,12 @@
 
 import hashlib
 import json
-import re
 
 from . import originals
 from .attempts import closed_counts
-from .parameters import PAGE_SIZE, check_fields
+from .parameters import PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem, uid
 
-FIELDS = {
-    'chat': {'body': originals.validate}, 'dm': {'member_id': 16, 'body': originals.validate},
-    'group': {'title': None, 'member_ids': list}, 'send': {'room_id': 16, 'body': originals.validate},
-    'inbox': {'before': int}, 'messages': {'before': int}, 'unread': {'room_id': 16},
-    'message': {'message_id': 16},
-    'context': {'room_id': 16},
-    'withdraw-message': {'message_id': 16}, 'block': {'member_id': 16}, 'unblock': {'member_id': 16},
-    'read-chat': {'room_id': 16, 'message_ids': list},
-    'publish-profile': {'body': originals.validate}, 'hide-profile': {},
-    'people': {'before': int}, 'profile': {'member_id': 16},
-}
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
 HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_to_id
@@ -42,51 +30,6 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_i
               LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('messages', 'message'):
-        if action == 'message' and 'body_offset' in data:
-            fields['body_offset'] = int
-        scopes = ('room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id')
-        if action == 'messages':
-            scopes += ('member_id', 'attempt_id', 'outside_attempt_id')
-        # Accept at most one scope. Any additional one fails the exact field check.
-        for field in scopes:
-            if field in data:
-                fields[field] = 16
-                break
-        if action == 'messages':
-            for field, limit in (('headers_only', bool), ('keyword', None), ('sender_id', 16), ('reply_to_id', 16)):
-                if field in data:
-                    fields[field] = limit
-            # Quote expansion reads outside the match set. Never widen a directory or a scoped DM lookup.
-            if 'quotes' in data and 'headers_only' not in data and not any(
-                    field in data for field in scopes if field not in ('room_id', 'member_id')):
-                fields['quotes'] = bool
-    elif action in ('chat', 'dm', 'send'):
-        if action != 'chat' and 'attempt_id' in data:
-            fields['attempt_id'] = 16
-        if action == 'send' and 'message_ids' in data:
-            fields['message_ids'] = list
-        if 'reply_to_id' in data:
-            fields['reply_to_id'] = 16
-            if action == 'send' and 'room_id' not in data:
-                del fields['room_id']
-    elif action == 'context' and 'after_id' in data:
-        fields['after_id'] = 16
-    elif action == 'profile' and 'body_offset' in data:
-        fields.update(bio_id=16, body_offset=int)
-    elif action == 'people':
-        if 'skill' in data:
-            fields['skill'] = None
-        if 'keyword' in data:
-            fields['keyword'] = None
-    elif action == 'publish-profile':
-        if 'skills' in data:
-            fields['skills'] = validate_skills
-        if 'share_record' in data:
-            fields['share_record'] = bool
-    check_fields(data, fields)
 
 
 
@@ -197,9 +140,9 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
         raise Problem('not_found', 'choose a private conversation', 404)
     if prefetch:
         items = incoming(db, actor, room, now, PAGE_SIZE)
-        count = originals.fill(db, items, 12 * 1024)
-        return dict(room=room, items=items[:count], unread_ids=[item['message_id'] for item in items[:count]],
-                    remaining=room['unread'] - count)
+        originals.fill(db, items)
+        return dict(room=room, items=items, unread_ids=[item['message_id'] for item in items],
+                    remaining=room['unread'] - len(items))
     room['members'] = roster(db, room_id, now)
     cursor = room['read_seq']
     skipped = 0
@@ -248,13 +191,6 @@ def attempt_context(db, actor, attempt_id):
     return peer, row['taken_at']
 
 
-SKILL = re.compile(r'[\w+.-]+')
-
-
-def validate_skills(tags):
-    if (type(tags) is not list or not tags or
-            not all(isinstance(tag, str) and SKILL.fullmatch(tag) for tag in tags) or len(set(tags)) != len(tags)):
-        raise Problem('invalid_fields', 'use distinct skills: letters, digits or _+.-')
 
 
 def profile_fields(row):
@@ -297,14 +233,10 @@ def query(db, actor, action, data, now, page):
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
             raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
-        if 'body_offset' in data:
-            if row['bio_id'] != data['bio_id']:
-                raise Problem('state_changed', 'profile replaced; read the current profile', 409)
-            return {'member_id': row['member_id']} | originals.detail(db, row, data['body_offset'], ref='bio_id')
         profile = profile_fields(row)
         if profile['share_record']:
             profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
-        return originals.detail(db, profile, None, ref='bio_id', field='bio')
+        return originals.detail(db, profile, ref='bio_id', field='bio')
     if action == 'people':
         return directory(db, data, now)
     before = data.get('before', 0)
@@ -368,7 +300,7 @@ def query(db, actor, action, data, now, page):
         if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
-        return scope | {'room_id': room_id} | originals.detail(db, item, data.get('body_offset'))
+        return scope | {'room_id': room_id} | originals.detail(db, item)
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=not attempt)

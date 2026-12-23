@@ -1,20 +1,16 @@
 """Live board, scoped child listings and disclosure of one contract in the caller's snapshot."""
 
 import json
-import re
 from random import Random
 
 from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals
 from .common import page_cursor
 from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
-from .parameters import MAX_DURATION, PAGE_SIZE, check_fields
+from .parameters import MAX_DURATION, PAGE_SIZE
 from .settlement import license_beneficiary
-from .store import MAX_G, Problem
 from .task_state import execution_clock_ok, next_extension, visible_task, windows
 
-FIELDS = {'list': {'before': int}, 'archive': {'before': int}, 'court': {'before': int},
-          'show': {'task_id': 16}}
 
 
 def eligibility_status(db, actor, row, terms, now, limit):
@@ -147,52 +143,6 @@ def task_items(db, actor, action, data, now, funds, labels):
                       'priority_declined_at': terms.get('priority_declined_at')}
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'show':
-        if 'body_offset' in data:
-            fields.update(body_field=32, body_offset=int, version=int)
-        elif 'preview' in data:
-            fields['preview'] = bool
-    if 'with_account' in data:
-        fields['with_account'] = bool
-    if action == 'list' and 'parent_attempt_id' in data:
-        fields['parent_attempt_id'] = 16
-    if action == 'list' and 'parent_attempt_id' not in data:
-        fields.update({k: v for k, v in opportunities.FILTERS.items() if k in data})
-        if 'sample' in data:
-            if data.get('before') != 0:
-                raise Problem('invalid_fields', 'a random sample has no cursor; start with before=0')
-            fields['sample'] = int
-            if 'sample_seed' in data:
-                fields['sample_seed'] = int
-        if 'outside_tags' in data:
-            fields['outside_tags'] = bool
-        if 'keyword' in data:
-            fields['keyword'] = None
-        for field in ('min_reward_g', 'max_deposit_g', 'min_duration_seconds', 'max_duration_seconds'):
-            if field in data:
-                fields[field] = int
-        if 'sort' in data:
-            if data['sort'] not in ('newest', 'reward', 'waiting', 'reopened'):
-                raise Problem('invalid_fields', 'choose newest, reward, waiting or reopened')
-            fields['sort'] = 8
-        if data.get('sort') == 'reward' and data.get('before') != 0:
-            cursor = data.get('before')
-            if (not isinstance(cursor, str) or not re.fullmatch(r'[1-9][0-9]{0,15}:[1-9][0-9]{0,15}', cursor)
-                    or any(int(part) > MAX_G for part in cursor.split(':'))):
-                raise Problem('invalid_fields', 'use next_before from a reward-sorted page')
-            fields['before'] = 33
-        if data.get('sort') in ('waiting', 'reopened') and data.get('before') != 0:
-            sort = data['sort']
-            cursor = data.get('before')
-            if (not isinstance(cursor, str) or not re.fullmatch(rf'{sort}:[1-9][0-9]{{0,15}}', cursor)
-                    or int(cursor.split(':')[1]) > MAX_G):
-                raise Problem('invalid_fields', f'use next_before from the {sort} page')
-            fields['before'] = 25
-    check_fields(data, fields, bounds={'min_reward_g': (0, MAX_G), 'max_deposit_g': (0, MAX_G)})
-    if action == 'list' and data.get('min_duration_seconds', 1) > data.get('max_duration_seconds', MAX_DURATION):
-        raise Problem('invalid_fields', 'minimum duration exceeds maximum')
 
 
 def contract_details(db, row):
@@ -252,17 +202,13 @@ def query(db, actor, action, data, now, page, *, funds=None):
             fields[name] = event, start, start + notes[name]
             start += notes[name]
         fields['criteria'] = event, start, start + size
-        if 'body_offset' in data:
-            if row['version'] != data['version']:
-                raise Problem('state_changed', 'read the current contract', 409)
-            return originals.named(db, result, 'task_id', data, fields)
         if data.get('preview'):
             result['preview'] = True
             for name, (ref, left, right) in fields.items():
                 text = originals.portion(db, ref, right, left, 4 * 161)
                 result[name] = text[:160] + ('…' if len(text) > 160 else '')
         else:
-            originals.named(db, result, 'task_id', data, fields)
+            originals.named(result, fields)
         if notes:
             result['terms']['communication'] = {k: result.pop(k) for k in notes if k in result}
         del result['cancellable']

@@ -4,7 +4,7 @@ import re
 import secrets
 from time import monotonic
 
-from .common import READ_ACTIONS, digest
+from .common import digest
 
 TOKEN_PATTERN = r'[A-Za-z0-9_-]{43}'
 TTL = 15 * 60

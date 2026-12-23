@@ -2,7 +2,6 @@
 
 import asyncio
 from base64 import b64encode
-from hashlib import sha256
 import inspect
 import json
 import unittest
@@ -12,28 +11,25 @@ from pydantic import TypeAdapter, ValidationError
 
 from yonder.api import create_app
 from yonder.common import READ_ACTIONS, WRITES
-from yonder.contract import request_model
+from yonder.contract import INPUTS
 from yonder.domains import BY_ACTION
-from yonder.endpoints import Endpoints, Member
-from yonder.frames import receive_packet
-from yonder.responses import response_model
-from yonder.store import Problem, connect
+from yonder.endpoints import Endpoints
+from yonder.responses import RESULTS
 from yonder.waiting import Waits
 
-from .guild import GuildTest
 
 
 class Contract(unittest.TestCase):
     def test_signed_alternatives(self):
         identifier = '0000000000000001'
-        access = TypeAdapter(request_model('article-access'))
+        access = TypeAdapter(INPUTS['article-access'])
         for change in ({'guild_only': True}, {'share_with_guests': True}):
             data = dict(article_id=identifier, **change)
             self.assertEqual(access.validate_python(data), data)
         for change in ({}, {'guild_only': 1}, {'guild_only': True, 'share_with_guests': True}):
             with self.assertRaises(ValidationError):
                 access.validate_python(dict(article_id=identifier, **change))
-        send = TypeAdapter(request_model('send'))
+        send = TypeAdapter(INPUTS['send'])
         for target in ({'room_id': identifier}, {'reply_to_id': identifier},
                        {'room_id': identifier, 'reply_to_id': identifier}):
             data = dict(body='text', **target)
@@ -46,7 +42,7 @@ class Contract(unittest.TestCase):
     def test_roster_and_ballot_alternatives(self):
         ref = '0000000000000001'
         for action, scope in [('open-poll', dict(room_id=ref)), ('open-space-poll', dict(space_id=ref, version=1))]:
-            plan = TypeAdapter(request_model(action))
+            plan = TypeAdapter(INPUTS[action])
             survey = dict(scope, title='Question', body='text', duration_seconds=1, rule='survey')
             majority = dict(survey, rule='majority', quorum=1)
             for data in (survey, majority):
@@ -54,7 +50,7 @@ class Contract(unittest.TestCase):
             for data in (dict(survey, quorum=1), dict(survey, rule='majority'), dict(majority, quorum=True)):
                 with self.subTest(action=action, data=data), self.assertRaises(ValidationError):
                     plan.validate_python(data)
-        offer = TypeAdapter(request_model('offer-space'))
+        offer = TypeAdapter(INPUTS['offer-space'])
         direct = dict(space_id=ref, version=1, member_id=ref, kind='invite')
         backup = dict(direct, kind='backup', invitee_id='0000000000000002', duration_seconds=86400)
         for data in (direct, backup):
@@ -67,21 +63,21 @@ class Contract(unittest.TestCase):
         ref = '0000000000000001'
         for action, query, invalid in [
                 ('poll', dict(poll_id=ref), dict(vote_id=ref)),
-                ('profile', dict(member_id=ref), dict(body_offset=0)),
-                ('draft', dict(draft_id=ref), dict(compare_draft_id=ref, body_offset=0)),
+                ('profile', dict(member_id=ref), dict(bio_id=ref)),
+                ('draft', dict(draft_id=ref), dict(compare_draft_id=False)),
                 ('my-polls', dict(before=0), dict(closed=True, closing_by='2030-01-01T10:00:00Z'))]:
-            model = TypeAdapter(request_model(action))
+            model = TypeAdapter(INPUTS[action])
             self.assertEqual(model.validate_python(query), query)
             with self.subTest(action=action), self.assertRaises(ValidationError):
                 model.validate_python(query | invalid)
-        write = TypeAdapter(request_model('write-draft'))
+        write = TypeAdapter(INPUTS['write-draft'])
         data = dict(space_id=ref, body='text', share_with_future=True)
         for citations in ([], [dict(draft_id=ref)]):
             with self.assertRaises(ValidationError):
                 write.validate_python(dict(data, citations=citations))
 
     def test_closed_relay_and_wait_variants(self):
-        relay = TypeAdapter(request_model('relay'))
+        relay = TypeAdapter(INPUTS['relay'])
         transfer = 'a' * 32
         data = dict(operation='pull', secret='b' * 64, transfer=transfer, offset=0,
                     stream_key=b64encode(bytes(1184)).decode())
@@ -90,7 +86,7 @@ class Contract(unittest.TestCase):
                         data | {'operation': 'revoke'}, {'operation': 'claim', 'transfer': transfer}):
             with self.assertRaises(ValidationError):
                 relay.validate_python(invalid)
-        wait = TypeAdapter(request_model('wait'))
+        wait = TypeAdapter(INPUTS['wait'])
         ref = '0000000000000001'
         for invalid in ({'baseline': [{}]}, {'baseline': [dict(task_id=ref, room_id=ref)]},
                         {'sources': [dict(room_id=ref, after='start', reply_to_id=ref)]}):
@@ -100,13 +96,13 @@ class Contract(unittest.TestCase):
     def test_snapshot_and_poll_are_distinct_signed_inputs(self):
         ref = '0000000000000001'
         context = dict(context_room_id=ref, context_member_id=ref, context_guild_id=ref)
-        lobby = TypeAdapter(request_model('lobby'))
+        lobby = TypeAdapter(INPUTS['lobby'])
         self.assertEqual(lobby.validate_python({}), {})  # no unsigned defaults
         self.assertEqual(lobby.validate_python(context), context)
         for data in ({'context_prefetch': True}, {'context_room_id': ref}, {'page_size': 1}):
             with self.assertRaises(ValidationError):
                 lobby.validate_python(data)
-        wait = TypeAdapter(request_model('wait'))
+        wait = TypeAdapter(INPUTS['wait'])
         baseline = dict(timeout_seconds=0, baseline=['public'])
         poll = dict(timeout_seconds=1, public_after='start')
         delivery = dict(timeout_seconds=0, latest_incoming=True, delivery=True, discussion_after=ref)
@@ -120,7 +116,7 @@ class Contract(unittest.TestCase):
 
     def test_wait_events_require_their_own_anchors(self):
         ref = '0000000000000001'
-        reply = TypeAdapter(response_model('wait'))
+        reply = TypeAdapter(RESULTS['wait'])
         data = dict(node_id=ref, guild_id=ref, member_id=ref, currency='G', policy='test', status='changed')
         events = [dict(kind='public', message_id=ref), dict(kind='discussion', post_id=ref),
                   dict(kind='dm', room_id=ref, message_id=ref), dict(kind='space', space_id=ref, message_id=ref)]
@@ -144,21 +140,24 @@ class Contract(unittest.TestCase):
         api = plain.openapi()
         encrypted = rpc.openapi()
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge', '/rpc/stream'})
-        self.assertEqual(set(api['paths']), {'/v1/' + a for a in BY_ACTION} |
-                         {'/v1/challenge', '/v1/guest-catalogue', '/v1/guest-article', '/v1/end-session',
-                          '/v1/protocol', '/v1/relay-stream'})
+        self.assertEqual(RESULTS.keys(), BY_ACTION.keys())
+        upload = api['paths']['/v1/publish-article']['put']
+        self.assertIn('text/plain', upload['requestBody']['content'])
+        header = next(h for h in upload['parameters'] if h['name'] == 'Yonder-Input')
+        self.assertIn('contentSchema', header['schema'])
+        for path in ('/v1/guest-article', '/v1/article/original'):
+            self.assertIn('text/plain', api['paths'][path]['post']['responses']['200']['content'])
         for document, path in ((api, '/v1/relay-stream'), (encrypted, '/rpc/stream'), (encrypted, '/rpc')):
             op = document['paths'][path]['post']
             self.assertEqual(list(op['responses']['200']['content']), ['application/octet-stream'])
             self.assertTrue(op['requestBody']['required'])
-            self.assertGreater(op['requestBody']['content']['application/octet-stream']['schema']['maxLength'], 0)
+            self.assertIn('application/json', op['responses']['400']['content'])
             self.assertNotIn('422', op['responses'])
         challenge = encrypted['paths']['/rpc/challenge']['post']['requestBody']
         self.assertEqual(challenge['content']['application/octet-stream']['schema']['maxLength'], 0)
         nonce = encrypted['paths']['/rpc/challenge']['post']['responses']['200']
         schema = nonce['content']['application/octet-stream']['schema']
         self.assertEqual((schema['minLength'], schema['maxLength']), (32, 32))
-        self.assertNotIn('401', api['paths']['/v1/challenge']['post']['responses'])
         self.assertIn('401', api['paths']['/v1/me']['post']['responses'])
         wait = api['paths']['/v1/wait']['post']
         models = api['components']['schemas']
@@ -170,17 +169,14 @@ class Contract(unittest.TestCase):
                 self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
             if 'baseline' in fields or 'delivery' in fields:
                 self.assertEqual(fields['timeout_seconds']['maximum'], 0)
-        variants = wait['responses']['200']['content']['application/json']['schema']['anyOf']
-        results = [models[v['$ref'].split('/')[-1]]['properties'] for v in variants]
-        events, = [fields['events'] for fields in results if 'events' in fields]
+        ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
+        events = models[ref.split('/')[-1]]['properties']['events']
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
-        # A packet is an alternative to the entire operation, not a discriminator value.
         for action, discriminator, variant, field in [('offer-space', 'kind', 'backup', 'invitee_id'),
                                                       ('open-poll', 'rule', 'majority', 'quorum'),
                                                       ('open-space-poll', 'rule', 'majority', 'quorum')]:
             op = api['paths']['/v1/' + action]['post']
-            choices = op['requestBody']['content']['application/json']['schema']['anyOf']
-            selector, = [v['discriminator'] for v in choices if 'discriminator' in v]
+            selector = op['requestBody']['content']['application/json']['schema']['discriminator']
             self.assertEqual(selector['propertyName'], discriminator)
             for key, ref in selector['mapping'].items():
                 schema = models[ref.split('/')[-1]]
@@ -191,9 +187,8 @@ class Contract(unittest.TestCase):
                                  ('poll', {'visibility', 'voter_ids', 'votes', 'outcome', 'counts'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']
-            variants = op['responses']['200']['content']['application/json']['schema']['anyOf']
-            shapes = [models[v['$ref'].split('/')[-1]]['properties'] for v in variants]
-            self.assertTrue(any(required <= shape.keys() for shape in shapes), action)
+            ref = op['responses']['200']['content']['application/json']['schema']['$ref']
+            self.assertTrue(required <= models[ref.split('/')[-1]]['properties'].keys(), action)
         relay = api['paths']['/v1/relay']['post']
         self.assertEqual(list(relay['requestBody']['content']), ['application/json'])
         self.assertTrue(relay['parameters'][0]['required'])
@@ -210,12 +205,10 @@ class Contract(unittest.TestCase):
                     security.append({'ReadSession': []})
                 self.assertCountEqual(op['security'], security)
                 response = op['responses']['200']['content']['application/json']['schema']
-                variants = response.get('anyOf', [response])
-                models = api['components']['schemas']
-                projections = (models[v['$ref'].split('/')[-1]] for v in variants)
-                normal, = (s for s in projections if 'node_id' in s.get('required', []))
+                normal = models[response['$ref'].split('/')[-1]]
+                self.assertIn('node_id', normal['required'])
                 fields = normal['properties']
-                envelope = {'node_id', 'guild_id', 'currency', 'policy', 'event_id', 'at', 'original_refs',
+                envelope = {'node_id', 'guild_id', 'currency', 'policy', 'event_id', 'at',
                             'access_token', 'expires_in', 'next_before', 'account', 'wallet'}
                 self.assertTrue(fields.keys() - envelope)
                 if 'items' in fields:
@@ -223,56 +216,44 @@ class Contract(unittest.TestCase):
                     self.assertTrue(item.get('$ref') or item.get('properties'))
 
 
-class Reassembly(GuildTest):
-    def test_reassembled_input_is_not_another_transport_frame(self):
-        def receive(data):
-            raw = json.dumps(data).encode()
-            manifest = dict(bytes=len(raw), sha256=sha256(raw).hexdigest(), offset=0, part=b64encode(raw).decode())
-            return receive_packet(self.path, self.a, 'lobby', {'packet': manifest}, '',
-                                  connection=connect(self.path), clock=lambda: self.now)
-
-        self.assertEqual(receive({'chat_limit': 0}), {'chat_limit': 0})
-        for body in ({'read_session': True}, {'skip_tasks': 1}, {'reply_cursor': {'offset': 1, 'sha256': 'a' * 64}}):
-            with self.assertRaises(Problem) as caught:
-                receive(body)
-            self.assertEqual(caught.exception.code, 'invalid_fields')
 
 
 class Concurrency(unittest.IsolatedAsyncioTestCase):
-    async def test_inner_rpc_checks_input_key_and_output(self):
-        calls = []
 
-        async def outcome(handle, action, data, key):
-            calls.append((action, data, key))
-            if action == 'wallet':
-                return 409, {'error': 'state_changed', 'internal': 'private'}
-            return 200, {'member_id': 'private invalid response'}
+    async def test_commit_between_snapshot_and_parking_and_disconnect(self):
+        waits = Waits()
+        disconnect = asyncio.Event()
+        snapshots = 0
 
-        endpoints = Endpoints(Waits(), object(), https_proxy=None, outcome=outcome, guest_read=None, receive_packet=None)
-        for action, data, key, error in [('lobby', {'skip_tasks': 1}, '', 'invalid_fields'),
-                                         ('lobby', {'read_session': True}, '', 'invalid_fields'),
-                                         ('me', {}, 'write', 'invalid_key'), ('chat', {'body': 'test'}, '', 'invalid_key'),
-                                         ('relay', {'operation': 'list'}, 'write', 'invalid_key')]:
-            status, result = await endpoints.rpc_operation(action, None, data, Member('member', key))
-            self.assertEqual((status, result['error']), (400, error))
-        self.assertEqual(calls, [])
-        status, result = await endpoints.rpc_operation('me', None, {}, Member('member'))
-        self.assertEqual(calls, [('me', {}, '')])
-        self.assertEqual((status, result['error']), (500, 'invalid_response'))
-        self.assertNotIn('private', str(result))
+        class Request:
+            async def receive(self):
+                await disconnect.wait()
+                return {'type': 'http.disconnect'}
 
-        status, result = await endpoints.rpc_operation('wallet', None, {}, Member('member'))
-        self.assertEqual((status, result['error']), (500, 'invalid_response'))
-        self.assertNotIn('private', str(result))
+        async def snapshot():
+            nonlocal snapshots
+            snapshots += 1
+            if snapshots == 1:
+                waits.notify()
+                await asyncio.sleep(0.3)  # Commit notification arrives before the query returns.
+            return dict(member_id='reader', events=['changed'] if snapshots == 2 else [])
+
+        async with asyncio.timeout(0.8):
+            result = await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
+            self.assertEqual(result['events'], ['changed'])
+            disconnect.set()
+            with self.assertRaises(ConnectionError):
+                await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
+        self.assertFalse(waits.active)
 
     async def test_parked_wait_yields_and_logout_wakes_it(self):
         waits = Waits()
         parked = asyncio.Event()
 
         async def snapshot(handle, action, data, key):
-            return 200, {'member_id': handle, 'events': []}
+            return {'member_id': handle, 'events': []}
 
-        endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, receive_packet=None)
+        endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, directory=None)
         app = create_app(endpoints)
         token = endpoints.sessions.issue('member')['access_token']
 

@@ -5,15 +5,16 @@ import asyncio
 from asyncio import sleep
 from ipaddress import IPv4Address
 from pathlib import Path
+import socket
 import sqlite3
 import sys
 
+import uvicorn
+
+from . import ownership, rpc
 from .endpoints import Endpoints
-from .frames import receive_packet
-from . import originals, ownership, rpc
 from .common import PORT, WRITES, encode
 from .guest_library import guest_query
-from .httpd import Connections
 from .identity import fingerprint
 from .inspection import inspect_guild
 from .outages import Guard
@@ -36,7 +37,7 @@ class GuildServer:
     def __init__(self, directory, receiver=None, *, https_proxy=None):
         waits = Waits()
         self.endpoints = Endpoints(waits, receiver, https_proxy=https_proxy, outcome=self.outcome,
-                                   receive_packet=self.receive_packet, guest_read=self.guest_read)
+                                   directory=directory, guest_read=self.guest_read)
         from .api import create_app
         self.app = create_app(self.endpoints, encrypted=receiver is not None)
         self.directory = directory
@@ -44,7 +45,6 @@ class GuildServer:
         self.relays = Relays()
         self.worker = Writer(directory, waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
-        self.next_sweep = 0
 
     async def guest_read(self, action, data):
         try:
@@ -53,35 +53,23 @@ class GuildServer:
         except (sqlite3.Error, OSError) as err:
             raise Problem('storage_error', 'library unavailable', 503) from err
 
-    async def receive_packet(self, *args):
-        async with self.writer:
-            return await self.worker.run(receive_packet, *args)
-
-    async def outcome(self, handle, action, data, key):
+    async def outcome(self, handle, action, data, key, *, source=None):
         try:
             if action in WRITES:
                 async with self.writer:
-                    return 200, await self.worker.run(execute, handle, action, data, key, relays=self.relays)
+                    return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
-                return 200, await asyncio.to_thread(execute, self.directory, handle, action, data, key)
-        except Problem as err:
-            return err.status, {'error': err.code, 'hint': err.hint}
-        except (sqlite3.Error, OSError) as err:
-            print('storage error:', getattr(err, 'sqlite_errorname', type(err).__name__), file=sys.stderr)
-            return 503, {'error': 'storage_error', 'hint': 'check storage; retry same key'}
+                return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source)
+        except Problem:
+            raise
+        except (sqlite3.Error, OSError, MemoryError):
+            raise Problem('storage_error', 'check storage; retry same key', 503) from None
         except Exception as err:
             print('request error:', type(err).__name__, file=sys.stderr)
-            return 500, {'error': 'internal_error', 'hint': 'check server; retry same key'}
+            raise Problem('internal_error', 'check server; retry same key', 500) from None
 
     async def scan(self, *, outage_start=None):
         async with self.writer:
-            now = asyncio.get_running_loop().time()
-            if now >= self.next_sweep:
-                self.next_sweep = now + 60
-                try:
-                    await self.worker.run(originals.sweep)
-                except OSError:
-                    print('incoming cleanup failed', file=sys.stderr)
             self.endpoints.streams.expire_channels()
             if self.relays.entries:
                 await self.worker.run(self.relays.sweep)
@@ -115,24 +103,25 @@ class GuildServer:
             raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
         if report['as_of'] < report['outages']['clock_floor']:
             raise ValueError('clock precedes last event or resumption')
-        clients = Connections(self.app)
-        # Build FastAPI's schema cache off-loop before accepting long polls.
         await asyncio.to_thread(self.app.openapi)
-        listener = await clients.bind(bind, port)
-        try:
-            settled = await self.scan(outage_start=outage_start)  # fail closed before accepting any requests
-            await listener.start_serving()
-            port = listener.sockets[0].getsockname()[1]
-            mode = 'encrypted RPC' if self.endpoints.receiver else 'local plaintext'
-            if self.endpoints.https_proxy:
-                mode = 'HTTP behind HTTPS proxy'
-            print(f'Yonder test only ({mode}): http://{bind}:{port}', flush=True)
-            await self.scan_periodically(settled)
-        finally:
-            listener.close()
-            await clients.stop()
-            await asyncio.to_thread(self.worker.shutdown)
-            await listener.wait_closed()
+        config = uvicorn.Config(self.app, proxy_headers=False, access_log=False, ws='none',
+                                limit_concurrency=128, timeout_keep_alive=5, timeout_graceful_shutdown=30)
+        with socket.socket() as listener:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind((bind, port))  # Fail before advancing timers if another process owns this address.
+            try:
+                settled = await self.scan(outage_start=outage_start)
+                listener.listen(config.backlog)
+                mode = 'encrypted RPC' if self.endpoints.receiver else 'HTTP'
+                print(f'Yonder ({mode}): http://{bind}:{listener.getsockname()[1]}', flush=True)
+                timers = asyncio.create_task(self.scan_periodically(settled))
+                try:
+                    await uvicorn.Server(config).serve(sockets=[listener])
+                finally:
+                    timers.cancel()
+                    await asyncio.gather(timers, return_exceptions=True)
+            finally:
+                await asyncio.to_thread(self.worker.shutdown)
 
 
 def main():

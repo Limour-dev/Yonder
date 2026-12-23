@@ -5,18 +5,9 @@ import re
 from . import originals, spaces
 from .codes import CHOICE, RULE
 from .common import deadline_after, epoch_ms, iso_time
-from .parameters import check_fields, cursor_field
 from .social import membership
 from .store import Problem
 
-PLAN = {'title': None, 'body': originals.validate, 'rule': 8, 'duration_seconds': int}
-FIELDS = {
-    'open-poll': {'room_id': 16, **PLAN},
-    'open-space-poll': {'space_id': 16, 'version': int, **PLAN},
-    'poll-vote': {'poll_id': 16, 'choice': 7},
-    'polls': {'room_id': 16, 'before': int}, 'poll': {'poll_id': 16},
-    'space-polls': {'space_id': 16, 'before': int}, 'my-polls': {'before': int},
-}
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)
 # A voter snapshot is not an access grant. Rejoining cannot revive an old seat.
 VISIBLE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
@@ -37,28 +28,6 @@ SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq
              (SELECT count(*) FROM poll_votes WHERE poll_id=p.poll_id) vote_count'''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('open-poll', 'open-space-poll'):
-        if 'quorum' in data:
-            fields['quorum'] = int
-        if 'previous_poll_id' in data:
-            fields['previous_poll_id'] = 16
-    elif action == 'poll-vote':
-        fields['share_with_space' if 'share_with_space' in data else 'share_with_group'] = bool
-        if 'body' in data:
-            fields['body'] = originals.validate
-    elif action == 'poll' and 'body_offset' in data:
-        fields['body_offset'] = int
-        if 'vote_id' in data:
-            fields['vote_id'] = 16
-    elif action == 'my-polls':
-        if 'closed' in data:
-            fields['closed'] = bool
-        elif 'closing_by' in data:
-            fields['closing_by'] = 32
-    cursor_field(action, data, fields)
-    check_fields(data, fields)
 
 
 def check_group(db, actor, room):
@@ -228,13 +197,6 @@ def query(db, actor, action, data, now, page):
     sql = '''SELECT member_id,choice,event_id AS vote_id,body_bytes FROM poll_votes
              WHERE poll_id=? AND (? OR member_id=?)'''
     params = (poll, reveal, actor)
-    if 'body_offset' in data:
-        if 'vote_id' not in data:
-            return originals.detail(db, result, data['body_offset'], ref='poll_id')
-        vote = db.execute(sql + ' AND event_id=?', params + (data['vote_id'],)).fetchone()
-        if not vote or not vote['body_bytes']:
-            raise Problem(*MISSING)
-        return originals.detail(db, vote, data['body_offset'], ref='vote_id')
 
     result['visibility'] = 'named_in_space_after_close' if row['space_id'] else 'named_in_group_after_close'
     result['voter_ids'] = [r[0] for r in db.execute(
@@ -250,7 +212,8 @@ def query(db, actor, action, data, now, page):
             vote['reason'] = None
         else:
             fields.append((vote, 'vote_id', 'reason'))
-    originals.pack(db, fields)
+    for item, ref, field in fields:
+        originals.detail(db, item, ref=ref, field=field)
     if row['cancelled_at']:
         result.update(outcome='cancelled', visibility='own_vote_only')
     elif reveal:

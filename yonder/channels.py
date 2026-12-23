@@ -8,6 +8,7 @@ from time import monotonic
 from . import relay_stream
 from .common import RELAY_KEY
 from .limits import RATE_LIMITED, Buckets
+from .store import Problem
 
 
 @dataclass
@@ -113,13 +114,16 @@ class Channels:
 
         if not charge(data.get('block')):
             return 429, RATE_LIMITED
-        status, result = await self.outcome(handle, 'relay', data, key)
-        if status == 200 and data.get('operation') in ('complete', 'revoke', 'abort'):
+        try:
+            result = await self.outcome(handle, 'relay', data, key)
+        except Problem as exc:
+            return exc.status, {'error': exc.code, 'hint': exc.hint}
+        if data.get('operation') in ('complete', 'revoke', 'abort'):
             self.expire_channels(data['transfer'])
-        if status == 200 and not charge(result.get('block')):
+        if not charge(result.get('block')):
             # An offer is not an acknowledgement: retrying this offset is safe.
             return 429, RATE_LIMITED
-        if opening and status == 200:
+        if opening:
             now = monotonic()
             transfer = result['transfer'] if op == 'create' else data['transfer']
             download = op in ('claim', 'pull')
@@ -131,4 +135,4 @@ class Channels:
                 return 429, RATE_LIMITED
             self.channels[ticket['name']] = Channel(handle, transfer, data['secret'], download, stream, now + 30)
             result = result | dict(stream=ticket)
-        return status, result
+        return 200, result

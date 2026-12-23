@@ -1,4 +1,4 @@
-from base64 import b64encode
+from io import BytesIO
 import sqlite3
 from unittest.mock import patch
 
@@ -9,6 +9,9 @@ from yonder.secret_files import invite_code
 from yonder.genesis import initialize
 from yonder.inspection import check_snapshot
 from yonder.store import MAX_G, connect
+from yonder.originals import Upload
+from yonder.service import execute
+from yonder.store import Problem
 
 
 class Issuance(GuildTest):
@@ -244,58 +247,58 @@ class Operations(GuildTest):
                 with self.assertRaisesRegex(ValueError, error):
                     self.call(self.a, 'me')
 
-    def test_evidence_continuation_stops_when_juror_votes(self):
+    def test_evidence_access_stops_when_juror_votes(self):
         juror = next(iter(self.add_jury().values()))
         task = self.call(self.a, 'post', POST)['task_id']
         attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
-        delivery = self.call(self.b, 'submit', dict(attempt_id=attempt, body='原文' * 100000))
+        self.call(self.b, 'submit', dict(attempt_id=attempt, body='原文' * 100000))
         case = self.call(self.a, 'dispute', dict(attempt_id=attempt, body='reason'))['case_id']
         page = self.read(juror, 'show', task_id=task)
-        spec = page['submission']['original_refs']['body']
-        self.assertEqual(spec['query'], dict(task_id=task, evidence_id=delivery['event_id']))
-        query = spec['query'] | dict(body_offset=0)
-        part = self.call(juror, spec['action'], query)
-        query['body_offset'] = len(part['body_part'].encode())
+        spec = page['submission']['body']
+
+        def evidence(actor):
+            return execute(self.path, actor, 'show', dict(task_id=task), source=spec['source'], clock=lambda: self.now)
+
+        self.assertEqual(evidence(juror).size, len(('原文' * 100000).encode()))
         self.call(juror, 'vote', dict(attempt_id=attempt, case_id=case, publisher_refund_g=0,
                                      performance='full', liability='none', body='checked'))
-        self.reject('not_found', juror, 'show', query)
-        self.assertTrue(self.call(self.a, 'show', query)['body_part'])
+        with self.assertRaises(Problem) as denied:
+            evidence(juror)
+        self.assertEqual(denied.exception.code, 'not_found')
+        self.assertEqual(evidence(self.a).size, spec['size'])
         self.assert_ledger(5000)
 
-    def test_terms_and_entry_continuations_recheck_authority(self):
+    def test_terms_and_entry_visibility(self):
         self.call(self.c, 'join', self.invitation())
         task = self.call(self.a, 'post', POST)['task_id']
-        part = dict(task_id=task, version=1, body_offset=0, body_field='criteria')
-        self.assertEqual(self.call(self.c, 'show', part)['body_part'], POST['criteria'])
+        part = dict(task_id=task)
+        self.assertEqual(self.call(self.c, 'show', part)['criteria'], POST['criteria'])
         attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
         self.reject('not_found', self.c, 'show', part)
         self.call(self.b, 'abandon', dict(attempt_id=attempt, body='stop'))
-        self.reject('state_changed', self.c, 'show', part)
+        self.assertNotEqual(self.call(self.c, 'show', part)['version'], 1)
         bounty = self.call(self.a, 'post-bounty', dict(title='map', criteria='a', reward_g=20))['bounty_id']
         first, second = [self.call(who, 'enter-bounty', dict(bounty_id=bounty, body='map'))['entry_id']
                          for who in (self.b, self.c)]
-        read = dict(bounty_id=bounty, entry_id=first, body_field='body', body_offset=0)
-        self.reject('not_found', self.c, 'bounty', read)
-        self.reject('not_found', self.a, 'bounty', read | dict(entry_id=second))
+        read = dict(bounty_id=bounty)
+        self.assertEqual(self.call(self.c, 'bounty', read)['my_entry']['entry_id'], second)
+        self.assertEqual(self.call(self.a, 'bounty', read)['review']['entry_id'], first)
         self.call(self.a, 'reject-entry', dict(bounty_id=bounty, entry_id=first, body='missing scale'))
-        self.reject('not_found', self.a, 'bounty', read)
-        self.assertEqual(self.call(self.b, 'bounty', read | dict(body_field='rejection_reason'))['body_part'], 'missing scale')
+        self.assertEqual(self.call(self.a, 'bounty', read)['review']['entry_id'], second)
+        self.assertEqual(self.call(self.b, 'bounty', read)['my_entry']['rejection_reason'], 'missing scale')
         self.assert_ledger(3000)
 
     def test_publication_incomplete_retry_and_original_audit(self):
         notes = {'offline_plan': '🌊', 'contact_method': '私聊'}
         content = '私聊🌊text'
         raw = content.encode()
-        lengths = {k: len(v.encode()) for k, v in notes.items()}
+        def publication(body):
+            return POST | dict(criteria=Upload(BytesIO(body), 4, digest('text')), communication=notes)
 
-        def packet(start, end):
-            manifest = dict(bytes=len(raw), sha256=digest(content), offset=start, part=b64encode(raw[start:end]).decode())
-            return POST | dict(criteria=manifest, communication=lengths)
-
-        self.assertEqual(self.call(self.a, 'post', packet(0, 8)), dict(body_offset=8))
+        self.reject('invalid_original', self.a, 'post', publication(b'tex'))
         self.assert_assets(self.a, 1000)
         self.assertFalse(self.read(self.b, 'list', before=0)['items'])
-        receipt = self.call(self.a, 'post', packet(8, None))
+        receipt = self.call(self.a, 'post', publication(b'text'))
         self.assertEqual(receipt, self.call(self.a, 'post', POST | dict(communication=notes)))
         self.assert_assets(self.a, 500, frozen=500, escrow=500)
         self.assert_ledger(2000)
@@ -349,7 +352,7 @@ class Operations(GuildTest):
         self.reject('forbidden', self.b, 'revoke-invite', ref)
         self.reject('unauthorized', self.c, 'revoke-invite', ref)
         self.reject('invalid_key', self.a, 'revoke-invite', ref, '')
-        self.reject('invalid_text', self.a, 'revoke-invite', {'invite_id': code})
+        self.reject('invalid_fields', self.a, 'revoke-invite', {'invite_id': code})
         with connect(self.path) as db:
             bootstrap = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()[0]
         self.reject('not_found', self.a, 'revoke-invite', {'invite_id': f'{bootstrap:016x}'})
@@ -387,9 +390,9 @@ class Operations(GuildTest):
 
     def test_invalid_or_unfunded_mutations_are_atomic(self):
         for bad in (True, -1, 0, 1.5, '5', MAX_G + 1, 10**100):
-            self.reject('invalid_integer', self.a, 'post', POST | {'reward_g': bad})
+            self.reject('invalid_fields', self.a, 'post', POST | {'reward_g': bad})
             if bad != 0:
-                self.reject('invalid_integer', self.a, 'post', POST | {'deposit_g': bad})
+                self.reject('invalid_fields', self.a, 'post', POST | {'deposit_g': bad})
         self.reject('invalid_key', self.a, 'post', POST, '')
         self.reject('insufficient_funds', self.a, 'post', POST | {'reward_g': 1001})
         self.assertFalse(self.call(self.a, 'list', {'before': 0})['items'])

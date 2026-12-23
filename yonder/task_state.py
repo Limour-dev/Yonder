@@ -3,12 +3,12 @@
 from .common import deadline_after
 from .opportunities import latest_extension, open_clock_ok
 from .outages import tick
+from .parameters import REVIEW_LIMIT
 from .store import Problem
 
 WEEK = 7 * 86400
 OPEN_SECONDS = 2 * WEEK
 EXECUTION_SECONDS = 30 * 86400
-REVIEW_LIMIT = 3 * 86400
 TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)

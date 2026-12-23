@@ -5,17 +5,8 @@ import json
 from .codes import SCOPE, label
 from .common import deadline_after
 from . import originals
-from .parameters import check_fields
 from .store import Problem
 
-FIELDS = {
-    'set-duty': {'duty': 10, 'member_id': 16},
-    'report': {'member_id': 16, 'body': originals.validate}, 'reports': {'before': int},
-    'restrict': {'report_id': 16, 'scope': 6, 'duration_seconds': int, 'body': originals.validate},
-    'dismiss-report': {'report_id': 16, 'body': originals.validate}, 'restrictions': {'before': int},
-    'lift-restriction': {'ruling_id': 16, 'body': originals.validate},
-    'appeal-restriction': {'ruling_id': 16, 'body': originals.validate},
-}
 REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revoke-invite': 'invite',
             'open-budget': 'budget', 'close-budget': 'budget', 'restrict': 'moderate',
             'dismiss-report': 'moderate', 'lift-restriction': 'appeals'}
@@ -34,11 +25,6 @@ JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events a ON a.object_id=d.ruling_id AND a.action=25 '''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('reports', 'restrictions') and 'with_account' in data:
-        fields['with_account'] = bool
-    check_fields(data, fields)
 
 
 def officer(db, duty):

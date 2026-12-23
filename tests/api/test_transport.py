@@ -1,0 +1,208 @@
+"""End-to-end ASGI requests with ephemeral member and node keys."""
+import asyncio
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+
+from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from yonder import identity, rpc, sealed
+from yonder.common import encode
+from yonder.genesis import initialize
+from yonder.server import GuildServer
+
+
+async def exchange(app, path, body, headers, *, method='POST', receive=None):
+    fields = {'host': 'localhost', 'content-type': 'application/json', 'content-length': str(len(body)), **headers}
+    scope = dict(type='http', method=method, path=path, query_string=b'', client=('127.0.0.1', 1),
+                 headers=[(k.encode(), v.encode()) for k, v in fields.items()])
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    async def incoming():
+        nonlocal body
+        if body is None:
+            await asyncio.Future()
+        block, body = body[:8191], body[8191:] or None
+        return dict(type='http.request', body=block, more_body=bool(body))
+
+    await app(scope, receive or incoming, send)
+    headers = dict(sent[0]['headers'])
+    raw = b''.join(part['body'] for part in sent[1:])
+    if b'content-length' in headers:
+        assert int(headers[b'content-length']) == len(raw)
+    return sent[0]['status'], json.loads(raw) if headers[b'content-type'].startswith(b'application/json') else raw
+
+
+class Transport(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.directory = Path(tmp.name) / 'guild'
+        initialize(cls.directory, 1000)
+        cls.key = mldsa.MLDSA65PrivateKey.generate()
+        cls.private = mlkem.MLKEM768PrivateKey.generate()
+        cls.plain = GuildServer(cls.directory)
+        cls.encrypted = GuildServer(cls.directory, rpc.Receiver(cls.private))
+        cls.addClassCleanup(cls.plain.worker.shutdown)
+        cls.addClassCleanup(cls.encrypted.worker.shutdown)
+        invite = (cls.directory / 'root.invite').read_text().strip()
+        status, _ = asyncio.run(cls().post('join', dict(invite=invite), 'join'))
+        assert status == 200
+
+    def proof(self, nonce, action, data, key):
+        public = identity.b64(self.key.public_key().public_bytes_raw())
+        signature = identity.b64(self.key.sign(identity.message(nonce, action, data, key)))
+        return f'{identity.PROOF_SCHEME} {nonce} {public} {signature}'
+
+    async def headers(self, action, data, key):
+        status, result = await exchange(self.plain.app, '/v1/challenge', b'{}', {})
+        self.assertEqual(status, 200)
+        headers = {'authorization': self.proof(result['challenge'], action, data, key)}
+        if key:
+            headers['idempotency-key'] = key
+        return headers
+
+    async def post(self, action, data, key=''):
+        return await exchange(self.plain.app, '/v1/' + action, encode(data), await self.headers(action, data, key))
+
+    async def put(self, action, data, key, body, **options):
+        headers = await self.headers('upload-' + action, data, key)
+        headers.update({'yonder-input': json.dumps(data), 'content-type': 'text/plain; charset=utf-8'})
+        return await exchange(self.plain.app, '/v1/' + action, body, headers, method='PUT', **options)
+
+    async def encrypted_call(self, action, data, key=''):
+        headers = {'content-type': 'application/octet-stream'}
+        status, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
+        self.assertEqual(status, 200)
+        proof = self.proof(nonce.hex(), action, data, key)
+        reply = os.urandom(32)
+        payload = reply + encode([proof, action, data, key])
+        frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), rpc.REQUEST + nonce)
+        status, result = await exchange(self.encrypted.app, '/rpc', frame, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual((await exchange(self.encrypted.app, '/rpc', frame, headers))[0], 400)
+        return tuple(json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce)))
+
+    async def test_encrypted_stream_is_one_authenticated_original(self):
+        headers = {'content-type': 'application/octet-stream'}
+        raw = ('中文🌊' * 10000).encode()
+        data = dict(body=sha256(raw).hexdigest())
+        for corrupt in (True, False):
+            _, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
+            proof = self.proof(nonce.hex(), 'upload-chat', data, 'upload')
+            info = rpc.UPLOAD + nonce
+            key, iv, reply = os.urandom(32), os.urandom(12), os.urandom(32)
+            encrypted = AESGCM(key).encrypt(iv, raw, info)
+            payload = reply + key + iv + encrypted[-16:] + encode([proof, 'upload-chat', data, 'upload'])
+            frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), info)
+            body = encrypted[:-16]
+            status, result = await exchange(self.encrypted.app, '/rpc', body[:-1] if corrupt else body,
+                                            headers | {'yonder-envelope': identity.b64(frame)}, method='PUT')
+            self.assertEqual(status, 200)
+            code, receipt = json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce))
+            self.assertEqual(code, 400 if corrupt else 200)
+        query = dict(message_id=receipt['message_id'])
+        status, message = await self.encrypted_call('message', query)
+        self.assertEqual(status, 200)
+        data = dict(query=query, source=message['body']['source'])
+        _, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
+        proof = self.proof(nonce.hex(), 'download-message', data, '')
+        reply = os.urandom(32)
+        payload = reply + encode([proof, 'download-message', data, ''])
+        frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), rpc.REQUEST + nonce)
+        status, result = await exchange(self.encrypted.app, '/rpc', frame, headers)
+        self.assertEqual(status, 200)
+        self.assertEqual(AESGCM(reply).decrypt(result[:12], result[12:], rpc.DOWNLOAD + nonce), raw)
+
+    async def test_signed_stream_authority_and_lost_reply(self):
+        body = ('灯塔🌊\r\n' * 230000).encode()
+        data = dict(title='航海', body=sha256(body).hexdigest(), share_with_guild=True)
+        status, receipt = await self.put('publish-article', data, 'publish', body)
+        self.assertEqual(status, 200, receipt)
+        self.assertEqual(await self.put('publish-article', data, 'publish', body), (200, receipt))
+        query = dict(article_id=receipt['article_id'])
+        status, article = await self.post('article', query)
+        self.assertEqual(status, 200, article)
+        self.assertEqual(article['body']['size'], len(body))
+        request = dict(query=query, source=article['body']['source'])
+        auth = await self.headers('download-article', request, '')
+        result = await exchange(self.plain.app, '/v1/article/original', encode(request), auth)
+        self.assertEqual(result, (200, body))
+        self.assertEqual((await exchange(self.plain.app, '/v1/guest-article', encode(query), {}))[0], 404)
+        await self.post('article-access', dict(query, share_with_guests=True), 'open')
+        self.assertEqual(await exchange(self.plain.app, '/v1/guest-article', encode(query), {}), (200, body))
+        await self.post('withdraw-article', query, 'remove')
+        auth = await self.headers('download-article', request, '')
+        self.assertEqual((await exchange(self.plain.app, '/v1/article/original', encode(request), auth))[0], 404)
+
+    async def test_no_body_consumption_before_admission(self):
+        async def forbidden():
+            self.fail('body was read')
+
+        huge = {'content-length': str(1 << 60)}
+        status, _ = await exchange(self.plain.app, '/v1/join', b'', huge, receive=forbidden)
+        self.assertEqual(status, 503)
+        data = dict(body=sha256(b'original').hexdigest())
+        headers = {'content-type': 'text/plain', 'idempotency-key': 'test', 'yonder-input': json.dumps(data)}
+        status, _ = await exchange(self.plain.app, '/v1/chat', b'a', headers, method='PUT', receive=forbidden)
+        self.assertEqual(status, 401)
+        status, _ = await self.put('chat', data, 'test', b'wrong')
+        self.assertEqual(status, 400)
+        calls = iter([dict(type='http.request', body=b'orig', more_body=True), dict(type='http.disconnect')])
+
+        async def disconnected():
+            return next(calls)
+
+        status, _ = await self.put('chat', data, 'test', b'original', receive=disconnected)
+        self.assertEqual(status, 400)
+        self.assertFalse(self.plain.endpoints.uploads)
+        self.assertEqual(self.plain.endpoints.reserved, 0)
+        self.assertEqual((await self.post('chat', dict(body='retry'), 'test'))[0], 200)
+
+    async def test_large_structured_reply_and_read_only_session(self):
+        title = '天' * 720000
+        status, receipt = await self.post('publish-article', dict(title=title, body='text', share_with_guild=True), 'long')
+        self.assertEqual(status, 200)
+        query = dict(article_id=receipt['article_id'])
+        status, article = await self.post('article', dict(query, read_session=True))
+        self.assertEqual(status, 200)
+        self.assertEqual(article['title'], title)
+        headers = {'authorization': 'Bearer ' + article['access_token']}
+        status, _ = await exchange(self.plain.app, '/v1/withdraw-article', encode(query),
+                                   headers | {'idempotency-key': 'denied'})
+        self.assertEqual(status, 401)
+        status, article = await exchange(self.plain.app, '/v1/article', encode(query), headers)
+        self.assertEqual((status, article['body']), (200, 'text'))
+
+    async def test_exact_authorization(self):
+        data = dict(skip_tasks=True)
+        headers = await self.headers('lobby', data, '')
+        self.assertEqual((await exchange(self.plain.app, '/v1/lobby', encode(data), headers))[0], 200)
+        self.assertEqual((await exchange(self.plain.app, '/v1/lobby', encode(data), headers))[0], 401)
+        headers = await self.headers('lobby', data, '')
+        self.assertEqual((await exchange(self.plain.app, '/v1/lobby', b'{"skip_tasks":1}', headers))[0], 401)
+        self.assertEqual((await self.post('lobby', dict(skip_tasks=1)))[0], 400)
+        raw = b'{"communication":{"offline_plan":"private","offline_plan":"ok"}}'
+        headers = await self.headers('post', json.loads(raw), 'test')
+        status, result = await exchange(self.plain.app, '/v1/post', raw, headers)
+        self.assertEqual(status, 400)
+        self.assertNotIn('private', str(result))
+
+    async def test_rpc_and_json_share_receipts_validation_and_conflicts(self):
+        data = dict(body='message' * 20000)
+        receipt = await self.post('chat', data, 'both')
+        self.assertEqual(receipt[0], 200)
+        self.assertEqual(await self.encrypted_call('chat', data, 'both'), receipt)
+        for operation in (self.post, self.encrypted_call):
+            status, result = await operation('chat', dict(body='different'), 'both')
+            self.assertEqual((status, result['error']), (409, 'idempotency_conflict'))
+            self.assertEqual((await operation('lobby', {'skip_tasks': 1}))[0], 400)
+        self.assertEqual(await self.encrypted_call('wallet', {}), await self.post('wallet', {}))

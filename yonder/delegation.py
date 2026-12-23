@@ -6,19 +6,10 @@ from . import jury_pool, moderation
 from .codes import PERMISSION
 from .common import deadline_after
 from .outages import tick
-from . import originals
-from .parameters import check_fields
 from .store import Problem
 from .task_state import CONFLICT, check_execution_time, execution_clock_ok, next_extension
 from .transitions import advance, checked_task
 
-FIELDS = {
-    'delegations': {'before': int},
-    'delegate': {'attempt_id': 16, 'agent_id': 16, 'permission': 6, 'duration_seconds': int},
-    'revoke-delegation': {'delegation_id': 16},
-    'proxy-submit': {'delegation_id': 16, 'body': originals.validate},
-    'proxy-extend': {'delegation_id': 16, 'extension_seconds': int},
-}
 GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.deadline_at,e.id closing_event_id,
                    CASE WHEN e.action=30 THEN 'revoked'
                         WHEN e.id IS NOT NULL THEN 'used'
@@ -33,11 +24,6 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
             LEFT JOIN delegation_ends x USING(delegation_id) LEFT JOIN events e ON e.id=x.event_id'''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'delegations' and 'with_account' in data:
-        fields['with_account'] = bool
-    check_fields(data, fields)
 
 
 def first_pending(db, actor, now):

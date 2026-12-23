@@ -6,24 +6,11 @@ from . import arbitration, attempts, originals
 from .cases import open_case, release_dispute
 from .common import deadline_after
 from .outages import tick
-from .parameters import check_fields
 from .settlement import allocation, complete
-from .store import FORBIDDEN, MAX_G, Problem
+from .store import FORBIDDEN, Problem
 from .task_state import CONFLICT
 from .transitions import checked_task, require_plaintext
 
-FIELDS = {
-    'disputes': {'before': int},
-    'dispute': {'attempt_id': 16, 'body': originals.validate},
-    'volunteer-jury': {}, 'withdraw-jury': {},
-    'jury': {'before': int},
-    'vote': {'attempt_id': 16, 'case_id': 16, 'publisher_refund_g': int, 'body': originals.validate,
-             'performance': 8, 'liability': 24},
-    'recuse': {'attempt_id': 16, 'case_id': 16},
-    'appeal': {'attempt_id': 16, 'decision_id': 16, 'body': originals.validate},
-    'propose': {'attempt_id': 16, 'after_id': 16, 'publisher_refund_g': int},
-    'settle': {'attempt_id': 16, 'offer_id': 16, 'publisher_refund_g': int},
-}
 
 
 def license_items(items):
@@ -34,14 +21,8 @@ def license_items(items):
 
 
 def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('jury', 'disputes') and 'with_account' in data:
-        fields['with_account'] = bool
-    if action == 'disputes' and 'incoming' in data:
-        fields['incoming'] = bool
-    if action in ('vote', 'propose', 'settle') and 'license_items' in data:
-        fields['license_items'] = license_items
-    check_fields(data, fields, bounds={'publisher_refund_g': (0, MAX_G)})
+    if 'license_items' in data:
+        license_items(data['license_items'])
 
 
 def query(db, actor, action, data, now, page):

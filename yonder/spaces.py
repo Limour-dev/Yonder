@@ -3,35 +3,13 @@
 from . import originals
 from .codes import OFFER
 from .common import deadline_after
-from .parameters import check_fields, cursor_field
 from .store import Problem
 
-FIELDS = {
-    'create-space': {'title': None},
-    'offer-space': {'space_id': 16, 'version': int, 'member_id': 16, 'kind': 8},
-    'decide-space': {'offer_id': 16, 'response': 8},
-    'use-backup': {'offer_id': 16, 'version': int},
-    'leave-space': {'space_id': 16, 'version': int},
-    'space': {'space_id': 16}, 'spaces': {'before': int}, 'space-offers': {'before': int},
-    'send-space': {'space_id': 16, 'version': int, 'body': originals.validate},
-    'space-messages': {'space_id': 16, 'before': int},
-    'space-message': {'space_id': 16, 'message_id': 16},
-}
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
 BACKUP_SECONDS = 86400
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'offer-space' and data.get('kind') == 'backup':
-        fields.update(invitee_id=16, duration_seconds=int)
-    elif action == 'space-message' and 'body_offset' in data:
-        fields['body_offset'] = int
-    elif action == 'send-space' and 'reply_to_id' in data:
-        fields['reply_to_id'] = 16
-    cursor_field(action, data, fields)
-    check_fields(data, fields)
 
 
 def current(db, actor, ref):
@@ -217,7 +195,7 @@ def discussion(db, space, data, page):
     if 'message_id' in data:
         position = locate(db, space, data['message_id'])
         row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return originals.detail(db, dict(row), data.get('body_offset'))
+        return originals.detail(db, dict(row))
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])

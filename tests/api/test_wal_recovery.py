@@ -49,9 +49,7 @@ def crash_writer():
             os._exit(AFTER)
 
     async def exercise():
-        status, receipt = await app.outcome(*first)
-        if status != 200:
-            raise RuntimeError(receipt['error'])
+        receipt = await app.outcome(*first)
         print(json.dumps(receipt), flush=True)
         if second is None:
             await app.scan()

@@ -53,10 +53,10 @@ IMPACT = {
     'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.skills.test_crypto', 'tests.integration.test_identity', *BUNDLE},
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.integration.test_identity'},
     'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
-    'yonder/httpd.py': CLIENTS,
-    'yonder/api.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'yonder/responses.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'yonder/contract.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
+    'yonder/middleware.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi'},
+    'yonder/api.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
+    'yonder/responses.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
+    'yonder/contract.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
     'skills/generate_api.py': {'tests.skills.test_dependencies', 'tests.integration.test_openapi.Contract'},
     'skills/yonder/scripts/client/api_generated.py': CLIENTS,
     'tests/client.py': CLIENTS,
@@ -96,9 +96,8 @@ CALLERS = {
     'yonder/history.py': {'yonder/economy.py'},
     'yonder/income.py': {'yonder/economy.py'},
     'yonder/fund.py': {'yonder/contracts.py'},
-    'yonder/endpoints.py': {'yonder/server.py'},
+    'yonder/endpoints.py': {'yonder/server.py', 'tests.api.test_transport'},
     'yonder/channels.py': {'yonder/endpoints.py', 'tests.skills.test_agent_cooperation'},
-    'yonder/frames.py': {'yonder/endpoints.py', 'tests.skills.test_crypto'},
     'yonder/projection.py': {'yonder/service.py'},
     'yonder/inspection.py': {'yonder/server.py'},
     'yonder/guest_library.py': {'yonder/library.py'},
@@ -231,7 +230,7 @@ def main(argv=None):
     if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.integration.compose_smoke', file=sys.stderr)
     if inputs.intersection({'tests/integration/capacity.py', 'tests/integration/discovery_load.py', 'tests/integration/wal.py',
-                           'yonder/api.py', 'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
+                           'yonder/api.py', 'yonder/server.py', 'yonder/endpoints.py', 'yonder/middleware.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): python3 -m tests.integration.capacity --help', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)

@@ -12,7 +12,7 @@ PUBLIC = '''FROM guest_articles g CROSS JOIN articles a ON a.article_id=g.articl
 FIELDS = 'a.article_id,a.published_at*1000 published_at,a.title'
 
 
-def article(directory, article_id, offset=0):
+def article(directory, article_id):
     if not valid_id(article_id):
         return None
     with connect(directory, readonly=True) as db:
@@ -20,18 +20,7 @@ def article(directory, article_id, offset=0):
         row = db.execute(f'SELECT {FIELDS},a.body_bytes {PUBLIC} WHERE g.article_id=?', (int(article_id, 16),)).fetchone()
         if not row:
             return None
-        item = dict(row)
-        size = item.pop('body_bytes')
-        try:
-            item['body'] = originals.portion(db, row['article_id'], size, offset, originals.INLINE_BYTES // 6)
-        except Problem as err:
-            if err.code == 'invalid_offset':
-                return None
-            raise
-        end = offset + len(item['body'].encode())
-        if end < size:
-            item['next_offset'] = end
-        return wire_ids(item)
+        return originals.Source(row['article_id'], 0, row['body_bytes'])
 
 
 def catalogue(directory, keyword='', before=None):

@@ -3,71 +3,15 @@
 import json
 
 from . import fund, jury_pool, opportunities, originals
-from .common import COMMUNICATION, deadline_after, encode
+from .common import deadline_after, encode
 from .opportunities import priority_active
 from .outages import tick
-from .parameters import check_fields
 from .settlement import cancel_task, next_open_version
-from .store import FORBIDDEN, MAX_G, Problem, transfer, uid
-from .task_state import (CONFLICT, REVIEW_LIMIT, check_execution_time, check_open_time, periods,
+from .store import FORBIDDEN, Problem, transfer, uid
+from .task_state import (CONFLICT, check_execution_time, check_open_time, periods,
                          task_by_id, waiting_terms)
 from .transitions import advance, checked_task
 
-FIELDS = {
-    'post': {'title': None, 'criteria': originals.validate, 'reward_g': int},
-    'take': {'task_id': 16, 'version': int},
-    'decline-priority': {'task_id': 16, 'version': int},
-    'cancel': {'task_id': 16, 'version': int},
-    'extend': {'attempt_id': 16, 'extension_seconds': int},
-    'submit': {'attempt_id': 16, 'body': originals.validate}, 'accept': {'attempt_id': 16},
-    'abandon': {'attempt_id': 16, 'body': originals.validate},
-}
-
-
-def check_communication(notes, criteria):
-    if type(notes) is not dict or not notes or not notes.keys() <= set(COMMUNICATION):
-        raise Problem('invalid_fields', 'supply known communication fields or omit communication')
-    if isinstance(criteria, dict):
-        if any(type(n) is not int or n <= 0 for n in notes.values()) or sum(notes.values()) >= criteria['bytes']:
-            raise Problem('invalid_fields', 'check note lengths and criteria')
-    else:
-        for value in notes.values():
-            if not isinstance(value, str):
-                raise Problem(*originals.INVALID)
-            originals.validate(value)
-
-
-def check_subcontract(value):
-    if type(value) is not bool:
-        raise Problem('invalid_fields', 'allow_subcontract must be boolean')
-
-
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'post':
-        if 'deposit_g' in data:
-            fields['deposit_g'] = int
-        if 'parent_attempt_id' in data:
-            fields['parent_attempt_id'] = 16
-        fields.update({k: v for k, v in opportunities.LABELS.items() if k in data})
-        if 'communication' in data:
-            fields['communication'] = lambda notes: check_communication(notes, data['criteria'])
-        if 'budget_id' in data and 'parent_attempt_id' not in data:
-            fields['budget_id'] = 16
-        if 'target_member_id' in data:
-            fields['target_member_id'] = 16
-            if 'priority_seconds' in data:
-                fields['priority_seconds'] = int
-        if 'excluded_member_ids' in data:
-            fields['excluded_member_ids'] = list
-    if action == 'extend':
-        fields['offer_id' if 'offer_id' in data else 'after_id'] = 16
-    if action in ('post', 'take'):
-        fields.update({key: int for key in periods(data) if key in data})
-        if 'allow_subcontract' in data:
-            fields['allow_subcontract'] = check_subcontract
-    check_fields(data, fields, bounds={'review_seconds': (1, REVIEW_LIMIT), 'fallback_seconds': (1, REVIEW_LIMIT),
-                                       'deposit_g': (0, MAX_G)})
 
 
 def eligibility_terms(db, publisher, data, now):

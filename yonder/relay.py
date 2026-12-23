@@ -3,16 +3,12 @@ from base64 import b64decode, b64encode
 from collections import deque
 from dataclasses import dataclass, field
 from hashlib import sha256
-import re
 import secrets
 from time import monotonic
 
 from . import moderation
 from .common import RELAY_BLOCK, RELAY_KEY
-from .parameters import check_fields
-from .store import MAX_G, Problem
-
-FIELDS = {'relay': {}}
+from .store import Problem
 TTL = 300_000
 GRACE = 30_000
 WINDOW = 4
@@ -22,27 +18,7 @@ BUSY = ('relay_full', 'transfer quota exhausted', 429)
 
 
 def validate(action, data, key):
-    op = data.get('operation')
-    fields = {'operation': 8}
-    if op == 'create':
-        fields.update(size=int, boot=32, issued=int, peer_id=16, secret=64)
-    elif op not in ('prepare', 'list'):
-        fields.update(transfer=32)
-        if op != 'revoke':
-            fields.update(secret=64)
-    if op in ('push', 'probe', 'pull'):
-        fields.update(offset=int)
-        if op != 'pull':
-            fields.update(block_hash=64)
-        if op == 'push':
-            fields.update(block=4 * ((RELAY_BLOCK + 2) // 3))
-    elif op in ('finish', 'complete'):
-        fields.update(file_hash=64)
-    elif op not in ('prepare', 'list', 'create', 'claim', 'revoke', 'abort'):
-        raise Problem('invalid_fields', 'unknown relay operation')
-    check_fields(data, fields, bounds={'size': (0, MAX_G), 'offset': (0, MAX_G)})
-    if key != RELAY_KEY or any(not re.fullmatch('[0-9a-f]{%d}' % fields[k], data[k])
-                               for k in ('boot', 'secret', 'transfer') if k in fields):
+    if key != RELAY_KEY:
         raise Problem('invalid_fields', 'check relay identifiers')
 
 

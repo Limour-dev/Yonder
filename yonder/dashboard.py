@@ -3,24 +3,9 @@
 from . import (arbitration, attempts, bounties, delegation, moderation, names, opportunities,
                polls, social, spaces, task_state)
 from .common import DAY_MS
-from .parameters import CHAT_PREVIEW, PAGE_SIZE, check_fields
+from .parameters import CHAT_PREVIEW
 from .store import wallet
 
-FIELDS = {'me': {}, 'lobby': {}}
-
-
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action == 'lobby':
-        if 'context_room_id' in data:
-            fields.update(context_room_id=16, context_guild_id=16, context_member_id=16)
-            if 'context_prefetch' in data:
-                fields['context_prefetch'] = bool
-        if 'chat_limit' in data:
-            fields['chat_limit'] = int
-        if 'skip_tasks' in data:
-            fields['skip_tasks'] = bool
-    check_fields(data, fields, bounds={'chat_limit': (0, PAGE_SIZE)})
 
 
 def account(db, actor, now):

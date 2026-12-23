@@ -6,16 +6,9 @@ from functools import partial
 from . import opportunities
 from .opportunities import open_clock_ok
 from .outages import tick
-from .parameters import check_fields
 from .store import PUBLIC_FUND, Problem
 from .task_state import MISSING
 
-FIELDS = {
-    'situation': {}, 'attempt': {'attempt_id': 16},
-    'attempts': {'before': int}, 'postings': {'before': int}, 'reviews': {'before': int},
-    'deliveries': {'before': int}, 'outcomes': {'before': int},
-    'failures': {'task_id': 16, 'before': int},
-}
 
 PROFILE_STATES = ('accepted', 'settled', 'abandoned', 'timed_out')
 CLOSED_STATES = PROFILE_STATES + ('arbitrated', 'fallback')
@@ -82,15 +75,6 @@ INSPECT = '''WITH taken AS (
         AND a.state IN ('abandoned','timed_out')'''
 
 
-def validate(action, data, key):
-    fields = FIELDS[action].copy()
-    if action in ('attempts', 'situation', 'postings', 'reviews', 'outcomes', 'deliveries') and 'with_account' in data:
-        fields['with_account'] = bool
-    if action == 'attempts' and 'closed' in data:
-        fields['closed'] = bool
-    if action in ('postings', 'reviews', 'outcomes') and 'parent_attempt_id' in data:
-        fields['parent_attempt_id'] = 16
-    check_fields(data, fields)
 
 
 def query(db, actor, action, data, now, page):

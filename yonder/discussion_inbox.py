@@ -2,12 +2,8 @@
 
 from .store import Problem
 
-FIELDS = {
-    'watch-article': {'article_id': 16}, 'watch-discussion': {'discussion_id': 16},
-    'drop-discussion-watch': {'watch_id': 16}, 'set-discussion-alerts': {'author_topics': 3},
-    'discussion-watches': {'before': int}, 'discussion-updates': {'before': int},
-    'discussion-unread': {'discussion_id': 16}, 'mark-discussion': {'discussion_id': 16, 'post_id': 16},
-}
+ACTIONS = {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts',
+           'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion'}
 
 
 def deliver(db, actor, article, topic, post, target):
