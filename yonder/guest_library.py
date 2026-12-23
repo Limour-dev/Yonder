@@ -2,7 +2,7 @@
 
 from . import originals
 from .common import hex_id, valid_id, iso_time
-from .parameters import PAGE_SIZE
+from .parameters import QUERY_PAGE_SIZE, page_size
 from .store import Problem, connect
 
 # Seek in the active grants, not the guild catalogue. Even a sparse text search
@@ -23,7 +23,7 @@ def article(directory, article_id):
         return originals.Source(row['article_id'], 0, row['body_bytes'])
 
 
-def catalogue(directory, keyword='', before=None, limit=PAGE_SIZE):
+def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE):
     if type(keyword) is not str or '\x00' in keyword or (before is not None and not valid_id(before)):
         raise ValueError('invalid catalogue query')
     ceiling = int(before, 16) - 1 if before else (1 << 63) - 1
@@ -49,7 +49,7 @@ def guest_query(directory, action, data):
     # The HTTP boundary has validated the complete, closed query model.
     if action == 'guest-catalogue':
         return catalogue(directory, data.get('q', ''), hex_id(data['before']) if 'before' in data else None,
-                         data.get('page_size', PAGE_SIZE))
+                         page_size(data))
     item = article(directory, **data)
     if item is None:
         raise Problem('not_found', 'article unavailable', 404)

@@ -36,7 +36,7 @@ class Trial(SkillCase):
         self.control, child = multiprocessing.Pipe()
         periodic = server.GuildServer.scan_periodically
 
-        async def scans(node, settled):
+        async def scans(node, more):
             # Advance both samples of the server clock together. Acknowledge
             # only after the real deadline scan has completed.
             delay = 0
@@ -54,9 +54,9 @@ class Trial(SkillCase):
                     event.clear()
                     if child.poll():
                         delay += child.recv()
-                        child.send(await node.scan())
+                        child.send((await node.scan()).processed)
 
-            await asyncio.gather(advance(), periodic(node, settled))
+            await asyncio.gather(advance(), periodic(node, more))
 
         with child, patch.object(server.GuildServer, 'scan_periodically', scans):
             self.fork_server(server.main, guild, *options)

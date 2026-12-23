@@ -6,6 +6,7 @@ from .common import DAY_MS
 from .parameters import CHAT_PREVIEW
 from .store import wallet
 
+BOARD_PREVIEW = 20
 
 
 def account(db, actor, now):
@@ -56,7 +57,7 @@ def query(db, actor, action, data, now, task_page, *, credential):
         identity['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
+        identity['tasks'] = task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
     if first := collaboration(db, actor, now, identity):
         identity['collaboration'] = first
     if 'context_room_id' in data:

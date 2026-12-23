@@ -6,7 +6,7 @@ from . import originals
 from .audit_checks import require
 from .common import deadline_after
 from .outages import tick
-from .parameters import MAX_DURATION
+from .parameters import MAX_TERM_SECONDS
 
 
 def check_post_request(db, funding, data, terms, options):
@@ -71,7 +71,7 @@ class Eligibility:
                          member_filter=dict(target_member_id=target, excluded_member_ids=excluded))
         if until is not None:
             seconds = (until - at) // 1000
-            require(target and 0 < seconds <= MAX_DURATION and deadline_after(at, seconds) == until, 'priority period')
+            require(target and 0 < seconds <= MAX_TERM_SECONDS and deadline_after(at, seconds) == until, 'priority period')
             rules.update(eligible='priority_then_open', priority_until=until)
             options['priority_seconds'] = seconds
         check_post_request(db, funding, data, terms, options)

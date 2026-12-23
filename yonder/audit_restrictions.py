@@ -7,7 +7,7 @@ from .audit_checks import Records, require
 from .codes import SCOPE
 from .common import deadline_after
 from . import originals
-from .parameters import MAX_DURATION
+from .parameters import MAX_TERM_SECONDS
 
 
 DECISIONS = ('report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
@@ -52,7 +52,7 @@ class Restrictions(Records):
                 require(self.duties['appeals'] not in (None, target, reporter, actor) and
                         scope in ('trade', 'social'), 'restriction authority')
                 duration = (end - at) // 1000
-                require(0 < duration <= MAX_DURATION and deadline_after(at, duration) == end, 'restriction duration')
+                require(0 < duration <= MAX_TERM_SECONDS and deadline_after(at, duration) == end, 'restriction duration')
                 request.update(scope=scope, duration_seconds=duration)
                 self.unlifted[event] = target, at, end, reporter, actor
                 if scope == 'trade':

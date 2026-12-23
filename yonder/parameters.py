@@ -1,5 +1,18 @@
-"""Shared business bounds."""
-MAX_DURATION = 2**31 - 1
+"""Shared domain bounds and read budgets. None limits the length of an original."""
+MAX_TERM_SECONDS = 2**31 - 1
 REVIEW_LIMIT = 3 * 86400
-PAGE_SIZE = 20
+MAX_LONG_POLL_SECONDS = 2**31 - 1
+
+QUERY_PAGE_SIZE = 20
 CHAT_PREVIEW = 10
+MAX_CHAT_PREVIEW = 20
+
+# One writer transaction across all kinds of due work.
+EXPIRY_BATCH_SIZE = 20
+
+# Incremental reads and upload buffers, not the size of the stored original.
+STREAM_CHUNK_BYTES = 64 * 1024
+
+
+def page_size(data):
+    return data.get('page_size', QUERY_PAGE_SIZE)

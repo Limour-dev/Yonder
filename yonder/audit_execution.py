@@ -9,7 +9,7 @@ from .common import deadline_after
 from . import originals
 from .store import request_digest
 from .outages import tick
-from .parameters import MAX_DURATION
+from .parameters import MAX_TERM_SECONDS
 
 
 RECORDS = {
@@ -140,7 +140,7 @@ class Execution(Records):
         if permission == 'extend':
             self.check_extension(attempt, funding, 1)
         duration = data['duration_seconds']
-        require(type(duration) is int and 0 < duration <= MAX_DURATION, 'delegation duration')
+        require(type(duration) is int and 0 < duration <= MAX_TERM_SECONDS, 'delegation duration')
         expires = deadline_after(data['at'], duration)
         require(obj == data['delegation_id'] == data['event_id'] and data['principal_id'] == actor == attempt.worker
                 and agent not in (actor, funding.publisher) and agent in accounts and funding.delegable

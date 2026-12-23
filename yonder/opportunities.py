@@ -8,8 +8,10 @@ from . import jury_pool, originals
 from .common import OPPORTUNITY_REASONS
 from .moderation import restricted
 from .outages import tick
+from .parameters import page_size
 from .store import Problem, balance
-from .parameters import PAGE_SIZE
+
+EXCERPT_MARGIN = 24  # Characters on either side, including across storage blocks.
 
 
 def tag_keys(tags):
@@ -30,7 +32,7 @@ def validate(action, data, key):
 
 def query(db, actor, action, data, now, page, *, funds=None):
     if action == 'opportunities':
-        return alerts(db, actor, now, data['before'], data.get('page_size', PAGE_SIZE), funds,
+        return alerts(db, actor, now, data['before'], page_size(data), funds,
                       reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     return work(db, actor, data['before'], now, page)
 
@@ -256,11 +258,11 @@ def keyword_match(db, row, terms, keywords):
     if not pending:
         return best
     tail = ''
-    keep = max(map(len, pending)) + 24
+    keep = max(map(len, pending)) + EXCERPT_MARGIN
     source = criteria_blocks(db, row['publication_id'], terms)
     block = next(source, '')
     for following in source:
-        text = tail + block + following[:24]
+        text = tail + block + following[:EXCERPT_MARGIN]
         best, pending = first_match(text, pending, keywords, best)
         if not pending:
             return best
@@ -290,7 +292,7 @@ def excerpt(text, folded, start, word):
             if offset >= end:
                 start, end = first, i + 1
                 break
-    return text[max(0, start - 24):end + 24]
+    return text[max(0, start - EXCERPT_MARGIN):end + EXCERPT_MARGIN]
 
 
 def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False, saved=False):

@@ -5,10 +5,10 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer
 
-from .parameters import PAGE_SIZE
+from .parameters import QUERY_PAGE_SIZE
 
 
-PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items per read; omitted uses the maximum')]
+PageSize = Annotated[int, Field(ge=1, le=QUERY_PAGE_SIZE, description='Maximum items per read; omitted uses the maximum')]
 Token = Annotated[str, Field(pattern=r'^p1\.[A-Za-z0-9_-]{2,64}$', description='Opaque continuation. Repeat the same query with this value; omit for a first page.')]
 
 

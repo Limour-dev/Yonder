@@ -4,6 +4,7 @@ from io import BytesIO
 
 from . import originals
 from .common import MEMORY_PREFIX
+from .parameters import STREAM_CHUNK_BYTES
 from .store import Problem
 
 MISSING = ('memory_missing', 'check your memory list', 404)
@@ -57,7 +58,9 @@ def framing(source):
     if source.read(len(MEMORY_PREFIX)) != MEMORY_PREFIX.encode():
         raise ValueError
     size, iv = 0, None
-    while block := source.read(originals.BLOCK):
+    # Decode complete base64 groups, with the whole 12-byte IV in the first read.
+    chunk = max(16, STREAM_CHUNK_BYTES // 4 * 4)
+    while block := source.read(chunk):
         raw = base64.b64decode(block, validate=True)
         if base64.b64encode(raw) != block or (block.endswith(b'=') and source.read(1)):
             raise ValueError

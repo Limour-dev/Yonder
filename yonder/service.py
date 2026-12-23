@@ -5,7 +5,7 @@ from functools import partial
 from . import access, board, dashboard, kernel, members, opportunities, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
-from .parameters import PAGE_SIZE
+from .parameters import page_size
 from .store import utc_now, wallet
 from .validation import domain_model, validate
 
@@ -56,7 +56,7 @@ def _write(call, event):
     return domain.mutate(call.db, call.actor, call.action, call.data, event, call.now)
 
 
-def page(db, sql, params, *, cursor='seq', limit=PAGE_SIZE):
+def page(db, sql, params, *, cursor='seq', limit):
     rows = [dict(row) for row in db.execute(sql, (*params, limit + 1))]
     more = rows[limit - 1][cursor] if len(rows) > limit else None
     return {'items': rows[:limit], 'next_before': more}
@@ -68,7 +68,7 @@ def query(db, actor, action, data, now, *, credential):
         return dashboard.query(db, actor, action, data, now, board.task_page, credential=credential)
 
     data.setdefault('before', 0)
-    fetch = partial(page, limit=data.get('page_size', PAGE_SIZE))
+    fetch = partial(page, limit=page_size(data))
     # Reuse the same wallet for eligibility and the optional account header.
     funds = None
     if data.get('with_account'):

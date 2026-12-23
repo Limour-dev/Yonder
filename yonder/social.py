@@ -5,9 +5,12 @@ import json
 
 from . import originals
 from .attempts import closed_counts
-from .parameters import PAGE_SIZE
+from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, uid
 
+
+# The same unread window backs both context and its lightweight prefetch.
+DM_UNREAD_WINDOW = 20
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
 HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_to_id
@@ -145,7 +148,7 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
     if room['kind'] != 'dm':
         raise Problem('not_found', 'choose a private conversation', 404)
     if prefetch:
-        items = incoming(db, actor, room, now, PAGE_SIZE)
+        items = incoming(db, actor, room, now, DM_UNREAD_WINDOW)
         originals.fill(db, items)
         return dict(room=room, items=items, unread_ids=[item['message_id'] for item in items],
                     remaining=room['unread'] - len(items))
@@ -167,7 +170,7 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
             ids.append(mid)
         return ids
 
-    unread = include(incoming(db, actor, room | {'read_seq': cursor}, now, PAGE_SIZE))
+    unread = include(incoming(db, actor, room | {'read_seq': cursor}, now, DM_UNREAD_WINDOW))
     remaining = room['unread'] - skipped - len(unread)
     recent = include(message(row) for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT 10', (now, room_id)))
     sent = include(message(row) for row in db.execute(MESSAGES + ' AND m.sender=? ORDER BY m.seq DESC LIMIT 5',
@@ -225,7 +228,7 @@ def directory(db, data, now):
         excerpt = originals.find(db, item.pop('bio_id'), '' if by_label else keyword, excerpt='bio')
         if excerpt is None:
             continue
-        if len(items) == data.get('page_size', PAGE_SIZE):
+        if len(items) == page_size(data):
             return dict(items=items, next_before=items[-1]['seq'])
         del item['body_bytes']
         items.append(item | excerpt)
@@ -325,7 +328,7 @@ def query(db, actor, action, data, now, page):
         # replies. Anchor a live view at the tail of this same authorized snapshot.
         tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
-        items = incoming(db, actor, room, now, data.get('page_size', PAGE_SIZE))
+        items = incoming(db, actor, room, now, page_size(data))
         originals.fill(db, items)
         return {'room': room, 'items': items, 'more': room['unread'] > len(items),
                 'latest_message_id': tail[0] if tail else None}

@@ -110,18 +110,19 @@ def refund(db, event, row, state):
     return dict(bounty_id=bounty, refund_g=reward, state=state)
 
 
-def sweep(db, now, limit):
+def due(db, at, limit):
     # Never read entries to settle an expired bounty, even with a full queue.
-    rows = db.execute('''SELECT t.bounty_id,t.review_until,b.publisher,b.reward_g
+    return db.execute('''SELECT t.bounty_id,t.review_until,b.publisher,b.reward_g
                          FROM bounty_timers t JOIN bounties b USING(bounty_id)
                          WHERE t.review_until<=? ORDER BY t.review_until,t.bounty_id LIMIT ?''',
-                      (tick(db, now), limit)).fetchall()
-    for row in rows:
-        event = uid(db)
-        result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
-        db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                      VALUES (?,4,?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
-    return len(rows)
+                      (at, limit)).fetchall()
+
+
+def expire(db, row, now):
+    event = uid(db)
+    result = refund(db, event, row, 'expired') | dict(review_until=row['review_until'])
+    db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                  VALUES (?,4,?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
 
 
 def mutate(db, actor, action, data, event, now):

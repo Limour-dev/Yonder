@@ -11,9 +11,11 @@ import tempfile
 from .capacity import (POST, attempt_totals, audit, check_page, current_post, seed,
                        summary, writer_session)
 from tests.api.guild import key_hash
+from yonder.contract import adapter
+from yonder.domains import OPERATIONS
 from yonder.server import GuildServer
 from yonder.store import DB_NAME, connect
-from yonder.parameters import PAGE_SIZE
+from yonder.parameters import QUERY_PAGE_SIZE
 
 
 def wal_sample(path):
@@ -29,7 +31,7 @@ def wal_sample(path):
 
 async def exercise(app, publisher, worker, records, posts, pin_reader):
     directory = app.directory
-    if await app.scan():  # open the shared writer before taking the snapshot
+    if (await app.scan()).processed:  # open the shared writer before taking the snapshot
         raise RuntimeError('unexpected expiry during WAL drill')
     expected, totals = list(reversed(records)), attempt_totals(records)
     before = offset = 0
@@ -38,10 +40,8 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
     sequence = None
 
     async def call(handle, action, data, key=''):
-        status, result = await app.outcome(handle, action, data, key)
-        if status != 200:
-            raise RuntimeError(f'{action} failed: {result["error"]}')
-        return result
+        result = await app.outcome(handle, action, data, key)
+        return adapter(OPERATIONS[action].result).validate_python(result)
 
     async def phase():
         nonlocal before, offset, sequence
@@ -52,7 +52,7 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
             token = current_post.set(samples)
             try:
                 receipt, page = await asyncio.gather(call(publisher, 'post', POST, key),
-                                                     call(worker, 'attempts', {'before': before}))
+                                                     call(worker, 'attempts', {'before': before} if before else {}))
                 commit, = samples['commit']
                 replay = await call(publisher, 'post', POST, key)
             finally:
@@ -62,7 +62,7 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
             receipts[key] = receipt
             commits.append(commit)
             before = check_page(page, 'attempts', expected, totals, offset) or 0
-            offset = offset + PAGE_SIZE if before else 0
+            offset = offset + QUERY_PAGE_SIZE if before else 0
             current, size = wal_sample(wal)
             if sequence is not None and current != sequence:
                 restarts.append(index)
@@ -95,7 +95,7 @@ async def exercise(app, publisher, worker, records, posts, pin_reader):
 def drill(directory, posts, pin_reader, history):
     publisher, worker = key_hash(), key_hash()
     records = {}
-    sizes = dict(history=history, active=PAGE_SIZE + 1, pending=0)
+    sizes = dict(history=history, active=QUERY_PAGE_SIZE + 1, pending=0)
     seed(directory, publisher, worker, **sizes, reconcile_orders=False, reopen=None, records=records)
     app = GuildServer(directory)
     with writer_session(app) as stats:

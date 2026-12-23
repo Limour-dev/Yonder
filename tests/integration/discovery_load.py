@@ -10,7 +10,7 @@ from time import monotonic
 from .capacity import (GRANT, POST, TIMERS, DrillServer, Participant, TimedLock, TimedSlots,
                        audit_tasks, join, loopback, request, summary)
 from yonder.server import GuildServer, READ_SLOTS
-from yonder.service import execute
+from yonder.service import invoke
 from yonder.genesis import initialize
 from yonder.store import connect
 
@@ -35,7 +35,7 @@ def options(argv=None):
 
 def seed(directory, args, founder, publisher, worker):
     initialize(directory, GRANT)
-    execute(directory, founder, 'join', {'invite': (directory / 'root.invite').read_text(encoding='ascii').strip()}, 'root')
+    invoke(directory, founder, 'join', {'invite': (directory / 'root.invite').read_text(encoding='ascii').strip()}, 'root')
     visitors, receipts = [], {}
     with connect(directory) as db:
         join(directory, founder, publisher, 'publisher')
@@ -48,10 +48,10 @@ def seed(directory, args, founder, publisher, worker):
             if i < args.visitors:
                 visitors.append((reader, member))
                 for j in range(args.keywords):
-                    execute(directory, reader, 'subscribe', {'keyword': f'渡口{j:02}'}, str(j), connection=db)
+                    invoke(directory, reader, 'subscribe', {'keyword': f'渡口{j:02}'}, str(j), connection=db)
 
         def post(key, **fields):
-            receipts[key] = execute(directory, founder, 'post', POST | fields, key, connection=db)
+            receipts[key] = invoke(directory, founder, 'post', POST | fields, key, connection=db)
 
         # Hold relevant work constant and bury it beneath all the unrelated posts.
         post('target', target_member_id=target)
@@ -143,14 +143,14 @@ async def load(app, visitors, publisher, args, receipts):
             receipts[key] = result
 
     async with loopback(app.app) as address:
-        if await GuildServer.scan(app) or monotonic() >= app.deadline:
+        if (await GuildServer.scan(app)).processed or monotonic() >= app.deadline:
             raise RuntimeError('timers already due before load')
         app.readers = ReadSlots()
         app.writer = TimedLock()
         async with asyncio.timeout(60), asyncio.TaskGroup() as group:
             # Aim at the first periodic scan, not at fixture creation time.
             center = monotonic() + 1
-            app.writer.scanner = group.create_task(app.scan_periodically(0))
+            app.writer.scanner = group.create_task(app.scan_periodically(False))
             async with asyncio.TaskGroup() as traffic:
                 for i, (reader, member) in enumerate(visitors):
                     traffic.create_task(visit(i, reader, member))
@@ -190,7 +190,7 @@ def run(args):
         for handle, available, held in [(founder, GRANT - board_cost, board_cost),
                                         (publisher, GRANT - live_cost, live_cost),
                                         (worker, GRANT, 0)]:
-            funds = execute(directory, handle, 'wallet', {})
+            funds = invoke(directory, handle, 'wallet', {})
             if (funds['available_g'], funds['escrow_g']) != (available, held):
                 raise RuntimeError('unexpected wallet after load')
         report['audited'] = True

@@ -7,10 +7,11 @@ from . import arbitration, attempts, disputes, economy, jury_pool, names, opport
 from .common import page_cursor
 from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
-from .parameters import MAX_DURATION, PAGE_SIZE
+from .parameters import MAX_TERM_SECONDS, page_size
 from .settlement import license_beneficiary
 from .task_state import execution_clock_ok, next_extension, visible_task, windows
 
+TERM_PREVIEW_CHARS = 160
 
 
 def eligibility_status(db, actor, row, terms, now, limit):
@@ -40,8 +41,9 @@ def task_page(db, actor, action, data, now, funds):
         result['items'], result['sample_pool'] = sample_tasks(rows, data['sample'], data.get('sample_seed'))
     else:
         items = result['items']
+        limit = page_size(data)
         for item in rows:
-            if len(items) == data.get('page_size', PAGE_SIZE):
+            if len(items) == limit:
                 result['next_before'] = page_cursor(items[-1], sort)
                 break
             items.append(item)
@@ -68,7 +70,7 @@ def task_items(db, actor, action, data, now, funds, labels):
     limit = opportunities.deposit_limit(db, actor, now, funds) if action == 'list' else 0
     keyword = data.get('keyword', '').casefold()
     min_duration = data.get('min_duration_seconds', 1)
-    max_duration = data.get('max_duration_seconds', MAX_DURATION)
+    max_duration = data.get('max_duration_seconds', MAX_TERM_SECONDS)
     sort = data.get('sort', 'newest')
     by_take_history = sort in ('waiting', 'reopened')
     order = 't.seq ASC' if by_take_history else 't.seq DESC'
@@ -205,8 +207,8 @@ def query(db, actor, action, data, now, page, *, funds=None):
         if data.get('preview'):
             result['preview'] = True
             for name, (ref, left, right) in fields.items():
-                text = originals.portion(db, ref, right, left, 4 * 161)
-                result[name] = text[:160] + ('…' if len(text) > 160 else '')
+                text = originals.portion(db, ref, right, left, 4 * (TERM_PREVIEW_CHARS + 1))
+                result[name] = text[:TERM_PREVIEW_CHARS] + ('…' if len(text) > TERM_PREVIEW_CHARS else '')
         else:
             originals.named(result, fields)
         if notes:

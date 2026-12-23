@@ -15,6 +15,7 @@ from .channels import Channels
 from .domains import OPERATIONS
 from .identity import KEY_CHANGES, verify_request
 from .limits import Buckets, client_address
+from .parameters import STREAM_CHUNK_BYTES
 from .sessions import ReadSessions
 from .store import Problem, connect
 
@@ -80,7 +81,7 @@ class Endpoints:
         slots = max(2, min(32, (os.process_cpu_count() or 1) + 4) // 2)
         if self.uploads[actor] >= max(1, slots // 2) or self.uploads.total() >= slots:
             raise Problem('busy', 'retry after current uploads', 429)
-        request.state.claim(8 * originals.BLOCK)
+        request.state.claim(8 * STREAM_CHUNK_BYTES)
         self.uploads[actor] += 1
         cost = size = 0
         try:

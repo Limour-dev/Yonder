@@ -7,6 +7,7 @@ from python_multipart import MultipartParser
 from python_multipart.multipart import parse_options_header
 from python_multipart.exceptions import MultipartParseError
 
+from .parameters import STREAM_CHUNK_BYTES
 from .store import Problem
 
 
@@ -92,8 +93,8 @@ async def parts(request, encrypted=False):
     })
     try:
         async for raw in request.stream():
-            for offset in range(0, len(raw), 65536):
-                parser.write(raw[offset:offset + 65536])
+            for offset in range(0, len(raw), STREAM_CHUNK_BYTES):
+                parser.write(raw[offset:offset + STREAM_CHUNK_BYTES])
                 if len(name) + len(value) > 8192:  # Bound unterminated MIME headers
                     raise Problem(*INVALID)
                 if ready:

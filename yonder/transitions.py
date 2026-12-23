@@ -1,13 +1,14 @@
 """Task authorization, execution and expiry under the service transaction."""
 
+from dataclasses import dataclass
+from itertools import islice
 import json
 
-from . import bounties, jury_pool, names, originals
+from . import bounties, jury_pool, names, originals, parameters
 from .cases import expire_review, release_due, review_window
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .opportunities import eligible
 from .outages import record, tick
-from .parameters import PAGE_SIZE
 from .settlement import cancel_task, complete, reopen
 from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
 from .task_state import (CONFLICT, MISSING, check_execution_time, check_open_time,
@@ -30,38 +31,73 @@ def timeout(db, row, now):
                   VALUES (?,1,?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
 
+def expire_open(db, row, now):
+    event = uid(db)
+    result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
+    db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
+                  VALUES (?,2,?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
+
+
+def open_dispute(db, row, now):
+    expire_review(db, task_by_id(db, row['id']), row['review_until'], now)
+
+
+def release(db, timer, now):
+    release_due(db, task_by_id(db, timer['task_id']), timer, now)
+
+
+@dataclass(frozen=True)
+class ExpiryBatch:
+    processed: int
+    more: bool
+
+
+def due_work(db, now, limit):
+    at = tick(db, now)
+    waiting = db.execute('''SELECT id task_id,version,open_until FROM tasks
+                            WHERE state=0 AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
+                         (at, limit)).fetchall()
+    reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
+                            JOIN submissions s ON s.attempt_id=t.current_attempt
+                            WHERE t.base_state=2 AND t.state='submitted' AND s.review_until<=?
+                            ORDER BY s.review_until,t.seq LIMIT ?''', (at, limit)).fetchall()
+
+    def releases():
+        return db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
+                             ORDER BY release_at,attempt_id LIMIT ?''', (at, limit)).fetchall()
+
+    # Materialize before mutating. Give each nonempty queue a turn, sharing one
+    # transaction budget. Leases run on UTC, not the paused contract timeline.
+    queues = ((timeout, db.execute(DUE, (at, limit)).fetchall()),
+              (expire_open, waiting), (names.expire, names.due(db, now, limit)),
+              (bounties.expire, bounties.due(db, at, limit)),
+              (open_dispute, reviews), (release, releases()))
+    for i in range(max(len(rows) for _, rows in queues)):
+        for apply, rows in queues:
+            if i < len(rows):
+                yield apply, rows[i]
+
+    # A late review may have created an already-due release, even in the last slot.
+    if reviews:
+        for timer in releases():
+            yield release, timer
+
+
 def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE')
         now = epoch_ms(clock())
         if outage_start is not None:
             record(db, outage_start, now)
-        due = tick(db, now)
-        rows = db.execute(DUE, (due, PAGE_SIZE)).fetchall()
-        for row in rows:
-            timeout(db, row, now)
-        waiting = db.execute('''SELECT id task_id,version,open_until FROM tasks
-                                WHERE state=0 AND open_until<=? ORDER BY open_until,seq LIMIT ?''',
-                             (due, PAGE_SIZE)).fetchall()
-        for row in waiting:
-            event = uid(db)
-            result = cancel_task(db, row, event, now) | dict(open_until=row['open_until'])
-            db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
-                          VALUES (?,2,?,?,?)''', (event, row['task_id'], now, encode(result).decode()))
-        names.sweep(db, now, PAGE_SIZE)
-        refunds = bounties.sweep(db, now, PAGE_SIZE)
-        reviews = db.execute('''SELECT t.id,s.review_until FROM effective_tasks t
-                                JOIN submissions s ON s.attempt_id=t.current_attempt
-                                WHERE t.base_state=2 AND t.state='submitted' AND s.review_until<=?
-                                ORDER BY s.review_until,t.seq LIMIT ?''', (due, PAGE_SIZE)).fetchall()
-        for review in reviews:
-            expire_review(db, task_by_id(db, review['id']), review['review_until'], now)
-        releases = db.execute('''SELECT * FROM pending_releases WHERE release_at<=?
-                                 ORDER BY release_at,attempt_id LIMIT ?''', (due, PAGE_SIZE)).fetchall()
-        for timer in releases:
-            release_due(db, task_by_id(db, timer['task_id']), timer, now)
+        budget = parameters.EXPIRY_BATCH_SIZE
+        work = due_work(db, now, budget + 1)
+        processed = 0
+        for apply, row in islice(work, budget):
+            apply(db, row, now)
+            processed += 1
+        more = next(work, None) is not None
         db.commit()
-        return len(rows) + len(waiting) + len(reviews) + refunds + len(releases)
+        return ExpiryBatch(processed, more)
 
 
 def checked_task(db, actor, action, data, now):
@@ -121,7 +157,7 @@ def leading_text(body):
     from codecs import getincrementaldecoder
     decoder = getincrementaldecoder('utf8')()
     prefix = ''
-    while len(prefix) < len('yonder:hpke:') and (raw := body.read(originals.BLOCK)):
+    while len(prefix) < len('yonder:hpke:') and (raw := body.read(parameters.STREAM_CHUNK_BYTES)):
         prefix = (prefix + decoder.decode(raw)).lstrip()
     body.seek(0)
     return prefix

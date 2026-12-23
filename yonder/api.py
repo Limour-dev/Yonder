@@ -26,7 +26,8 @@ from .endpoints import Endpoints, Member, signature
 from .middleware import Admission, ResponseHeaders, WEB_ORIGIN_PATTERN
 from .multipart import BINARY, MEDIA, Upload, encoding, parts
 from .store import Problem
-from .originals import BLOCK
+
+EARLY_AUTH_BYTES = 64 * 1024  # Reject large unsigned JSON before parsing it.
 
 
 async def node(request: Request) -> Endpoints:
@@ -82,7 +83,7 @@ class AdmittedRoute(APIRoute):
             raise Problem('rate_limited', 'retry later', 429)
         if media != MEDIA:  # Multipart charges only buffered parts, not the streamed original.
             request.state.claim(size)
-        if self.member and (media == MEDIA or size > BLOCK) and not headers.get('authorization'):
+        if self.member and (media == MEDIA or size > EARLY_AUTH_BYTES) and not headers.get('authorization'):
             raise Problem('unauthorized', 'provide authorization', 401)
         if self.endpoint is encrypted:
             request.state.claim(size * 138)  # encrypted JSON: density unavailable before decryption

@@ -72,7 +72,10 @@ def mutate(db, actor, action, data, event, now):
     return lease['lease_id'], install(db, actor, lease['name_key'], lease['name'], event, lease['expires_at'])
 
 
-def sweep(db, now, limit):
-    db.execute('''DELETE FROM name_leases WHERE name_key IN
-                  (SELECT name_key FROM name_leases WHERE expires_at<=? ORDER BY expires_at LIMIT ?)''',
-               (now, limit))
+def due(db, now, limit):
+    return db.execute('''SELECT name_key FROM name_leases WHERE expires_at<=?
+                         ORDER BY expires_at LIMIT ?''', (now, limit)).fetchall()
+
+
+def expire(db, row, now):
+    db.execute('DELETE FROM name_leases WHERE name_key=? AND expires_at<=?', (row['name_key'], now))

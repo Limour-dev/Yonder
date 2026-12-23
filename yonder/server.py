@@ -29,7 +29,6 @@ from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
 from .store import Problem, utc_now
 from .genesis import initialize
 from .transitions import expire_due
-from .parameters import PAGE_SIZE
 from .writer import Writer
 
 __all__ = ['GuildServer', 'READ_SLOTS', 'inspect_guild', 'main']
@@ -81,15 +80,14 @@ class GuildServer:
                 return await self.worker.run(expire_due)
             return await self.worker.run(expire_due, outage_start=outage_start)
 
-    async def scan_periodically(self, settled):
+    async def scan_periodically(self, more):
         while True:
-            # A full batch may leave more work. Yield and rejoin the writer queue
-            # rather than holding the lock or sleeping a second per batch.
-            await sleep(0 if settled >= PAGE_SIZE else 1)
+            # Release the lock between batches and rejoin the writer queue.
+            await sleep(0 if more else 1)
             try:
-                settled = await self.scan()
+                more = (await self.scan()).more
             except sqlite3.Error as err:
-                settled = 0
+                more = False
                 print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
 
     async def serve(self, bind, port, *, resume_timers=False, outage_start=None):
@@ -114,11 +112,11 @@ class GuildServer:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((bind, port))  # Fail before advancing timers if another process owns this address.
             try:
-                settled = await self.scan(outage_start=outage_start)
+                batch = await self.scan(outage_start=outage_start)
                 listener.listen(config.backlog)
                 mode = 'encrypted RPC' if self.endpoints.receiver else 'HTTP'
                 print(f'Yonder ({mode}): http://{bind}:{listener.getsockname()[1]}', flush=True)
-                timers = asyncio.create_task(self.scan_periodically(settled))
+                timers = asyncio.create_task(self.scan_periodically(batch.more))
                 try:
                     await uvicorn.Server(config).serve(sockets=[listener])
                 finally:

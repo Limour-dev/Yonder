@@ -5,11 +5,13 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
+from . import parameters
 from .common import encode
-from .parameters import PAGE_SIZE
 from .store import Problem, connect
 
-BLOCK = 64 * 1024
+BLOCK = 64 * 1024  # Persisted offset alignment; independent of stream and response budgets.
+INLINE_BYTES = 64 * 1024  # Total original bytes to embed in one response.
+SEARCH_WINDOW_CHARS = 160
 LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 
@@ -38,7 +40,8 @@ class Source:
             row = db.execute('SELECT content FROM originals WHERE event_id=? AND offset=?',
                              (self.event, offset - offset % BLOCK)).fetchone()
         if row:
-            part = row[0][offset % BLOCK:offset % BLOCK + self.size - position]
+            length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
+            part = row[0][offset % BLOCK:offset % BLOCK + length]
             if part:
                 return part
         raise Problem('storage_error', 'incomplete original', 503)
@@ -48,7 +51,7 @@ def project(db, result, wanted=None):
     """Only resolve sources left visible after the domain and page selection."""
     selected = None
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
-    remaining = BLOCK
+    remaining = INLINE_BYTES
 
     def visit(value):
         nonlocal selected, remaining
@@ -125,7 +128,8 @@ def stream_digest(data, field, size, blocks, expected=None):
 def verified_digest(data, field, upload):
     source = upload.file
     source.seek(0)
-    result = stream_digest(data, field, upload.size, iter(lambda: source.read(BLOCK), b''), upload.digest)
+    chunks = iter(lambda: source.read(parameters.STREAM_CHUNK_BYTES), b'')
+    result = stream_digest(data, field, upload.size, chunks, upload.digest)
     source.seek(0)
     data[field] = source
     return result
@@ -272,7 +276,7 @@ def evidence(page, action, preview):
 
 def matching_page(rows, match, cursor='seq', *, limit=None):
     """Filter originals before counting a page; resume at its last visible row."""
-    limit = limit or PAGE_SIZE
+    limit = limit or parameters.QUERY_PAGE_SIZE
     items = []
     for row in rows:
         if item := match(row):
@@ -299,10 +303,10 @@ def _first(source, keyword, margin, *, byte_offset=False):
 def _window(source, offset, hit):
     text = hit.string
     start = max(0, hit.start() - LEFT_CONTEXT)
-    end = start + max(160, LEFT_CONTEXT + len(hit[0]))
+    end = start + max(SEARCH_WINDOW_CHARS, LEFT_CONTEXT + len(hit[0]))
     if len(text) <= end:
         text += next(source, '')
-    if not offset and len(text) <= 160:
+    if not offset and len(text) <= SEARCH_WINDOW_CHARS:
         return text, False
     left = '…' if offset or start else ''
     right = '…' if len(text) > end else ''

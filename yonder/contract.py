@@ -10,7 +10,7 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
 from . import codes, common, rpc, relay_stream
 from . import wait_sources, spaces, moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import CHAT_PREVIEW, MAX_DURATION, PAGE_SIZE, REVIEW_LIMIT
+from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, REVIEW_LIMIT
 from .store import MAX_G
 from .projection import Cursor, SortedCursor, Continuation, PageSize, position
 
@@ -238,7 +238,7 @@ class ReadOptions(Empty, total=False):
 
 
 Version = Annotated[Positive, Field(le=MAX_G)]
-Duration = Annotated[Positive, Field(le=MAX_DURATION)]
+Duration = Annotated[Positive, Field(le=MAX_TERM_SECONDS)]
 Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Original = Annotated[Text, Field(description='Complete original UTF-8 text. Use the corresponding multipart upload for large originals.')]
 SpaceAccess = Literal['none', 'read', 'continue']
@@ -430,7 +430,7 @@ class Context(Empty):
 
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
-    chat_limit: Annotated[int, Field(ge=0, le=PAGE_SIZE, json_schema_extra={'default': CHAT_PREVIEW})]
+    chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
     skip_tasks: Flag
 
 
@@ -484,7 +484,7 @@ class WaitTargets(ReadOptions, total=False):
 
 class WaitPoll(WaitTargets):
     """Wait for a change. Zero seconds checks now; latest_incoming coalesces notifications."""
-    timeout_seconds: Annotated[int, Field(ge=0, le=MAX_DURATION, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
+    timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
     latest_incoming: NotRequired[Flag]
 
 
@@ -971,7 +971,7 @@ class TaskList(AccountRead, Filters):
             raise ValueError('sample from the beginning')
         if 'sample' in self and 'page_size' in self and self['sample'] > self['page_size']:
             raise ValueError('a complete draw must fit the requested read budget')
-        if self.get('min_duration_seconds', 1) > self.get('max_duration_seconds', MAX_DURATION):
+        if self.get('min_duration_seconds', 1) > self.get('max_duration_seconds', MAX_TERM_SECONDS):
             raise ValueError('duration range reversed')
         cursor = position(self['before']) if 'before' in self else 0
         sort = self.get('sort', 'newest')

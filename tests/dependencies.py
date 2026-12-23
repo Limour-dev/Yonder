@@ -75,7 +75,7 @@ PORTS = {
                   'settlement': 'cancel_task next_open_version'},
     'delegation': {'moderation': 'enforce', 'jury_pool': 'judging_tree'},
     'opportunities': {'moderation': 'restricted', 'jury_pool': 'judging_tree'},
-    'transitions': {'bounties': 'sweep', 'names': 'sweep', 'jury_pool': 'sufficient',
+    'transitions': {'bounties': 'due expire', 'names': 'due expire', 'jury_pool': 'sufficient',
                     'cases': 'expire_review release_due review_window',
                     'settlement': 'cancel_task complete reopen'},
     'cases': {'settlement': 'complete'},
