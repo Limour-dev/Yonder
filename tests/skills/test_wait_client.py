@@ -9,7 +9,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from tests.client import ClientCase, SCRIPTS, SerialClientCase
+from tests.client import ClientCase, SCRIPTS, ServiceClientCase
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.identity import Member
@@ -17,7 +17,7 @@ from skills.yonder.scripts.client.transport import request
 from skills.yonder.scripts.client.wait_client import WaitSession
 
 
-class Waiting(SerialClientCase):
+class Waiting(ServiceClientCase):
     def boot(self):
         super().boot()
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
@@ -58,7 +58,7 @@ class Waiting(SerialClientCase):
 
     def test_unread_rechecks_credential_mid_letter_before_marking_any(self):
         me = self.cli('B', 'me')
-        body = '🌏' * 300000
+        body = '🌏' * (20000 if sys.platform == 'linux' else 300000)
         self.cli('C', 'send', self.room, body=body.encode())
 
         def rotate_midway(port, member, action, data, *args, **kwargs):

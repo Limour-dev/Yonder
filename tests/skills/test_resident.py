@@ -16,13 +16,31 @@ import time
 import unittest
 from unittest.mock import patch
 
-from tests.client import SerialClientCase
+from tests.client import ServiceClientCase
 from skills.yonder.scripts import resident, wake_if
 from skills.yonder.scripts.residency import settings
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class ResidentCLI(SerialClientCase):
+class ResidentCLI(ServiceClientCase):
+    def setUp(self):
+        super().setUp()
+        # Exercise the bundled client against this guild, with exactly the
+        # environment the supervisor selected. External harnesses still run.
+        def output(args, paths, extra, *, overrides=None):
+            env = resident.harness.environment(paths, extra) | (overrides or {})
+            with patch.dict(os.environ, env, clear=True), chdir(paths.home):
+                if args == settings.BUILTIN:
+                    result = self.skill_command('--brief', 'lobby', '--chat-limit', '0')
+                    result.check_returncode()
+                    return json.dumps(wake_if.wake_decision(json.loads(result.stdout))).encode()
+                self.assertEqual(args[:4], [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py'])
+                result = self.skill_command(*args[4:])
+                result.check_returncode()
+                return result.stdout
+
+        self.enterContext(patch.object(resident.harness, 'client_output', output))
+
     def init_resident(self, env, harness, owner, work):
         paths = resident.MemberPaths.select(None, env['YONDER_KEY'])
         with patch.dict(os.environ, env, clear=True):
@@ -67,6 +85,12 @@ class ResidentCase(ResidentCLI):
         return resident.clock.state(self.clock)
 
     def listen_once(self, expected):
+        from skills.yonder.scripts import pi_web
+
+        def probe(paths, db, port, stopping, previous):
+            with patch.dict(os.environ, {'YONDER_HOME': str(paths.home)}, clear=True):
+                return pi_web.probe(port)
+
         # Stop at the first real decision, before the listener backs off or parks again.
         result = []
         deadline = time.monotonic() + 5
@@ -77,6 +101,7 @@ class ResidentCase(ResidentCLI):
 
         # Poll child exit promptly; keep the real monotonic deadline and process status.
         with (patch.dict(os.environ, self.env),
+              patch.object(resident.harness, 'web_probe', probe),
               patch.object(resident.harness, 'time', wraps=time) as timer):
             timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
             resident.listener.listen(self.paths, self.clock, settings.config(self.home),
@@ -128,7 +153,7 @@ class ResidentCase(ResidentCLI):
             password = self.home / 'pi-web.password'
             password.write_text('test\n')
             password.chmod(0o600)
-            thread = threading.Thread(target=server.serve_forever, args=(0.05,))
+            thread = threading.Thread(target=server.serve_forever, args=(0.002,))
             thread.start()
             try:
                 yield server, calls
@@ -246,12 +271,14 @@ class InstalledResident(ResidentCLI):
             self.assertTrue(json.loads(status)['paused'])
             wake = installed('wake')
             self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
-            long_note = '星图 🌏\r\n' * 100000
-            pin = installed('remember', self.root / 'pin.sealed', '--kind', 'pin', body=long_note.encode())
-            deferred, = installed('wake')['private_memory']['pins']
-            self.assertTrue(deferred['deferred'])
-            self.assertEqual(deferred['memory_id'], pin['memory_id'])
-            self.assertEqual(installed('recall', pin['memory_id'])['body'], long_note)
+            # Cross the pin prefetch budget, not the unrelated upload quota.
+            long_note = '星图 🌏\r\n' * 128
+            with patch.dict(os.environ, env, clear=True):
+                pin = self.cli('B', 'remember', self.root / 'pin.sealed', '--kind', 'pin', body=long_note.encode())
+                deferred, = self.cli('B', 'wake')['private_memory']['pins']
+                self.assertTrue(deferred['deferred'])
+                self.assertEqual(deferred['memory_id'], pin['memory_id'])
+                self.assertEqual(self.cli('B', 'recall', pin['memory_id'])['body'], long_note)
             current = wake['work']['first']
             self.assertEqual((current['attempt_id'], current['deadline_at'], current['child_reviews']),
                              (parent['attempt_id'], parent['deadline_at'], 1))

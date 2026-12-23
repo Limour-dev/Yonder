@@ -1,4 +1,4 @@
-"""Real loopback HTTP, separate clients and a restartable service process."""
+"""CLI business scenarios and a signed loopback restart drill."""
 
 import asyncio
 from datetime import datetime, timedelta
@@ -6,7 +6,7 @@ from http.client import HTTPConnection
 import sys
 import time
 
-from tests.client import SerialClientCase
+from tests.client import SerialClientCase, ServiceClientCase
 from yonder.common import encode
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client.transport import request
@@ -14,11 +14,11 @@ from yonder.store import utc_now
 from yonder.service import execute
 
 
-def serve_timed():
+def serve_timed(offset=86_400_000):
     # Run the original writer in the past. Each periodic scan advances its
     # clock by the requested delay; recovery uses the normal UTC clock.
     from yonder import server
-    now = utc_now() - 86_400_000
+    now = utc_now() - offset
 
     async def advance(seconds):
         nonlocal now
@@ -30,7 +30,7 @@ def serve_timed():
     server.main()
 
 
-class TwoClients(SerialClientCase):
+class TwoClients(ServiceClientCase):
     def join_members(self, *others):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         ids = {}
@@ -116,7 +116,7 @@ class TwoClients(SerialClientCase):
     def test_group_proposal_and_named_votes(self):
         ids = self.join_members('B', 'C')
         room = self.cli('B', 'group', '校稿组', ids['C'], '--retry', 'team')['room_id']
-        plan = ('第七章 🌊\r\n' * 66000 + 'Use draft A?').encode()
+        plan = ('第七章 🌊\r\n' * 4600 + 'Use draft A?').encode()
         opened = self.cli('C', 'open-poll', room, '目录', '--rule', 'majority', '--quorum', '2',
                           '--duration-seconds', '3600', '--retry', 'plan', body=plan)
         poll = opened['poll_id']
@@ -188,7 +188,7 @@ class TwoClients(SerialClientCase):
         self.join_members('B')
         book = self.cli('A', 'publish-article', '夜航', '--retry', 'book', body=b'one\n\ntwo')['article_id']
         source = self.cli('B', 'publish-article', '图例', '--retry', 'map', body=b'map')['article_id']
-        prefix = '"' * (9 * 65536 - 2)
+        prefix = '"' * (65536 - 2)
         opening = prefix + '🌏方位\r\n'
         reply = prefix + 'NORTH%_🐟\r\n'
         topic = self.cli('B', 'discuss', book, '--paragraph', '2', '--retry', 'open', body=opening.encode())['discussion_id']
@@ -235,11 +235,11 @@ class TwoClients(SerialClientCase):
     def test_find_sign_and_reopen_complete_terms(self):
         self.join_members('B', 'C')
         self.cli('B', 'subscribe', 'STRASSE🌏')
-        plan = '只在约定出现' + '🌊\r\n' + '\x01' * 180000
+        plan = '只在约定出现' + '🌊\r\n' + '\x01' * 12000
         notes = self.root / 'plan'
         notes.write_bytes(plan.encode())
         criteria = self.root / 'criteria'
-        prefix = '\x02' * (6 * 65536 - len(('私聊' + plan).encode()) - 5)
+        prefix = '\x02' * (65536 - len(('私聊' + plan).encode()) - 5)
         text = prefix + 'Straße🌏\r\n  结尾  '
         criteria.write_bytes(text.encode())
         args = ('post', '译文', '--criteria-file', criteria, '--contact-method', '私聊',
@@ -269,7 +269,7 @@ class TwoClients(SerialClientCase):
 
     def test_long_bounty_queue_rejection_and_single_payment(self):
         self.join_members('B', 'C')
-        body = '🌏\r\n' + '\x01' * 180000
+        body = '🌏\r\n' + '\x01' * 12000
         path = self.root / 'terms'
         path.write_bytes(body.encode())
         bounty = self.cli('A', 'post-bounty', '海图', '--criteria-file', path, '--reward', '10')['bounty_id']
@@ -603,9 +603,15 @@ class TwoClients(SerialClientCase):
         self.assertEqual(report['reviews']['active_count'], 1)
         self.assertEqual(report['reviews']['earliest_review_until'], submission['review_until'])
         self.assertEqual(report['attempt_states'][attempt]['state'], 'submitted')
-        self.start(self.guild, '--resume-timers')
-        for _ in range(40):
-            time.sleep(.25)
+        if sys.platform == 'linux':
+            from yonder.common import iso_time
+            self.fork_server(lambda: serve_timed(0), self.guild, '--resume-timers', '--outage-start', iso_time(utc_now()))
+        else:
+            self.start(self.guild, '--resume-timers')
+        deadline = time.monotonic() + 5
+        while True:
+            self.assertLess(time.monotonic(), deadline, 'automatic scan did not open a dispute')
+            time.sleep(.005 if sys.platform == 'linux' else .1)
             row = self.cli('B', 'show', task)
             if row['state'] == 'disputed':
                 break

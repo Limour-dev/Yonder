@@ -2,7 +2,6 @@
 
 from functools import partial
 import shutil
-import subprocess
 import sys
 
 from tests.client import SerialClientCase
@@ -57,7 +56,7 @@ class Restart(SerialClientCase):
         before = path.read_bytes()
         for args in [('inspect', self.guild), ('serve', self.guild, '--port', '0', '--resume-timers')]:
             with self.subTest(command=args[0]):
-                result = subprocess.run([sys.executable, '-m', 'yonder.server', *args], capture_output=True, timeout=10)
+                result = self.refused_command(*args)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b'')
                 self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 2\n')

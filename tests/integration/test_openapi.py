@@ -11,7 +11,7 @@ import unittest
 
 from fastapi.routing import APIRoute
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from tools.generate_clients import ROOT, generate
 from yonder.api import create_app
 from yonder.domains import BY_ACTION
@@ -66,7 +66,7 @@ class Contract(unittest.TestCase):
             self.assertIn('^changed$', content)
 
 
-class Published(ClientCase):
+class Published(SerialClientCase):
     def test_docs_and_signed_body_boundary(self):
         self.assertEqual(self.http('/docs')[0], 200)
         status, headers, body = self.http('/openapi.json')

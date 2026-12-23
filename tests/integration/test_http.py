@@ -2,19 +2,21 @@
 
 import json
 
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client.transport import request
 
 
-class Web(ClientCase):
+class Web(SerialClientCase):
+    inline_bytes = 160 * 1024
+
     def test_guest_projections_are_fresh_minimal_and_unavailable_alike(self):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
         source = self.cli('A', 'publish-article', 'internal-source', body=b'hidden')['article_id']
         # CRLF and a literal search term straddle storage blocks. Paragraph 2 itself needs several replies.
         first = 'x' * 65535 + '\r\n  甲'
         prefix = first + '\r\n　\r\n'
-        second = '"' * (9 * 65536 - len(prefix.encode()) - 2) + 'needle🌏 </div><img src="/private">'
+        second = '"' * (3 * 65536 - len(prefix.encode()) - 2) + 'needle🌏 </div><img src="/private">'
         original = prefix + second + '\n\n尾声\r\n'
         book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--cite', source,
                         body=original.encode())['article_id']

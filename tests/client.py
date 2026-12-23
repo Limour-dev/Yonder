@@ -138,17 +138,45 @@ class ClientCase(unittest.TestCase):
             conn.close()
 
 
-@lru_cache(maxsize=1)
-def cli_parser(port):
+@lru_cache(maxsize=4)
+def cli_parser(port, skill):
     # YONDER_PORT is the only environment default captured by build_parser.
     from skills.yonder.scripts.client import __main__ as client
+    if skill:
+        from skills.yonder.scripts.guide import GuildParser
+        return client.build_parser(skill=True, parser_class=GuildParser)
     return client.build_parser()
+
+
+@lru_cache(maxsize=2)
+def routes(encrypted):
+    from yonder.api import create_app
+    app = create_app(encrypted=encrypted)
+    app.openapi()
+    return app
+
+
+def bind_routes(endpoints, *, encrypted):
+    # Only the forked child serves requests. Its copy of the routing table
+    # gets the new server's challenges, sessions, waits and writer.
+    app = routes(encrypted)
+    app.state.endpoints = endpoints
+    return app
 
 
 class SerialClientCase(ClientCase):
     """Reuse the CLI parser, not identities or responses. Only for serial calls: stdio is global."""
+    inline_bytes = None
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        routes(False)
+        routes(True)
+        cli_parser(os.getenv('YONDER_PORT'), False)
+
     def setUp(self):
-        self.parser = cli_parser(os.getenv('YONDER_PORT'))
+        self.parser = cli_parser(os.getenv('YONDER_PORT'), False)
         super().setUp()
 
     def serve(self, guild, *options):
@@ -159,11 +187,26 @@ class SerialClientCase(ClientCase):
         self.fork_server(server.main, guild, *options)
 
     def fork_server(self, main, guild, *options):
+        def start():
+            if self.inline_bytes:
+                from yonder import originals
+                # Keep continuation coverage with short synthetic originals.
+                # fill() and pack() capture the normal page budget at import.
+                pack = originals.pack
+                originals.INLINE_BYTES = self.inline_bytes
+
+                def small_pages(db, fields, budget=self.inline_bytes, **kwargs):
+                    return pack(db, fields, min(budget, self.inline_bytes), **kwargs)
+
+                originals.pack = small_pages
+            main()
+
         read, write = os.pipe()
         with os.fdopen(read) as output:
             argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', '0']
-            with os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream):
-                self.server = multiprocessing.get_context('fork').Process(target=main)
+            with (os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream),
+                  patch('yonder.api.create_app', bind_routes)):
+                self.server = multiprocessing.get_context('fork').Process(target=start)
                 self.server.start()
             self.assertTrue(select([output], [], [], 10)[0], 'service startup timed out')
             line = output.readline()
@@ -171,14 +214,18 @@ class SerialClientCase(ClientCase):
         self.assertTrue(self.port.isdigit())
 
     def assert_serve_refused(self, directory, message, *options, code=1):
-        from yonder import server
         # Run the real startup checks, but fail instead of parking if the
         # service unexpectedly reaches its main loop.
-        with patch.object(server.GuildServer, 'scan_periodically', side_effect=AssertionError('unexpected start')):
-            result = self.command(server.main, 'serve', directory, '--port', '0', *options)
+        result = self.refused_command('serve', directory, '--port', '0', *options)
         self.assertEqual(result.returncode, code)
         self.assertFalse(result.stdout)
         self.assertIn(message, result.stderr)
+
+    def refused_command(self, *args):
+        from yonder import server
+        with (patch.object(server.GuildServer, 'scan_periodically', side_effect=AssertionError('unexpected start')),
+              patch('yonder.api.create_app', lambda endpoints, *, encrypted: routes(encrypted))):
+            return self.command(server.main, *args)
 
     def stop(self):
         if self.server is None or isinstance(self.server, subprocess.Popen):
@@ -188,13 +235,13 @@ class SerialClientCase(ClientCase):
         self.server.close()
         self.server = None
 
-    def command(self, main, *args, body=b''):
+    def command(self, main, *args, body=b'', **kwargs):
         stdin = TextIOWrapper(BytesIO(body))
         stdout, stderr = TextIOWrapper(BytesIO()), TextIOWrapper(BytesIO())
         argv = [main.__module__, *map(str, args)]
         with patch.multiple(sys, argv=argv, stdin=stdin, stdout=stdout, stderr=stderr):
             try:
-                code = main()
+                code = main(**kwargs)
             except SystemExit as exc:
                 code = exc.code
             stdout.flush()
@@ -207,10 +254,17 @@ class SerialClientCase(ClientCase):
         result = self.client_command('--port', self.port, '--home', self.root / who, *args, body=body)
         return self.client_reply(result, error)
 
-    def client_command(self, *args, body=b''):
+    def client_command(self, *args, body=b'', skill=False):
         from skills.yonder.scripts.client import __main__ as client
-        with patch.object(client, 'build_parser', lambda **kw: self.parser):
-            return self.command(client.main, *args, body=body)
+        render = None
+        if skill:
+            from skills.yonder.scripts.scene import render
+        parser = cli_parser(os.getenv('YONDER_PORT'), skill)
+        with patch.object(client, 'build_parser', lambda **kw: parser):
+            return self.command(client.main, *args, body=body, scene=render)
+
+    def skill_command(self, *args, body=b''):
+        return self.client_command(*args, body=body, skill=True)
 
     def server_command(self, *args):
         from yonder import server
@@ -220,6 +274,99 @@ class SerialClientCase(ClientCase):
 
     def inspect(self, directory, *options):
         return json.loads(self.server_command('inspect', directory, *options))
+
+
+class ServiceClientCase(SerialClientCase):
+    """Business scenarios: carry CLI frames to the isolated service over a private pipe.
+
+    Only the local serial client supplies the decoded member handle directly.
+    HTTP assertions, waits, concurrent clients and credential changes still use
+    the listener. Use SerialClientCase for the signed and encrypted wire contracts.
+    """
+    inline_bytes = 64 * 1024
+    channel = None
+
+    def setUp(self):
+        from skills.yonder.scripts.client import transport
+        from copy import copy, deepcopy
+        from skills.yonder.scripts.client.identity import Member
+
+        parent = os.getpid()
+        http = transport.http_frame
+        load, members = Member.load, {}
+
+        def current(path, passphrase=None):
+            if passphrase is not None:
+                return load(path, passphrase)
+            member = members.get(path)
+            if member is None or not member.unchanged(path):
+                member = load(path)
+                if member.passphrase is None:
+                    members[path] = member
+            # Reuse only the decoded keys; commands may edit connection settings.
+            fresh = copy(member)
+            fresh.extensions = deepcopy(member.extensions)
+            return fresh
+
+        self.enterContext(patch.object(Member, 'load', staticmethod(current)))
+
+        def frame(port, member, action, data, key, origin, bearer, timeout):
+            if (self.channel is None or str(port) != self.port or origin or bearer or
+                    action in transport.KEY_CHANGES or action in ('wait', 'relay') or
+                    os.getpid() != parent or threading.current_thread() != threading.main_thread()):
+                return http(port, member, action, data, key, origin, bearer, timeout)
+            self.channel.send((member.handle, action, data, key))
+            self.assertTrue(self.channel.poll(timeout), action)
+            return self.channel.recv()
+
+        self.enterContext(patch.object(transport, 'http_frame', frame))
+        super().setUp()
+
+    def fork_server(self, main, guild, *options):
+        import asyncio
+        from yonder import server
+        periodic = server.GuildServer.scan_periodically
+        self.channel, child = multiprocessing.Pipe()
+
+        async def serve(node, settled):
+            # These scenarios are serial. Reuse the worker's checkout for reads,
+            # preserving transaction boundaries and avoiding a SQLite schema parse per query.
+            original = node.endpoints.outcome
+
+            async def outcome(handle, action, data, key):
+                if action in server.WRITES:
+                    return await original(handle, action, data, key)
+                try:
+                    async with node.writer:
+                        return 200, await node.worker.run(server.execute, handle, action, data, key)
+                except server.Problem as err:
+                    return err.status, {'error': err.code, 'hint': err.hint}
+
+            node.endpoints.outcome = outcome
+
+            async def requests():
+                loop = asyncio.get_running_loop()
+                ready = asyncio.Event()
+                loop.add_reader(child, ready.set)
+                try:
+                    while True:
+                        await ready.wait()
+                        ready.clear()
+                        if child.poll():
+                            child.send(await node.endpoints.admit(*child.recv(), None))
+                finally:
+                    loop.remove_reader(child)
+
+            await asyncio.gather(requests(), periodic(node, settled))
+
+        with child, patch.object(server.GuildServer, 'scan_periodically', serve):
+            super().fork_server(main, guild, *options)
+
+    def stop(self):
+        super().stop()
+        if self.channel is not None:
+            self.channel.close()
+            self.channel = None
 
 
 @dataclass

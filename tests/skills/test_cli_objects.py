@@ -1,16 +1,15 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
 import json
-import subprocess
 import sys
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
-from tests.client import ClientCase, SCRIPTS
+from tests.client import SerialClientCase
 
 
-class Objects(ClientCase):
+class Objects(SerialClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)
@@ -88,11 +87,9 @@ class Objects(ClientCase):
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
 
     def test_skill_partial_json_and_strict_batch(self):
-        script = SCRIPTS / 'run.py'
         data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='@unknown')]
         for skipped in (False, True):
-            reply = subprocess.run([sys.executable, '-I', '-B', script, '--home', self.home, 'batch'],
-                                   input=json.dumps(data).encode(), capture_output=True, cwd=self.root, timeout=10)
+            reply = self.skill_command('--home', self.home, 'batch', body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
             first, second = json.loads(reply.stdout)['items']
             self.assertEqual(first['result'].get('skipped', False), skipped)

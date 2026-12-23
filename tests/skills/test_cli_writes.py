@@ -1,4 +1,4 @@
-"""Client-managed writes against real loopback receipts, including lost replies."""
+"""Client-managed writes against an isolated service, including lost replies."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -10,10 +10,10 @@ from unittest.mock import patch
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
-from tests.client import ClientCase, SCRIPTS, SerialClientCase
+from tests.client import ClientCase, SCRIPTS, ServiceClientCase
 
 
-class Writes(SerialClientCase):
+class Writes(ServiceClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)
@@ -152,7 +152,7 @@ class Writes(SerialClientCase):
 
     def test_two_endings(self):
         space = self.cli('A', 'create-space', 'At sea')['space_id']
-        original = ('潮汐 🧭\r\n' * 80000 + 'Last night').encode()
+        original = ('潮汐 🧭\r\n' * 6000 + 'Last night').encode()
         start = self.cli('A', 'write-draft', space, body=original)['draft_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
@@ -182,9 +182,9 @@ class Writes(SerialClientCase):
         self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
 
     def skill(self, who, *args, body=b''):
-        script = SCRIPTS / 'run.py'
-        return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
-                                        '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
+        reply = self.skill_command('--home', self.root / who, '--port', self.port, *args, body=body)
+        reply.check_returncode()
+        return reply.stdout.decode()
 
     def test_three_independent_entrances(self):
         self.enterContext(patch.dict(os.environ))
@@ -384,7 +384,7 @@ class Writes(SerialClientCase):
     def test_reading_from_both_endings(self):
         space = self.cli('A', 'create-space', 'Lantern')['space_id']
         base = self.cli('A', 'write-draft', space, '--guild', body=b'Last night')['draft_id']
-        ending = ('海上还有一盏灯。🧭' * 50000).encode()
+        ending = ('海上还有一盏灯。🧭' * 3000).encode()
         left = self.cli('A', 'write-draft', space, '--from', base, '--guild', body=b'left\r\n\r\n' + ending)['draft_id']
         home = self.cli('B', 'create-space', 'Home')['space_id']
         right = self.cli('B', 'write-draft', home, '--from', base, body=b'right')['draft_id']
@@ -400,9 +400,7 @@ class Writes(SerialClientCase):
         self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
         cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
         essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']
-        script = SCRIPTS / 'run.py'
-        scene = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'C', '--port', self.port,
-                                         'draft', essay], cwd=self.root, timeout=10).decode()
+        scene = self.skill('C', 'draft', essay)
         self.assertIn(f'draft {left_code} --paragraph 2', scene)
         self.stop()
         self.start(self.guild, '--resume-timers')

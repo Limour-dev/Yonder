@@ -4,10 +4,11 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
-from threading import Barrier
+import time
+from threading import Barrier, Event
 from unittest.mock import patch
 
-from tests.client import SerialClientCase
+from tests.client import ServiceClientCase
 from tests.skills.test_resident import ResidentCase
 from skills.yonder.scripts.client import client_rpc, relay_client
 from skills.yonder.scripts.client.common import RELAY_BLOCK as BLOCK, RELAY_KEY
@@ -124,7 +125,7 @@ wake_events = ["room:{room}:message"]
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 + delta, 0))
 
 
-class Everyday(SerialClientCase):
+class Everyday(ServiceClientCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
         for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):
@@ -144,13 +145,13 @@ class Everyday(SerialClientCase):
         book = self.cli('A', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
         citation = self.cli('B', 'publish-article', 'Comparison', '--cite', book, body=b'One lag')['article_id']
         self.cli('B', 'article-access', citation, '--share-with-guests')
-        self.cli('B', 'publish-profile', body=b'\x01' * 180000 + '校对🌏'.encode())
+        self.cli('B', 'publish-profile', body=b'\x01' * 12000 + '校对🌏'.encode())
         dm = self.cli('A', 'dm', self.reader, body=b'Check page two')
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('A', 'me')['member_id'], self.author)
         self.assertEqual(self.cli('B', 'me')['member_id'], self.reader)
-        self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 180000 + '校对🌏')
+        self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 12000 + '校对🌏')
         msg, = self.cli('B', 'unread', dm['room_id'])['items']
         self.assertEqual((msg['message_id'], msg['body']), (dm['message_id'], 'Check page two'))
         self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
@@ -189,17 +190,22 @@ class Everyday(SerialClientCase):
                 self.assertFalse(any(marker in contents for marker in markers), path.name)
 
     def test_stream_across_connection_boundaries_and_lost_receipts(self):
-        raw = os.urandom(41 * BLOCK + 17)
+        from yonder.relay import WINDOW
+        raw = os.urandom((WINDOW + 1) * BLOCK + 17)
         source, dest = self.root / 'source', self.root / 'dest'
         source.write_bytes(raw)
         lost, signed = set(), []
         post = relay_client.RelayLink.post
+        started, resume = Event(), Event()
 
         def drop(link, records, deadline):
             reply = post(link, records, deadline)
             direction = 'upload' if len(records) > BLOCK else 'download' if len(reply) > BLOCK else None
             if direction and direction not in lost:
                 lost.add(direction)
+                if direction == 'upload':
+                    started.set()
+                    self.assertTrue(resume.wait(5))
                 raise ConnectionResetError
             return reply
 
@@ -210,15 +216,16 @@ class Everyday(SerialClientCase):
         def transfer(who, **data):
             return relay_client.run(Member.load(self.root / who / 'member.key'), int(self.port), None, None, data)
 
-        with patch.object(relay_client.RelayLink, 'post', drop), patch.object(relay_client, 'request', record):
+        with (patch.object(relay_client.RelayLink, 'post', drop), patch.object(relay_client, 'request', record),
+              patch.object(relay_client, 'sleep', lambda delay: time.sleep(min(delay, .002)))):
             with ThreadPoolExecutor(1) as pool:
                 upload = pool.submit(transfer, 'A', operation='put', file=source, member_id=self.reader)
-                for _ in range(30):
-                    relay_client.sleep(.05)
+                self.assertTrue(started.wait(5))
+                try:
                     files = transfer('B', operation='list')[1]['items']
-                    if files:
-                        break
-                self.assertFalse(files[0]['uploaded'])
+                    self.assertFalse(files[0]['uploaded'])
+                finally:
+                    resume.set()
                 status, result = transfer('B', operation='take', transfer=files[0]['transfer'], stream=False, out=dest)
                 self.assertEqual(status, 200, result)
                 self.assertEqual(upload.result()[0], 200)

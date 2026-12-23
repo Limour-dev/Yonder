@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tests.client import SerialClientCase
 from yonder import rpc as server_rpc, relay_stream as server_stream
 from skills.yonder.scripts.client import __main__ as cli, rpc, sealed
-from skills.yonder.scripts.client.common import MAX_REPLY, digest, encode
+from skills.yonder.scripts.client.common import digest, encode
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client import relay_stream, transport, cli_writes
 from skills.yonder.scripts.client.secret_files import ResourceUnavailable
@@ -72,7 +72,18 @@ class StreamChecks(TestCase):
 
 
 class PrivateBodies(SerialClientCase):
+    inline_bytes = 32 * 1024
+
+    def boot(self):
+        # Key creation is offline. Only start the listener once its RPC key exists.
+        self.server_command('init', self.guild, '--grant', '1000')
+        self.port = '1'  # Valid parser input for offline commands; no listener.
+
     def setUp(self):
+        # Exercise request and reply continuation without sending megabytes
+        # (and exhausting the per-member upload bucket) for each retry.
+        self.frame_limit = self.inline_bytes * 2
+        self.enterContext(patch.object(server_rpc, 'MAX_REPLY', self.frame_limit))
         super().setUp()
         self.public = self.root / 'recipient.pub'
         self.fp = self.cli('A', 'keygen', self.public)['fingerprint']
@@ -91,7 +102,6 @@ class PrivateBodies(SerialClientCase):
     def test_encrypted_rpc_and_no_plaintext_fallback(self):
         home = self.root / 'node'
         self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
-        self.stop()
         self.start(self.guild, '--rpc-home', home)
         origin = f'http://127.0.0.1:{self.port}'
         self.assertEqual(self.http('/v1/me', data=b'{}')[0], 400)
@@ -146,7 +156,6 @@ class PrivateBodies(SerialClientCase):
             rpc.unpack(key, challenge, response[:-1])
 
     def start_encrypted_guild(self):
-        self.stop()
         for member in ('A', 'B'):
             (self.root / member).mkdir(mode=0o700, exist_ok=True)
             self.cli('node', 'node-keygen', self.root / member / 'node.pub')
@@ -174,8 +183,8 @@ class PrivateBodies(SerialClientCase):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
         # Each control character needs six bytes on the JSON wire.
-        text = '\ufeff字🌏\r\n' + '\x01' * (MAX_REPLY // 6) + '尾'
-        self.assertGreater(len(encode(text)), MAX_REPLY)
+        text = '\ufeff字🌏\r\n' + '\x01' * (self.frame_limit // 6) + '尾'
+        self.assertGreater(len(encode(text)), self.frame_limit)
         original = remote('A', 'dm', peer, body=text.encode())
         room, mid = original['room_id'], original['message_id']
         reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')
@@ -189,8 +198,9 @@ class PrivateBodies(SerialClientCase):
 
     def test_metadata_crosses_request_and_reply_frames(self):
         remote = self.start_encrypted_guild()
-        title = '星图e\u0301🌏' * 7000
-        tags = [str(i) + '远方' * 5000 for i in range(72)]
+        title = '星图e\u0301🌏' * 2000
+        tags = [str(i) + '远方' * 400 for i in range(32)]
+        self.assertGreater(len(encode(tags)), self.frame_limit)
         args = [arg for tag in tags for arg in ('--tag', tag)]
         task = remote('A', 'post', title, '--criteria', 'text', '--reward', '50', '--deposit', '10', *args)
         view = remote('B', 'show', task['task_id'])
@@ -200,7 +210,7 @@ class PrivateBodies(SerialClientCase):
     def test_encrypted_terms_and_independent_child(self):
         remote = self.start_encrypted_guild()
         path = self.root / 'terms'
-        text = '原文🌏\r\n' + '\x01' * (MAX_REPLY // 6) + '终'
+        text = '原文🌏\r\n' + '\x01' * (self.frame_limit // 6) + '终'
         path.write_bytes(text.encode())
         task = remote('A', 'post', 'job', '--criteria', 'main', '--offline-plan-file', path,
                       '--reward', '50', '--deposit', '10')['task_id']
@@ -245,7 +255,7 @@ class PrivateBodies(SerialClientCase):
         note = b / 'failure.sealed'
         seal = ('seal', 'abandon', attempt, self.public)
         pin = ('--fingerprint', self.fp)
-        self.secret = ('长篇密封 🌏\r\n' * 30000).encode()
+        self.secret = ('长篇密封 🌏\r\n' * 4500).encode()
         proof = self.cli('B', *seal, note, *pin, body=self.secret)
         abandon = ('abandon', attempt, '--retry', 'give-up')
         guard = ('--ciphertext-sha256', proof['ciphertext_sha256'])
