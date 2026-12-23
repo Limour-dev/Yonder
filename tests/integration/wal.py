@@ -1,4 +1,4 @@
-"""Fixed-count SQLite writer drill. Use the same resource limits as tests.api.capacity."""
+"""Fixed-count SQLite writer drill. Use the same resource limits as tests.integration.capacity."""
 
 import argparse
 import asyncio
@@ -10,7 +10,7 @@ import tempfile
 
 from .capacity import (POST, attempt_totals, audit, check_page, current_post, seed,
                        summary, writer_session)
-from .guild import key_hash
+from tests.api.guild import key_hash
 from yonder.server import GuildServer
 from yonder.store import DB_NAME, connect
 from yonder.parameters import PAGE_SIZE

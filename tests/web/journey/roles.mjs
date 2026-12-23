@@ -81,7 +81,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
       if (args[0] === '/v1/challenge') return original(...args);
       await original(...args);
       window.fetch = original;
-      throw Error('simulated lost response');
+      return Response.json({event_id: '0000000000000000'}); // Committed, but no valid receipt.
     }`);
   await click('#post button');
   await check(`!q('retry').hidden`);

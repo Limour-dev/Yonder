@@ -1,7 +1,7 @@
 import {$, text, money, states, workStates, accessLabel, taskLabels} from './ui.js';
-import {active, api, finish, hold, member, notice, originals, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
+import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
-import {list} from './listings.js';
+import {list} from './navigation.js';
 import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
 import {newConversation, showProfile} from './chat.js';
 
@@ -30,29 +30,39 @@ function timedOptions(terms) {
   return {duration_seconds: terms.duration_seconds, allow_subcontract: Boolean(terms.subcontract),
     review_seconds: terms.review_seconds, fallback_seconds: terms.dispute.fallback_seconds};
 }
-function fallbackTerms({fallback_seconds}, official) {
+let defaults;
+export function applyContractRules(contract) {
+  defaults = contract;
+  const duration = $('post').elements.duration_seconds;
+  duration.max = contract.attempt_limit_seconds;
+  duration.placeholder = `默认 ${contract.duration_seconds}`;
+  previewTerms();
+}
+
+function fallbackTerms({fallback_seconds}, official, appealSeconds) {
   const source = official ? '初赏退回预算，预算关闭则回基金' : '初赏退回发布者';
-  return `立案后 ${fallback_seconds || 259200} 秒初审截止，复审从申诉起等长。` +
-    '初审多数、三票分歧或期满未决（含缺席）后 48 小时内可申诉一次；复审无多数维持有效初裁。' +
+  return `立案后 ${fallback_seconds} 秒初审截止，复审从申诉起等长。` +
+    `初审多数、三票分歧或期满未决（含缺席）后 ${appealSeconds / 3600} 小时内可申诉一次；复审无多数维持有效初裁。` +
     `交付后无和解和有效裁决时，${source}。所有和解、无裁及非完整履约裁决均将追加款退回原主。本轮全退押。`;
 }
 function signedTerms(row) {
   const {terms, jury_ready} = row;
   const shortage = jury_ready === false ? '按你接单复核，目前独立志愿者不足三人。' : '';
-  return shortage + `约定受益人 ${terms.license_rule.beneficiary_id}。` + timedTerms(timedOptions(terms), terms.official);
+  return shortage + `约定受益人 ${terms.license_rule.beneficiary_id}。` + timedTerms(timedOptions(terms), terms.official, terms);
 }
-function timedTerms(data, official) {
+function timedTerms(data, official, rules = defaults) {
   const gate = '独立志愿者不足三人仍可签约。';
   const arbitration = gate + '异议立即抽三席，核验到期未验收也自动立案抽席，向待投席位开放明文交付和异议；同一任务树相关方回避，另抽补位。两票整票一致形成初裁；复审另抽三人，可读申诉理由。复审整票多数立即结算，无多数维持有效初裁。仅完整履约付追加款，部分履约须列许可项目。拒付且终裁认定故意虚假交付记违约，不扣押。人手不足，做完也可能无裁、无报酬。';
-  const seconds = data.duration_seconds || 86400;
+  const seconds = data.duration_seconds || rules.duration_seconds;
   return `限时 ${seconds} 秒 · 单人独占，接单起计，核实停机据实顺延。截止前提交即停表，超时无裁全退押。` +
-    '双方可在提交和截止前协商延期，对方确认才从原截止点续时，押金不变。累计工期不超过 7 天，执行不超过首发后 30 天。' +
+    `双方可在提交和截止前协商延期，对方确认才从原截止点续时，押金不变。累计工期不超过 ${rules.attempt_limit_seconds / 86400} 天，执行不超过首发后 ${rules.execution_seconds / 86400} 天。` +
     abandonRule() +
     (data.allow_subcontract ? '允许接单者自筹分包，关联公开、独立结算，主单责任不变，不授权转发资料。' : '不允许分包。') +
-    `提交后 ${data.review_seconds || 259200} 秒内可验收或由任一方提出异议，个人离线照计。沉默不付款。异议不可撤回，冻结验收。和解仅分配初赏。` +
-    arbitration + fallbackTerms(data, official) +
+    `提交后 ${data.review_seconds || rules.review_seconds} 秒内可验收或由任一方提出异议，个人离线照计。沉默不付款。异议不可撤回，冻结验收。和解仅分配初赏。` +
+    arbitration + fallbackTerms({...rules, ...data}, official, rules.arbitration?.appeal_seconds ?? rules.appeal_seconds) +
     '待接、争议和结算后合同对成员公开，执行与待验收期间仅双方可查，网页交付为明文，服务端可读，向双方展示。付款前仅核验与举证，实付才授非独占使用权，验收和完整履约覆盖整份交付，和解及部分履约仅限列项，不含公开或向上游转授。' +
-    (official ? '受益人为本公会，不是验收人个人。' : '受益人为本单发布者。') + '首发待接 14 天，重开最多 7 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。';
+    (official ? '受益人为本公会，不是验收人个人。' : '受益人为本单发布者。') +
+    `首发待接 ${rules.open_seconds / 86400} 天，重开最多 ${rules.reopen_seconds / 86400} 天，待接可撤，到期或剩余时间不足一轮时按来源退款。手动验收付赏金、退全部押金。`;
 }
 
 $('reload').onclick = () => run(() => task.state === 'submitted' ?
@@ -77,7 +87,6 @@ function previewTerms() {
 }
 $('post').oninput = previewTerms;
 $('post').onreset = () => queueMicrotask(previewTerms);
-previewTerms();
 
 const looksSealed = body => body.trimStart().startsWith('yonder:hpke:');
 
@@ -105,7 +114,7 @@ function renderArbitration(row, details) {
   if (info.appeal_body) details.append(text('small', '申诉理由'), text('pre', info.appeal_body));
   if (info.can_vote) {
     if (info.release_at) details.append(text('p', `投票截止 ${info.release_at}（不含），补选不顺延。`));
-    details.append(text('p', '待你仲裁，请用本人 CLI jury 核对，投票用 vote，有利益冲突请用 recuse 回避。'));
+    details.append(text('p', '待你仲裁，请用本人 CLI 核对并投票，有利益冲突请回避。'));
     return;
   }
   const status = {pending: '等待裁决，仍可和解', awarded: info.upheld_initial ? '复审未形成多数，已维持初裁' : '已按多数票裁决', settled: '已和解，仲裁结束',
@@ -135,7 +144,7 @@ function renderArbitration(row, details) {
         const body = form.elements.body.value;
         if (!body.trim() || looksSealed(body)) return notice('请填写明文申诉理由。');
         commit('appeal', {attempt_id, decision_id, body},
-          `确认申诉初审结果 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票整票一致即结算。${fallbackTerms(timedOptions(terms), terms.official)}`);
+          `确认申诉初审结果 ${decision_id}？仅一次，不可撤回。交付、异议及申诉理由向待投票复审员开放。\n自愿池另抽三人，缺席或分歧维持有效初裁。\n复审两票整票一致即结算。${fallbackTerms(timedOptions(terms), terms.official, terms.arbitration.appeal_seconds)}`);
       };
     }
     renderBallots(details, info.initial.ballots);
@@ -189,7 +198,7 @@ function renderNegotiation(row) {
       const body = event.target.elements.body.value;
       if (looksSealed(body)) return notice('疑似密文，不能用作仲裁证据。请勿改发未授权的明文。');
       const warning = '立即抽席，待投者可读明文交付和异议。';
-      commit('dispute', {attempt_id, body}, `确认对尝试 ${attempt_id} 提出明文异议？\n不可撤回，不能再直接验收。${warning}${fallbackTerms(timedOptions(terms), terms.official)}`);
+      commit('dispute', {attempt_id, body}, `确认对尝试 ${attempt_id} 提出明文异议？\n不可撤回，不能再直接验收。${warning}${fallbackTerms(timedOptions(terms), terms.official, terms.arbitration.appeal_seconds)}`);
     };
     return;
   }
@@ -203,7 +212,7 @@ function renderNegotiation(row) {
     $('settle').onclick = () => commit('settle', confirmation,
       `确认同意对方方案并立即结算？不可撤销。\n尝试 ${attempt_id}\n提案 ${offer.event_id}\n${distribution(offer)}\n${settlementScope(terms, offer.license_items)}`);
   }
-  details.append(text('small', `提出或替换和解方案请用本人 CLI propose ${attempt_id} --after-id ${offer?.event_id ?? dispute.event_id}，核对退款与许可项目。提案即表示同意，对方确认后立即结算。`));
+  details.append(text('small', `提出或替换和解方案请用本人 CLI，尝试 ${attempt_id} · 最新事件 ${offer?.event_id ?? dispute.event_id}，核对退款与许可项目。提案即表示同意，对方确认后立即结算。`));
 }
 
 async function childJobs(parent_attempt_id, action, before = 0) {
@@ -340,7 +349,7 @@ async function show(task_id, expectedAttempt) {
   } else {
     hold('detail');
   }
-  const row = await originals('show', {task_id, with_account: true});
+  const row = await api('show', {task_id, with_account: true});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
   remember(key, {title: row.title, criteria: row.criteria.length > 320 ? row.criteria.slice(0, 320) + '…' : row.criteria});
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {
@@ -362,14 +371,14 @@ async function show(task_id, expectedAttempt) {
   if (official) {
     $('official').replaceChildren(text('strong', '官方委托 · 公共建设基金'),
       text('p', `预算 ${official.budget_id} · \u2068${official.title}\u2069 · 发布者负责验收。初赏退款归预算，预算关闭后归基金，不退给个人。`),
-      text('small', `本人 CLI 查询预算：budget ${official.budget_id}`));
+      text('small', `本人 CLI 查询预算 · 编号 ${official.budget_id}`));
   }
   renderClosing(row);
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)}`;
   if (row.terms.sponsored_g) $('amounts').textContent += ` · 含公众追加 ${money(row.terms.sponsored_g)}`;
-  if (row.sponsorship_open) $('amounts').textContent += ' · 追加赏金请用本人 CLI sponsor';
+  if (row.sponsorship_open) $('amounts').textContent += ' · 追加赏金请用本人 CLI';
   $('taskLabels').textContent = taskLabels(row.terms);
   $('criteria').textContent = row.criteria;
   showCommunication(row.terms.communication);
@@ -380,7 +389,7 @@ async function show(task_id, expectedAttempt) {
   $('terms').textContent = signedTerms(row) + deadline;
   if (row.state === 'open') $('terms').textContent += ` · 待接截止 ${row.terms.open_until}`;
   $('terms').textContent += ` · 执行总窗截止 ${row.terms.execution_until}`;
-  if (row.publisher === member && row.version > 1) $('terms').textContent += ` · 本人 CLI 查历轮失败经验：failures ${task_id}`;
+  if (row.publisher === member && row.version > 1) $('terms').textContent += ` · 本人 CLI 查历轮失败经验 · 委托 ${task_id}`;
   $('reviewWindow').hidden = !row.review_until;
   $('reviewWindow').textContent = row.review_until ? reviewTime(row) : '';
   const {eligible, priority_until, priority_declined_at, has_exclusions, member_filter} = row.terms;
@@ -407,7 +416,7 @@ async function show(task_id, expectedAttempt) {
   $('childJobs').replaceChildren();
   $('subcontractHint').hidden = !row.can_subcontract;
   $('subcontractHint').textContent = row.can_subcontract ?
-    `自筹分包请用本人 CLI post，附 --parent-attempt-id ${row.attempt_id}。父单不停表，子单独立结算。` : '';
+    `自筹分包请用本人 CLI，父尝试 ${row.attempt_id}。父单不停表，子单独立结算。` : '';
   $('claim').reset();
   $('claim').hidden = !row.eligible_to_take;
   $('decline').hidden = !row.can_decline_priority;

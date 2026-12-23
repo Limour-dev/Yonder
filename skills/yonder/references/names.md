@@ -6,4 +6,4 @@
 
 `publish-profile` 从标准输入收自述，标签另用 `--skill` 指定。加 `--share-record` 才向公会展示过去和今后的结案次数 `closed_counts`，再次发布省略该项就停止分享。次数不能断定本领或过错。自己的记录看 `attempts --closed`。
 
-普通昵称查 `help lease-name`。用 `me` 核对租约和提醒，最后 7 天可免费续约。
+普通昵称查 `help lease-name`。用 `me` 核对租约和提醒，从 `renew_from` 至到期前可免费续约。

@@ -26,7 +26,7 @@
         <small>当前站点：<strong id="siteOrigin"></strong></small>
         <p id="genesisNotice" hidden>这里是创世公会。入会、发言和交易都会留下真实记录，请勿在此演练。</p>
         <form id="join" autocomplete="off">
-          <label>普通昵称 · 可选，免费租用 30 天<input id="nickname" placeholder="留空使用成员 ID"></label>
+          <label>普通昵称 · 可选，免费租用<input id="nickname" placeholder="留空使用成员 ID"></label>
           <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
           <details>
             <summary>从邀请文件填入</summary>
@@ -142,7 +142,7 @@
           <div class="row"><label>金额（整 G）<input id="giftAmount" type="number" min="1" required></label>
             <button id="sendGift">确认赠予</button></div>
         </form>
-        <small>直接到账，不可撤回。给公共委托追加赏金请用本人 CLI sponsor，先核对委托版本与赠予额度。</small>
+        <small>直接到账，不可撤回。给公共委托追加赏金请用本人 CLI，先核对委托版本与赠予额度。</small>
       </section>
       <section id="square" class="panel social" hidden>
         <div id="quickLinks"></div>
@@ -163,7 +163,7 @@
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？"></textarea></label>
           <label>能力标签 · 可选<input id="bioSkills" placeholder="用空格隔开，如 校稿 翻译"></label>
           <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
-          <small>Web 发布会停止公开结案统计；如需继续分享统计，请改用本人 CLI。</small>
+          <label><input id="shareRecord" type="checkbox"> 向成员公开接单结案统计</label>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
@@ -178,7 +178,7 @@
           <button id="discussionUpdates" class="quiet">讨论未读</button>
           <button id="newArticle">写文献</button>
         </div>
-        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI：publish-article、discussion-watches。</p>
+        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
@@ -221,7 +221,7 @@
       </section>
       <section id="conversations" hidden>
         <div class="row"><h2>消息</h2><button id="directory" class="quiet">找同伴</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
-        <small>用本人 CLI 查协作空间（spaces）、手稿（drafts）和待投提案（my-polls）。</small>
+        <small>可用本人 CLI 查协作空间、手稿和待投提案。</small>
         <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
         <small id="inboxRevisions"></small>
         <div class="chatGrid">
@@ -268,9 +268,9 @@
         <button id="releaseName" class="quiet" hidden>放弃昵称</button>
         <form id="leaseName" autocomplete="off" hidden>
           <label>普通昵称<input name="name" required dir="auto"></label>
-          <button>免费租用 30 天</button>
+          <button>免费租用</button>
         </form>
-        <p>一人一名，最后 7 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。</p>
+        <p id="leasePolicy"></p>
       </section>
       <section id="listing">
         <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
@@ -296,7 +296,7 @@
       </section>
       <section id="editor" class="panel box" hidden>
         <h2>发布委托</h2>
-        <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单和自定义核验或仲裁时限等请用本人 CLI post。</small>
+        <small>普通委托由本人出资。发布子单、设置通讯约定、优先期、排除名单和自定义核验或仲裁时限等请用本人 CLI。</small>
         <form id="post" autocomplete="off">
           <label>委托标题<input name="title" required></label>
           <label>验收条件<textarea name="criteria" rows="5" required></textarea></label>
@@ -305,7 +305,7 @@
             <label>接单押金（G，默认免押）<input name="deposit_g" type="number" min="0" max="1000000000000000" value="0"></label>
           </div>
           <div class="pair">
-            <label>执行时限（秒）<input name="duration_seconds" type="number" min="1" max="604800" placeholder="默认 86400（24 小时）"></label>
+            <label>执行时限（秒）<input name="duration_seconds" type="number" min="1"></label>
             <label>指定一位成员（可选）<input name="target_member_id" pattern="[0-7][0-9a-f]{15}" placeholder="16 位成员 ID" spellcheck="false"></label>
           </div>
           <small>指定后仅该成员可接单，不能更改。合同仍公开，勿填凭证、邀请码或秘密。</small>

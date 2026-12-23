@@ -8,7 +8,7 @@ import threading
 import unittest
 
 from yonder.common import digest
-from yonder.secret_files import invite_code, invite_file
+from yonder.secret_files import invite_code
 from yonder.service import execute
 from yonder import audit
 from yonder.genesis import initialize
@@ -35,7 +35,7 @@ class GuildTest(unittest.TestCase):
         self.path = Path(tmp.name) / 'guild'
         initialize(self.path, self.grant_g, clock=lambda: NOW, **self.policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
-        self.root = invite_file(self.path / 'root.invite')
+        self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()
         self.call(self.a, 'join', dict(invite=self.root, name='same'))
         self.call(self.b, 'join', self.invitation())
 

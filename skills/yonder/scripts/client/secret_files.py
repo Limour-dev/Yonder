@@ -1,4 +1,4 @@
-"""Private local files for member tools and node initialization. No network operations."""
+"""Private member files and retryable invitations. No network operations."""
 
 import os
 from pathlib import Path

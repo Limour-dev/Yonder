@@ -7,9 +7,9 @@ import sys
 from threading import Barrier
 from unittest.mock import patch
 
-from skills.yonder.scripts.yonder import client_rpc
-from skills.yonder.scripts.yonder.__main__ import run
-from skills.yonder.scripts.yonder.transport import TransportError
+from skills.yonder.scripts.client import client_rpc
+from skills.yonder.scripts.client.__main__ import run
+from skills.yonder.scripts.client.transport import TransportError
 from tests.client import ClientCase, SCRIPTS, SerialClientCase
 
 
@@ -46,6 +46,24 @@ class Writes(SerialClientCase):
         self.assertNotIn('retry', error)
         self.assertEqual(len(sent), 1)
         return sent[0]
+
+    def test_malformed_success_does_not_release_intent(self):
+        gift = ('gift', self.b, '--amount', '17')
+        original = client_rpc.exchange
+        keys = []
+
+        def incomplete(*args):
+            keys.append(args[-1])
+            status, _ = original(*args)
+            self.assertEqual(status, 200)
+            return status, {'event_id': '0000000000000000'}
+
+        with patch.object(client_rpc, 'exchange', side_effect=incomplete):
+            self.assertEqual(self.invoke(*gift)[1]['error'], 'invalid_receipt')
+            self.assertEqual(self.invoke(*gift)[1]['error'], 'invalid_receipt')
+        self.assertEqual(keys[0], keys[1])
+        self.assertTrue(self.cli('A', *gift)['resumed'])
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1017)
 
     def test_lost_gift_restarts_in_skill_and_deliberate_repeat_is_new(self):
         gift = ('gift', self.b, '--amount', '17')

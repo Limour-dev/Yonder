@@ -61,10 +61,7 @@ def workspace(paths, value):
 
 
 def subscriptions(rules):
-    if '.' in __package__:
-        from ..yonder.common import valid_id
-    else:
-        from yonder.common import valid_id
+    from ..client.common import valid_id
     sources, states = {}, {}
     for rule in rules:
         if rule == 'public:message':

@@ -4,30 +4,44 @@ from functools import partial
 
 from . import access, board, dashboard, kernel, members, opportunities, originals
 from .domains import BY_ACTION, TRANSIENT
+from .common import READ_ACTIONS
 from .parameters import PAGE_SIZE
-from .store import utc_now, wallet
+from .projection import describe_originals, limit_page
+from .store import Problem, utc_now, wallet
 from .validation import validate
 
 
 def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, relays=None):
     """Internal API. Pass a verified fingerprint, directly or via a scoped read session."""
     evidence = None
+    limit = None
+    if action in READ_ACTIONS and isinstance(data, dict) and 'page_size' in data:
+        data = data.copy()
+        limit = data.pop('page_size')
+        if type(limit) is not int or not 1 <= limit <= PAGE_SIZE:
+            raise Problem('invalid_fields', f'expected page_size in 1..{PAGE_SIZE}')
     if action in ('show', 'failures', 'reports', 'restrictions') and isinstance(data, dict) and 'evidence_id' in data:
         data = data.copy()
-        evidence = (data.pop('evidence_id'), data.pop('evidence_offset', None))
+        evidence = (data.pop('evidence_id'), data.pop('body_offset', None))
     parsed = validate(action, data, key)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, relays=relays, evidence=evidence), write=_write,
+                         access=access, read=partial(_read, relays=relays, evidence=evidence, limit=limit), write=_write,
                          transient=action in TRANSIENT)
 
 
-def _read(call, relays, evidence):
+def _read(call, relays, evidence, limit):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in TRANSIENT:
-        return TRANSIENT[action].transient(call, relays)
-    result = query(db, actor, action, data, now, credential=call.credential)
+        result = TRANSIENT[action].transient(call, relays)
+    else:
+        result = query(db, actor, action, data, now, credential=call.credential)
+    if limit is not None:
+        limit_page(action, result, limit)
     if action in ('show', 'failures', 'reports', 'restrictions'):
-        return originals.evidence(db, result, action, evidence, data.get('preview'))
+        scope = data if limit is None else data | {'page_size': limit}
+        result = originals.evidence(db, result, action, evidence, scope)
+    if 'body_part' not in result:
+        describe_originals(action, result)
     return result
 
 

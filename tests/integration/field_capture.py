@@ -10,10 +10,10 @@ import sys
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 
-from skills.yonder.scripts.yonder.common import WRITES, encode, unique_fields
-from skills.yonder.scripts.yonder.secret_files import private_file
-from skills.yonder.scripts.yonder.identity import Member, b64, unpack
-from skills.yonder.scripts.yonder.transport import encrypted_request, parse_origin, request
+from skills.yonder.scripts.client.common import READ_ACTIONS, encode, unique_fields
+from skills.yonder.scripts.client.secret_files import private_file
+from skills.yonder.scripts.client.identity import Member, b64, unpack
+from skills.yonder.scripts.client.transport import encrypted_request, parse_origin, request
 
 
 ROLES = {'offer': 'C', 'resume': 'B', 'submitted': 'B', 'review': 'A',
@@ -66,7 +66,7 @@ def reader(member, url):
         pin = mlkem.MLKEM768PublicKey.from_public_bytes(unpack(config['node_public_key'], 1184))
 
     def fetch(action, **params):
-        require(action not in WRITES, 'read-only trial')
+        require(action in READ_ACTIONS, 'read-only trial')
         if pin:
             status, result = encrypted_request(origin, pin, member, action, params, '')
         else:

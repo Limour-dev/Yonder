@@ -1,11 +1,9 @@
 """Shared wire vocabulary and pure codecs. No file, stream, database or service access."""
 
 import base64
-from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import re
-import unicodedata
 
 PORT = 8787
 MAX_BODY = 65536
@@ -19,10 +17,9 @@ RELAY_BLOCK = 32 * 1024
 RELAY_KEY = 'volatile'  # Signed controls and scoped relay streams, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
-# Tuple positions are stored in article_discussions.kind; append only.
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 ARTICLE_RELATIONS = ('citation', 'revision', 'response')
-# ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
+# Object types for manual page arguments and short references.
 ID_CURSORS = {
     'discussions': 'last_post_id', 'discussion': 'post_id', 'search-discussions': 'post_id',
     'discussion-links': 'post_id',
@@ -34,28 +31,19 @@ ID_CURSORS = {
     'space-polls': 'poll_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
-DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
-TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
-NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
-SOCIAL_WRITES = {'chat', 'dm', 'group', 'send', 'read-chat', 'publish-profile', 'hide-profile',
-                 'withdraw-message', 'block', 'unblock'}
-WRITES = ({'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'post', 'cancel', 'decline-priority'}
-          | {'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover'}
-          | {'open-poll', 'open-space-poll', 'poll-vote'}
-          | {'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space', 'send-space', 'write-draft'}
-          | {'publish-article', 'withdraw-article', 'mark-revision'}
-          | {'article-access', 'draft-access'}
-          | {'discuss', 'reply-discussion', 'withdraw-discussion-post'}
-          | {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion'}
-          | {'save-memory', 'forget-memory'}
-          | {'claim-ubi', 'gift', 'sponsor'}
-          | {'volunteer-jury', 'withdraw-jury'}
-          | {'open-budget', 'close-budget'}
-          | {'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction'}
-          | {'delegate', 'revoke-delegation', 'proxy-submit', 'proxy-extend'}
-          | {'post-bounty', 'enter-bounty', 'reject-entry', 'award-bounty', 'cancel-bounty'}
-          | TRANSITIONS | NAME_WRITES | SOCIAL_WRITES
-          | {'subscribe', 'unsubscribe', 'set-preferences', 'mark-seen', 'bookmark', 'unbookmark', 'dismiss'})
+# Member commands that must reserve a key. Read retry permission is separate.
+WRITES = ORIGINAL_WRITES | {
+    'join', 'invite', 'revoke-invite', 'rotate', 'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover',
+    'lease-name', 'renew-name', 'release-name', 'group', 'read-chat', 'hide-profile', 'withdraw-message',
+    'block', 'unblock', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
+    'withdraw-article', 'mark-revision', 'article-access', 'draft-access', 'withdraw-discussion-post',
+    'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion',
+    'forget-memory', 'claim-ubi', 'gift', 'sponsor', 'open-budget', 'close-budget',
+    'cancel', 'decline-priority', 'take', 'extend', 'accept', 'propose', 'settle', 'recuse',
+    'volunteer-jury', 'withdraw-jury', 'delegate', 'revoke-delegation', 'proxy-extend',
+    'award-bounty', 'cancel-bounty', 'subscribe', 'unsubscribe', 'set-preferences', 'mark-seen',
+    'bookmark', 'unbookmark', 'dismiss',
+}
 
 # New actions require explicit review before using a bearer credential or retrying reads.
 READ_ACTIONS = frozenset({
@@ -91,67 +79,6 @@ def valid_id(value):
 
 def hex_id(value):
     return f'{value:016x}'
-
-
-def wire_ids(result, action=None):
-    """Render internal IDs and integer timestamps at the JSON boundary."""
-    def visit(key, value):
-        if isinstance(value, dict):
-            return {k: visit('member_id' if key == 'duties' else k, v) for k, v in value.items()}
-        if isinstance(value, list):
-            return [visit(key, v) for v in value]
-        if type(value) is int and (key.endswith(('_at', '_until')) or key in TIME_FIELDS):
-            return iso_time(value)
-        if type(value) is int and (key.endswith(('_id', '_ids', '_name')) or key == 'name'
-                                   or key in ID_ROLES or (key == 'next_before' and action in ID_CURSORS)):
-            return hex_id(value)
-        return value
-
-    return visit('', result)
-
-def page_cursor(item, sort=None):
-    # The server and compact client may cut the same result at different rows.
-    if sort == 'reward':
-        return f"{item['reward_g']}:{item['seq']}"
-    if sort in ('waiting', 'reopened'):
-        return f"{sort}:{item['seq']}"
-    return item['seq']
-
-
-EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-MILLISECOND = timedelta(milliseconds=1)
-DAY_MS = 86_400_000
-TIME_FIELDS = {'at', 'as_of', 'clock_floor', 'start', 'deadline', 'renew_from',
-               'closing_by', 'available_since'}
-
-
-def epoch_ms(stamp):
-    """Accept the node clock or a zoned ISO timestamp at an input boundary."""
-    if type(stamp) is int:
-        return stamp
-    return (datetime.fromisoformat(stamp) - EPOCH) // MILLISECOND
-
-
-def iso_time(ms):
-    return (EPOCH + timedelta(milliseconds=ms)).isoformat(timespec='milliseconds')
-
-
-def deadline_after(start, seconds):
-    if isinstance(start, str):
-        return iso_time(epoch_ms(start) + seconds * 1000)
-    return start + seconds * 1000
-
-
-def normalize_name(raw):
-    """Keep display case but reserve one key across width, case and spacing variants."""
-    if any(not c.isprintable() and c != '\u3000' for c in raw):
-        raise ValueError('use printable characters')
-    name = ' '.join(unicodedata.normalize('NFKC', raw).split())
-    key = name.casefold()
-    if (not name or ID.fullmatch(key) or
-            any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
-        raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
-    return key, name
 
 
 def original_field(action):

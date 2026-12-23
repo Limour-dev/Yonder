@@ -137,7 +137,7 @@ class ResidentCase(ResidentCLI):
                 thread.join()
 
     def subscribe(self):
-        from skills.yonder.scripts.yonder import wait_client
+        from skills.yonder.scripts.client import wait_client
         sources, _ = settings.subscriptions(settings.config(self.home)['wake_events'])
         cache = resident.positions.EventPositions(self.clock, self.owner, sources)
         commits = []
@@ -287,8 +287,8 @@ class InstalledResident(ResidentCLI):
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-sys.path.insert(0, str(Path(os.environ['SKILL']) / 'scripts'))
-import resident
+sys.path.insert(0, os.environ['SKILL'])
+from scripts import resident
 
 def refused(*args):
     try:

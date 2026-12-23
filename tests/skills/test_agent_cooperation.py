@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 from tests.client import SerialClientCase
 from tests.skills.test_resident import ResidentCase
-from skills.yonder.scripts.yonder import client_rpc, relay_client
-from skills.yonder.scripts.yonder.common import RELAY_BLOCK as BLOCK, RELAY_KEY
-from skills.yonder.scripts.yonder.identity import Member
-from skills.yonder.scripts.yonder.transport import TransportError, request
+from skills.yonder.scripts.client import client_rpc, relay_client
+from skills.yonder.scripts.client.common import RELAY_BLOCK as BLOCK, RELAY_KEY
+from skills.yonder.scripts.client.identity import Member
+from skills.yonder.scripts.client.transport import TransportError, request
 
 
 class Journey(ResidentCase):

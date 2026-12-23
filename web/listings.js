@@ -1,7 +1,7 @@
 import {$, text, money, workStates, offerStates, taskLabels} from './ui.js';
 import {pageRead, run} from './runtime.js';
 import {view, renderAccount, invitation} from './account.js';
-import {show} from './tasks.js';
+import {show} from './navigation.js';
 import {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
   currentTaskButton, appendChildReviews} from './cards.js';
 import {showUnread, chatLine} from './chat.js';
@@ -82,25 +82,25 @@ function renderCollaboration(snapshot) {
   const panel = $('cliReminders');
   panel.replaceChildren();
   const {jury, delegation, bounty, poll, space} = snapshot.collaboration ?? {};
-  function reminder(label, count, id, time, command) {
+  function reminder(label, count, id, time) {
     if (!count) return;
     const first = id ? ` · ${count > 1 ? '首项 ' : ''}${id}${time ? ` · ${time}` : ''}` : '';
-    panel.append(text('small', `${label}（${count}）${first} · 本人 CLI 查全部：${command}`));
+    panel.append(text('small', `${label}（${count}）${first} · 本人 CLI 可查全部`));
   }
   reminder('待我仲裁', snapshot.jury_count, jury?.case_id,
-    `尝试 ${jury?.attempt_id} · 投票截止 ${jury?.release_at}`, 'jury（投票 vote，有冲突请 recuse 回避）');
+    `尝试 ${jury?.attempt_id} · 投票截止 ${jury?.release_at}，有利益冲突请回避`);
   if (delegation) {
     const state = delegation.state === 'clock_error' ? '时间异常，暂停执行' : '待核对';
     panel.append(text('small', `受托授权${state} · 最早到期 ${delegation.expires_at} · 授权 ${delegation.delegation_id} · ` +
-      `尝试 ${delegation.attempt_id} · 执行截止 ${delegation.deadline_at} · 本人 CLI 查全部：delegations`));
+      `尝试 ${delegation.attempt_id} · 执行截止 ${delegation.deadline_at} · 本人 CLI 可查全部授权`));
   }
   if (bounty) {
     const state = bounty.state === 'clock_error' ? '时间异常，暂停评审' : '待评审';
-    panel.append(text('small', `悬赏${state} · 最早截止 ${bounty.review_until} · 本人 CLI：bounty ${bounty.bounty_id}，查全部用 bounties`));
+    panel.append(text('small', `悬赏${state} · 最早截止 ${bounty.review_until} · 悬赏 ${bounty.bounty_id} · 本人 CLI 可查全部`));
   }
-  reminder('记名投票待投', snapshot.pending_poll_count, poll?.poll_id, `截止 ${poll?.closes_at}`, 'my-polls');
+  reminder('记名投票待投', snapshot.pending_poll_count, poll?.poll_id, `截止 ${poll?.closes_at}`);
   reminder('协作空间待回应', snapshot.pending_space_count, space?.offer_id,
-    space?.expires_at ? `到期 ${space.expires_at}` : '', 'space-offers');
+    space?.expires_at ? `到期 ${space.expires_at}` : '');
   panel.hidden = !panel.childElementCount;
 }
 
@@ -155,7 +155,7 @@ async function list(action, before = 0, filters = {}) {
   const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
   if (!before) {
     listing = action;
-    view('listing');
+    view('listing', listing);
   }
   return pageRead(lobby ? 'lobby' : query, lobby ? {} : {...data, with_account: true}, (page, stale) => {
     if (lobby && !stale) return renderLobby(page);
@@ -196,7 +196,7 @@ function renderList(action, before, page, filters = {}, stale = false) {
     $('offerFilter').onclick = () => run(() => list('disputes', 0, incomingOnly ? {} : {incoming: true}));
   }
   listing = action;
-  if (!stale) view('listing');
+  if (!stale) view('listing', listing);
   if (stale) $('leases').hidden = true;
   let [heading, render, empty] = listings[action];
   const board = action === 'list' && !parent_attempt_id;

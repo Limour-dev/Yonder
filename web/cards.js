@@ -1,7 +1,6 @@
 import {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels} from './ui.js';
 import {api, member, run} from './runtime.js';
-import {show, childJobs} from './tasks.js';
-import {list} from './listings.js';
+import {show, childJobs, list} from './navigation.js';
 
 export {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
   renderClosing, appendChildReviews, currentTaskButton, attemptCard, reviewTime};
@@ -203,7 +202,7 @@ function attemptCard(row, currentLink) {
   node.append(details);
   if (currentLink) node.append(currentLink);
   if (row.closed_at) closingTransfers(node, row.closing_event_id);
-  if (row.state === 'abandoned') node.append(text('small', `本人 CLI 查失败经验：failures ${row.task_id}`));
+  if (row.state === 'abandoned') node.append(text('small', `本人 CLI 可查失败经验 · 委托 ${row.task_id}`));
   if (row.has_children) {
     const parent_attempt_id = row.attempt_id;
     const links = text('div', '', 'row');
@@ -213,7 +212,7 @@ function attemptCard(row, currentLink) {
       button.onclick = () => run(() => list(action, 0, {parent_attempt_id}));
       links.append(button);
     }
-    node.append(links, text('small', `本人 CLI 查分包总支出：outcomes --parent-attempt-id ${parent_attempt_id}`));
+    node.append(links, text('small', `本人 CLI 可查分包总支出 · 父尝试 ${parent_attempt_id}`));
   }
   return node;
 }

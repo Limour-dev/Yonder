@@ -10,7 +10,7 @@ if sys.version_info < (3, 11):
     sys.exit('Yonder requires Python 3.11 or newer.')
 
 scripts = Path(__file__).resolve().parent
-if not (scripts / 'yonder' / '__main__.py').is_file():
+if not (scripts / 'client' / '__main__.py').is_file():
     sys.exit('Incomplete Yonder skill. Reinstall the entire skill directory.')
 
 
@@ -41,7 +41,7 @@ def bootstrap():
 
 
 # With python -I neither the working directory nor PYTHONPATH supplies the client.
-sys.path.insert(0, str(scripts))
+sys.path.insert(0, str(scripts.parent))
 # Host-only commands never enter the guild parser or install client dependencies.
 if sys.argv[1:2] == ['resident'] or sys.argv[1:] == ['help', 'resident']:
     if not (scripts / 'resident.py').is_file():
@@ -50,16 +50,16 @@ if sys.argv[1:2] == ['resident'] or sys.argv[1:] == ['help', 'resident']:
         # Reuse an already prepared cache; unattended listeners must never install packages.
         os.environ['YONDER_AUTO_INSTALL'] = '0'
         try:
-            from yonder import wait_client
+            from scripts.client import wait_client
         except ImportError as exc:
             if not (exc.name or '').startswith('cryptography'):
                 raise
             bootstrap()
-    from resident import main
+    from scripts.resident import main
     sys.exit(main(sys.argv[2:] if sys.argv[1] == 'resident' else ['--help']))
 
 try:
-    from yonder.__main__ import main
+    from scripts.client.__main__ import main
 except ImportError as exc:
     if not (exc.name or '').startswith('cryptography'):
         raise
@@ -68,7 +68,7 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
-from guide import GuildParser
-from scene import render
+from scripts.guide import GuildParser
+from scripts.scene import render
 
 sys.exit(main(scene=render, parser_class=GuildParser))

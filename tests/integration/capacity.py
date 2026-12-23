@@ -19,9 +19,9 @@ from unittest.mock import patch
 
 from yonder import attempts, dashboard, economy, names, service, store
 from yonder.common import deadline_after, digest, encode
-from yonder.secret_files import invite_code, invite_file
+from yonder.secret_files import invite_code
 from yonder.httpd import Connections
-from skills.yonder.scripts.yonder.identity import Member
+from skills.yonder.scripts.client.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
 from yonder.genesis import initialize
@@ -216,7 +216,7 @@ def expected_funds(history, active, pending):
 
 def seed(directory, publisher, worker, history, active, pending, *, reconcile_orders, reopen, records):
     initialize(directory, GRANT)
-    root = invite_file(directory / 'root.invite')
+    root = (directory / 'root.invite').read_text(encoding='ascii').strip()
     member = execute(directory, publisher, 'join', {'invite': root}, 'root')['member_id']
     taker = join(directory, publisher, worker, 'worker')
     observer = Participant()
@@ -745,7 +745,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         if pages < (2 if len(expected) > PAGE_SIZE else 1):
             raise RuntimeError('insufficient pagination samples')
 
-    listener = await asyncio.start_server(Connections(app.dispatch), '127.0.0.1', 0, start_serving=False)
+    listener = await asyncio.start_server(Connections(app.endpoints.dispatch), '127.0.0.1', 0, start_serving=False)
     async with listener:
         settled = await GuildServer.scan(app)  # startup scan, not part of the periodic samples
         if settled or time.monotonic() >= app.deadline:

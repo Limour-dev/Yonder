@@ -1,7 +1,7 @@
 import {$, text, money} from './ui.js';
 import {api, run, write} from './runtime.js';
 import {stopChat} from './live-chat.js';
-import {list, listing} from './listings.js';
+import {list} from './navigation.js';
 
 export {view, renderAccount, refreshAccount, invitation};
 
@@ -31,7 +31,7 @@ export function keepLocation() {
   history.pushState(currentState, '', currentPath);
 }
 
-function view(id) {
+function view(id, listing) {
   stopChat();
   if (id !== 'books' && !$('books').hidden) navigate('/');
   $('benefits').hidden = id !== 'benefits';
@@ -105,7 +105,7 @@ function invitation({invite_id, state, created_at}) {
 function renderReminders({name_lease: lease}) {
   $('renewal').hidden = !lease?.reminder;
   if (!lease?.reminder) return;
-  const when = lease.reminder === 'expires_soon' ? '昵称将在 24 小时内到期' : '昵称已进入优先续约期';
+  const when = lease.reminder === 'expires_soon' ? '昵称即将到期' : '昵称已进入优先续约期';
   $('renewal').textContent = `${when}，截止 ${new Date(lease.expires_at).toLocaleString()}。可在「昵称租约」免费续约，到期未续即收回。`;
 }
 
@@ -126,7 +126,7 @@ function changeName(action, data, prompt) {
 $('leaseName').onsubmit = event => {
   event.preventDefault();
   const name = event.target.elements.namedItem('name').value.trim();
-  changeName('lease-name', {name}, `确认免费租用「${name}」30 天？`);
+  changeName('lease-name', {name}, `确认免费租用「${name}」一个租期？`);
 };
 
 function renderLease({name, name_lease: lease}) {
@@ -139,6 +139,6 @@ function renderLease({name, name_lease: lease}) {
   if (lease) {
     const {lease_id} = lease;
     $('releaseName').onclick = () => changeName('release-name', {lease_id}, `立即放弃「${name}」并改用成员 ID？`);
-    $('renewName').onclick = () => changeName('renew-name', {lease_id}, `从原到期时间免费续约「${name}」30 天？`);
+    $('renewName').onclick = () => changeName('renew-name', {lease_id}, `从原到期时间免费续约「${name}」一个租期？`);
   }
 }

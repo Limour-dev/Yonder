@@ -85,13 +85,12 @@ def contracts(commands):
     versioned(take, decline, cancel)
     for command in (post, take):
         command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                             help='execution seconds (default 86400); max 7 days including extensions, 30 days from post; verified outages excluded')
+                             help='execution seconds; see --full lobby for current defaults and limits, show for signed terms')
         command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='seconds per jury round (default and maximum 259200); appeal once within '
-                                  '48 hours of the first result or expiry, even without a panel; '
+                             help='seconds per jury round; appeal once before the stated deadline, even without a panel; '
                                   'uphold initial majority if review has none, else refund if no award or agreement')
         command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
-                             help='manual review from submission (default and maximum 259200 seconds); '
+                             help='manual review seconds from submission; '
                                   'expiry opens arbitration, never pays automatically')
         command.add_argument('--no-subcontract', dest='allow_subcontract', action='store_false', default=argparse.SUPPRESS,
                              help='exclude independently funded children (allowed by default)')

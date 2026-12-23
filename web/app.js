@@ -5,9 +5,11 @@ import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
-import {reviewChanged} from './tasks.js';
+import {applyContractRules, reviewChanged, show, openEditor, childJobs} from './tasks.js';
+import {bindNavigation} from './navigation.js';
 import './market.js';
 
+bindNavigation({show, openEditor, childJobs, list});
 bindErrors(() => view(null), reviewChanged, removeArticle);
 
 $('siteOrigin').textContent = location.origin;
@@ -98,6 +100,8 @@ $('login').onsubmit = event => {
 
 async function enter(joined = false) {
   const me = await loadLobby();
+  applyContractRules(me.rules.contract);
+  $('leasePolicy').textContent = `一人一名，免费租用 ${me.rules.lease_days} 天，最后 ${me.rules.renewal_days} 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。`;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
   $('login').reset();

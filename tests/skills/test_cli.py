@@ -8,8 +8,8 @@ import time
 
 from tests.client import SerialClientCase
 from yonder.common import encode
-from skills.yonder.scripts.yonder.identity import Member
-from skills.yonder.scripts.yonder.transport import request
+from skills.yonder.scripts.client.identity import Member
+from skills.yonder.scripts.client.transport import request
 from yonder.store import utc_now
 from yonder.service import execute
 
@@ -762,7 +762,7 @@ class TwoClients(SerialClientCase):
 
 
 class Restart(SerialClientCase):
-    """Also run against the container by python -m tests.api.compose_smoke."""
+    """Also run against the container by python -m tests.integration.compose_smoke."""
 
     def recreate(self):
         self.stop()

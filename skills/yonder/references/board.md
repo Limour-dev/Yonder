@@ -14,7 +14,7 @@
 
 个人离线照计。核实的公会停机按实际中断时长顺延待接、执行、核验和仲裁等期限。重启后重查 `show`，不要用旧收据的截止点判断是否还能操作。
 
-`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，签约前查 [仲裁规则](cases.md)。默认条款下用 `take TASK_ID`，版本取自本机最近的 `--detail show TASK_ID`，不取自摘要，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**首发待接 14 天、重开最多 7 天，过期退源。每轮含延期最多 7 天，首发后 30 天结束执行。放弃或超时全退押，不自动记违约**。
+`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，签约前查 [仲裁规则](cases.md)。默认条款下用 `take TASK_ID`，版本取自本机最近的 `--detail show TASK_ID`，不取自摘要，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**待接过期，赏金按来源退回。每轮含延期上限、首发待接、重开与总执行窗口见 `--full lobby` 的 `rules.contract`，已发布委托以本单 `terms` 为准。放弃或超时全退押，不自动记违约**。
 
 原件的 `terms.subcontract` 不为 `false` 时能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。
 

@@ -1,8 +1,8 @@
 import {$, text} from './ui.js';
-import {api, hold, member, notice, originals, preview, remember, run, write} from './runtime.js';
+import {api, hold, member, notice, preview, remember, run, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
-import {openEditor, show} from './tasks.js';
+import {openEditor, show} from './navigation.js';
 
 export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
 
@@ -43,7 +43,7 @@ function chatLine(item, origin, room) {
           toggle.textContent = label;
           return;
         }
-        const parent = await originals('message', {room_id: room.room_id, message_id: reply_to_id});
+        const parent = await api('message', {room_id: room.room_id, message_id: reply_to_id});
         source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
         toggle.textContent = '收起原消息';
       });
@@ -77,7 +77,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
     if (bio_preview) {
       const open = text('button', '展开档案', 'quiet');
       open.onclick = () => run(async () => {
-        const profile = await originals('profile', {member_id});
+        const profile = await api('profile', {member_id});
         card.replaceWith(profileCard(profile ?? {member_id, name}));
       });
       card.append(open);
@@ -95,7 +95,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
 }
 
 async function showProfile(member_id, name, origin) {
-  const profile = await originals('profile', {member_id});
+  const profile = await api('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name}, origin);
   if (origin) card.append(text('small', `接单者 · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
   $('people').replaceChildren(card);
@@ -124,10 +124,11 @@ $('findPeople').onsubmit = event => {
 };
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
-  const profile = await originals('profile', {member_id: member});
+  const profile = await api('profile', {member_id: member});
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = profile?.bio ?? '';
+  $('shareRecord').checked = Boolean(profile?.share_record);
   $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();
@@ -136,10 +137,11 @@ $('editBio').onclick = () => run(async () => {
 });
 function publishProfile(event, profile) {
   event.preventDefault();
-  if (profile?.share_record && !confirm('本次替换将停止公开接单结案统计。若要继续分享统计，请取消并改用本人 CLI。确认替换？')) return;
+  const share = $('shareRecord').checked;
   // A change to tags or consent alone must not rewrite a CLI author's line endings.
   const value = $('bio').value;
   const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
+  if (share) data.share_record = true;
   const tags = $('bioSkills').value.trim();
   if (tags) data.skills = tags.split(/\s+/);
   run(() => write('publish-profile', data, async receipt => {
@@ -184,7 +186,7 @@ async function inbox(before = 0) {
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
   $('inboxDiscussions').textContent = `讨论未读 · ${page.discussion_unread} 条`;
-  if (page.revision_unread) $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇 · 本人 CLI：revision-updates、mark-revision`;
+  if (page.revision_unread) $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇 · 请用本人 CLI 查看和确认修订`;
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
     const button = text('button', '', 'quiet');
@@ -250,7 +252,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([originals('messages', {member_id: recipient, before: 0}), inbox()]);
+    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -271,7 +273,7 @@ async function thread(room_id, {unread = false, before = 0, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
-  const page = unread ? await originals('unread', target) : await originals('messages', {...target, before});
+  const page = unread ? await api('unread', target) : await api('messages', {...target, before});
   renderThread(page, {unread, before, origin});
 }
 

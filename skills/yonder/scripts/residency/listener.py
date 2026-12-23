@@ -13,16 +13,10 @@ from .settings import config, subscriptions
 
 def listen(paths, db, cfg, stopping, *, tick):
     import fcntl
-    if '.' in __package__:
-        from ..yonder import wait_client
-        from ..yonder.client_rpc import connection
-        from ..yonder.transport import TransportError
-        from ..yonder.brief import References
-    else:
-        from yonder import wait_client
-        from yonder.client_rpc import connection
-        from yonder.transport import TransportError
-        from yonder.brief import References
+    from ..client import wait_client
+    from ..client.client_rpc import connection
+    from ..client.transport import TransportError
+    from ..client.brief import References
 
     root = paths.home / 'resident'
     sources, states = subscriptions(cfg['wake_events'])

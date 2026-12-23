@@ -51,7 +51,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_tasks.contracts(commands)
 
     # These writes derive their retry key from the request or a local file.
-    automatic = {'relay', 'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
+    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
@@ -237,6 +237,8 @@ def execute(data, compact, detail, after_output):
         return finish((status, result))
     if action == 'unread':
         peek = data.pop('peek', False)
+        if compact and peek:
+            data['page_size'] = 5
         status, result = send(member, action, data, key)
         if status == 200 and not peek:
             cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
@@ -267,6 +269,8 @@ def execute(data, compact, detail, after_output):
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     if compact and action in ('discussion', 'show'):
         data['preview'] = True
+    if compact and ('before' in data or action in ('discussion-unread', 'situation')):
+        data['page_size'] = 5
     return finish(send(member, action, data, key))
 
 

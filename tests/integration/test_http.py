@@ -3,8 +3,8 @@
 import json
 
 from tests.client import ClientCase
-from skills.yonder.scripts.yonder.identity import Member
-from skills.yonder.scripts.yonder.transport import request
+from skills.yonder.scripts.client.identity import Member
+from skills.yonder.scripts.client.transport import request
 
 
 class Web(ClientCase):

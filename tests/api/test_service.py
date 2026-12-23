@@ -211,6 +211,31 @@ class PublicCommissions(GuildTest):
 
 
 class Operations(GuildTest):
+    def test_small_pages_preserve_the_nodes_order_and_terms(self):
+        rules = self.read(self.a, 'lobby')['rules']['contract']
+        for i, reward in enumerate((4, 2, 5, 2, 3)):
+            task = self.call(self.a, 'post', POST | dict(reward_g=reward), str(i))['task_id']
+        terms = self.read(self.b, 'show', task_id=task)['terms']
+        self.assertEqual(terms['arbitration']['appeal_seconds'], rules['appeal_seconds'])
+        self.assertEqual(terms['dispute']['fallback_seconds'], rules['fallback_seconds'])
+        for field in ('duration_seconds', 'review_seconds', 'attempt_limit_seconds', 'execution_seconds',
+                      'open_seconds', 'reopen_seconds'):
+            self.assertEqual(terms[field], rules[field])
+        for sort in ('reward', 'waiting'):
+            all_rows = self.read(self.b, 'list', before=0, sort=sort)['items']
+            self.assertEqual(len(all_rows), 5)
+            items, cursor = [], 0
+            for expected in (2, 2, 1):
+                page = self.read(self.b, 'list', before=cursor, sort=sort, page_size=2)
+                self.assertEqual(len(page['items']), expected)
+                items.extend(page['items'])
+                cursor = page['next_before']
+            self.assertIsNone(cursor)
+            self.assertEqual(items, all_rows)
+        for size in (False, 0, -1, 21):
+            self.reject('invalid_fields', self.a, 'list', dict(before=0, page_size=size))
+        self.reject('invalid_fields', self.a, 'post', POST | dict(page_size=2))
+
     def test_refuse_unrecognized_database(self):
         for field, error in (('SCHEMA_VERSION', 'unsupported schema'),
                              ('CONTRACT_RULES', 'unsupported guild rules'),
@@ -225,9 +250,12 @@ class Operations(GuildTest):
         attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
         delivery = self.call(self.b, 'submit', dict(attempt_id=attempt, body='原文' * 100000))
         case = self.call(self.a, 'dispute', dict(attempt_id=attempt, body='reason'))['case_id']
-        query = dict(task_id=task, evidence_id=delivery['event_id'], evidence_offset=0)
-        part = self.call(juror, 'show', query)
-        query['evidence_offset'] = len(part['body_part'].encode())
+        page = self.read(juror, 'show', task_id=task)
+        spec = page['submission']['original_refs']['body']
+        self.assertEqual(spec['query'], dict(task_id=task, evidence_id=delivery['event_id']))
+        query = spec['query'] | dict(body_offset=0)
+        part = self.call(juror, spec['action'], query)
+        query['body_offset'] = len(part['body_part'].encode())
         self.call(juror, 'vote', dict(attempt_id=attempt, case_id=case, publisher_refund_g=0,
                                      performance='full', liability='none', body='checked'))
         self.reject('not_found', juror, 'show', query)

@@ -488,7 +488,7 @@ def mutate(db, actor, action, data, event, now):
         row = db.execute('''UPDATE opportunity_marks SET bookmark_id=NULL WHERE member_id=? AND bookmark_id=?
                             RETURNING task_id,version''', (actor, bookmark)).fetchone()
         if not row:
-            raise Problem('not_found', 'check bookmark_id in opportunities --saved', 404)
+            raise Problem('not_found', 'check bookmark_id in saved opportunities', 404)
         db.execute('''DELETE FROM opportunity_marks WHERE member_id=? AND task_id=? AND version=?
                       AND seen=0 AND dismissed=0''', (actor, row['task_id'], row['version']))
         return row['task_id'], dict(row) | {'bookmark_id': bookmark}

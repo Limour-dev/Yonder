@@ -142,7 +142,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('items').firstElementChild.textContent.includes('${firstRound.attempt_id}') && !q('items').textContent.includes('${secondRound.attempt_id}')`);
   await click('#items article:first-child button:last-of-type');
   await check(`q('items').querySelector('.stack').textContent.includes('退还押金 · 20 G') && !q('items').textContent.includes('${privateLesson}')`);
-  await check(`!q('writeLesson') && q('items').innerText.includes('failures ${failedId}')`);
+  await check(`!q('writeLesson') && q('items').innerText.includes('失败经验 · 委托 ${failedId}')`);
   await click('#library');
   await click('#newArticle');
   await check(`!q('articleForm').hidden && !q('articleBody').value && !q('articleTitle').value && !q('citeId').value && !q('shareArticle').checked`);
@@ -176,7 +176,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await check(`q('extension').hidden && q('amounts').textContent.includes('押金 20 G')`);
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; }`);
   assert.deepEqual(cli(['failures', failedId], '', 'C').items.map(note => note.body), ['yonder:hpke:v1:invalid', privateLesson]);
-  await check(`q('terms').textContent.includes('failures ${failedId}') && !q('detail').textContent.includes('yonder:hpke:')`);
+  await check(`q('terms').textContent.includes('失败经验 · 委托 ${failedId}') && !q('detail').textContent.includes('yonder:hpke:')`);
   await click('#accept');
   await check(`promptText.includes('退还押金 20 G')`);
   await check(`q('state').innerText === '已结算' && !q('failureNotes')`);

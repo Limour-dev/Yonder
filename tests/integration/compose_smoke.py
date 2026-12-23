@@ -1,4 +1,4 @@
-"""Opt-in local Docker restart drill. Run with python3 -m tests.api.compose_smoke."""
+"""Opt-in local Docker restart drill. Run with python3 -m tests.integration.compose_smoke."""
 
 import json
 import os

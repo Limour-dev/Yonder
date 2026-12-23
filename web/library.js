@@ -1,6 +1,6 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
-import {active, api, finish, member, originals, run, socialButton, write} from './runtime.js';
+import {active, api, finish, member, run, socialButton, write} from './runtime.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
@@ -158,7 +158,7 @@ function pinpoint(card, actions, cite_id, paragraph) {
 async function readParagraph(link, panel) {
   const article_id = link.cite_id;
   panel.replaceChildren();
-  const article = await originals('article', {article_id, paragraph: link.paragraph});
+  const article = await api('article', {article_id, paragraph: link.paragraph});
   if (!article) {
     removeArticle(article_id);
     return missingArticle;
@@ -205,7 +205,7 @@ async function readArticle(article_id) {
   const path = `/library/${article_id}`;
   navigate(path, catalogueKey);
   beginRead(article_id);
-  const item = await originals('article', {article_id});
+  const item = await api('article', {article_id});
   if (!item) {
     removeArticle(article_id);
     return missingArticle;
@@ -334,7 +334,7 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
   for (const [i, link] of links.entries()) {
     const query = {article_id: link.cite_id};
     if (link.paragraph) query.paragraph = link.paragraph;
-    const article = await originals('article', query);
+    const article = await api('article', query);
     if (form.hidden || $('citeId').value !== input) return;
     if (!article) {
       removeArticle(link.cite_id);
@@ -348,7 +348,7 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
       details.append(text('small', `${article.title} · ${link.cite_id} · 第 ${link.paragraph} 段`), text('pre', article.body));
     } else details.append(articleContent(article));
     if (link.cite_post_id) {
-      const topic = await originals('discussion-post', {post_id: link.cite_post_id});
+      const topic = await api('discussion-post', {post_id: link.cite_post_id});
       if (form.hidden || $('citeId').value !== input) return;
       if (topic.article_id !== link.cite_id) return `[${i + 1}] 发言不属于这篇文献。`;
       if (topic.article_status === 'withdrawn') {

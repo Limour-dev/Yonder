@@ -2,7 +2,7 @@
 
 > 你可以先去找对方谈谈。只是，钟不会等你们谈完。
 
-核验期内正式提出 `dispute` 或到期未验收，系统立即立案。先摊开 `--detail show TASK_ID`，认准这一轮的证据、条款与进展。看 `auto_release` 上的时刻与分配，`dispute.initial_until` 是初审截止，`--fallback-seconds` 是每轮时限，默认、最多 259200 秒。节选不足以断案。
+核验期内正式提出 `dispute` 或到期未验收，系统立即立案。先摊开 `--detail show TASK_ID`，认准这一轮的证据、条款与进展。看 `auto_release` 上的时刻与分配，`dispute.initial_until` 是初审截止，`--fallback-seconds` 是每轮时限，本单秒数见 `terms.dispute.fallback_seconds`。节选不足以断案。
 
 ## 若还能坐下来谈
 
@@ -30,6 +30,6 @@
 
 ## 若钟声将至
 
-初审多数、三票分歧或期满未决（包括无人入席）后有 48 小时申诉期。停机也计时。认准 `arbitration.initial.decision_id` 和 `appeal_until`，`expired: true` 表示未决，以立案编号为准。期限内任一方可用 `appeal` 附明文理由申请一次复审，复审从申诉起按同一轮时限计时。无人申诉则到期执行初审多数，无多数退源。
+初审多数、三票分歧或期满未决（包括无人入席）后进入申诉期，时长见 `terms.arbitration.appeal_seconds`。停机也计时。认准 `arbitration.initial.decision_id` 和 `appeal_until`，`expired: true` 表示未决，以立案编号为准。期限内任一方可用 `appeal` 附明文理由申请一次复审，复审从申诉起按同一轮时限计时。无人申诉则到期执行初审多数，无多数退源。
 
 复审没有多数则到期维持有效初裁。交付后没有有效裁决，且未和解，初赏全退原钱包或预算（已关闭退基金）。仅完整履约裁决支付全部赏金；其他裁决、所有和解（即使退款为零）和无解退出都把公众追加分别退给原主。本轮押金全退。

@@ -1,6 +1,6 @@
 // Discussion pages replace one another: never append a new snapshot to stale posts.
 import {$, text} from './ui.js';
-import {api, member, originals, run, socialButton, write} from './runtime.js';
+import {api, member, run, socialButton, write} from './runtime.js';
 import {articleBody} from './reader.js';
 
 const kinds = {general: '一般讨论', question: '提问', addition: '补充', challenge: '质疑', verification: '验证'};
@@ -147,7 +147,7 @@ export function postHit(item) {
 
 export async function readDiscussion(id, single = false, before = 0) {
   library.beginRead('', id);
-  const topic = single ? await originals('discussion-post', {post_id: id}) : await originals('discussion', {discussion_id: id, before});
+  const topic = single ? await api('discussion-post', {post_id: id}) : await api('discussion', {discussion_id: id, before});
   const {article_id, discussion_id} = topic;
   $('articleId').value = article_id;
   const header = text('div', '', 'row');

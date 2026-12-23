@@ -5,7 +5,8 @@ import json
 from tests.client import SerialClientCase
 from yonder.common import WRITES, encode
 from yonder.domains import BY_ACTION
-from skills.yonder.scripts.yonder.identity import Member, b64
+from skills.yonder.scripts.client import common as client
+from skills.yonder.scripts.client.identity import Member, b64
 from yonder.sessions import READ_ACTIONS
 
 
@@ -78,6 +79,9 @@ class Identity(SerialClientCase):
 
     def test_session_requires_signed_opt_in_and_never_authorizes_writes(self):
         self.assertEqual(READ_ACTIONS, BY_ACTION.keys() - WRITES)
+        self.assertLessEqual(client.READ_ACTIONS, READ_ACTIONS)
+        self.assertLessEqual(client.WRITES, WRITES)
+        self.assertTrue(client.WRITES.isdisjoint(client.READ_ACTIONS))
         opt_in = {'read_session': True}
         self.assertEqual(self.request(self.proof('A', 'me', {}), 'me', opt_in)[0], 401)
         self.assertNotIn('access_token', self.cli('A', 'me'))

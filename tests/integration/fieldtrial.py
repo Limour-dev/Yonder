@@ -1,6 +1,7 @@
 """Read-only checkpoints for the isolated HTTPS field trial."""
 
 import argparse
+import ast
 import hashlib
 from io import BytesIO
 import json
@@ -29,12 +30,25 @@ def pack(output):
     root = Path(__file__).resolve().parents[2]
     data = BytesIO()
     with ZipFile(data, 'w') as archive:
-        archive.writestr(ZipInfo('__main__.py'), Path(__file__).with_name('field_capture.py').read_bytes())
+        source = Path(__file__).with_name('field_capture.py').read_bytes()
+        archive.writestr(ZipInfo('__main__.py'), source)
         for package in ('skills', 'skills/yonder', 'skills/yonder/scripts'):
             archive.writestr(ZipInfo(f'{package}/__init__.py'), b'')
-        for name in ('__init__', 'client_paths', 'common', 'identity', 'relay_stream', 'rpc', 'sealed',
-                     'secret_files', 'transport'):
-            path = f'skills/yonder/scripts/yonder/{name}.py'
+        # Include only the transitive dependencies of the collector's client imports.
+        from tests.dependencies import graph
+        edges = graph(root, skill=True)
+        collector = ast.parse(source)
+        pending = ['client.__init__'] + [node.module.removeprefix('skills.yonder.scripts.')
+                                         for node in ast.walk(collector) if isinstance(node, ast.ImportFrom)
+                                         and (node.module or '').startswith('skills.yonder.scripts.client.')]
+        modules = set()
+        while pending:
+            name = pending.pop()
+            if name not in modules:
+                modules.add(name)
+                pending.extend(edges[name])
+        for name in sorted(modules):
+            path = 'skills/yonder/scripts/' + name.replace('.', '/') + '.py'
             archive.writestr(ZipInfo(path), (root / path).read_bytes())
     payload = data.getvalue()
     with output.open('xb') as stream:

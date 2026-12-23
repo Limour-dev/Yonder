@@ -8,11 +8,8 @@ from pathlib import Path
 import sqlite3
 import sys
 
-from contextlib import ExitStack
-from hashlib import sha256
-from .secret_files import read_input
-from .endpoints import Endpoints, decode_json
-from .access import authenticate, fingerprint as signing_key
+from .endpoints import Endpoints
+from .frames import receive_packet
 from . import originals, ownership, rpc
 from .common import PORT, WRITES, encode
 from .guest_library import guest_query
@@ -35,42 +32,15 @@ __all__ = ['GuildServer', 'READ_SLOTS', 'inspect_guild', 'main']
 READ_SLOTS = 2
 
 
-def receive_packet(directory, handle, action, data, key, *, connection, clock=utc_now):
-    """A large structured request is inert until its signed digest is verified."""
-    manifest = data['packet']
-    if not isinstance(manifest, dict) or data.keys() != ({'packet', 'invite'} if action == 'join' else {'packet'}):
-        raise Problem('invalid_fields', 'expected a request packet')
-    originals.validate(manifest)
-    with connection as db, ExitStack() as stack:
-        if action == 'join':
-            if not isinstance(data['invite'], str) or not db.execute(
-                    'SELECT 1 FROM invite_status WHERE digest=?', (sha256(data['invite'].encode()).digest(),)).fetchone():
-                raise Problem('invalid_invite', 'check invitation', 403)
-        else:
-            authenticate(db, signing_key(handle), action, data, clock())
-        packet = data.copy()
-        offset = originals.stage(directory, handle, action, key, packet, stack, 'packet')
-        if offset is not None:
-            return offset
-        raw = read_input(packet['packet'])
-        if sha256(raw).hexdigest() != manifest['sha256']:
-            raise Problem('invalid_original', 'retry complete input')
-        try:
-            result = decode_json(raw)
-        except (ValueError, RecursionError):
-            raise Problem('invalid_json', 'expected UTF-8 JSON') from None
-        if not isinstance(result, dict) or (action == 'join' and result.get('invite') != data['invite']):
-            raise Problem('invalid_fields', 'check original request')
-        return result
-
-
-class GuildServer(Endpoints):
+class GuildServer:
     def __init__(self, directory, receiver=None, *, https_proxy=None):
-        super().__init__(Waits(), receiver, https_proxy=https_proxy)
+        waits = Waits()
+        self.endpoints = Endpoints(waits, receiver, https_proxy=https_proxy, outcome=self.outcome,
+                                   receive_packet=self.receive_packet, guest_read=self.guest_read)
         self.directory = directory
         self.writer = asyncio.Lock()
         self.relays = Relays()
-        self.worker = Writer(directory, self.waits.notify)
+        self.worker = Writer(directory, waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.next_sweep = 0
 
@@ -110,7 +80,7 @@ class GuildServer(Endpoints):
                     await self.worker.run(originals.sweep)
                 except OSError:
                     print('incoming cleanup failed', file=sys.stderr)
-            self.expire_channels()
+            self.endpoints.streams.expire_channels()
             if self.relays.entries:
                 await self.worker.run(self.relays.sweep)
             if outage_start is None:
@@ -143,14 +113,14 @@ class GuildServer(Endpoints):
             raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
         if report['as_of'] < report['outages']['clock_floor']:
             raise ValueError('clock precedes last event or resumption')
-        clients = Connections(self.dispatch)
+        clients = Connections(self.endpoints.dispatch)
         listener = await asyncio.start_server(clients, bind, port, start_serving=False)
         try:
             settled = await self.scan(outage_start=outage_start)  # fail closed before accepting any requests
             await listener.start_serving()
             port = listener.sockets[0].getsockname()[1]
-            mode = 'encrypted RPC' if self.receiver else 'local plaintext'
-            if self.https_proxy:
+            mode = 'encrypted RPC' if self.endpoints.receiver else 'local plaintext'
+            if self.endpoints.https_proxy:
                 mode = 'HTTP behind HTTPS proxy'
             print(f'Yonder test only ({mode}): http://{bind}:{port}', flush=True)
             await self.scan_periodically(settled)

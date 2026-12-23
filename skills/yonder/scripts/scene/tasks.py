@@ -233,7 +233,7 @@ def show(r):
             yield f"  许可已生效 · {scope} · 事件 {grant['event_id']}"
         elif r.get('offer'):
             yield '  提案不授权。和解前逐项核对原件 offer.license_items，实付须列项，全退不授权。'
-    yield f"  每轮含延期最多 7 天，执行总窗截止 {when(r['terms']['execution_until'])}。"
+    yield f"  每轮含延期最多 {duration(r['terms']['attempt_limit_seconds'])}，执行总窗截止 {when(r['terms']['execution_until'])}。"
     if extension := r.get('next_extension'):
         yield f"  最多可提议延期 {extension['max_seconds']} 秒，双方确认后才续时。"
         if 'offer_id' in extension:

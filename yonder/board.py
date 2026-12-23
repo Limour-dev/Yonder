@@ -11,7 +11,7 @@ from .outages import tick
 from .parameters import MAX_DURATION, PAGE_SIZE, check_fields
 from .settlement import license_beneficiary
 from .store import MAX_G, Problem
-from .task_state import WEEK, execution_clock_ok, next_extension, visible_task
+from .task_state import execution_clock_ok, next_extension, visible_task, windows
 
 FIELDS = {'list': {'before': int}, 'archive': {'before': int}, 'court': {'before': int},
           'show': {'task_id': 16}}
@@ -205,7 +205,7 @@ def contract_details(db, row):
                                  full_performance='whole_delivery', settlement_or_partial='listed_items_only',
                                  publication_and_sublicense=False)
     terms.update(
-        window_rule='exclusive-window-v1', attempt_limit_seconds=WEEK,
+        window_rule='exclusive-window-v1', **windows(),
         non_delivery='refund_without_fault_v1',
         currency='G', delivery='text', rights='nonexclusive_use',
         contract_visibility='members', delivery_visibility='parties',

@@ -6,6 +6,9 @@ from .outages import tick
 from .store import Problem
 
 WEEK = 7 * 86400
+OPEN_SECONDS = 2 * WEEK
+EXECUTION_SECONDS = 30 * 86400
+REVIEW_LIMIT = 3 * 86400
 TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
 MISSING = ('not_found', 'check the task or attempt ID', 404)
@@ -22,7 +25,12 @@ def periods(data):
     # Apply identical defaults to publication and the worker's confirmation.
     duration = data.get('duration_seconds', 86400)
     return dict(duration_seconds=duration,
-                review_seconds=data.get('review_seconds', 259200), fallback_seconds=data.get('fallback_seconds', 259200))
+                review_seconds=data.get('review_seconds', REVIEW_LIMIT), fallback_seconds=data.get('fallback_seconds', REVIEW_LIMIT))
+
+
+def windows():
+    return dict(attempt_limit_seconds=WEEK, execution_seconds=EXECUTION_SECONDS,
+                open_seconds=OPEN_SECONDS, reopen_seconds=WEEK)
 
 
 def task_by_id(db, task):
@@ -49,7 +57,7 @@ def check_open_time(db, row, terms, now):
 def waiting_terms(times, now):
     if times['duration_seconds'] > WEEK:
         raise Problem('invalid_duration', 'execution cannot exceed seven days')
-    return dict(open_until=deadline_after(now, 2 * WEEK), execution_until=deadline_after(now, 30 * 86400))
+    return dict(open_until=deadline_after(now, OPEN_SECONDS), execution_until=deadline_after(now, EXECUTION_SECONDS))
 
 
 def next_extension(db, row, terms):

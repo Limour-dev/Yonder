@@ -10,11 +10,11 @@ import sys
 from unittest.mock import patch
 
 from tests.client import ClientCase, SCRIPTS, SerialClientCase
-from skills.yonder.scripts.yonder import client_rpc
-from skills.yonder.scripts.yonder.__main__ import run
-from skills.yonder.scripts.yonder.identity import Member
-from skills.yonder.scripts.yonder.transport import request
-from skills.yonder.scripts.yonder.wait_client import WaitSession
+from skills.yonder.scripts.client import client_rpc
+from skills.yonder.scripts.client.__main__ import run
+from skills.yonder.scripts.client.identity import Member
+from skills.yonder.scripts.client.transport import request
+from skills.yonder.scripts.client.wait_client import WaitSession
 
 
 class Waiting(SerialClientCase):

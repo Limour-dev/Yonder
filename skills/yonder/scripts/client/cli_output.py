@@ -1,5 +1,5 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
-from .common import ID_CURSORS, WRITES, encode, page_cursor
+from .common import WRITES, encode
 
 
 def output(action, result, view, scene):
@@ -15,29 +15,8 @@ def transport_error(action, connection, reason):
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 
-def page(result, limit, action):
-    items = result['items']
-    if action == 'messages' and 'quotes' in result:
-        # A quoted original may itself be a match just beyond the compact page.
-        shown = items[:limit]
-        targets = {item.get('reply_to_id') for item in shown} - {item['message_id'] for item in shown}
-        result['quotes'] = [item for item in result['quotes'] + items[limit:] if item['message_id'] in targets]
-        for item in result['quotes']:
-            item.pop('match_offset', None)
-    # An explicit board sample is a single draw, not a resumable prefix.
-    if len(items) > limit and 'sample_pool' not in result:
-        if action in ('unread', 'discussion-unread'):  # Acknowledging a reviewed prefix advances this queue, not --before.
-            result['more'] = True
-        elif action in ID_CURSORS:
-            last = items[limit - 1]
-            cursor = ID_CURSORS[action]
-            result['next_before'] = last[cursor]
-        elif 'seq' in items[limit - 1]:
-            result['next_before'] = page_cursor(items[limit - 1], result.get('sort'))
-        else:
-            return
-        del items[limit:]
-    for item in items + result.get('quotes', []):
+def page(result, action):
+    for item in result['items'] + result.get('quotes', []):
         item.pop('seq', None)
         if action in ('list', 'archive', 'court'):
             for key in ('eligible', 'priority_declined_at'):
@@ -102,7 +81,7 @@ def summary(action, result):
         terms['dispute'] = {k: v for k, v in terms['dispute'].items() if k.endswith(('_g', '_seconds'))}
         omit_evidence(result)
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
-        page(result, 5, action)
+        page(result, action)
     elif action == 'situation' and 'reviews' in result:
-        page(result['reviews'], 5, 'reviews')
+        page(result['reviews'], 'reviews')
     return {k: v for k, v in result.items() if v is not None}

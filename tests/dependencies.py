@@ -28,10 +28,10 @@ GROUPS = {
     'economy': 'economy income history fund bounties',
     'settlement': 'settlement',
     'dashboard': 'dashboard',
-    'assembly': 'access domains service validation',
+    'assembly': 'access domains service validation projection',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
-    'node': 'server endpoints httpd limits sessions waiting writer',
+    'node': 'server endpoints channels frames httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',
@@ -53,7 +53,8 @@ PORTS = {
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
     'library': {'manuscripts': 'article_sources source_rows visible_sources require DERIVED'},
     'dashboard': {
-        'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count first_pending',
+        'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
+        'arbitration': 'pending_count first_pending APPEAL_SECONDS', 'task_state': 'periods windows',
         'delegation': 'first_pending', 'bounties': 'first_pending',
         'attempts': 'has_accepted_task review_counts worker_counts review_windows',
         'polls': 'pending_count first_pending', 'spaces': 'pending_count first_pending',
@@ -87,7 +88,6 @@ PORTS = {
 
 
 def graph(root, *, skill=False):
-    # Both distributions have a package called yonder. Resolve each in isolation.
     base = root / 'skills/yonder/scripts' if skill else root
     sources = base if skill else base / 'yonder'
     result = {}
@@ -102,7 +102,7 @@ def imports(module, source):
     tree = ast.parse(source, filename=module)
     edges = defaultdict(set)
     aliases = {}
-    packages = {'yonder', 'residency', 'scene'}
+    packages = {'client', 'yonder', 'residency', 'scene'}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -114,7 +114,7 @@ def imports(module, source):
                 base = resolve_name('.' * node.level + base, package)
             base = base.removeprefix('scripts.')
         for item in node.names:
-            submodule = base in {'yonder', 'residency'}
+            submodule = base in {'client', 'yonder', 'residency'}
             target = f'{base}.{item.name}' if submodule else base or item.name
             if target.split('.')[0] == 'skills':
                 raise ValueError(f'{module}: distribution cannot import from repository: {target}')
@@ -145,9 +145,10 @@ def check(graph):
     except CycleError as err:
         raise ValueError('cycle: ' + ' -> '.join(err.args[1])) from None
     for module, edges in graph.items():
-        caller = module.removeprefix('yonder.')
+        prefix = 'client.' if module.startswith('client.') else 'yonder.'
+        caller = module.removeprefix(prefix)
         group = GROUP.get(caller)
-        if module.startswith('yonder.') and not group and (caller != '__init__' or edges):
+        if module.startswith(prefix) and not group and (caller != '__init__' or edges):
             raise ValueError(f'unclassified module: {module}')
         for target, names in edges.items():
             edge = f'{module} -> {target}'
@@ -155,13 +156,13 @@ def check(graph):
                 raise ValueError(f'unknown dependency: {edge}')
             if any(name.startswith('_') or name == '*' for name in names):
                 raise ValueError(f'private or wildcard import: {edge} {sorted(names)}')
-            if not module.startswith('yonder.'):
+            if not module.startswith(prefix):
                 if module.startswith('residency.') and target in {'resident', 'run'}:
                     raise ValueError(f'reverse import: {edge}')
                 continue
-            if not target.startswith('yonder.'):
+            if not target.startswith(prefix):
                 raise ValueError(f'reverse import: {edge}')
-            owner = target.removeprefix('yonder.')
+            owner = target.removeprefix(prefix)
             layer = GROUP.get(owner)
             if layer in {'protocol', group} | LOWER.get(group, set()):
                 continue

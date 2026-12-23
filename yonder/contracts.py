@@ -9,7 +9,7 @@ from .outages import tick
 from .parameters import check_fields
 from .settlement import cancel_task, next_open_version
 from .store import FORBIDDEN, MAX_G, Problem, transfer, uid
-from .task_state import (CONFLICT, check_execution_time, check_open_time, periods,
+from .task_state import (CONFLICT, REVIEW_LIMIT, check_execution_time, check_open_time, periods,
                          task_by_id, waiting_terms)
 from .transitions import advance, checked_task
 
@@ -66,7 +66,7 @@ def validate(action, data, key):
         fields.update({key: int for key in periods(data) if key in data})
         if 'allow_subcontract' in data:
             fields['allow_subcontract'] = check_subcontract
-    check_fields(data, fields, bounds={'review_seconds': (1, 259200), 'fallback_seconds': (1, 259200),
+    check_fields(data, fields, bounds={'review_seconds': (1, REVIEW_LIMIT), 'fallback_seconds': (1, REVIEW_LIMIT),
                                        'deposit_g': (0, MAX_G)})
 
 

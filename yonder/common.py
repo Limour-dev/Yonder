@@ -22,7 +22,7 @@ COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 
 # Tuple positions are stored in article_discussions.kind; append only.
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 ARTICLE_RELATIONS = ('citation', 'revision', 'response')
-# ID-based pages use the same anchor on the node, the CLI and compact Skill pages.
+# Pagination keys for ID-ordered projections.
 ID_CURSORS = {
     'discussions': 'last_post_id', 'discussion': 'post_id', 'search-discussions': 'post_id',
     'discussion-links': 'post_id',
@@ -110,7 +110,6 @@ def wire_ids(result, action=None):
     return visit('', result)
 
 def page_cursor(item, sort=None):
-    # The server and compact client may cut the same result at different rows.
     if sort == 'reward':
         return f"{item['reward_g']}:{item['seq']}"
     if sort in ('waiting', 'reopened'):
@@ -255,14 +254,3 @@ def unpack_memory(text):
 
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
-
-
-def parse_invite(value):
-    """Normalize before hashing or sending."""
-    value = value.strip()
-    if value.isascii():
-        raw = value.replace('-', '').upper()
-        value = '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4))
-    if not INVITE_CODE.fullmatch(value):
-        raise ValueError('invalid invitation code')
-    return value

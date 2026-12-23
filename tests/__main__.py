@@ -16,15 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
-CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/api/compose_smoke.py'}
-CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies'}
+CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/integration/compose_smoke.py'}
+CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies', 'tests.web.test_dependencies'}
 AGENT_JOURNEY = 'tests.skills.test_agent_cooperation'
 RESIDENT = 'tests.skills.test_resident'
 BUNDLE = {RESIDENT + '.InstalledResident'}
-WEB = 'tests.web.test_web'
+WEB = 'tests.integration.test_http'
 CLI_AND_WEB = {'tests.skills.test_cli', WEB}
 CLIENTS = {*CLI_AND_WEB, RESIDENT, AGENT_JOURNEY, 'tests.skills.test_crypto',
-           'tests.api.test_identity', 'tests.api.test_restart', 'tests.skills.test_cli_writes',
+           'tests.integration.test_identity', 'tests.integration.test_restart', 'tests.skills.test_cli_writes',
            'tests.skills.test_cli_objects', 'tests.skills.test_wait_client'}
 HISTORY = AGENT_JOURNEY + '.Everyday.test_history_after_restart'
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
@@ -38,19 +38,20 @@ IMPACT = {
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
     **{f'skills/yonder/scripts/residency/{name}.py': {RESIDENT, AGENT_JOURNEY}
        for name in ('__init__', 'listener')},
-    'skills/yonder/scripts/yonder/__main__.py': CLIENTS,
-    'yonder/memory.py': {HISTORY, 'tests.api.test_memory', 'tests.api.test_service', 'tests.api.test_identity', *BUNDLE},
-    'skills/yonder/scripts/yonder/memory_client.py': {HISTORY, *BUNDLE},
-    'skills/yonder/scripts/yonder/brief.py': {*BUNDLE, *CLI_AND_WEB, 'tests.skills.test_wait_client', AGENT_JOURNEY},
+    'skills/yonder/scripts/client/__main__.py': CLIENTS,
+    'yonder/memory.py': {HISTORY, 'tests.api.test_memory', 'tests.integration.test_memory', 'tests.api.test_service',
+                         'tests.integration.test_identity', *BUNDLE},
+    'skills/yonder/scripts/client/memory_client.py': {HISTORY, 'tests.integration.test_memory', *BUNDLE},
+    'skills/yonder/scripts/client/brief.py': {*BUNDLE, *CLI_AND_WEB, 'tests.skills.test_wait_client', AGENT_JOURNEY},
     'yonder/library.py': {HISTORY, *CLI_AND_WEB, 'tests.api.test_guest_articles', 'tests.api.test_manuscripts',
-                          'tests.skills.test_cli_writes', 'tests.api.test_identity',
+                          'tests.skills.test_cli_writes', 'tests.integration.test_identity',
                           'tests.api.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
-    'skills/yonder/scripts/yonder/client_paths.py': CLIENTS,
-    'skills/yonder/scripts/yonder/transport.py': CLIENTS,
-    'skills/yonder/scripts/yonder/relay_client.py': {AGENT_JOURNEY},
-    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.skills.test_crypto', 'tests.api.test_identity', *BUNDLE},
-    'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.api.test_identity'},
-    'skills/yonder/scripts/yonder/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
+    'skills/yonder/scripts/client/client_paths.py': CLIENTS,
+    'skills/yonder/scripts/client/transport.py': CLIENTS,
+    'skills/yonder/scripts/client/relay_client.py': {AGENT_JOURNEY},
+    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.skills.test_crypto', 'tests.integration.test_identity', *BUNDLE},
+    'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.integration.test_identity'},
+    'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
     'yonder/httpd.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }
@@ -59,18 +60,18 @@ IMPACT = {
 # Domain entry points use the same impact rules as file changes.
 DOMAINS = {
     'resident': {'skills/yonder/scripts/resident.py', 'skills/yonder/scripts/residency/policy.py'},
-    'skill': {'skills/yonder/scripts/run.py', 'skills/yonder/scripts/yonder/__main__.py'},
-    'cli': {'skills/yonder/scripts/yonder/__main__.py'},
+    'skill': {'skills/yonder/scripts/run.py', 'skills/yonder/scripts/client/__main__.py'},
+    'cli': {'skills/yonder/scripts/client/__main__.py'},
     'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
     'social': {'yonder/social.py', 'yonder/spaces.py'},
-    'memory': {'yonder/memory.py', 'skills/yonder/scripts/yonder/memory_client.py'},
+    'memory': {'yonder/memory.py', 'skills/yonder/scripts/client/memory_client.py'},
     'identity': {'yonder/identity.py', 'yonder/names.py', 'yonder/members.py', 'yonder/dashboard.py',
                  'yonder/moderation.py'},
     'contracts': {'yonder/board.py', 'yonder/contracts.py', 'yonder/task_state.py', 'yonder/disputes.py',
                   'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
     'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
-    'restart': {'tests/api/test_restart.py', 'tests/api/test_wal_recovery.py'},
+    'restart': {'tests/integration/test_restart.py', 'tests/api/test_wal_recovery.py'},
     'web': {'tests/web/smoke.mjs'},
     'runner': {'tests/dependencies.py'},
 }
@@ -90,12 +91,15 @@ CALLERS = {
     'yonder/income.py': {'yonder/economy.py'},
     'yonder/fund.py': {'yonder/contracts.py'},
     'yonder/endpoints.py': {'yonder/server.py'},
+    'yonder/channels.py': {'yonder/endpoints.py', 'tests.skills.test_agent_cooperation'},
+    'yonder/frames.py': {'yonder/endpoints.py', 'tests.skills.test_crypto'},
+    'yonder/projection.py': {'yonder/service.py'},
     'yonder/inspection.py': {'yonder/server.py'},
     'yonder/guest_library.py': {'yonder/library.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'yonder/board.py', 'yonder/social.py'},
     'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/manuscripts.py',
-                            'skills/yonder/scripts/yonder/cli_writes.py', 'skills/yonder/scripts/yonder/client_rpc.py'},
+                            'skills/yonder/scripts/client/cli_writes.py', 'skills/yonder/scripts/client/client_rpc.py'},
     'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py'},
     'yonder/manuscripts.py': {'yonder/library.py', AGENT_JOURNEY},
     'yonder/spaces.py': {'tests/api/test_service.py', 'yonder/polls.py',
@@ -117,12 +121,12 @@ def changed(base):
 def direct(path):
     if path in MODULES:
         return {MODULES[path]}
-    if path in ('tests/skills', 'tests/api', 'tests/web'):
+    if path in ('tests/skills', 'tests/api', 'tests/web', 'tests/integration'):
         return {module for source, module in MODULES.items() if source.startswith(path + '/')}
     if path.startswith('tests.') and '.test_' in path and '/' not in path:
         return {path}
     if web(path):
-        return {WEB}
+        return {WEB, 'tests.web.test_dependencies'}
     if path in IMPACT:
         return IMPACT[path]
     if path in CALLERS:
@@ -219,10 +223,10 @@ def main(argv=None):
     for check in browser_checks(inputs):
         print(check, file=sys.stderr)
     if inputs.intersection(CONTAINER):
-        print('Optional container drill (not run): python3 -m tests.api.compose_smoke', file=sys.stderr)
-    if inputs.intersection({'tests/api/capacity.py', 'tests/api/discovery_load.py', 'tests/api/wal.py',
+        print('Optional container drill (not run): python3 -m tests.integration.compose_smoke', file=sys.stderr)
+    if inputs.intersection({'tests/integration/capacity.py', 'tests/integration/discovery_load.py', 'tests/integration/wal.py',
                            'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
-        print('Optional capacity drill (not run): python3 -m tests.api.capacity --help', file=sys.stderr)
+        print('Optional capacity drill (not run): python3 -m tests.integration.capacity --help', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)
     if not targets:

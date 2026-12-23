@@ -9,12 +9,13 @@ import unittest
 FAST = {
     'tests.api.test_dependencies.Dependencies',
     'tests.skills.test_dependencies.Dependencies',
+    'tests.web.test_dependencies.Dependencies',
     'tests.api.test_memory.Memory',
     'tests.api.test_service.Operations',
 }
 
 # Only these modules have been reviewed for independent loopback scenarios.
-BY_METHOD = {'tests.skills.test_cli', 'tests.skills.test_resident', 'tests.web.test_web'}
+BY_METHOD = {'tests.skills.test_cli', 'tests.skills.test_resident', 'tests.integration.test_http'}
 
 
 def module_name(target):

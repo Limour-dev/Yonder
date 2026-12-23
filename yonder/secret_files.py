@@ -1,10 +1,10 @@
-"""Private local files for member tools and node initialization. No network operations."""
+"""Private node files, bootstrap invitations and bounded local reads."""
 
 import os
 from pathlib import Path
 import secrets
 
-from .common import INVITE_ALPHABET, parse_invite
+from .common import INVITE_ALPHABET
 
 
 class ResourceUnavailable(OSError):
@@ -40,18 +40,10 @@ def private_file(path: Path):
     return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'w')
 
 
-def invite_file(path: Path, *, create=False):
-    # Persist before the network call: retries after a lost response use the same secret.
-    if create and not path.exists():
-        with private_file(path) as f:
-            value = invite_code()
-            f.write(value + '\n')
-            f.flush()
-            os.fsync(f.fileno())
-    if path.is_symlink() or (os.name == 'posix' and path.stat().st_mode & 0o077):
-        raise ValueError('use a private, non-symlink file (chmod 600)')
-    with path.open(encoding='ascii') as f:
-        secret = f.read(129)
-    if len(secret) > 128:
-        raise ValueError('invalid invitation file')
-    return parse_invite(secret)
+def create_invite(path: Path):
+    value = invite_code()
+    with private_file(path) as f:
+        f.write(value + '\n')
+        f.flush()
+        os.fsync(f.fileno())
+    return value

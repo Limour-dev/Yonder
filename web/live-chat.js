@@ -1,5 +1,5 @@
 import {$} from './ui.js';
-import {chatRead, originals, member} from './runtime.js';
+import {chatRead, member} from './runtime.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
 let controller, timer;
@@ -40,8 +40,8 @@ export function watchChat(page, unread, update) {
       change = await chatRead('wait', {...source, timeout_seconds: 10}, signal);
       if (signal.aborted) return;
       if (change.status === 'changed') {
-        next = unread ? await originals('unread', target, signal)
-                      : await originals('messages', {...target, before: 0}, signal);
+        next = unread ? await chatRead('unread', target, signal)
+                      : await chatRead('messages', {...target, before: 0}, signal);
       }
     } catch (error) {
       if (signal.aborted) return;

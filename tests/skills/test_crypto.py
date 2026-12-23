@@ -10,13 +10,13 @@ from unittest.mock import patch
 
 from tests.client import SerialClientCase
 from yonder import rpc as server_rpc, relay_stream as server_stream
-from skills.yonder.scripts.yonder import __main__ as cli, rpc, sealed
-from skills.yonder.scripts.yonder.common import MAX_REPLY, digest, encode
-from skills.yonder.scripts.yonder.identity import Member
-from skills.yonder.scripts.yonder import relay_stream, transport, cli_writes
-from skills.yonder.scripts.yonder.secret_files import ResourceUnavailable
-from skills.yonder.scripts.yonder.cli_request import InvalidRequest
-from skills.yonder.scripts.yonder.common import SEALED_PREFIX, encoded_blocks, encoded_slice
+from skills.yonder.scripts.client import __main__ as cli, rpc, sealed
+from skills.yonder.scripts.client.common import MAX_REPLY, digest, encode
+from skills.yonder.scripts.client.identity import Member
+from skills.yonder.scripts.client import relay_stream, transport, cli_writes
+from skills.yonder.scripts.client.secret_files import ResourceUnavailable
+from skills.yonder.scripts.client.cli_request import InvalidRequest
+from skills.yonder.scripts.client.common import SEALED_PREFIX, encoded_blocks, encoded_slice
 
 
 class StreamChecks(TestCase):
@@ -55,7 +55,7 @@ class StreamChecks(TestCase):
         self.assertEqual(transport.transfer(send, 'post', data), (200, {'ok': True}))
         self.assertEqual(offsets[1], 200001)
         reply = dict(reply_part='e30=', inline={}, size=2, offset=0, sha256=sha256(b'{}').hexdigest())
-        with patch('skills.yonder.scripts.yonder.transport.require_memory', side_effect=ResourceUnavailable), self.assertRaises(ResourceUnavailable):
+        with patch('skills.yonder.scripts.client.transport.require_memory', side_effect=ResourceUnavailable), self.assertRaises(ResourceUnavailable):
             transport.transfer(lambda _: (200, reply), 'me', {})
 
     def test_sealed_spool_rejects_interior_padding_even_with_matching_digest(self):
@@ -81,7 +81,7 @@ class PrivateBodies(SerialClientCase):
 
     def test_declared_sealed_input_never_sends_plaintext(self):
         raw = self.secret
-        with patch('skills.yonder.scripts.yonder.client_rpc.request') as send, patch.object(cli.sys, 'stdin') as stdin:
+        with patch('skills.yonder.scripts.client.client_rpc.request') as send, patch.object(cli.sys, 'stdin') as stdin:
             stdin.buffer = BytesIO(raw)
             status, result = cli.run(dict(home=self.root / 'A', port=int(self.port), action='submit', key='retry',
                                           attempt_id='6' * 16, ciphertext_sha256=digest(raw.decode())))

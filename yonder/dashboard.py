@@ -1,7 +1,8 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
 from . import (arbitration, attempts, bounties, delegation, moderation, names, opportunities,
-               polls, social, spaces)
+               polls, social, spaces, task_state)
+from .common import DAY_MS
 from .parameters import PAGE_SIZE, check_fields
 from .store import wallet
 
@@ -65,6 +66,9 @@ def query(db, actor, action, data, now, task_page, *, credential):
         return identity
     funds = wallet(db, actor)
     if not data.get('skip_tasks'):
+        identity['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
+                                 dict(appeal_seconds=arbitration.APPEAL_SECONDS),
+                                 lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
         identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
         if first := collaboration(db, actor, now, identity):
             identity['collaboration'] = first

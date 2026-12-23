@@ -9,7 +9,6 @@ from time import monotonic
 
 from .capacity import (GRANT, POST, TIMERS, DrillServer, Participant, TimedLock, TimedSlots,
                        audit_tasks, join, request, seed_timers, summary)
-from yonder.secret_files import invite_file
 from yonder.httpd import Connections
 from yonder.server import GuildServer, READ_SLOTS
 from yonder.service import execute
@@ -37,7 +36,7 @@ def options(argv=None):
 
 def seed(directory, args, founder, publisher, worker):
     initialize(directory, GRANT)
-    execute(directory, founder, 'join', {'invite': invite_file(directory / 'root.invite')}, 'root')
+    execute(directory, founder, 'join', {'invite': (directory / 'root.invite').read_text(encoding='ascii').strip()}, 'root')
     visitors, receipts = [], {}
     with connect(directory) as db:
         join(directory, founder, publisher, 'publisher')
@@ -131,7 +130,7 @@ class Traffic:
 
 async def load(app, visitors, publisher, args, receipts):
     reads, writes = Traffic(), Traffic()
-    clients = Connections(app.dispatch)
+    clients = Connections(app.endpoints.dispatch)
     listener = await asyncio.start_server(clients, '127.0.0.1', 0, start_serving=False)
     address = listener.sockets[0].getsockname()
 

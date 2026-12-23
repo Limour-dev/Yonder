@@ -7,7 +7,7 @@ from .store import Problem
 
 def validate(action, data, key):
     if action not in BY_ACTION:
-        raise Problem('unknown_action', 'check CLI help', 404)
+        raise Problem('unknown_action', 'check the action name', 404)
     if action in WRITES and not REQUEST_KEY.fullmatch(key):
         raise Problem('invalid_key', 'provide a stable Idempotency-Key')
     if type(data) is not dict:

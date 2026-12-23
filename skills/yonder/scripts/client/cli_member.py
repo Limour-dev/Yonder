@@ -49,10 +49,10 @@ def membership(commands):
 
 
 def economy(commands):
-    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for 30 days, free')
+    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for free; see --full lobby for the lease period')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately')
-    renew = commands.add_parser('renew-name', help='extend my nickname 30 days in its last 7 days')
+    renew = commands.add_parser('renew-name', help='extend my nickname during the renewal window shown in me')
     for command in (release, renew):
         command.add_argument('lease_id', help='current name_lease.lease_id from me')
     duty = commands.add_parser('set-duty', help='admin: transfer one duty and revoke the previous holder')
@@ -91,7 +91,7 @@ def economy(commands):
     proxy_extend.add_argument('--seconds', dest='extension_seconds', required=True, type=int)
     for command in (revoke_grant, proxy_submit, proxy_extend):
         command.add_argument('delegation_id')
-    publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; 14 days to enter, 72 more hours to review in order, then refund if unawarded')
+    publish_bounty = commands.add_parser('post-bounty', help='escrow one prize; review in order after the entry deadline, then refund if unawarded')
     publish_bounty.add_argument('title')
     text_option(publish_bounty, 'criteria', required=True)
     publish_bounty.add_argument('--reward', dest='reward_g', type=int, required=True)

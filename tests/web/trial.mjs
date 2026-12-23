@@ -195,7 +195,7 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   }
   t.after(stop);
   await start();
-  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'skills.yonder.scripts.yonder',
+  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'skills.yonder.scripts.client',
     '--port', new URL(api).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
   const clients = [];
   try {

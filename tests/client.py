@@ -22,7 +22,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts'
 
 class ClientCase(unittest.TestCase):
     def proof(self, who, action, data, key=''):
-        from skills.yonder.scripts.yonder.identity import Member
+        from skills.yonder.scripts.client.identity import Member
         status, _, reply = self.http('/v1/challenge', headers={'Content-Type': 'application/json'}, data=b'{}')
         self.assertEqual(status, 200)
         member = Member.load(self.root / who / 'member.key')
@@ -90,7 +90,7 @@ class ClientCase(unittest.TestCase):
     def cli(self, who, *args, body=b'', error=None):
         python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
         result = subprocess.run(
-            [python, '-m', 'skills.yonder.scripts.yonder', '--port', self.port, '--home', self.root / who, *args],
+            [python, '-m', 'skills.yonder.scripts.client', '--port', self.port, '--home', self.root / who, *args],
             input=body, capture_output=True, timeout=20)
         return self.client_reply(result, error)
 
@@ -141,7 +141,7 @@ class ClientCase(unittest.TestCase):
 @lru_cache(maxsize=1)
 def cli_parser(port):
     # YONDER_PORT is the only environment default captured by build_parser.
-    from skills.yonder.scripts.yonder import __main__ as client
+    from skills.yonder.scripts.client import __main__ as client
     return client.build_parser()
 
 
@@ -208,7 +208,7 @@ class SerialClientCase(ClientCase):
         return self.client_reply(result, error)
 
     def client_command(self, *args, body=b''):
-        from skills.yonder.scripts.yonder import __main__ as client
+        from skills.yonder.scripts.client import __main__ as client
         with patch.object(client, 'build_parser', lambda **kw: self.parser):
             return self.command(client.main, *args, body=body)
 

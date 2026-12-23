@@ -15,8 +15,8 @@ async function loadSafety(action, before = 0) {
   tab.classList.add('active');
   $('marketTitle').textContent = tab.textContent;
   $('marketRules').textContent = grants ?
-    '代理仅可用自己的身份代提交或从委托人钱包追加指定押金一次。责任与收益不变。授权及执行请用本人 CLI：delegations。' :
-    '举报不会自动处罚。节点可读明文。本人 CLI 用 reports 查举报记录。以下仅列本人的限制，限制期间已有合同仍须履行。';
+    '代理仅可用自己的身份代提交或代提延期一次。延期须对方确认，押金不变。责任与收益不变。授权及执行请用本人 CLI。' :
+    '举报不会自动处罚。节点可读明文。本人 CLI 可查举报记录。以下仅列本人的限制，限制期间已有合同仍须履行。';
   $('reportMember').hidden = grants;
   $('marketRefresh').onclick = () => run(() => loadSafety(action));
   $('marketMore').hidden = !info.next_before;
@@ -47,7 +47,7 @@ function restrictionCard(node, row) {
   node.append(text('strong', `${row.scope === 'social' ? '社交' : '新交易'}限制 · ${status}`),
     text('small', `决定 ${row.ruling_id} · 到期 ${row.expires_at}`), text('pre', row.reason));
   if (row.appeal) node.append(text('pre', `申诉：${row.appeal}`));
-  else if (row.active) node.append(text('small', `到期前可申诉一次，不暂停限制。本人 CLI：appeal-restriction ${row.ruling_id}`));
+  else if (row.active) node.append(text('small', `到期前可申诉一次，不暂停限制。本人 CLI 可申诉 · 裁定 ${row.ruling_id}`));
   if (row.lift_reason) node.append(text('pre', `解除理由：${row.lift_reason}`));
 }
 
@@ -59,7 +59,7 @@ function grantCard(node, row) {
     text('small', `签发 ${row.issued_at} · 到期 ${row.expires_at} · 执行截止 ${row.deadline_at}`));
   if (row.closing_event_id) node.append(text('small', `处理事件 ${row.closing_event_id}`));
   if (row.state === 'active' && agent_id === member) {
-    node.append(text('small', `本人 CLI 核对后办理：${'proxy-' + permission} ${delegation_id}`));
+    node.append(text('small', `本人 CLI 核对后办理 · 授权 ${delegation_id}`));
   }
   if (!row.can_revoke || row.state !== 'active' && row.state !== 'clock_error') return;
   const revoke = text('button', '撤销授权', 'quiet');

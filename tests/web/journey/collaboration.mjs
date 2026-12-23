@@ -73,10 +73,12 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   cli(['publish-profile', '--skill', '校稿', '--share-record', '--retry', 'share'], '可以\r\n校稿', 'A');
   await click('#editBio');
   await check(`q('bio').value === '可以\\n校稿' && q('bioSkills').value === '校稿'`);
-  await evaluate(`window.confirm = () => false`);
+  await check(`q('shareRecord').checked`);
   await click('#bioForm button');
+  await check(`q('bioForm').hidden`);
   assert.equal(cli(['profile', publisher]).closed_counts.accepted, 1);
-  await evaluate(`window.confirm = () => true`);
+  await click('#editBio');
+  await click('#shareRecord');
   await click('#bioForm button');
   const revised = cli(['profile', publisher]);
   assert.deepEqual(revised.skills, ['校稿']);
@@ -147,7 +149,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await click('#dispute button');
   await check(`q('dispute').hidden && q('caseDetails').textContent.includes('暂无和解方案') && q('settle').hidden`);
   const after = cli(['show', disputed.task_id]).dispute.event_id;
-  await check(`!q('propose') && q('caseDetails').innerText.includes('propose ${work} --after-id ${after}')`);
+  await check(`!q('propose') && q('caseDetails').innerText.includes('尝试 ${work} · 最新事件 ${after}')`);
   cli(['propose', work, '--after-id', after, '--publisher-refund', '200', '--retry', 'refund-case'], '', 'A');
   await click('#reload');
   await check(`q('settle').hidden && q('caseDetails').textContent.includes('等待对方确认')`);
@@ -181,7 +183,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`promptText.includes('发布者退款 25 G · 接单者实收赏金 175 G · 退押 50 G')`);
   await check(`promptText.includes('第二节') && promptText.includes('附图')`);
   await click('#retry');
-  await check(`q('caseDetails').textContent.includes('已按此方案和解') && q('settle').hidden && !q('caseDetails').textContent.includes('CLI propose')`);
+  await check(`q('caseDetails').textContent.includes('已按此方案和解') && q('settle').hidden && !q('caseDetails').textContent.includes('提出或替换和解方案')`);
   await check(`q('closing').textContent.includes('第二节') && q('closing').textContent.includes('附图')`);
   assert.deepEqual(cli(['show', disputed.task_id]).license.license_items, ['第二节', '附图']);
   const settled = cli(['attempts']).items[0];

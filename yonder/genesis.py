@@ -8,7 +8,7 @@ import sqlite3
 
 from . import ownership, store
 from .common import encode, epoch_ms
-from .secret_files import invite_file, private_file
+from .secret_files import create_invite, private_file
 from .store import (ASSET_LIMIT_G, DAILY_G, DB_NAME, GIFT_THRESHOLD_G, ISSUANCE, MAX_G, PUBLIC_FUND,
                     UNCLAIMED_CAP_G, check_database, transfer, uid, utc_now)
 
@@ -36,7 +36,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
     if gift_threshold_g <= asset_limit_g:
         raise ValueError('gift threshold must exceed UBI asset limit')
     directory.mkdir(mode=0o700)
-    bootstrap = invite_file(directory / 'root.invite', create=True)
+    bootstrap = create_invite(directory / 'root.invite')
     path = directory / DB_NAME
     private_file(path).close()
     with closing(sqlite3.connect(path, isolation_level=None)) as db:

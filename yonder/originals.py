@@ -298,7 +298,7 @@ def evidence_fields(page, action):
                     yield row, name, row.pop(name + '_id'), row.pop(name + '_bytes')
 
 
-def evidence(db, page, action, requested, preview):
+def evidence(db, page, action, requested, query):
     budget = INLINE_BYTES // 2
     for row, field, event, size in evidence_fields(page, action):
         if requested:
@@ -307,7 +307,7 @@ def evidence(db, page, action, requested, preview):
                 return chunk(db, 'evidence_id', event, offset, event, 0, size)
             continue
         row.pop(field, None)
-        if preview:
+        if query.get('preview'):
             row[field + '_bytes'] = size
             continue
         if size <= budget:
@@ -317,7 +317,8 @@ def evidence(db, page, action, requested, preview):
                 row[field] = text
                 budget -= cost
                 continue
-        row.setdefault('evidence_refs', {})[field] = dict(evidence_id=event, size=size)
+        row.setdefault('original_refs', {})[field] = dict(action=action, ref='evidence_id', size=size,
+                                                         query=query | dict(evidence_id=event))
     if requested:
         raise Problem('not_found', 'check current evidence access', 404)
     return page

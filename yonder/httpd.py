@@ -6,6 +6,7 @@ from http.client import HTTPMessage
 import re
 import sys
 
+BINARY = 'application/octet-stream'
 IO_TIMEOUT = 10
 MAX_CONNECTIONS = 128
 MAX_REQUESTS = 32

@@ -3,6 +3,8 @@ from collections import OrderedDict
 from ipaddress import ip_address
 from time import monotonic
 
+RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
+
 
 def client_address(peer, headers, trusted_proxy):
     # Only use a single address overwritten by the configured TLS terminator.

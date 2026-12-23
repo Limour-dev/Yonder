@@ -36,7 +36,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
   await click('#workReminder button');
-  await check(`!q('subcontract') && q('parentJob').hidden && q('subcontractHint').innerText.includes('--parent-attempt-id ${main.attempt_id}')`);
+  await check(`!q('subcontract') && q('parentJob').hidden && q('subcontractHint').innerText.includes('父尝试 ${main.attempt_id}')`);
   await click('#children');
   await check(`q('childJobs').textContent.includes('暂无')`);
   await evaluate(`q('submit').elements.body.value = '分包前的主单草稿'`);
