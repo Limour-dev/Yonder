@@ -7,8 +7,8 @@ from pathlib import Path
 import tempfile
 from time import monotonic
 
-from tests.capacity import (GRANT, POST, TIMERS, DrillServer, Participant, TimedLock, TimedSlots,
-                            audit_tasks, join, request, seed_timers, summary)
+from .capacity import (GRANT, POST, TIMERS, DrillServer, Participant, TimedLock, TimedSlots,
+                       audit_tasks, join, request, seed_timers, summary)
 from yonder.secret_files import invite_file
 from yonder.httpd import Connections
 from yonder.server import GuildServer, READ_SLOTS

@@ -10,7 +10,7 @@ from zipfile import ZipFile, ZipInfo
 
 from cryptography.exceptions import InvalidSignature
 
-from tests.field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
+from .field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
 from yonder.common import encode, hex_id, iso_time, valid_id
 from yonder.secret_files import private_file
 from yonder.identity import fingerprint
@@ -26,10 +26,10 @@ WITNESS = ('independent_machines_ABC', 'self_operated_without_hints', 'web_publi
 
 def pack(output):
     # Fixed paths and timestamps: no local state, test fixtures, CLI or database access.
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     data = BytesIO()
     with ZipFile(data, 'w') as archive:
-        archive.writestr(ZipInfo('__main__.py'), (root / 'tests/field_capture.py').read_bytes())
+        archive.writestr(ZipInfo('__main__.py'), Path(__file__).with_name('field_capture.py').read_bytes())
         for package in ('skills', 'skills/yonder', 'skills/yonder/scripts'):
             archive.writestr(ZipInfo(f'{package}/__init__.py'), b'')
         for name in ('__init__', 'client_paths', 'common', 'identity', 'relay_stream', 'rpc', 'sealed',

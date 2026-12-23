@@ -1,4 +1,4 @@
-"""Opt-in local Docker restart drill. Run with python3 -m tests.compose_smoke."""
+"""Opt-in local Docker restart drill. Run with python3 -m tests.api.compose_smoke."""
 
 import json
 import os
@@ -7,7 +7,7 @@ import secrets
 import subprocess
 import unittest
 
-from tests import test_cli
+from tests.skills import test_cli
 from yonder.common import iso_time
 from yonder.store import utc_now
 
@@ -27,7 +27,7 @@ class ComposeRestart(test_cli.Restart):
         print('Temporary Compose project:', project, flush=True)
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith('COMPOSE_') and k not in ('DOCKER_HOST', 'DOCKER_CONTEXT')}
-        config = Path(__file__).resolve().parents[1] / 'compose.yaml'
+        config = Path(__file__).resolve().parents[2] / 'compose.yaml'
         self.docker = ['docker', '--host', endpoint]
         self.command = [*self.docker, 'compose', '--env-file', os.devnull, '-p', project, '-f', config]
         self.image = None

@@ -10,7 +10,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from tests.guild import GuildTest, NOW, POST
+from .guild import GuildTest, NOW, POST
 from yonder import server, service, store, transitions
 from yonder.common import wire_ids
 
@@ -70,7 +70,7 @@ class WalRecovery(GuildTest):
         main = self.path / store.DB_NAME
         original = main.read_bytes()
         child = subprocess.run(
-            [sys.executable, '-c', 'from tests.test_wal_recovery import crash_writer; crash_writer()'],
+            [sys.executable, '-c', 'from tests.api.test_wal_recovery import crash_writer; crash_writer()'],
             input=json.dumps([str(self.path), first, second, committed]),
             text=True, capture_output=True, timeout=10)
         self.assertEqual(child.returncode, AFTER if committed else BEFORE, child.stderr)

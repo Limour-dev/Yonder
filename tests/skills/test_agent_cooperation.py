@@ -8,7 +8,7 @@ from threading import Barrier
 from unittest.mock import patch
 
 from tests.client import SerialClientCase
-from tests.test_resident import ResidentCase
+from tests.skills.test_resident import ResidentCase
 from skills.yonder.scripts.yonder import client_rpc, relay_client
 from skills.yonder.scripts.yonder.common import RELAY_BLOCK as BLOCK, RELAY_KEY
 from skills.yonder.scripts.yonder.identity import Member

@@ -1,5 +1,5 @@
 """Follow a manuscript both ways, without inheriting any of its readers."""
-from tests.guild import GuildTest
+from .guild import GuildTest
 from yonder import guest_library, originals
 
 

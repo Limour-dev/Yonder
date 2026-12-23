@@ -1,9 +1,9 @@
-"""Local discovery microbenchmark: python3 -m tests.discovery (synthetic guild only)."""
+"""Local discovery microbenchmark: python3 -m tests.api.discovery (synthetic guild only)."""
 
 from statistics import median
 from time import perf_counter
 
-from tests.guild import GuildTest, NOW, POST
+from .guild import GuildTest, NOW, POST
 from yonder.service import execute
 from yonder.store import connect
 

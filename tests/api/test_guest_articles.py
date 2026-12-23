@@ -1,6 +1,6 @@
 """Separate opt-in, revocation and anonymous projections."""
 
-from tests.guild import GuildTest
+from .guild import GuildTest
 from yonder import guest_library as guest, store
 from yonder.common import hex_id
 

@@ -1,6 +1,5 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
 import json
-from pathlib import Path
 import subprocess
 import sys
 from unittest.mock import patch
@@ -8,7 +7,7 @@ from unittest.mock import patch
 from skills.yonder.scripts.yonder import client_rpc
 from skills.yonder.scripts.yonder.__main__ import run
 from skills.yonder.scripts.yonder.transport import TransportError
-from .client import ClientCase
+from tests.client import ClientCase, SCRIPTS
 
 
 class Objects(ClientCase):
@@ -89,7 +88,7 @@ class Objects(ClientCase):
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
 
     def test_skill_partial_json_and_strict_batch(self):
-        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        script = SCRIPTS / 'run.py'
         data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='@unknown')]
         for skipped in (False, True):
             reply = subprocess.run([sys.executable, '-I', '-B', script, '--home', self.home, 'batch'],

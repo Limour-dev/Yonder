@@ -10,48 +10,47 @@ import tempfile
 import time
 
 from tests.plan import partition, shards
-from tests.browser import browser_checks, web
+from tests.web.browser import browser_checks, web
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
-CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/compose_smoke.py'}
-AGENT_JOURNEY = 'tests.test_agent_cooperation'
-BUNDLE = {'tests.test_resident.InstalledResident'}
-CLIENTS = {'tests.test_resident', 'tests.test_crypto',
-           'tests.test_identity', 'tests.test_restart',
-           'tests.test_cli', 'tests.test_cli_writes', 'tests.test_cli_objects',
-           'tests.test_wait_client', AGENT_JOURNEY}
+CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/api/compose_smoke.py'}
+CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies'}
+AGENT_JOURNEY = 'tests.skills.test_agent_cooperation'
+RESIDENT = 'tests.skills.test_resident'
+BUNDLE = {RESIDENT + '.InstalledResident'}
+WEB = 'tests.web.test_web'
+CLI_AND_WEB = {'tests.skills.test_cli', WEB}
+CLIENTS = {*CLI_AND_WEB, RESIDENT, AGENT_JOURNEY, 'tests.skills.test_crypto',
+           'tests.api.test_identity', 'tests.api.test_restart', 'tests.skills.test_cli_writes',
+           'tests.skills.test_cli_objects', 'tests.skills.test_wait_client'}
 HISTORY = AGENT_JOURNEY + '.Everyday.test_history_after_restart'
 # Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
 # and audit modules gate startup across domains and default to all.
 IMPACT = {
-    'tests/dependencies.py': {'tests.test_dependencies'},
-    'skills/yonder/yonder': {'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/run.py': {'tests.test_resident', AGENT_JOURNEY},
-    **{f'skills/yonder/{name}': {'tests.test_resident', AGENT_JOURNEY} for name in (
+    'tests/dependencies.py': CONTRACTS,
+    'skills/yonder/yonder': BUNDLE,
+    'skills/yonder/scripts/run.py': {RESIDENT, AGENT_JOURNEY},
+    **{f'skills/yonder/{name}': {RESIDENT, AGENT_JOURNEY} for name in (
         'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
-    **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', AGENT_JOURNEY}
+    **{f'skills/yonder/scripts/residency/{name}.py': {RESIDENT, AGENT_JOURNEY}
        for name in ('__init__', 'listener')},
     'skills/yonder/scripts/yonder/__main__.py': CLIENTS,
-    'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_service', 'tests.test_identity',
-                         'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/yonder/memory_client.py': {HISTORY, 'tests.test_resident.InstalledResident'},
-    'skills/yonder/scripts/yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_wait_client', AGENT_JOURNEY},
-    'yonder/library.py': {HISTORY,
-                          'tests.test_guest_articles',
-                          'tests.test_manuscripts', 'tests.test_cli_writes',
-                          'tests.test_cli',
-                          'tests.test_identity',
-                          'tests.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
+    'yonder/memory.py': {HISTORY, 'tests.api.test_memory', 'tests.api.test_service', 'tests.api.test_identity', *BUNDLE},
+    'skills/yonder/scripts/yonder/memory_client.py': {HISTORY, *BUNDLE},
+    'skills/yonder/scripts/yonder/brief.py': {*BUNDLE, *CLI_AND_WEB, 'tests.skills.test_wait_client', AGENT_JOURNEY},
+    'yonder/library.py': {HISTORY, *CLI_AND_WEB, 'tests.api.test_guest_articles', 'tests.api.test_manuscripts',
+                          'tests.skills.test_cli_writes', 'tests.api.test_identity',
+                          'tests.api.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
     'skills/yonder/scripts/yonder/client_paths.py': CLIENTS,
     'skills/yonder/scripts/yonder/transport.py': CLIENTS,
     'skills/yonder/scripts/yonder/relay_client.py': {AGENT_JOURNEY},
-    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.test_crypto', 'tests.test_identity', *BUNDLE},
-    'yonder/relay.py': {AGENT_JOURNEY, 'tests.test_service', 'tests.test_identity'},
-    'skills/yonder/scripts/yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident'},
+    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.skills.test_crypto', 'tests.api.test_identity', *BUNDLE},
+    'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.api.test_identity'},
+    'skills/yonder/scripts/yonder/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
     'yonder/httpd.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }
@@ -71,9 +70,9 @@ DOMAINS = {
                   'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
     'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
     'server': {'yonder/server.py'},
-    'restart': {'tests/test_restart.py', 'tests/test_wal_recovery.py'},
-    'web': {'tests/web-smoke.mjs'},
-    'runner': {'tests/test_dependencies.py'},
+    'restart': {'tests/api/test_restart.py', 'tests/api/test_wal_recovery.py'},
+    'web': {'tests/web/smoke.mjs'},
+    'runner': {'tests/dependencies.py'},
 }
 
 # Follow callers transitively. IMPACT only adds suites not covered by callers.
@@ -99,9 +98,9 @@ CALLERS = {
                             'skills/yonder/scripts/yonder/cli_writes.py', 'skills/yonder/scripts/yonder/client_rpc.py'},
     'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py'},
     'yonder/manuscripts.py': {'yonder/library.py', AGENT_JOURNEY},
-    'yonder/spaces.py': {'tests/test_service.py', 'yonder/polls.py',
+    'yonder/spaces.py': {'tests/api/test_service.py', 'yonder/polls.py',
                          'yonder/wait_sources.py', 'yonder/manuscripts.py'},
-    'tests/test_resident.py': {AGENT_JOURNEY},
+    'tests/skills/test_resident.py': {AGENT_JOURNEY},
 }
 
 
@@ -118,10 +117,12 @@ def changed(base):
 def direct(path):
     if path in MODULES:
         return {MODULES[path]}
-    if path.startswith('tests.test_') and '/' not in path:
+    if path in ('tests/skills', 'tests/api', 'tests/web'):
+        return {module for source, module in MODULES.items() if source.startswith(path + '/')}
+    if path.startswith('tests.') and '.test_' in path and '/' not in path:
         return {path}
     if web(path):
-        return {'tests.test_cli.Web'}
+        return {WEB}
     if path in IMPACT:
         return IMPACT[path]
     if path in CALLERS:
@@ -131,7 +132,7 @@ def direct(path):
     if path.startswith('skills/yonder/scripts/'):
         return ALL
     if path in CONTAINER:
-        return {'tests.test_cli.Recovery'}
+        return {'tests.skills.test_cli.Restart'}
     if path.endswith('.md') or path.startswith('docs/') or path == '.gitignore':
         return set()
     return ALL
@@ -152,7 +153,8 @@ def reasons(paths, domains=()):
             targets = direct(path)
             if ((path.startswith(('yonder/', 'skills/yonder/scripts/')) and path.endswith('.py'))
                     or path == 'requirements.txt'):
-                selected.setdefault('tests.test_dependencies', set()).add(reason + ' (import contracts)')
+                for contract in CONTRACTS:
+                    selected.setdefault(contract, set()).add(reason + ' (import contracts)')
             if targets is ALL:
                 reason += ' (shared or unknown: all)'
             for name in targets:
@@ -189,7 +191,7 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument('--all', action='store_true', help='all Python tests, without Git')
     source.add_argument('--base', help='compare the worktree with this commit (default HEAD)')
-    parser.add_argument('paths', nargs='*', help='repo paths or tests.test_* identifiers, instead of Git')
+    parser.add_argument('paths', nargs='*', help='repo paths or tests.<area>.test_* identifiers, instead of Git')
     parser.add_argument('--list', action='store_true', help='preview selected suites without running them')
     parser.add_argument('--domain', action='append', choices=sorted(DOMAINS), default=[],
                         help='select a domain instead of Git; repeat or combine with paths')
@@ -217,10 +219,10 @@ def main(argv=None):
     for check in browser_checks(inputs):
         print(check, file=sys.stderr)
     if inputs.intersection(CONTAINER):
-        print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
-    if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py',
+        print('Optional container drill (not run): python3 -m tests.api.compose_smoke', file=sys.stderr)
+    if inputs.intersection({'tests/api/capacity.py', 'tests/api/discovery_load.py', 'tests/api/wal.py',
                            'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
-        print('Optional capacity drill (not run): python3 -m tests.capacity --help', file=sys.stderr)
+        print('Optional capacity drill (not run): python3 -m tests.api.capacity --help', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)
     if not targets:

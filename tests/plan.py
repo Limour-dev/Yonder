@@ -7,19 +7,18 @@ import unittest
 # Only reviewed classes opt into L0/L1. New suites stay in the integration
 # pass until reviewed. Restart, recovery and mixed-process classes stay intact.
 FAST = {
-    'tests.test_' + name for name in (
-        'dependencies.Dependencies',
-        'memory.Memory',
-        'service.Operations',
-    )
+    'tests.api.test_dependencies.Dependencies',
+    'tests.skills.test_dependencies.Dependencies',
+    'tests.api.test_memory.Memory',
+    'tests.api.test_service.Operations',
 }
 
 # Only these modules have been reviewed for independent loopback scenarios.
-BY_METHOD = {'tests.test_cli', 'tests.test_resident'}
+BY_METHOD = {'tests.skills.test_cli', 'tests.skills.test_resident', 'tests.web.test_web'}
 
 
 def module_name(target):
-    return '.'.join(target.split('.')[:2])
+    return '.'.join(target.split('.')[:3])
 
 
 def cases(suite):
@@ -51,7 +50,7 @@ def partition(targets, layer):
         if target == module_name(target) and any(c.startswith(target + '.') for c in FAST):
             names = classes(target) or [target]
         for name in names:
-            is_fast = '.'.join(name.split('.')[:3]) in FAST
+            is_fast = '.'.join(name.split('.')[:4]) in FAST
             if is_fast == (layer == 'fast'):
                 selected[name] = target
     return selected
@@ -77,7 +76,7 @@ def shards(targets):
             continue
         by_class = defaultdict(list)
         for name in (groups if names == [module] else names):
-            by_class['.'.join(name.split('.')[:3])].append(name)
+            by_class['.'.join(name.split('.')[:4])].append(name)
         for name, group in by_class.items():
             cls = groups.get(name)
             if cls is None or name in FAST or shared_fixture(cls):

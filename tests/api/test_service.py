@@ -2,7 +2,7 @@ from base64 import b64encode
 import sqlite3
 from unittest.mock import patch
 
-from tests.guild import GuildTest, NOW, POST, key_hash
+from .guild import GuildTest, NOW, POST, key_hash
 from yonder import audit, income, store
 from yonder.common import DAY_MS, digest
 from yonder.secret_files import invite_code

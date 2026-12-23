@@ -1,4 +1,4 @@
-"""Check the production import graph and the corresponding regression boundaries."""
+"""Check the server's production import graph and its allowed interfaces."""
 
 import unittest
 
@@ -7,12 +7,6 @@ from tests.dependencies import PORTS, check, graph
 
 
 class Dependencies(unittest.TestCase):
-    def test_standalone_skill(self):
-        skill = graph(runner.ROOT, skill=True)
-        check(skill)
-        self.assertIn('yonder.__main__', skill)
-        self.assertNotIn('yonder.server', skill)
-
     def test_production_graph(self):
         server = graph(runner.ROOT)
         check(server)

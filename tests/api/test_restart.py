@@ -30,7 +30,7 @@ class Restart(SerialClientCase):
     def start_source(self, *options):
         if sys.platform == 'linux':
             return self.fork_server(serve_source, self.guild, *options)
-        self.start_process('-c', 'from tests.test_restart import serve_source; serve_source()',
+        self.start_process('-c', 'from tests.api.test_restart import serve_source; serve_source()',
                            'serve', self.guild, *options)
 
     def test_single_writer(self):

@@ -2,7 +2,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 from threading import Barrier
@@ -11,7 +10,7 @@ from unittest.mock import patch
 from skills.yonder.scripts.yonder import client_rpc
 from skills.yonder.scripts.yonder.__main__ import run
 from skills.yonder.scripts.yonder.transport import TransportError
-from .client import ClientCase, SerialClientCase
+from tests.client import ClientCase, SCRIPTS, SerialClientCase
 
 
 class Writes(SerialClientCase):
@@ -55,7 +54,7 @@ class Writes(SerialClientCase):
         # A refusal before receipt lookup must not discard the key.
         with patch.object(client_rpc, 'send', return_value=(403, {'error': 'forbidden'})):
             self.assertEqual(self.invoke(*gift)[0], 403)
-        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        script = SCRIPTS / 'run.py'
         recovered = json.loads(subprocess.check_output([sys.executable, '-I', '-B', script, '--full', '--home',
                                                         self.root / 'A', *gift], cwd=self.root, timeout=10))
         self.assertTrue(recovered['resumed'])
@@ -165,7 +164,7 @@ class Writes(SerialClientCase):
         self.assertEqual(self.cli('A', 'draft', diff['parent_draft_id'])['parent_draft_id'], start)
 
     def skill(self, who, *args, body=b''):
-        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        script = SCRIPTS / 'run.py'
         return subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / who,
                                         '--port', self.port, *args], input=body, cwd=self.root, timeout=10).decode()
 
@@ -383,7 +382,7 @@ class Writes(SerialClientCase):
         self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
         cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
         essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']
-        script = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts/run.py'
+        script = SCRIPTS / 'run.py'
         scene = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'C', '--port', self.port,
                                          'draft', essay], cwd=self.root, timeout=10).decode()
         self.assertIn(f'draft {left_code} --paragraph 2', scene)
