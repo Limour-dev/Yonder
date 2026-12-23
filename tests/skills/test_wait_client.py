@@ -75,6 +75,28 @@ class Waiting(SerialClientCase):
         self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['body'], body)
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
 
+    def test_partial_second_original_cannot_advance_unread_or_wait(self):
+        for i in range(2):
+            self.cli('C', 'send', self.room, body=('🌏' * 40000 + str(i)).encode())
+        for args in [('unread', self.room), ('wait', '--room', self.room, '--timeout', '0')]:
+            downloads = []
+
+            def short(port, member, action, data, *rest, **kwargs):
+                status, result = request(port, member, action, data, *rest, **kwargs)
+                if action == 'download-unread':
+                    downloads.append(data['source'])
+                    if len(downloads) == 2:
+                        result = result[:-1]
+                self.assertNotEqual(action, 'read-chat')
+                return status, result
+
+            with patch.object(client_rpc, 'request', short):
+                result = self.client_command('--home', self.root / 'B', '--port', self.port, '--brief', *args)
+            self.assertEqual(len(set(downloads)), 2)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
+            self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+
     def test_skill_returns_whole_group_message_and_batch_preserves_originals(self):
         group = self.cli('C', 'group', 'table', self.B, self.cli('A', 'me')['member_id'])['room_id']
         body = 'x' * 65534 + '原话🌏\r\n' + 'y' * 34000 + 'ending'

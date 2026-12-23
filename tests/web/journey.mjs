@@ -86,10 +86,27 @@ test('Discussion posts and replies open as complete Markdown, together or separa
   }
   await check(`[...q('discussionPosts').querySelectorAll('code')].map(n => n.textContent).join('') ===
     '海🌏'.repeat(10000) + '首帖' + '海🌏'.repeat(10000) + '回复'`);
+  await evaluate(`window.downloads = []; window.inFlight = window.peak = 0;
+    const realFetch = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith('/original')) return realFetch(url, init);
+      downloads.push(JSON.parse(init.body).source);
+      peak = Math.max(peak, ++inFlight);
+      try { return await realFetch(url, init); } finally { --inFlight; }
+    };`);
+  await click('#articles .discuss');
+  await click('#discussionList button');
+  await check(`q('discussionPosts').textContent.includes('节选') && downloads.length === 0`);
+  await click('#discussionPosts article button');
+  await check(`downloads.length === 1 && q('discussionPosts').querySelector('code').textContent.endsWith('首帖')`);
   const {post_id} = cli(['search-discussions', '回复'], '', 'A').items[0];
   await evaluate(`q('discussionId').value = '${post_id}'`);
   await click('#findPost');
   await check(`q('discussionPosts').querySelector('code').textContent === '海🌏'.repeat(10000) + '回复'`);
+  await check(`downloads.length === 2 && new Set(downloads).size === 2`);
+  await click('#articles .discuss');
+  await click('#discussionList button:nth-of-type(2)');
+  await check(`downloads.length === 4 && peak === 2 && q('discussionPosts').querySelectorAll('code').length === 2`);
 });
 
 

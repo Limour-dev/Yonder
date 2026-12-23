@@ -5,6 +5,9 @@ from datetime import datetime, timedelta
 from http.client import HTTPConnection
 import sys
 import time
+from unittest.mock import patch
+
+from skills.yonder.scripts.client import client_rpc
 
 from tests.client import SerialClientCase
 from yonder.common import encode
@@ -245,6 +248,75 @@ class TwoClients(SerialClientCase):
         self.cli('B', 'mark-discussion', topic, post, '--retry', 'seen')
         self.assertFalse(self.cli('B', 'discussion-unread', topic)['items'])
 
+
+    def test_only_explicit_originals_cross_the_wire(self):
+        self.join_members('B', 'C')
+        me = self.cli('A', 'me')['member_id']
+        space = self.cli('A', 'create-space', 'drafts')['space_id']
+        texts = [('字' * 43690 + '🌏needle左右' + '尾' * 30000 + f'{i}\r\n').encode() for i in range(2)]
+        drafts, books, messages = [], [], []
+        for i, raw in enumerate(texts):
+            drafts.append(self.cli('A', 'write-draft', space, body=raw)['draft_id'])
+            books.append(self.cli('A', 'publish-article', str(i), body=raw)['article_id'])
+            messages.append(self.cli('B', 'dm', me, body=raw))
+            self.cli('A', 'send-space', space, '--version', '1', body=raw)
+        room = messages[0]['room_id']
+        topic = self.cli('A', 'discuss', books[0], body=texts[0])['discussion_id']
+        self.cli('A', 'reply-discussion', topic, topic, body=texts[1])
+        self.cli('B', 'publish-profile', body=texts[0])
+        self.cli('A', 'report', self.cli('B', 'me')['member_id'], body=texts[1])
+        criteria = self.root / 'criteria'
+        criteria.write_bytes(texts[0])
+        task = self.cli('A', 'post', 'long', '--criteria-file', criteria, '--reward', '100')['task_id']
+        for actor, raw in zip('BC', texts):
+            self.cli(actor, 'show', task)
+            attempt = self.cli(actor, 'take', task)['attempt_id']
+            self.cli(actor, 'abandon', attempt, body=raw)
+
+        def read(action, *args, view='--brief', downloads=0):
+            paths = []
+            send = HTTPConnection.request
+
+            def observe(conn, method, path, *rest, **kwargs):
+                paths.append(path)
+                return send(conn, method, path, *rest, **kwargs)
+
+            with patch.object(HTTPConnection, 'request', observe):
+                reply = self.client_command('--home', self.root / 'A', '--port', self.port, view, action, *args)
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            # One signed request per operation, each with its own challenge.
+            operations = [action] + ['download-' + action] * downloads
+            self.assertEqual(paths, [client_rpc.PATHS[name] for op in operations for name in ('challenge', op)])
+            return reply.stdout if '--text' in args else self.client_reply(reply, None)
+
+        self.assertNotIn('body', str(read('messages', room, '--headers-only')))
+        for page in (read('messages', room), read('space-messages', space), read('unread', room, '--peek'),
+                     read('failures', task)):
+            self.assertEqual(len(page['items']), 2)
+            self.assertTrue(all('body_preview' in row and 'body' not in row for row in page['items']))
+        self.assertIn('body_preview', read('reports')['items'][0])
+        self.assertIn('body_preview', read('discussion', topic)['opening'])
+        self.assertIn('excerpt', read('discussions')['items'][0])
+        self.assertIn('preview', read('drafts', space)['items'][0])
+        self.assertTrue(read('show', task)['preview'])
+        self.assertNotIn('body', read('attempt', attempt)['failure'])
+        needle = '🌏needle'
+        for page, key in [(read('messages', room, '--keyword', needle), 'body_preview'),
+                          (read('search', needle), 'excerpt'), (read('drafts', '--keyword', needle), 'excerpt'),
+                          (read('search-discussions', needle), 'excerpt'), (read('people', needle), 'bio_preview')]:
+            self.assertTrue(page['items'])
+            for item in page['items']:
+                self.assertIn('字🌏needle左右', item[key])
+        for action, ref in [('message', messages[0]['message_id']), ('article', books[0]), ('draft', drafts[0])]:
+            self.assertEqual(read(action, ref, downloads=1)['body'].encode(), texts[0])
+        self.assertEqual(read('draft', drafts[1], '--text', downloads=1), texts[1])
+        self.assertEqual(read('discussion-post', topic, downloads=1)['post']['body'].encode(), texts[0])
+        for view in ('--full', '--detail'):
+            record = read('attempt', attempt, view=view, downloads=2)
+            self.assertEqual(record['failure']['body'].encode(), texts[1])
+            self.assertEqual(record['criteria'].encode(), texts[0])
+        history = read('messages', room, view='--full', downloads=2)
+        self.assertEqual([m['body'].encode() for m in history['items']], texts[::-1])
 
     def test_find_sign_and_reopen_complete_terms(self):
         self.join_members('B', 'C')

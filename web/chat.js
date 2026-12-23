@@ -1,5 +1,5 @@
 import {$, text} from './ui.js';
-import {api, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
+import {api, full, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {openEditor, show} from './navigation.js';
@@ -25,8 +25,16 @@ function chatLine(item, origin, room) {
   line.append(author);
   if (item.attempt_id) line.append(roundLink(item.attempt_id, `回看标注轮次 ${item.attempt_id}`));
   if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
-  line.append(text('small', new Date(sent_at).toLocaleString()),
-    text('p', body ?? (preview + (truncated ? '…' : ''))));
+  const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
+  line.append(text('small', new Date(sent_at).toLocaleString()), content);
+  if (room && item.body_preview !== undefined) {
+    const open = socialButton('节选 · 阅读全文', async () => {
+      const message = await full('message', {room_id: room.room_id, message_id});
+      content.textContent = message.body;
+      open.remove();
+    });
+    line.append(open);
+  }
   // Only live conversation rows have a bound audience, never lobby or cached previews.
   if (room) {
     const reply = text('button', '回复', 'quiet reply');
@@ -47,7 +55,7 @@ function chatLine(item, origin, room) {
           toggle.textContent = label;
           return;
         }
-        const parent = await api('message', {room_id: room.room_id, message_id: reply_to_id});
+        const parent = await full('message', {room_id: room.room_id, message_id: reply_to_id});
         source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
         toggle.textContent = '收起原消息';
       });
@@ -81,7 +89,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
     if (bio_preview) {
       const open = text('button', '展开档案', 'quiet');
       open.onclick = () => run(async () => {
-        const profile = await api('profile', {member_id});
+        const profile = await full('profile', {member_id});
         card.replaceWith(profileCard(profile ?? {member_id, name}));
       });
       card.append(open);
@@ -118,7 +126,7 @@ $('findCooperation').onsubmit = event => {
 };
 
 async function showProfile(member_id, name, origin, withRecords = false) {
-  const profile = await api('profile', {member_id});
+  const profile = withRecords ? await api('profile', {member_id, preview: true}) : await full('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name}, origin);
   if (origin) card.append(text('small', `${origin.role} · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
   $('people').replaceChildren(card);
@@ -148,7 +156,7 @@ $('findPeople').onsubmit = event => {
 };
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
-  const profile = await api('profile', {member_id: member});
+  const profile = await full('profile', {member_id: member});
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = profile?.bio ?? '';
@@ -276,7 +284,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {member_id: recipient}), inbox()]);
+    const [page] = await Promise.all([api('messages', {member_id: recipient, preview: true}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -297,7 +305,7 @@ async function thread(room_id, {unread = false, before, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
-  const page = unread ? await api('unread', target) : await api('messages', {...target, before});
+  const page = unread ? await full('unread', target) : await api('messages', {...target, before, preview: true});
   renderThread(page, {unread, before, origin});
 }
 

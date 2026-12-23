@@ -168,12 +168,9 @@ def discussion(db, data, page):
         item['withdrawn'] = item['body_bytes'] is None
         if item['withdrawn']:
             del item['body_bytes']
-        elif data.get('preview'):
-            del item['body_bytes']
-            item.update(originals.find(db, item['post_id'], '', excerpt='body'))
         else:
             visible.append(item)
-    originals.fill(db, visible, ref='post_id')
+    originals.fill(db, visible, ref='post_id', preview=data.get('preview'))
     return result
 
 

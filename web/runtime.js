@@ -2,7 +2,7 @@
 import {$, text} from './ui.js';
 import {loadMember} from './identity.js';
 import {memberSession} from './transport.js';
-import {complete, deliver} from './originals.js';
+import {expand, deliver} from './originals.js';
 import {explain} from './errors.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
@@ -106,11 +106,6 @@ async function run(fn, exclusive = false) {
 // A thread owns its read lifetime. It must not borrow a foreground operation,
 // lock the composer, change pending receipts or overwrite navigation errors.
 export async function chatRead(action, data, lifetime) {
-  const read = (name, query) => chatRequest(name, query, lifetime);
-  return complete(read, action, data);
-}
-
-async function chatRequest(action, data, lifetime) {
   const signal = AbortSignal.any([lifetime, AbortSignal.timeout(20000)]);
   const {response, result} = await session.request(action, data, undefined, signal);
   signal.throwIfAborted();
@@ -119,8 +114,22 @@ async function chatRequest(action, data, lifetime) {
   return result;
 }
 
-async function api(action, data = {}) {
-  return complete(request, action, data);
+export async function chatOriginals(query, items, lifetime) {
+  const read = (action, data) => chatRead(action, data, lifetime);
+  return expand(read, 'unread', query, items);
+}
+
+function api(action, data = {}) {
+  return request(action, data);
+}
+
+export async function full(action, data) {
+  const op = active;
+  const read = (name, query) => {
+    op.controller.signal.throwIfAborted();
+    return request(name, query);
+  };
+  return expand(read, action, data, await read(action, data));
 }
 
 async function request(action, data, key, upload) {

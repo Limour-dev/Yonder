@@ -1,5 +1,5 @@
 import {$} from './ui.js';
-import {chatRead, member} from './runtime.js';
+import {chatOriginals, chatRead, member} from './runtime.js';
 import {WAIT_SECONDS} from './api-generated.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
@@ -42,7 +42,16 @@ export function watchChat(page, unread, update) {
       if (signal.aborted) return;
       if (change.status === 'changed') {
         next = unread ? await chatRead('unread', target, signal)
-                      : await chatRead('messages', target, signal);
+                      : await chatRead('messages', {...target, preview: true}, signal);
+        if (unread) {
+          // Don't redownload originals already on screen, or acknowledge a shifted prefix.
+          if (next.room.read_seq !== page.room.read_seq || !next.latest_message_id ||
+              page.items.some((item, i) => item.message_id !== next.items[i]?.message_id)) {
+            $('ack').hidden = true;
+            return stopChat('未读位置已变化，请重新查看会话最早未读。');
+          }
+          await chatOriginals(target, next.items.slice(shown), signal);
+        }
       }
     } catch (error) {
       if (signal.aborted) return;
@@ -63,12 +72,6 @@ export function watchChat(page, unread, update) {
           next.room?.kind !== kind || next.room.room_id !== room_id) return stopChat(recheck);
       let added;
       if (unread) {
-        // Never shift a confirmation onto a different prefix after a read on another device.
-        if (next.room.read_seq !== page.room.read_seq || !next.latest_message_id ||
-            page.items.some((item, i) => item.message_id !== next.items[i]?.message_id)) {
-          $('ack').hidden = true;
-          return stopChat('未读位置已变化，请重新查看会话最早未读。');
-        }
         added = next.items.slice(shown);
       } else {
         // The first unseen ID must still fit on this page. Withdrawals leave gaps in seq.

@@ -1,27 +1,45 @@
 import {ID_PATTERN, ORIGINAL_FIELDS, PATHS} from './api-generated.js';
 
-// Repeat only the caller's query, never a path or operation supplied by a response.
-export async function complete(read, action, query) {
-  const page = await read(action, query);
+// The queue belongs to one authorized read. No cache survives a new query or identity.
+export async function parallel(items, visit) {
+  const queue = items.values();
+  async function worker() {
+    for (const item of queue) await visit(item);
+  }
+  await Promise.all(Array.from({length: Math.min(4, items.length)}, worker));
+}
+
+// Only full readers call this, on the part of the result they will actually display.
+export async function expand(read, action, query, page) {
+  if (!page) return page;
   const download = 'download-' + action;
-  async function fill(item) {
+  const requests = new Map();
+  function collect(item) {
     for (const [field, child] of Object.entries(item)) {
       if (!child || typeof child !== 'object') continue;
       if (!Object.hasOwn(child, 'source') || !Object.hasOwn(child, 'size') || Object.keys(child).length !== 2) {
-        if (!await fill(child)) return false;
+        collect(child);
         continue;
       }
       const {source, size} = child;
       if (!Object.hasOwn(PATHS, download) || typeof source !== 'string' || !Number.isSafeInteger(size) || size < 0)
         throw Error('原文引用无效');
-      const bytes = await read(download, {query, source});
-      if (!bytes) return false;
-      if (bytes.byteLength !== size) throw Error('原文不完整，请重新读取');
-      item[field] = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+      if (!requests.has(source)) requests.set(source, {source, size, targets: []});
+      const request = requests.get(source);
+      if (request.size !== size) throw Error('原文长度不一致');
+      request.targets.push({item, field});
     }
-    return true;
   }
-  return page && await fill(page) ? page : null;
+  collect(page);
+  await parallel([...requests.values()], async request => {
+    const result = await read(download, {query, source: request.source});
+    if (result?.size !== request.size || typeof result.text !== 'string') throw Error('原文不完整，请重新读取');
+    request.text = result.text;
+  });
+  for (const {targets, text} of requests.values()) {
+    for (const {item, field} of targets) item[field] = text;
+  }
+  return page;
 }
 
 export function receipt(value) {

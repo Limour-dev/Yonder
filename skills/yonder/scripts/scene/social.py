@@ -30,9 +30,8 @@ def messages(items, *, letter=False, scoped=False):
         yield '  ' + line
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
-        if 'body_preview' in item and 'body_chars' in item:
-            yield (f"  节选 · 全文 {item['body_lines']} 行 {item['body_chars']} 字　"
-                   f"查本条 message {item['message_id']} --detail")
+        if 'body_preview' in item:
+            yield f"  查本条 message {item['message_id']} --detail"
         if item.get('reply_to_id'):
             if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"

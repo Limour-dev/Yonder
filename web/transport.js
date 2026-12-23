@@ -30,9 +30,17 @@ function post(origin, action, data, authorization, key, signal, keepalive = fals
 
 async function original(response, signal) {
   if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/plain') throw Error('原文格式无效');
-  const result = await response.arrayBuffer();
+  const decoder = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true});
+  const parts = [];
+  let size = 0;
+  for await (const chunk of response.body) {
+    signal.throwIfAborted();
+    size += chunk.byteLength;
+    parts.push(decoder.decode(chunk, {stream: true}));
+  }
   signal.throwIfAborted();
-  return {response, result};
+  parts.push(decoder.decode());
+  return {response, result: {size, text: parts.join('')}};
 }
 
 // Credentials belong to this loaded identity only, never to a page preview or a receipt.

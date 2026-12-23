@@ -1,6 +1,7 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
-import {active, api, finish, member, run, sessionOrigin, socialButton, write} from './runtime.js';
+import {active, api, finish, full, member, run, sessionOrigin, socialButton, write} from './runtime.js';
+import {parallel} from './originals.js';
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {ID_PATTERN} from './api-generated.js';
 import {navigate, view} from './account.js';
@@ -162,7 +163,7 @@ function pinpoint(card, actions, cite_id, paragraph) {
 async function readParagraph(link, panel) {
   const article_id = link.cite_id;
   panel.replaceChildren();
-  const article = await api('article', {article_id, paragraph: link.paragraph});
+  const article = await full('article', {article_id, paragraph: link.paragraph});
   if (!article) {
     removeArticle(article_id);
     return missingArticle;
@@ -208,7 +209,7 @@ function footnote(link) {
 function draftLink({draft_id, paragraph}) {
   const label = `手稿 ${draft_id}` + (paragraph ? ` · 第 ${paragraph} 段` : '');
   return disclosure(label, async panel => {
-    const draft = await api('draft', {draft_id, paragraph: paragraph ?? undefined});
+    const draft = await full('draft', {draft_id, paragraph: paragraph ?? undefined});
     panel.append(text('small', `作者 ${draft.author_id} · ${draft.written_at}`), text('pre', draft.body));
     if (paragraph) panel.append(draftLink({draft_id}));
     if (draft.parent_draft_id) panel.append(text('small', '续自'), draftLink({draft_id: draft.parent_draft_id}));
@@ -242,7 +243,7 @@ async function readArticle(article_id) {
   const path = articlePath(article_id);
   navigate(path, catalogueKey);
   beginRead(article_id);
-  const item = await api('article', {article_id});
+  const item = await full('article', {article_id});
   if (!item) {
     removeArticle(article_id);
     return missingArticle;
@@ -372,11 +373,24 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
   const input = $('citeId').value;
   const links = citations();
   if (!links.length) return '请先填写完整的 16 位文献 ID。';
-  for (const [i, link] of links.entries()) {
-    const query = {article_id: link.cite_id};
-    if (link.paragraph) query.paragraph = link.paragraph;
-    const article = await api('article', query);
-    if (form.hidden || $('citeId').value !== input) return;
+  const sources = new Map();
+  function source(action, query) {
+    const key = JSON.stringify([action, query]);
+    if (!sources.has(key)) sources.set(key, {action, query});
+    return sources.get(key);
+  }
+  const rows = links.map(link => ({link,
+    work: source('article', {article_id: link.cite_id, paragraph: link.paragraph}),
+    post: link.cite_post_id && source('discussion-post', {post_id: link.cite_post_id}),
+  }));
+  const op = active;
+  await parallel([...sources.values()], async entry => {
+    op.controller.signal.throwIfAborted();
+    entry.value = await full(entry.action, entry.query);
+  });
+  if (active !== op || form.hidden || $('citeId').value !== input) return;
+  for (const [i, {link, work, post}] of rows.entries()) {
+    const article = work.value;
     if (!article) {
       removeArticle(link.cite_id);
       return `[${i + 1}] ${missingArticle}`;
@@ -389,8 +403,7 @@ form.querySelector('.previewCitation').onclick = () => run(async () => {
       details.append(text('small', `${article.title} · ${link.cite_id} · 第 ${link.paragraph} 段`), text('pre', article.body));
     } else details.append(articleContent(article));
     if (link.cite_post_id) {
-      const topic = await api('discussion-post', {post_id: link.cite_post_id});
-      if (form.hidden || $('citeId').value !== input) return;
+      const topic = post.value;
       if (topic.article_id !== link.cite_id) return `[${i + 1}] 发言不属于这篇文献。`;
       if (topic.article_status === 'withdrawn') {
         removeArticle(link.cite_id);

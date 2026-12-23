@@ -195,6 +195,7 @@ class Message(MessageIdentity, total=False):
     name: DisplayName
     seq: int
     body: Text
+    body_preview: str
     preview: str
     truncated: bool
     profile_published: bool
@@ -793,6 +794,10 @@ class Evidence(Projection, total=False):
     reason: Text | None
     appeal: Text | None
     lift_reason: Text | None
+    body_preview: str
+    reason_preview: str
+    appeal_preview: str
+    lift_reason_preview: str
 
 
 class Attempt(Change, Evidence, total=False):

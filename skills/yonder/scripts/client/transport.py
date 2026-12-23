@@ -208,7 +208,7 @@ class RelayLink:
             raise TransportError('relay', err) from None
 
 
-def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15, source=None):
+def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15, source=None, stage=None):
     if source is not None:
         action = 'upload-' + action
     path = PATHS[action]
@@ -252,6 +252,12 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
             if response.status == 200 and action.startswith('download-'):
                 if response.headers.get_content_type() != 'text/plain':
                     raise ValueError('invalid original')
+                if stage is not None:
+                    while block := response.read(BLOCK):
+                        stage.write(block)
+                    if response.length:
+                        raise IncompleteRead(b'', response.length)
+                    return 200, None
                 return 200, read_input(response)
             body = response.read()
         except (OSError, HTTPException):
@@ -261,7 +267,7 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
         return response.status, json.loads(body, object_pairs_hook=unique_fields)
 
 
-def encrypted_request(origin, public, member, action, data, key, *, timeout=15, source=None):
+def encrypted_request(origin, public, member, action, data, key, *, timeout=15, source=None, stage=None):
     if source is not None:
         action = 'upload-' + action
         source.seek(0)
@@ -279,6 +285,10 @@ def encrypted_request(origin, public, member, action, data, key, *, timeout=15, 
             original = response.headers.get(ORIGINAL_HEADER) == 'true'
             if original and (limit is not None or not action.startswith('download-')):
                 raise ValueError('unexpected RPC original')
+            if original and stage is not None:
+                size = rpc_body_size(response.headers, None)
+                rpc.stage_original(reply_key, challenge, response, size, stage)
+                return None, True
             return read_rpc_body(response.headers, response, limit), original
 
     challenge, _ = exchange('rpc-challenge', b'', limit=32)
@@ -292,4 +302,6 @@ def encrypted_request(origin, public, member, action, data, key, *, timeout=15, 
             envelope, reply_key = rpc.pack(public, challenge, proof, action, data, key,
                                            source=source, ciphertext=ciphertext)
             response, original = exchange('rpc-upload', ciphertext, envelope=envelope)
+    if original and stage is not None:
+        return 200, None
     return rpc.unpack(reply_key, challenge, response, original=original)

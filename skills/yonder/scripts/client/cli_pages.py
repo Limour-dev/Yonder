@@ -56,6 +56,8 @@ def pages(commands):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action == 'restrictions':
+            page.add_argument('--ruling-id', default=argparse.SUPPRESS, help='select one decision and its appeal')
         if action in ('cooperation', 'work-links'):
             page.add_argument('member_id')
         if action in ('article-relations', 'discussion-links'):

@@ -171,6 +171,30 @@ class PrivateBodies(SerialClientCase):
         remote('B', 'relay', 'take', token, '--out', output)
         self.assertEqual(output.read_bytes(), raw)
 
+    def test_encrypted_export_only_releases_authenticated_complete_bytes(self):
+        remote = self.start_encrypted_guild()
+        space = remote('A', 'create-space', 'private')['space_id']
+        raw = b'\xef\xbb\xbf' + self.secret * 12000 + b'\r\n'
+        draft = remote('A', 'write-draft', space, body=raw)['draft_id']
+        args = ('--home', self.root / 'A', '--url', f'http://127.0.0.1:{self.port}', 'draft', draft, '--text')
+        check = transport.require_memory
+
+        def bounded(size):
+            self.assertLess(size, 65536)
+            check(size)
+
+        with patch.object(transport, 'require_memory', bounded):
+            self.assertEqual(self.client_command(*args).stdout, raw)
+        stage = rpc.stage_original
+        for corrupt in (lambda data: data[:-1], lambda data: data[:-1] + bytes([data[-1] ^ 1])):
+            def broken(key, challenge, stream, size, file):
+                stage(key, challenge, BytesIO(corrupt(stream.read(size))), size, file)
+
+            with patch.object(rpc, 'stage_original', broken):
+                result = self.client_command(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(result.stdout)
+
     def test_encrypted_quotes_and_context_preserve_utf8(self):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']

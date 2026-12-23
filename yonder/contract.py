@@ -416,8 +416,12 @@ class DraftDetail(DraftQuery):
 
 
 
+Preview = Annotated[Flag, Field(description='Request excerpts instead of originals. Clipped fields use the _preview suffix.')]
+
+
 class ProfileQuery(ReadOptions):
     member_id: Identifier
+    preview: NotRequired[Preview]
 
 
 
@@ -684,7 +688,7 @@ class Discussions(Page, total=False):
 
 
 class Discussion(Page, DiscussionId):
-    preview: NotRequired[Flag]
+    preview: NotRequired[Preview]
 
 
 class SearchDiscussion(Page):
@@ -783,6 +787,7 @@ class Messages(MessageScope, Page, total=False):
     attempt_id: Identifier
     outside_attempt_id: Identifier
     headers_only: Flag
+    preview: Preview
     keyword: Text
     sender_id: Identifier
     reply_to_id: Identifier
@@ -799,6 +804,7 @@ class Message(MessageId, MessageScope):
 
 
 class Unread(RoomAnchor, ReadOptions):
+    preview: NotRequired[Preview]
     page_size: NotRequired[PageSize]
 
 
@@ -832,6 +838,10 @@ class SpaceQuery(SpaceAnchor, ReadOptions):
 
 class SpacePage(SpaceAnchor, Page):
     pass
+
+
+class SpaceMessages(SpacePage):
+    preview: NotRequired[Preview]
 
 
 class SpaceMessage(SpaceQuery, MessageId):
@@ -1070,7 +1080,15 @@ class Postings(AccountPage, total=False):
 
 
 class Failures(Page, TaskAnchor):
-    pass
+    preview: NotRequired[Preview]
+
+
+class Reports(AccountPage):
+    preview: NotRequired[Preview]
+
+
+class Restrictions(Reports):
+    ruling_id: NotRequired[Identifier]
 
 
 class Delegate(AttemptId):

@@ -30,6 +30,29 @@ def pack(public, challenge, proof, action, data, key, *, source=None, ciphertext
     return challenge + suite().encrypt(message, public, info), reply_key
 
 
+def stage_original(reply_key, challenge, stream, size, stage):
+    """Untrusted plaintext stays in a private scratch file until the final tag verifies."""
+    def take(count):
+        raw = stream.read(count)
+        if len(raw) != count:
+            raise ValueError('incomplete RPC original')
+        return raw
+
+    if size < 28:
+        raise ValueError('invalid reply size')
+    dec = Cipher(algorithms.AES(reply_key), modes.GCM(take(12))).decryptor()
+    dec.authenticate_additional_data(DOWNLOAD + challenge)
+    remaining = size - 28
+    while remaining:
+        block = take(min(BLOCK, remaining))
+        stage.write(dec.update(block))
+        remaining -= len(block)
+    try:
+        stage.write(dec.finalize_with_tag(take(16)))
+    except InvalidTag:
+        raise ValueError('invalid reply') from None
+
+
 def unpack(reply_key, challenge, frame, *, original=False):
     if len(frame) < 28:
         raise ValueError('invalid reply size')

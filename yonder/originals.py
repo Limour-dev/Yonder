@@ -228,9 +228,22 @@ def preview(db, item, characters, *, ref='message_id'):
     item.update(preview=text[:characters], truncated=len(text) > characters)
 
 
-def fill(db, items, *, ref='message_id', field='body'):
+def excerpt_prefix(db, event, end, start=0):
+    text = portion(db, event, end, start, 4 * (SEARCH_WINDOW_CHARS + 1))
+    return text[:SEARCH_WINDOW_CHARS], len(text) > SEARCH_WINDOW_CHARS
+
+
+def prefix(db, event, size, field):
+    text, clipped = excerpt_prefix(db, event, size)
+    return {field + '_preview': text + '…'} if clipped else {field: text}
+
+
+def fill(db, items, *, ref='message_id', field='body', preview=False):
     for item in items:
-        detail(db, item, ref=ref, field=field)
+        if preview:
+            item.update(prefix(db, item[ref], item.pop('body_bytes'), field))
+        else:
+            detail(db, item, ref=ref, field=field)
 
 
 def detail(db, item, *, ref='message_id', field='body', start=0):
@@ -266,10 +279,14 @@ def evidence_fields(page, action):
                     yield row, name, row.pop(name + '_id'), row.pop(name + '_bytes')
 
 
-def evidence(page, action, preview):
+def evidence(db, page, action, data):
+    metadata = (action == 'attempt' and not data.get('include_evidence') or
+                action in ('show', 'attempt') and data.get('preview'))
     for row, field, event, size in evidence_fields(page, action):
-        if preview:
+        if metadata:
             row[field + '_bytes'] = size
+        elif data.get('preview'):
+            row.update(prefix(db, event, size, field))
         else:
             row[field] = Source(event, 0, size)
 
@@ -313,8 +330,8 @@ def _window(source, offset, hit):
     return left + text[start:end] + right, True
 
 
-def find(db, event, keyword, *, excerpt=None):
-    """First literal match as a character offset, or a window for the requested field."""
+def find(db, event, keyword, *, excerpt=None, with_offset=False):
+    """Return a position or an excerpt (optionally with its position) in one scan."""
     source = blocks(db, event)
     offset, hit = _first(source, keyword, LEFT_CONTEXT if excerpt else 0)
     if not excerpt:
@@ -322,7 +339,10 @@ def find(db, event, keyword, *, excerpt=None):
     if not hit:
         return None if keyword else {excerpt: ''}
     text, clipped = _window(source, offset, hit)
-    return {excerpt + '_preview' if clipped else excerpt: text}
+    result = {excerpt + '_preview' if clipped else excerpt: text}
+    if with_offset:
+        result['match_offset'] = offset + hit.start()
+    return result
 
 
 def passage(db, event, keyword, *, draft=False):

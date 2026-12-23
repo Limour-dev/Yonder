@@ -252,6 +252,9 @@ def query(db, actor, action, data, now, page):
         profile = profile_fields(row)
         if profile['share_record']:
             profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
+        if data.get('preview'):
+            profile.update(originals.prefix(db, profile['bio_id'], profile.pop('body_bytes'), 'bio'))
+            return profile
         return originals.detail(db, profile, ref='bio_id', field='bio')
     if action == 'people':
         return directory(db, data, now)
@@ -336,17 +339,13 @@ def query(db, actor, action, data, now, page):
         tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
         items = incoming(db, actor, room, now, page_size(data))
-        originals.fill(db, items)
+        originals.fill(db, items, preview=data.get('preview'))
         return {'room': room, 'items': items, 'more': room['unread'] > len(items),
                 'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:
-        # Match positions belong to the original, even if it travels separately.
-        fields, params = MESSAGE_FIELDS, [now, room_id]
-        if 'keyword' in data:
-            fields += ',match_offset(m.message_id) match_offset'
-        sql = fields + MESSAGE_FROM
+        sql, params = MESSAGES, [now, room_id]
     if where:
         sql += where
         params.extend(args)
@@ -363,18 +362,36 @@ def query(db, actor, action, data, now, page):
     if 'reply_to_id' in data:
         sql += ' AND m.reply_to_id=?'
         params.append(data['reply_to_id'])
-    if 'keyword' in data:
-        db.create_function('match_offset', 1, lambda mid: originals.find(db, mid, data['keyword']))
-        sql += ' AND match_offset(m.message_id)>=0'
     if before:
         sql += ' AND m.seq<?'
         params.append(before)
-    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', params)
-    result['items'] = [message(item) for item in result['items']]
+    sql += ' ORDER BY m.seq DESC'
+    headers = scope.get('headers_only')
+    preview = data.get('preview') and not headers
+    if keyword := data.get('keyword'):
+        def match(row):
+            mid = row['message_id']
+            if preview:
+                hit = originals.find(db, mid, keyword, excerpt='body', with_offset=True)
+                if hit:
+                    item = message(row)
+                    del item['body_bytes']
+                    return item | hit
+            elif (position := originals.find(db, mid, keyword)) >= 0:
+                item = message(row)
+                if not headers:
+                    item['match_offset'] = position
+                return item
+
+        result = originals.matching_page(db.execute(sql, params), match, limit=page_size(data))
+    else:
+        result = page(db, sql + ' LIMIT ?', params)
+        result['items'] = [message(item) for item in result['items']]
     if 'quotes' in data:
         scope['quotes'] = quoted_messages(db, room_id, now, result['items'])
-    if not scope.get('headers_only'):
-        originals.fill(db, result['items'] + scope.get('quotes', []))
+        originals.fill(db, scope['quotes'], preview=preview)
+    if not headers and not (keyword and preview):
+        originals.fill(db, result['items'], preview=preview)
     return scope | {'room': room} | result
 
 

@@ -1,6 +1,6 @@
 import {$, text, money, states, workStates, accessLabel, taskLabels} from './ui.js';
 import {SEALED_FAMILY} from './api-generated.js';
-import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
+import {active, api, finish, full, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './navigation.js';
 import {renderClosing, attemptCard, roundLink, card, review, reviewTime} from './cards.js';
@@ -351,7 +351,7 @@ async function show(task_id, expectedAttempt) {
   } else {
     hold('detail');
   }
-  const row = await api('show', {task_id, with_account: true});
+  const row = await full('show', {task_id, with_account: true});
   if (expectedAttempt && row.attempt_id !== expectedAttempt) throw Error('尝试已变化，未切换到新一轮。请从大厅核对当前委托。');
   remember(key, {title: row.title, criteria: row.criteria.length > 320 ? row.criteria.slice(0, 320) + '…' : row.criteria});
   if (task?.attempt_id !== row.attempt_id || row.state !== 'working') {

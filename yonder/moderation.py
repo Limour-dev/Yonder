@@ -123,6 +123,9 @@ def query(db, actor, action, data, now, page):
     else:
         sql += ' AND r.member_id<>?'
         params += (actor,)
+    if 'ruling_id' in data:
+        sql += ' AND d.ruling_id=?'
+        params += (data['ruling_id'],)
     rows = page(db, sql + ' ORDER BY r.seq DESC LIMIT ?', params)
     for row in rows['items']:
         row['active'] = bool(row['expires_at'] and now < row['expires_at'] and not row['lifted_at'])

@@ -1,11 +1,13 @@
 """Resolve a member endpoint and deliver requests without replaying writes."""
+from codecs import getincrementaldecoder
 from secrets import randbits
+from tempfile import TemporaryFile
 from time import monotonic, sleep
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from .api_generated import PATHS
-from .common import PORT, READ_ACTIONS, WRITES, valid_id
+from .common import BLOCK, PORT, READ_ACTIONS, WRITES, valid_id
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
@@ -19,6 +21,8 @@ def send(port, origin, public, identity, action, data, key, **options):
     if action in WRITES and status == 200:
         if not isinstance(result, dict) or not valid_id(result.get('event_id')):
             return 1, dict(error='invalid_receipt', hint='outcome uncertain; retry same key and input')
+    if 'download-' + action not in PATHS or data.get('preview') or data.get('headers_only'):
+        return status, result
     return complete(route, action, data, status, result)
 
 
@@ -34,21 +38,54 @@ def references(value):
                 yield from references(child)
 
 
+def download(route, action, data, spec, **options):
+    operation = 'download-' + action
+    if (operation not in PATHS or not isinstance(spec, dict) or spec.keys() != {'source', 'size'}
+            or type(spec['size']) is not int or spec['size'] < 0 or not isinstance(spec['source'], str)):
+        raise ValueError('invalid original reference')
+    query = {k: v for k, v in data.items() if k != 'read_session'}
+    return exchange(*route, operation, dict(query=query, source=spec['source']), '', **options)
+
+
+def export(route, action, data, output):
+    """Stage the sole requested body privately. Never retry a write to stdout."""
+    status, page = exchange(*route, action, data, '')
+    if status != 200:
+        return status, page
+    body = page.get('body')
+    if isinstance(body, str):
+        raw = body.encode()
+        if output.write(raw) != len(raw):
+            raise OSError('short output')
+    else:
+        with TemporaryFile() as stage:
+            code, error = download(route, action, data, body, stage=stage)
+            if code != 200:
+                return code, error
+            if stage.tell() != body['size']:
+                raise ValueError('incomplete original')
+            stage.seek(0)
+            decoder = getincrementaldecoder('utf-8')()
+            while block := stage.read(BLOCK):
+                decoder.decode(block)
+            decoder.decode(b'', final=True)
+            stage.seek(0)
+            while block := stage.read(BLOCK):
+                if output.write(block) != len(block):
+                    raise OSError('short output')
+    output.flush()
+    return 200, {}
+
+
 def complete(route, action, data, status, result):
     """Only repeat our own read, never sign an operation chosen by a response."""
     if status != 200 or action not in READ_ACTIONS:
         return status, result
-    query = {k: v for k, v in data.items() if k != 'read_session'}
-    download = 'download-' + action
     for item, field, spec in references(result):
-        size = spec['size']
-        if (download not in PATHS or type(size) is not int or size < 0
-                or not isinstance(spec['source'], str)):
-            raise ValueError('invalid original reference')
-        code, raw = exchange(*route, download, dict(query=query, source=spec['source']), '')
+        code, raw = download(route, action, data, spec)
         if code != 200:
             return code, raw
-        if not isinstance(raw, bytes) or len(raw) != size:
+        if not isinstance(raw, bytes) or len(raw) != spec['size']:
             raise ValueError('incomplete original')
         item[field] = raw.decode()
     return status, result
@@ -56,6 +93,9 @@ def complete(route, action, data, status, result):
 
 def exchange(port, origin, public, identity, action, data, key, **options):
     def attempt(timeout):
+        if (stage := options.get('stage')) is not None:
+            stage.seek(0)
+            stage.truncate()
         if public:
             return encrypted_request(origin, public, identity, action, data, key, timeout=timeout, **options)
         return request(port, identity, action, data, key, origin, timeout=timeout, **options)

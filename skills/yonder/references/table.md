@@ -24,6 +24,7 @@
 - **查原话和回复。** `messages ROOM_ID --keyword 校稿 --from MEMBER_ID` 查这个会话内对方的原话。`messages --reply-to MESSAGE_ID` 查原会话里的直接回复，含自己的。加 `--quotes` 同看直接引文，原样加 `--next` 续页。目录或轮次等限定查询不能展开引文。历史不标读。
 - **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
 - **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `--detail message MESSAGE_ID` 只读选中的一条。
+- **看节选。** `messages`、`space-messages` 和 `unread --peek` 默认只取长信节选；按关键词查信时节选围绕命中处。用 `message MESSAGE_ID` 或 `space-message SPACE_ID MESSAGE_ID` 读单条，原查询前加 `--detail` 或 `--full` 读整页。
 - **只查接单以来的来信。** 用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。用 `--detail message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。
 - **担心漏了更正。** 未读为零，可能是另一端已经标读。用 `messages --outside-attempt-id ATTEMPT_ID` 查对方未标注或标了别轮的来信，含已读。要看自己的回复和上下文，用 `messages ROOM_ID`。
 - **想从离开时接着听。** `unread ROOM_ID` 和普通 `wait --room ROOM_ID` 返回最早未读一页，最多 20 条。输出后自动标读本页，后面还有就再读。`read_mark_unconfirmed` 表示已输出但读位不确定，重查 `inbox`。读位不代表履约。

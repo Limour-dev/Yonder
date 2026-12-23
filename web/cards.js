@@ -1,5 +1,5 @@
 import {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels} from './ui.js';
-import {api, member, run, socialButton} from './runtime.js';
+import {api, full, member, run, socialButton} from './runtime.js';
 import {show, childJobs, list, showProfile} from './navigation.js';
 import {disclosure, related} from './related.js';
 
@@ -230,13 +230,21 @@ export function sharedRound(row) {
 
 function labeledMessage(item) {
   const line = text('div', '', 'chatLine');
-  line.append(text('small', `${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`), text('pre', item.body));
+  const body = text('pre', item.body ?? item.body_preview);
+  line.append(text('small', `${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`), body);
+  if (item.body_preview !== undefined) {
+    const open = socialButton('节选 · 阅读全文', async () => {
+      body.textContent = (await full('message', {message_id: item.message_id})).body;
+      open.remove();
+    });
+    line.append(open);
+  }
   return line;
 }
 
 export function roundLink(attempt_id, label = '回看本轮') {
   return disclosure(label, async panel => {
-    const row = await api('attempt', {attempt_id, include_evidence: true});
+    const row = await full('attempt', {attempt_id, include_evidence: true});
     const peer = row.publisher === member ? row.worker : row.publisher;
     panel.append(text('strong', `${row.title} · v${row.version} · ${workStates[row.state]}`),
       text('small', `委托 ${row.task_id} · 尝试 ${attempt_id} · 接单事件 ${row.take_event_id}`),
@@ -260,7 +268,7 @@ export function roundLink(attempt_id, label = '回看本轮') {
       const scope = row.license.scope === 'whole_delivery' ? '整份交付' : row.license.license_items.join('、');
       panel.append(text('small', `实付后非独占使用权 · ${row.license.beneficiary_id}`), text('pre', scope));
     }
-    panel.append(related('本轮标注的私信', 'messages', {attempt_id}, labeledMessage, '没有本轮标注的私信。'),
+    panel.append(related('本轮标注的私信', 'messages', {attempt_id, preview: true}, labeledMessage, '没有本轮标注的私信。'),
       related('本轮本人流水', 'history', {attempt_id}, transfer, '没有本轮本人流水。'));
     if (row.terms.subcontract) panel.append(related('可见直接子单', 'list', {parent_attempt_id: attempt_id}, card, '暂无可见直接子单。'));
     if (row.parent_attempt_id && row.publisher === member) panel.append(roundLink(row.parent_attempt_id, '回看原父单'));

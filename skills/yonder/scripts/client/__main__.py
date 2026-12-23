@@ -21,7 +21,7 @@ from .transport import TransportError
 def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     parser = parser_class(description=__doc__)
     output = parser.add_mutually_exclusive_group()
-    parser.set_defaults(view='scene' if skill else 'full')
+    parser.set_defaults(view='scene' if skill else 'json')
     output.add_argument('--brief', dest='view', action='store_const', const='brief',
                         help='short IDs and summary JSON')
     output.add_argument('--full', dest='view', action='store_const', const='full',
@@ -64,14 +64,14 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     return parser
 
 
-def run(data, *, compact=False, detail=False, after_output=None):
+def run(data, *, compact=False, detail=False, after_output=None, text_output=None):
     try:
-        return execute(data.copy(), compact, detail, after_output)
+        return execute(data.copy(), compact, detail, after_output, text_output)
     except cli_request.InvalidRequest as err:
         return 400, err.result
 
 
-def execute(data, compact, detail, after_output):
+def execute(data, compact, detail, after_output, text_output):
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
                                key_arg if key_arg is not None else os.getenv('YONDER_KEY'),
@@ -226,6 +226,8 @@ def execute(data, compact, detail, after_output):
         if action == 'send':
             return finish((400, err.result))
         raise
+    if text_output is not None:
+        return client_rpc.export((port, origin, public, member), action, data, text_output)
     if action == 'draft' and 'compare_draft_id' in data:
         base = data.pop('compare_draft_id')
         status, old = send(member, action, data | dict(draft_id=base), '')
@@ -241,6 +243,7 @@ def execute(data, compact, detail, after_output):
         peek = data.pop('peek', False)
         if compact and peek:
             data['page_size'] = 5
+            data['preview'] = True
         status, result = send(member, action, data, key)
         if status == 200 and not peek:
             cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
@@ -271,8 +274,10 @@ def execute(data, compact, detail, after_output):
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     if detail and action == 'attempt':
         data['include_evidence'] = True
-    if compact and action in ('discussion', 'show', 'attempt'):
-        data['preview'] = True
+    if compact and action in ('messages', 'space-messages', 'discussion', 'show', 'attempt',
+                              'failures', 'reports', 'restrictions'):
+        if not data.get('headers_only') and not data.get('include_evidence'):
+            data['preview'] = True
     if 'before' in data and data['before'] is None:
         del data['before']
     if compact and (page or action in ('discussion-unread', 'situation')):
@@ -284,13 +289,18 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
+    if action == 'attempt' and view == 'scene' and data.get('include_evidence'):
+        view = 'detail'
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action == 'draft' and data.pop('text')
     after_output = []
     try:
-        status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail', after_output=after_output)
+        if view == 'full' and action == 'attempt':
+            data['include_evidence'] = True
+        status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail',
+                             after_output=after_output, text_output=sys.stdout.buffer if text else None)
     except StateConflict as err:
         status = 1
         result = {'error': 'member_state_conflict', 'hint': f'{err}; run doctor to verify KEY and HOME (0700), member.key (0600)'}
@@ -304,7 +314,10 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
-    stream.buffer.write(result['body'].encode() if text and status == 200 else cli_output.output(action, result, view, scene))
+    if not (text and status == 200):
+        payload = cli_output.output(action, result, view, scene)
+        if stream.buffer.write(payload) != len(payload):
+            return 1
     if status in (200, 207) and after_output:
         stream.buffer.flush()
         try:

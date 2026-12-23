@@ -1,5 +1,5 @@
 import {$, text, money} from './ui.js';
-import {api, hold, member, run, write} from './runtime.js';
+import {api, full, socialButton, hold, member, run, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 
 // Never request the moderation queue, even if this member is a reviewer.
@@ -7,7 +7,7 @@ $('reports').onclick = () => run(() => loadSafety('restrictions'));
 $('delegations').onclick = () => run(() => loadSafety('delegations'));
 async function loadSafety(action, before) {
   hold('market');
-  const info = await api(action, {with_account: true, before});
+  const info = await api(action, {with_account: true, before, preview: action === 'restrictions' || undefined});
   view('market');
   renderAccount(info.account, info.wallet);
   const grants = action === 'delegations';
@@ -45,10 +45,20 @@ $('reportMember').onsubmit = event => {
 function restrictionCard(node, row) {
   const status = row.active ? '生效中' : row.lifted_at ? '已解除' : '已到期';
   node.append(text('strong', `${row.scope === 'social' ? '社交' : '新交易'}限制 · ${status}`),
-    text('small', `决定 ${row.ruling_id} · 到期 ${row.expires_at}`), text('pre', row.reason));
-  if (row.appeal) node.append(text('pre', `申诉：${row.appeal}`));
+    text('small', `决定 ${row.ruling_id} · 到期 ${row.expires_at}`), text('pre', row.reason ?? row.reason_preview));
+  const appeal = row.appeal ?? row.appeal_preview;
+  const lift = row.lift_reason ?? row.lift_reason_preview;
+  if (appeal) node.append(text('pre', `申诉：${appeal}`));
   else if (row.active) node.append(text('small', `到期前可申诉一次，不暂停限制。本人 CLI 可申诉 · 裁定 ${row.ruling_id}`));
-  if (row.lift_reason) node.append(text('pre', `解除理由：${row.lift_reason}`));
+  if (lift) node.append(text('pre', `解除理由：${lift}`));
+  if (row.reason_preview || row.appeal_preview || row.lift_reason_preview) {
+    node.append(socialButton('节选 · 阅读本项原件', async () => {
+      const {items} = await full('restrictions', {ruling_id: row.ruling_id});
+      if (!items.length) throw Error('找不到本项限制，请刷新。');
+      node.replaceChildren();
+      restrictionCard(node, items[0]);
+    }));
+  }
 }
 
 function grantCard(node, row) {

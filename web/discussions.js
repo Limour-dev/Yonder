@@ -1,6 +1,6 @@
 // Discussion pages replace one another: never append a new snapshot to stale posts.
 import {$, text} from './ui.js';
-import {api, member, run, socialButton, write} from './runtime.js';
+import {api, full, member, run, socialButton, write} from './runtime.js';
 import {articleBody} from './reader.js';
 
 const kinds = {general: '一般讨论', question: '提问', addition: '补充', challenge: '质疑', verification: '验证'};
@@ -120,7 +120,8 @@ export async function listDiscussions(article_id, before) {
       text('small', `文献 ${topic.article_id} · 话题 ${topic.discussion_id}`));
     if (topic.paragraph) card.append(text('small', `首帖批注第 ${topic.paragraph} 段`));
     const actions = text('div', '', 'row');
-    actions.append(socialButton('打开话题', () => readDiscussion(topic.discussion_id)), copyId('话题', topic.discussion_id));
+    actions.append(socialButton('浏览节选', () => readDiscussion(topic.discussion_id, false, undefined, true)),
+      socialButton('打开完整话题', () => readDiscussion(topic.discussion_id)), copyId('话题', topic.discussion_id));
     if (!article_id) actions.append(articleButton(topic.article_id));
     card.append(actions);
     topics.append(card);
@@ -145,14 +146,16 @@ export function postHit(item) {
   return card;
 }
 
-export async function readDiscussion(id, single = false, before) {
+export async function readDiscussion(id, single = false, before, preview = false) {
   library.beginRead('', id);
-  const topic = single ? await api('discussion-post', {post_id: id}) : await api('discussion', {discussion_id: id, before});
+  const topic = single ? await full('discussion-post', {post_id: id})
+    : preview ? await api('discussion', {discussion_id: id, before, preview: true})
+              : await full('discussion', {discussion_id: id, before});
   const {article_id, discussion_id} = topic;
   $('articleId').value = article_id;
   const header = text('div', '', 'row');
   header.append(text('strong', `${kinds[topic.kind]} · 话题 ${discussion_id}`), copyId('话题', discussion_id),
-    socialButton(single ? '查看完整话题' : '刷新话题', () => readDiscussion(discussion_id)));
+    socialButton(single || preview ? '查看完整话题' : '刷新话题', () => readDiscussion(discussion_id)));
   if (single) header.append(socialButton('刷新发言', () => readDiscussion(id, true)));
   header.append(socialButton('本话题未读', () => discussionUnread(discussion_id)));
   const source = text('div', '', 'row');
@@ -170,7 +173,7 @@ export async function readDiscussion(id, single = false, before) {
     posts.append(postCard(topic, topic.opening));
     if (topic.items.length) posts.append(text('strong', before ? '更早的回复' : '回复 · 最新在前'));
     for (const reply of topic.items) posts.append(postCard(topic, reply));
-    if (topic.next_before) posts.append(socialButton('更早回复', () => readDiscussion(id, false, topic.next_before)));
+    if (topic.next_before) posts.append(socialButton('更早回复', () => readDiscussion(id, false, topic.next_before, preview)));
   }
   library.show(header, source, posts);
 }
@@ -181,7 +184,8 @@ function postCard(topic, post) {
   const role = reply_to_id ? `回复 ${post.reply_to_author_id} · ${reply_to_id}` : '首帖';
   card.append(text('strong', `${credit(post, topic.article_author_id)} · ${role}`),
     text('small', `发言 ${post_id} · ${new Date(post.posted_at).toLocaleString()}`),
-    post.withdrawn ? text('p', '发言已撤下') : articleBody(post.body));
+    post.withdrawn ? text('p', '发言已撤下') : articleBody(post.body ?? post.body_preview));
+  if (post.body_preview !== undefined) card.append(socialButton('节选 · 阅读全文', () => readDiscussion(post_id, true)));
   if (post.withdrawn) library.removePost(post_id);
   if (reply_to_id) card.append(socialButton('查看回复对象', () => readDiscussion(reply_to_id, true)));
   if (post.cite_article_status === 'withdrawn') library.removeArticle(cite_article_id);

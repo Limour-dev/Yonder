@@ -11,7 +11,6 @@ from .parameters import MAX_TERM_SECONDS, page_size
 from .settlement import license_beneficiary
 from .task_state import execution_clock_ok, next_extension, visible_task, windows
 
-TERM_PREVIEW_CHARS = 160
 
 
 def eligibility_status(db, actor, row, terms, now, limit):
@@ -220,8 +219,8 @@ def query(db, actor, action, data, now, page, *, funds=None):
         if data.get('preview'):
             result['preview'] = True
             for name, (ref, left, right) in fields.items():
-                text = originals.portion(db, ref, right, left, 4 * (TERM_PREVIEW_CHARS + 1))
-                result[name] = text[:TERM_PREVIEW_CHARS] + ('…' if len(text) > TERM_PREVIEW_CHARS else '')
+                text, clipped = originals.excerpt_prefix(db, ref, right, left)
+                result[name] = text + ('…' if clipped else '')
         else:
             originals.named(result, fields)
         if notes:

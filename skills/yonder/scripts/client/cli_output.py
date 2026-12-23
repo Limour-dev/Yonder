@@ -24,19 +24,9 @@ def page(result, action):
             for key in ('can_cancel', 'can_decline_priority'):
                 if not item.get(key):
                     item.pop(key, None)
-        for key in ('body', 'criteria', 'reason', 'appeal', 'lift_reason'):
-            preview(item, key)
         for key in list(item):
             if item[key] is None:
                 del item[key]
-
-
-def preview(item, key):
-    if isinstance(item.get(key), str) and len(item[key]) > 160:
-        if key == 'body' and 'message_id' in item:
-            item.update(body_chars=len(item[key]), body_lines=len(item[key].splitlines()))
-        start = max(0, item.get('match_offset', 0) - 48) if key == 'body' else 0
-        item[key + '_preview'] = item.pop(key)[start:start + 160]
 
 
 def omit_evidence(obj):

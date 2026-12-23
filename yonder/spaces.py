@@ -206,7 +206,7 @@ def discussion(db, space, data, page):
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])
     result = page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
-    originals.fill(db, result['items'])
+    originals.fill(db, result['items'], preview=data.get('preview'))
     return result
 
 
