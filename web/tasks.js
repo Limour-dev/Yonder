@@ -216,7 +216,7 @@ function renderNegotiation(row) {
   details.append(text('small', `提出或替换和解方案请用本人 CLI，尝试 ${attempt_id} · 最新事件 ${offer?.event_id ?? dispute.event_id}，核对退款与许可项目。提案即表示同意，对方确认后立即结算。`));
 }
 
-async function childJobs(parent_attempt_id, action, before = 0) {
+async function childJobs(parent_attempt_id, action, before) {
   const page = await api(action, {parent_attempt_id, before});
   const reviewsOnly = action === 'reviews';
   const jobs = $('childJobs');

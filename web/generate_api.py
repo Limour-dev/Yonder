@@ -61,7 +61,6 @@ def generate(api):
 
     protocol = fields('protocol', response=True)
     spec = {k: v['default'] for k, v in protocol.items() if 'default' in v}
-    originals = {k: field for k, field in spec['original_fields'].items() if k in ops}
     schemes = api['components']['securitySchemes']
     proof_name, = [k for k, s in schemes.items() if s['type'] == 'apiKey' and s['in'] == 'header'
                    and s['name'].lower() == 'authorization']
@@ -89,17 +88,28 @@ def generate(api):
         if headers:
             raise ValueError(f'unexpected required parameters for {name}')
     key_header, = keys
-    inputs = set()
-    for name in originals:
-        upload = api['paths'][paths[name]]['put']
-        if (upload['operationId'] != 'upload-' + name or upload.get('security') != [proof]
-                or 'text/plain' not in upload['requestBody']['content']):
+    originals = {}
+    uploads = {'upload-' + name for name in writes}
+    for path, methods in api['paths'].items():
+        upload = methods.get('put', {})
+        operation = upload.get('operationId')
+        if operation not in uploads:
+            continue
+        name = operation.removeprefix('upload-')
+        headers = [(p['in'], p['name']) for p in upload.get('parameters', []) if p.get('required')]
+        form = upload['requestBody']['content'].get('multipart/form-data', {})
+        encoding = {k: v['contentType'] for k, v in form.get('encoding', {}).items()}
+        if (operation in paths or not re.fullmatch('/[a-z0-9-]+(?:/[a-z0-9-]+)*', path)
+                or upload.get('security') != [proof] or headers != [('header', key_header)]
+                or encoding != {'metadata': 'application/json', 'original': 'text/plain'}):
             raise ValueError(f'unsupported upload for {name}')
-        headers = {p['name'] for p in upload['parameters'] if p['in'] == 'header' and p.get('required')}
-        headers.remove(key_header)
-        header, = headers
-        inputs.add(header)
-    input_header, = inputs
+        parts = resolve(form['schema'])
+        metadata = resolve(parts['properties']['metadata'])
+        digest, = [k for k in metadata['required'] if metadata['properties'][k].get('format') == 'sha256']
+        if (set(parts['required']) != {'metadata', 'original'} or parts['properties']['original'].get('format') != 'binary'
+                or digest not in fields(name)):
+            raise ValueError(f'unsupported metadata for {name}')
+        paths[operation], originals[name] = path, digest
     downloads = {'download-' + action for action in reads}
     for path, methods in api['paths'].items():
         op = methods.get('post', {})
@@ -118,7 +128,7 @@ def generate(api):
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
                      WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),
-                     PROOF_SCHEME=spec['proof_scheme'], INPUT_HEADER=input_header,
+                     PROOF_SCHEME=spec['proof_scheme'],
                      SIGNATURE_DOMAIN=spec['signature_domain'], ORIGINAL_FIELDS=originals,
                      INVITE_ALPHABET=spec['invite_alphabet'], INVITE_PATTERN=pattern(fields('join')['invite']),
                      ID_PATTERN=pattern(wait['node_id']), PORT=spec['port'],

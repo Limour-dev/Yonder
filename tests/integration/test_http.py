@@ -100,8 +100,7 @@ class Web(SerialClientCase):
         status, reply, _ = self.http('/v1/post', headers=headers, method='OPTIONS')
         self.assertEqual((status, reply['Access-Control-Allow-Origin']), (200, origin))
         self.assertIsNone(reply['Access-Control-Allow-Credentials'])
-        upload = headers | {'Access-Control-Request-Method': 'PUT',
-                            'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key,yonder-input'}
+        upload = headers | {'Access-Control-Request-Method': 'PUT'}
         self.assertEqual(self.http('/v1/post', headers=upload, method='OPTIONS')[0], 200)
         for extra in ({'Origin': origin + '/path'}, {'Origin': 'null'}, {'Origin': 'http://remote.example'},
                       {'Access-Control-Request-Method': 'PATCH'},

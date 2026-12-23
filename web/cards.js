@@ -209,7 +209,7 @@ function attemptCard(row, currentLink) {
     for (const [action, label] of [['postings', '未交付'], ['reviews', '待验收与异议'], ['outcomes', '结案']]) {
       const button = text('button', `本轮子单 · ${label}`, 'quiet');
       button.dataset.children = action;
-      button.onclick = () => run(() => list(action, 0, {parent_attempt_id}));
+      button.onclick = () => run(() => list(action, {parent_attempt_id}));
       links.append(button);
     }
     node.append(links, text('small', `本人 CLI 可查分包总支出 · 父尝试 ${parent_attempt_id}`));
@@ -228,7 +228,7 @@ function closingTransfers(node, event_id) {
   toggle.onclick = () => run(async () => {
     if (rows.hidden) {
       // A single closing event has at most one page of transfers; history filters by account owner.
-      const {items, event_totals} = await api('history', {event_id, before: 0});
+      const {items, event_totals} = await api('history', {event_id});
       rows.replaceChildren(...items.map(transfer));
       if (event_totals) rows.prepend(text('p', balanceSummary(event_totals)));
       if (!items.length) rows.append(text('p', '未查到本人流水，请核对结案事件。'));

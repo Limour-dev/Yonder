@@ -66,13 +66,14 @@ class Contract(unittest.TestCase):
         models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
         schema['$ref'] = '#/components/schemas/Nonce'
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
-        protocol = api['paths']['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
-        defaults = models[protocol['$ref'].split('/')[-1]]['properties']
-        for methods in api['paths'].values():
-            for param in methods.get('put', {}).get('parameters', []):
-                if param['name'] == 'Yonder-Input':
-                    param['name'] = 'Changed-Input'
-        defaults['original_fields']['default']['post'] = 'new_content'
+        post = api['paths']['/v1/post']
+        api['paths']['/alternate-upload'] = {'put': post.pop('put')}
+        form = api['paths']['/alternate-upload']['put']['requestBody']['content']['multipart/form-data']
+        parts = models[form['schema']['$ref'].split('/')[-1]]['properties']
+        metadata = models[parts['metadata']['$ref'].split('/')[-1]]
+        for schema in (metadata, body):
+            schema['properties']['new_content'] = schema['properties'].pop('criteria')
+            schema['required'][schema['required'].index('criteria')] = 'new_content'
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
@@ -91,7 +92,7 @@ class Contract(unittest.TestCase):
         self.assertIn('/alternate', target.read_text())
         self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
-        self.assertIn('Changed-Input', target.read_text())
+        self.assertIn('/alternate-upload', target.read_text())
         self.assertIn('new_content', target.read_text())
         if 'rpc.json' in command:
             self.assertIn('/alternate-stream', target.read_text())
@@ -110,6 +111,12 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'unsupported upload for chat', result.stderr)
         upload['security'] = chat['security']
+        form = upload['requestBody']['content']['multipart/form-data']
+        form['encoding']['metadata']['contentType'] = 'text/plain'
+        document.write_text(json.dumps(api))
+        result = subprocess.run(command, cwd=root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        form['encoding']['metadata']['contentType'] = 'application/json'
         # Don't silently grant a bearer to an operation with unknown authentication.
         wait['security'] = [{'Unknown': []}]
         document.write_text(json.dumps(api))

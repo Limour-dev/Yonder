@@ -96,7 +96,7 @@ class PrivateBodies(SerialClientCase):
         self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
         self.start(self.guild, '--rpc-home', home)
         origin = f'http://127.0.0.1:{self.port}'
-        self.assertEqual(self.http('/v1/me', data=b'{}')[0], 415)
+        self.assertEqual(self.http('/v1/me', data=b'{}')[0], 404)
         self.assertEqual(self.http('/')[0], 404)
         headers = {'Content-Type': 'application/octet-stream'}
         for extra, expected in (({'Origin': 'null'}, 403), ({'Content-Encoding': 'gzip'}, 400), ({'Content-Length': '1'}, 400)):

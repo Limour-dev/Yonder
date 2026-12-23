@@ -271,7 +271,9 @@ def execute(data, compact, detail, after_output):
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     if compact and action in ('discussion', 'show'):
         data['preview'] = True
-    if compact and ('before' in data or action in ('discussion-unread', 'situation')):
+    if 'before' in data and data['before'] is None:
+        del data['before']
+    if compact and (page or action in ('discussion-unread', 'situation')):
         data['page_size'] = 5
     return finish(send(member, action, data, key))
 

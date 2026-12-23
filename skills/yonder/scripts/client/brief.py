@@ -10,11 +10,9 @@ import sqlite3
 import stat
 
 from .cli_output import summary
-from .common import ID, ID_CURSORS, ID_ROLES, encode, hex_id, valid_id
+from .common import ID, ID_ROLES, encode, hex_id, valid_id
 from .secret_files import private_file
 
-
-ROLES = ID_ROLES | {'before', 'next_before'}
 
 # A role is not a type: the same member can publish, send and receive.
 KINDS = {
@@ -31,8 +29,6 @@ STABLE = re.compile(r'([A-Z]):([0-9a-f]{16}):(' + ID.pattern + ')')
 
 
 def kind_of(key, action=None):
-    if key in ('before', 'next_before'):
-        key = ID_CURSORS.get(action, key)
     if key == 'reply_to_id':
         return 'P' if action in ('discussion', 'reply-discussion', 'discussion-post', 'search-discussions',
                                  'discussion-links', 'discussion-unread') else 'M'
@@ -41,7 +37,7 @@ def kind_of(key, action=None):
 
 
 def id_field(key):
-    return key.endswith(('_id', '_ids')) or key in ROLES
+    return key.endswith(('_id', '_ids')) or key in ID_ROLES
 
 
 def reference(value):
@@ -152,7 +148,8 @@ class References:
     def page(self, action, data, after_output):
         """Bind continuation to all expanded filters. Don't store the query itself."""
         resume = data.pop('continue_page', False)
-        query = hashlib.sha256(self.scope + encode([action, data | {'before': 0}])).digest()
+        filters = {k: v for k, v in data.items() if k != 'before'}
+        query = hashlib.sha256(self.scope + encode([action, filters])).digest()
         if resume:
             with self.database() as db:
                 row = db.execute('SELECT cursor FROM pages WHERE query=?', (query,)).fetchone()

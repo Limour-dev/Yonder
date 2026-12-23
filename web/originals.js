@@ -32,14 +32,13 @@ export function receipt(value) {
 
 export async function deliver(send, action, data, key) {
   const field = ORIGINAL_FIELDS[action];
-  if (typeof data[field] === 'string' && new Blob([data[field]]).size > 65536) {
-    const bytes = new TextEncoder().encode(data[field]);
-    const hash = await crypto.subtle.digest('SHA-256', bytes);
+  if (typeof data[field] !== 'string') return receipt(await send(action, data, key));
+  const original = new Blob([data[field]], {type: 'text/plain'});
+  if (original.size > 65536) {
+    const hash = await crypto.subtle.digest('SHA-256', await original.arrayBuffer());
     const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
     const metadata = {...data, [field]: digest};
-    // HTTP headers are ASCII and must leave space for the member proof.
-    const header = JSON.stringify(metadata).replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-    if (header.length <= 2048) return receipt(await send(action, metadata, key, {header, bytes}));
+    return receipt(await send(action, metadata, key, original));
   }
   return receipt(await send(action, data, key));
 }

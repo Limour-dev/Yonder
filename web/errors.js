@@ -15,6 +15,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
 
 export function explain(action, data, key, result, {taskMissing, reviewChanged, sourceMissing}) {
   const {error, hint} = result;
+  if (data.before && ['cursor_lost', 'invalid_cursor'].includes(error)) throw Error('翻页位置已失效，请从首页重新查询。');
   if (action === 'post' && data.target_member_id && error === 'invalid_fields') {
     throw Error('请核对委托条款，指定成员须使用本公会其他成员的 ID。');
   }

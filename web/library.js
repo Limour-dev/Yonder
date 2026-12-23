@@ -122,7 +122,7 @@ function citationLabel(link) {
   return relationLabels[link.relation] + place + post;
 }
 
-async function backlinks(article_id, panel, relation = '', before = 0) {
+async function backlinks(article_id, panel, relation = '', before) {
   const query = {article_id, before};
   if (relation) query.relation = relation;
   const page = await api('article-relations', query);
@@ -273,7 +273,7 @@ export function restoreLibrary() {
   return readArticle(id);
 }
 
-async function findArticles({scope = 'all', keyword} = {}, before = 0, key = ++sequence) {
+async function findArticles({scope = 'all', keyword} = {}, before, key = ++sequence) {
   const filters = {scope, keyword};
   const posts = scope === 'posts';
   if (posts && !keyword) return '请输入发言中的关键词，或点「近期讨论」浏览话题。';

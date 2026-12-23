@@ -103,7 +103,7 @@ async function showProfile(member_id, name, origin) {
   view('community');
 }
 
-async function findPeople(keyword = '', before = 0) {
+async function findPeople(keyword = '', before) {
   if (!before) {
     view('community');
     $('keyword').value = keyword;
@@ -180,7 +180,7 @@ function unreadCount(room) {
   }
 }
 
-async function inbox(before = 0) {
+async function inbox(before) {
   $('inboxDiscussions').textContent = '查看讨论未读';
   $('inboxRevisions').textContent = '';
   const page = await api('inbox', {before});
@@ -252,7 +252,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
 async function newConversation(kind, recipient = '', origin) {
   if (origin) {
     hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {member_id: recipient, before: 0}), inbox()]);
+    const [page] = await Promise.all([api('messages', {member_id: recipient}), inbox()]);
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
@@ -269,7 +269,7 @@ $('groupForm').onsubmit = event => {
   }));
 };
 
-async function thread(room_id, {unread = false, before = 0, origin} = {}) {
+async function thread(room_id, {unread = false, before, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};

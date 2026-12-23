@@ -8,6 +8,7 @@ from http.client import HTTPConnection, HTTPSConnection, HTTPException, Incomple
 from ipaddress import ip_address
 import json
 import re
+from secrets import token_hex
 from socket import EAI_AGAIN, gaierror
 from ssl import SSLEOFError, SSLError
 from time import monotonic
@@ -15,8 +16,8 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 from . import rpc, relay_stream
-from .api_generated import AUTH_HEADER, ENVELOPE_HEADER, INPUT_HEADER, KEY_HEADER, ORIGINAL_HEADER, PATHS
-from .common import encode, original_field, rpc_body_size, unique_fields
+from .api_generated import AUTH_HEADER, KEY_HEADER, ORIGINAL_HEADER, PATHS
+from .common import BLOCK, encode, rpc_body_size, unique_fields
 from .secret_files import read_input, require_memory
 from .identity import signed_data
 
@@ -121,15 +122,28 @@ def remaining(deadline):
     return seconds
 
 
-def prepare(action, data, source):
-    if source is None:
-        return action, data, None
+def multipart(metadata, source, *, encrypted=False):
+    """Length-delimited multipart, streaming the exact bytes covered by the proof."""
+    boundary = token_hex(24)
+
+    def part(name, media):
+        return (f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"; filename="{name}"\r\n'
+                f'Content-Type: {media}\r\n\r\n').encode('ascii')
+
+    binary = 'application/octet-stream'
+    prefix = (part('metadata', binary if encrypted else 'application/json') + metadata + b'\r\n' +
+              part('original', binary if encrypted else 'text/plain'))
+    suffix = f'\r\n--{boundary}--\r\n'.encode('ascii')
+    length = len(prefix) + source.seek(0, 2) + len(suffix)
     source.seek(0)
-    # Leave room for the member proof and encrypted envelope in HTTP headers.
-    # Large structured metadata belongs in an ordinary JSON request instead.
-    if len(json.dumps(data)) > 2048:
-        return action, data | {original_field(action): read_input(source).decode()}, None
-    return 'upload-' + action, data, source
+
+    def chunks():
+        yield prefix
+        while block := source.read(BLOCK):
+            yield block
+        yield suffix
+
+    return chunks(), {'Content-Type': f'multipart/form-data; boundary={boundary}', 'Content-Length': str(length)}
 
 
 def site_headers(origin):
@@ -195,8 +209,9 @@ class RelayLink:
 
 
 def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15, source=None):
+    if source is not None:
+        action = 'upload-' + action
     path = PATHS[action]
-    action, data, source = prepare(action, data, source)
     deadline = monotonic() + timeout
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
@@ -228,10 +243,8 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
         if source is None:
             connection.request('POST', path, encode(data), headers)
         else:
-            headers.update({INPUT_HEADER: json.dumps(data), 'Content-Type': 'text/plain; charset=utf-8',
-                            'Content-Length': str(source.seek(0, 2))})
-            source.seek(0)
-            connection.request('PUT', path, source, headers)
+            body, form = multipart(encode(data), source)
+            connection.request('PUT', path, body, headers | form)
         response = connection.getresponse()
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
@@ -249,17 +262,17 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
 
 
 def encrypted_request(origin, public, member, action, data, key, *, timeout=15, source=None):
-    action, data, source = prepare(action, data, source)
+    if source is not None:
+        action = 'upload-' + action
+        source.seek(0)
     deadline = monotonic() + timeout
 
     def exchange(path, body, *, envelope=None, limit=None):
         headers = {'Content-Type': 'application/octet-stream'}
         if envelope is not None:
-            headers[ENVELOPE_HEADER] = b64encode(envelope).decode()
-            headers['Content-Length'] = str(body.tell())
-            body.seek(0)
+            body, headers = multipart(envelope, body, encrypted=True)
         with _connection(origin, timeout=remaining(deadline)) as connection:
-            connection.request('PUT' if envelope else 'POST', PATHS[path], body, headers)
+            connection.request('PUT' if envelope is not None else 'POST', PATHS[path], body, headers)
             response = connection.getresponse()
             if response.status != 200:
                 raise ValueError('invalid RPC response')
@@ -278,5 +291,5 @@ def encrypted_request(origin, public, member, action, data, key, *, timeout=15, 
         with TemporaryFile() as ciphertext:
             envelope, reply_key = rpc.pack(public, challenge, proof, action, data, key,
                                            source=source, ciphertext=ciphertext)
-            response, original = exchange('rpc', ciphertext, envelope=envelope)
+            response, original = exchange('rpc-upload', ciphertext, envelope=envelope)
     return rpc.unpack(reply_key, challenge, response, original=original)

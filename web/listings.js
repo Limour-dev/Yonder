@@ -105,7 +105,7 @@ function renderCollaboration(snapshot) {
 }
 
 function renderLobby(snapshot) {
-  renderList('list', 0, snapshot.tasks);
+  renderList('list', snapshot.tasks);
   renderAccount(snapshot, snapshot.wallet);
   renderDirected(snapshot.opportunities);
   renderClaimReminders(snapshot.review_windows);
@@ -145,11 +145,11 @@ $('findTasks').onsubmit = event => {
     if (!input.name || !input.value.trim()) continue;
     filters[input.name] = input.type === 'number' ? input.valueAsNumber : input.value.trim();
   }
-  run(() => list('list', 0, filters));
+  run(() => list('list', filters));
 };
 $('clearBoard').onclick = () => run(() => list('list'));
 
-async function list(action, before = 0, filters = {}) {
+async function list(action, filters = {}, before) {
   const lobby = action === 'list' && !before && !Object.keys(filters).length;
   const query = action === 'closed' ? 'attempts' : action;
   const data = action === 'closed' ? {before, closed: true} : {before, ...filters};
@@ -164,7 +164,7 @@ async function list(action, before = 0, filters = {}) {
       for (const id of ['directed', 'claimReminders', 'cliReminders', 'workReminder']) $(id).hidden = true;
       $('chatter').replaceChildren(...(page?.chat.public ?? []).map(item => chatLine(item)));
     }
-    renderList(action, before, (lobby ? page?.tasks : page) ?? {items: []}, filters, stale);
+    renderList(action, (lobby ? page?.tasks : page) ?? {items: []}, before, filters, stale);
     if (!stale) renderAccount(page.account, page.wallet);
   });
 }
@@ -189,11 +189,11 @@ function renderListSummary(action, page, incomingOnly) {
   }
 }
 
-function renderList(action, before, page, filters = {}, stale = false) {
+function renderList(action, page, before, filters = {}, stale = false) {
   const {incoming: incomingOnly, parent_attempt_id} = filters;
   if (action === 'disputes') {
     $('offerFilter').textContent = incomingOnly ? '查看全部接单异议' : '只看待回应';
-    $('offerFilter').onclick = () => run(() => list('disputes', 0, incomingOnly ? {} : {incoming: true}));
+    $('offerFilter').onclick = () => run(() => list('disputes', incomingOnly ? {} : {incoming: true}));
   }
   listing = action;
   if (!stale) view('listing', listing);
@@ -237,13 +237,13 @@ function renderList(action, before, page, filters = {}, stale = false) {
     $('items').append(text('p', message));
   }
   $('more').hidden = stale || !page.next_before;
-  $('more').onclick = () => run(() => list(action, page.next_before, filters));
-  $('refresh').onclick = () => run(() => list(action, 0, filters));
+  $('more').onclick = () => run(() => list(action, filters, page.next_before));
+  $('refresh').onclick = () => run(() => list(action, filters));
 }
 
 $('board').onclick = () => run(() => list('list'));
 for (const reason of Object.keys(directed)) {
-  $(reason).onclick = () => run(() => list('opportunities', 0, {reason}));
+  $(reason).onclick = () => run(() => list('opportunities', {reason}));
 }
 $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));

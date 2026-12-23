@@ -5,7 +5,7 @@ import {view, renderAccount} from './account.js';
 // Never request the moderation queue, even if this member is a reviewer.
 $('reports').onclick = () => run(() => loadSafety('restrictions'));
 $('delegations').onclick = () => run(() => loadSafety('delegations'));
-async function loadSafety(action, before = 0) {
+async function loadSafety(action, before) {
   hold('market');
   const info = await api(action, {with_account: true, before});
   view('market');

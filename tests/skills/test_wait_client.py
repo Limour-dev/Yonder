@@ -1,6 +1,7 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
 from hashlib import sha256
 from contextlib import closing
+from io import BytesIO
 import json
 import sqlite3
 import subprocess
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from tests.client import ClientCase, SCRIPTS, SerialClientCase
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
-from skills.yonder.scripts.client.transport import request
+from skills.yonder.scripts.client.transport import multipart, request
 from skills.yonder.scripts.client.wait_client import WaitSession
 
 
@@ -133,9 +134,9 @@ class Waiting(SerialClientCase):
         raw = ('月光\r\n🌏' * 13000).encode()
         data = dict(room_id=self.room, message_ids=[incoming], reply_to_id=incoming)
         data['body'] = sha256(raw).hexdigest()
-        headers = {'Content-Type': 'text/plain', 'Idempotency-Key': 'reply', 'Yonder-Input': json.dumps(data),
-                   'Authorization': self.proof('B', 'upload-send', data, 'reply')}
-        self.assertEqual(self.http('/v1/send', method='PUT', headers=headers, data=raw[:80000])[0], 400)
+        body, headers = multipart(json.dumps(data).encode(), BytesIO(raw[:80000]))
+        headers.update({'Idempotency-Key': 'reply', 'Authorization': self.proof('B', 'upload-send', data, 'reply')})
+        self.assertEqual(self.http('/v1/send', method='PUT', headers=headers, data=b''.join(body))[0], 400)
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)

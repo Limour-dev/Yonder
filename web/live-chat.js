@@ -42,7 +42,7 @@ export function watchChat(page, unread, update) {
       if (signal.aborted) return;
       if (change.status === 'changed') {
         next = unread ? await chatRead('unread', target, signal)
-                      : await chatRead('messages', {...target, before: 0}, signal);
+                      : await chatRead('messages', target, signal);
       }
     } catch (error) {
       if (signal.aborted) return;

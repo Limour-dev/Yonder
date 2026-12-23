@@ -1,5 +1,5 @@
 // Transport owns the challenge and read session, not the signing key.
-import {AUTH_HEADER, CHALLENGE_PATTERN, INPUT_HEADER, KEY_HEADER, PATHS,
+import {AUTH_HEADER, CHALLENGE_PATTERN, KEY_HEADER, PATHS,
         READ_ACTIONS, SESSION_TTL, TOKEN_PATTERN, WRITE_ACTIONS} from './api-generated.js';
 
 async function authorize(origin, sign, action, data, key, signal) {
@@ -12,15 +12,20 @@ async function authorize(origin, sign, action, data, key, signal) {
 }
 
 function post(origin, action, data, authorization, key, signal, keepalive = false, upload) {
-  const headers = {'Content-Type': 'application/json'};
+  const headers = {};
   if (authorization) headers[AUTH_HEADER] = authorization;
   if (key) headers[KEY_HEADER] = key;
+  let body;
   if (upload) {
-    headers['Content-Type'] = 'text/plain; charset=utf-8';
-    headers[INPUT_HEADER] = upload.header;
+    body = new FormData();
+    body.append('metadata', new Blob([JSON.stringify(data)], {type: 'application/json'}));
+    body.append('original', upload);
+  } else {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(data);
   }
   return fetch(origin + PATHS[action], {method: upload ? 'PUT' : 'POST', mode: 'cors', redirect: 'error',
-    credentials: 'omit', referrerPolicy: 'no-referrer', headers, body: upload?.bytes ?? JSON.stringify(data), signal, keepalive});
+    credentials: 'omit', referrerPolicy: 'no-referrer', headers, body, signal, keepalive});
 }
 
 async function original(response, signal) {
@@ -52,8 +57,9 @@ export function memberSession({origin, sign}) {
     if (issue) acquiring = true;
     try {
       const input = issue ? {...data, read_session: true} : data;
-      const proof = await authorize(origin, sign, upload ? 'upload-' + action : action, input, key, signal);
-      const response = await post(origin, action, input, proof, key, signal, false, upload);
+      const operation = upload ? 'upload-' + action : action;
+      const proof = await authorize(origin, sign, operation, input, key, signal);
+      const response = await post(origin, operation, input, proof, key, signal, false, upload);
       if (download && response.ok) return original(response, signal);
       const {access_token, expires_in, ...result} = await response.json();
       signal.throwIfAborted();

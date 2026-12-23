@@ -147,8 +147,8 @@ class Identity(SerialClientCase):
         self.cli('A', 'invite', self.root / 'stale')
         a_session, b_session = self.bearer(), self.bearer('B')
         self.cli('A', 'set-duty', 'invite', b, '--retry', 'transfer')
-        self.assertEqual(self.request(a_session, 'invites', {'before': 0})[0], 403)
-        self.assertEqual(self.request(b_session, 'invites', {'before': 0})[0], 200)
+        self.assertEqual(self.request(a_session, 'invites')[0], 403)
+        self.assertEqual(self.request(b_session, 'invites')[0], 200)
         self.cli('B', 'set-duty', 'budget', b, '--retry', 'denied', error='forbidden')
         self.cli('A', 'set-duty', 'admin', b, '--retry', 'leave')
         self.cli('A', 'set-duty', 'invite', self.joined['member_id'], '--retry', 'takeback', error='forbidden')
@@ -163,8 +163,8 @@ class Identity(SerialClientCase):
         joined = self.cli('B', 'join', 'B', invitation)
         a, b = self.bearer(), self.bearer('B')
         self.assertEqual(self.request(b, 'me')[1]['member_id'], joined['member_id'])
-        self.assertEqual(self.request(b, 'invites', {'before': 0})[0], 403)
-        data = {'before': 0, 'read_session': True}
+        self.assertEqual(self.request(b, 'invites')[0], 403)
+        data = {'read_session': True}
         status, result = self.request(self.proof('B', 'invites', data), 'invites', data)
         self.assertEqual(status, 403)
         self.assertNotIn('access_token', result)

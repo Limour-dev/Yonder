@@ -123,7 +123,7 @@ class TwoClients(SerialClientCase):
         room = self.cli('B', 'group', '校稿组', ids['C'], '--retry', 'team')['room_id']
         plan = ('第七章 🌊\r\n' * 4600 + 'Use draft A?').encode()
         opened = self.cli('C', 'open-poll', room, '目录', '--rule', 'majority', '--quorum', '2',
-                          '--duration-seconds', '3600', '--retry', 'plan', body=plan)
+                          '--duration-seconds', '3', '--retry', 'plan', body=plan)
         poll = opened['poll_id']
         self.cli('A', 'poll', poll, error='not_found')
         due = ('my-polls', '--closing-by', opened['closes_at'])
@@ -146,8 +146,11 @@ class TwoClients(SerialClientCase):
         download = dict(query=query, source=ref['source'])
         self.assertEqual(request(self.port, voter, 'download-poll', download, ''), (200, reason))
         self.assertEqual(request(self.port, member, 'download-poll', download, '')[0], 404)
-        # Advance the read clock without a sleep or a timer scan.
-        result = execute(self.guild, member.handle, 'poll', query, clock=lambda: opened['closes_at'])
+        # Check disclosure after close through the same signed public operation.
+        closes = datetime.fromisoformat(opened['closes_at']).timestamp()
+        time.sleep(max(0, closes - time.time()))
+        status, result = request(self.port, member, 'poll', query, '')
+        self.assertEqual(status, 200)
         self.assertEqual(result['outcome'], 'passed')
         self.assertIn(ref, [vote.get('reason') for vote in result['votes']])
 
@@ -423,7 +426,7 @@ class TwoClients(SerialClientCase):
                 *link, '--retry', 'child']
         post = self.cli('B', *args)
         self.assertFalse(post['jury_ready'])
-        children = self.cli('B', 'postings', '--before', '0')
+        children = self.cli('B', 'postings')
         child, = children['items']
         self.assertEqual((child['task_id'], child['parent_attempt_id']), (post['task_id'], attempt))
         self.assertTrue(child['can_cancel'])
@@ -438,7 +441,7 @@ class TwoClients(SerialClientCase):
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', *abandon, body=note), receipt)
-        record = self.cli('B', 'attempts', '--before', '0')
+        record = self.cli('B', 'attempts')
         self.assertEqual(record['counts']['abandoned'], 1)
         self.assertEqual(record['items'][0]['deposit_returned_g'], receipt['refund_g'])
         self.assertNotIn(note.decode().strip(), str(record))
@@ -463,11 +466,11 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', *args), post)
         self.assertEqual([t['task_id'] for t in self.cli('C', 'list', *link)['items']], [post['task_id']])
         claim = self.cli('C', 'take', post['task_id'], '--version', '1', '--retry', 'take')['attempt_id']
-        active, = self.cli('C', 'work', '--before', '0')['items']
+        active, = self.cli('C', 'work')['items']
         self.assertEqual((active['attempt_id'], active['parent_attempt_id']), (claim, attempt))
         self.assertEqual(self.cli('B', 'work')['total'], 0)
         self.cli('C', 'submit', claim, '--retry', 'submit', body=b'private delivery')
-        delivery, = self.cli('C', 'deliveries', '--before', '0')['items']
+        delivery, = self.cli('C', 'deliveries')['items']
         self.assertEqual((delivery['attempt_id'], delivery['parent_attempt_id'], delivery['deposit_g']),
                          (claim, attempt, 50))
         self.assertNotIn('private delivery', str(delivery))
@@ -482,7 +485,7 @@ class TwoClients(SerialClientCase):
         row = self.cli('A', 'show', post['task_id'])
         self.assertEqual((row['parent_task_id'], row['parent_attempt_id']), (task, attempt))
         self.assertEqual(self.cli('B', 'postings')['total'], 0)
-        closed, = self.cli('B', 'outcomes', '--before', '0')['items']
+        closed, = self.cli('B', 'outcomes')['items']
         self.assertEqual((closed['parent_attempt_id'], closed['state'], closed['publisher_spent_g']),
                          (attempt, 'accepted', 200))
         scoped = self.cli('B', 'outcomes', *link)
@@ -495,7 +498,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'attempts'), record)
         child = self.cli('C', 'attempts')['items'][0]
         self.assertEqual((child['attempt_id'], child['state'], child['worker_reward_g']), (claim, 'accepted', 200))
-        latest, = self.cli('C', 'attempts', '--closed', '--before', '0')['items']
+        latest, = self.cli('C', 'attempts', '--closed')['items']
         self.assertEqual(latest['parent_attempt_id'], attempt)
         self.assertEqual(latest['closing_event_id'], closed['closing_event_id'])
         self.assertNotIn('closing', row)  # A published the parent, not this job.
@@ -667,11 +670,11 @@ class TwoClients(SerialClientCase):
                 '--license-item', '释义', '--retry', 'offer']
         offer = self.cli('A', *args)
         self.check_funds(500, 900, 600)
-        pending = self.cli('A', 'reviews', '--before', '0')
+        pending = self.cli('A', 'reviews')
         self.assertEqual(pending['counts'], {'submitted': 0, 'disputed': 1})
         self.assertEqual(pending['items'][0]['attempt_id'], attempt)
         self.assertNotIn(body, str(pending))
-        incoming = self.cli('B', 'disputes', '--incoming', '--before', '0')
+        incoming = self.cli('B', 'disputes', '--incoming')
         self.assertEqual(incoming['counts'], self.cli('B', 'lobby')['dispute_counts'])
         self.assertEqual(incoming['items'][0]['attempt_id'], attempt)
         for hidden in (body, 'done', offer['event_id'], 'publisher_refund_g'):

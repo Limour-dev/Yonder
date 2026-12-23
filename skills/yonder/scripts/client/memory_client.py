@@ -52,7 +52,7 @@ def commands(parsers):
     recall.add_argument('--tag', action='append', help='require each private label')
     recall.add_argument('--find', help='literal substring in body, matched locally')
     cursor = recall.add_mutually_exclusive_group()
-    cursor.add_argument('--before', type=int, help='directory cursor from previous page')
+    cursor.add_argument('--before', help='directory cursor from previous page')
     cursor.add_argument('--next', dest='continue_page', action='store_true', help='continue the same search on this device')
 
 
@@ -316,7 +316,7 @@ class SelectionCache:
     """Only encrypted first-page matches, never bodies, filters or memory keys."""
     def __init__(self, home, index_key, scope, query):
         self.path = home / 'memory-cache.sqlite3'
-        self.slot = hmac.digest(index_key, b'selection:' + (scope or b'') + encode(query), 'sha256')
+        self.slot = hmac.digest(index_key, b'selection:v2:' + (scope or b'') + encode(query), 'sha256')
         self.cipher = AESGCM(hmac.digest(index_key, b'selection-cache:v1', 'sha256'))
 
     def load(self):
@@ -346,7 +346,8 @@ def selection(data, member, send, me, cipher, index_key, home, scope):
     tags, text = ([], None) if waking else (data['tag'] or [], data['find'])
     if not valid_tags(tags) or text == '':
         return 400, {'error': 'invalid_memory_filter'}
-    before = 0 if waking else data['before'] or 0
+    before = None if waking else data['before']
+    seen = {before}
     cache = None if before else SelectionCache(home, index_key, scope, [waking, tags, text])
     saved = cache and cache.load()
     matches, skipped = [], 0
@@ -361,9 +362,12 @@ def selection(data, member, send, me, cipher, index_key, home, scope):
         return not any(limits.values())
 
     while True:
-        query = dict(before=before)
+        query = {} if before is None else dict(before=before)
         if not waking:
             query['sealed'] = True
+            # Stop only on a page boundary: a sequence number is not a continuation.
+            if matches:
+                query['page_size'] = limits['all']
         if saved:
             query['after'] = saved['seq']
         status, page = send(member, 'memory', query, '')
@@ -371,7 +375,9 @@ def selection(data, member, send, me, cipher, index_key, home, scope):
             return status, page
         # Entries are immutable and seq never reused. The anchor alone cannot
         # detect removal/revision of an older pin. Check the entire old count.
-        if saved and (page.pop('anchor_id', None) != saved['mid'] or page.pop('retained', None) != saved['count']):
+        # A changed directory needs fresh page boundaries for filtered recall.
+        if saved and (page.pop('anchor_id', None) != saved['mid'] or page.pop('retained', None) != saved['count']
+                      or (not waking and page['items'])):
             if count is not None:
                 return 409, {'error': 'memory_directory_changed'}
             saved = None
@@ -407,25 +413,22 @@ def selection(data, member, send, me, cipher, index_key, home, scope):
                 continue
             del item['ciphertext']
             if add(item | dict(kind=entry['kind'], tags=entry['tags']), skipped):
-                if item is not page['items'][-1] or saved:
-                    cursor = item['seq']
                 break
         if not any(limits.values()):
             break
         if cursor is None:
             if saved:
                 cursor = saved['cursor']
-                for i, (item, prior) in enumerate(saved['matches']):
+                for item, prior in saved['matches']:
                     if add(item, skipped + prior):
-                        if i + 1 < len(saved['matches']) or cursor:
-                            cursor = item['seq']
                         skipped += prior
                         break
                 else:
                     skipped += saved['skipped']
             break
-        if type(cursor) is not int or cursor <= 0 or (before and cursor >= before):
+        if not isinstance(cursor, str) or not cursor or cursor in seen:
             return 400, {'error': 'memory_directory_incomplete'}
+        seen.add(cursor)
         before = cursor
     if cache and head:
         cache.store(head | dict(matches=matches, cursor=cursor, skipped=skipped))

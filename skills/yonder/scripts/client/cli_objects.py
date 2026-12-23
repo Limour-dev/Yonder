@@ -53,8 +53,6 @@ def original(home, refs, member, send, ref, after_output):
         return 400, dict(error='unsupported_reference')
     action, field = reader
     data = {field: args['object_id']}
-    if action in ('discussion', 'messages'):
-        data['before'] = 0
     status, result = send(member, action, data, '')
     if status == 200:
         cli_writes.observe(home, refs.scope, action, result, after_output)

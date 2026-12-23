@@ -56,6 +56,8 @@ class Objects(SerialClientCase):
         self.cli('A', '--port', '1', 'search', 'needle', '--next', error='no_next_page')
         last = self.cli('A', 'search', 'needle', '--next')
         self.assertEqual([x['title'] for x in last['items']], ['needle1', 'needle0'])
+        manual = self.cli('A', 'search', 'needle', '--before', first['next_before'])
+        self.assertEqual(manual['items'], last['items'])
         self.cli('A', 'search', 'needle', '--next', error='no_next_page')
         self.assertNotIn(b'needle', (self.home / 'references.sqlite3').read_bytes())
 

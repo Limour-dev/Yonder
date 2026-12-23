@@ -1,15 +1,9 @@
-"""Paginated CLI queries, cursor types and filters."""
+"""Paginated CLI queries, opaque continuations and filters."""
 
 import argparse
 
 from .cli_tasks import label_options
-from .common import ARTICLE_RELATIONS, DISCUSSION, ID_CURSORS, OPPORTUNITY_REASONS
-
-
-def board_cursor(value):
-    if ':' in value:
-        return value  # The node validates the cursor against the requested order.
-    return int(value)
+from .common import ARTICLE_RELATIONS, DISCUSSION, OPPORTUNITY_REASONS
 
 
 def pages(commands):
@@ -56,9 +50,8 @@ def pages(commands):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
-        cursor_type = board_cursor if action == 'list' else str if action in ID_CURSORS else int
         cursor = page.add_mutually_exclusive_group()
-        cursor.add_argument('--before', type=cursor_type, default=0, help='manual next_before from previous page')
+        cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
         if action in ('article-relations', 'discussion-links'):

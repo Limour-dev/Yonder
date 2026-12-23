@@ -50,7 +50,7 @@ function articleButton(id) {
 }
 
 
-export async function discussionUpdates(before = 0) {
+export async function discussionUpdates(before) {
   library.beginRead();
   const page = await api('discussion-updates', {before});
   const header = text('div', '', 'row');
@@ -96,7 +96,7 @@ async function discussionUnread(discussion_id) {
     text('p', `${page.read_post_id ? `已确认到 ${page.read_post_id}` : '尚未确认'}。复查不标已读。`), list);
 }
 
-export async function listDiscussions(article_id, before = 0) {
+export async function listDiscussions(article_id, before) {
   library.beginRead(article_id);
   const page = await api('discussions', article_id ? {article_id, before} : {before});
   if (!page) {
@@ -145,7 +145,7 @@ export function postHit(item) {
   return card;
 }
 
-export async function readDiscussion(id, single = false, before = 0) {
+export async function readDiscussion(id, single = false, before) {
   library.beginRead('', id);
   const topic = single ? await api('discussion-post', {post_id: id}) : await api('discussion', {discussion_id: id, before});
   const {article_id, discussion_id} = topic;

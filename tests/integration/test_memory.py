@@ -16,7 +16,7 @@ class MemoryCache(GuildTest):
         def send(member, action, data, key):
             page = self.call(member, action, data, key)
             if action == 'memory':
-                self.assertFalse(set(data) - {'before', 'sealed', 'after'})
+                self.assertFalse(set(data) - {'before', 'sealed', 'after', 'page_size'})
                 calls.append(len(page['items']))
             return 200, page
 
@@ -56,3 +56,16 @@ class MemoryCache(GuildTest):
         self.assertFalse(select(query)['items'])
         self.call(self.b, 'forget-memory', {'memory_id': large}, large)
         self.assertNotIn('pins', select())
+
+        # A filtered page can end between two full directory pages. Only the
+        # node can supply the boundary, including after a cached search.
+        ids = [add('story', b'match') for _ in range(24)]
+        add('story', b'unrelated')
+        query = dict(tag=[], find='match', before=None)
+        first = select(query)
+        self.assertEqual(len(first['items']), 20)
+        self.assertIsInstance(first['next_before'], str)
+        self.assertEqual(select(query)['next_before'], first['next_before'])
+        second = select(query | dict(before=first['next_before']))
+        self.assertIsNone(second['next_before'])
+        self.assertEqual([item['memory_id'] for item in first['items'] + second['items']], ids[::-1])

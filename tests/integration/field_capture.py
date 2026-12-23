@@ -87,10 +87,10 @@ def wallet(read, available, escrow):
 
 
 def resume_summary(read, checkpoint=None):
-    work = only(read('work', before=0), 'working contract')
+    work = only(read('work'), 'working contract')
     expect(work, state='working', deposit_g=100, child_reviews=1)
     parent = work['attempt_id']
-    child = only(read('reviews', before=0, parent_attempt_id=parent), 'child review')
+    child = only(read('reviews', parent_attempt_id=parent), 'child review')
     expect(child, state='submitted', reward_g=200, deposit_g=50, parent_attempt_id=parent)
     facts = dict(parent=parent, child=child['attempt_id'], deadline=work['deadline_at'])
     if checkpoint is not None:
@@ -115,14 +115,14 @@ def resume_state(read, member_id, checkpoint=None):
 
 def pending(read, phase, member_id):
     if phase == 'offer':
-        alert = only(read('opportunities', before=0), 'targeted opportunity')
+        alert = only(read('opportunities'), 'targeted opportunity')
         expect(alert, reason='target', reward_g=200, deposit_g=50)
         task = read('show', task_id=alert['task_id'])
         expect(task, state='open', eligible_to_take=True)
         require(task['parent_attempt_id'], 'not a subcontract')
         # Only the participant checks the conversation. No message IDs or contents in reports.
         def senders(**filters):
-            chat = read('messages', before=0, headers_only=True, **filters)
+            chat = read('messages', headers_only=True, **filters)
             return {m['sender'] for m in chat['items'] if m['sent_at'] <= task['created_at']}
 
         peer = task['publisher']
@@ -135,12 +135,12 @@ def pending(read, phase, member_id):
         return facts
 
     worker = phase == 'submitted'
-    item = only(read('deliveries' if worker else 'reviews', before=0), 'unpaid main delivery')
+    item = only(read('deliveries' if worker else 'reviews'), 'unpaid main delivery')
     expect(item, state='submitted', reward_g=500, deposit_g=100, parent_attempt_id=None)
     parent = item['attempt_id']
     if worker:
-        require(not read('work', before=0)['items'], 'main clock still running')
-        child = only(read('outcomes', before=0, parent_attempt_id=parent), 'closed child')
+        require(not read('work')['items'], 'main clock still running')
+        child = only(read('outcomes', parent_attempt_id=parent), 'closed child')
         expect(child, state='accepted', publisher_spent_g=200)
         wallet(read, 700, 100)
     else:
@@ -154,7 +154,7 @@ def pending(read, phase, member_id):
 def payment(read, item, reward, deposit):
     expect(item, state='accepted', worker_reward_g=reward)
     event = item['closing_event_id']
-    history = read('history', before=0, event_id=event)
+    history = read('history', event_id=event)
     expect(history['event_task'], action='accept', attempt_id=item['attempt_id'], task_id=item['task_id'])
     if deposit:
         expect(item, deposit_returned_g=deposit)
@@ -174,20 +174,20 @@ def payment(read, item, reward, deposit):
 def settled(read, role):
     wallet(read, {'A': 500, 'B': 1300, 'C': 1200}[role], 0)
     if role == 'A':
-        main = only(read('outcomes', before=0), 'publisher outcome')
+        main = only(read('outcomes'), 'publisher outcome')
         return dict(main_event=payment(read, main, 500, 0))
-    work = only(read('attempts', before=0, closed=True), 'closed attempt')
-    expect(read('attempts', before=0)['counts'], accepted=1)
+    work = only(read('attempts', closed=True), 'closed attempt')
+    expect(read('attempts')['counts'], accepted=1)
     if role == 'C':
         return dict(child_event=payment(read, work, 200, 50))
-    children = read('outcomes', before=0, parent_attempt_id=work['attempt_id'])
+    children = read('outcomes', parent_attempt_id=work['attempt_id'])
     expect(children, total_spent_g='200')
     child = only(children, 'paid subcontract')
     return dict(main_event=payment(read, work, 500, 100), child_event=payment(read, child, 200, 0))
 
 
 def knowledge(read, phase, answer):
-    hit = only(read('search', before=0, keyword='蓝钟'), 'blue clock article')
+    hit = only(read('search', keyword='蓝钟'), 'blue clock article')
     if phase == 'reuse':
         # Recheck a previously recorded answer. Never select a source for the newcomer.
         citation, cutoff, first, second = answer
@@ -197,11 +197,11 @@ def knowledge(read, phase, answer):
                        article['body'])
     require(len(rules) == 1, 'expected one published boundary')
     # A separate abandonment after reconciliation provides a real, private negative control.
-    page = read('archive', before=0)
+    page = read('archive')
     require(len(page['items']) == 2 and page['next_before'] is None, 'expected two settled trial tasks')
     tasks = sorted(page['items'], key=lambda row: row['seq'])
-    failure = only(read('list', before=0), 'reopened negative control')['task_id']
-    notes = read('failures', before=0, task_id=failure)
+    failure = only(read('list'), 'reopened negative control')['task_id']
+    notes = read('failures', task_id=failure)
     for row, marker in zip(tasks[:2], MARKERS[:2]):
         task = read('show', task_id=row['task_id'])
         expect(task, state='completed')
@@ -217,7 +217,7 @@ def knowledge(read, phase, answer):
 
     require(not notes['items'], 'third party saw a failure note')
     for marker in MARKERS:
-        require(not read('search', before=0, keyword=marker)['items'], 'private marker found in public search')
+        require(not read('search', keyword=marker)['items'], 'private marker found in public search')
     require(rules == [cutoff], 'unsupported boundary')
     require(first == ('周一' if '03:29' < cutoff else '周二') and
             second == ('周二' if '03:30' < cutoff else '周三'), 'incorrect application to new records')
@@ -237,9 +237,9 @@ def query_input(scope, stream):
     allowed = {'resume': ('situation', 'work', 'reviews'), 'reuse': ('search', 'article')}
     require(action in allowed[scope], 'query not allowed in this scope')
     params = {}
-    if action in ('work', 'reviews', 'search'):
-        before = data.pop('before', 0)
-        require(type(before) is int and 0 <= before <= 10**15, 'invalid cursor')
+    if action in ('work', 'reviews', 'search') and 'before' in data:
+        before = data.pop('before')
+        require(isinstance(before, str) and before and before.isprintable(), 'invalid cursor')
         params['before'] = before
     if action == 'search':
         keyword = data.pop('keyword', None)
@@ -255,12 +255,13 @@ def query_input(scope, stream):
     return action, params
 
 
-def incoming_mail(read, checkpoint, *, before=0, message_id=None):
+def incoming_mail(read, checkpoint, *, before=None, message_id=None):
     # Neither directory nor single-message access authorizes reading the delivery.
     facts, _, child = resume_summary(read, checkpoint)
     attempt = facts['child']
     if message_id is None:
-        result = read('messages', before=before, since_attempt_id=attempt, headers_only=True)
+        cursor = {} if before is None else {'before': before}
+        result = read('messages', since_attempt_id=attempt, headers_only=True, **cursor)
         expect(result, headers_only=True)
     else:
         result = read('message', message_id=message_id, since_attempt_id=attempt)
@@ -285,9 +286,9 @@ def inspect_child(read, checkpoint, message_ids):
     actor = checkpoint['member']
     _, parent, child = resume_state(read, actor, checkpoint)
     peer = child['worker']
-    # Room sequences start at 1. Resolve the pair without fetching any history bodies.
-    page = read('messages', member_id=peer, before=1)
-    require(page['room'] and not page['items'], 'expected a private conversation')
+    # Resolve the pair without fetching any history bodies.
+    page = read('messages', member_id=peer, headers_only=True, page_size=1)
+    require(page['room'] and page['headers_only'], 'expected a private conversation')
     room = page['room']
     expect(room, kind='dm')
     require({m['member_id'] for m in room['members']} == {actor, peer}, 'unexpected conversation members')
@@ -321,8 +322,6 @@ def collect(args):
         require(2 <= len(ids) <= 20 and len(set(ids)) == len(ids)
                 and all(re.fullmatch('[0-7][0-9a-f]{15}', ref) for ref in ids),
                 'provide 2 to 20 distinct full message IDs')
-    if args.command == 'incoming':
-        require(0 <= args.before <= 10**15, 'invalid cursor')
     if args.command == 'read-incoming':
         require(re.fullmatch('[0-7][0-9a-f]{15}', args.message_id), 'expected full message ID')
     after_resume = args.command in ('incoming', 'read-incoming', 'inspect')
@@ -369,7 +368,7 @@ def add_commands(commands):
     inspect = commands.add_parser('inspect', help='after resume, read the pending child and selected negotiation DMs')
     inspect.add_argument('--messages', nargs='+', required=True, metavar='ID', help='approved negotiation message IDs')
     incoming = commands.add_parser('incoming', help='after resume, list incoming headers since the child was taken')
-    incoming.add_argument('--before', type=int, default=0, help='next_before from the previous page')
+    incoming.add_argument('--before', help='next_before from the previous page')
     single = commands.add_parser('read-incoming', help='after resume, read one approved incoming DM since child take')
     single.add_argument('message_id', help='approved full message ID from incoming')
     after_resume = (incoming, single, inspect)

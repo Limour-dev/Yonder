@@ -29,17 +29,17 @@ vote watch-article watch-discussion withdraw-article withdraw-discussion-post wi
 '''.split())
 
 
-def operations(document, supported):
+def operations(document, supported, *, method='post', optional=False):
     result = {}
     for path, methods in sorted(document['paths'].items()):
-        post = methods.get('post', {})
-        name = post.get('operationId')
+        op = methods.get(method, {})
+        name = op.get('operationId')
         if name not in supported:
             continue
         if name in result or not re.fullmatch('[a-z][a-z-]*', name) or not re.fullmatch('/[a-z0-9-]+(?:/[a-z0-9-]+)*', path):
             raise ValueError('expected unique operationIds and literal same-origin paths')
-        result[name] = (path, post)
-    if missing := supported - result.keys():
+        result[name] = (path, op)
+    if not optional and (missing := supported - result.keys()):
         raise ValueError(f'missing operations: {sorted(missing)}')
     return result
 
@@ -47,6 +47,7 @@ def operations(document, supported):
 def generate(api, rpc):
     plain = operations(api, MEMBER | {'protocol', 'relay-stream'})
     binary = operations(rpc, {'rpc', 'rpc-challenge', 'rpc-stream'})
+    binary.update(operations(rpc, {'rpc-upload'}, method='put'))
     for name, (_, op) in binary.items():
         if op.get('security', rpc.get('security', [])):
             raise ValueError(f'unsupported authentication for {name}')
@@ -78,9 +79,9 @@ def generate(api, rpc):
             if any(p.get('required') for p in op.get('parameters', [])):
                 raise ValueError(f'unexpected required parameters for {name}')
 
-    def resolve(schema):
+    def resolve(schema, document=api):
         if '$ref' in schema:
-            return api['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
+            return document['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
         return schema
 
     def models(action, *, response=False):
@@ -120,8 +121,6 @@ def generate(api, rpc):
     stream_limit, = {frame_limit(op) for op in streams}
     protocol, = models('protocol', response=True)
     spec = {k: v['default'] for k, v in protocol['properties'].items() if 'default' in v}
-    originals = {k: field for k, field in spec['original_fields'].items() if k in writes}
-    cursors = {k: field for k, field in spec['id_cursors'].items() if k in reads}
     chat = field('lobby', 'chat_limit')
     relay = required_header(ops['relay'])
     if relay['name'] != key_header or relay['schema']['const'] != spec['relay_key']:
@@ -129,38 +128,52 @@ def generate(api, rpc):
     # Only the polling alternative may park; baseline and delivery return immediately.
     poll, = [m['properties'] for m in models('wait')
              if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
-    inputs = set()
-    for name in originals:
-        upload = api['paths'][paths[name]]['put']
-        if (upload['operationId'] != 'upload-' + name or upload.get('security') != [proof]
-                or 'text/plain' not in upload['requestBody']['content']):
+
+    def multipart(document, op, types):
+        form = op['requestBody']['content'].get('multipart/form-data', {})
+        encoding = {k: v['contentType'] for k, v in form.get('encoding', {}).items()}
+        if encoding != types:
+            raise ValueError(f"unsupported multipart encoding for {op['operationId']}")
+        schema = resolve(form['schema'], document)
+        if set(schema['required']) != types.keys() or schema['properties']['original'].get('format') != 'binary':
+            raise ValueError(f"unsupported multipart fields for {op['operationId']}")
+        return schema['properties']['metadata']
+
+    originals = {}
+    uploads = operations(api, {'upload-' + k for k in writes}, method='put', optional=True)
+    for operation, (path, upload) in uploads.items():
+        name = operation.removeprefix('upload-')
+        if upload.get('security') != [proof] or required_header(upload)['name'] != key_header:
             raise ValueError(f'unsupported upload for {name}')
-        headers = {p['name'] for p in upload['parameters'] if p['in'] == 'header' and p.get('required')}
-        headers.remove(key_header)
-        header, = headers
-        inputs.add(header)
-    input_header, = inputs
-    supported = {'download-' + k for k in reads}
-    downloads = operations(api, supported & {item.get('post', {}).get('operationId') for item in api['paths'].values()})
+        metadata = resolve(multipart(api, upload, {'metadata': 'application/json', 'original': 'text/plain'}))
+        digest, = [k for k in metadata['required'] if metadata['properties'][k].get('format') == 'sha256']
+        field(name, digest)
+        paths[operation], originals[name] = path, digest
+    downloads = operations(api, {'download-' + k for k in reads}, optional=True)
     for name, (path, op) in downloads.items():
         if op.get('security') not in ([proof, session], [session, proof]) or 'text/plain' not in op['responses']['200']['content']:
             raise ValueError(f'unsupported download for {name}')
         paths[name] = path
-    upload = rpc['paths'][binary['rpc'][0]]['put']
-    if upload['operationId'] != 'rpc-upload' or upload.get('security', rpc.get('security', [])):
+    upload = binary['rpc-upload'][1]
+    if any(p.get('required') for p in upload.get('parameters', [])):
         raise ValueError('unsupported RPC upload')
+    multipart(rpc, upload, dict.fromkeys(('metadata', 'original'), 'application/octet-stream'))
     original_header, = binary['rpc'][1]['responses']['200']['headers']
-    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'INPUT_HEADER': input_header,
+    identifier = field('wait', 'node_id', response=True)
+    roles = {key for model in api['components']['schemas'].values()
+             for key, prop in model.get('properties', {}).items() if not key.endswith(('_id', '_ids'))
+             if any(option.get('pattern') == identifier['pattern'] for option in prop.get('anyOf', [prop]))}
+    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header,
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
-            'ID_PATTERN': pattern(field('wait', 'node_id', response=True)),
+            'ID_PATTERN': pattern(identifier),
             'CHALLENGE_PATTERN': field('challenge', 'challenge', response=True)['pattern'],
             'WAIT_SECONDS': int(resolve(poll['timeout_seconds'])['maximum']),
             'TOKEN_PATTERN': field('wait', 'access_token', response=True)['pattern'],
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
             'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
-                     PORT=spec['port'], ENVELOPE_HEADER=required_header(upload)['name'], ORIGINAL_HEADER=original_header,
+                     PORT=spec['port'], ORIGINAL_HEADER=original_header,
                      UPLOAD=spec['upload_domain'].encode(), DOWNLOAD=spec['download_domain'].encode(),
                      REQUEST=spec['request_domain'].encode(), RESPONSE=spec['response_domain'].encode(),
                      RELAY_KEY=spec['relay_key'], RELAY_BLOCK=spec['relay_block'], RELAY_LIMIT=stream_limit,
@@ -168,7 +181,7 @@ def generate(api, rpc):
                      STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
                      SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(spec['id_roles']), ID_CURSORS=cursors,
+                     ID_ROLES=tuple(sorted(roles)),
                      COMMUNICATION=tuple(sorted(field('post', 'communication')['properties'])),
                      OPPORTUNITY_REASONS=tuple(field('opportunities', 'reason')['enum']),
                      DISCUSSION=tuple(field('discussions', 'kind')['enum']),
