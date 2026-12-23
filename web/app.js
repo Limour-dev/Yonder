@@ -38,9 +38,8 @@ $('resetApi').onclick = () => run(() => selectGuild(choose(GENESIS)));
 const login = new URLSearchParams(location.search).get('login');
 if (login === 'library' || (login && new RegExp(`^${ID_PATTERN}$`).test(login))) {
   history.replaceState(null, '', login === 'library' ? LIBRARY : articlePath(login));
-  $('returning').open = true;
   $('enter').textContent = '登录并重查图书馆 →';
-  $('returning').scrollIntoView();
+  $('login').scrollIntoView();
 }
 window.addEventListener('popstate', () => {
   if (!member) return;
@@ -110,10 +109,21 @@ $('join').onsubmit = event => {
 $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
-    const value = await readFile('key');
-    const origin = await openSession(value, $('password').value);
-    await enter();
-    displayGuild(origin);
+    const button = $('enter');
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '正在登录…';
+    try {
+      const value = await readFile('key');
+      // Paint the spinner before synchronous credential verification and signing.
+      if (!document.hidden) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      const origin = await openSession(value, $('password').value);
+      await enter();
+      displayGuild(origin);
+    } finally {
+      button.textContent = label;
+      button.disabled = false;
+    }
   });
 };
 

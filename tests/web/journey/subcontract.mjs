@@ -32,7 +32,6 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   cli(['send', request.room_id, '--retry', 'yes'], '可以', 'C');
   assert.equal(cli(['unread', '--peek', request.room_id]).items[0].body, '可以');
   // B finds the original attempt in Web and uses it to post a directed child via CLI.
-  await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
   await click('#workReminder button');
@@ -70,7 +69,6 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   // B resumes without a task ID, room ID or any prior browser state.
   await open();
   cli(['send', request.room_id, '--retry', 'note'], '已核对译名', 'C');
-  await click('#returning summary');
   await upload('key', `${root}/B/member.key`);
   await click('#enter');
   await click('#workReminder button:last-child');
@@ -178,7 +176,6 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await stop();
   await start('--resume-timers', '--outage-start', new Date().toISOString().replace('Z', '+00:00'));
   await open();
-  await click('#returning summary');
   await upload('key', key);
   await click('#enter');
   await check(`visible('quickLinks') && q('quickLinks').textContent.includes('待验收')`);

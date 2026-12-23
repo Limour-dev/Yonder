@@ -146,7 +146,7 @@ async function browser(t, root, engine, first) {
       await install();
     },
     async gate() {
-      const gate = await value(`document.getElementById('gate')?.checkVisibility() && !document.getElementById('returning').open`);
+      const gate = await value(`document.getElementById('key')?.checkVisibility()`);
       if (!gate) return false;
       // Logout reloads the document, losing the helpers but leaving the gate ready.
       await install();
@@ -237,7 +237,6 @@ export async function trial(t, policy = [], engines = ['firefox']) {
     await ui.check(`q('siteOrigin').textContent === '${api}' && q('genesisNotice').hidden`);
     async function login(who) {
       if (!await ui.gate()) await open();
-      await ui.click('#returning summary');
       await ui.upload('key', `${root}/${who}/member.key`);
       await ui.click('#enter');
     }

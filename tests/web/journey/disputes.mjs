@@ -18,7 +18,6 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   await click('#submit button');
   await check(`q('terms').textContent.includes('执行已停表') && !q('dispute').hidden && q('accept').hidden`);
   await open();
-  await click('#returning summary');
   await upload('key', key);
   await click('#enter');
   await click('#reviews');

@@ -5,6 +5,9 @@ import {post} from './terms.mjs';
 
 export async function tradeRoles({open, upload, click, check, evaluate, download, root, guild, cli}) {
   await open();
+  await check(`visible('key') && visible('enter') && !visible('code')`);
+  await click('#joining > summary');
+  await check(`visible('code') && visible('register')`);
   const code = readFileSync(`${guild}/root.invite`, 'utf8').trim();
   await evaluate(`q('nickname').value = '测试甲'; q('code').value = 'wrong'`);
   await click('#register');
@@ -145,6 +148,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
 
   const other = cli([...post, '--target-member-id', task.publisher, '--retry', 'post2']);
   await open();
+  await click('#joining > summary');
   await click('#join summary');
   await upload('invitation', invite);
   await until(async () => (await evaluate(`q('code').value.length === 24`)).value);
@@ -156,7 +160,10 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await evaluate(`q('code').value = ${JSON.stringify(cancelled)}`);
   await click('#register');
   await check(`q('message').textContent.includes('已撤回') && q('guild').hidden`);
-  await click('#returning summary');
+  await upload('key', `${root}/wrong.key`);
+  await check(`(q('enter').click(), q('enter').disabled && q('enter').textContent.includes('正在登录'))`);
+  await until(async () => (await evaluate(`!q('enter').disabled`)).value);
+  await check(`q('message').textContent.includes('member.key') && q('enter').textContent.includes('进入大厅')`);
   await upload('key', key);
   await evaluate(`const lobbyRequests = [], fetchLogin = window.fetch;
     window.fetch = (...args) => { lobbyRequests.push(new URL(args[0]).pathname); return fetchLogin(...args); }`);

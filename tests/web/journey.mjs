@@ -68,7 +68,7 @@ test('A long article is one Markdown document for both the author and a guest', 
   await open(path);
   await until(async () => (await evaluate(`q('results').textContent.includes('文献不可用')`)).value);
   await open((await evaluate(`q('memberLogin').search`)).value);
-  await check(`q('returning').open && location.pathname + location.search === '/tools/yonder/${path}'`);
+  await check(`visible('key') && q('enter').textContent.includes('重查图书馆') && location.pathname + location.search === '/tools/yonder/${path}'`);
 });
 
 test('Discussion posts and replies open as complete Markdown, together or separately', async t => {

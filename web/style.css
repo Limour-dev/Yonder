@@ -37,7 +37,12 @@ textarea { resize: vertical; }
 input[type=file] { padding: 16px; font-size: 14px; border-style: dashed; background: #f6faf6; }
 input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; background: #e1eee8; color: var(--teal); margin-right: 12px; cursor: pointer; }
 #enter, #register { width: 100%; margin-bottom: 14px; }
-#returning { margin-bottom: 12px; }
+#joining { padding: 16px 0; border-block: 1px solid var(--line); }
+#joining > summary { font-size: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  #enter:disabled::before { content: ''; display: inline-block; width: .9em; height: .9em; margin-right: .6em; vertical-align: -.16em; border: 2px solid #ffffff66; border-top-color: currentColor; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(1turn); } }
+}
 #issued { color: inherit; padding: 28px; }
 #issued::backdrop { background: #163d3d66; }
 #issuedCode { font-family: monospace; text-align: center; }
