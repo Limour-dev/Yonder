@@ -47,28 +47,36 @@ def operations(document, supported):
 def generate(api, rpc):
     plain = operations(api, MEMBER | {'protocol', 'relay-stream'})
     binary = operations(rpc, {'rpc', 'rpc-challenge', 'rpc-stream'})
+    for name, (_, op) in binary.items():
+        if op.get('security', rpc.get('security', [])):
+            raise ValueError(f'unsupported authentication for {name}')
+    nonce = binary['rpc-challenge'][1]['responses']['200']['content']['application/octet-stream']['schema']
+    if nonce['minLength'] != 32 or nonce['maxLength'] != 32:
+        raise ValueError('unsupported RPC challenge length')
     paths = {k: path for k, (path, _) in plain.items()}
     ops = {k: post for k, (_, post) in plain.items()}
     schemes = api['components']['securitySchemes']
-    proof, = ops['post']['security']
-    session, = ops['end-session']['security']
-    proof_name, = proof
-    session_name, = session
+    proof_name, = [k for k, s in schemes.items() if s['type'] == 'apiKey' and s['in'] == 'header'
+                   and s['name'].lower() == 'authorization']
+    session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
+    proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    if (auth['type'] != 'apiKey' or auth['in'] != 'header' or schemes[session_name].get('scheme') != 'bearer'
-            or auth['name'].lower() != 'authorization'):
-        raise ValueError('unsupported authentication scheme')
+    fixed = {'protocol': [], 'challenge': [], 'relay-stream': [], 'end-session': [session], 'relay': [proof]}
     reads, writes = [], []
     for name, op in ops.items():
-        if name not in MEMBER or name in {'challenge', 'end-session', 'relay'}:
-            continue
-        security = op.get('security', [])
-        if security == [proof]:
+        security = op.get('security', api.get('security', []))
+        if name in fixed:
+            if security != fixed[name]:
+                raise ValueError(f'unsupported authentication for {name}')
+        elif security == [proof]:
             writes.append(name)
         elif security in ([proof, session], [session, proof]):
             reads.append(name)
         else:
             raise ValueError(f'unsupported authentication for {name}')
+        if security != [proof] and name not in {'relay', 'relay-stream'}:
+            if any(p.get('required') for p in op.get('parameters', [])):
+                raise ValueError(f'unexpected required parameters for {name}')
 
     def resolve(schema):
         if '$ref' in schema:
@@ -94,27 +102,39 @@ def generate(api, rpc):
         return schema['pattern'].removeprefix('^').removesuffix('$')
 
     candidates = sorted(k for k in writes if any('candidate_proof' in m.get('required', []) for m in models(k)))
-    keys = {(p['name'], pattern(p['schema'])) for k in writes for p in ops[k]['parameters']
-            if p['in'] == 'header' and p['required']}
-    (key_header, key_pattern), = keys
+
+    def required_header(op):
+        params = [p for p in op.get('parameters', []) if p.get('required')]
+        if len(params) != 1 or params[0]['in'] != 'header':
+            raise ValueError(f"expected one required header for {op['operationId']}")
+        return params[0]
+
+    write_headers = [required_header(ops[name]) for name in writes]
+    (key_header, key_pattern), = {(h['name'], pattern(h['schema'])) for h in write_headers}
 
     def frame_limit(op):
         return op['requestBody']['content']['application/octet-stream']['schema']['maxLength']
 
     streams = [ops['relay-stream'], binary['rpc-stream'][1]]
-    stream_header, = {p['name'] for op in streams for p in op['parameters'] if p['in'] == 'header' and p['required']}
+    stream_header, = {required_header(op)['name'] for op in streams}
     stream_limit, = {frame_limit(op) for op in streams}
     protocol, = models('protocol', response=True)
     spec = {k: v['default'] for k, v in protocol['properties'].items() if 'default' in v}
     originals = {k: field for k, field in spec['original_fields'].items() if k in writes}
     cursors = {k: field for k, field in spec['id_cursors'].items() if k in reads}
     chat = field('lobby', 'chat_limit')
+    relay = required_header(ops['relay'])
+    if relay['name'] != key_header or relay['schema']['const'] != spec['relay_key']:
+        raise ValueError('inconsistent relay key header')
+    # Only the polling alternative may park; baseline and delivery return immediately.
+    poll, = [m['properties'] for m in models('wait')
+             if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
     wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'MAX_BODY': spec['max_body'], 'CHUNK_BYTES': spec['chunk_bytes'],
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
             'ID_PATTERN': pattern(field('wait', 'node_id', response=True)),
             'CHALLENGE_PATTERN': field('challenge', 'challenge', response=True)['pattern'],
-            'WAIT_SECONDS': int(field('wait', 'timeout_seconds')['maximum']),
+            'WAIT_SECONDS': int(resolve(poll['timeout_seconds'])['maximum']),
             'TOKEN_PATTERN': field('wait', 'access_token', response=True)['pattern'],
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
             'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}

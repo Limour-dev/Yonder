@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.routing import APIRoute
-from fastapi.security import APIKeyHeader, HTTPBearer
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from fastapi_offline import FastAPIOffline
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
@@ -139,14 +139,20 @@ proof = APIKeyHeader(name='Authorization', scheme_name='MemberProof', auto_error
 bearer = HTTPBearer(scheme_name='ReadSession', auto_error=False, description='Short-lived read session only')
 
 
-async def member_proof(value=Security(proof)):
+async def member_proof(value: Annotated[str | None, Security(proof)]) -> str | None:
     if value and value.startswith(contract.PROOF_SCHEME + ' '):
         return value
+    return None
 
 
-async def session_header(token=Security(bearer)):
+async def session_header(token: Annotated[HTTPAuthorizationCredentials | None, Security(bearer)]) -> str | None:
     if token is not None and token.scheme == 'Bearer':
         return 'Bearer ' + token.credentials
+    return None
+
+
+Proof = Annotated[str | None, Depends(member_proof)]
+Session = Annotated[str | None, Depends(session_header)]
 
 
 Key = Annotated[contract.WriteKey, Header(alias='Idempotency-Key',
@@ -155,25 +161,28 @@ RelayKey = Annotated[contract.RelayKey, Header(alias='Idempotency-Key',
                                                description='Volatile control, not a durable receipt')]
 
 
-async def required_proof(auth=Depends(member_proof)):
+async def required_proof(auth: Proof) -> str:
     if not auth:
         raise Problem('unauthorized', 'expected signed member request', 401)
     return auth
 
 
-async def signed(request: Request, endpoints: Node, key: Key, auth=Depends(required_proof)) -> Member:
+SignedProof = Annotated[str, Depends(required_proof)]
+
+
+async def signed(request: Request, endpoints: Node, key: Key, auth: SignedProof) -> Member:
     return await endpoints.authenticate(request.scope['route'].name, request, auth, key)
 
 
-async def relay(request: Request, endpoints: Node, key: RelayKey, auth=Depends(required_proof)) -> Member:
+async def relay(request: Request, endpoints: Node, key: RelayKey, auth: SignedProof) -> Member:
     return await endpoints.authenticate('relay', request, auth, key)
 
 
-async def read(request: Request, endpoints: Node, auth=Depends(member_proof), session=Depends(session_header)) -> Member:
+async def read(request: Request, endpoints: Node, auth: Proof, session: Session) -> Member:
     return await endpoints.authenticate(request.scope['route'].name, request, auth or session)
 
 
-async def logout(data: contract.Empty, request: Request, endpoints: Node, auth=Depends(session_header)) -> contract.Empty:
+async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: Session) -> contract.Empty:
     """Revoke the current bearer token and wake its pending waits."""
     if not auth or len(request.headers.getlist('Authorization')) != 1 or 'Idempotency-Key' in request.headers:
         raise Problem('unauthorized', 'expected a read session', 401)
@@ -225,7 +234,7 @@ class BinaryRoute(APIRoute):
 EmptyFrame = Annotated[bytes, Body(media_type=BINARY, max_length=0)]
 RpcFrame = Annotated[bytes, Body(media_type=BINARY, min_length=33, max_length=rpc.MAX_FRAME)]
 Records = Annotated[bytes, Body(media_type=BINARY, min_length=1, max_length=relay_stream.LIMIT)]
-StreamName = Annotated[str, Header(alias=relay_stream.HEADER, description='Stream ticket name')]
+StreamName = Annotated[contract.RelayId, Header(alias=relay_stream.HEADER, description='Stream ticket name')]
 
 
 async def rpc_challenge(endpoints: Node, empty: EmptyFrame = b'') -> BinaryResponse:
@@ -261,13 +270,41 @@ async def relay_stream_frame(endpoints: Node, name: StreamName, records: Records
 def binary_router(encrypted):
     router = APIRouter(route_class=BinaryRoute, default_response_class=BinaryResponse,
                        responses={'default': {'description': 'Rejected frame (empty body)'}})
+    stream = '/rpc/stream' if encrypted else '/v1/relay-stream'
+    router.post(stream, name='rpc-stream' if encrypted else 'relay-stream', tags=['relay'],
+                response_description='TLS records for this exchange',
+                responses={409: {'description': 'Stream busy; reopen'},
+                           410: {'description': 'Stream expired or unknown; reopen'}})(relay_stream_frame)
     if encrypted:
-        router.post('/rpc/challenge', name='rpc-challenge', tags=['encrypted'])(rpc_challenge)
-        router.post('/rpc', name='rpc', tags=['encrypted'])(encrypted_frame)
-        router.post('/rpc/stream', name='rpc-stream', tags=['relay'])(relay_stream_frame)
-    else:
-        router.post('/v1/relay-stream', name='relay-stream', tags=['relay'])(relay_stream_frame)
+        nonce = {'type': 'string', 'format': 'binary', 'minLength': 32, 'maxLength': 32}
+        router.post('/rpc/challenge', name='rpc-challenge', tags=['encrypted'],
+                    response_description='Single-use challenge in raw bytes',
+                    responses={200: {'content': {BINARY: {'schema': nonce}}}})(rpc_challenge)
+        router.post('/rpc', name='rpc', tags=['encrypted'],
+                    response_description='Encrypted [status, result]; check the inner status')(encrypted_frame)
     return router
+
+
+# FastAPI includes these descriptions and the same error schema on each operation.
+JSON_ERRORS = {
+    400: 'Invalid framing, JSON, headers or input fields',
+    403: 'Origin or access denied',
+    404: 'Operation or requested resource unavailable',
+    413: 'Request exceeds the JSON frame limit',
+    429: 'Rate or concurrency limit reached; retry later',
+    500: 'Unexpected result; do not assume the operation failed to commit',
+    503: 'Temporarily unavailable',
+    'default': 'Other error; inspect error, not hint',
+}
+MEMBER_ERRORS = JSON_ERRORS | {
+    401: 'Proof rejected or session invalid; sign again with a fresh challenge',
+    409: 'Conflict; inspect error before retrying',
+    410: 'Resource expired or withdrawn',
+}
+
+
+def error_responses(descriptions):
+    return {status: {'model': contract.Error, 'description': text} for status, text in descriptions.items()}
 
 
 def member_router():
@@ -329,9 +366,8 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app.state.endpoints = endpoints
     app.include_router(binary_router(encrypted))
     if not encrypted:
-        errors = {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 410, 413, 429, 500, 503, 'default')}
-        app.include_router(public, responses=errors)
-        app.include_router(member_router(), responses=errors)
+        app.include_router(public, responses=error_responses(JSON_ERRORS))
+        app.include_router(member_router(), responses=error_responses(MEMBER_ERRORS))
     return app
 
 

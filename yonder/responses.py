@@ -10,7 +10,7 @@ from typing import Annotated, Literal, NotRequired, Required, TypedDict
 from pydantic import Field, with_config
 
 from . import common
-from .contract import Digest, Identifier as ID, WITH_ACCOUNT
+from .contract import Digest, Empty, Identifier as ID, RelayId, TaskState, WITH_ACCOUNT
 from .domains import BY_ACTION
 from .identity import KEY_CHANGES
 from .sessions import TOKEN_PATTERN, TTL
@@ -119,9 +119,57 @@ Conversation = projection('Conversation', room=Room, items=list[Message], unread
 Pending = projection('Pending', room_id=ID, unread=int, latest_incoming_seq=int, message_id=ID, sender=ID)
 Chat = projection('Chat', public=list[Message], unread=projection('UnreadCounts', dm=int, group=int), dm_event=Digest,
                   pending_dms=list[Pending], pending_groups=list[Pending], discussion_unread=int, revision_unread=int)
-POSITION = dict(message_id=ID | None, post_id=ID | None, joined_version=int, version=int, state=str)
-Event = projection('Event', **POSITION, kind=Required[str], room_id=ID, space_id=ID, task_id=ID,
-                   seq=int, sent_at=Time, incoming_count=int)
+
+
+class MessagePosition(Empty):
+    message_id: ID | None
+
+
+class SpacePosition(MessagePosition):
+    joined_version: int
+
+
+class DiscussionPosition(Empty):
+    post_id: ID | None
+
+
+class TaskPosition(Empty):
+    version: int
+    state: TaskState
+
+
+class PublicEvent(Empty):
+    kind: Literal['public']
+    message_id: ID
+
+
+class RoomEvent(Empty):
+    kind: Literal['dm', 'group']
+    room_id: ID
+    message_id: ID
+    seq: NotRequired[int]
+    sent_at: NotRequired[Time]
+    incoming_count: NotRequired[int]
+
+
+class SpaceEvent(Empty):
+    kind: Literal['space']
+    space_id: ID
+    message_id: ID
+
+
+class DiscussionEvent(Empty):
+    kind: Literal['discussion']
+    post_id: ID
+
+
+class TaskEvent(TaskPosition):
+    kind: Literal['task']
+    task_id: ID
+
+
+Position = MessagePosition | SpacePosition | DiscussionPosition | TaskPosition
+Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent, Field(discriminator='kind')]
 Citation = projection('Citation', number=int, cite_id=ID, cite_post_id=ID | None, cite_post_status=str,
                       relation=str, cite_status=str, source_author_id=ID | None, source_title=str | None,
                       paragraph=int | None)
@@ -167,7 +215,7 @@ RESULTS = {
     'enter-bounty': dict(bounty_id=ID, entry_id=ID, seq=int),
     'award-bounty': dict(**BOUNTY, entry_id=ID, winner_id=ID),
     'reject-entry': dict(bounty_id=ID, entry_id=ID, reason_bytes=int),
-    'wait': dict(member_id=Required[ID], events=Required[list[Event]], positions=list[projection('Position', **POSITION)],
+    'wait': dict(member_id=Required[ID], events=Required[list[Event]], positions=list[Position],
                  status=Required[Literal['baseline', 'timeout', 'changed']], chat=Chat, context=Conversation | None),
     'show': dict(**TASK, criteria=str, preview=bool, worker=ID | None, attempt_id=ID | None, can_cancel=bool,
                  deadline_at=Time | None, review_until=Time | None, can_abandon=bool, can_subcontract=bool,
@@ -221,7 +269,7 @@ RESULTS = {
     'forget-memory': dict(memory_id=ID, forgotten=bool), 'save-memory': dict(memory_id=ID, size_bytes=int),
     'read-memory': dict(memory_id=ID, ciphertext=str),
     'relay': dict(**TRANSFER, items=list[projection('RelayTransfer', **TRANSFER)], boot=str, issued=int, wait=bool,
-                  full=bool, stream=projection('Stream', name=str, wrapped=str), block=str, offset=int,
+                  full=bool, stream=projection('Stream', name=RelayId, wrapped=str), block=str, offset=int,
                   block_hash=Digest, file_hash=Digest, revoked=bool, complete=bool, aborted=bool),
     **dict.fromkeys(('rotate', 'recover'), dict(member_id=ID, credential_id=ID, revoked_credential_id=ID)),
     **dict.fromkeys(('list', 'archive', 'court'), dict(items=list[Task])),

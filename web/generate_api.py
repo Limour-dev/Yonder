@@ -37,17 +37,20 @@ def generate(api):
             return api['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
         return schema
 
-    def fields(action, *, response=False):
+    def variants(action, *, response=False):
         op = ops[action]
         body = op['responses']['200'] if response else op['requestBody']
         schema = resolve(body['content']['application/json']['schema'])
         if 'properties' in schema:
-            return {name: resolve(v) for name, v in schema['properties'].items()}
+            return [schema]
+        return [resolve(v) for v in schema.get('anyOf') or schema['oneOf']]
+
+    def fields(action, *, response=False):
         # Consume only fields whose definition is unambiguous across alternatives.
-        variants = [resolve(v)['properties'] for v in schema.get('anyOf') or schema['oneOf']]
+        shapes = [m['properties'] for m in variants(action, response=response)]
         result = {}
-        for name in set().union(*variants):
-            values = [resolve(v[name]) for v in variants if name in v]
+        for name in set().union(*shapes):
+            values = [resolve(v[name]) for v in shapes if name in v]
             if all(field == values[0] for field in values):
                 result[name] = values[0]
         return result
@@ -60,30 +63,39 @@ def generate(api):
     spec = {k: v['default'] for k, v in protocol.items() if 'default' in v}
     originals = {k: field for k, field in spec['original_fields'].items() if k in ops}
     schemes = api['components']['securitySchemes']
-    proof, = ops['post']['security']
-    session, = ops['end-session']['security']
-    proof_name, = proof
-    session_name, = session
+    proof_name, = [k for k, s in schemes.items() if s['type'] == 'apiKey' and s['in'] == 'header'
+                   and s['name'].lower() == 'authorization']
+    session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
+    proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    if (auth['type'] != 'apiKey' or auth['in'] != 'header' or schemes[session_name].get('scheme') != 'bearer'
-            or auth['name'].lower() != 'authorization'):
-        raise ValueError('unsupported authentication scheme')
-    reads, writes = [], []
+    fixed = {'protocol': [], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
+    reads, writes, keys = [], [], set()
     for name, op in ops.items():
-        security = op.get('security', [])
-        if name in {'protocol', 'challenge', 'guest-article', 'guest-catalogue', 'end-session'}:
-            continue
-        if security == [proof]:
+        security = op.get('security', api.get('security', []))
+        headers = [p for p in op.get('parameters', []) if p.get('required')]
+        if name in fixed:
+            if security != fixed[name]:
+                raise ValueError(f'unsupported authentication for {name}')
+        elif security == [proof]:
             writes.append(name)
+            if len(headers) != 1 or headers[0]['in'] != 'header':
+                raise ValueError(f'expected one required key header for {name}')
+            keys.add(headers[0]['name'])
+            continue
         elif security in ([proof, session], [session, proof]):
             reads.append(name)
         else:
             raise ValueError(f'unsupported authentication for {name}')
-    key_header, = {p['name'] for k in writes for p in ops[k]['parameters'] if p['in'] == 'header' and p['required']}
+        if headers:
+            raise ValueError(f'unexpected required parameters for {name}')
+    key_header, = keys
     task = fields('post')
     wait = fields('wait', response=True)
+    # Select the long poll by its public inputs, not the schema name or union order.
+    poll, = [m['properties'] for m in variants('wait')
+             if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
-                     WAIT_SECONDS=int(fields('wait')['timeout_seconds']['maximum']),
+                     WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),
                      MAX_BODY=spec['max_body'], CHUNK_BYTES=spec['chunk_bytes'], PROOF_SCHEME=spec['proof_scheme'],
                      SIGNATURE_DOMAIN=spec['signature_domain'], ORIGINAL_FIELDS=originals,

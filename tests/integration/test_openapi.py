@@ -74,10 +74,12 @@ class Contract(unittest.TestCase):
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
-        for variant in wait['requestBody']['content']['application/json']['schema']['anyOf']:
-            fields = models[variant['$ref'].split('/')[-1]]['properties']
-            if 'timeout_seconds' in fields:
-                fields['timeout_seconds']['maximum'] = 17
+        variants = wait['requestBody']['content']['application/json']['schema']['anyOf']
+        variants.reverse()
+        for variant in variants:
+            model = models[variant['$ref'].split('/')[-1]]
+            if 'sources' in model['properties'] and 'delivery' not in model['required']:
+                model['properties']['timeout_seconds']['maximum'] = 17
         document.write_text(json.dumps(api))
         result = subprocess.run([*command, '--check'], cwd=root, capture_output=True)
         self.assertIn(b'out of date', result.stderr)
@@ -91,6 +93,14 @@ class Contract(unittest.TestCase):
         self.assertIn('new_content', target.read_text())
         if 'rpc.json' in command:
             self.assertIn('/alternate-stream', target.read_text())
+        # A missing key on just one operation must not be masked by all the other writes.
+        chat = api['paths']['/v1/chat']['post']
+        params = chat.pop('parameters')
+        document.write_text(json.dumps(api))
+        result = subprocess.run(command, cwd=root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'header for chat', result.stderr)
+        chat['parameters'] = params
         # Don't silently grant a bearer to an operation with unknown authentication.
         wait['security'] = [{'Unknown': []}]
         document.write_text(json.dumps(api))

@@ -11,10 +11,12 @@ from fastapi.routing import APIRoute
 from pydantic import TypeAdapter, ValidationError
 
 from yonder.api import create_app
+from yonder.common import READ_ACTIONS, WRITES
 from yonder.contract import request_model
 from yonder.domains import BY_ACTION
 from yonder.endpoints import Endpoints, Member
 from yonder.frames import receive_packet
+from yonder.responses import response_model
 from yonder.store import Problem, connect
 from yonder.waiting import Waits
 
@@ -56,7 +58,40 @@ class Contract(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 wait.validate_python(dict(timeout_seconds=0, **invalid))
 
+    def test_snapshot_and_poll_are_distinct_signed_inputs(self):
+        ref = '0000000000000001'
+        context = dict(context_room_id=ref, context_member_id=ref, context_guild_id=ref)
+        lobby = TypeAdapter(request_model('lobby'))
+        self.assertEqual(lobby.validate_python({}), {})  # no unsigned defaults
+        self.assertEqual(lobby.validate_python(context), context)
+        for data in ({'context_prefetch': True}, {'context_room_id': ref}, {'page_size': 1}):
+            with self.assertRaises(ValidationError):
+                lobby.validate_python(data)
+        wait = TypeAdapter(request_model('wait'))
+        baseline = dict(timeout_seconds=0, baseline=['public'])
+        poll = dict(timeout_seconds=1, public_after='start')
+        delivery = dict(timeout_seconds=0, latest_incoming=True, delivery=True, discussion_after=ref)
+        for data in (baseline, poll, delivery, delivery | context):
+            self.assertEqual(wait.validate_python(data), data)
+        for data in (baseline | poll, baseline | {'timeout_seconds': 1}, poll | context,
+                     {'timeout_seconds': 0}, {'timeout_seconds': 0, 'discussion_after': ref},
+                     delivery | {'timeout_seconds': 1}, delivery | {'context_member_id': ref}):
+            with self.subTest(data=data), self.assertRaises(ValidationError):
+                wait.validate_python(data)
+
+    def test_wait_events_require_their_own_anchors(self):
+        ref = '0000000000000001'
+        reply = TypeAdapter(response_model('wait'))
+        data = dict(node_id=ref, guild_id=ref, member_id=ref, currency='G', policy='test', status='changed')
+        events = [dict(kind='public', message_id=ref), dict(kind='discussion', post_id=ref),
+                  dict(kind='dm', room_id=ref, message_id=ref), dict(kind='space', space_id=ref, message_id=ref)]
+        self.assertEqual(reply.validate_python(dict(data, events=events))['events'], events)
+        with self.assertRaises(ValidationError):
+            reply.validate_python(dict(data, events=[dict(kind='discussion', message_id=ref)]))
+
     def test_routes(self):
+        self.assertEqual(READ_ACTIONS, BY_ACTION.keys() - WRITES)
+        self.assertTrue(READ_ACTIONS.isdisjoint(WRITES))
         plain = create_app()
         rpc = create_app(encrypted=True)
         for app in (plain, rpc):
@@ -81,6 +116,25 @@ class Contract(unittest.TestCase):
             self.assertNotIn('422', op['responses'])
         challenge = encrypted['paths']['/rpc/challenge']['post']['requestBody']
         self.assertEqual(challenge['content']['application/octet-stream']['schema']['maxLength'], 0)
+        nonce = encrypted['paths']['/rpc/challenge']['post']['responses']['200']
+        schema = nonce['content']['application/octet-stream']['schema']
+        self.assertEqual((schema['minLength'], schema['maxLength']), (32, 32))
+        self.assertNotIn('401', api['paths']['/v1/challenge']['post']['responses'])
+        self.assertIn('401', api['paths']['/v1/me']['post']['responses'])
+        wait = api['paths']['/v1/wait']['post']
+        models = api['components']['schemas']
+        choices = wait['requestBody']['content']['application/json']['schema']['anyOf']
+        inputs = [models[s['$ref'].split('/')[-1]] for s in choices]
+        for schema in inputs:
+            fields = schema['properties']
+            if 'sources' in fields:
+                self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
+            if 'baseline' in fields or 'delivery' in fields:
+                self.assertEqual(fields['timeout_seconds']['maximum'], 0)
+        variants = wait['responses']['200']['content']['application/json']['schema']['anyOf']
+        results = [models[v['$ref'].split('/')[-1]]['properties'] for v in variants]
+        events, = [fields['events'] for fields in results if 'events' in fields]
+        self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
         relay = api['paths']['/v1/relay']['post']
         self.assertEqual(list(relay['requestBody']['content']), ['application/json'])
         self.assertTrue(relay['parameters'][0]['required'])
@@ -92,6 +146,10 @@ class Contract(unittest.TestCase):
         for action in BY_ACTION:
             op = api['paths']['/v1/' + action]['post']
             with self.subTest(operation=action):
+                security = [{'MemberProof': []}]
+                if action in READ_ACTIONS:
+                    security.append({'ReadSession': []})
+                self.assertCountEqual(op['security'], security)
                 response = op['responses']['200']['content']['application/json']['schema']
                 variants = response.get('anyOf', [response])
                 models = api['components']['schemas']

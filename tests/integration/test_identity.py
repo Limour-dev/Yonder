@@ -3,11 +3,8 @@
 import json
 
 from tests.client import SerialClientCase
-from yonder.common import WRITES, encode
-from yonder.domains import BY_ACTION
 from skills.yonder.scripts.client import common as client
 from skills.yonder.scripts.client.identity import Member, b64
-from yonder.sessions import READ_ACTIONS
 
 
 class Identity(SerialClientCase):
@@ -46,7 +43,7 @@ class Identity(SerialClientCase):
     def test_signatures_bind_all_fields_and_are_one_use(self):
         def send(auth, action='chat', body='text', key='id'):
             headers = {'Authorization': auth, 'Idempotency-Key': key, 'Content-Type': 'application/json'}
-            return self.http('/v1/' + action, headers=headers, data=encode({'body': body}))[0]
+            return self.http('/v1/' + action, headers=headers, data=client.encode({'body': body}))[0]
 
         def proof():
             return self.proof('A', 'chat', {'body': 'text'}, 'id')
@@ -64,7 +61,7 @@ class Identity(SerialClientCase):
 
     def request(self, auth, action, data=None, **headers):
         headers.update({'Content-Type': 'application/json', 'Authorization': auth})
-        status, _, raw = self.http('/v1/' + action, headers=headers, data=encode(data or {}))
+        status, _, raw = self.http('/v1/' + action, headers=headers, data=client.encode(data or {}))
         return status, json.loads(raw)
 
     def bearer(self, who='A'):
@@ -78,9 +75,15 @@ class Identity(SerialClientCase):
         return 'Bearer ' + result['access_token']
 
     def test_session_requires_signed_opt_in_and_never_authorizes_writes(self):
-        self.assertEqual(READ_ACTIONS, BY_ACTION.keys() - WRITES)
-        self.assertLessEqual(client.READ_ACTIONS, READ_ACTIONS)
-        self.assertLessEqual(client.WRITES, WRITES)
+        status, _, raw = self.http('/openapi.json')
+        self.assertEqual(status, 200)
+        operations = [item['post'] for item in json.loads(raw)['paths'].values()]
+        proof, = next(op['security'] for op in operations if op['operationId'] == 'chat')
+        session, = next(op['security'] for op in operations if op['operationId'] == 'end-session')
+        writes = {op['operationId'] for op in operations if op.get('security') == [proof]}
+        reads = {op['operationId'] for op in operations if op.get('security') in ([proof, session], [session, proof])}
+        self.assertLessEqual(client.READ_ACTIONS, reads)
+        self.assertLessEqual(client.WRITES, writes)
         self.assertTrue(client.WRITES.isdisjoint(client.READ_ACTIONS))
         opt_in = {'read_session': True}
         self.assertEqual(self.request(self.proof('A', 'me', {}), 'me', opt_in)[0], 401)
@@ -91,7 +94,7 @@ class Identity(SerialClientCase):
         self.assertEqual(self.request(auth, 'me', opt_in)[0], 400)
         self.assertEqual(self.request(auth, 'me', Origin='http://example.invalid')[0], 403)
         self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 401)
-        for action in WRITES | {'unknown'}:
+        for action in writes | {'unknown'}:
             with self.subTest(action=action):
                 self.assertEqual(self.request(auth, action)[0], 401)
                 self.assertEqual(self.request(auth, action, {'body': 'test'}, **{'Idempotency-Key': 'k'})[0], 401)

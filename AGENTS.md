@@ -19,7 +19,7 @@ Keep each thing in the one place that expresses it best.
 
 `yonder/` defines the API. Design it around the operation, not a particular client. Verify the server independently with `python3 -m tests tests/api`. When a published change breaks generation or integration, the affected client updates its generator, calls and tests from the new OpenAPI documents. Never fix a stale binding by adding client-specific branches to the server.
 
-For parallel API, Web and Skill work, give each agent its own worktree and a single write scope: `yonder/`, `web/` or `skills/` (and the matching `tests/api/`, `tests/web/` or `tests/skills/` when needed). Keep shared files and integration tests for integration. Use the same pinned, read-only FastAPI exports as the only inter-component contract. The API agent preserves v1 compatibility and never regenerates clients. Client agents use only their own `generate_api.py` and the exports, not a sibling checkout. See the [export commands](README.en.md).
+For parallel API, Web and Skill work, give each agent its own worktree and a single write scope: `yonder/`, `web/` or `skills/` (and the matching `tests/api/`, `tests/web/` or `tests/skills/` when needed). Keep shared files and integration tests for integration. Use the same pinned, read-only FastAPI exports as the only inter-component contract. The API agent may make breaking changes and never regenerates clients. Client agents use only their own `generate_api.py` and the exports, not a sibling checkout. See the [export commands](README.en.md).
 
 ## First principle: freedom comes first
 

@@ -3,7 +3,7 @@
 from functools import cache
 from typing import Annotated, Literal, NotRequired, TypedDict, Union
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, with_config
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, model_validator, with_config
 
 from . import codes, common, rpc, relay_stream
 from .domains import BY_ACTION
@@ -87,6 +87,7 @@ def key_type(action):
     if action in common.READ_ACTIONS:
         return Literal['']
     return RelayKey if action == 'relay' else WriteKey
+
 
 class Error(BaseModel):
     error: str = Field(description='Machine-readable code. New values may appear.',
@@ -201,11 +202,14 @@ class DraftSource(TypedDict):
     paragraph: NotRequired[Positive]
 
 
+TaskState = Literal[*BY_ACTION['wait'].TASK_STATES]
+
+
 @with_config(strict=True, extra='forbid')
 class TaskSource(TypedDict):
     task_id: Identifier
-    version: Positive
-    state: Literal[*BY_ACTION['wait'].TASK_STATES]
+    version: Annotated[Positive, Field(le=MAX_G)]
+    state: TaskState
 
 
 @with_config(strict=True, extra='forbid')
@@ -223,7 +227,7 @@ class IncomingSource(RoomSource):
 class SpaceSource(TypedDict):
     space_id: Identifier
     after: Anchor
-    joined_version: Positive
+    joined_version: Annotated[Positive, Field(le=MAX_G)]
 
 
 class TaskAnchor(Empty):
@@ -236,6 +240,77 @@ class RoomAnchor(Empty):
 
 class SpaceAnchor(Empty):
     space_id: Identifier
+
+
+ReadSession = Annotated[Flag, Field(description='Request a bearer token on a signed JSON read')]
+PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items on this page')]
+Immediate = Annotated[int, Field(ge=0, le=0, description='Return immediately')]
+
+
+class ReadOptions(Empty, total=False):
+    read_session: ReadSession
+    reply_cursor: ReplyCursor
+
+
+class Context(Empty):
+    context_room_id: Identifier
+    context_guild_id: Identifier
+    context_member_id: Identifier
+
+
+class Lobby(ReadOptions, total=False):
+    # Never insert an unsigned default into the verified input.
+    chat_limit: Annotated[int, Field(ge=0, le=PAGE_SIZE, json_schema_extra={'default': CHAT_PREVIEW})]
+    skip_tasks: Flag
+
+
+class LobbyWithContext(Lobby, Context):
+    context_prefetch: NotRequired[Flag]
+
+
+class WaitBaseline(ReadOptions):
+    """Capture positions in source order without waiting or returning content."""
+    timeout_seconds: Immediate
+    baseline: Annotated[list[Literal['public', 'discussion'] | TaskAnchor | RoomAnchor | SpaceAnchor],
+                        Field(min_length=1, json_schema_extra={'uniqueItems': True})]
+
+
+WAIT_TARGETS = ('sources', 'public_after', 'discussion_after')
+
+
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'anyOf': [{'required': [name]} for name in WAIT_TARGETS],
+    'dependentRequired': {'discussion_after': ['latest_incoming']},
+})
+class WaitTargets(ReadOptions, total=False):
+    sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
+    public_after: Anchor
+    discussion_after: Anchor
+
+    @model_validator(mode='after')
+    def check_targets(self):
+        if not any(name in self for name in WAIT_TARGETS):
+            raise ValueError('choose at least one wait target')
+        if 'discussion_after' in self and 'latest_incoming' not in self:
+            raise ValueError('discussion_after requires latest_incoming')
+        return self
+
+
+class WaitPoll(WaitTargets):
+    """Wait for a change. Zero seconds checks now; latest_incoming coalesces notifications."""
+    timeout_seconds: Annotated[int, Field(ge=0, le=WAIT_SECONDS)]
+    latest_incoming: NotRequired[Flag]
+
+
+class WaitDelivery(WaitTargets):
+    """Check now and include a chat snapshot if anything changed."""
+    timeout_seconds: Immediate
+    latest_incoming: Flag
+    delivery: Flag
+
+
+class WaitDeliveryWithContext(WaitDelivery, Context):
+    """Also return the selected DM context on a change."""
 
 
 RelayId = Annotated[str, Field(pattern='^[0-9a-f]{32}$')]
@@ -312,12 +387,9 @@ Communication = with_config(strict=True, extra='forbid')(TypedDict(
 # options by their wire type, not by the module implementing an operation.
 FILTERS = 'tags excluded_tags language all_tags'
 SCOPE = 'room_id since_attempt_id replies_to_id other_after_id after_incoming_id'
-CONTEXT = 'context_room_id context_guild_id context_member_id'
 TERMS = 'duration_seconds review_seconds fallback_seconds allow_subcontract'
 OPTIONS = {
     'join': 'name',
-    'lobby': CONTEXT + ' context_prefetch chat_limit skip_tasks',
-    'wait': CONTEXT + ' baseline sources public_after discussion_after latest_incoming delivery',
     'article-access': 'guild_only', 'article': 'paragraph body_offset', 'article-relations': 'relation',
     'search': 'keyword mine draft_id', 'publish-article': 'citations draft_sources',
     'discussion': 'preview', 'discussions': 'article_id kind', 'discussion-post': 'body_offset',
@@ -344,7 +416,7 @@ OPTIONS = {
 }
 WITH_ACCOUNT = set('attempts situation postings reviews outcomes deliveries list archive court show bounties bounty '
                    'delegations jury disputes history ubi fund budget invites reports restrictions work opportunities'.split())
-FLAGS = set('mine guild_only preview context_prefetch skip_tasks latest_incoming delivery sealed headers_only quotes '
+FLAGS = set('mine guild_only preview sealed headers_only quotes '
             'share_record share_with_group share_with_space closed share_with_guild space_only shared all_tags outside_tags '
             'clear new saved payments incoming'.split())
 ENUMS = {
@@ -374,11 +446,6 @@ def input_type(action, name, limit=None):
         return Annotated[cursor, Field(description='Start at 0; copy next_before unchanged until null')]
     if name == 'body_offset':
         return Annotated[Position, Field(description='Byte offset into the UTF-8 original, starting at zero')]
-    if name == 'timeout_seconds':
-        return Annotated[int, Field(ge=0, le=WAIT_SECONDS, description='Maximum wait per request, in seconds')]
-    if name == 'chat_limit':
-        # A Pydantic default would insert an unsigned field into the verified input.
-        return Annotated[int, Field(ge=0, le=PAGE_SIZE, json_schema_extra={'default': CHAT_PREVIEW})]
     if name == 'invite':
         return Invite
     if name.endswith('_hash'):
@@ -389,13 +456,6 @@ def input_type(action, name, limit=None):
         return list[str]
     if name == 'communication':
         return Communication
-    if name == 'baseline':
-        return Annotated[list[Literal['public', 'discussion'] | TaskAnchor | RoomAnchor | SpaceAnchor],
-                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
-    if name == 'sources':
-        return Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
-    if name in ('public_after', 'discussion_after'):
-        return Anchor
     if name == 'draft_sources' or (name == 'citations' and action == 'write-draft'):
         return list[DraftSource]
     if name == 'citations':
@@ -428,6 +488,10 @@ def operation_input(action):
     """A complete request, also used to validate reassembled JSON before execution."""
     if action == 'relay':
         return RelayInput
+    if action == 'wait':
+        return WaitBaseline | WaitPoll | WaitDelivery | WaitDeliveryWithContext
+    if action == 'lobby':
+        return Lobby | LobbyWithContext
     required = BY_ACTION[action].FIELDS[action].copy()
     if action in KEY_CHANGES:
         required['candidate_proof'] = None
@@ -436,8 +500,9 @@ def operation_input(action):
     if action in WITH_ACCOUNT:
         fields['with_account'] = Flag
     if action in common.READ_ACTIONS:
-        fields.update(page_size=Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items on this page')],
-                      read_session=Annotated[Flag, Field(description='Request a bearer token on a signed read')])
+        fields['read_session'] = ReadSession
+        if 'before' in required or action in ('unread', 'discussion-unread', 'situation'):
+            fields['page_size'] = PageSize
     fields['reply_cursor'] = ReplyCursor
 
     # Each alternative is a complete, closed input type. FastAPI validates the
