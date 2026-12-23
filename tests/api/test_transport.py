@@ -16,6 +16,18 @@ from yonder.genesis import initialize
 from yonder.server import GuildServer
 
 
+MULTIPART = {'content-type': 'multipart/form-data; boundary=synthetic-boundary'}
+
+
+def multipart(metadata, original, encrypted=False):
+    def part(name, kind, data):
+        if encrypted:
+            kind = 'application/octet-stream'
+        return (f'--synthetic-boundary\r\nContent-Disposition: form-data; name="{name}"\r\n'
+                f'Content-Type: {kind}\r\n\r\n').encode() + data + b'\r\n'
+    return (part('metadata', 'application/json', metadata) + part('original', 'text/plain', original)
+            + b'--synthetic-boundary--\r\n')
+
 async def exchange(app, path, body, headers, *, method='POST', receive=None):
     fields = {'host': 'localhost', 'content-type': 'application/json', 'content-length': str(len(body)), **headers}
     scope = dict(type='http', method=method, path=path, query_string=b'', client=('127.0.0.1', 1),
@@ -57,6 +69,18 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, _ = asyncio.run(cls().post('join', dict(invite=invite), 'join'))
         assert status == 200
 
+    async def test_page_budget_preserves_cross_page_quotes(self):
+        _, first = await self.post('chat', dict(body='source'), 'quote-original')
+        _, second = await self.post('chat', dict(body='reply', reply_to_id=first['message_id']), 'quote-reply')
+        query = dict(page_size=1, quotes=True)
+        status, top = await self.post('messages', query)
+        self.assertEqual(status, 200)
+        self.assertEqual([row['message_id'] for row in top['items']], [second['message_id']])
+        self.assertEqual([row['body'] for row in top['quotes']], ['source'])
+        status, following = await self.encrypted_call('messages', query | dict(before=top['next_before']))
+        self.assertEqual(status, 200)
+        self.assertEqual(following['items'][0]['message_id'], first['message_id'])
+
     def proof(self, nonce, action, data, key):
         public = identity.b64(self.key.public_key().public_bytes_raw())
         signature = identity.b64(self.key.sign(identity.message(nonce, action, data, key)))
@@ -75,8 +99,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def put(self, action, data, key, body, **options):
         headers = await self.headers('upload-' + action, data, key)
-        headers.update({'yonder-input': json.dumps(data), 'content-type': 'text/plain; charset=utf-8'})
-        return await exchange(self.plain.app, '/v1/' + action, body, headers, method='PUT', **options)
+        body = multipart(encode(data), body)
+        return await exchange(self.plain.app, '/v1/' + action, body, headers | MULTIPART, method='PUT', **options)
 
     async def encrypted_call(self, action, data, key=''):
         headers = {'content-type': 'application/octet-stream'}
@@ -104,8 +128,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             payload = reply + key + iv + encrypted[-16:] + encode([proof, 'upload-chat', data, 'upload'])
             frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), info)
             body = encrypted[:-16]
-            status, result = await exchange(self.encrypted.app, '/rpc', body[:-1] if corrupt else body,
-                                            headers | {'yonder-envelope': identity.b64(frame)}, method='PUT')
+            payload = multipart(frame, body[:-1] if corrupt else body, True)
+            status, result = await exchange(self.encrypted.app, '/rpc', payload, MULTIPART, method='PUT')
             self.assertEqual(status, 200)
             code, receipt = json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce))
             self.assertEqual(code, 400 if corrupt else 200)
@@ -124,7 +148,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_signed_stream_authority_and_lost_reply(self):
         body = ('灯塔🌊\r\n' * 230000).encode()
-        data = dict(title='航海', body=sha256(body).hexdigest(), share_with_guild=True)
+        data = dict(title='航海🌊' * 30000, body=sha256(body).hexdigest(), share_with_guild=True)
         status, receipt = await self.put('publish-article', data, 'publish', body)
         self.assertEqual(status, 200, receipt)
         self.assertEqual(await self.put('publish-article', data, 'publish', body), (200, receipt))
@@ -151,7 +175,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, _ = await exchange(self.plain.app, '/v1/join', b'', huge, receive=forbidden)
         self.assertEqual(status, 503)
         data = dict(body=sha256(b'original').hexdigest())
-        headers = {'content-type': 'text/plain', 'idempotency-key': 'test', 'yonder-input': json.dumps(data)}
+        headers = MULTIPART | {'idempotency-key': 'test'}
         status, _ = await exchange(self.plain.app, '/v1/chat', b'a', headers, method='PUT', receive=forbidden)
         self.assertEqual(status, 401)
         status, _ = await self.put('chat', data, 'test', b'wrong')
@@ -166,6 +190,58 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.plain.endpoints.uploads)
         self.assertEqual(self.plain.endpoints.reserved, 0)
         self.assertEqual((await self.post('chat', dict(body='retry'), 'test'))[0], 200)
+
+    async def test_wait_rechecks_membership_after_exit(self):
+        status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
+        self.assertEqual(status, 200)
+        ref = space['space_id']
+        data = dict(timeout_seconds=60, sources=[dict(space_id=ref, joined_version=1, after='start')])
+        async with asyncio.timeout(5):
+            waiting = asyncio.create_task(self.post('wait', data))
+            while not self.plain.endpoints.waits.active:
+                if waiting.done():
+                    self.fail(await waiting)
+                await asyncio.sleep(0.01)
+            status, _ = await self.post('leave-space', dict(space_id=ref, version=1), 'leave')
+            self.assertEqual(status, 200)
+            status, result = await waiting
+            self.assertEqual(status, 404)
+            self.assertNotIn('events', result)
+
+    async def test_wait_observes_real_commit_and_expired_session(self):
+        from yonder.common import digest
+        from time import monotonic
+
+        _, baseline = await self.post('wait', dict(baseline=['public'], timeout_seconds=0, read_session=True))
+        data = dict(public_after=baseline['positions'][0]['message_id'] or 'start', timeout_seconds=60)
+        token = baseline['access_token']
+        headers = {'authorization': 'Bearer ' + token}
+        endpoints = self.plain.endpoints
+        async with asyncio.timeout(5):
+            waiting = asyncio.create_task(exchange(self.plain.app, '/v1/wait', encode(data), headers))
+            while not endpoints.waits.active:
+                await asyncio.sleep(0.01)
+            _, receipt = await self.post('chat', {'body': 'notice'}, 'notice')
+            status, result = await waiting
+            self.assertEqual(status, 200)
+            self.assertEqual(result['events'], [{'kind': 'public', 'message_id': receipt['message_id']}])
+            data['public_after'] = receipt['message_id']
+            owner, _ = endpoints.sessions.entries[digest(token)]
+            endpoints.sessions.entries[digest(token)] = owner, monotonic() + 0.15
+            status, result = await exchange(self.plain.app, '/v1/wait', encode(data), headers)
+            self.assertEqual((status, result['recovery']), (401, 'authenticate'))
+            self.assertFalse(endpoints.waits.pending)
+
+    async def test_storage_refusal_releases_upload_and_allows_retry(self):
+        from unittest.mock import patch
+        data = dict(body=sha256(b'original').hexdigest())
+        with patch('yonder.endpoints.shutil.disk_usage') as usage:
+            usage.return_value.free = 0
+            status, result = await self.put('chat', data, 'storage', b'original')
+            self.assertEqual((status, result['recovery']), (503, 'unavailable'))
+        self.assertFalse(self.plain.endpoints.uploads)
+        self.assertEqual(self.plain.endpoints.reserved, 0)
+        self.assertEqual((await self.put('chat', data, 'storage', b'original'))[0], 200)
 
     async def test_large_structured_reply_and_read_only_session(self):
         title = '天' * 720000
@@ -183,12 +259,16 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, article['body']), (200, 'text'))
 
     async def test_original_inputs_rejected_before_streaming(self):
-        async def forbidden():
-            self.fail('invalid metadata must not consume the upload')
 
         vote = dict(poll_id='0000000000000001', choice='yes', share_with_group=True)
         for data in (vote, dict(vote, body='not a digest')):
-            status, result = await self.put('poll-vote', data, 'vote', b'text', receive=forbidden)
+            prefix = multipart(encode(data), b'').split(b'Content-Disposition: form-data; name="original"')[0]
+            blocks = iter([dict(type='http.request', body=prefix, more_body=True)])
+
+            async def metadata_only():
+                return next(blocks)
+
+            status, result = await self.put('poll-vote', data, 'vote', b'text', receive=metadata_only)
             self.assertEqual((status, result['error']), (400, 'invalid_fields'))
 
         data = dict(query=dict(article_id='0000000000000001', read_session=True), source='a' * 64)
@@ -219,5 +299,6 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         for operation in (self.post, self.encrypted_call):
             status, result = await operation('chat', dict(body='different'), 'both')
             self.assertEqual((status, result['error']), (409, 'idempotency_conflict'))
+            self.assertEqual(result['recovery'], 'key_conflict')
             self.assertEqual((await operation('lobby', {'skip_tasks': 1}))[0], 400)
         self.assertEqual(await self.encrypted_call('wallet', {}), await self.post('wallet', {}))

@@ -4,17 +4,18 @@ from functools import cache
 from itertools import combinations
 from typing import Annotated, Literal, NotRequired, TypeAliasType, TypedDict
 
-from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, field_validator,
+from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSerializer, TypeAdapter, field_validator,
                       model_validator, with_config)
 
 from . import codes, common, rpc, relay_stream
-from .domains import BY_ACTION
+from . import wait_sources, spaces, moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import CHAT_PREVIEW, MAX_DURATION, PAGE_SIZE, REVIEW_LIMIT, WAIT_SECONDS
+from .parameters import CHAT_PREVIEW, MAX_DURATION, PAGE_SIZE, REVIEW_LIMIT
 from .store import MAX_G
+from .projection import Cursor, SortedCursor, Continuation, PageSize, position
 
-RPC_DESCRIPTION = '''Encrypted transport only. Send length-delimited application/octet-stream without
-Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
+RPC_DESCRIPTION = '''Encrypted transport only. Send length-delimited application/octet-stream POST or
+multipart/form-data PUT without Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
 and member operation schemas describe the inner messages. Always sign, use an empty key for reads,
 omit read_session and obtain a fresh challenge for each request.
 HTTP 200 carries an encrypted reply; check its inner status. Other responses are JSON errors.'''
@@ -23,8 +24,9 @@ DESCRIPTION = f'''Length-delimited POST or PUT, no query parameters. The JSON AP
 cookies from any HTTPS site or HTTP localhost/127.0.0.1. Include exactly one such Origin
 when using an HTTPS proxy; a non-browser client can send the API origin. Encrypted RPC rejects Origin.
 JSON is UTF-8 with unique keys at every level. Use integers only for numbers. IDs are positive
-16-digit lowercase hex strings. Start member pages with before=0, then reuse next_before verbatim.
-Stop on null. Treat cursors as opaque. The `protocol` response defaults publish wire parameters
+16-digit lowercase hex strings. Omit before for a first page; copy next_before unchanged into before
+with the same filters until null, even on empty pages. Restart without before on cursor_lost or invalid cursor.
+Unread queues instead advance by explicit acknowledgments. The `protocol` response defaults publish wire parameters
 for offline clients. Use operationId, not the URL, component name, tag or summary, to identify an operation.
 Read only the response fields you need: visibility and requested options affect presence.
 
@@ -45,8 +47,8 @@ For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext i
 The node does not receive the encryption key.
 
 For large originals use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
-Yonder-Input is ASCII JSON (escape non-ASCII) matching the header's contentSchema. Replace the field
-named in `protocol.original_fields` with the lowercase SHA256 hex of those exact bytes. Sign this
+Send multipart/form-data, metadata (application/json) first and original (text/plain UTF-8) second.
+Replace the operation's text field with lowercase SHA256 hex of those exact bytes. Sign this
 object with the PUT operationId. Retries, including after a lost response, use the same key and original.
 When a JSON result contains {{source,size}} instead of text, find `download-<operationId>` in this
 document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
@@ -56,7 +58,7 @@ Structured requests require Content-Length and available parsing memory; retry 5
 '''
 
 
-class Protocol(BaseModel):
+class Protocol(BaseModel, strict=True, extra='forbid'):
     """Public wire parameters for this release. Defaults are the values returned by the node."""
 
     port: int = Field(common.PORT, description='Default loopback port, not the current listener')
@@ -67,11 +69,6 @@ class Protocol(BaseModel):
     memory_prefix: str = common.MEMORY_PREFIX
     sealed_prefix: str = common.SEALED_PREFIX
     sealed_family: str = common.SEALED_PREFIX.rsplit(':', 2)[0] + ':'
-    original_fields: dict[str, str] = Field(
-        {a: common.original_field(a) for a in sorted(common.ORIGINAL_WRITES)},
-        description='POST operation ID to original field; PUT to the same path to stream it')
-    id_cursors: dict[str, str] = Field(common.ID_CURSORS, description='Operation ID to item field used for next_before')
-    id_roles: list[str] = Field(sorted(common.ID_ROLES), description='Additional ID field names without an _id suffix')
     relay_key: str = Field(common.RELAY_KEY, description='Required Idempotency-Key for signed relay controls')
     relay_block: int = Field(common.RELAY_BLOCK, description='Raw transfer block bytes before base64')
     relay_domain: str = relay_stream.INFO.decode()
@@ -84,27 +81,32 @@ class Protocol(BaseModel):
 
 WriteKey = Annotated[str, Field(pattern=f'^{common.REQUEST_KEY.pattern}$')]
 RelayKey = Literal[common.RELAY_KEY]
-INVALID_FIELDS = {'error': 'invalid_fields', 'hint': 'check request fields'}
-INVALID_RESPONSE = {'error': 'invalid_response', 'hint': 'retry with the same key and input'}
 
 
-def key_type(action):
-    if action in common.READ_ACTIONS:
-        return Literal['']
-    return RelayKey if action == 'relay' else WriteKey
 
 
 class Error(BaseModel, strict=True, extra='forbid'):
+    recovery: Literal['correct_input', 'authenticate', 'refresh', 'key_conflict', 'retry', 'unavailable', 'denied', 'reopen'] = Field(
+        description='Stable action: correct_input fixes malformed requests; authenticate signs afresh; refresh reloads current state; key_conflict restores the original input or starts a different operation with a new key; retry backs off and repeats identical input/key with fresh proof; unavailable is temporary resource exhaustion (retry later); denied means stop; reopen replaces an expired stream.')
     error: str = Field(description='Machine-readable code. New values may appear.',
                        examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
     hint: str | None = Field(default=None, description='Optional human-readable guidance')
 
 
 def error_payload(exc):
-    return Error(error=exc.code, hint=exc.hint).model_dump(exclude_none=True)
+    if exc.code == 'idempotency_conflict':
+        recovery = 'key_conflict'
+    elif exc.code in ('gone', 'stream_rejected') and exc.status in (409, 410):
+        recovery = 'reopen'
+    elif exc.code == 'cursor_lost':
+        recovery = 'refresh'
+    else:
+        recovery = {401: 'authenticate', 403: 'denied', 404: 'denied', 408: 'retry', 409: 'refresh',
+                    410: 'denied', 429: 'retry', 500: 'retry', 503: 'unavailable'}.get(exc.status, 'correct_input')
+    return Error(error=exc.code, hint=exc.hint, recovery=recovery).model_dump(exclude_none=True)
 
 
-class Challenge(BaseModel):
+class Challenge(BaseModel, strict=True, extra='forbid'):
     challenge: str = Field(pattern='^[0-9a-f]{64}$', description=f'Sign once within {rpc.CHALLENGE_TTL} seconds')
 
 
@@ -114,8 +116,13 @@ def positive_id(value):
     return value
 
 
-Identifier = Annotated[str, Field(pattern='^' + common.ID.pattern + '$',
-                                  json_schema_extra={'not': {'const': '0000000000000000'}}), AfterValidator(positive_id)]
+WireID = Annotated[str, Field(pattern='^' + common.ID.pattern + '$',
+                              json_schema_extra={'not': {'const': '0000000000000000'}}), AfterValidator(positive_id)]
+Identifier = Annotated[WireID, PlainSerializer(lambda value: int(value, 16), return_type=int)]
+PublishedID = Annotated[WireID, BeforeValidator(lambda v: common.hex_id(v) if type(v) is int else v)]
+Timestamp = Annotated[str, BeforeValidator(lambda v: common.iso_time(v) if type(v) is int else v),
+                      Field(pattern=r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}\+00:00$',
+                            json_schema_extra={'format': 'date-time'}, description='UTC, millisecond precision')]
 
 
 @with_config(strict=True, extra='forbid')
@@ -126,7 +133,8 @@ class Empty(TypedDict):
 @with_config(strict=True, extra='forbid')
 class CatalogueQuery(TypedDict, total=False):
     q: Annotated[str, Field(pattern=r'^[^\x00]*$')]
-    before: Identifier
+    before: Cursor
+    page_size: PageSize
 
 
 @with_config(strict=True, extra='forbid')
@@ -134,15 +142,15 @@ class ArticleQuery(TypedDict):
     article_id: Identifier
 
 
-class ArticleSummary(BaseModel):
-    article_id: Identifier
+class ArticleSummary(BaseModel, strict=True, extra='forbid'):
+    article_id: WireID
     title: str
-    published_at: str = Field(json_schema_extra={'format': 'date-time'})
+    published_at: Timestamp
 
 
-class Catalogue(BaseModel):
+class Catalogue(BaseModel, strict=True, extra='forbid'):
     items: list[ArticleSummary]
-    next_before: Identifier | None
+    next_before: Continuation | None
 
 
 
@@ -167,23 +175,23 @@ Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
 class ArticleCitation(Empty):
-    cite_id: Identifier
-    cite_post_id: NotRequired[Identifier]
+    cite_id: WireID
+    cite_post_id: NotRequired[WireID]
     paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
     relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
 
 
 class DraftSource(Empty):
-    draft_id: Identifier
+    draft_id: WireID
     paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
 
 
 class DraftCitation(Empty):
-    draft_id: Identifier
+    draft_id: WireID
     paragraph: Annotated[Positive, Field(le=MAX_G)]
 
 
-TaskState = Literal[*BY_ACTION['wait'].TASK_STATES]
+TaskState = Literal[*wait_sources.TASK_STATES]
 
 
 class TaskSource(Empty):
@@ -221,7 +229,6 @@ class SpaceAnchor(Empty):
 
 
 ReadSession = Annotated[Flag, Field(description='Request a bearer token on a signed JSON read')]
-PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items on this page')]
 Immediate = Annotated[int, Field(ge=0, le=0, description='Return immediately')]
 
 
@@ -232,9 +239,7 @@ class ReadOptions(Empty, total=False):
 Version = Annotated[Positive, Field(le=MAX_G)]
 Duration = Annotated[Positive, Field(le=MAX_DURATION)]
 Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
-Original = Annotated[Text, Field(description='Complete original UTF-8 text')]
-FirstPage = Annotated[int, Field(ge=0, le=0)]
-IdCursor = Annotated[FirstPage | Identifier, Field(description='Start at 0; copy next_before unchanged until null')]
+Original = Annotated[Text, Field(description='Complete original UTF-8 text. Use the corresponding multipart upload for large originals.')]
 SpaceAccess = Literal['none', 'read', 'continue']
 
 
@@ -328,7 +333,7 @@ class DirectOffer(SpaceOffer):
 class BackupOffer(SpaceOffer):
     kind: Literal['backup']
     invitee_id: Identifier
-    duration_seconds: Annotated[Positive, Field(le=BY_ACTION['offer-space'].BACKUP_SECONDS)]
+    duration_seconds: Annotated[Positive, Field(le=spaces.BACKUP_SECONDS)]
 
 
 class PollPlan(Empty):
@@ -385,17 +390,17 @@ class PollQuery(ReadOptions):
 
 
 
-class IdPage(ReadOptions):
-    before: IdCursor
+class Page(ReadOptions):
+    before: NotRequired[Cursor]
     page_size: NotRequired[PageSize]
 
 
-class PendingPolls(IdPage):
+class PendingPolls(Page):
     closing_by: NotRequired[Annotated[str, Field(
         max_length=32, json_schema_extra={'format': 'date-time'}, description='Inclusive deadline with time zone')]]
 
 
-class ClosedPolls(IdPage):
+class ClosedPolls(Page):
     closed: Flag
 
 
@@ -478,7 +483,7 @@ class WaitTargets(ReadOptions, total=False):
 
 class WaitPoll(WaitTargets):
     """Wait for a change. Zero seconds checks now; latest_incoming coalesces notifications."""
-    timeout_seconds: Annotated[int, Field(ge=0, le=WAIT_SECONDS)]
+    timeout_seconds: Annotated[int, Field(ge=0, le=MAX_DURATION, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
     latest_incoming: NotRequired[Flag]
 
 
@@ -591,9 +596,6 @@ class Communication(Empty, total=False):
     offline_plan: Text
 
 
-class Page(ReadOptions):
-    before: Annotated[int, Field(ge=0, le=MAX_G)]
-    page_size: NotRequired[PageSize]
 
 
 class AccountRead(ReadOptions, total=False):
@@ -637,7 +639,7 @@ class Article(ArticleQuery, ReadOptions):
     paragraph: NotRequired[Version]
 
 
-class Relations(IdPage, ArticleQuery):
+class Relations(Page, ArticleQuery):
     relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
 
 
@@ -675,20 +677,20 @@ class DiscussionPost(PostId, ReadOptions):
     pass
 
 
-class Discussions(IdPage, total=False):
+class Discussions(Page, total=False):
     article_id: Identifier
     kind: Literal[*common.DISCUSSION]
 
 
-class Discussion(IdPage, DiscussionId):
+class Discussion(Page, DiscussionId):
     preview: NotRequired[Flag]
 
 
-class SearchDiscussion(IdPage):
+class SearchDiscussion(Page):
     keyword: Text
 
 
-class Links(IdPage, ArticleQuery):
+class Links(Page, ArticleQuery):
     pass
 
 
@@ -810,7 +812,7 @@ class SpaceQuery(SpaceAnchor, ReadOptions):
     pass
 
 
-class SpacePage(SpaceAnchor, IdPage):
+class SpacePage(SpaceAnchor, Page):
     pass
 
 
@@ -845,7 +847,7 @@ class WriteDraft(SpaceAnchor):
     space_access: NotRequired[SpaceAccess]
 
 
-class Drafts(IdPage, total=False):
+class Drafts(Page, total=False):
     space_id: Identifier
     parent_draft_id: Identifier
     cited_draft_id: Identifier
@@ -853,7 +855,7 @@ class Drafts(IdPage, total=False):
     keyword: Text
 
 
-class DraftGrants(IdPage, DraftAccess):
+class DraftGrants(Page, DraftAccess):
     pass
 
 
@@ -906,7 +908,7 @@ class Lease(Empty):
 
 
 class Duty(MemberId):
-    duty: Literal[*BY_ACTION['set-duty'].DUTIES]
+    duty: Literal[*moderation.DUTIES]
 
 
 class Report(MemberId):
@@ -919,7 +921,7 @@ class DismissReport(Empty):
 
 
 class Restrict(DismissReport):
-    scope: Literal[*BY_ACTION['restrict'].SCOPES]
+    scope: Literal[*moderation.SCOPES]
     duration_seconds: Duration
 
 
@@ -944,13 +946,13 @@ ReviewPeriod = Annotated[Positive, Field(le=REVIEW_LIMIT)]
 
 @with_config(strict=True, extra='forbid', json_schema_extra={
     'dependentRequired': {'sample_seed': ['sample']},
-    'dependentSchemas': {'sample': {'properties': {'before': {'const': 0}}}},
+    'not': {'required': ['sample', 'before']},
 })
 class TaskList(AccountRead, Filters):
-    before: Amount | Text
+    before: NotRequired[SortedCursor]
     page_size: NotRequired[PageSize]
     parent_attempt_id: NotRequired[Identifier]
-    sample: NotRequired[Positive]
+    sample: NotRequired[Annotated[Positive, Field(description='Uniform draw without continuation; if page_size is supplied the draw must fit it')]]
     sample_seed: NotRequired[Position]
     outside_tags: NotRequired[Flag]
     keyword: NotRequired[Text]
@@ -964,11 +966,13 @@ class TaskList(AccountRead, Filters):
     def cursor(self):
         if 'parent_attempt_id' in self and self.keys() - {'parent_attempt_id', 'before', 'page_size', 'with_account', 'read_session'}:
             raise ValueError('child tasks have a separate listing')
-        if 'sample_seed' in self and 'sample' not in self or 'sample' in self and self['before'] != 0:
+        if 'sample_seed' in self and 'sample' not in self or 'sample' in self and 'before' in self:
             raise ValueError('sample from the beginning')
+        if 'sample' in self and 'page_size' in self and self['sample'] > self['page_size']:
+            raise ValueError('a complete draw must fit the requested read budget')
         if self.get('min_duration_seconds', 1) > self.get('max_duration_seconds', MAX_DURATION):
             raise ValueError('duration range reversed')
-        cursor = self['before']
+        cursor = position(self['before']) if 'before' in self else 0
         sort = self.get('sort', 'newest')
         if cursor and sort != 'newest':
             left, _, right = str(cursor).partition(':')
@@ -986,15 +990,15 @@ class Show(TaskAnchor, AccountRead):
 
 
 class Terms(Empty, total=False):
-    duration_seconds: Duration
-    review_seconds: ReviewPeriod
-    fallback_seconds: ReviewPeriod
-    allow_subcontract: bool
+    duration_seconds: Annotated[Duration, Field(le=604800, description='Execution from take, omitted means 86400 seconds')]
+    review_seconds: Annotated[ReviewPeriod, Field(description='Manual review window from delivery, omitted means 259200 seconds')]
+    fallback_seconds: Annotated[ReviewPeriod, Field(description='Initial dispute or appeal period, omitted means 259200 seconds')]
+    allow_subcontract: Annotated[bool, Field(description='Enable independent child contracts; omitted means true')]
 
 
 class BountyTerms(Title):
     criteria: Original
-    reward_g: Version
+    reward_g: Annotated[Version, Field(description='Whole G locked on publication')]
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra={
@@ -1002,7 +1006,7 @@ class BountyTerms(Title):
     'dependentRequired': {'priority_seconds': ['target_member_id']},
 })
 class Post(BountyTerms, Terms, Labels, total=False):
-    deposit_g: Amount
+    deposit_g: Annotated[Amount, Field(description='Worker stake in whole G, zero if omitted')]
     parent_attempt_id: Identifier
     communication: Communication
     budget_id: Identifier
@@ -1123,7 +1127,7 @@ class History(AccountPage, total=False):
 
 
 class Payment(Empty):
-    amount_g: Version
+    amount_g: Annotated[Version, Field(description='Positive amount in whole G, never fractional')]
 
 
 class Gift(Payment, MemberId):
@@ -1176,7 +1180,8 @@ class Case(AttemptId):
 
 class Settlement(AttemptId):
     publisher_refund_g: Amount
-    license_items: NotRequired[list[Text]]
+    license_items: NotRequired[Annotated[list[Text], Field(min_length=1, json_schema_extra={'uniqueItems': True},
+                                                          description='Ordered distinct printable plaintext items with no surrounding whitespace')]]
 
 
 class Ballot(Case, Settlement):
@@ -1197,58 +1202,6 @@ class Settle(Settlement):
     offer_id: Identifier
 
 
-INPUTS = {
-    'watch-article': ArticleQuery, 'watch-discussion': DiscussionId, 'drop-discussion-watch': Watch,
-    'set-discussion-alerts': Alerts, 'discussion-watches': IdPage, 'discussion-updates': IdPage,
-    'discussion-unread': DiscussionUnread, 'mark-discussion': MarkDiscussion,
-    'publish-article': PublishArticle, 'withdraw-article': ArticleQuery, 'article': Article,
-    'article-relations': Relations, 'revision-updates': IdPage, 'mark-revision': Revision,
-    'search': Search, 'discuss': Discuss, 'reply-discussion': ReplyDiscussion, 'withdraw-discussion-post': PostId,
-    'discussions': Discussions, 'discussion': Discussion, 'search-discussions': SearchDiscussion,
-    'discussion-links': Links, 'discussion-post': DiscussionPost, 'article-draft': DiscussionPost,
-    'memory': Memory, 'read-memory': ReadMemory, 'save-memory': SaveMemory, 'forget-memory': MemoryId,
-    'chat': Chat, 'dm': DirectMessage, 'group': Group, 'inbox': Page, 'messages': Messages, 'message': Message,
-    'unread': Unread, 'context': Conversation, 'withdraw-message': MessageId, 'block': MemberId, 'unblock': MemberId,
-    'read-chat': ReadChat, 'publish-profile': PublishProfile, 'hide-profile': Empty, 'people': People,
-    'polls': Polls, 'space-polls': SpacePage, 'create-space': Title, 'decide-space': Decision, 'use-backup': UseBackup,
-    'leave-space': LeaveSpace, 'space': SpaceQuery, 'spaces': IdPage, 'space-offers': IdPage,
-    'send-space': SendSpace, 'space-messages': SpacePage, 'space-message': SpaceMessage,
-    'write-draft': WriteDraft, 'drafts': Drafts, 'draft-grants': DraftGrants,
-    'me': ReadOptions, 'join': Join, 'invite': Invitation, 'invites': AccountPage, 'revoke-invite': RevokeInvite,
-    'rotate': Rotate, 'enroll-recovery': Recovery, 'recover': Recovery, 'revoke-recovery': RevokeRecovery,
-    'lease-name': Name, 'renew-name': Lease, 'release-name': Lease, 'set-duty': Duty, 'report': Report,
-    'reports': AccountPage, 'restrictions': AccountPage, 'restrict': Restrict, 'dismiss-report': DismissReport,
-    'lift-restriction': Ruling, 'appeal-restriction': Ruling,
-    'list': TaskList, 'archive': AccountPage, 'court': AccountPage, 'show': Show, 'post': Post, 'take': Take,
-    'decline-priority': TaskVersion, 'cancel': TaskVersion, 'submit': Submission, 'accept': AttemptId, 'abandon': Submission,
-    'situation': Situation, 'attempt': Attempt, 'attempts': Attempts, 'postings': Postings, 'reviews': Postings,
-    'deliveries': AccountPage, 'outcomes': Postings, 'failures': Failures, 'delegations': AccountPage,
-    'delegate': Delegate, 'revoke-delegation': Delegation, 'proxy-submit': ProxySubmit, 'proxy-extend': ProxyExtend,
-    'subscribe': Subscribe, 'unsubscribe': Unsubscribe, 'set-preferences': Preferences | ClearPreferences,
-    'opportunities': Opportunities, 'unbookmark': Bookmark, 'mark-seen': TaskVersion, 'bookmark': TaskVersion,
-    'dismiss': TaskVersion, 'work': AccountPage, 'wallet': ReadOptions, 'history': History, 'ubi': AccountRead,
-    'claim-ubi': Payment, 'gift': Gift, 'sponsor': Sponsor, 'bounties': AccountPage, 'bounty': Bounty,
-    'post-bounty': BountyTerms, 'cancel-bounty': BountyId, 'enter-bounty': EnterBounty,
-    'reject-entry': RejectEntry, 'award-bounty': Entry, 'fund': AccountPage, 'budget': Budget,
-    'open-budget': OpenBudget, 'close-budget': BudgetId, 'disputes': Disputes, 'dispute': Submission,
-    'volunteer-jury': Empty, 'withdraw-jury': Empty, 'jury': AccountPage, 'vote': Ballot, 'recuse': Case,
-    'appeal': Appeal, 'propose': Propose, 'settle': Settle,
-    'relay': RelayInput,
-    'lobby': Lobby | LobbyWithContext,
-    'wait': WaitBaseline | WaitPoll | WaitDelivery | WaitDeliveryWithContext,
-    'send': SendToRoom | SendToReply,
-    'article-access': ShareArticle | UnshareArticle,
-    'extend': ProposeExtension | ConfirmExtension,
-    'draft-access': SpaceOnly | ShareDraft | SetSpaceAccess | GrantRead | GrantContinuation | RevokeAccess,
-    'offer-space': Annotated[DirectOffer | BackupOffer, Field(discriminator='kind')],
-    'open-poll': Annotated[GroupSurvey | GroupMajority, Field(discriminator='rule')],
-    'open-space-poll': Annotated[SpaceSurvey | SpaceMajority, Field(discriminator='rule')],
-    'poll-vote': GroupVote | SpaceVote,
-    'poll': PollQuery,
-    'my-polls': PendingPolls | ClosedPolls,
-    'draft': DraftDetail,
-    'profile': ProfileQuery,
-}
 
 
 
@@ -1259,18 +1212,14 @@ def adapter(model):
 
 
 @cache
-def upload_input(action):
-    """The signed header is the POST input with one required digest, even for optional text."""
-    field = common.original_field(action)
+def upload_input(action, model, field):
     digest = adapter(Digest)
 
     def check(data):
         digest.validate_python(data.get(field))
         return data
 
-    # Name the inner type so FastAPI keeps its constraints inside Json[...] rather
-    # than merging them into the header string. They apply alongside the POST schema.
-    metadata = Annotated[INPUTS[action], AfterValidator(check), Field(json_schema_extra={
+    metadata = Annotated[model, AfterValidator(check), Field(json_schema_extra={
         'required': [field], 'properties': {field: digest.json_schema()},
     })]
     return TypeAliasType('Upload' + action.title().replace('-', ''), metadata)
@@ -1286,46 +1235,3 @@ class Download[T](BaseModel, strict=True, extra='forbid'):
         if 'read_session' in query:
             raise ValueError('omit read_session on downloads')
         return query
-
-
-DESCRIPTIONS = {
-    'join': 'Register the signing key using an invitation. Keep the same key and input across retries.',
-    'lobby': ('Read the current member overview. Set chat_limit to zero to omit chat previews. '
-              'Supply context_room_id, context_guild_id and context_member_id together for a DM context.'),
-    'list': ('Use parent_attempt_id alone with pagination and read options to list child tasks. '
-             'For sampling start at before=0. A duration range must be in ascending order.'),
-    'history': 'Choose at most one filter: event_id, task_id, payments or counterparty_id.',
-    'message': 'Choose at most one conversation scope in addition to message_id.',
-    'messages': ('Choose at most one conversation scope. Omit quotes with headers_only or when '
-                 'scoping by anything other than room_id or member_id.'),
-    'post': ('Publish terms. Use priority_seconds only with target_member_id. Choose at most one of budget_id '
-             'and parent_attempt_id.'),
-    'show': 'Read the current contract and any evidence visible to you.',
-    'extend': 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.',
-    'offer-space': ('Use the current space version. Invite a nonmember or nominate another member to maintain '
-                    'the space. A backup authorizes one member to invite one named nonmember before expiry.'),
-    'open-poll': 'Propose a survey or majority vote in a fixed group. The electorate is fixed at opening.',
-    'open-space-poll': ('Use the current roster version. A voter leaving before close cancels the poll. '
-                        'Later arrivals do not acquire a vote.'),
-    'poll-vote': 'Cast one final named vote. Confirm disclosure to the group or space, including any reason.',
-    'poll': ('Only your own vote is visible before close or after cancellation. Otherwise all votes and reasons '
-             'are visible to the electorate.'),
-    'my-polls': 'Pending votes by earliest deadline, optionally through closing_by. Use closed for past polls instead.',
-    'draft': 'Compare visible ancestry with compare_draft_id.',
-    'save-memory': 'Store client-encrypted ciphertext. Use memory_id as the idempotency key; never send the secret key.',
-    'forget-memory': 'Forget a stored ciphertext. Use its memory_id as the idempotency key.',
-    'send': 'Supply room_id, reply_to_id or both. Without room_id the replied-to message selects the conversation.',
-    'draft-access': 'Change exactly one space, guild or individual permission for this draft.',
-    'article-access': 'Select either share_with_guests or guild_only. Guest reads recheck access on every request.',
-    'invite': 'Submit the lowercase SHA256 hex digest of the canonical uppercase, hyphenated invitation code.',
-    'wait': ('Use baseline with timeout_seconds=0 to obtain positions in input order. Otherwise include sources, '
-             'public_after or discussion_after. Use start for an initial message or post anchor. discussion_after '
-             'requires latest_incoming. For delivery set latest_incoming and timeout_seconds=0; optional context '
-             'requires all three context IDs. On cursor_lost reload the sources.'),
-    'relay': (f'Sign controls with Idempotency-Key: {common.RELAY_KEY}. No persistent receipt. '
-              'Copy boot and issued from prepare into create. Generate a random 32-byte secret per direction, '
-              'encoded as lowercase hex. Sign a fresh stream_key on create, claim or reopening a stream. '
-              'Use the returned stream ticket with relay-stream or rpc-stream. Within the stream send push, '
-              'probe or pull as documented here but omit stream_key. Offsets count raw bytes; block_hash and '
-              'file_hash are SHA256 of the raw block and whole file respectively.'),
-}

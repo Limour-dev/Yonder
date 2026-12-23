@@ -219,7 +219,7 @@ def directory(db, data, now):
         excerpt = originals.find(db, item.pop('bio_id'), '' if by_label else keyword, excerpt='bio')
         if excerpt is None:
             continue
-        if len(items) == PAGE_SIZE:
+        if len(items) == data.get('page_size', PAGE_SIZE):
             return dict(items=items, next_before=items[-1]['seq'])
         del item['body_bytes']
         items.append(item | excerpt)
@@ -319,9 +319,10 @@ def query(db, actor, action, data, now, page):
         # replies. Anchor a live view at the tail of this same authorized snapshot.
         tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
-        items = incoming(db, actor, room, now, PAGE_SIZE)
+        items = incoming(db, actor, room, now, data.get('page_size', PAGE_SIZE))
         originals.fill(db, items)
-        return {'room': room, 'items': items, 'latest_message_id': tail[0] if tail else None}
+        return {'room': room, 'items': items, 'more': room['unread'] > len(items),
+                'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:

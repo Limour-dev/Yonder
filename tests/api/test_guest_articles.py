@@ -45,7 +45,7 @@ class GuestAccess(GuildTest):
         links = [dict(cite_id=self.article, relation='revision'), dict(cite_id=self.source, paragraph=1)]
         revision = self.call(self.b, 'publish-article', ARTICLE | dict(citations=links), 'rev')
         self.assertFalse(self.read(self.a, 'article', article_id=revision['article_id'])['guest_readable'])
-        self.assertEqual([row['guest_readable'] for row in self.read(self.a, 'search', before=0)['items']], [False, True, False])
+        self.assertEqual([row['guest_readable'] for row in self.read(self.a, 'search')['items']], [False, True, False])
         item = self.ref | dict(title=ARTICLE['title'], published_at=self.now)
         self.assertEqual(guest.article(self.path, self.article).read(self.path, 0), ARTICLE['body'].encode())
         for query in ('', 'utc', '%_CLOCK'):
@@ -91,20 +91,20 @@ class ArticleCitations(GuildTest):
                           ('invalid_fields', dict(cite_id=left, cite_post_id=post)),
                           ('forbidden', dict(cite_id=other, relation='revision'))]:
             self.reject(code, self.a, 'publish-article', ARTICLE | dict(citations=links + [bad]))
-        self.assertFalse(self.read(self.b, 'revision-updates', before=0)['items'])
+        self.assertFalse(self.read(self.b, 'revision-updates')['items'])
         essay = self.publish(self.a, 'essay', links)
         chat = self.read(self.b, 'lobby', skip_tasks=True)['chat']
         self.assertGreater(chat['revision_unread'], 0)
-        self.assertEqual(chat['revision_unread'], self.read(self.b, 'inbox', before=0)['revision_unread'])
+        self.assertEqual(chat['revision_unread'], self.read(self.b, 'inbox')['revision_unread'])
         self.assertEqual(chat['unread'], dict(dm=0, group=0))
         self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
         self.assertEqual(guest.article(self.path, essay).read(self.path, 0), b'one\n\ntwo')
         self.assertIsNone(guest.article(self.path, left))
         self.call(self.a, 'withdraw-article', dict(article_id=left))
         self.reject('not_found', self.a, 'publish-article', ARTICLE | dict(citations=links))
-        self.reject('not_found', self.b, 'article-relations', dict(article_id=left, before=0))
-        self.assertEqual(self.read(self.b, 'search', before=0)['items'][0]['cite_status'], 'mixed')
-        page = self.read(self.b, 'article-relations', article_id=essay, before=0)
+        self.reject('not_found', self.b, 'article-relations', dict(article_id=left))
+        self.assertEqual(self.read(self.b, 'search')['items'][0]['cite_status'], 'mixed')
+        page = self.read(self.b, 'article-relations', article_id=essay)
         first, answer, third, last = page['citations']
         for withdrawn in (first, last):
             self.assertEqual(withdrawn['cite_status'], 'withdrawn')
@@ -112,16 +112,16 @@ class ArticleCitations(GuildTest):
             self.assertIsNone(withdrawn['source_author_id'])
             self.assertIsNone(withdrawn['source_title'])
         self.assertEqual((answer['cite_post_id'], answer['relation']), (post, 'response'))
-        notice, = self.read(self.b, 'revision-updates', before=0)['items']
+        notice, = self.read(self.b, 'revision-updates')['items']
         self.assertEqual([link['cite_id'] for link in notice['citations']], [left, right])
         self.assertEqual(third['source_title'], 'right')
         self.call(self.a, 'withdraw-discussion-post', dict(post_id=post))
-        item, = self.read(self.b, 'article-relations', article_id=other, before=0)['items']
+        item, = self.read(self.b, 'article-relations', article_id=other)['items']
         link, = item['citations']
         self.assertEqual((link['number'], link['cite_post_status']), (2, 'withdrawn'))
         self.call(self.a, 'withdraw-article', dict(article_id=essay), 'remove')
-        self.assertFalse(self.read(self.b, 'revision-updates', before=0)['items'])
-        self.assertFalse(self.read(self.b, 'article-relations', article_id=other, before=0)['items'])
+        self.assertFalse(self.read(self.b, 'revision-updates')['items'])
+        self.assertFalse(self.read(self.b, 'article-relations', article_id=other)['items'])
         self.assert_ledger(2000)
 
     def test_filter_later_works_before_paging_and_keep_their_other_notes(self):
@@ -132,7 +132,7 @@ class ArticleCitations(GuildTest):
         response = dict(cite_id=old, relation='response')
         # Newer responses would fill the whole first unfiltered page.
         ids = [self.publish(self.b, str(i), [response]) for i in range(21)]
-        query = dict(article_id=old, before=0)
+        query = dict(article_id=old)
         self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='other'))
         page = self.read(self.b, 'article-relations', **query, relation='revision')
         item, = page['items']
@@ -146,7 +146,7 @@ class ArticleCitations(GuildTest):
         self.assertEqual(last['article_id'], ids[0])
         self.call(self.a, 'withdraw-article', dict(article_id=revision))
         for relation in ('revision', 'citation'):
-            self.assertFalse(self.read(self.b, 'article-relations', article_id=old, before=0, relation=relation)['items'])
+            self.assertFalse(self.read(self.b, 'article-relations', article_id=old, relation=relation)['items'])
         note, = self.read(self.b, 'article', article_id=indirect)['citations']
         self.assertEqual(note['cite_id'], revision)
         self.assertIsNone(note['source_title'])
@@ -156,7 +156,7 @@ class ArticleCitations(GuildTest):
         original = self.publish(self.a, 'original')
         links = [dict(cite_id=original, paragraph=n) for n in (2, 1)]
         ids = [self.publish(self.b, str(i), links) for i in range(21)]
-        page = self.read(self.a, 'article-relations', article_id=original, before=0)
+        page = self.read(self.a, 'article-relations', article_id=original)
         self.assertEqual([item['article_id'] for item in page['items']], ids[:0:-1])
         final = self.read(self.a, 'article-relations', article_id=original, before=page['next_before'])
         item, = final['items']

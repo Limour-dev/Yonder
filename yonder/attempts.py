@@ -83,7 +83,7 @@ def query(db, actor, action, data, now, page):
         current = opportunities.current_work(db, actor, now) if counts['working'] else None
         result = {'as_of': now, 'work_counts': counts, 'current': current}
         if current:
-            result['reviews'] = reviews(db, actor, 0, now, partial(page, limit=5),
+            result['reviews'] = reviews(db, actor, 0, now, partial(page, limit=data.get('page_size', 5)),
                                         parent_attempt_id=current['attempt_id'])
         return result
     if action == 'attempt':

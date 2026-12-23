@@ -13,8 +13,8 @@ def save(actor, size=128):
 
 
 class Memory(GuildTest):
-    def listing(self, actor, before=0):
-        return self.call(actor, 'memory', dict(before=before))
+    def listing(self, actor, **options):
+        return self.call(actor, 'memory', options)
 
     def test_owner_only_no_public_index_or_payload_receipt(self):
         op = save(self.b)
@@ -28,11 +28,11 @@ class Memory(GuildTest):
         self.assertEqual(self.listing(self.a)['items'], [])
         self.reject('memory_missing', self.a, 'read-memory', data)
         self.reject('memory_missing', self.a, 'forget-memory', data, mid)
-        self.reject('invalid_fields', self.a, 'memory', dict(before=0, owner=self.b))
+        self.reject('invalid_fields', self.a, 'memory', dict(owner=self.b))
         self.reject('invalid_key', self.b, 'save-memory', op[2])
         self.reject('idempotency_conflict', self.b, 'save-memory', save(self.b)[2] | data, mid)
         self.assertNotIn(mid, json.dumps(self.call(self.b, 'lobby')))
-        self.assertEqual(self.call(self.b, 'search', dict(keyword=mid, before=0))['items'], [])
+        self.assertEqual(self.call(self.b, 'search', dict(keyword=mid))['items'], [])
         forget = self.b, 'forget-memory', data, mid
         self.assertEqual(self.call(*forget), self.call(*forget))
         self.assertEqual(self.call(*op), receipt)  # old receipt cannot recreate deleted data
@@ -45,8 +45,8 @@ class Memory(GuildTest):
     def test_replace_is_owner_scoped_atomic_and_consumes_one_version(self):
         original = save(self.b)
         mid = self.call(*original)['memory_id']
-        self.assertFalse(self.read(self.a, 'memory', before=0, sealed=True)['items'])
-        self.assertEqual(self.read(self.b, 'memory', before=0, sealed=True)['items'][0]['ciphertext'],
+        self.assertFalse(self.read(self.a, 'memory', sealed=True)['items'])
+        self.assertEqual(self.read(self.b, 'memory', sealed=True)['items'][0]['ciphertext'],
                          original[2]['ciphertext'])
 
         def replace(actor, size=128):

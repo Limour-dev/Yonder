@@ -12,7 +12,7 @@ from . import contract, relay_stream
 from .store import Problem
 
 WEB_ORIGIN_PATTERN = r'(?:https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])|http://(?:127\.0\.0\.1|localhost))(?::[0-9]{1,5})?'
-BINARY = 'application/octet-stream'
+IDLE = 60  # Release a stalled socket's descriptor and reserved buffers, not a text length limit.
 
 
 def allowed_origin(headers, trusted_proxy):
@@ -46,12 +46,10 @@ class Admission:
         self.app = app
         self.encrypted = encrypted
         self.reserved = 0
-        self.capacity = memory_budget()
 
     def check(self, request):
         node = request.app.state.endpoints
         headers = request.headers
-        path = request.url.path
         address, trusted = node.source(request)
         request.state.address = address
         if self.encrypted:
@@ -59,61 +57,57 @@ class Admission:
                 raise Problem('forbidden', 'encrypted endpoint only', 403)
         elif not allowed_origin(headers, trusted):
             raise Problem('forbidden', 'invalid origin', 403)
-        stream = path in ('/rpc/stream', '/v1/relay-stream')
-        challenge = path in ('/rpc/challenge', '/v1/challenge')
-        budget = node.streams.stream_addresses if stream else node.challenge_limits if challenge else node.request_limits
-        if not budget.allow(address):
-            raise Problem('rate_limited', 'retry later', 429)
         if any(len(headers.getlist(name)) > 1 for name in ('Authorization', 'Idempotency-Key', 'Content-Type',
-                                                            'Yonder-Input', 'Yonder-Envelope', relay_stream.HEADER, 'Content-Length')):
+                                                            relay_stream.HEADER, 'Content-Length', 'X-Forwarded-Proto')):
             raise Problem('invalid_request', 'ambiguous headers')
         if 'Transfer-Encoding' in headers or 'Content-Encoding' in headers:
             raise Problem('invalid_request', 'use untransformed bytes and Content-Length')
         length = headers.get('Content-Length', '')
         if not re.fullmatch('[0-9]{1,19}', length):
             raise Problem('length_required', 'supply Content-Length', 411)
-        size = int(length)
-        media = headers.get('Content-Type', '').partition(';')[0].strip().lower()
-        upload = request.method == 'PUT'
-        expected = BINARY if self.encrypted or stream else 'text/plain' if upload else 'application/json'
-        if media != expected:
-            raise Problem('unsupported_media_type', 'expected ' + expected, 415)
-        if stream:
-            if size > relay_stream.LIMIT:
-                raise Problem('invalid_size', 'invalid TLS record length', 413)
-            if not node.streams.available(headers.get(relay_stream.HEADER)):
-                raise Problem('gone', 'reopen stream', 410)
-        elif relay_stream.HEADER in headers:
-            raise Problem('invalid_request', 'unexpected relay ticket')
-        if upload:
-            return 0  # Request.stream(), authenticated before disk reservation.
-        if self.encrypted and challenge and size:
-            raise Problem('invalid_request', 'send an empty body')
-        # Account for dense arrays/objects, UTF-8 decoding, validation and
-        # signature canonicalization, not just the raw request buffer.
-        cost = size * (4 if stream else 128)
-        if cost > self.capacity - self.reserved:
-            raise Problem('resource_unavailable', 'insufficient parsing memory; stream originals', 503)
-        return cost
+        request.state.size = int(length)
 
     async def __call__(self, scope, receive, send):
         if scope['type'] != 'http' or scope['method'] not in ('POST', 'PUT'):
             return await self.app(scope, receive, send)
         try:
-            cost = self.check(Request(scope))
+            request = Request(scope)
+            self.check(request)
         except Problem as exc:
             return await JSONResponse(contract.error_payload(exc), exc.status)(scope, receive, send)
-        self.reserved += cost
+        cost = received = 0
+
+        def claim(amount):
+            nonlocal cost
+            if amount + self.reserved > memory_budget():
+                raise Problem('resource_unavailable', 'insufficient parsing memory; stream originals', 503)
+            cost += amount
+            self.reserved += amount
+
+        def reserve(block, opaque=False):
+            # Decoded Unicode, canonical signing bytes and validation buffers. Dense
+            # structures also allocate Python containers, keys and validation paths.
+            # HPKE hides density, so reserve for dense input until decryption.
+            entries = len(block) // 2 if opaque else sum(block.count(c) for c in b',:[{')
+            claim(len(block) * 10 + entries * 256)
+
+        request.state.claim = claim
+        request.state.reserve = reserve
         try:
             complete = False
 
             async def timed_receive():
-                nonlocal complete
+                nonlocal complete, received
                 if complete:
                     return await receive()  # Long polls and downloads only watch for disconnects.
-                async with asyncio.timeout(15):
+                # Only stalled sockets time out; there is no total transfer deadline.
+                async with asyncio.timeout(IDLE):
                     message = await receive()
                 complete = not message.get('more_body', False)
+                if message['type'] == 'http.request':
+                    received += len(message.get('body', b''))
+                    if received > request.state.size or (complete and received != request.state.size):
+                        raise Problem('invalid_size', 'check Content-Length')
                 return message
 
             await self.app(scope, timed_receive, send)
@@ -139,7 +133,7 @@ class ResponseHeaders:
                 if scope['path'] == '/docs':
                     csp += "; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
                 headers['Content-Security-Policy'] = csp
-            async with asyncio.timeout(15):
+            async with asyncio.timeout(IDLE):
                 await send(message)
 
         await self.app(scope, receive, secure)

@@ -8,6 +8,7 @@ from functools import partial
 import sqlite3
 
 from .store import connect
+from .waiting import changes
 
 
 class Writer:
@@ -25,7 +26,20 @@ class Writer:
             options['clock'] = self.clock
         call = partial(fn, self.directory, *args, connection=self.checkout(), **options)
         self.loop = asyncio.get_running_loop()
-        return await self.loop.run_in_executor(self.pool, copy_context().run, call)
+        def invoke():
+            # Notify on the worker even if its awaiting task was cancelled.
+            self.committed = False
+            result = None
+            try:
+                result = call()
+                return result
+            finally:
+                if self.committed and not self.loop.is_closed():
+                    keys = changes(args[1] if len(args) > 1 else None, result)
+                    if keys:
+                        self.loop.call_soon_threadsafe(self.notify, keys)
+
+        return await self.loop.run_in_executor(self.pool, copy_context().run, invoke)
 
     @contextmanager
     def checkout(self):
@@ -42,7 +56,7 @@ class Writer:
                 elif self.db.total_changes != before and not self.loop.is_closed():
                     # A cancelled caller or rejected action can still commit. This
                     # is only a hint: even SQLite auto-rollback can change the counter.
-                    self.loop.call_soon_threadsafe(self.notify)
+                    self.committed = True
         except sqlite3.Error:
             # Even a failed commit may be durable. Discard, never retry here.
             self.discard()

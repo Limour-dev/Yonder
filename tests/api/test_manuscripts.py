@@ -28,9 +28,9 @@ class Manuscripts(GuildTest):
         prefix += 'x' * (2 * originals.BLOCK - len(prefix.encode()) - 5) + '\r\n\r\n'
         line = '🧭灯油 %_AbC'
         ref = self.write(self.a, self.first, prefix + line + '\n\n' + line, parent_draft_id=hidden)
-        query = dict(before=0, keyword='🧭灯油 %_aBc')
+        query = dict(keyword='🧭灯油 %_aBc')
         self.reject('invalid_fields', self.c, 'drafts', dict(query, keyword=' '))
-        self.assertFalse(self.read(self.c, 'drafts', before=0, keyword='灯油')['items'])
+        self.assertFalse(self.read(self.c, 'drafts', keyword='灯油')['items'])
         self.call(self.a, 'draft-access', dict(draft_id=ref, read_member_id=self.reader))
         hit, = self.read(self.c, 'drafts', shared=True, **query)['items']
         self.assertEqual((hit['draft_id'], hit['matched_paragraph']), (ref, 2))
@@ -38,11 +38,11 @@ class Manuscripts(GuildTest):
         self.assertNotIn(hidden, str(hit))
         self.assertFalse(hit['can_continue'])
         self.assertEqual(self.read(self.c, 'draft', draft_id=ref, paragraph=2)['body'], line)
-        across, = self.read(self.c, 'drafts', before=0, keyword='AbC\n\n🧭')['items']
+        across, = self.read(self.c, 'drafts', keyword='AbC\n\n🧭')['items']
         self.assertIsNone(across['matched_paragraph'])
         self.call(self.a, 'draft-access', dict(draft_id=ref, revoke_member_id=self.reader), 'stop')
         self.assertEqual(self.read(self.c, 'drafts', **query)['items'], [])
-        self.assertFalse(self.read(self.c, 'drafts', before=0, keyword='灯油')['items'])
+        self.assertFalse(self.read(self.c, 'drafts', keyword='灯油')['items'])
         self.reject('not_found', self.c, 'draft', dict(draft_id=ref, paragraph=2))
 
     def test_filter_before_paging_without_cursors_for_hidden_matches(self):
@@ -53,13 +53,13 @@ class Manuscripts(GuildTest):
         self.write(self.a, self.first, 'log', share_with_guild=True)
         self.write(self.a, self.first, 'other', share_with_guild=True, **opts)
         query = dict(keyword='log', parent_draft_id=base, cited_draft_id=base)
-        page = self.read(self.c, 'drafts', before=0, **query)
+        page = self.read(self.c, 'drafts', **query)
         self.assertEqual([r['draft_id'] for r in page['items']], visible[:0:-1])
         last = self.read(self.c, 'drafts', before=page['next_before'], **query)
         self.assertEqual([r['draft_id'] for r in last['items']], visible[:1])
         self.assertIsNone(last['next_before'])
         self.call(self.a, 'draft-access', dict(draft_id=visible[0], space_only=True))
-        self.assertIsNone(self.read(self.c, 'drafts', before=0, **query)['next_before'])
+        self.assertIsNone(self.read(self.c, 'drafts', **query)['next_before'])
         self.assertEqual(self.read(self.c, 'drafts', before=page['next_before'], **query)['items'], [])
 
     def test_common_source_needs_two_unbroken_readable_paths(self):
@@ -113,7 +113,7 @@ class Manuscripts(GuildTest):
         ref = dict(article_id=receipt['article_id'])
         self.assertNotIn(first, str(receipt))
         self.assertEqual(self.read(self.b, 'article', **ref)['draft_sources'], [dict(links[0], paragraph=None), links[1]])
-        for action, options in [('article', {}), ('article-relations', dict(before=0))]:
+        for action, options in [('article', {}), ('article-relations', {})]:
             partial = self.read(self.a, action, **ref, **options)
             self.assertEqual(partial['draft_sources'], links[1:])
             self.assertNotIn(other, str(partial))
@@ -121,21 +121,21 @@ class Manuscripts(GuildTest):
             self.assertEqual(hidden['draft_sources'], [])
             self.assertEqual(hidden['citations'][0]['number'], 1)
             self.assertNotIn(first, str(hidden))
-        self.reject('not_found', self.c, 'search', dict(target, before=0))
+        self.reject('not_found', self.c, 'search', dict(target))
         self.call(self.b, 'article-access', dict(ref, share_with_guests=True))
         guest = guest_library.article(self.path, ref['article_id'])
         self.assertEqual(guest.read(self.path, 0), essay['body'].encode())
-        self.assertEqual(self.read(self.c, 'search', keyword='signature', before=0)['items'], [])
+        self.assertEqual(self.read(self.c, 'search', keyword='signature')['items'], [])
 
         self.call(self.a, 'draft-access', dict(target, revoke_member_id=author), 'stop')
         self.assertEqual(self.call(*publish), receipt)
         self.reject('idempotency_conflict', self.b, 'publish-article', dict(essay, draft_sources=links[:1]), 'blank')
         self.assertNotIn(first, str(self.read(self.b, 'article', **ref)))
-        self.reject('not_found', self.b, 'search', dict(target, before=0))
+        self.reject('not_found', self.b, 'search', dict(target))
         self.assertTrue(self.read(self.a, 'draft', **target)['has_articles'])
         self.call(self.b, 'withdraw-article', ref)
         self.assertFalse(self.read(self.a, 'draft', **target)['has_articles'])
-        self.assertEqual(self.read(self.a, 'search', **target, before=0)['items'], [])
+        self.assertEqual(self.read(self.a, 'search', **target)['items'], [])
         self.assertIsNone(guest_library.article(self.path, ref['article_id']))
         self.assert_ledger(3000)
 
@@ -150,9 +150,9 @@ class Manuscripts(GuildTest):
                         draft_sources=[dict(target, paragraph=1), dict(target, paragraph=2)])
             works.append(self.call(self.a, 'publish-article', data, str(n))['article_id'])
         self.assertFalse(self.read(self.a, 'draft', draft_id=later)['has_articles'])
-        self.assertEqual(self.read(self.c, 'search', **target, before=0, mine=True)['items'], [])
+        self.assertEqual(self.read(self.c, 'search', **target, mine=True)['items'], [])
         query = dict(target, keyword='witness')
-        page = self.read(self.c, 'search', **query, before=0)
+        page = self.read(self.c, 'search', **query)
         self.assertEqual([r['article_id'] for r in page['items']], works[:0:-1])
         self.assertTrue(all(r['cite_status'] == 'none' for r in page['items']))
         last = dict(query, before=page['next_before'])
@@ -162,9 +162,9 @@ class Manuscripts(GuildTest):
         book = dict(title='Commentary', body='note', share_with_guild=True,
                     draft_sources=[dict(draft_id=cited)])
         ref = self.call(self.a, 'publish-article', book, 'commentary')['article_id']
-        self.assertNotIn(ref, [r['article_id'] for r in self.read(self.c, 'search', **target, before=0)['items']])
+        self.assertNotIn(ref, [r['article_id'] for r in self.read(self.c, 'search', **target)['items']])
         self.call(self.a, 'draft-access', dict(draft_id=cited, read_member_id=self.reader), 'reveal')
-        self.assertEqual(self.read(self.c, 'search', **target, before=0)['items'][0]['article_id'], ref)
+        self.assertEqual(self.read(self.c, 'search', **target)['items'][0]['article_id'], ref)
         self.call(self.a, 'draft-access', dict(target, revoke_member_id=self.reader), 'stop')
         self.reject('not_found', self.c, 'search', last)
 
@@ -175,7 +175,7 @@ class Manuscripts(GuildTest):
         links = dict(parent_draft_id=ref, citations=[dict(target, paragraph=2)])
         self.write(self.a, self.first, 'private ending', space_access='none', **links)
         self.join(1)
-        page = self.read(self.c, 'drafts', space_id=self.first, before=0)
+        page = self.read(self.c, 'drafts', space_id=self.first)
         item, = page['items']
         self.assertEqual((item['draft_id'], item['space_access']), (ref, 'read'))
         self.assertNotIn(hidden, str(page))
@@ -209,7 +209,7 @@ class Manuscripts(GuildTest):
         self.call(self.c, 'draft-access', dict(target, read_member_id=owner), 'trial')
         self.call(self.c, 'leave-space', dict(space_id=self.first, version=2))
         self.call(self.c, 'draft-access', dict(target, space_access='none'), 'close')
-        self.assertEqual(self.read(self.c, 'draft-grants', **target, before=0)['space_access'], 'none')
+        self.assertEqual(self.read(self.c, 'draft-grants', **target)['space_access'], 'none')
         self.reject('not_found', self.c, 'draft', target)
         self.reject('forbidden', self.c, 'draft-access', dict(target, space_access='read'), 'again')
         self.assertFalse(self.read(self.a, 'draft', **target)['can_continue'])
@@ -231,14 +231,14 @@ class Manuscripts(GuildTest):
         trial = self.a, 'draft-access', dict(target, read_member_id=self.reader), 'trial'
         receipt = self.call(*trial)
         self.reject('not_found', self.b, 'draft', target)
-        self.reject('not_found', self.b, 'draft-grants', dict(target, before=0))
-        self.reject('forbidden', self.c, 'draft-grants', dict(target, before=0))
+        self.reject('not_found', self.b, 'draft-grants', dict(target))
+        self.reject('forbidden', self.c, 'draft-grants', dict(target))
         self.reject('forbidden', self.c, 'draft-access', dict(target, share_with_guild=True))
         self.reject('not_found', self.c, 'space', dict(space_id=self.first))
-        self.reject('not_found', self.c, 'drafts', dict(space_id=self.first, before=0))
-        self.assertEqual(self.read(self.c, 'space-offers', before=0)['items'], [])
+        self.reject('not_found', self.c, 'drafts', dict(space_id=self.first))
+        self.assertEqual(self.read(self.c, 'space-offers')['items'], [])
         for filters in ({'shared': True}, {}):
-            items = self.read(self.c, 'drafts', before=0, **filters)['items']
+            items = self.read(self.c, 'drafts', **filters)['items']
             self.assertEqual([item['draft_id'] for item in items], [ref])
         page = self.read(self.c, 'draft', **target)
         self.assertIsNone(page['space_id'])
@@ -249,13 +249,13 @@ class Manuscripts(GuildTest):
         self.call(self.a, 'leave-space', dict(space_id=self.first, version=1))
         self.reject('not_found', self.a, 'draft', target)
         self.reject('forbidden', self.a, 'draft-access', dict(target, continue_member_id=self.reader), 'upgrade')
-        roster = self.read(self.a, 'draft-grants', **target, before=0)
+        roster = self.read(self.a, 'draft-grants', **target)
         self.assertFalse(roster['in_space'])
         self.assertEqual(roster['items'], [dict(member_id=self.reader, permission='read')])
         self.call(self.a, 'draft-access', dict(target, revoke_member_id=self.reader), 'stop')
         self.assertEqual(self.call(*trial), receipt)
         self.reject('not_found', self.c, 'draft', dict(target, paragraph=2))
-        self.assertEqual(self.read(self.c, 'drafts', before=0)['items'], [])
+        self.assertEqual(self.read(self.c, 'drafts')['items'], [])
 
     def test_read_write_and_restore_without_inheriting_permissions(self):
         ref = self.write(self.a, self.first, 'version one')
@@ -311,11 +311,11 @@ class Manuscripts(GuildTest):
         self.call(self.a, 'draft-access', read, 'again')
         self.call(self.a, 'draft-access', cancel, 'stop-again')
         self.assertTrue(self.read(self.c, 'draft', **target)['can_continue'])
-        self.assertEqual(self.read(self.c, 'drafts', before=0, shared=True)['items'], [])
+        self.assertEqual(self.read(self.c, 'drafts', shared=True)['items'], [])
         self.call(self.a, 'draft-access', read, 'last')
         self.call(self.a, 'draft-access', dict(target, space_only=True), 'private')
         self.reject('not_found', self.c, 'draft', target)
-        self.assertEqual(self.read(self.a, 'draft-grants', **target, before=0)['items'], [])
+        self.assertEqual(self.read(self.a, 'draft-grants', **target)['items'], [])
 
     def test_only_one_ending_visible_after_leaving_and_both_again_after_rejoining(self):
         base = self.write(self.a, self.first, 'common page', share_with_guild=True)
@@ -336,11 +336,11 @@ class Manuscripts(GuildTest):
         self.assertEqual(page['citations'], sources[1:])
         self.assertNotIn(left, str(page))
         self.reject('not_found', self.c, 'draft', dict(draft_id=left, paragraph=2))
-        self.reject('not_found', self.c, 'drafts', dict(before=0, cited_draft_id=left))
-        self.reject('not_found', self.c, 'drafts', dict(before=0, parent_draft_id=left))
+        self.reject('not_found', self.c, 'drafts', dict(cited_draft_id=left))
+        self.reject('not_found', self.c, 'drafts', dict(parent_draft_id=left))
         self.reject('not_found', self.c, 'write-draft', dict(space_id=home, body='new', share_with_future=True,
                                                              citations=sources))
-        visible = self.read(self.c, 'drafts', before=0)
+        visible = self.read(self.c, 'drafts')
         self.assertEqual([item['draft_id'] for item in visible['items']], [essay, right, base])
         for hidden in (self.first, self.second, left, 'private'):
             self.assertNotIn(hidden, str(visible))
@@ -385,7 +385,7 @@ class Manuscripts(GuildTest):
         self.assertEqual(receipt, self.call(*share))
         self.reject('not_found', self.c, 'draft', query)
         self.assertEqual(self.read(self.c, 'draft', draft_id=work)['citations'], [])
-        self.assertNotIn(ref, str(self.read(self.c, 'drafts', before=0)))
+        self.assertNotIn(ref, str(self.read(self.c, 'drafts')))
 
     def test_visibility_before_backlinks_pagination_and_bad_citation_is_atomic(self):
         ref = self.write(self.a, self.first, 'start', share_with_guild=True)
@@ -398,7 +398,7 @@ class Manuscripts(GuildTest):
                            (dict(link, quote='secret'), 'invalid_fields')):
             self.reject(error, self.b, 'write-draft', dict(space_id=self.second, body='story', share_with_future=True,
                                                            citations=[link, bad]))
-        self.assertEqual(len(self.read(self.b, 'drafts', before=0, space_id=self.second)['items']), 1)
+        self.assertEqual(len(self.read(self.b, 'drafts', space_id=self.second)['items']), 1)
         public = []
         for i in range(41):
             options = dict(share_with_guild=True) if i % 2 == 0 else {}
@@ -406,8 +406,9 @@ class Manuscripts(GuildTest):
             if options:
                 public.append(draft)
         for selector in ('parent_draft_id', 'cited_draft_id'):
-            page = self.read(self.c, 'drafts', before=0, **{selector: ref})
-            self.assertEqual(page['next_before'], public[1])
+            page = self.read(self.c, 'drafts', **{selector: ref})
+            self.assertIsInstance(page['next_before'], str)
+            self.assertNotEqual(page['next_before'], public[1])
             self.assertEqual([d['draft_id'] for d in page['items']], public[:0:-1])
             last = self.read(self.c, 'drafts', before=page['next_before'], **{selector: ref})
             self.assertEqual([d['draft_id'] for d in last['items']], public[:1])

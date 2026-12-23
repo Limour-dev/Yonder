@@ -12,7 +12,16 @@ from unittest.mock import patch
 
 from .guild import GuildTest, NOW, POST
 from yonder import server, service, store, transitions
-from yonder.common import wire_ids
+from yonder.contract import adapter
+from yonder.responses import TaskReceipt, Transition, Change
+
+
+class Timeout(Change, Transition, total=False):
+    refund_g: int
+    publisher_refund_g: int
+
+
+receipt = adapter(TaskReceipt | Timeout).validate_python
 
 
 BEFORE, AFTER = 70, 71
@@ -50,7 +59,7 @@ def crash_writer():
 
     async def exercise():
         receipt = await app.outcome(*first)
-        print(json.dumps(receipt), flush=True)
+        print(json.dumps(adapter(TaskReceipt).validate_python(receipt)), flush=True)
         if second is None:
             await app.scan()
         else:
@@ -73,7 +82,7 @@ class WalRecovery(GuildTest):
             text=True, capture_output=True, timeout=10)
         self.assertEqual(child.returncode, AFTER if committed else BEFORE, child.stderr)
         previous, (size, event, attempted) = map(json.loads, child.stdout.splitlines())
-        attempted = wire_ids(attempted)
+        attempted = receipt(attempted)
         self.assertGreater(size, 32)
         self.assertGreater((self.path / (store.DB_NAME + '-wal')).stat().st_size, size)
         self.assertEqual(main.read_bytes(), original)
@@ -85,7 +94,7 @@ class WalRecovery(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             for ident, expected in [(int(previous['event_id'], 16), previous), (event, attempted if committed else None)]:
                 row = db.execute('SELECT result FROM events WHERE id=?', (ident,)).fetchone()
-                self.assertEqual(wire_ids(json.loads(row[0])) if row else None, expected)
+                self.assertEqual(receipt(json.loads(row[0])) if row else None, expected)
         self.assert_ledger(2000)
         self.assertEqual(self.call(*first), previous)
         return report['timers'], previous, event, attempted

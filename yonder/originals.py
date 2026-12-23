@@ -270,12 +270,13 @@ def evidence(page, action, preview):
             row[field] = Source(event, 0, size)
 
 
-def matching_page(rows, match, cursor='seq'):
+def matching_page(rows, match, cursor='seq', *, limit=None):
     """Filter originals before counting a page; resume at its last visible row."""
+    limit = limit or PAGE_SIZE
     items = []
     for row in rows:
         if item := match(row):
-            if len(items) == PAGE_SIZE:
+            if len(items) == limit:
                 return dict(items=items, next_before=items[-1][cursor])
             items.append(item)
     return dict(items=items, next_before=None)

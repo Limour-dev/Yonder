@@ -30,7 +30,7 @@ def validate(action, data, key):
 
 def query(db, actor, action, data, now, page, *, funds=None):
     if action == 'opportunities':
-        return alerts(db, actor, now, data['before'], PAGE_SIZE, funds,
+        return alerts(db, actor, now, data['before'], data.get('page_size', PAGE_SIZE), funds,
                       reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     return work(db, actor, data['before'], now, page)
 

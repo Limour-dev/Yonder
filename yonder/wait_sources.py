@@ -16,7 +16,7 @@ def incoming_notice(db, actor, member, source):
     where = ' FROM unread_mail WHERE room_id=? AND seq>? AND member_id=?'
     params = (room, seq, actor)
     if 'reply_to_id' in source:
-        target = int(source['reply_to_id'], 16)
+        target = source['reply_to_id']
         if not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=? AND sender=?',
                           (room, target, actor)).fetchone():
             raise Problem('not_found', 'choose one of your messages in this room', 404)
@@ -32,7 +32,7 @@ def message_position(db, room, after):
     seq = 0
     if after != 'start':
         anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?',
-                            (room, int(after, 16))).fetchone()
+                            (room, after)).fetchone()
         if not anchor:
             raise Problem(*LOST)
         seq = anchor[0]
@@ -54,7 +54,7 @@ def next_message(db, actor, room, after, latest):
 
 
 def next_space_message(db, actor, source, incoming_for):
-    ref = int(source['space_id'], 16)
+    ref = source['space_id']
     space = spaces.current(db, actor, ref)
     # Even an empty history ('start') must not follow a member across an exit.
     if space['joined_version'] != source['joined_version']:
@@ -62,7 +62,7 @@ def next_space_message(db, actor, source, incoming_for):
     position = (space['joined_version'], 0)
     if source['after'] != 'start':
         try:
-            position = spaces.locate(db, space, int(source['after'], 16))
+            position = spaces.locate(db, space, source['after'])
         except Problem:
             raise Problem(*LOST) from None
     if incoming_for is not None:
@@ -77,7 +77,7 @@ def next_space_message(db, actor, source, incoming_for):
 
 
 def task_change(db, actor, source):
-    task = int(source['task_id'], 16)
+    task = source['task_id']
     row = visible_task(db, actor, task)
     version, state = row['version'], row['state']
     # Reopening always increments version. Within a version state only advances.
@@ -94,7 +94,7 @@ def task_change(db, actor, source):
 def discussion_notice(db, actor, after):
     # Read confirmation deletes deliveries, not posts. Even a withdrawn placeholder
     # remains a valid anchor, but never a reason to start a new session.
-    post = 0 if after == 'start' else int(after, 16)
+    post = 0 if after == 'start' else after
     if post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=?', (post,)).fetchone():
         raise Problem(*LOST)
     return db.execute('''SELECT max(n.post_id) FROM discussion_notices n
@@ -108,19 +108,19 @@ def baseline(db, actor, source):
     if source == 'discussion':
         return dict(post_id=discussion_notice(db, actor, 'start'))
     if source == 'public' or 'room_id' in source:
-        room = PUBLIC_ROOM if source == 'public' else int(source['room_id'], 16)
+        room = PUBLIC_ROOM if source == 'public' else source['room_id']
         if source != 'public':
             social.membership(db, actor, room)
         row = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                          (room,)).fetchone()
         return dict(message_id=row[0] if row else None)
     if 'space_id' in source:
-        space = spaces.current(db, actor, int(source['space_id'], 16))
+        space = spaces.current(db, actor, source['space_id'])
         joined = space['joined_version']
         row = db.execute('''SELECT message_id FROM space_messages WHERE space_id=? AND version>=?
                             ORDER BY version DESC,seq DESC LIMIT 1''', (space['space_id'], joined)).fetchone()
         return dict(joined_version=joined, message_id=row[0] if row else None)
-    task = visible_task(db, actor, int(source['task_id'], 16))
+    task = visible_task(db, actor, source['task_id'])
     return dict(version=task['version'], state=task['state'])
 
 
@@ -141,7 +141,7 @@ def transient(call, relays):
             events.append(dict(kind='discussion', post_id=post))
     for source in data.get('sources', ()):
         if 'room_id' in source:
-            room = int(source['room_id'], 16)
+            room = source['room_id']
             member = social.membership(db, actor, room)
             kind = member['kind']
             if source.get('incoming'):

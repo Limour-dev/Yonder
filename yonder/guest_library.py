@@ -1,7 +1,7 @@
 """Read-only public projections. No member RPC, account header, source links or activity."""
 
 from . import originals
-from .common import hex_id, valid_id, wire_ids
+from .common import hex_id, valid_id, iso_time
 from .parameters import PAGE_SIZE
 from .store import Problem, connect
 
@@ -23,7 +23,7 @@ def article(directory, article_id):
         return originals.Source(row['article_id'], 0, row['body_bytes'])
 
 
-def catalogue(directory, keyword='', before=None):
+def catalogue(directory, keyword='', before=None, limit=PAGE_SIZE):
     if type(keyword) is not str or '\x00' in keyword or (before is not None and not valid_id(before)):
         raise ValueError('invalid catalogue query')
     ceiling = int(before, 16) - 1 if before else (1 << 63) - 1
@@ -38,17 +38,18 @@ def catalogue(directory, keyword='', before=None):
         for row in db.execute(sql, (floor, ceiling)):
             if needle not in row['title'].encode().lower() and originals.find(db, row['article_id'], keyword) < 0:
                 continue
-            if len(items) == PAGE_SIZE:
+            if len(items) == limit:
                 floor = items[-1]['article_id']
                 break
-            items.append(dict(row))
-        return wire_ids(dict(items=items, next_before=hex_id(floor) if floor else None))
+            items.append(dict(article_id=hex_id(row['article_id']), published_at=iso_time(row['published_at']), title=row['title']))
+        return dict(items=items, next_before=floor or None)
 
 
 def guest_query(directory, action, data):
     # The HTTP boundary has validated the complete, closed query model.
     if action == 'guest-catalogue':
-        return catalogue(directory, data.get('q', ''), data.get('before'))
+        return catalogue(directory, data.get('q', ''), hex_id(data['before']) if 'before' in data else None,
+                         data.get('page_size', PAGE_SIZE))
     item = article(directory, **data)
     if item is None:
         raise Problem('not_found', 'article unavailable', 404)

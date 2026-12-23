@@ -3,56 +3,72 @@
 from functools import partial
 
 from . import access, board, dashboard, kernel, members, opportunities, originals
-from .domains import BY_ACTION, TRANSIENT
+from .contract import adapter
+from .domains import OPERATIONS, Access
 from .parameters import PAGE_SIZE
-from .projection import limit_page
 from .store import utc_now, wallet
-from .validation import validate
+from .validation import domain_model, validate
 
 
-def execute(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, relays=None, source=None):
+def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, relays=None, source=None):
     """One operation under a verified credential. Source selection never bypasses the query."""
-    limit = data.get('page_size') if isinstance(data, dict) else None
     parsed = validate(action, data, key)
-    parsed.pop('page_size', None)
+    result = execute(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
+                     relays=relays, source=source)
+    return result if isinstance(result, originals.Source) else adapter(OPERATIONS[action].result).validate_python(result)
+
+
+def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, relays=None, source=None):
+    """Execute a structurally validated request. Keep semantic checks before checkout."""
+    op = OPERATIONS[action]
+    if action in ('list', 'post'):
+        opportunities.validate(action, data, key)
+    if check := getattr(op.owner, 'validate', None):
+        check(action, data, key)
+    upload = data.get(op.upload)
+    model = adapter(domain_model(action))
+    if isinstance(upload, originals.Upload):
+        parsed = model.dump_python(data | {op.upload: upload.digest})
+        parsed[op.upload] = upload
+    else:
+        parsed = model.dump_python(data)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, relays=relays, source=source, limit=limit), write=_write,
-                         transient=action in TRANSIENT)
+                         access=access, read=partial(_read, relays=relays, source=source), write=_write,
+                         transient=op.access in (Access.RELAY, Access.WAIT), writing=op.access is Access.WRITE,
+                         field=op.upload)
 
-
-def _read(call, relays, source, limit):
+def _read(call, relays, source):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action in TRANSIENT:
-        result = TRANSIENT[action].transient(call, relays)
+    op = OPERATIONS[action]
+    if op.access in (Access.WAIT, Access.RELAY):
+        result = op.owner.transient(call, relays)
     else:
         result = query(db, actor, action, data, now, credential=call.credential)
-    if limit is not None:
-        limit_page(action, result, limit)
     if action in ('show', 'failures', 'reports', 'restrictions'):
         originals.evidence(result, action, data.get('preview'))
     return originals.project(db, result, source)
 
 
 def _write(call, event):
-    domain = BY_ACTION[call.action]
+    domain = OPERATIONS[call.action].owner
     if domain is members:
         return members.mutate_authenticated(call, event)
     return domain.mutate(call.db, call.actor, call.action, call.data, event, call.now)
 
 
-def page(db, sql, params, *, cursor='seq', limit=None):
-    if limit is None:
-        limit = PAGE_SIZE
+def page(db, sql, params, *, cursor='seq', limit=PAGE_SIZE):
     rows = [dict(row) for row in db.execute(sql, (*params, limit + 1))]
     more = rows[limit - 1][cursor] if len(rows) > limit else None
     return {'items': rows[:limit], 'next_before': more}
 
 
 def query(db, actor, action, data, now, *, credential):
-    domain = BY_ACTION[action]
+    domain = OPERATIONS[action].owner
     if domain is dashboard:
         return dashboard.query(db, actor, action, data, now, board.task_page, credential=credential)
 
+    data.setdefault('before', 0)
+    fetch = partial(page, limit=data.get('page_size', PAGE_SIZE))
     # Reuse the same wallet for eligibility and the optional account header.
     funds = None
     if data.get('with_account'):
@@ -60,9 +76,9 @@ def query(db, actor, action, data, now, *, credential):
         del data['with_account']
         funds = wallet(db, actor)
     if domain in (board, opportunities):
-        result = domain.query(db, actor, action, data, now, page, funds=funds)
+        result = domain.query(db, actor, action, data, now, fetch, funds=funds)
     else:
-        result = domain.query(db, actor, action, data, now, page)
+        result = domain.query(db, actor, action, data, now, fetch)
     if funds is not None:
         return result | {'account': dashboard.account(db, actor, now), 'wallet': funds}
     return result

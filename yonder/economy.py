@@ -16,6 +16,7 @@ def query(db, actor, action, data, now, page):
         return income.status(db, actor, now)
     if action == 'wallet':
         return wallet(db, actor)
+    data.pop('page_size', None)
     return transfer_history(db, actor, page, **data)
 
 

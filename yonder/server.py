@@ -13,7 +13,10 @@ import uvicorn
 
 from . import ownership, rpc
 from .endpoints import Endpoints
-from .common import PORT, WRITES, encode
+from .common import PORT, encode
+from .domains import OPERATIONS
+from .limits import connection_budget
+from .middleware import memory_budget
 from .guest_library import guest_query
 from .identity import fingerprint
 from .inspection import inspect_guild
@@ -35,7 +38,8 @@ READ_SLOTS = 2
 
 class GuildServer:
     def __init__(self, directory, receiver=None, *, https_proxy=None):
-        waits = Waits()
+        self.connections = connection_budget(memory_budget())
+        waits = Waits(self.connections)
         self.endpoints = Endpoints(waits, receiver, https_proxy=https_proxy, outcome=self.outcome,
                                    directory=directory, guest_read=self.guest_read)
         from .api import create_app
@@ -55,7 +59,7 @@ class GuildServer:
 
     async def outcome(self, handle, action, data, key, *, source=None):
         try:
-            if action in WRITES:
+            if not OPERATIONS[action].readable:
                 async with self.writer:
                     return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
@@ -105,7 +109,7 @@ class GuildServer:
             raise ValueError('clock precedes last event or resumption')
         await asyncio.to_thread(self.app.openapi)
         config = uvicorn.Config(self.app, proxy_headers=False, access_log=False, ws='none',
-                                limit_concurrency=128, timeout_keep_alive=5, timeout_graceful_shutdown=30)
+                                limit_concurrency=self.connections, timeout_keep_alive=5, timeout_graceful_shutdown=30)
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((bind, port))  # Fail before advancing timers if another process owns this address.

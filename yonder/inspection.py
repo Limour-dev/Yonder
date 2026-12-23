@@ -4,7 +4,7 @@ import json
 
 from . import audit, store
 from .attempts import inspect_attempt
-from .common import epoch_ms, valid_id, wire_ids
+from .common import epoch_ms, valid_id, hex_id, iso_time
 from .opportunities import open_clock_ok, priority_active
 from .outages import project, tick
 from .store import CONTRACT_RULES, INCOME_POLICY, connect, utc_now
@@ -131,4 +131,24 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
             coalesce(max(cumulative_ms),0) compensated_ms,
             max(coalesce(max(resumed_at),0),coalesce((SELECT max(created_at) FROM events),0),
                 (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
-        return wire_ids(project(db, report, now))
+        project(db, report, now)
+        report.update(node_id=hex_id(identity['node_id']), guild_id=hex_id(identity['guild_id']), as_of=iso_time(now))
+        for group, fields in [('economy', ('effective_at',)), ('outages', ('last_resumed_at', 'clock_floor')),
+                              ('timers', ('earliest_deadline_at',)), ('reviews', ('earliest_review_until',)),
+                              ('arbitration_timers', ('earliest_deadline_at',)), ('waiting_timers', ('earliest_open_until',)),
+                              ('bounty_timers', ('earliest_entry_until', 'earliest_review_until'))]:
+            for field in fields:
+                if report[group][field] is not None:
+                    report[group][field] = iso_time(report[group][field])
+        for state in report.get('task_states', {}).values():
+            if state.get('attempt_id'):
+                state['attempt_id'] = hex_id(state['attempt_id'])
+            for field in ('priority_until', 'priority_declined_at'):
+                if state.get(field):
+                    state[field] = iso_time(state[field])
+        for state in report.get('attempt_states', {}).values():
+            if state.get('parent_attempt_id'):
+                state['parent_attempt_id'] = hex_id(state['parent_attempt_id'])
+            if state.get('deadline_at') is not None:
+                state['deadline_at'] = iso_time(state['deadline_at'])
+        return report

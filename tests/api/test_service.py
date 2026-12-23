@@ -10,7 +10,7 @@ from yonder.genesis import initialize
 from yonder.inspection import check_snapshot
 from yonder.store import MAX_G, connect
 from yonder.originals import Upload
-from yonder.service import execute
+from yonder.service import invoke
 from yonder.store import Problem
 
 
@@ -58,7 +58,7 @@ class Commissions(GuildTest):
         worker = self.call(self.b, 'me')['member_id']
         job = self.call(self.a, 'post', dict(self.job, target_member_id=worker))
         task = dict(task_id=job['task_id'])
-        self.assertEqual(self.read(self.b, 'opportunities', before=0)['items'][0]['deposit_g'], 0)
+        self.assertEqual(self.read(self.b, 'opportunities')['items'][0]['deposit_g'], 0)
         self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
         save = (self.b, 'bookmark', dict(task, version=1))
         saved = self.call(*save)
@@ -67,11 +67,11 @@ class Commissions(GuildTest):
         complaint = self.call(self.c, 'report', dict(member_id=worker, body='check'))
         self.call(self.a, 'restrict', dict(report_id=complaint['report_id'], scope='trade', duration_seconds=60, body='hold'))
         self.assertFalse(self.read(self.b, 'show', **task)['eligible_to_take'])
-        self.assertFalse(self.read(self.b, 'opportunities', before=0)['items'])
+        self.assertFalse(self.read(self.b, 'opportunities')['items'])
         self.reject('restricted', self.b, 'take', dict(task, version=1))
         self.now = '2030-01-02T03:05:05.000+00:00'
-        self.assertEqual(self.read(self.b, 'list', before=0, max_deposit_g=0)['items'][0]['task_id'], job['task_id'])
-        self.assertEqual(self.read(self.b, 'opportunities', before=0, saved=True)['saved_total'], 1)
+        self.assertEqual(self.read(self.b, 'list', max_deposit_g=0)['items'][0]['task_id'], job['task_id'])
+        self.assertEqual(self.read(self.b, 'opportunities', saved=True)['saved_total'], 1)
         self.call(self.b, 'take', dict(task, version=1))
         self.assertEqual(self.call(*save), saved)
         self.reject('not_found', self.b, 'unbookmark', dict(bookmark_id=saved['bookmark_id']))
@@ -99,8 +99,8 @@ class Commissions(GuildTest):
         self.assertEqual(view['parent_attempt_id'], first)
         self.assertEqual(view['license']['beneficiary_id'], self.call(self.b, 'me')['member_id'])
         self.assertNotIn('license', self.read(self.a, 'show', task_id=child['task_id']))
-        self.assertEqual(self.read(self.b, 'attempts', before=0, closed=True)['items'][0]['attempt_id'], first)
-        self.assertEqual(self.read(self.b, 'work', before=0)['items'][0]['attempt_id'], second)
+        self.assertEqual(self.read(self.b, 'attempts', closed=True)['items'][0]['attempt_id'], first)
+        self.assertEqual(self.read(self.b, 'work')['items'][0]['attempt_id'], second)
         self.assert_assets(self.b, 900)
         self.assert_assets(self.c, 1100)
         with connect(self.path, readonly=True) as db:
@@ -114,7 +114,7 @@ class Commissions(GuildTest):
             terms = dict(task_id=task, version=1, duration_seconds=data['duration_seconds'])
             last = self.call(self.b, 'take', terms, str(i))['attempt_id']
         self.now = '2030-01-02T03:05:06.000+00:00'
-        page = self.read(self.b, 'work', before=0)
+        page = self.read(self.b, 'work')
         self.assertTrue(all(item['state'] == 'pending_timeout' for item in page['items']))
         self.assertEqual(page['counts'], {'working': 1, 'pending_timeout': 21})
         lobby = self.read(self.b, 'lobby', skip_tasks=True)['work']
@@ -123,7 +123,7 @@ class Commissions(GuildTest):
             self.assertEqual((current['attempt_id'], current['remaining_seconds']), (last, 59))
             self.assertEqual(current['deadline_at'], self.read(self.b, 'show', task_id=task)['deadline_at'])
         self.now = '2030-01-02T03:06:05.000+00:00'
-        self.assertNotIn('next_working', self.read(self.b, 'work', before=0))
+        self.assertNotIn('next_working', self.read(self.b, 'work'))
         self.assertIsNone(self.read(self.b, 'lobby', skip_tasks=True)['work']['next_working'])
 
     def test_extension_is_exact_mutual_consent_not_an_execution_pause(self):
@@ -138,14 +138,14 @@ class Commissions(GuildTest):
         grant = self.call(self.b, 'delegate', dict(ref, permission='extend', duration_seconds=30, agent_id=agent))
         proxy = dict(delegation_id=grant['delegation_id'], extension_seconds=10)
         offer = self.call(self.c, 'proxy-extend', proxy)
-        self.assertEqual(self.read(self.a, 'postings', before=0)['items'][0]['incoming_extension_seconds'], 10)
+        self.assertEqual(self.read(self.a, 'postings')['items'][0]['incoming_extension_seconds'], 10)
         self.assertEqual(offer['deadline_at'], take['deadline_at'])
         confirm = dict(ref, offer_id=offer['event_id'], extension_seconds=10)
         self.reject('state_changed', self.b, 'extend', confirm)
         self.reject('state_changed', self.a, 'extend', dict(confirm, extension_seconds=11))
         changed = self.call(self.a, 'extend', dict(ref, after_id=offer['event_id'], extension_seconds=60))
         self.reject('state_changed', self.a, 'extend', confirm, 'old')
-        self.assertEqual(self.read(self.b, 'work', before=0)['items'][0]['incoming_extension_seconds'], 60)
+        self.assertEqual(self.read(self.b, 'work')['items'][0]['incoming_extension_seconds'], 60)
         yes = dict(ref, offer_id=changed['event_id'], extension_seconds=60)
         results = self.race((self.b, 'extend', yes), (self.b, 'extend', yes, 'other'))
         self.assertEqual(results.count('state_changed'), 1)
@@ -209,7 +209,7 @@ class PublicCommissions(GuildTest):
             self.assertEqual(view['closing']['initial_refund_to'], 'fund')
             self.assertEqual(view['closing']['worker_reward_g'], 0)
         self.assert_assets(self.a, 6000, giftable=1000)
-        self.assertEqual(self.read(self.a, 'fund', before=0)['available_g'], 500)
+        self.assertEqual(self.read(self.a, 'fund')['available_g'], 500)
         self.assert_ledger(18500)
 
 
@@ -225,18 +225,19 @@ class Operations(GuildTest):
                       'open_seconds', 'reopen_seconds'):
             self.assertEqual(terms[field], rules[field])
         for sort in ('reward', 'waiting'):
-            all_rows = self.read(self.b, 'list', before=0, sort=sort)['items']
+            all_rows = self.read(self.b, 'list', sort=sort)['items']
             self.assertEqual(len(all_rows), 5)
-            items, cursor = [], 0
+            items, continuation = [], {}
             for expected in (2, 2, 1):
-                page = self.read(self.b, 'list', before=cursor, sort=sort, page_size=2)
+                page = self.read(self.b, 'list', **continuation, sort=sort, page_size=2)
                 self.assertEqual(len(page['items']), expected)
                 items.extend(page['items'])
                 cursor = page['next_before']
+                continuation = dict(before=cursor)
             self.assertIsNone(cursor)
             self.assertEqual(items, all_rows)
         for size in (False, 0, -1, 21):
-            self.reject('invalid_fields', self.a, 'list', dict(before=0, page_size=size))
+            self.reject('invalid_fields', self.a, 'list', dict(page_size=size))
         self.reject('invalid_fields', self.a, 'post', POST | dict(page_size=2))
 
     def test_refuse_unrecognized_database(self):
@@ -257,7 +258,7 @@ class Operations(GuildTest):
         spec = page['submission']['body']
 
         def evidence(actor):
-            return execute(self.path, actor, 'show', dict(task_id=task), source=spec['source'], clock=lambda: self.now)
+            return invoke(self.path, actor, 'show', dict(task_id=task), source=spec['source'], clock=lambda: self.now)
 
         self.assertEqual(evidence(juror).size, len(('原文' * 100000).encode()))
         self.call(juror, 'vote', dict(attempt_id=attempt, case_id=case, publisher_refund_g=0,
@@ -297,7 +298,7 @@ class Operations(GuildTest):
 
         self.reject('invalid_original', self.a, 'post', publication(b'tex'))
         self.assert_assets(self.a, 1000)
-        self.assertFalse(self.read(self.b, 'list', before=0)['items'])
+        self.assertFalse(self.read(self.b, 'list')['items'])
         receipt = self.call(self.a, 'post', publication(b'text'))
         self.assertEqual(receipt, self.call(self.a, 'post', POST | dict(communication=notes)))
         self.assert_assets(self.a, 500, frozen=500, escrow=500)
@@ -348,7 +349,7 @@ class Operations(GuildTest):
         data = {'invite_hash': digest(code)}
         issued = self.call(self.a, 'invite', data)
         ref = {'invite_id': issued['invite_id']}
-        self.reject('forbidden', self.b, 'invites', {'before': 0})
+        self.reject('forbidden', self.b, 'invites', {})
         self.reject('forbidden', self.b, 'revoke-invite', ref)
         self.reject('unauthorized', self.c, 'revoke-invite', ref)
         self.reject('invalid_key', self.a, 'revoke-invite', ref, '')
@@ -356,7 +357,7 @@ class Operations(GuildTest):
         with connect(self.path) as db:
             bootstrap = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()[0]
         self.reject('not_found', self.a, 'revoke-invite', {'invite_id': f'{bootstrap:016x}'})
-        unused, used = self.call(self.a, 'invites', {'before': 0})['items']
+        unused, used = self.call(self.a, 'invites', {})['items']
         self.assertEqual(unused, ref | {'state': 'unused', 'created_at': NOW, 'seq': unused['seq']})
         self.assertEqual(used['state'], 'used')
         self.reject('invite_unavailable', self.a, 'revoke-invite', {'invite_id': used['invite_id']})
@@ -374,10 +375,10 @@ class Operations(GuildTest):
 
     def test_join_and_revoke_have_one_winner(self):
         pending = self.invitation()
-        item = self.call(self.a, 'invites', {'before': 0})['items'][0]
+        item = self.call(self.a, 'invites', {})['items'][0]
         ref = {'invite_id': item['invite_id']}
         joined, revoked = self.race((self.c, 'join', pending), (self.a, 'revoke-invite', ref))
-        state = self.call(self.a, 'invites', {'before': 0})['items'][0]['state']
+        state = self.call(self.a, 'invites', {})['items'][0]['state']
         if state == 'used':
             self.assertEqual(revoked, 'invite_unavailable')
             self.assertEqual(joined, self.call(self.c, 'join', pending))
@@ -395,7 +396,7 @@ class Operations(GuildTest):
                 self.reject('invalid_fields', self.a, 'post', POST | {'deposit_g': bad})
         self.reject('invalid_key', self.a, 'post', POST, '')
         self.reject('insufficient_funds', self.a, 'post', POST | {'reward_g': 1001})
-        self.assertFalse(self.call(self.a, 'list', {'before': 0})['items'])
+        self.assertFalse(self.call(self.a, 'list', {})['items'])
         task = self.call(self.a, 'post', POST | {'deposit_g': 1001})['task_id']
         self.reject('insufficient_funds', self.b, 'take', dict(task_id=task, version=1))
         self.assertEqual(self.call(self.b, 'show', dict(task_id=task))['state'], 'open')
@@ -406,7 +407,7 @@ class Operations(GuildTest):
         self.assert_ledger(2000)
 
     def test_permissions_version_and_visibility(self):
-        self.reject('unauthorized', self.c, 'list', {'before': 0})
+        self.reject('unauthorized', self.c, 'list', {})
         self.call(self.c, 'join', self.invitation())
         self.reject('invalid_fields', self.c, 'wallet', {'actor': self.a})
         self.reject('invalid_fields', self.b, 'post', POST | {'time': NOW})
@@ -423,7 +424,7 @@ class Operations(GuildTest):
         self.reject('forbidden', self.c, 'accept', ref)
         self.reject('forbidden', self.a, 'accept', ref)
         self.reject('not_found', self.a, 'show', {'task_id': task})
-        self.assertEqual(len(self.call(self.a, 'history', {'before': 0})['items']), 1)
+        self.assertEqual(len(self.call(self.a, 'history', {})['items']), 1)
         credential = self.call(self.c, 'me')['credential_id']
         self.call(self.c, 'rotate', dict(credential_id=credential, new_key_hash=key_hash()))
         self.reject('unauthorized', self.c, 'submit', deliver)  # even receipt replay

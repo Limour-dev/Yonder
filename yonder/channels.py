@@ -6,6 +6,9 @@ import ssl
 from time import monotonic
 
 from . import relay_stream
+from . import contract
+from .domains import OPERATIONS
+from pydantic import ValidationError
 from .common import RELAY_KEY
 from .limits import RATE_LIMITED, Buckets
 from .store import Problem
@@ -29,7 +32,11 @@ class Channel:
 
 
 class Channels:
-    def __init__(self, outcome):
+    def __init__(self, outcome, capacity):
+        # Ticket lifetimes are bounded even when the peer never finishes TLS.
+        # Leave the majority of writer slots for non-relay requests.
+        self.capacity = capacity
+        self.concurrent = max(2, capacity // 4)
         self.outcome = outcome
         self.relay_limits = Buckets(48, 16)
         self.relay_active = {}
@@ -39,7 +46,8 @@ class Channels:
         self.stream_bytes = Buckets(8 << 20, 4 << 20)
 
     async def admit(self, handle, data, key, channel=None):
-        if (sum(self.relay_active.values()) >= 16 or self.relay_active.get(handle, 0) >= 2 or
+        if (sum(self.relay_active.values()) >= self.concurrent or
+                self.relay_active.get(handle, 0) >= max(1, self.concurrent // 8) or
                 not (self.stream_work if channel else self.relay_limits).allow(handle)):
             return 429, RATE_LIMITED
         self.relay_active[handle] = self.relay_active.get(handle, 0) + 1
@@ -75,10 +83,18 @@ class Channels:
                     response = stream.hello(records)
                     channel.handshake = False
                 else:
-                    data = stream.receive(records)
+                    try:
+                        data = contract.adapter(contract.RelayControl).validate_python(stream.receive(records))
+                    except ValidationError:
+                        raise ValueError('invalid control') from None
                     if not channel.permits(data):
                         raise ValueError('wrong relay direction or binding')
                     reply = await self.admit(channel.handle, data, RELAY_KEY, channel)
+                    status, result = reply
+                    if status != 200:
+                        reply = status, contract.error_payload(Problem(result['error'], result.get('hint'), status))
+                    else:
+                        reply = status, contract.adapter(OPERATIONS['relay'].result).validate_python(result)
                     response = stream.send(reply)
                 channel.expires = monotonic() + 30
                 return 200, response
@@ -131,7 +147,7 @@ class Channels:
             for name, old in list(self.channels.items()):
                 if old.expires <= now or (old.transfer == transfer and old.download == download):
                     del self.channels[name]
-            if len(self.channels) >= 128:
+            if len(self.channels) >= self.capacity:
                 return 429, RATE_LIMITED
             self.channels[ticket['name']] = Channel(handle, transfer, data['secret'], download, stream, now + 30)
             result = result | dict(stream=ticket)

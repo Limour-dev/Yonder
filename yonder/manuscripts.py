@@ -201,7 +201,7 @@ def drafts(db, actor, data, page):
                 del item['body_bytes']
                 return item | hit
 
-        result = originals.matching_page(db.execute(sql, params), match, cursor='draft_id')
+        result = originals.matching_page(db.execute(sql, params), match, cursor='draft_id', limit=data.get('page_size'))
     else:
         result = page(db, sql + ' LIMIT ?', params, cursor='draft_id')
         for item in result['items']:

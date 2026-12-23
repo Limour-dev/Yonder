@@ -110,7 +110,7 @@ def post_page(db, data, fields='', joins='', condition=''):
         if text := excerpt(db, row['post_id'], data['keyword']):
             return dict(row, excerpt=text)
 
-    result = originals.matching_page(rows, match, cursor='post_id')
+    result = originals.matching_page(rows, match, cursor='post_id', limit=data.get('page_size'))
     # A full page resumes after its last hit. Sparse pages (even empty ones) can skip the whole window.
     if floor and result['next_before'] is None:
         result['next_before'] = floor
@@ -304,7 +304,7 @@ def query(db, actor, action, data, now, page):
         if hit:
             return dict(row, guest_readable=bool(row['guest_readable']), **hit)
 
-    return originals.matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match)
+    return originals.matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match, limit=data.get('page_size'))
 
 
 def article_author(db, article):

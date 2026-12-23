@@ -1,29 +1,36 @@
-"""Business pages preserve domain order and scoped quote visibility."""
+"""Keyset continuations. A cursor confers no authority; every query rechecks visibility."""
+import base64
+import re
+from typing import Annotated
 
-from .common import ID_CURSORS, page_cursor
+from pydantic import AfterValidator, BeforeValidator, Field, PlainSerializer
+
+from .parameters import PAGE_SIZE
 
 
-def limit_page(action, result, limit):
-    if action == 'situation' and 'reviews' in result:
-        limit_page('reviews', result['reviews'], limit)
-        return
-    items = result.get('items', [])
-    # A sample is one draw, not a prefix. Never lose rows on an unpaged read.
-    if len(items) <= limit or 'sample_pool' in result:
-        return
-    last = items[limit - 1]
-    if action in ('unread', 'discussion-unread'):
-        result['more'] = True
-    elif action in ID_CURSORS:
-        result['next_before'] = last[ID_CURSORS[action]]
-    elif 'next_before' in result and 'seq' in last:
-        result['next_before'] = page_cursor(last, result.get('sort'))
-    else:
-        return
-    if action == 'messages' and 'quotes' in result:
-        shown = items[:limit]
-        targets = {i.get('reply_to_id') for i in shown} - {i['message_id'] for i in shown}
-        result['quotes'] = [i for i in result['quotes'] + items[limit:] if i['message_id'] in targets]
-        for item in result['quotes']:
-            item.pop('match_offset', None)
-    del items[limit:]
+PageSize = Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items per read; omitted uses the maximum')]
+Token = Annotated[str, Field(pattern=r'^p1\.[A-Za-z0-9_-]{2,64}$', description='Opaque continuation. Repeat the same query with this value; omit for a first page.')]
+
+
+def token(position):
+    return 'p1.' + base64.urlsafe_b64encode(str(position).encode('ascii')).rstrip(b'=').decode('ascii')
+
+
+def position(value):
+    raw = base64.urlsafe_b64decode(value[3:] + '===').decode('ascii')
+    if token(raw) != value or not re.fullmatch(r'(?:(?:waiting|reopened|[1-9][0-9]{0,18}):)?[1-9][0-9]{0,18}', raw):
+        raise ValueError('invalid cursor')
+    if any(int(part) >= 1 << 63 for part in raw.split(':') if part.isdigit()):
+        raise ValueError('invalid cursor')
+    return raw if ':' in raw else int(raw)
+
+
+def sequential(value):
+    if type(position(value)) is not int:
+        raise ValueError('wrong cursor order')
+    return value
+
+
+Cursor = Annotated[Token, AfterValidator(sequential), PlainSerializer(position)]
+SortedCursor = Annotated[Token, PlainSerializer(position)]
+Continuation = Annotated[Token, BeforeValidator(token)]

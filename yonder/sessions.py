@@ -13,7 +13,8 @@ PER_KEY = 8
 
 
 class ReadSessions:
-    def __init__(self):
+    def __init__(self, notify=None):
+        self.notify = notify
         self.entries = {}
 
     def issue(self, handle):
@@ -27,6 +28,8 @@ class ReadSessions:
         owned = [key for key, (owner, _) in self.entries.items() if owner == handle]
         if len(owned) >= PER_KEY:
             del self.entries[owned[0]]
+            if self.notify:
+                self.notify({('session', owned[0])})
         if len(self.entries) >= MAX_SESSIONS:
             return {}  # Still serve the signed read; never evict another member.
         token = secrets.token_urlsafe(32)
@@ -46,4 +49,9 @@ class ReadSessions:
             return None
         if discard:
             del self.entries[key]
+            if self.notify:
+                self.notify({('session', key)})
         return handle
+
+    def remaining(self, token):
+        return max(0, self.entries.get(digest(token), (None, 0))[1] - monotonic())

@@ -41,7 +41,7 @@ def task_page(db, actor, action, data, now, funds):
     else:
         items = result['items']
         for item in rows:
-            if len(items) == PAGE_SIZE:
+            if len(items) == data.get('page_size', PAGE_SIZE):
                 result['next_before'] = page_cursor(items[-1], sort)
                 break
             items.append(item)

@@ -4,7 +4,7 @@ from statistics import median
 from time import perf_counter
 
 from .guild import GuildTest, NOW, POST
-from yonder.service import execute
+from yonder.service import invoke
 from yonder.store import connect
 
 
@@ -20,7 +20,7 @@ def sample(operation):
 
 def measure(db, publisher, reader, member):
     def call(actor, action, data, key='test'):
-        return execute(None, actor, action, data, key, clock=lambda: NOW, connection=db)
+        return invoke(None, actor, action, data, key, clock=lambda: NOW, connection=db)
 
     jobs = []
     start = perf_counter()
@@ -35,7 +35,7 @@ def measure(db, publisher, reader, member):
 
     def read(label, expected):
         lobby, wake_ms = sample(lambda: call(reader, 'lobby', dict(skip_tasks=True)))
-        page, alerts_ms = sample(lambda: call(reader, 'opportunities', dict(before=0)))
+        page, alerts_ms = sample(lambda: call(reader, 'opportunities', {}))
         if lobby['opportunities']['total'] != expected or page['total'] != expected:
             raise RuntimeError(f'incorrect alert count: {label}')
         print(label, 'new:', lobby['opportunities']['total'], 'total:', page['total'],
@@ -47,7 +47,7 @@ def measure(db, publisher, reader, member):
     filters = dict(tags=['暗礁'], language='zh-Hans')
     call(reader, 'set-preferences', filters | dict(ack_storage=True), 'tags')
     read('tag + language', 30)
-    _, board_ms = sample(lambda: call(reader, 'list', filters | dict(before=0, sort='reward')))
+    _, board_ms = sample(lambda: call(reader, 'list', filters | dict(sort='reward')))
     print('filtered board median ms:', board_ms)
     call(reader, 'set-preferences', dict(ack_storage=True, clear=True), 'clear')
     # Vary only the last keyword, keeping the board, reader and number of rules fixed.

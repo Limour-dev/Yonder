@@ -6,6 +6,15 @@ from time import monotonic
 RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
 
 
+
+def connection_budget(available):
+    # Leave descriptors for SQLite, temporary files, logs and the listener.
+    # An ASGI connection may retain a transport buffer and several TLS frames.
+    import resource
+    files, _ = resource.getrlimit(resource.RLIMIT_NOFILE)
+    # Bound per-loop work even on a large host: all clients share a single writer.
+    return max(8, min(512, files // 2, available // (512 << 10)))
+
 def client_address(peer, headers, trusted_proxy):
     # Only use a single address overwritten by the configured TLS terminator.
     # Missing or ambiguous forwarding shares the proxy's own budget.

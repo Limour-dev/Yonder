@@ -6,7 +6,7 @@ import sqlite3
 
 from . import originals
 from .codes import ACTION
-from .common import WRITES, encode, epoch_ms, original_field, wire_ids
+from .common import encode, epoch_ms
 from .outages import project
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
 
@@ -24,10 +24,9 @@ class Call:
     key: str
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, access, read, write, transient=False):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, access, read, write, transient, writing, field):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
-    writing = action in WRITES and not transient
     with (connection if connection is not None else connect(directory)) as db:
         db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
         now = epoch_ms(clock())
@@ -38,7 +37,6 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if writing:
-            field = original_field(action)
             upload = data.get(field)
             if isinstance(upload, originals.Upload):
                 request_hash = originals.verified_digest(data, field, upload)
@@ -52,7 +50,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, access,
             result = origin | projection
             if not transient:
                 project(db, result, now)
-    return wire_ids(result, action)
+    return result
 
 
 def _record(call, origin, access, write, request_hash):

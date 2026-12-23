@@ -28,10 +28,10 @@ GROUPS = {
     'economy': 'economy income history fund bounties',
     'settlement': 'settlement',
     'dashboard': 'dashboard',
-    'assembly': 'access domains service validation projection contract',
+    'assembly': 'access domains service validation projection contract awards responses sessions',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
-    'node': 'server api responses endpoints channels middleware limits sessions waiting writer',
+    'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',
@@ -47,9 +47,11 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
+    'contract': {'wait_sources': 'TASK_STATES', 'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
     'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
-                'board': 'task_page', 'opportunities': ''},
+                'board': 'task_page', 'opportunities': 'validate'},
+    'endpoints': {'kernel': 'Call'},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
     'library': {'manuscripts': 'source_rows visible_sources require DERIVED'},
     'dashboard': {
