@@ -1,11 +1,12 @@
 """HTTP and encrypted RPC admission. The node supplies execution and commit notifications."""
 
 import asyncio
+from dataclasses import dataclass
 import re
 
 from . import rpc, relay_stream
 from .channels import Channels
-from .common import MAX_BODY, WRITES, encode, rpc_body_size
+from .common import MAX_BODY, WRITES, rpc_body_size
 from .frames import decode_json, reply_page
 from .httpd import BINARY, WEB_ORIGIN_PATTERN, read_body
 from .identity import KEY_CHANGES, verify_request
@@ -26,6 +27,13 @@ def allowed_origin(headers, trusted_proxy):
         return (bool(origins) and headers.getlist('X-Forwarded-Proto') == ['https'] and
                 re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host) is not None)
     return re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) is not None
+
+
+@dataclass(frozen=True)
+class Member:
+    handle: str
+    key: str = ''
+    token: str | None = None
 
 
 class Endpoints:
@@ -50,7 +58,7 @@ class Endpoints:
         trusted = peer == self.https_proxy
         return client_address(peer, request.headers, trusted), trusted
 
-    async def post(self, action, request, authorization):
+    async def binary_post(self, action, request):
         headers = request.headers
         address, trusted_proxy = self.source(request)
         if relay_stream.HEADER in headers:
@@ -62,14 +70,10 @@ class Endpoints:
             elif action != 'relay' or not allowed_origin(headers, trusted_proxy):
                 return 403, BINARY, b''
             return await self.streams.stream_post(headers, request)
-        if self.receiver is not None:
-            budget = self.challenge_limits if action == 'rpc-challenge' else self.request_limits
-            if not budget.allow(address):
-                return 429, BINARY, b''
-            return await self.encrypted_post(action, headers, request)
-        _, data = await self.json_input(action, request, address, trusted_proxy)
-        status, result = await self.plain_post(action, headers, request, data, authorization)
-        return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
+        budget = self.challenge_limits if action == 'rpc-challenge' else self.request_limits
+        if not budget.allow(address):
+            return 429, BINARY, b''
+        return await self.encrypted_post(action, headers, request)
 
     async def encrypted_post(self, operation, headers, reader):
         try:
@@ -110,36 +114,41 @@ class Endpoints:
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
 
-    async def plain_post(self, action, headers, reader, data, auth):
+    async def authenticate(self, action, request, auth, key=''):
+        """Authenticate the original JSON before FastAPI validates the body fields."""
+        headers = request.headers
         try:
             if not auth or len(headers.getlist('Authorization')) != 1:
                 raise ValueError('expected a single authorization')
-            [key] = headers.getlist('Idempotency-Key') or ['']
-            read = action in READ_ACTIONS and action not in WRITES and not key
+            if headers.getlist('Idempotency-Key') != ([key] if key else []):
+                raise ValueError('unexpected key')
             if auth.startswith('Bearer '):
-                discard = action == 'end-session' and data == {} and not key
-                if not discard and not read:
+                if action not in READ_ACTIONS or action in WRITES:
                     raise ValueError('signature required')
-                handle = self.sessions.resolve(auth[7:], discard=discard)
+                token = auth[7:]
+                handle = self.sessions.resolve(token)
                 if handle is None:
                     raise Problem('invalid_token', 'sign a fresh read', 401)
-                if discard:
-                    self.waits.notify()  # Recheck parked reads even without a database write.
-                    return 200, {}
-                # execute rechecks this exact credential and all permissions in the read snapshot.
-                return await self.admit(handle, action, data, key, reader, token=auth[7:])
+                return Member(handle, token=token)
             _, nonce, _, _ = auth.split(' ')
             self.challenges.consume(bytes.fromhex(nonce))
+            data = await request.json()
+            # Candidate verification removes a randomized signature. Keep the
+            # original object intact for subsequent strict body validation.
+            if action in KEY_CHANGES and isinstance(data, dict):
+                data = data.copy()
             handle = await asyncio.to_thread(verify_request, auth, nonce, action, data, key)
+            return Member(handle, key)
         except ValueError:
             raise Problem('unauthorized', 'expected signed member request', 401) from None
-        # Opt-in must be part of the signed input, never an unsigned request header.
-        issue = read and isinstance(data, dict) and data.get('read_session') is True
-        if issue:
-            del data['read_session']
-        status, result = await self.admit(handle, action, data, key, reader)
+
+    async def member_post(self, action, request, data, member):
+        if action in KEY_CHANGES:
+            del data['candidate_proof']
+        issue = action in READ_ACTIONS and not member.token and data.pop('read_session', False)
+        status, result = await self.admit(member.handle, action, data, member.key, request, token=member.token)
         if issue and status == 200:
-            result = result | self.sessions.issue(handle)
+            result = result | self.sessions.issue(member.handle)
         return status, result
 
     async def admit(self, handle, action, data, key, reader, *, token=None):

@@ -55,6 +55,7 @@ IMPACT = {
     'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
     'yonder/httpd.py': CLIENTS,
     'yonder/api.py': CLIENTS | {'tests.integration.test_openapi'},
+    'yonder/responses.py': CLIENTS | {'tests.integration.test_openapi'},
     'yonder/contract.py': CLIENTS | {'tests.integration.test_openapi'},
     'skills/generate_api.py': {'tests.skills.test_dependencies', 'tests.integration.test_openapi.Contract'},
     'skills/yonder/scripts/client/api_generated.py': CLIENTS,

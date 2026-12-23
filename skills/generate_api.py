@@ -69,7 +69,7 @@ def generate(api, rpc):
         # Signed requests can have a packet variant. Neither its position nor model names are public API.
         if 'properties' in schema:
             return schema
-        variants = map(resolve, schema['oneOf'])
+        variants = map(resolve, schema.get('anyOf') or schema['oneOf'])
         regular, = (s for s in variants if 'packet' not in s.get('required', []))
         return regular
 

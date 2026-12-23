@@ -31,7 +31,7 @@ GROUPS = {
     'assembly': 'access domains service validation projection',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
-    'node': 'server api contract endpoints channels frames httpd limits sessions waiting writer',
+    'node': 'server api contract responses endpoints channels frames httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',

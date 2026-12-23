@@ -27,6 +27,9 @@ class Contract(unittest.TestCase):
             for route in app.routes:
                 if isinstance(route, APIRoute):
                     self.assertTrue(inspect.iscoroutinefunction(route.endpoint), route.path)
+                    if route.name in BY_ACTION:
+                        self.assertIsNotNone(route.body_field, route.path)
+                        self.assertIsNotNone(route.response_model, route.path)
         # Generators see only published JSON, not Python model objects.
         api = json.loads(json.dumps(plain.openapi()))
         encrypted = json.loads(json.dumps(rpc.openapi()))
@@ -37,7 +40,10 @@ class Contract(unittest.TestCase):
             op = api['paths']['/v1/' + action]['post']
             with self.subTest(operation=action):
                 response = op['responses']['200']['content']['application/json']['schema']
-                normal, = (s for s in response['anyOf'] if 'node_id' in s.get('required', []))
+                variants = response.get('anyOf', [response])
+                models = api['components']['schemas']
+                projections = (models[v['$ref'].split('/')[-1]] for v in variants)
+                normal, = (s for s in projections if 'node_id' in s.get('required', []))
                 fields = normal['properties']
                 envelope = {'node_id', 'guild_id', 'currency', 'policy', 'event_id', 'at', 'original_refs',
                             'access_token', 'expires_in', 'next_before', 'account', 'wallet'}
@@ -75,8 +81,10 @@ class Contract(unittest.TestCase):
     def check_changes(self, root, document, api, command, target):
         # Additional operations don't require either client to release in lockstep.
         api['paths']['/new'] = {'post': {'operationId': 'new', 'security': [{'MemberProof': []}]}}
-        variants = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']['oneOf']
-        variants.reverse()
+        body = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']
+        variants = body.pop('anyOf')
+        models = api['components']['schemas']
+        body['oneOf'] = [models[v['$ref'].split('/')[-1]] for v in reversed(variants)]
         api['paths']['/v1/me']['post']['tags'] = ['account']
         document.write_text(json.dumps(api))
         subprocess.run([*command, '--check'], cwd=root, check=True)
@@ -98,6 +106,22 @@ class Contract(unittest.TestCase):
 
 
 class Published(SerialClientCase):
+    def test_authenticate_before_strict_validation(self):
+        self.cli('A', 'join', 'member', self.guild / 'root.invite')
+
+        def lobby(auth, data):
+            headers = {'Content-Type': 'application/json', 'Authorization': auth}
+            status, _, raw = self.http('/v1/lobby', headers=headers, data=json.dumps(data).encode())
+            return status, json.loads(raw)['error']
+
+        valid = {'skip_tasks': True}
+        invalid = {'skip_tasks': 1}
+        # A coerced body must neither pass verification nor reach the domain.
+        self.assertEqual(lobby(self.proof('A', 'lobby', valid), invalid), (401, 'unauthorized'))
+        auth = self.proof('A', 'lobby', invalid)
+        self.assertEqual(lobby(auth, invalid), (400, 'invalid_fields'))
+        self.assertEqual(lobby(auth, invalid), (401, 'unauthorized'))
+
     def test_docs_and_signed_body_boundary(self):
         self.assertEqual(self.http('/docs')[0], 200)
         status, headers, body = self.http('/openapi.json')
@@ -116,7 +140,9 @@ class Published(SerialClientCase):
         write = paths['/v1/post']['post']
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])
-        self.assertIn('criteria', write['requestBody']['content']['application/json']['schema']['oneOf'][0]['required'])
+        variants = write['requestBody']['content']['application/json']['schema']['anyOf']
+        inputs = [document['components']['schemas'][v['$ref'].split('/')[-1]] for v in variants]
+        self.assertTrue(any('criteria' in model.get('required', []) for model in inputs))
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')

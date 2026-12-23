@@ -81,6 +81,11 @@ DRAFT = VISIBLE + '''SELECT d.draft_id,d.home_id space_id,d.space_access,d.guild
     FROM visible d'''
 
 
+def draft_flags(item):
+    for name in ('guild_readable', 'can_continue', 'continued', 'cited', 'has_articles'):
+        item[name] = bool(item[name])
+
+
 def require(db, actor, draft, *, writing=False):
     row = db.execute(VISIBLE + 'SELECT can_continue FROM visible WHERE draft_id=?', (actor, draft)).fetchone()
     if not row:
@@ -123,7 +128,7 @@ def authored(db, actor, ref):
     if not row:
         require(db, actor, ref)
         raise Problem('forbidden', 'only the author can manage access', 403)
-    return row
+    return dict(row, in_space=bool(row['in_space']), guild_readable=bool(row['guild_readable']))
 
 
 def change_access(db, actor, data, event):
@@ -249,6 +254,8 @@ def drafts(db, actor, data, page):
         result = page(db, sql + ' LIMIT ?', params, cursor='draft_id')
         for item in result['items']:
             originals.preview(db, item, 100, ref='draft_id')
+    for item in result['items']:
+        draft_flags(item)
     return dict(space_id=space, parent_draft_id=parent, cited_draft_id=source) | result
 
 
@@ -279,6 +286,7 @@ def query(db, actor, action, data, now, page):
     if not row:
         raise Problem(*MISSING)
     result = dict(row)
+    draft_flags(result)
     if other := data.get('compare_draft_id'):
         result.update(common_source(db, actor, ref, other))
     start = 0

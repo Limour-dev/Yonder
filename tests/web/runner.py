@@ -25,9 +25,6 @@ class Trial(ServiceClientCase):
         cli_parser(None, True)
 
     def init(self, guild, *policy):
-        # Only serial CLI fixture commands use the fast service channel. The
-        # browser, waits, resident and external harness still use loopback HTTP.
-        self.use_service_client()
         self.server_command('init', guild, '--grant', '1000', *policy)
         return sys.executable
 
