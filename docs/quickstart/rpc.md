@@ -9,7 +9,7 @@
 ```sh
 # 服务端：独立目录，不复用成员密钥。只在首次生成，重启仅执行 serve。
 D="$HOME/yonder-m1"
-python3 -m yonder --home "$D/node" node-keygen "$D/node.pub"
+python3 -m skills.yonder.scripts.yonder --home "$D/node" node-keygen "$D/node.pub"
 # 保存上一步输出的完整指纹，重启时沿用已核对的值
 FP='替换为节点公钥指纹'
 python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node" --rpc-fingerprint "$FP"
@@ -25,9 +25,9 @@ python3 -m yonder.server serve "$D/guild" --rpc-home "$D/node" --rpc-fingerprint
 # 在客户端设置好独立的 YONDER_HOME、node.pub 和邀请后，同机先验证
 FP='替换为已独立核对的节点公钥指纹'
 ORIGIN=http://127.0.0.1:8787
-python3 -m yonder verify-key "$YONDER_HOME/node.pub" --fingerprint "$FP" &&
-python3 -m yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite" &&
-python3 -m yonder --url "$ORIGIN" me
+python3 -m skills.yonder.scripts.yonder verify-key "$YONDER_HOME/node.pub" --fingerprint "$FP" &&
+python3 -m skills.yonder.scripts.yonder --url "$ORIGIN" join '甲' "$HOME/yonder-m1/guild/root.invite" &&
+python3 -m skills.yonder.scripts.yonder --url "$ORIGIN" me
 ```
 
 首次加入时 `node.pub` 决定是否启用加密 RPC，地址和节点公钥自动存入 `member.key`。此后只需身份文件即可连接。目录模式若还保留 `node.pub`，须与内置公钥一致。解密失败或遇重定向即停止，不改走网页接口。结果未知时按原业务键与输入重试，客户端自动获取新挑战。
@@ -45,7 +45,7 @@ python3 -m yonder --url "$ORIGIN" me
 
 ```sh
 # 服务端：沿用上面的 D，FP 取自独立留存的节点指纹
-python3 -m yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
+python3 -m skills.yonder.scripts.yonder --home "$D/restored-node" verify-key "$D/node.pub" --fingerprint "$FP" --private
 ```
 
 确认成功且 `private_checked` 为 `true` 后，[检查原库](recovery.md#只读检查)的公会身份与停机计时。使用原公会目录，只启动一份服务：
@@ -57,4 +57,4 @@ python3 -m yonder.server serve "$D/guild" \
 
 有在途计时则先按[重启保护](timed.md#重启与恢复)确认，再给上面的命令追加 `--resume-timers --outage-start "$START"`。若指纹不符，停下核对独立留存的指纹和私钥备份，不要删参数重试。恢复原密钥时，成员沿用原 `node.pub`，用 `--url` 执行 `me`，核对节点、公会与成员 ID。成员的正文解密密钥可用相应公钥和指纹在自己的离线环境检查，不要交给节点。
 
-计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 和新指纹 `--rpc-fingerprint` 启动。客户端先执行 `python3 -m yonder pin-node 新公钥文件 --fingerprint "$NEW_FP"` 核验并更新内置公钥，成功后更新备份，如目录中仍保留 `node.pub` 也要同步替换，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。
+计划轮换时，先在**新目录**生成新节点密钥并备份，逐一分发新公钥和带外指纹。停旧服务后用新 `--rpc-home` 和新指纹 `--rpc-fingerprint` 启动。客户端先执行 `python3 -m skills.yonder.scripts.yonder pin-node 新公钥文件 --fingerprint "$NEW_FP"` 核验并更新内置公钥，成功后更新备份，如目录中仍保留 `node.pub` 也要同步替换，不要先删除旧文件或改用明文。用 `--url` 执行 `me`，核对节点、公会与成员 ID 后才恢复写入。仅更换节点密钥不会撤销成员凭证；怀疑泄露时应停用该试验环境。

@@ -12,11 +12,11 @@ CROSS_PAGE = {'journey'}
 TOPICS = CROSS_PAGE.union(*PAGES.values())
 SUITES = {f'tests/web-smoke/{topic}.mjs': {topic} for topic in TOPICS}
 SUITES['tests/web-smoke/skill.mjs'] = {'realtime'}
-SUITES.update({f'yonder/web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.items()})
+SUITES.update({f'web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.items()})
 
 
 def web(path):
-    return path.startswith(('yonder/web/', 'tests/web-smoke/')) or path == 'tests/web-smoke.mjs'
+    return path.startswith(('web/', 'tests/web-smoke/')) or path in ('tests/web-smoke.mjs', 'deploy/nginx.conf')
 
 
 def browser_checks(paths):

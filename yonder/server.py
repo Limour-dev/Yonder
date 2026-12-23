@@ -11,12 +11,11 @@ import sys
 from contextlib import ExitStack
 from hashlib import sha256
 from .secret_files import read_input
-from .endpoints import decode_json
+from .endpoints import Endpoints, decode_json
 from .access import authenticate, fingerprint as signing_key
 from . import originals, ownership, rpc
 from .common import PORT, WRITES, encode
-from .endpoints import ASSETS, WEB, Endpoints
-from .guest_pages import render
+from .guest_library import guest_query
 from .httpd import Connections
 from .identity import fingerprint
 from .inspection import inspect_guild
@@ -32,7 +31,7 @@ from .transitions import expire_due
 from .parameters import PAGE_SIZE
 from .writer import Writer
 
-__all__ = ['ASSETS', 'WEB', 'GuildServer', 'READ_SLOTS', 'inspect_guild', 'main']
+__all__ = ['GuildServer', 'READ_SLOTS', 'inspect_guild', 'main']
 READ_SLOTS = 2
 
 
@@ -75,12 +74,12 @@ class GuildServer(Endpoints):
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.next_sweep = 0
 
-    async def guest_page(self, path):
+    async def guest_read(self, action, data):
         try:
             async with self.readers:
-                return await asyncio.to_thread(render, self.directory, path)
-        except (sqlite3.Error, Problem):
-            return 503, 'text/plain', b'Library unavailable'
+                return 200, await asyncio.to_thread(guest_query, self.directory, action, data)
+        except (sqlite3.Error, OSError) as err:
+            raise Problem('storage_error', 'library unavailable', 503) from err
 
     async def receive_packet(self, *args):
         async with self.writer:

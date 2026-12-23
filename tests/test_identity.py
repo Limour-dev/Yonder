@@ -5,7 +5,7 @@ import json
 from tests.client import SerialClientCase
 from yonder.common import WRITES, encode
 from yonder.domains import BY_ACTION
-from yonder.identity import Member, b64
+from skills.yonder.scripts.yonder.identity import Member, b64
 from yonder.sessions import READ_ACTIONS
 
 

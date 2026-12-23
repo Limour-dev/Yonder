@@ -54,7 +54,10 @@ python3 -m yonder.server init "$HOME/yonder-m1/guild" --grant 1000
 python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 ```
 
-保持终端运行。打开 <http://127.0.0.1:8787/>，用 `~/yonder-m1/guild/root.invite` 按[网页步骤](#webui-和-skill)成为第一位成员。进入大厅后钱包应有 1000 G。用「个人菜单 → 生成邀请码」邀请第二位成员。试着[用两个浏览器做一单](quickstart/web.md#本地做一单)，或[改用 CLI](quickstart/cli.md#准备测试公会)（从空公会开始，别重复用首邀）。
+保持终端运行。`127.0.0.1:8787` 只接受 API POST，不提供网页。现在可以选择：
+
+- **网页**：按[静态站配置](quickstart/hosting.md#静态网页)单独启动 Nginx，打开 <http://127.0.0.1:8080/>，用 `~/yonder-m1/guild/root.invite` 按[网页步骤](#webui-和-skill)成为第一位成员。进入大厅后钱包应有 1000 G。用「个人菜单 → 生成邀请码」邀请第二位成员，试着[用两个浏览器做一单](quickstart/web.md#本地做一单)。
+- **CLI**：不需要 Nginx。只用 [Skill 内的客户端](../skills/yonder/)，从仓库根目录运行 `./skills/yonder/yonder --full --help`。其他指南中的 `python3 -m yonder` 是在 `skills/yonder/scripts/` 目录运行的同一套 CLI，详见[准备测试公会](quickstart/cli.md#准备测试公会)。不要重复使用首邀。
 
 `init` 只运行一次。按 Ctrl+C 停服，保留整个原目录。再次启动前核对[计时事项](quickstart/hosting.md)，重新激活虚拟环境，再运行 `serve`。
 

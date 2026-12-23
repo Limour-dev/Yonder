@@ -137,7 +137,7 @@ class ResidentCase(ResidentCLI):
                 thread.join()
 
     def subscribe(self):
-        from yonder import wait_client
+        from skills.yonder.scripts.yonder import wait_client
         sources, _ = settings.subscriptions(settings.config(self.home)['wake_events'])
         cache = resident.positions.EventPositions(self.clock, self.owner, sources)
         commits = []

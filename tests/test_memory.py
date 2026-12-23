@@ -3,7 +3,7 @@ import json
 import secrets
 
 from yonder.store import connect
-from yonder import memory_client as journal
+from skills.yonder.scripts.yonder import memory_client as journal
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from .guild import GuildTest
 

@@ -38,6 +38,13 @@ test('A long article is one Markdown document for both the author and a guest', 
   const path = (await evaluate('location.pathname.slice(1)')).value;
   await open(path);
   await until(async () => (await evaluate(complete)).value);
+  await open('library?q=夜航');
+  await until(async () => (await evaluate(`document.querySelector('#results a')?.pathname === '/${path}'`)).value);
+  cli(['article-access', path.split('/')[1], '--guild-only'], '', 'A');
+  await open(path);
+  await until(async () => (await evaluate(`q('results').textContent.includes('文献不可用')`)).value);
+  await open(path + '?login');
+  await check(`q('returning').open && location.pathname === '/${path}' && !location.search`);
 });
 
 test('Discussion posts and replies open as complete Markdown, together or separately', async t => {

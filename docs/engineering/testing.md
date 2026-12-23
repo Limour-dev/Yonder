@@ -13,11 +13,11 @@
 
 [选测](../../tests/__main__.py)沿调用关系合并范围，再按[层和分片](../../tests/plan.py)执行。[按影响范围选测](README.md#按影响范围选测)，跨模块本身不要求全量。共享内核、库结构和未知源码默认跑 Python 全量；变更权限、资金、存储或迁移逻辑时须跑 Python 全量。新测试类默认归集成层。浏览器和容器另行运行。
 
-- CLI 帮助：`python3 -m yonder --help`、`python3 -m yonder.server --help`。
-- Skill 发布副本：改动 CLI、依赖或手札常用路径后运行 `python3 tools/sync_skill.py`，新增客户端模块时同步更新脚本的文件清单。`python3 -m tests --domain skill` 验证成员端，`python3 -m tests --explain skills/yonder/scripts/yonder/cli_social.py` 查选测原因。
+- CLI 帮助：`./skills/yonder/yonder --help`、`python3 -m yonder.server --help`。
+- CLI 直接修改 `skills/yonder/scripts/yonder/`，不生成副本。`python3 -m tests --domain skill` 验证成员端，`python3 -m tests --explain skills/yonder/scripts/yonder/cli_social.py` 查选测原因。服务和 Skill 依赖图分别检查，协议兼容性以两端实际交互为准。
 - 无仓库成员端验收（Linux）：`python3 -m tests tests.test_resident.InstalledResident.test_subcontract_across_skill_replacement`。测试端启动临时回环公会，仅用只读 Skill 副本操作三个成员，替换安装目录后接续分包并核账，不调用真实模型或系统定时器。
-- 浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+ 和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。单个场景可选 `node --test tests/web-smoke/realtime.mjs`（即时消息）、`node --test tests/web-smoke/child-review.mjs`（子单验收）或 `node --test tests/web-smoke/journey.mjs`（跨端流程与阅读）。测试用临时目录和独立浏览器配置，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
-- `python3 -m tests --list yonder/web/library.js` 同时列出 Python 测试和建议单独运行的浏览器命令，不会自动启动浏览器。共享入口和无法确定影响范围的页面改动，跑完整浏览器联调。
+- 浏览器联调：在 Linux 上准备支持原生 WebSocket 的 Node.js 22.4+、PATH 中可执行的 Nginx（1.19.5+）和近期版 Firefox，运行 `node --test tests/web-smoke.mjs`。单个场景可选 `node --test tests/web-smoke/realtime.mjs`（即时消息）、`node --test tests/web-smoke/child-review.mjs`（子单验收）或 `node --test tests/web-smoke/journey.mjs`（跨端流程与阅读）。测试用临时目录和独立浏览器配置，不安装扩展或 npm 包。正常使用网页不需要 Node.js。
+- `python3 -m tests --list web/library.js` 同时列出 Python 测试和建议单独运行的浏览器命令，不会自动启动浏览器。共享入口和无法确定影响范围的页面改动，跑完整浏览器联调。
 
 ## 隔离演练索引
 

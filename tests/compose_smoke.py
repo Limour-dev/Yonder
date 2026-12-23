@@ -9,7 +9,6 @@ import unittest
 
 from tests import test_cli
 from yonder.common import iso_time
-from yonder.server import ASSETS, WEB
 from yonder.store import utc_now
 
 
@@ -42,13 +41,6 @@ class ComposeRestart(test_cli.Restart):
         self.compose('build', timeout=600)
         self.compose('run', '--rm', '-T', 'guild', 'init', '/data/guild', '--grant', '1000')
         self.up()
-        # A healthy index alone doesn't mean that the browser can import the app.
-        for path, (filename, mime) in ASSETS.items():
-            with self.subTest(path=path):
-                status, headers, body = self.http(path)
-                self.assertEqual(status, 200)
-                self.assertEqual(headers['Content-Type'], mime)
-                self.assertEqual(body, (WEB / filename).read_bytes())
         self.guild.mkdir(mode=0o700)
         invite = self.guild / 'root.invite'
         self.compose('cp', 'guild:/data/guild/root.invite', invite)
@@ -67,7 +59,8 @@ class ComposeRestart(test_cli.Restart):
         else:
             self.assertEqual(image, self.image)
         self.assertEqual(self.compose('port', 'guild', '8787').stdout.strip(), '127.0.0.1:' + self.port)
-        self.assertEqual(self.http('/')[0], 200)
+        self.assertEqual(self.http('/')[0], 405)
+        self.assertEqual(self.guest('catalogue')[0], 200)
         self.assertEqual(self.compose('exec', '-T', 'guild', 'id', '-u').stdout.strip(), '10001')
         self.assertEqual(self.compose('exec', '-T', 'guild', 'stat', '-c', '%u:%a', '/data',
                                       '/data/guild', '/data/guild/root.invite').stdout.splitlines(),

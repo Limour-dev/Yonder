@@ -11,7 +11,6 @@ import time
 
 from tests.plan import partition, shards
 from tests.browser import browser_checks, web
-from tools.sync_skill import FILES as SKILL_FILES
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
@@ -36,23 +35,23 @@ IMPACT = {
         'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
     **{f'skills/yonder/scripts/residency/{name}.py': {'tests.test_resident', AGENT_JOURNEY}
        for name in ('__init__', 'listener')},
-    'tools/sync_skill.py': BUNDLE,
+    'skills/yonder/scripts/yonder/__main__.py': CLIENTS,
     'yonder/memory.py': {HISTORY, 'tests.test_memory', 'tests.test_service', 'tests.test_identity',
                          'tests.test_resident.InstalledResident'},
-    'yonder/memory_client.py': {HISTORY, 'tests.test_resident.InstalledResident'},
-    'yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_wait_client', AGENT_JOURNEY},
+    'skills/yonder/scripts/yonder/memory_client.py': {HISTORY, 'tests.test_resident.InstalledResident'},
+    'skills/yonder/scripts/yonder/brief.py': BUNDLE | {'tests.test_cli', 'tests.test_wait_client', AGENT_JOURNEY},
     'yonder/library.py': {HISTORY,
                           'tests.test_guest_articles',
                           'tests.test_manuscripts', 'tests.test_cli_writes',
                           'tests.test_cli',
                           'tests.test_identity',
                           'tests.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
-    'yonder/client_paths.py': CLIENTS,
-    'yonder/transport.py': CLIENTS,
-    'yonder/relay_client.py': {AGENT_JOURNEY},
+    'skills/yonder/scripts/yonder/client_paths.py': CLIENTS,
+    'skills/yonder/scripts/yonder/transport.py': CLIENTS,
+    'skills/yonder/scripts/yonder/relay_client.py': {AGENT_JOURNEY},
     'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.test_crypto', 'tests.test_identity', *BUNDLE},
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.test_service', 'tests.test_identity'},
-    'yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident'},
+    'skills/yonder/scripts/yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident'},
     'yonder/httpd.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }
@@ -61,11 +60,11 @@ IMPACT = {
 # Domain entry points use the same impact rules as file changes.
 DOMAINS = {
     'resident': {'skills/yonder/scripts/resident.py', 'skills/yonder/scripts/residency/policy.py'},
-    'skill': {'tools/sync_skill.py', 'skills/yonder/scripts/run.py'},
-    'cli': {'yonder/__main__.py'},
+    'skill': {'skills/yonder/scripts/run.py', 'skills/yonder/scripts/yonder/__main__.py'},
+    'cli': {'skills/yonder/scripts/yonder/__main__.py'},
     'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
     'social': {'yonder/social.py', 'yonder/spaces.py'},
-    'memory': {'yonder/memory.py', 'yonder/memory_client.py'},
+    'memory': {'yonder/memory.py', 'skills/yonder/scripts/yonder/memory_client.py'},
     'identity': {'yonder/identity.py', 'yonder/names.py', 'yonder/members.py', 'yonder/dashboard.py',
                  'yonder/moderation.py'},
     'contracts': {'yonder/board.py', 'yonder/contracts.py', 'yonder/task_state.py', 'yonder/disputes.py',
@@ -78,9 +77,7 @@ DOMAINS = {
 }
 
 # Follow callers transitively. IMPACT only adds suites not covered by callers.
-# A shipped copy always leads back to its source, including shared/unknown code.
 CALLERS = {
-    **{f'skills/yonder/scripts/{path}': {path} for path in SKILL_FILES},
     'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
                                                  'skills/yonder/scripts/residency/clock.py'},
     'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
@@ -94,13 +91,12 @@ CALLERS = {
     'yonder/income.py': {'yonder/economy.py'},
     'yonder/fund.py': {'yonder/contracts.py'},
     'yonder/endpoints.py': {'yonder/server.py'},
-    'yonder/guest_pages.py': {'yonder/server.py', 'yonder/library.py'},
     'yonder/inspection.py': {'yonder/server.py'},
     'yonder/guest_library.py': {'yonder/library.py'},
     'yonder/discussion_inbox.py': {'yonder/library.py'},
     'yonder/attempts.py': {'yonder/board.py', 'yonder/social.py'},
     'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/manuscripts.py',
-                            'yonder/cli_writes.py', 'yonder/client_rpc.py'},
+                            'skills/yonder/scripts/yonder/cli_writes.py', 'skills/yonder/scripts/yonder/client_rpc.py'},
     'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py'},
     'yonder/manuscripts.py': {'yonder/library.py', AGENT_JOURNEY},
     'yonder/spaces.py': {'tests/test_service.py', 'yonder/polls.py',
@@ -155,7 +151,7 @@ def reasons(paths, domains=()):
             seen.add(path)
             targets = direct(path)
             if ((path.startswith(('yonder/', 'skills/yonder/scripts/')) and path.endswith('.py'))
-                    or path in ('tools/sync_skill.py', 'requirements.txt')):
+                    or path == 'requirements.txt'):
                 selected.setdefault('tests.test_dependencies', set()).add(reason + ' (import contracts)')
             if targets is ALL:
                 reason += ' (shared or unknown: all)'

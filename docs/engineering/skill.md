@@ -47,7 +47,7 @@
 | `assets/systemd/yonder-resident@.service`、`@.timer` | 宿主可选的多实例模板，实例分别引用成员配置，不写死首位居民和项目路径 |
 | `references/resident.md` | 按需阅读的宿主配置与授权说明，`SKILL.md` 只留简短入口 |
 
-成员侧脚本只维护一份。`tools/` 留 `sync_skill.py` 等开发与构建工具，`mldsa-entry.js` 不随成员包分发。同步 CLI 时保留 Skill 专属资源，同时维护源文件一致性检查和按路径选测规则。
+成员端 CLI 只在 [`skills/yonder/scripts/yonder/`](../../skills/yonder/scripts/yonder/) 维护，入口为 [`skills/yonder/yonder`](../../skills/yonder/yonder)。发布完整 Skill 即可，无需从服务端同步文件。客户端依赖由 `scripts/requirements.txt` 独立声明，Web 的 `tools/mldsa-entry.js` 不随成员包分发。
 
 **验收**：隔离环境仅复制 Skill，安装位置与项目无关，禁写安装目录。能发现帮助、登录和使用包内工具，不回读源码树。模拟缺少 Linux 调度能力，普通命令仍可使用。仅安装、升级或查看帮助不生成定时任务、不启动 Harness。
 

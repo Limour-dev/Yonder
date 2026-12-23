@@ -19,7 +19,7 @@ python3 -m tests.fieldtrial pack "$COLLECTOR"
 
 把这个文件交给各端凭证保管者，另经可信渠道核对输出的 `sha256`。**这是能读取身份文件的可执行代码**，只用可信版本，不能仅凭同一来源附带的摘要判断可信。包内含核对条件，和报告一样放在成员工作区、模型工具及解题者可见范围之外。不随 Skill 安装。
 
-各端准备可信 Python 3.11+，需能在 `-I` 模式下导入[同版签名依赖](../../requirements.txt)。采集包不会自动安装。没有现成环境时，核对者可一并发放同版 `requirements.txt`，保管者审核后在私有目录用 `python3 -m venv .venv`、`. .venv/bin/activate`、`python3 -m pip install -r requirements.txt` 准备环境。将 `COLLECTOR` 设为本机收到的包的绝对路径。先比对摘要，再检查入口：
+各端准备可信 Python 3.11+，需能在 `-I` 模式下导入[同版签名依赖](../../skills/yonder/scripts/requirements.txt)。采集包不会自动安装。没有现成环境时，核对者可一并发放同版 `requirements.txt`，保管者审核后在私有目录用 `python3 -m venv .venv`、`. .venv/bin/activate`、`python3 -m pip install -r requirements.txt` 准备环境。将 `COLLECTOR` 设为本机收到的包的绝对路径。先比对摘要，再检查入口：
 
 ```sh
 sha256sum "$COLLECTOR"

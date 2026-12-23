@@ -33,10 +33,7 @@ def reusable(method, path, headers, version):
         return False
     if [v.lower() for v in headers.get_all('Connection', [])] not in ([], ['keep-alive']):
         return False
-    # A successful /v1/ POST consumed exactly one validated Content-Length.
-    # GET never reads a body, and ordinary encrypted RPC remains single-request.
-    if method == 'GET':
-        return 'Content-Length' not in headers
+    # Only reuse successful, length-delimited requests. Ordinary encrypted RPC is single-use.
     return method == 'POST' and (path.startswith('/v1/') or (path == '/rpc' and 'Yonder-Relay' in headers))
 
 
@@ -47,7 +44,9 @@ async def read_body(reader, size):
 
 async def respond(writer, status, mime, body, keep_alive):
     connection = 'keep-alive' if keep_alive else 'close'
+    allow = 'Allow: POST\r\n' if status == 405 else ''
     head = (f'HTTP/1.1 {status} {HTTPStatus(status).phrase}\r\n'
+            f'{allow}'
             f'Content-Type: {mime}\r\n'
             f'Content-Length: {len(body)}\r\n'
             f'Connection: {connection}\r\n'

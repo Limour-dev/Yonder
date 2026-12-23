@@ -1,0 +1,92 @@
+// The guest page never loads credentials or starts the member client.
+import {$, text} from './ui.js';
+import {articleBody, copyLink} from './reader.js';
+
+// A history restore can skip HTTP even with no-store. Recheck grants on return.
+window.addEventListener('pagehide', () => {
+  document.body.hidden = true;
+  document.title = 'Yonder';
+});
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+
+const results = $('results');
+const params = new URLSearchParams(location.search);
+const search = $('searchBooks');
+search.onsubmit = event => {
+  event.preventDefault();
+  location.assign('/library?' + new URLSearchParams({q: search.elements.q.value.trim()}));
+};
+
+async function query(action, data) {
+  const send = () => fetch('/v1/guest-' + action, {
+    method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
+  });
+  let response = await send();
+  if (response.status === 429) {
+    await new Promise(resolve => setTimeout(resolve, 250));
+    response = await send();
+  }
+  if (!response.ok) throw Error('guest read failed', {cause: response.status});
+  return response.json();
+}
+
+function published(item) {
+  const date = new Date(item.published_at).toISOString().slice(0, 16).replace('T', ' ');
+  return text('small', `文献 ${item.article_id} · ${date} UTC`);
+}
+
+async function catalogue() {
+  $('catalogue').hidden = false;
+  const fields = Object.fromEntries(params);
+  search.elements.q.value = fields.q ?? '';
+  if (Object.keys(fields).length !== params.size) throw Error('duplicate field', {cause: 400});
+  const {items, next_before} = await query('catalogue', fields);
+  results.replaceChildren();
+  for (const item of items) {
+    const entry = text('article', '', 'panel entry');
+    const link = text('a', item.title);
+    link.href = '/library/' + item.article_id;
+    link.dir = 'auto';
+    entry.append(link, published(item));
+    results.append(entry);
+  }
+  if (!items.length) results.append(text('p', '本页没有匹配的游客文献。'));
+  if (next_before) {
+    const more = text('a', '继续查找更早的文献 →');
+    more.href = '/library?' + new URLSearchParams({...fields, before: next_before});
+    more.rel = 'next';
+    results.append(more);
+  }
+}
+
+async function article() {
+  $('back').hidden = false;
+  const article_id = location.pathname.slice('/library/'.length);
+  const parts = [];
+  let offset = 0, item;
+  // Reauthorize every page. Never render a partial article after a grant is withdrawn.
+  do {
+    item = await query('article', {article_id, offset});
+    parts.push(item.body);
+    offset = item.next_offset;
+  } while (offset !== undefined);
+  const panel = text('article', '', 'panel box');
+  const heading = text('h1', item.title);
+  heading.dir = 'auto';
+  const share = text('p', '任何人都能阅读、保存或转发。');
+  share.append(copyLink(location.pathname));
+  panel.append(heading, published(item), share, articleBody(parts.join('')));
+  $('back').append(text('span', '游客可读', 'tag'));
+  document.title = item.title + ' · Yonder';
+  results.replaceChildren(panel);
+}
+
+results.textContent = '正在读取…';
+(location.pathname === '/library' ? catalogue() : article()).catch(error => {
+  if (error.cause === 404) {
+    document.title = '文献不可用 · Yonder';
+    results.replaceChildren(text('h1', '文献不可用'), text('p', '请核对地址，或以本公会成员身份登录后重查。'));
+  } else {
+    results.textContent = error.cause === 400 ? '请核对关键词和翻页参数。' : '未能读取图书馆，请稍后刷新重试。';
+  }
+});

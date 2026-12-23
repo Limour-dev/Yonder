@@ -5,9 +5,9 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from yonder import client_rpc
-from yonder.__main__ import run
-from yonder.transport import TransportError
+from skills.yonder.scripts.yonder import client_rpc
+from skills.yonder.scripts.yonder.__main__ import run
+from skills.yonder.scripts.yonder.transport import TransportError
 from .client import ClientCase
 
 

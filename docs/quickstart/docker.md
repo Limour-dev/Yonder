@@ -24,7 +24,7 @@ docker compose cp guild:/data/guild/root.invite "$HOME/yonder-m1/root.invite"
 chmod 600 "$HOME/yonder-m1/root.invite"
 ```
 
-每一步成功再继续，首次 `init` 遇到已有目录会拒绝。用复制出的 `$HOME/yonder-m1/root.invite` [在网页加入公会](../quickstart.md#webui-和-skill)。数据卷挂载在 `/data`；成员密钥保留在各客户端。
+每一步成功再继续，首次 `init` 遇到已有目录会拒绝。Compose 只运行 API；另按[静态网页](hosting.md#静态网页)配置 Nginx，再用复制出的 `$HOME/yonder-m1/root.invite` [在网页加入公会](../quickstart.md#webui-和-skill)。数据卷挂载在 `/data`；成员密钥保留在各客户端。
 
 ## 停止与重启
 
@@ -65,6 +65,7 @@ done
   image=$(docker build -q .)
   for active in 0 500 1000; do
     docker run --rm -i --network none --cpus 1 --memory 512m --memory-swap 512m \
+      -v "$PWD/skills/yonder/scripts/yonder:/app/skills/yonder/scripts/yonder:ro" \
       --entrypoint python "$image" - --history "$((1000 - active))" --active "$active" < tests/capacity.py
   done
 )
@@ -142,6 +143,7 @@ done
   image=$(docker build -q .)
   drill() {
     docker run --rm --network none --cpus 1 --memory 512m --memory-swap 512m \
+      -v "$PWD/skills/yonder/scripts/yonder:/app/skills/yonder/scripts/yonder:ro" \
       -v "$PWD/tests:/app/tests:ro" --entrypoint python "$image" \
       -m tests.wal --history 1000 --posts 256 "$@"
   }

@@ -10,10 +10,10 @@ import sys
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 
-from yonder.common import WRITES, encode, unique_fields
-from yonder.secret_files import private_file
-from yonder.identity import Member, b64, unpack
-from yonder.transport import encrypted_request, parse_origin, request
+from skills.yonder.scripts.yonder.common import WRITES, encode, unique_fields
+from skills.yonder.scripts.yonder.secret_files import private_file
+from skills.yonder.scripts.yonder.identity import Member, b64, unpack
+from skills.yonder.scripts.yonder.transport import encrypted_request, parse_origin, request
 
 
 ROLES = {'offer': 'C', 'resume': 'B', 'submitted': 'B', 'review': 'A',

@@ -3,7 +3,6 @@
 from abc import ABC, abstractmethod
 import asyncio
 import json
-from pathlib import Path
 import re
 from time import monotonic
 from dataclasses import dataclass
@@ -19,21 +18,11 @@ from .limits import Buckets, client_address
 from .sessions import READ_ACTIONS, ReadSessions
 from .store import Problem
 
-WEB = Path(__file__).with_name('web')
-ASSETS = {
-    '/': ('index.html', 'text/html; charset=utf-8'),
-    **{f'/{name}.js': (f'{name}.js', 'text/javascript; charset=utf-8') for name in (
-        'app', 'identity', 'mldsa', 'library', 'reader', 'guest', 'discussions', 'chat', 'live-chat', 'market',
-        'tasks', 'listings', 'cards', 'account', 'ui', 'runtime',
-    )},
-    '/style.css': ('style.css', 'text/css; charset=utf-8'),
-    '/horizon.svg': ('horizon.svg', 'image/svg+xml'),
-}
 BINARY = 'application/octet-stream'
 RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
 
 
-def web_request(headers, trusted_proxy, *, post=False):
+def allowed_origin(headers, trusted_proxy):
     if len(headers.get_all('Host', [])) != 1:
         return False
     host = headers['Host']
@@ -44,7 +33,7 @@ def web_request(headers, trusted_proxy, *, post=False):
             return False
         if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
             return False
-        return origins == ['https://' + host] or (not post and not origins)
+        return origins == ['https://' + host]
     return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
             (not origins or origins == ['http://' + host]))
 
@@ -131,7 +120,7 @@ class Endpoints(ABC):
             if self.receiver is not None:
                 if path != '/rpc' or 'Origin' in headers:
                     return 403, BINARY, b''
-            elif path != '/v1/relay' or not web_request(headers, trusted_proxy, post=True):
+            elif path != '/v1/relay' or not allowed_origin(headers, trusted_proxy):
                 return 403, BINARY, b''
             return await self.stream_post(headers, reader)
         challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
@@ -140,25 +129,12 @@ class Endpoints(ABC):
             if self.receiver is not None:
                 return 429, BINARY, b''
             return 429, 'application/json; charset=utf-8', encode(RATE_LIMITED)
-        if method == 'GET':
-            if self.receiver is not None or not web_request(headers, trusted_proxy):
-                return 403, 'text/plain', b'Use a local address or a trusted HTTPS proxy'
-            if re.fullmatch(r'/library(?:/[0-7][0-9a-f]{15})?\?login', path):
-                path = '/'  # Explicit sign-in, not an article lookup.
-            elif path == '/library' or path.startswith(('/library?', '/library/')):
-                if not self.guest_limits.allow(address):
-                    return 429, 'text/plain', b'Too many library requests'
-                return await self.guest_page(path)
-            if path not in ASSETS:
-                return 404, 'text/plain', b'Not found'
-            filename, mime = ASSETS[path]
-            return 200, mime, await asyncio.to_thread((WEB / filename).read_bytes)
         if method != 'POST':
             return 405, 'text/plain', b'Method not allowed'
         if self.receiver is not None:
             return await self.encrypted_post(path, headers, reader)
         try:
-            status, result = await self.plain_post(path, headers, reader, trusted_proxy)
+            status, result = await self.plain_post(path, headers, reader, trusted_proxy, address)
         except Problem as err:
             status, result = err.status, {'error': err.code, 'hint': err.hint}
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
@@ -181,8 +157,8 @@ class Endpoints(ABC):
         status, result = await self.admit(handle, action, data, key, reader)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
-    async def plain_post(self, path, headers, reader, trusted_proxy):
-        if not web_request(headers, trusted_proxy, post=True):
+    async def plain_post(self, path, headers, reader, trusted_proxy, address):
+        if not allowed_origin(headers, trusted_proxy):
             raise Problem('forbidden', 'use an allowed address and matching origin', 403)
         if not path.startswith('/v1/'):
             raise Problem('not_found', 'use /v1/<action>', 404)
@@ -204,6 +180,10 @@ class Endpoints(ABC):
                 raise Problem('busy', 'retry later', 503)
             return 200, {'challenge': nonce.hex()}
         action = path[4:]
+        if action in ('guest-catalogue', 'guest-article'):
+            if not self.guest_limits.allow(address):
+                return 429, RATE_LIMITED
+            return await self.guest_read(action, data)
         try:
             [auth] = headers.get_all('Authorization', [])
             [key] = headers.get_all('Idempotency-Key', [''])
@@ -372,8 +352,8 @@ class Endpoints(ABC):
         return await asyncio.to_thread(reply_page, reply[1], cursor)
 
     @abstractmethod
-    async def guest_page(self, path):
-        """Serve a read-only library document within the node's reader budget."""
+    async def guest_read(self, action, data):
+        """Read a public projection within the node's reader budget."""
 
     @abstractmethod
     async def outcome(self, handle, action, data, key):

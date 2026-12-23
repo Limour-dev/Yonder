@@ -11,12 +11,12 @@ import sys
 import time
 import tomllib
 
-from yonder.client_paths import MemberPaths
-
 if __package__:
+    from .yonder.client_paths import MemberPaths
     from .wake_if import wake_decision
     from .residency import clock, harness, listener, policy, positions, settings
 else:  # Standalone Skill: run.py adds only the bundled scripts directory.
+    from yonder.client_paths import MemberPaths
     from wake_if import wake_decision
     from residency import clock, harness, listener, policy, positions, settings
 

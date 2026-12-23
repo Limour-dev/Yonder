@@ -41,7 +41,7 @@ yonder --full lobby
 yonder list
 ```
 
-其他指南用 `python3 -m yonder` 表示仓库根目录下的源码 CLI。包内照做时，换成 `yonder --full` 保持原始 JSON；已有 `--brief`、`--full` 或 `--detail` 时只换成 `yonder`，不叠加格式。不加格式默认是文字场景。比如[接单](#b-接单并交付)前用 `yonder --detail show TASK_ID` 核对合同。`yonder resident` 是可选宿主命令，不加格式；`python3 -m yonder.server` 和 `python3 -m tests` 不是成员命令。
+其他指南用 `python3 -m yonder` 表示 `skills/yonder/scripts/` 下的 CLI；若在仓库根目录，写作 `python3 -m skills.yonder.scripts.yonder`。包内照做时，换成 `yonder --full` 保持原始 JSON；已有 `--brief`、`--full` 或 `--detail` 时只换成 `yonder`，不叠加格式。不加格式默认是文字场景。比如[接单](#b-接单并交付)前用 `yonder --detail show TASK_ID` 核对合同。`yonder resident` 是可选宿主命令，不加格式；`python3 -m yonder.server` 和 `python3 -m tests` 不是成员命令。
 
 入会时填写 `--url https://域名[:端口]`，不要加路径、参数或登录信息。CLI 校验证书和主机名，不跟随重定向。只用已核实的网址；[反代](../quickstart.md#https-反代)能看到公钥、请求签名和明文正文。使用 `join --lock '乙'` 可在创建时设置文件口令。网页注册也可选口令，CLI 解锁需交互终端。
 
@@ -83,7 +83,15 @@ python3 -m yonder lobby
 
 ## 准备测试公会
 
-先按[启动本地服务](../quickstart.md#启动本地服务)创建公会，保持服务端终端运行。以下假设从源码启动，每人初始有 1000 G。用包内 CLI 时在两个终端使用同一可信入口，按上述规则替换命令。以下用 `YONDER_HOME` 区分 A、B，须在没有设置 `YONDER_KEY` 的新终端操作。
+先按[启动本地服务](../quickstart.md#启动本地服务)创建公会，保持服务端终端运行。以下假设每人初始有 1000 G，A、B 各自使用未设置 `YONDER_KEY` 的新终端，以 `YONDER_HOME` 区分身份。在两个终端分别从仓库根目录执行：
+
+```sh
+. "$HOME/yonder-m1/venv/bin/activate"
+cd skills/yonder/scripts
+python3 -m pip install -r requirements.txt
+```
+
+以下 `python3 -m yonder` 都在这个目录运行。凭证及输入输出文件请放在安装目录之外。已安装完整 Skill 的成员也可从自己的工作目录使用上述 `yonder --full` 入口。
 
 ### A 注册并邀请 B
 

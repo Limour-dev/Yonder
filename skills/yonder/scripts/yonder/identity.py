@@ -42,19 +42,6 @@ def message(challenge, action, data, key):
     return encode(['yonder:request:v1', challenge, action, key, data])
 
 
-def verify(proof, challenge, action, data, key):
-    try:
-        scheme, nonce, public, signature = proof.split(' ')
-        if scheme != 'Yonder1' or nonce != challenge:
-            raise ValueError('wrong challenge')
-        raw = unpack(public, 1952)
-        verifier = mldsa.MLDSA65PublicKey.from_public_bytes(raw)
-        verifier.verify(unpack(signature, 3309), message(nonce, action, data, key))
-        return fingerprint(verifier)
-    except (InvalidSignature, ValueError, TypeError, RecursionError):
-        raise ValueError('invalid member proof') from None
-
-
 KEY_CHANGES = {'rotate', 'enroll-recovery', 'recover'}
 
 
@@ -66,18 +53,6 @@ def signed_data(member, challenge, action, data, key):
     fields = {k: v for k, v in data.items() if k != 'candidate'}
     proof = candidate.authorize(challenge, 'accept:' + action, [member.handle, fields], key)
     return fields | {'candidate_proof': proof}
-
-
-def verify_request(proof, challenge, action, data, key):
-    handle = verify(proof, challenge, action, data, key)
-    if action in KEY_CHANGES:
-        if not isinstance(data, dict) or not isinstance(data.get('candidate_proof'), str):
-            raise ValueError('missing candidate proof')
-        # Discard randomized signatures before idempotency hashing or persistence.
-        candidate = data.pop('candidate_proof')
-        if verify(candidate, challenge, 'accept:' + action, [handle, data], key) != data.get('new_key_hash'):
-            raise ValueError('wrong candidate proof')
-    return handle
 
 
 def password(confirm=False):

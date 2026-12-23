@@ -17,10 +17,12 @@ import threading
 import unittest
 from unittest.mock import patch
 
+SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts'
+
 
 class ClientCase(unittest.TestCase):
     def proof(self, who, action, data, key=''):
-        from yonder.identity import Member
+        from skills.yonder.scripts.yonder.identity import Member
         status, _, reply = self.http('/v1/challenge', headers={'Content-Type': 'application/json'}, data=b'{}')
         self.assertEqual(status, 200)
         member = Member.load(self.root / who / 'member.key')
@@ -88,7 +90,7 @@ class ClientCase(unittest.TestCase):
     def cli(self, who, *args, body=b'', error=None):
         python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
         result = subprocess.run(
-            [python, '-m', 'yonder', '--port', self.port, '--home', self.root / who, *args],
+            [python, '-m', 'skills.yonder.scripts.yonder', '--port', self.port, '--home', self.root / who, *args],
             input=body, capture_output=True, timeout=20)
         return self.client_reply(result, error)
 
@@ -123,6 +125,9 @@ class ClientCase(unittest.TestCase):
                          (a, b, locked))
         self.assertEqual(a + b + locked, 2000)
 
+    def guest(self, action, **data):
+        return self.http('/v1/guest-' + action, data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'})
+
     def http(self, path, *, headers=None, data=None):
         conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
         try:
@@ -136,7 +141,7 @@ class ClientCase(unittest.TestCase):
 @lru_cache(maxsize=1)
 def cli_parser(port):
     # YONDER_PORT is the only environment default captured by build_parser.
-    from yonder import __main__ as client
+    from skills.yonder.scripts.yonder import __main__ as client
     return client.build_parser()
 
 
@@ -203,7 +208,7 @@ class SerialClientCase(ClientCase):
         return self.client_reply(result, error)
 
     def client_command(self, *args, body=b''):
-        from yonder import __main__ as client
+        from skills.yonder.scripts.yonder import __main__ as client
         with patch.object(client, 'build_parser', lambda **kw: self.parser):
             return self.command(client.main, *args, body=body)
 

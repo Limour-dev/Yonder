@@ -19,38 +19,12 @@ MAX_CHALLENGES = 4096
 CHALLENGE_TTL = 60
 
 
-def pack(public, challenge, proof, action, data, key):
-    if len(challenge) != 32:
-        raise ValueError('invalid challenge')
-    if len(encode(data)) > MAX_BODY:
-        raise ValueError('request too large')
-    reply_key = AESGCM.generate_key(bit_length=256)
-    message = reply_key + encode([proof, action, data, key])
-    frame = challenge + suite().encrypt(message, public, REQUEST + challenge)
-    if len(frame) > MAX_FRAME:
-        raise ValueError('request too large')
-    return frame, reply_key
-
-
 def reply(reply_key, challenge, status, result):
     payload = encode([status, result])
     if len(payload) + 28 > MAX_REPLY:  # 12-byte nonce and 16-byte tag
         payload = encode([500, {'error': 'reply_too_large', 'hint': 'check outcome; retry same key/input'}])
     nonce = os.urandom(12)
     return nonce + AESGCM(reply_key).encrypt(nonce, payload, RESPONSE + challenge)
-
-
-def unpack(reply_key, challenge, frame):
-    if not 28 <= len(frame) <= MAX_REPLY:
-        raise ValueError('invalid reply size')
-    try:
-        payload = AESGCM(reply_key).decrypt(frame[:12], frame[12:], RESPONSE + challenge)
-    except InvalidTag:
-        raise ValueError('invalid reply') from None
-    status, result = json.loads(payload)
-    if type(status) is not int or not isinstance(result, dict):
-        raise ValueError('invalid reply format')
-    return status, result
 
 
 class Challenges:

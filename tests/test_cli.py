@@ -2,23 +2,21 @@
 
 import asyncio
 from datetime import datetime, timedelta
-from html import unescape
 from http.client import HTTPConnection
 import json
-import re
 import sys
 import time
 
 from tests.client import ClientCase, SerialClientCase
 from yonder.common import encode
-from yonder.identity import Member
-from yonder.transport import request
+from skills.yonder.scripts.yonder.identity import Member
+from skills.yonder.scripts.yonder.transport import request
 from yonder.store import utc_now
 from yonder.service import execute
 
 
 class Web(ClientCase):
-    def test_guest_documents_are_fresh_minimal_and_unavailable_alike(self):
+    def test_guest_projections_are_fresh_minimal_and_unavailable_alike(self):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
         source = self.cli('A', 'publish-article', 'internal-source', body=b'hidden')['article_id']
         # CRLF and a literal search term straddle storage blocks. Paragraph 2 itself needs several replies.
@@ -33,12 +31,10 @@ class Web(ClientCase):
         hit, = self.cli('A', 'search', 'NEEDLE🌏')['items']
         self.assertIn('needle🌏', hit['excerpt'])
         self.assertEqual(hit['matched_paragraph'], 2)
-        url = '/library/' + book
-        status, _, missing = self.http('/library/7fffffffffffffff')
+        status, _, missing = self.guest('article', article_id='7fffffffffffffff')
         self.assertEqual(status, 404)
-        self.assertIn(b'?login', missing)
-        for path in (url, '/library/' + source, '/library/invalid'):
-            self.assertEqual(self.http(path)[::2], (404, missing))
+        for article_id in (book, source, 'invalid'):
+            self.assertEqual(self.guest('article', article_id=article_id)[::2], (404, missing))
         self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'share')
         self.stop()
         self.start(self.guild)
@@ -48,54 +44,57 @@ class Web(ClientCase):
         self.assertEqual((article['body'], article['paragraph_count']), (original, 3))
         self.assertEqual(self.cli('A', 'article', book, '--paragraph', '2')['body'], second)
         self.assertEqual(self.cli('A', 'article', book, '--paragraph', '1')['body'], first)
-        for path in (url, '/library?q=NEEDLE'):
-            status, headers, body = self.http(path)
+        for status, headers, body in (self.guest('article', article_id=book), self.guest('catalogue', q='NEEDLE')):
             self.assertEqual(status, 200)
             self.assertEqual(headers['Cache-Control'], 'no-store')
-            self.assertIn("form-action 'none'", headers['Content-Security-Policy'])
-            self.assertIn(b'&lt;/title&gt;&lt;script&gt;', body)
+            self.assertEqual(headers.get_content_type(), 'application/json')
+            self.assertIn(b'</title><script>', body)
             self.assertIn(book.encode(), body)
-            for secret in ('internal-', source, author, 'app.js', '<img', '<script>'):
+            for secret in ('internal-', source, author):
                 self.assertNotIn(secret.encode(), body)
-        path = url
+        offset = 0
         pages = []
         while True:
-            status, _, page = self.http(path)
+            status, _, raw = self.guest('article', article_id=book, offset=offset)
             self.assertEqual(status, 200)
-            self.assertNotIn(b'<img', page)
-            pages.append(unescape(page.decode().split('class="articleBody">')[1].split('</div>')[0]))
-            link = re.search(rb'rel="next" href="(\?offset=\d+)"', page)
-            if not link:
+            page = json.loads(raw)
+            pages.append(page['body'])
+            if 'next_offset' not in page:
                 break
-            path = url + link[1].decode()
-        self.assertNotEqual(path, url)
+            offset = page['next_offset']
+        self.assertGreater(offset, 0)
         self.assertEqual(''.join(pages), original)
-        self.assertNotIn(book.encode(), self.http('/library?q=internal')[2])
+        self.assertNotIn(book.encode(), self.guest('catalogue', q='internal')[2])
         self.cli('A', 'article-access', book, '--guild-only', '--retry', 'close')
-        self.assertEqual(self.http(path)[::2], (404, missing))
+        self.assertEqual(self.guest('article', article_id=book, offset=offset)[::2], (404, missing))
         self.assertEqual(request(self.port, member, 'article', part, '')[0], 200)
-        self.assertEqual(self.http(url)[::2], (404, missing))
-        self.assertNotIn(book.encode(), self.http('/library')[2])
+        self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
+        self.assertNotIn(book.encode(), self.guest('catalogue')[2])
         self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'again')
-        self.assertEqual(self.http(url)[0], 200)
+        self.assertEqual(self.guest('article', article_id=book)[0], 200)
         self.cli('A', 'withdraw-article', book, '--retry', 'gone')
-        self.assertEqual(self.http(path)[::2], (404, missing))
+        self.assertEqual(self.guest('article', article_id=book, offset=offset)[::2], (404, missing))
         self.assertEqual(request(self.port, member, 'article', part, '')[0], 404)
-        self.assertEqual(self.http(url)[::2], (404, missing))
+        self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
 
     def test_guest_request_boundary(self):
-        for q in ('q=%FF', 'q=%00', 'q=%', 'before=1', 'limit=200', 'q=x&q=y', 'q=x&login'):
-            self.assertEqual(self.http('/library?' + q)[0], 400, q)
-        self.assertIn(b'&quot;&gt;&lt;img', self.http('/library?q=%22%3E%3Cimg')[2])
-        self.assertEqual(self.http('/library', headers={'Host': 'other.example'})[0], 403)
-        self.assertEqual(self.http('/library', headers={'Origin': 'null'})[0], 403)
+        for path in ('/', '/library', '/app.js', '/v1/guest-catalogue'):
+            status, headers, _ = self.http(path)
+            self.assertEqual(status, 405)
+            self.assertEqual(headers['Allow'], 'POST')
+        for data in (dict(q='\x00'), dict(before='1'), dict(limit=200), dict(q=[])):
+            self.assertEqual(self.guest('catalogue', **data)[0], 400)
+        for offset in (-1, True, '0', 2**63):
+            self.assertEqual(self.guest('article', article_id='0000000000000001', offset=offset)[0], 400)
+        for headers in ({'Host': 'other.example'}, {'Origin': 'null'}):
+            self.assertEqual(self.http('/v1/guest-catalogue', data=b'{}', headers=headers)[0], 403)
         json_headers = {'Content-Type': 'application/json'}
         self.assertEqual(self.http('/library', data=b'{}', headers=json_headers)[0], 404)
         for action in ('article', 'article-access', 'search', 'lobby', 'mark-discussion'):
             self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=json_headers)[0], 401)
 
     def test_web_requires_local_host_same_origin_and_member(self):
-        self.assertEqual(self.http('/', headers={'Host': 'other.example'})[0], 403)
+        self.assertEqual(self.http('/v1/me', data=b'{}', headers={'Host': 'other.example'})[0], 403)
         host = '127.0.0.1:18787'  # forwarded local port need not match the service port
         headers = {'Host': host, 'Origin': 'http://' + host, 'Content-Type': 'application/json'}
         self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
@@ -112,22 +111,22 @@ class Web(ClientCase):
         host = 'guild.example'
         origin = 'https://' + host
         headers = {'Host': host, 'X-Forwarded-Proto': 'https'}
-        self.assertEqual(self.http('/', headers=headers)[0], 403)
+
+        def catalogue(**extra):
+            return self.http('/v1/guest-catalogue', data=b'{}', headers={
+                'Content-Type': 'application/json', 'Origin': origin, **headers, **extra})[0]
+
+        self.assertEqual(catalogue(), 403)
         self.stop()
         self.start(self.guild, '--https-proxy', '127.0.0.2')
-        self.assertEqual(self.http('/', headers=headers | {'X-Forwarded-For': '127.0.0.2'})[0], 403)
+        self.assertEqual(catalogue(**{'X-Forwarded-For': '127.0.0.2'}), 403)
         self.stop()
         self.start(self.guild, '--https-proxy', '127.0.0.1')
-        self.assertEqual(self.http('/')[0], 200)
-        self.assertEqual(self.http('/', headers=headers)[0], 200)
-        self.assertEqual(self.http('/app.js', headers=headers | {'Origin': origin})[0], 200)
-        self.assertEqual(self.http('/', headers=headers | {'Host': 'other.example:8443'})[0], 200)
-        self.assertEqual(self.http('/library', headers=headers)[0], 200)
-        self.assertEqual(self.http('/library', headers=headers | {'Origin': 'https://other.example'})[0], 403)
-        self.assertEqual(self.http('/', headers={'Host': host})[0], 403)
+        self.assertEqual(catalogue(), 200)
+        self.assertEqual(catalogue(Host='other.example:8443', Origin='https://other.example:8443'), 200)
+        self.assertEqual(catalogue(Origin='https://other.example'), 403)
         for proto in ('http', 'https,http', 'https, https'):
-            self.assertEqual(self.http('/', headers=headers | {'X-Forwarded-Proto': proto})[0], 403)
-        self.assertEqual(self.http('/', headers=headers | {'Origin': 'null'})[0], 403)
+            self.assertEqual(catalogue(**{'X-Forwarded-Proto': proto}), 403)
         headers['Content-Type'] = 'application/json'
         self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 403)
         headers['Origin'] = origin

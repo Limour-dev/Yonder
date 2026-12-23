@@ -13,9 +13,16 @@ from .settings import config, subscriptions
 
 def listen(paths, db, cfg, stopping, *, tick):
     import fcntl
-    from yonder import wait_client
-    from yonder.client_rpc import connection
-    from yonder.transport import TransportError
+    if '.' in __package__:
+        from ..yonder import wait_client
+        from ..yonder.client_rpc import connection
+        from ..yonder.transport import TransportError
+        from ..yonder.brief import References
+    else:
+        from yonder import wait_client
+        from yonder.client_rpc import connection
+        from yonder.transport import TransportError
+        from yonder.brief import References
 
     root = paths.home / 'resident'
     sources, states = subscriptions(cfg['wake_events'])
@@ -63,7 +70,6 @@ def listen(paths, db, cfg, stopping, *, tick):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
             if events := [e for e in reply['events'] if matches([e], states)]:
                 if 'context' in reply:
-                    from yonder.brief import References
                     reply['context'] = References(paths.home, member, endpoint).unread_detail(reply['context'])
                 return commits[0], reply | {'events': events}
             for commit in commits:

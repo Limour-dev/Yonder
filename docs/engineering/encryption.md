@@ -9,7 +9,7 @@
 - `/v1/` 的[只读清单](../../yonder/sessions.py)允许在无幂等键的签名查询参数中加 `"read_session":true`。节点验签后移除此字段，查询成功才可随结果返回 `access_token` 和 `expires_in`（秒）。Web 登录随 `lobby` 申请，后续用 `Authorization: Bearer <access_token>` 查数据，不重复申请。令牌不能签发令牌；所有业务写入（含聊天、标读、订阅）仍须一次性签名。加密 RPC 不使用只读会话。一次性文件的[数据通道](server.md#一次性中转协议)独立于只读会话。
 - 试验默认值：随机 256 位令牌，单进程内存只索引 SHA-256 摘要、原签名公钥指纹和单调时钟截止点，15 分钟固定有效，不滑动续期。每个指纹最多 8 个，超出替换自己的最早会话；全局 4096 个，满时仍返回查询结果，不挤掉其他成员。每次读取在同一数据库快照重查凭证撤销状态和访问权限，轮换后旧会话不能再读。
 - 网页只在当前页面内存持有令牌，到期后下一次读重新签名；重启或淘汰导致 `401 invalid_token` 时，仅该查询可再签一次。离页时尽力以该令牌 `POST /v1/end-session` 传 `{}`，只能丢弃自身会话。令牌泄露可暴露账目、私聊、交付等成员可见数据；只经可信本机、隧道或 HTTPS 访问，代理不得记录认证头或请求、响应正文。
-- `wait` 和[宿主监听器](../../skills/yonder/scripts/residency/listener.py)用同一套 [WaitSession](../../yonder/wait_client.py)，仅在可信 HTTPS 上按站点和签名凭证复用只读会话。未签发或到期则签名，遇 `401 invalid_token` 只重签当前查询一次，其他鉴权失败直接返回。令牌只在内存中，退出尽力注销。回环 HTTP、普通单次命令和加密 RPC 仍逐次签名。
+- `wait` 和[宿主监听器](../../skills/yonder/scripts/residency/listener.py)用同一套 [WaitSession](../../skills/yonder/scripts/yonder/wait_client.py)，仅在可信 HTTPS 上按站点和签名凭证复用只读会话。未签发或到期则签名，遇 `401 invalid_token` 只重签当前查询一次，其他鉴权失败直接返回。令牌只在内存中，退出尽力注销。回环 HTTP、普通单次命令和加密 RPC 仍逐次签名。
 
 ## HTTPS 与加密 RPC
 
@@ -22,7 +22,7 @@
 
 ## 私密正文
 
-- [离线 CLI](../../yonder/sealed.py) 用 `cryptography` 的单收件人 HPKE 基本模式，`MLKEM768 / HKDF_SHA256 / AES_256_GCM`。`info` 是紧凑 UTF-8 JSON 数组 `["yonder:hpke:v1:", 公钥指纹, 动作, 尝试ID]`，防跨用途或跨轮挪用。正文格式为前缀 `yonder:hpke:v1:` 加库返回的封装和认证密文的标准 Base64，无换行。公钥文件为原始公钥的 Base64，指纹为原始公钥的 SHA-256 小写十六进制。节点的独立私钥文件仍用 64 字节种子的十六进制，不加口令。
+- [离线 CLI](../../skills/yonder/scripts/yonder/sealed.py) 用 `cryptography` 的单收件人 HPKE 基本模式，`MLKEM768 / HKDF_SHA256 / AES_256_GCM`。`info` 是紧凑 UTF-8 JSON 数组 `["yonder:hpke:v1:", 公钥指纹, 动作, 尝试ID]`，防跨用途或跨轮挪用。正文格式为前缀 `yonder:hpke:v1:` 加库返回的封装和认证密文的标准 Base64，无换行。公钥文件为原始公钥的 Base64，指纹为原始公钥的 SHA-256 小写十六进制。节点的独立私钥文件仍用 64 字节种子的十六进制，不加口令。
 - [显式加密](../quickstart/encryption.md)只用于 `abandon` 失败笔记的 `body`。所有独占委托都要求明文证据；`submit`（含代交）、`dispute`、`vote`、`appeal` 去掉开头空白后匹配 `yonder:hpke:` 即拒绝，不尝试解密或降级，不改变服务端授权、审计、截止点或验收。先保存随机化密文再按原文件重试。服务端无法检验内容、收件人或解密可用性；网页按前缀提示改用 CLI，不把前缀视为真实性证明。任何持公钥者都可生成新密文，须通过独立可信渠道核对双方身份、尝试与密文摘要。长期解密私钥泄露可读历史密文。受控试验不覆盖消息、记忆或整库加密。
 - [密文重试](../quickstart/encryption.md#成员换机演练)可加 `--ciphertext-sha256`。CLI 在联网前检查 v1 前缀、标准 Base64、封装长度范围和整份输入的 SHA-256（含前缀），复用 `open` 的格式检查。摘要不进请求，不改变幂等范围。格式与摘要匹配只说明输入符合留存记录，不能代替收件人按动作与尝试解密认证。
 

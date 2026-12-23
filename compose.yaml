@@ -10,7 +10,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     stop_signal: SIGINT
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8787/', timeout=3).close()"]
+      test: ["CMD", "python", "-c", "from urllib.request import Request, urlopen; urlopen(Request('http://127.0.0.1:8787/v1/guest-catalogue', b'{}', {'Content-Type':'application/json'}), timeout=3).close()"]
       interval: 30s
       timeout: 5s
       start_period: 5s

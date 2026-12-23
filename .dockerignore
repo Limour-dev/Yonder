@@ -3,11 +3,5 @@
 yonder/**
 !yonder/*.py
 !yonder/*.sql
-!yonder/web/
-yonder/web/**
-!yonder/web/index.html
-!yonder/web/*.js
-!yonder/web/style.css
-!yonder/web/horizon.svg
 !requirements.txt
 !requirements.docker.lock

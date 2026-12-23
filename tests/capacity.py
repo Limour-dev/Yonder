@@ -21,7 +21,7 @@ from yonder import attempts, dashboard, economy, names, service, store
 from yonder.common import deadline_after, digest, encode
 from yonder.secret_files import invite_code, invite_file
 from yonder.httpd import Connections
-from yonder.identity import Member
+from skills.yonder.scripts.yonder.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
 from yonder.genesis import initialize

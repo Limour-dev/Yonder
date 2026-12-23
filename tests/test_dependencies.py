@@ -3,21 +3,23 @@
 import unittest
 
 from tests import __main__ as runner
-from tests.dependencies import PORTS, check, imports, sources
+from tests.dependencies import PORTS, check, graph
 
 
 class Dependencies(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.graph = {name: imports(name, text) for name, text in sources(runner.ROOT)}
-        cls.shipped = {path[:-3].replace('/', '.') for path in runner.SKILL_FILES if path.endswith('.py')}
+    def test_standalone_skill(self):
+        skill = graph(runner.ROOT, skill=True)
+        check(skill)
+        self.assertIn('yonder.__main__', skill)
+        self.assertNotIn('yonder.server', skill)
 
     def test_production_graph(self):
-        check(self.graph, self.shipped)
-        self.assertLessEqual(self.shipped, self.graph.keys())
+        server = graph(runner.ROOT)
+        check(server)
+        self.assertNotIn('yonder.__main__', server)
         # Don't accumulate stale permissions when a consumer drops an import.
         for caller, ports in PORTS.items():
-            edges = self.graph['yonder.' + caller]
+            edges = server['yonder.' + caller]
             for owner, permitted in ports.items():
                 with self.subTest(caller=caller, owner=owner):
                     self.assertEqual(edges.get('yonder.' + owner), set(permitted.split()))

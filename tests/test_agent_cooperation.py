@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 from tests.client import SerialClientCase
 from tests.test_resident import ResidentCase
-from yonder import client_rpc, relay_client
-from yonder.common import RELAY_BLOCK as BLOCK, RELAY_KEY
-from yonder.identity import Member
-from yonder.transport import TransportError, request
+from skills.yonder.scripts.yonder import client_rpc, relay_client
+from skills.yonder.scripts.yonder.common import RELAY_BLOCK as BLOCK, RELAY_KEY
+from skills.yonder.scripts.yonder.identity import Member
+from skills.yonder.scripts.yonder.transport import TransportError, request
 
 
 class Journey(ResidentCase):
@@ -158,8 +158,8 @@ class Everyday(SerialClientCase):
         self.assertFalse(self.cli('A', 'memory')['items'])
         self.assertEqual(self.cli('A', 'article', citation)['citations'][0]['cite_id'], book)
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
-        self.assertEqual(self.http('/library/' + book)[0], 404)
-        self.assertEqual(self.http('/library/' + citation)[0], 200)
+        self.assertEqual(self.guest('article', article_id=book)[0], 404)
+        self.assertEqual(self.guest('article', article_id=citation)[0], 200)
         self.check_funds(1000, 1000, 0)
 
     def test_exclusive_claim(self):

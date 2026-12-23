@@ -30,8 +30,11 @@ def pack(output):
     data = BytesIO()
     with ZipFile(data, 'w') as archive:
         archive.writestr(ZipInfo('__main__.py'), (root / 'tests/field_capture.py').read_bytes())
-        for name in ('__init__', 'client_paths', 'common', 'identity', 'rpc', 'sealed', 'secret_files', 'transport'):
-            path = f'yonder/{name}.py'
+        for package in ('skills', 'skills/yonder', 'skills/yonder/scripts'):
+            archive.writestr(ZipInfo(f'{package}/__init__.py'), b'')
+        for name in ('__init__', 'client_paths', 'common', 'identity', 'relay_stream', 'rpc', 'sealed',
+                     'secret_files', 'transport'):
+            path = f'skills/yonder/scripts/yonder/{name}.py'
             archive.writestr(ZipInfo(path), (root / path).read_bytes())
     payload = data.getvalue()
     with output.open('xb') as stream:

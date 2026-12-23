@@ -31,7 +31,7 @@ GROUPS = {
     'assembly': 'access domains service validation',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
-    'node': 'server endpoints guest_pages httpd limits sessions waiting writer',
+    'node': 'server endpoints httpd limits sessions waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
 BUSINESS = {'membership', 'library', 'memory', 'social', 'cooperation', 'realtime', 'tasks', 'cases',
@@ -50,8 +50,7 @@ PORTS = {
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
     'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
                 'board': 'task_page', 'opportunities': ''},
-    'server': {'relay': 'Relays', 'transitions': 'expire_due'},
-    'guest_pages': {'guest_library': 'article catalogue'},
+    'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
     'library': {'manuscripts': 'article_sources source_rows visible_sources require DERIVED'},
     'dashboard': {
         'names': 'identity', 'moderation': 'DUTIES officer', 'arbitration': 'pending_count first_pending',
@@ -87,17 +86,15 @@ PORTS = {
 }
 
 
-def sources(root):
-    for package in ('yonder', 'skills/yonder/scripts'):
-        base = root / package
-        for path in base.rglob('*.py'):
-            relative = path.relative_to(base)
-            if package != 'yonder' and relative.parts[0] == 'yonder':
-                continue  # Bundle tests require byte-identical copies of the CLI.
-            parts = relative.with_suffix('').parts
-            if package == 'yonder':
-                parts = ('yonder', *parts)
-            yield '.'.join(parts), path.read_text(encoding='utf-8')
+def graph(root, *, skill=False):
+    # Both distributions have a package called yonder. Resolve each in isolation.
+    base = root / 'skills/yonder/scripts' if skill else root
+    sources = base if skill else base / 'yonder'
+    result = {}
+    for path in sources.rglob('*.py'):
+        name = '.'.join(path.relative_to(base).with_suffix('').parts)
+        result[name] = imports(name, path.read_text(encoding='utf-8'))
+    return result
 
 
 def imports(module, source):
@@ -113,12 +110,14 @@ def imports(module, source):
         if isinstance(node, ast.ImportFrom):
             base = node.module or ''
             if node.level:
-                base = resolve_name('.' * node.level + base, module.rpartition('.')[0] or 'scripts')
-            base = base.removeprefix('skills.yonder.scripts.').removeprefix('scripts.')
+                package = ('scripts.' + module).rpartition('.')[0]
+                base = resolve_name('.' * node.level + base, package)
+            base = base.removeprefix('scripts.')
         for item in node.names:
             submodule = base in {'yonder', 'residency'}
             target = f'{base}.{item.name}' if submodule else base or item.name
-            target = target.removeprefix('skills.yonder.scripts.')
+            if target.split('.')[0] == 'skills':
+                raise ValueError(f'{module}: distribution cannot import from repository: {target}')
             if module == 'residency.policy' and target not in {'dataclasses', 'hashlib', 'json', 'typing'}:
                 raise ValueError(f'{module}: non-policy import {target}')
             if target.split('.')[0] not in packages | {'resident', 'run', 'guide', 'pi_web', 'wake_if', 'tests', 'tools'}:
@@ -140,7 +139,7 @@ def imports(module, source):
     return dict(edges)
 
 
-def check(graph, shipped):
+def check(graph):
     try:
         TopologicalSorter(graph).prepare()
     except CycleError as err:
@@ -156,9 +155,6 @@ def check(graph, shipped):
                 raise ValueError(f'unknown dependency: {edge}')
             if any(name.startswith('_') or name == '*' for name in names):
                 raise ValueError(f'private or wildcard import: {edge} {sorted(names)}')
-            client = module in shipped or not module.startswith('yonder.')
-            if client and target.startswith('yonder.') and target not in shipped:
-                raise ValueError(f'not shipped: {edge}')
             if not module.startswith('yonder.'):
                 if module.startswith('residency.') and target in {'resident', 'run'}:
                     raise ValueError(f'reverse import: {edge}')

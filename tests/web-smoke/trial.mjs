@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
+import {createServer} from 'node:net';
+import {fileURLToPath} from 'node:url';
 import {setTimeout as wait} from 'node:timers/promises';
 
 // A developer's portable file must never override the isolated trial homes.
@@ -155,22 +157,46 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', ...policy]);
-  let server, url;
+  let server, nginx, api, url;
   async function start(...args) {
     server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', '0', ...args]);
     const [out] = await Promise.race([
       once(server.stdout, 'data'),
       once(server, 'exit').then(([code]) => { throw Error(`Test server exited before listening (${code})`); }),
     ]);
-    url = out.toString().trim().split(' ').pop() + '/';
+    api = out.toString().trim().split(' ').pop();
+    // Exercise the actual static routes, response headers and proxy in isolation.
+    const socket = createServer().listen(0, '127.0.0.1');
+    await once(socket, 'listening');
+    const port = socket.address().port;
+    socket.close();
+    url = `http://127.0.0.1:${port}/`;
+    const site = readFileSync(new URL('../../deploy/nginx.conf', import.meta.url), 'utf8')
+      .replace('127.0.0.1:8080', `127.0.0.1:${port}`)
+      .replace('http://127.0.0.1:8787', api)
+      .replace('/srv/yonder/web', JSON.stringify(fileURLToPath(new URL('../../web', import.meta.url))));
+    writeFileSync(`${root}/nginx.conf`, `daemon off; master_process off; pid nginx.pid; error_log stderr;
+      events {} http {
+        types { text/html html; text/css css; text/javascript js; image/svg+xml svg; }
+        client_body_temp_path bodies; proxy_temp_path proxy; fastcgi_temp_path fastcgi;
+        uwsgi_temp_path uwsgi; scgi_temp_path scgi;
+        ${site}
+      }`);
+    nginx = spawn('nginx', ['-e', 'stderr', '-p', root, '-c', 'nginx.conf'], {stdio: 'inherit'});
+    await once(nginx, 'spawn');
+    await until(async () => {
+      assert.equal(nginx.exitCode, null, 'nginx exited before listening');
+      return fetch(url, {method: 'HEAD'}).then(r => r.ok, () => false);
+    });
   }
   async function stop() {
+    if (nginx?.kill()) await once(nginx, 'exit');
     if (server.kill()) await once(server, 'exit');
   }
   t.after(stop);
   await start();
-  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'yonder',
-    '--port', new URL(url).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
+  const cli = (args, input = '', who = 'B') => JSON.parse(execFileSync('python3', ['-m', 'skills.yonder.scripts.yonder',
+    '--port', new URL(api).port, '--home', `${root}/${who}`, ...args], {input, timeout: 10000}));
   const clients = [];
   try {
     for (const engine of engines) {
