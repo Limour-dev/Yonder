@@ -8,7 +8,7 @@ from . import rpc, relay_stream
 from .channels import Channels
 from .common import MAX_BODY, WRITES, rpc_body_size
 from .frames import decode_json, reply_page
-from .httpd import BINARY, WEB_ORIGIN_PATTERN, read_body
+from .httpd import WEB_ORIGIN_PATTERN, read_body
 from .identity import KEY_CHANGES, verify_request
 from .limits import RATE_LIMITED, Buckets, client_address
 from .sessions import READ_ACTIONS, ReadSessions
@@ -58,40 +58,37 @@ class Endpoints:
         trusted = peer == self.https_proxy
         return client_address(peer, request.headers, trusted), trusted
 
-    async def binary_post(self, action, request):
+    async def binary_input(self, action, request):
+        """Check framing, source and budgets before FastAPI can buffer any bytes."""
         headers = request.headers
-        address, trusted_proxy = self.source(request)
-        if relay_stream.HEADER in headers:
+        address, trusted = self.source(request)
+        if action in ('relay-stream', 'rpc-stream'):
             if not self.streams.stream_addresses.allow(address):
-                return 429, BINARY, b''
-            if self.receiver is not None:
-                if action != 'rpc' or 'Origin' in headers:
-                    return 403, BINARY, b''
-            elif action != 'relay' or not allowed_origin(headers, trusted_proxy):
-                return 403, BINARY, b''
-            return await self.streams.stream_post(headers, request)
-        budget = self.challenge_limits if action == 'rpc-challenge' else self.request_limits
-        if not budget.allow(address):
-            return 429, BINARY, b''
-        return await self.encrypted_post(action, headers, request)
-
-    async def encrypted_post(self, operation, headers, reader):
-        try:
-            if 'Origin' in headers:
+                raise Problem('rate_limited', 'retry later', 429)
+            allowed = 'Origin' not in headers if action == 'rpc-stream' else allowed_origin(headers, trusted)
+            if not allowed:
+                raise Problem('forbidden', 'invalid origin', 403)
+            [name] = headers.getlist(relay_stream.HEADER)
+            size = rpc_body_size(headers, relay_stream.LIMIT)
+            if not self.streams.available(name):
+                raise Problem('gone', 'reopen stream', 410)
+        else:
+            budget = self.challenge_limits if action == 'rpc-challenge' else self.request_limits
+            if not budget.allow(address):
+                raise Problem('rate_limited', 'retry later', 429)
+            if 'Origin' in headers or relay_stream.HEADER in headers:
                 raise ValueError('invalid RPC')
-            if operation == 'rpc-challenge':
-                rpc_body_size(headers, 0)
-                challenge = await asyncio.to_thread(self.receiver.challenge)
-                if challenge is None:
-                    return 503, BINARY, b''
-                return 200, BINARY, challenge
-            frame = await read_body(reader, rpc_body_size(headers, rpc.MAX_FRAME))
+            size = rpc_body_size(headers, 0 if action == 'rpc-challenge' else rpc.MAX_FRAME)
+        return await read_body(request, size)
+
+    async def encrypted_post(self, frame, reader):
+        try:
             reply_key, challenge, proof, action, data, key = await asyncio.to_thread(self.receiver.receive, frame)
             handle = await asyncio.to_thread(verify_request, proof, challenge.hex(), action, data, key)
         except (ValueError, RecursionError, TypeError, OSError, asyncio.IncompleteReadError):
-            return 400, BINARY, b''
+            return 400, b''
         status, result = await self.admit(handle, action, data, key, reader)
-        return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
+        return 200, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
     async def json_input(self, action, reader, address, trusted_proxy):
         headers = reader.headers

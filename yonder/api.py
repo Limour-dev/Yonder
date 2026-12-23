@@ -1,11 +1,12 @@
 """FastAPI routes. Export either public contract without opening a guild or loading keys."""
 
 import argparse
+import asyncio
 import json
 import sys
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, FastAPI, Header, Request, Response, Security
+from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -15,8 +16,8 @@ from fastapi_offline import FastAPIOffline
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
-from . import contract
-from .common import READ_ACTIONS, REQUEST_KEY
+from . import contract, relay_stream, rpc
+from .common import READ_ACTIONS, RELAY_KEY, REQUEST_KEY
 from .domains import BY_ACTION
 from .endpoints import Endpoints, Member
 from .responses import response_model
@@ -63,10 +64,10 @@ async def node(request: Request) -> Endpoints:
     return request.app.state.endpoints
 
 
-class JsonRequest(Request):
-    """Expose the bounded, duplicate-checked frame to FastAPI's body parser."""
+class FrameRequest(Request):
+    """Let FastAPI validate a bounded frame without reading the ASGI stream again."""
 
-    def __init__(self, request, address, raw, data):
+    def __init__(self, request, raw, *, address=None, data=None):
         super().__init__(request.scope, request.receive)
         self.address = address
         self.raw, self.data = raw, data
@@ -85,12 +86,10 @@ class JsonRoute(APIRoute):
         async def checked(request: Request):
             # FastAPI reads the body before dependencies. Enforce admission first.
             endpoints = request.app.state.endpoints
-            if self.name == 'relay' and contract.RELAY_HEADER in request.headers:
-                return await binary_response(request, endpoints)
             check_target(request)
             address, trusted = endpoints.source(request)
             raw, data = await endpoints.json_input(self.name, request, address, trusted)
-            return await handle(JsonRequest(request, address, raw, data))
+            return await handle(FrameRequest(request, raw, address=address, data=data))
 
         return checked
 
@@ -98,7 +97,7 @@ class JsonRoute(APIRoute):
 Node = Annotated[Endpoints, Depends(node)]
 
 
-async def guest(request: JsonRequest, endpoints: Node) -> Endpoints:
+async def guest(request: FrameRequest, endpoints: Node) -> Endpoints:
     if not endpoints.guest_limits.allow(request.address):
         raise Problem(RATE_LIMITED['error'], RATE_LIMITED['hint'], 429)
     return endpoints
@@ -106,6 +105,12 @@ async def guest(request: JsonRequest, endpoints: Node) -> Endpoints:
 
 Guest = Annotated[Endpoints, Depends(guest)]
 public = APIRouter(prefix='/v1', tags=['public'], route_class=JsonRoute)
+
+
+@public.post('/protocol')
+async def protocol(data: contract.Empty, endpoints: Guest) -> contract.Protocol:
+    """Discover wire limits, signing parameters and continuation conventions. No credentials required."""
+    return contract.Protocol()
 
 
 @public.post('/challenge')
@@ -144,8 +149,10 @@ async def session_header(token=Security(bearer)):
         return 'Bearer ' + token.credentials
 
 
-Key = Annotated[str, Header(alias='Idempotency-Key', pattern='^' + REQUEST_KEY.pattern + '$')]
-Stream = Annotated[str | None, Header(alias=contract.RELAY_HEADER)]
+Key = Annotated[str, Header(alias='Idempotency-Key', pattern='^' + REQUEST_KEY.pattern + '$',
+                            description='Reuse only for retries of the same operation with identical input')]
+RelayKey = Annotated[str, Header(alias='Idempotency-Key', pattern=f'^{RELAY_KEY}$',
+                                 description='Volatile control, not a durable receipt')]
 
 
 async def required_proof(auth=Depends(member_proof)):
@@ -158,9 +165,8 @@ async def signed(request: Request, endpoints: Node, key: Key, auth=Depends(requi
     return await endpoints.authenticate(request.scope['route'].name, request, auth, key)
 
 
-async def relay(request: Request, endpoints: Node, key: Key = None, stream: Stream = None,
-                auth=Depends(required_proof)) -> Member:
-    return await endpoints.authenticate('relay', request, auth, key or '')
+async def relay(request: Request, endpoints: Node, key: RelayKey, auth=Depends(required_proof)) -> Member:
+    return await endpoints.authenticate('relay', request, auth, key)
 
 
 async def read(request: Request, endpoints: Node, auth=Depends(member_proof), session=Depends(session_header)) -> Member:
@@ -168,6 +174,7 @@ async def read(request: Request, endpoints: Node, auth=Depends(member_proof), se
 
 
 async def logout(data: contract.Empty, request: Request, endpoints: Node, auth=Depends(session_header)) -> contract.Empty:
+    """Revoke the current bearer token and wake its pending waits."""
     if not auth or len(request.headers.getlist('Authorization')) != 1 or 'Idempotency-Key' in request.headers:
         raise Problem('unauthorized', 'expected a read session', 401)
     if endpoints.sessions.resolve(auth[7:], discard=True) is None:
@@ -191,17 +198,73 @@ def member_endpoint(action, authorize):
     return invoke
 
 
-async def binary_response(request: Request, endpoints: Node) -> Response:
-    check_target(request)
-    status, media, body = await endpoints.binary_post(request.scope['route'].name, request)
-    response = Response(body, status, media_type=media)
-    if contract.RELAY_HEADER not in request.headers:
-        response.headers['Connection'] = 'close'
-    return response
+class BinaryResponse(Response):
+    media_type = BINARY
 
 
-async def encrypted_frame(request: Request, endpoints: Node, stream: Stream = None) -> Response:
-    return await binary_response(request, endpoints)
+class BinaryRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def checked(request: Request):
+            check_target(request)
+            try:
+                raw = await request.app.state.endpoints.binary_input(self.name, request)
+            except Problem as exc:
+                return BinaryResponse(status_code=exc.status)
+            except ValueError:
+                return BinaryResponse(status_code=400)
+            return await handle(FrameRequest(request, raw))
+
+        return checked
+
+
+EmptyFrame = Annotated[bytes, Body(media_type=BINARY, max_length=0)]
+RpcFrame = Annotated[bytes, Body(media_type=BINARY, min_length=33, max_length=rpc.MAX_FRAME)]
+Records = Annotated[bytes, Body(media_type=BINARY, min_length=1, max_length=relay_stream.LIMIT)]
+StreamName = Annotated[str, Header(alias=relay_stream.HEADER, description='Stream ticket name')]
+
+
+async def rpc_challenge(endpoints: Node, empty: EmptyFrame = b'') -> BinaryResponse:
+    """Send an empty application/octet-stream POST without Origin. Receive a 32-byte single-use challenge."""
+    nonce = await asyncio.to_thread(endpoints.receiver.challenge)
+    return BinaryResponse(nonce, 200 if nonce else 503, headers={'Connection': 'close'})
+
+
+async def encrypted_frame(request: Request, endpoints: Node, frame: RpcFrame) -> BinaryResponse:
+    """Exchange one encrypted member request without Origin.
+
+    Prefix the challenge to HPKE (ML-KEM-768, HKDF-SHA256, AES-256-GCM;
+    info=request_domain || challenge) over a fresh 32-byte reply key followed by UTF-8 JSON
+    `[proof,operationId,input,key]`. Use the JSON service's operation IDs, schemas and `protocol` defaults.
+    Response: 12-byte nonce followed by AES-256-GCM ciphertext and tag over `[status,result]`,
+    AAD=response_domain || challenge. Domain strings are UTF-8.
+    """
+    status, body = await endpoints.encrypted_post(frame, request)
+    return BinaryResponse(body, status, headers={'Connection': 'close'})
+
+
+async def relay_stream_frame(endpoints: Node, name: StreamName, records: Records) -> BinaryResponse:
+    """Exchange TLS 1.3 records on a scoped relay stream.
+
+    Use the private key for the signed stream_key to unwrap the external PSK
+    (HPKE info=relay_domain || name), identity `relay`. After the handshake send one
+    newline-terminated JSON operation per exchange. Reopen after a lost reply or 409/410.
+    """
+    status, body = await endpoints.streams.stream_post(name, records)
+    return BinaryResponse(body, status)
+
+
+def binary_router(encrypted):
+    router = APIRouter(route_class=BinaryRoute, default_response_class=BinaryResponse,
+                       responses={'default': {'description': 'Rejected frame (empty body)'}})
+    if encrypted:
+        router.post('/rpc/challenge', name='rpc-challenge', tags=['encrypted'])(rpc_challenge)
+        router.post('/rpc', name='rpc', tags=['encrypted'])(encrypted_frame)
+        router.post('/rpc/stream', name='rpc-stream', tags=['relay'])(relay_stream_frame)
+    else:
+        router.post('/v1/relay-stream', name='relay-stream', tags=['relay'])(relay_stream_frame)
+    return router
 
 
 def member_router():
@@ -216,14 +279,15 @@ def member_router():
             authorize, tag = signed, 'write'
         router.add_api_route('/' + action, member_endpoint(action, authorize), methods=['POST'], name=action,
                              tags=[tag], response_model=response_model(action),
-                             summary=action.replace('-', ' ').capitalize(), openapi_extra=contract.operation(action))
+                             summary=action.replace('-', ' ').capitalize(), description=contract.DESCRIPTIONS.get(action))
     return router
 
 
 def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app = FastAPIOffline(title='Yonder', version='1', redirect_slashes=False, redoc_url=None,
                          generate_unique_id_function=lambda route: route.name,
-                         description=contract.DESCRIPTION, swagger_ui_parameters={'validatorUrl': None})
+                         description=contract.RPC_DESCRIPTION if encrypted else contract.DESCRIPTION,
+                         swagger_ui_parameters={'validatorUrl': None})
     if not encrypted:
         app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_PATTERN, allow_methods=['POST'],
                            allow_headers=['Authorization', 'Content-Type', 'Idempotency-Key'],
@@ -236,8 +300,8 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def invalid_request(request, exc):
-        if encrypted:
-            return Response(status_code=400, media_type=BINARY)
+        if isinstance(request.scope['route'], BinaryRoute):
+            return BinaryResponse(status_code=400)
         # Do not distinguish an invalid article ID from an unavailable article.
         if (request.scope['route'].endpoint is article and isinstance(exc.body, dict) and 'article_id' in exc.body
                 and all(error['loc'] == ('body', 'article_id') for error in exc.errors())):
@@ -253,32 +317,18 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     async def unmatched(request, exc):
         if request.method != 'POST':
             return PlainTextResponse('Method not allowed', 405, {'Allow': 'POST'})
-        if encrypted:
-            return Response(status_code=400, media_type=BINARY)
+        if encrypted or isinstance(request.scope.get('route'), BinaryRoute):
+            return BinaryResponse(status_code=400)
         if request.scope['path'].startswith('/v1/') and request.headers.get('authorization', '').startswith('Bearer '):
             return JSONResponse({'error': 'unauthorized', 'hint': 'expected signed member request'}, 401)
         return JSONResponse({'error': 'not_found', 'hint': 'see /openapi.json'}, 404)
 
     app.state.endpoints = endpoints
-    if encrypted:
-        for action, path, handler in [('rpc-challenge', '/rpc/challenge', binary_response), ('rpc', '/rpc', encrypted_frame)]:
-            app.add_api_route(path, handler, methods=['POST'], name=action, tags=['encrypted'],
-                              response_class=Response, responses={'default': {'description': 'Rejected frame (empty body)'}},
-                              openapi_extra=contract.operation(action))
-    else:
+    app.include_router(binary_router(encrypted))
+    if not encrypted:
         errors = {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 410, 413, 429, 503, 'default')}
         app.include_router(public, responses=errors)
         app.include_router(member_router(), responses=errors)
-
-    generate = app.openapi
-
-    def openapi():
-        schema = generate()
-        if 'x-yonder' not in schema:
-            contract.describe(schema, encrypted)
-        return schema
-
-    app.openapi = openapi
     return app
 
 

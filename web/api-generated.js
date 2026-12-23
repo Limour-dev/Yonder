@@ -79,6 +79,7 @@ export const PATHS = {
   "post": "/v1/post",
   "postings": "/v1/postings",
   "profile": "/v1/profile",
+  "protocol": "/v1/protocol",
   "publish-article": "/v1/publish-article",
   "publish-profile": "/v1/publish-profile",
   "read-chat": "/v1/read-chat",

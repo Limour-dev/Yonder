@@ -45,10 +45,8 @@ def operations(document, supported):
 
 
 def generate(api, rpc):
-    plain = operations(api, MEMBER)
-    binary = operations(rpc, {'rpc', 'rpc-challenge'})
-    spec = api['x-yonder']
-    encrypted = rpc['x-yonder']
+    plain = operations(api, MEMBER | {'protocol', 'relay-stream'})
+    binary = operations(rpc, {'rpc', 'rpc-challenge', 'rpc-stream'})
     paths = {k: path for k, (path, _) in plain.items()}
     ops = {k: post for k, (_, post) in plain.items()}
     schemes = api['components']['securitySchemes']
@@ -62,7 +60,7 @@ def generate(api, rpc):
         raise ValueError('unsupported authentication scheme')
     reads, writes = [], []
     for name, op in ops.items():
-        if name in {'challenge', 'end-session', 'relay'}:
+        if name not in MEMBER or name in {'challenge', 'end-session', 'relay'}:
             continue
         security = op.get('security', [])
         if security == [proof]:
@@ -71,40 +69,49 @@ def generate(api, rpc):
             reads.append(name)
         else:
             raise ValueError(f'unsupported authentication for {name}')
-    originals = {k: op['x-original'] for k, op in ops.items() if 'x-original' in op}
-    cursors = {k: op['x-cursor'] for k, op in ops.items() if 'x-cursor' in op}
 
     def resolve(schema):
         if '$ref' in schema:
             return api['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
         return schema
 
-    def model(action, *, response=False):
+    def models(action, *, response=False):
         op = ops[action]
         body = op['responses']['200'] if response else op['requestBody']
         schema = resolve(body['content']['application/json']['schema'])
-        # Select the normal shape, not an upload or a continuation frame.
         if 'properties' in schema:
-            return schema
-        variants = map(resolve, schema.get('anyOf') or schema['oneOf'])
-        regular, = (s for s in variants if ('node_id' in s['required'] if response else 'packet' not in s.get('required', [])))
-        return regular
+            return [schema]
+        return [resolve(v) for v in schema.get('anyOf') or schema['oneOf']]
 
     def field(action, name, *, response=False):
-        return resolve(model(action, response=response)['properties'][name])
+        # A field shared by several alternatives must have one unambiguous type.
+        options = [resolve(m['properties'][name]) for m in models(action, response=response) if name in m['properties']]
+        if not options or any(option != options[0] for option in options):
+            raise ValueError(f'missing or inconsistent field: {action}.{name}')
+        return options[0]
 
     def pattern(schema):
         return schema['pattern'].removeprefix('^').removesuffix('$')
 
-    candidates = sorted(k for k in writes if 'candidate_proof' in model(k).get('required', []))
+    candidates = sorted(k for k in writes if any('candidate_proof' in m.get('required', []) for m in models(k)))
     keys = {(p['name'], pattern(p['schema'])) for k in writes for p in ops[k]['parameters']
             if p['in'] == 'header' and p['required']}
     (key_header, key_pattern), = keys
-    stream_header, = binary['rpc'][1]['parameters']
+
+    def frame_limit(op):
+        return op['requestBody']['content']['application/octet-stream']['schema']['maxLength']
+
+    streams = [ops['relay-stream'], binary['rpc-stream'][1]]
+    stream_header, = {p['name'] for op in streams for p in op['parameters'] if p['in'] == 'header' and p['required']}
+    stream_limit, = {frame_limit(op) for op in streams}
+    protocol, = models('protocol', response=True)
+    spec = {k: v['default'] for k, v in protocol['properties'].items() if 'default' in v}
+    originals = {k: field for k, field in spec['original_fields'].items() if k in writes}
+    cursors = {k: field for k, field in spec['id_cursors'].items() if k in reads}
     chat = field('lobby', 'chat_limit')
-    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'MAX_BODY': spec['maxBody'], 'CHUNK_BYTES': spec['chunkBytes'],
-            'PROOF_SCHEME': spec['proofScheme'], 'SIGNATURE_DOMAIN': spec['signatureDomain'], 'ORIGINAL_FIELDS': originals,
-            'INVITE_ALPHABET': spec['inviteAlphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
+    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'MAX_BODY': spec['max_body'], 'CHUNK_BYTES': spec['chunk_bytes'],
+            'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
+            'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
             'ID_PATTERN': pattern(field('wait', 'node_id', response=True)),
             'CHALLENGE_PATTERN': field('challenge', 'challenge', response=True)['pattern'],
             'WAIT_SECONDS': int(field('wait', 'timeout_seconds')['maximum']),
@@ -112,14 +119,14 @@ def generate(api, rpc):
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
             'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
-                     PORT=spec['port'], MAX_REPLY=spec['maxReply'], MAX_FRAME=encrypted['maxFrame'],
-                     REQUEST=encrypted['requestDomain'].encode(), RESPONSE=encrypted['responseDomain'].encode(),
-                     RELAY_KEY=spec['relayKey'], RELAY_BLOCK=spec['relayBlock'], RELAY_LIMIT=spec['relayLimit'],
-                     RELAY_HEADER=stream_header['name'], RELAY_INFO=spec['relayDomain'].encode(),
-                     STREAM_OPERATIONS=tuple(spec['streamOperations']), KEY_CHANGES=tuple(candidates),
-                     CANDIDATE_PREFIX=spec['candidatePrefix'], MEMORY_PREFIX=spec['memoryPrefix'],
-                     SEALED_PREFIX=spec['sealedPrefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(spec['idRoles']), ID_CURSORS=cursors,
+                     PORT=spec['port'], MAX_REPLY=spec['max_reply'], MAX_FRAME=frame_limit(binary['rpc'][1]),
+                     REQUEST=spec['request_domain'].encode(), RESPONSE=spec['response_domain'].encode(),
+                     RELAY_KEY=spec['relay_key'], RELAY_BLOCK=spec['relay_block'], RELAY_LIMIT=stream_limit,
+                     RELAY_HEADER=stream_header, RELAY_INFO=spec['relay_domain'].encode(),
+                     STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
+                     CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
+                     SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
+                     ID_ROLES=tuple(spec['id_roles']), ID_CURSORS=cursors,
                      COMMUNICATION=tuple(sorted(field('post', 'communication')['properties'])),
                      OPPORTUNITY_REASONS=tuple(field('opportunities', 'reason')['enum']),
                      DISCUSSION=tuple(field('discussions', 'kind')['enum']),

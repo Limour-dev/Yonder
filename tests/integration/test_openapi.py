@@ -67,6 +67,12 @@ class Contract(unittest.TestCase):
         models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
         schema['$ref'] = '#/components/schemas/Nonce'
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
+        protocol = api['paths']['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
+        defaults = models[protocol['$ref'].split('/')[-1]]['properties']
+        defaults['chunk_bytes']['default'] = 12345
+        defaults['original_fields']['default']['post'] = 'new_content'
+        if 'rpc.json' in command:
+            api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
         for variant in wait['requestBody']['content']['application/json']['schema']['anyOf']:
             fields = models[variant['$ref'].split('/')[-1]]['properties']
@@ -81,6 +87,10 @@ class Contract(unittest.TestCase):
         self.assertIn('/alternate', target.read_text())
         self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
+        self.assertIn('CHUNK_BYTES = 12345', target.read_text())
+        self.assertIn('new_content', target.read_text())
+        if 'rpc.json' in command:
+            self.assertIn('/alternate-stream', target.read_text())
         # Don't silently grant a bearer to an operation with unknown authentication.
         wait['security'] = [{'Unknown': []}]
         document.write_text(json.dumps(api))
@@ -112,6 +122,11 @@ class Published(SerialClientCase):
         self.assertEqual((status, headers.get_content_type()), (200, 'application/json'))
         document = json.loads(body)
         paths = document['paths']
+        protocol = paths['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
+        fields = document['components']['schemas'][protocol['$ref'].split('/')[-1]]['properties']
+        status, _, raw = self.http('/v1/protocol', headers={'Content-Type': 'application/json'}, data=b'{}')
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw), {k: v['default'] for k, v in fields.items()})
         self.assertEqual(paths['/v1/me']['post']['security'], [{'MemberProof': []}, {'ReadSession': []}])
         self.assertEqual(paths['/v1/end-session']['post']['security'], [{'ReadSession': []}])
         guest = paths['/v1/guest-article']['post']

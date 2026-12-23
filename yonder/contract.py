@@ -1,26 +1,28 @@
 """Public wire schemas for FastAPI. Never expose storage columns or Python types."""
 
 from functools import cache
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict, Union
 
-from pydantic import AfterValidator, BaseModel, Field, with_config
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field, with_config
 
 from . import common, rpc, relay_stream
 from .domains import BY_ACTION
-from .httpd import BINARY
 from .identity import CANDIDATE_PREFIX, KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, PAGE_SIZE, WAIT_SECONDS
 from .store import MAX_G
 
-RELAY_HEADER = relay_stream.HEADER
+RPC_DESCRIPTION = '''Encrypted transport only. POST length-delimited application/octet-stream without
+Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
+and member operation schemas describe the inner messages. Obtain a fresh challenge for each request.
+HTTP 200 carries an encrypted reply; check its inner status. Other responses have an empty body.'''
+
 DESCRIPTION = f'''Length-delimited POST, no query parameters. The JSON API supports CORS without
 cookies from any HTTPS site or HTTP localhost/127.0.0.1. Include exactly one such Origin
 when using an HTTPS proxy; a non-browser client can send the API origin. Encrypted RPC rejects Origin.
 JSON is UTF-8 with unique keys, at most {common.MAX_BODY} bytes per frame. IDs are positive
 16-digit lowercase hex strings. Start member pages with before=0, then reuse next_before verbatim.
-Stop on null. `x-cursor` identifies an ID cursor's source field; otherwise treat cursors as opaque.
-`x-original` identifies the resumable text field. `x-yonder` publishes wire constants for offline
-clients. Use operationId, not the URL, component name, tag or summary, to identify an operation.
+Stop on null. Treat cursors as opaque. The `protocol` response defaults publish wire parameters
+for offline clients. Use operationId, not the URL, component name, tag or summary, to identify an operation.
 Read only the response fields you need: visibility, requested options and continuations affect presence.
 
 Fetch a single-use challenge (valid {rpc.CHALLENGE_TTL}s) and send
@@ -45,6 +47,33 @@ merge with inline. For original_refs repeat the indicated action/query with body
 '''
 
 
+class Protocol(BaseModel):
+    """Public wire parameters for this release. Defaults are the values returned by the node."""
+
+    port: int = Field(common.PORT, description='Default loopback port, not the current listener')
+    max_body: int = Field(common.MAX_BODY, description='Maximum encoded JSON request bytes per frame')
+    max_reply: int = Field(common.MAX_REPLY, description='Maximum reply bytes per frame')
+    chunk_bytes: int = Field(45 * 1024, description='Suggested chunk before base64; keep the whole frame within max_body')
+    proof_scheme: str = PROOF_SCHEME
+    signature_domain: str = SIGNATURE_DOMAIN
+    candidate_prefix: str = CANDIDATE_PREFIX
+    invite_alphabet: str = common.INVITE_ALPHABET
+    memory_prefix: str = common.MEMORY_PREFIX
+    sealed_prefix: str = common.SEALED_PREFIX
+    sealed_family: str = common.SEALED_PREFIX.rsplit(':', 2)[0] + ':'
+    original_fields: dict[str, str] = Field(
+        {a: common.original_field(a) for a in sorted(common.ORIGINAL_WRITES)},
+        description='Operation ID to resumable original field (UTF-8 text or upload manifest)')
+    id_cursors: dict[str, str] = Field(common.ID_CURSORS, description='Operation ID to item field used for next_before')
+    id_roles: list[str] = Field(sorted(common.ID_ROLES), description='Additional ID field names without an _id suffix')
+    relay_key: str = Field(common.RELAY_KEY, description='Required Idempotency-Key for signed relay controls')
+    relay_block: int = Field(common.RELAY_BLOCK, description='Raw transfer block bytes before base64')
+    relay_domain: str = relay_stream.INFO.decode()
+    stream_operations: tuple[str, ...] = relay_stream.OPERATIONS
+    request_domain: str = Field(rpc.REQUEST.decode(), description='RPC request HPKE info prefix, UTF-8')
+    response_domain: str = Field(rpc.RESPONSE.decode(), description='RPC response AAD prefix, UTF-8')
+
+
 class Error(BaseModel):
     error: str = Field(description='Machine-readable code. New values may appear.',
                        examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
@@ -52,7 +81,7 @@ class Error(BaseModel):
 
 
 class Challenge(BaseModel):
-    challenge: str = Field(pattern='^[0-9a-f]{64}$')
+    challenge: str = Field(pattern='^[0-9a-f]{64}$', description=f'Sign once within {rpc.CHALLENGE_TTL} seconds')
 
 
 def positive_id(value):
@@ -106,17 +135,18 @@ Anchor = Literal['start'] | Identifier
 
 
 def enabled(value):
-    if not value:
+    if value is not True:
         raise ValueError('set to true or omit')
     return value
 
 
 # Literal[True] alone also accepts the JSON number 1. Never coerce signed values.
-Flag = Annotated[bool, AfterValidator(enabled), Field(json_schema_extra={'const': True})]
+Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
 @with_config(strict=True, extra='forbid')
 class Manifest(TypedDict):
+    """One contiguous part. bytes and sha256 describe the entire unencoded upload; offset counts bytes."""
     bytes: Positive
     sha256: Digest
     offset: Position
@@ -125,9 +155,9 @@ class Manifest(TypedDict):
 
 @with_config(strict=True, extra='forbid')
 class ReplyCursor(TypedDict):
-    offset: Positive
+    offset: Annotated[Positive, Field(description='Next byte after the decoded reply_part')]
     sha256: Digest
-    fields: list[str]
+    fields: Annotated[list[str], Field(description='Repeat the field names from the first reply part')]
 
 
 @with_config(strict=True, extra='forbid')
@@ -247,18 +277,23 @@ def input_type(action, name, limit=None):
         return Annotated[list[Identifier], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
     if name == 'before':
         if action in common.ID_CURSORS:
-            return Annotated[int, Field(ge=0, le=0)] | Identifier
-        return Position | str if action == 'list' else Position
+            cursor = Annotated[int, Field(ge=0, le=0)] | Identifier
+        else:
+            cursor = Position | str if action == 'list' else Position
+        return Annotated[cursor, Field(description='Start at 0; copy next_before unchanged until null')]
+    if name == 'body_offset':
+        return Annotated[Position, Field(description='Byte offset into the UTF-8 original, starting at zero')]
     if name == 'timeout_seconds':
         return Annotated[int, Field(ge=0, le=WAIT_SECONDS, description='Maximum wait per request, in seconds')]
     if name == 'chat_limit':
+        # A Pydantic default would insert an unsigned field into the verified input.
         return Annotated[int, Field(ge=0, le=PAGE_SIZE, json_schema_extra={'default': CHAT_PREVIEW})]
     if name == 'invite':
         return Invite
     if name.endswith('_hash'):
         return Digest
     if name in ('body', 'criteria', 'ciphertext'):
-        return str | Manifest
+        return Annotated[str | Manifest, Field(description='Original UTF-8 text or a resumable byte range')]
     if name in ('skills', 'license_items', 'tags', 'excluded_tags'):
         return list[str]
     if name == 'communication':
@@ -302,19 +337,28 @@ def request_model(action):
     if action in WITH_ACCOUNT:
         fields['with_account'] = Flag
     if action in common.READ_ACTIONS:
-        fields.update(page_size=Annotated[int, Field(ge=1, le=PAGE_SIZE)], read_session=Flag)
+        fields.update(page_size=Annotated[int, Field(ge=1, le=PAGE_SIZE, description='Maximum items on this page')],
+                      read_session=Annotated[Flag, Field(description='Request a bearer token on a signed read')])
     if action != 'relay':
         fields['reply_cursor'] = ReplyCursor
-    # Cross-field rules are enforced in the domain, also for reassembled packets and RPC.
-    constraints = {}
-    if action in CHOICES:
-        choices = CHOICES[action].split()
-        for k in choices:
-            required.pop(k, None)
-        constraints['anyOf' if action == 'send' else 'oneOf'] = [{'required': [k]} for k in choices]
+
+    # Each alternative is a complete, closed input type. FastAPI validates the
+    # same alternatives it documents, without injecting defaults into signed data.
+    choices = CHOICES.get(action, '').split()
     name = action.title().replace('-', '') + 'Input'
-    model = TypedDict(name, {k: v if k in required else NotRequired[v] for k, v in fields.items()})
-    with_config(strict=True, extra='forbid', json_schema_extra=constraints)(model)
+    shared = {k: v if k in required else NotRequired[v] for k, v in fields.items() if k not in choices}
+
+    def variant(choice):
+        shape = shared | {choice: fields[choice]}
+        if action == 'send' and choice == 'room_id':
+            shape['reply_to_id'] = NotRequired[Identifier]  # May specify both.
+        return TypedDict(name + choice.title().replace('_', ''), shape)
+
+    strict = with_config(strict=True, extra='forbid')
+    if choices:
+        model = Union[tuple(strict(variant(choice)) for choice in choices)]
+    else:
+        model = strict(TypedDict(name, shared))
     if action in KEY_CHANGES or action == 'relay':
         return model
     if action == 'join':
@@ -322,52 +366,18 @@ def request_model(action):
     return model | (ReadPacket if action in common.READ_ACTIONS else Packet)
 
 
-def operation(action):
-    extra = {}
-    # The stream shares a URL with relay control. Binary frames are read with
-    # their own hard size bounds instead of FastAPI's JSON body parser.
-    if action in ('rpc', 'rpc-challenge', 'relay'):
-        content = {BINARY: {'schema': {'type': 'string', 'format': 'binary'}}}
-        extra['requestBody'] = {'required': True, 'content': content}
-        extra['responses'] = {'200': {'description': 'Success', 'content': content}}
-    if action in common.ORIGINAL_WRITES:
-        extra['x-original'] = common.original_field(action)
-    if action in common.ID_CURSORS:
-        extra['x-cursor'] = common.ID_CURSORS[action]
-    if action == 'invite':
-        extra['description'] = 'Submit the lowercase SHA256 hex digest of the canonical uppercase, hyphenated invitation code.'
-    if action == 'wait':
-        extra['description'] = (
-            'Use baseline with timeout_seconds=0 to obtain positions. Otherwise pass sources or public_after '
-            '(start or an anchor ID). discussion_after requires latest_incoming. On cursor_lost reload the sources.')
-    if action == 'relay':
-        extra['description'] = f'Sign JSON controls with Idempotency-Key: {common.RELAY_KEY}. No persistent receipt.'
-    if action == 'rpc-challenge':
-        extra['description'] = 'Empty binary request, 32-byte single-use challenge. No Origin.'
-    if action == 'rpc':
-        extra['description'] = (
-            'No Origin. Prefix the 32-byte challenge to HPKE (ML-KEM-768, HKDF-SHA256, AES-256-GCM; '
-            'info=requestDomain || challenge) over a fresh 32-byte reply key followed by UTF-8 JSON '
-            '[proof,operationId,input,key]. Use the JSON API operationIds and schemas. Response: '
-            '12-byte nonce followed by AES-256-GCM ciphertext and tag over [status,result], '
-            'AAD=responseDomain || challenge. Domains are UTF-8 strings from x-yonder.')
-    if action in ('rpc', 'relay'):
-        extra['description'] = extra.get('description', '') + (
-            f' {RELAY_HEADER} selects a scoped binary TLS 1.3 stream by name. Use the signed stream_key '
-            'to unwrap the external PSK (HPKE info=relayDomain || name), identity `relay`. '
-            'Send one newline-terminated JSON message per exchange after the handshake.')
-    return extra
-
-
-def describe(schema, encrypted):
-    schema['x-yonder'] = {'port': common.PORT, 'maxBody': common.MAX_BODY, 'maxReply': common.MAX_REPLY,
-                          'chunkBytes': 45 * 1024, 'relayKey': common.RELAY_KEY, 'relayBlock': common.RELAY_BLOCK,
-                          'relayLimit': relay_stream.LIMIT, 'relayDomain': relay_stream.INFO.decode(),
-                          'streamOperations': relay_stream.OPERATIONS, 'proofScheme': PROOF_SCHEME,
-                          'signatureDomain': SIGNATURE_DOMAIN}
-    if encrypted:
-        schema['x-yonder'].update(maxFrame=rpc.MAX_FRAME, requestDomain=rpc.REQUEST.decode(), responseDomain=rpc.RESPONSE.decode())
-        return
-    schema['x-yonder'].update(idRoles=sorted(common.ID_ROLES), inviteAlphabet=common.INVITE_ALPHABET,
-                              candidatePrefix=CANDIDATE_PREFIX, memoryPrefix=common.MEMORY_PREFIX,
-                              sealedPrefix=common.SEALED_PREFIX, sealedFamily='yonder:hpke:')
+DESCRIPTIONS = {
+    'join': 'Register the signing key using an invitation. Keep the same key and input across retries.',
+    'lobby': 'Read the current member overview. Omit optional previews you do not need or set chat_limit to zero.',
+    'save-memory': 'Store client-encrypted ciphertext. Use memory_id as the idempotency key; never send the secret key.',
+    'forget-memory': 'Forget a stored ciphertext. Use its memory_id as the idempotency key.',
+    'send': 'Supply room_id, reply_to_id or both. Without room_id the replied-to message selects the conversation.',
+    'draft-access': 'Change exactly one space, guild or individual permission for this draft.',
+    'article-access': 'Select either share_with_guests or guild_only. Guest reads recheck access on every request.',
+    'invite': 'Submit the lowercase SHA256 hex digest of the canonical uppercase, hyphenated invitation code.',
+    'wait': ('Use baseline with timeout_seconds=0 to obtain positions. Otherwise pass sources or public_after '
+             '(start or an anchor ID). discussion_after requires latest_incoming. On cursor_lost reload the sources.'),
+    'relay': (f'Sign controls with Idempotency-Key: {common.RELAY_KEY}. No persistent receipt. '
+              'Offer a fresh base64 ML-KEM-768 public stream_key on create, claim or reopening a stream. '
+              'Use the returned stream ticket with relay-stream or rpc-stream.'),
+}

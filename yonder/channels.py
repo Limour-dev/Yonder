@@ -6,8 +6,7 @@ import ssl
 from time import monotonic
 
 from . import relay_stream
-from .common import RELAY_KEY, rpc_body_size
-from .httpd import BINARY, read_body
+from .common import RELAY_KEY
 from .limits import RATE_LIMITED, Buckets
 
 
@@ -56,16 +55,18 @@ class Channels:
             if channel.expires <= now or channel.transfer == transfer:
                 del self.channels[name]
 
-    async def stream_post(self, headers, reader):
+    def available(self, name):
+        channel = self.channels.get(name)
+        return channel is not None and channel.expires > monotonic()
+
+    async def stream_post(self, name, records):
         try:
-            [name] = headers.getlist(relay_stream.HEADER)
-            size = rpc_body_size(headers, relay_stream.LIMIT)
-            channel = self.channels.get(name)
-            if not channel or channel.expires <= monotonic():
-                return 410, BINARY, b''
-            records = await read_body(reader, size)
-            if channel.busy or self.channels.get(name) is not channel or channel.expires <= monotonic():
-                return 409, BINARY, b''
+            # Admission happened before the await that read the frame.
+            if not self.available(name):
+                return 410, b''
+            channel = self.channels[name]
+            if channel.busy:
+                return 409, b''
             channel.busy = True
             try:
                 stream = channel.stream
@@ -79,14 +80,14 @@ class Channels:
                     reply = await self.admit(channel.handle, data, RELAY_KEY, channel)
                     response = stream.send(reply)
                 channel.expires = monotonic() + 30
-                return 200, BINARY, response
+                return 200, response
             except BaseException:
                 self.channels.pop(name, None)
                 raise
             finally:
                 channel.busy = False
         except (ValueError, RecursionError, TypeError, ssl.SSLError, asyncio.IncompleteReadError):
-            return 400, BINARY, b''
+            return 400, b''
 
     async def relay_operation(self, handle, data, key, channel):
         if not isinstance(data, dict):

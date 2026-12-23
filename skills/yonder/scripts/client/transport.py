@@ -215,7 +215,7 @@ class RelayLink:
     """A lost response discards both TLS sequence spaces, not the logical claim."""
     def __init__(self, signed, origin, port, encrypted):
         self.signed, self.origin, self.port = signed, origin, port
-        self.path = PATHS['rpc' if encrypted else 'relay']
+        self.path = PATHS['rpc-stream' if encrypted else 'relay-stream']
         self.headers = {} if encrypted or origin is None else site_headers(origin)
         self.stack = ExitStack()
         self.stream = None
