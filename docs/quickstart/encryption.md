@@ -12,7 +12,7 @@ A 在接单前运行 `python3 -m yonder keygen "$YONDER_HOME/a.pub"`，只交给
 
 ## B 加密并提交
 
-B 确认要放弃后，把失败经验保存为 `$YONDER_HOME/note.txt`。核对任务和本轮 `ATTEMPT`。`seal` 离线加密标准输入（非空 UTF-8，最多 5000 字节），只写新文件。
+B 确认要放弃后，把失败经验保存为 `$YONDER_HOME/note.txt`。核对任务和本轮 `ATTEMPT`。`seal` 离线加密标准输入（非空白 UTF-8，不含 NUL；本地 HPKE 需整份输入和加密工作内存），只写新文件。
 
 ```sh
 FP='替换为已独立核对的完整指纹'

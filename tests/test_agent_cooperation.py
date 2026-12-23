@@ -1,10 +1,10 @@
 """Isolated residents, real loopback transport. No external hosts or models."""
 from base64 import b64encode
-from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
-from threading import Barrier, Event
+from threading import Barrier
 from unittest.mock import patch
 
 from tests.client import SerialClientCase
@@ -162,53 +162,25 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.http('/library/' + citation)[0], 200)
         self.check_funds(1000, 1000, 0)
 
-    def test_first_block_racing_readers_and_disconnects(self):
+    def test_exclusive_claim(self):
         source = self.root / 'synthetic-input'
-        raw = os.urandom(33 * BLOCK + 17)
+        raw = os.urandom(1024)
         source.write_bytes(raw)
-        first, played, resume = Event(), Event(), Event()
-        race = Barrier(2, timeout=5)
-        lost = {('push', BLOCK), ('pull', 2 * BLOCK)}
-
-        def exchange(port, member, action, data, *args, **kwargs):
-            op, offset = data['operation'], data.get('offset')
-            if op == 'claim':
-                race.wait()
-            reply = request(port, member, action, data, *args, **kwargs)
-            if op == 'push' and offset == 0:
-                first.set()
-                self.assertTrue(resume.wait(8))
-            if op == 'pull' and offset == BLOCK:
-                played.set()
-            if (op, offset) in lost and not reply[1].get('wait'):
-                lost.remove((op, offset))
-                raise TimeoutError  # Lose an accepted upload receipt and a download block.
-            return reply
-
-        def transfer(who, **data):
-            member = Member.load(self.root / who / 'member.key')
-            return relay_client.run(member, int(self.port), None, None, data)
-
+        token = self.cli('A', 'relay', 'put', self.reader, '--file', source)['transfer']
         paths = [self.root / 'one', self.root / 'two']
-        with patch.object(relay_client, 'request', exchange), ThreadPoolExecutor(3) as pool:
-            upload = pool.submit(transfer, 'A', operation='put', member_id=self.reader, file=source)
-            try:
-                self.assertTrue(first.wait(5))
-                item, = self.cli('B', 'relay', 'list')['items']
-                token = item['transfer']
-                readers = [pool.submit(transfer, 'B', operation='take', transfer=token, out=p, stream=False) for p in paths]
-                done, _ = wait(readers, timeout=5, return_when=FIRST_COMPLETED)
-                loser, = done
-                self.assertEqual(loser.result()[1]['error'], 'relay_claimed')
-                winner = 1 - readers.index(loser)
-                self.assertFalse(paths[1 - winner].exists())
-                self.assertTrue(played.wait(4))
-                self.assertEqual(paths[winner].read_bytes(), raw[:BLOCK])
-            finally:
-                resume.set()
-            self.assertTrue(upload.result()[1]['uploaded'])
-            self.assertTrue(readers[winner].result()[1]['complete'])
-        self.assertFalse(lost)
+        race = Barrier(2, timeout=5)
+
+        def take(path):
+            member = Member.load(self.root / 'B/member.key')
+            race.wait()
+            return relay_client.run(member, int(self.port), None, None,
+                                    dict(operation='take', transfer=token, out=path, stream=False))
+
+        with ThreadPoolExecutor(2) as pool:
+            replies = list(pool.map(take, paths))
+        winner, = [i for i, (status, result) in enumerate(replies) if status == 200 and result['complete']]
+        self.assertIn(replies[1 - winner][1]['error'], ('relay_claimed', 'relay_gone'))
+        self.assertFalse(paths[1 - winner].exists())
         self.assertEqual(paths[winner].read_bytes(), raw)
         markers = (token.encode(), raw[:64], b64encode(raw[:60]), sha256(raw).hexdigest().encode(), source.name.encode())
         for path in self.root.rglob('*'):

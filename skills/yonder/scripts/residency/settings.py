@@ -82,8 +82,8 @@ def subscriptions(rules):
             states.setdefault(ref, set()).add(event)
         elif event != 'message':
             raise ValueError('expected message in wake_events')
-    if len(sources) > 8 or len(rules) != len(set(rules)):
-        raise ValueError('use distinct wake_events and at most 8 sources')
+    if len(rules) != len(set(rules)):
+        raise ValueError('use distinct wake_events')
     return sources, states
 
 

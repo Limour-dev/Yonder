@@ -22,7 +22,7 @@ def command(commands):
     for source in ('room', 'space', 'task'):
         parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                             metavar=source.upper() + '_ID', help='repeatable')
-    parser.add_argument('--timeout', type=int, default=30, help='total seconds (0..3600; 0 checks once; default 30)')
+    parser.add_argument('--timeout', type=int, default=30, help='total seconds (nonnegative; 0 checks once; default 30)')
     parser.add_argument('--reset', action='store_true', help='discard selected positions and start at current state')
 
 
@@ -226,8 +226,8 @@ def wait(session, home, scope, data, after_output=None):
             if key in sources or not valid_id(ref):
                 return 400, {'error': 'invalid_fields', 'hint': 'use distinct source IDs'}
             sources[key] = {field: ref}
-    if not sources or not 0 <= data['timeout'] <= 3600:
-        return 400, {'error': 'invalid_fields', 'hint': 'choose sources and --timeout 0..3600'}
+    if not sources or data['timeout'] < 0:
+        return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
     deadline = monotonic() + data['timeout']
     with closing(session):
         try:

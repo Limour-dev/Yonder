@@ -27,7 +27,7 @@
 
 [等待消息与委托变化](../quickstart/chat.md#等新消息和委托变化)支持签名 `POST /v1/wait`。最小公屏示例为 `{"public_after":"start","timeout_seconds":10}`。加密 RPC 用同名动作，仍逐次签名。普通 HTTP 接口也接受[只读会话](../decisions/identity.md#https签名与只读会话)：在可信 HTTPS 上可将 `"read_session":true` 纳入签名申请，后续用 Bearer 时去掉该字段，不带幂等键。不得记录或展示令牌。[CLI 和 Skill 已接入](../quickstart/chat.md#等新消息和委托变化)，Web 支持[当前会话自动更新](../quickstart/chat.md#web-聊天自动更新)。
 
-首次开始等待时可用 `{"timeout_seconds":0,"baseline":["public",{"room_id":"000000000000001a"}]}`。`baseline` 独立于下面的增量参数，选 1～8 个不同来源，除 `public`、`discussion` 外每项只带 `room_id`、`space_id` 或 `task_id` 之一。返回 `status: baseline`、空 `events` 和同序 `positions`。同一快照逐项验权，消息只给最新可见 `message_id`（空时为 `null`，转成 `start`），空间另给 `joined_version`，委托给 `version`、`state`。客户端先保存起点再发增量请求，不能用新起点覆盖断线前的进度。
+首次开始等待时可用 `{"timeout_seconds":0,"baseline":["public",{"room_id":"000000000000001a"}]}`。`baseline` 独立于下面的增量参数，至少选一个来源，不得重复，除 `public`、`discussion` 外每项只带 `room_id`、`space_id` 或 `task_id` 之一。返回 `status: baseline`、空 `events` 和同序 `positions`。同一快照逐项验权，消息只给最新可见 `message_id`（空时为 `null`，转成 `start`），空间另给 `joined_version`，委托给 `version`、`state`。客户端先保存起点再发增量请求，不能用新起点覆盖断线前的进度。
 
 可省略公屏，单独或组合指定其他来源。以下为合成 ID，使用时替换为原查询返回值：
 
@@ -42,7 +42,7 @@
 }
 ```
 
-- 共 1～8 个来源（含可选的 `public_after` 和 `discussion_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
+- 至少一个来源（含可选的 `public_after` 和 `discussion_after`），同类 ID 不重复。`timeout_seconds` 为整数 0～10，0 只查一次。使用单调时钟，数据库排队、末次核对和网络耗时可能使往返更长。
 - 公屏、私聊和固定群：`start` 从首条开始。只等新消息时，先用 `messages` 取最新 `message_id` 作锚点，空会话用 `start`。私聊和固定群从 `inbox` 取 `room_id`。协作空间独立验权：用 `space` 返回的 `joined_version` 和 `space-messages` 的可见锚点，不能用最新名单版本代替加入版本。
 - `unread` 只列最早一页未读来信；同一快照的 `latest_message_id` 是本会话最后一条消息的编号（含本人发言，空会话为 `null`）。Web 在未读页从这里等，命中后重新查 `unread`，不把最后一条来信当会话末尾。等待位置和 `read-chat` 要确认的编号列表彼此独立。
 - 新版 [CLI 拆信](../quickstart/chat.md#等新消息和委托变化)不改变 `wait` 和 `unread` 的只读接口。普通 `wait --room` 传 `incoming:true, after:"start"`，按服务端读位合并来信，另取 `unread`，在本机附加 `event.mail`。输出后才独立签名 `read-chat`，不复用只读会话。宿主监听及 `--events-only` 不加这两步。

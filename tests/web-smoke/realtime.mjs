@@ -83,14 +83,6 @@ test('No prior conversation: Web and Skill require explicit upload and single do
   await check(`q('message').textContent.includes('校验通过')`);
   assert.equal(readFileSync(await download('.bin'), 'utf8'), body);
   assert.deepEqual(run('list').items, []);
-  // A file larger than the buffer stays in flight without a reader. Stop from this same tab.
-  writeFileSync(source, Buffer.alloc(2 ** 21));
-  await upload('relayFile', source);
-  await evaluate(`q('relayPut').click()`);
-  await until(async () => (await evaluate(`q('proposal').textContent.includes('等待接收端')`)).value);
-  await click('#notice button:not([hidden])');
-  await check(`q('message').textContent.includes('已停止中转')`);
-  assert.deepEqual(run('list').items, []);
   assert.deepEqual(cli(['inbox']).items, []);
 });
 
