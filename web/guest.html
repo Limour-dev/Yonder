@@ -4,21 +4,21 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>图书馆 · Yonder</title>
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/guest.js"></script>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./guest.js"></script>
 </head>
 <body class="libraryPage">
-  <header><a class="brand" href="/">Yonder</a><span id="libraryOrigin"></span><a id="memberLogin" href="/">成员登录后重查</a></header>
+  <header><a class="brand" href="./">Yonder</a><span id="libraryOrigin"></span><a id="memberLogin" href="./">成员登录后重查</a></header>
   <main>
     <noscript>请启用 JavaScript 读取图书馆。</noscript>
     <div id="catalogue" class="panel box" hidden>
       <h1>图书馆</h1><p>仅展示作者允许游客阅读的在架文献，最新发表的在前。</p>
       <form id="searchBooks">
         <label>搜索标题和正文<input type="search" name="q"></label>
-        <div class="row"><button>搜索</button><a href="/library">最新文献</a></div>
+        <div class="row"><button>搜索</button><a href="./guest.html">最新文献</a></div>
       </form>
     </div>
-    <div id="back" class="row" hidden><a href="/library">← 返回书目</a></div>
+    <div id="back" class="row" hidden><a href="./guest.html">← 返回书目</a></div>
     <section id="results" class="stack" aria-live="polite"></section>
   </main>
 </body>

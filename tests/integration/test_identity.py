@@ -89,7 +89,7 @@ class Identity(SerialClientCase):
         self.assertEqual(self.request(auth, 'me'), (200, self.cli('A', 'me')))
         self.assertEqual(self.request(auth, 'wallet'), (200, self.cli('A', 'wallet')))
         self.assertEqual(self.request(auth, 'me', opt_in)[0], 400)
-        self.assertEqual(self.request(auth, 'me', Origin='https://example.invalid')[0], 403)
+        self.assertEqual(self.request(auth, 'me', Origin='http://example.invalid')[0], 403)
         self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 401)
         for action in WRITES | {'unknown'}:
             with self.subTest(action=action):

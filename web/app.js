@@ -1,7 +1,7 @@
 import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
-import {GENESIS, choose, libraryURL, preferred} from './guild.js';
-import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN} from './api-generated.js';
+import {GENESIS, LIBRARY, articlePath, choose, libraryURL, preferred} from './guild.js';
+import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN, MAX_G} from './api-generated.js';
 import {active, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
@@ -11,6 +11,8 @@ import {applyContractRules, reviewChanged, show, openEditor, childJobs} from './
 import {bindNavigation} from './navigation.js';
 import './market.js';
 
+for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
+for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
 bindNavigation({show, openEditor, childJobs, list});
 bindErrors(() => view(null), reviewChanged, removeArticle);
 
@@ -23,7 +25,7 @@ function displayGuild(origin) {
 
 function selectGuild(origin) {
   $('apiOrigin').value = $('siteOrigin').textContent = origin;
-  $('guestLibrary').href = libraryURL('/library', origin);
+  $('guestLibrary').href = libraryURL(LIBRARY, origin);
   displayGuild(origin);
 }
 selectGuild(preferred());
@@ -33,9 +35,9 @@ $('connection').onsubmit = event => {
 };
 $('resetApi').onclick = () => run(() => selectGuild(choose(GENESIS)));
 
-const loginPath = new URLSearchParams(location.search).get('login');
-if (loginPath && new RegExp(`^/library(?:/${ID_PATTERN})?$`).test(loginPath)) {
-  history.replaceState(null, '', loginPath);
+const login = new URLSearchParams(location.search).get('login');
+if (login === 'library' || (login && new RegExp(`^${ID_PATTERN}$`).test(login))) {
+  history.replaceState(null, '', login === 'library' ? LIBRARY : articlePath(login));
   $('returning').open = true;
   $('enter').textContent = '登录并重查图书馆 →';
   $('returning').scrollIntoView();
@@ -43,7 +45,7 @@ if (loginPath && new RegExp(`^/library(?:/${ID_PATTERN})?$`).test(loginPath)) {
 window.addEventListener('popstate', () => {
   if (!member) return;
   if (active?.exclusive || pending) return keepLocation();
-  run(() => location.pathname === '/' ? list('list') : restoreLibrary());
+  run(() => location.pathname === LIBRARY ? restoreLibrary() : list('list'));
 });
 
 function inviteCode() {
@@ -130,7 +132,7 @@ async function enter(joined = false) {
   $('gate').hidden = true;
   $('guild').hidden = false;
   renderLobby(me);
-  if (location.pathname !== '/') return restoreLibrary();
+  if (location.pathname === LIBRARY) return restoreLibrary();
 }
 
 $('invite').onclick = () => run(async () => {

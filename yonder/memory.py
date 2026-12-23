@@ -3,6 +3,7 @@ import base64
 from io import BytesIO
 
 from . import originals
+from .common import MEMORY_PREFIX
 from .parameters import check_fields
 from .store import Problem
 
@@ -31,7 +32,7 @@ def validate(action, data, key):
 
 
 def envelope_bytes(size):
-    return 4 + 4 * ((size + 2) // 3)
+    return len(MEMORY_PREFIX) + 4 * ((size + 2) // 3)
 
 
 def query(db, actor, action, data, now, page):
@@ -72,7 +73,7 @@ def query(db, actor, action, data, now, page):
 
 
 def framing(source):
-    if source.read(4) != b'ym2:':
+    if source.read(len(MEMORY_PREFIX)) != MEMORY_PREFIX.encode():
         raise ValueError
     size, iv = 0, None
     while block := source.read(originals.BLOCK):

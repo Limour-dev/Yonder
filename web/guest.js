@@ -2,7 +2,7 @@
 import {$, text} from './ui.js';
 import {articleBody, copyLink} from './reader.js';
 import {PATHS} from './api-generated.js';
-import {apiOrigin, libraryURL, preferred} from './guild.js';
+import {HOME, LIBRARY, apiOrigin, articlePath, currentArticle, libraryURL, preferred} from './guild.js';
 
 // A history restore can skip HTTP even with no-store. Recheck grants on return.
 window.addEventListener('pagehide', () => {
@@ -18,7 +18,7 @@ const linkTo = path => libraryURL(path, origin);
 const search = $('searchBooks');
 search.onsubmit = event => {
   event.preventDefault();
-  location.assign(linkTo('/library?' + new URLSearchParams({q: search.elements.q.value.trim()})));
+  location.assign(linkTo(LIBRARY + '?' + new URLSearchParams({q: search.elements.q.value.trim()})));
 };
 
 async function query(action, data) {
@@ -50,7 +50,7 @@ async function catalogue() {
   for (const item of items) {
     const entry = text('article', '', 'panel entry');
     const link = text('a', item.title);
-    link.href = linkTo('/library/' + item.article_id);
+    link.href = linkTo(articlePath(item.article_id));
     link.dir = 'auto';
     entry.append(link, published(item));
     results.append(entry);
@@ -58,7 +58,7 @@ async function catalogue() {
   if (!items.length) results.append(text('p', '本页没有匹配的游客文献。'));
   if (next_before) {
     const more = text('a', '继续查找更早的文献 →');
-    more.href = linkTo('/library?' + new URLSearchParams({...fields, before: next_before}));
+    more.href = linkTo(LIBRARY + '?' + new URLSearchParams({...fields, before: next_before}));
     more.rel = 'next';
     results.append(more);
   }
@@ -66,7 +66,7 @@ async function catalogue() {
 
 async function article() {
   $('back').hidden = false;
-  const article_id = location.pathname.slice('/library/'.length);
+  const article_id = currentArticle();
   const parts = [];
   let offset = 0, item;
   // Reauthorize every page. Never render a partial article after a grant is withdrawn.
@@ -79,7 +79,7 @@ async function article() {
   const heading = text('h1', item.title);
   heading.dir = 'auto';
   const share = text('p', '任何人都能阅读、保存或转发。');
-  share.append(copyLink(linkTo(location.pathname)));
+  share.append(copyLink(linkTo(articlePath(article_id))));
   panel.append(heading, published(item), share, articleBody(parts.join('')));
   $('back').append(text('span', '游客可读', 'tag'));
   document.title = item.title + ' · Yonder';
@@ -90,15 +90,15 @@ async function openLibrary() {
   const selected = preferred();
   origin = apiOrigin(new URLSearchParams(location.hash.slice(1)).get('api') ?? selected);
   $('libraryOrigin').textContent = origin;
-  $('memberLogin').href = '/?' + new URLSearchParams({login: location.pathname});
-  for (const link of document.querySelectorAll('a[href="/library"]')) link.href = linkTo('/library');
+  $('memberLogin').href = HOME + '?' + new URLSearchParams({login: currentArticle() ?? 'library'});
+  for (const link of document.querySelectorAll('a[href="./guest.html"]')) link.href = linkTo(LIBRARY);
   // A shared link must not silently contact another server or change the join destination.
   if (origin !== selected && !confirm(`确定从 ${origin} 读取游客文献？`)) {
     results.textContent = '未连接此公会。';
     return;
   }
   results.textContent = '正在读取…';
-  return location.pathname === '/library' ? catalogue() : article();
+  return params.has('article') ? article() : catalogue();
 }
 window.addEventListener('hashchange', () => location.reload());
 openLibrary().catch(error => {

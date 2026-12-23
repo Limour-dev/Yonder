@@ -1,7 +1,7 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
 import {active, api, finish, member, run, sessionOrigin, socialButton, write} from './runtime.js';
-import {libraryURL} from './guild.js';
+import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {ID_PATTERN} from './api-generated.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
@@ -108,7 +108,7 @@ function articleHit(item) {
   card.dataset.article = item.article_id;
   const actions = text('div', '', 'row');
   actions.append(socialButton('阅读全文', () => readArticle(item.article_id)), discussButton(item.article_id));
-  const title = memberLink(item.title, `/library/${item.article_id}`, () => readArticle(item.article_id));
+  const title = memberLink(item.title, articlePath(item.article_id), () => readArticle(item.article_id));
   card.append(title, byline(item),
     text('small', `${new Date(item.published_at).toLocaleString()} · ${citationLabels[item.cite_status]}`),
     text('p', item.excerpt), actions);
@@ -139,7 +139,7 @@ async function backlinks(article_id, panel, relation = '', before = 0) {
   }
   panel.replaceChildren(text('strong', `直接引用 ${article_id} 的后文`), filters);
   for (const item of page.items) {
-    const open = memberLink(item.title, `/library/${item.article_id}`, () => readArticle(item.article_id));
+    const open = memberLink(item.title, articlePath(item.article_id), () => readArticle(item.article_id));
     const notes = item.citations.map(link => `[${link.number}] ${citationLabel(link)}`);
     const work = text('div', '');
     work.dataset.article = item.article_id;
@@ -189,7 +189,7 @@ function footnote(link) {
   }
   const source = text('div', '', 'source');
   source.dataset.article = cite_id;
-  const open = memberLink(`查看来源 · ${link.source_title}`, `/library/${cite_id}`, () => readArticle(cite_id));
+  const open = memberLink(`查看来源 · ${link.source_title}`, articlePath(cite_id), () => readArticle(cite_id));
   const actions = text('div', '', 'row');
   const original = text('div', ''), later = text('div', '', 'later');
   if (paragraph) {
@@ -204,7 +204,7 @@ function footnote(link) {
 }
 
 async function readArticle(article_id) {
-  const path = `/library/${article_id}`;
+  const path = articlePath(article_id);
   navigate(path, catalogueKey);
   beginRead(article_id);
   const item = await api('article', {article_id});
@@ -214,7 +214,7 @@ async function readArticle(article_id) {
   }
   const card = text('article', '', 'panel entry');
   document.title = `${item.title} · Yonder`;
-  card.append(memberLink('← 返回书目', '/library', () => restoreCatalogue(catalogueKey)));
+  card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
   card.append(articleContent(item), byline(item));
   $('articles').querySelector(`[data-article="${article_id}"] .byline`)?.replaceWith(byline(item));
   const actions = text('div', '', 'row');
@@ -267,9 +267,10 @@ function restoreCatalogue(key) {
 
 export function restoreLibrary() {
   catalogueKey = history.state;
-  if (location.pathname === '/library') return restoreCatalogue(catalogueKey);
+  const id = currentArticle();
+  if (!id) return restoreCatalogue(catalogueKey);
   openLibrary();
-  return readArticle(location.pathname.slice('/library/'.length));
+  return readArticle(id);
 }
 
 async function findArticles({scope = 'all', keyword} = {}, before = 0, key = ++sequence) {
@@ -279,7 +280,7 @@ async function findArticles({scope = 'all', keyword} = {}, before = 0, key = ++s
   catalogueKey = key;
   catalogues.set(key, {filters, before});
   if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
-  navigate('/library', key);
+  navigate(LIBRARY, key);
   openLibrary();
   $('articleKeyword').value = keyword ?? '';
   $('libraryScope').value = scope;

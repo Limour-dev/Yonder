@@ -1,6 +1,6 @@
 import {$, text, money} from './ui.js';
 import {api, run, sessionOrigin, write} from './runtime.js';
-import {libraryURL} from './guild.js';
+import {HOME, libraryURL} from './guild.js';
 import {stopChat} from './live-chat.js';
 import {list} from './navigation.js';
 
@@ -22,10 +22,10 @@ $('guild').addEventListener('click', event => {
 let currentPath = location.pathname, currentState = null, lobbyTitle;
 export function navigate(path, state = null) {
   lobbyTitle ??= document.title;
-  currentPath = path === '/' ? path : libraryURL(path, sessionOrigin());
-  if (currentPath !== location.pathname + location.hash || state !== history.state) history.pushState(state, '', currentPath);
+  currentPath = path === HOME ? path : libraryURL(path, sessionOrigin());
+  if (currentPath !== location.pathname + location.search + location.hash || state !== history.state) history.pushState(state, '', currentPath);
   currentState = state;
-  document.title = path === '/' ? lobbyTitle : '图书馆 · Yonder';
+  document.title = path === HOME ? lobbyTitle : '图书馆 · Yonder';
 }
 
 export function keepLocation() {
@@ -34,7 +34,7 @@ export function keepLocation() {
 
 function view(id, listing) {
   stopChat();
-  if (id !== 'books' && !$('books').hidden) navigate('/');
+  if (id !== 'books' && !$('books').hidden) navigate(HOME);
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('market').hidden = id !== 'market';

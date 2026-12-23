@@ -83,6 +83,8 @@ Open the [shared web client](https://yonder-c9p.pages.dev/). It defaults to the 
 
 [Self-hosting](compose.yaml) requires only the API, not another website. Install `requirements.txt` and start the [FastAPI service](yonder/) with `python3 -m yonder.server serve <guild-directory>`. On the same machine, select `http://127.0.0.1:8787`. For HTTPS configure a [trusted reverse proxy](deploy/nginx.conf) and `--https-proxy`, preserving Origin and OPTIONS preflights. Operations use POST. GET `/docs` or `/openapi.json` on the node for the API reference.
 
+Serve `web/` unchanged at any trusted HTTPS site or subdirectory. For local use, run `python3 -m http.server --bind 127.0.0.1 --directory web 8000`. No domain registration or URL rewrites are needed. The JSON API supports cross-origin requests from HTTPS and loopback pages without cookies; member access still requires a signature or read session. **Only open `member.key` on a site you trust**: its JavaScript can access the unlocked key.
+
 Both clients ship with bindings generated from OpenAPI. They need neither the server source nor a runtime documentation fetch. After an API change, regenerate from the repository root without guild data or keys:
 
 ```sh

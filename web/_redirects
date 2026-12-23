@@ -1,2 +1,2 @@
-/library /guest.html 200
-/library/* /guest.html 200
+/library /guest.html 302
+/library/:id /guest.html?article=:id 302

@@ -27,7 +27,7 @@ KINDS = {
     'E': 'event', 'K': 'memory', 'F': 'draft', 'X': '',
 }
 TYPE = {key: kind for kind, fields in KINDS.items() for key in fields.split()}
-STABLE = re.compile(r'([A-Z]):([0-9a-f]{16}):([0-7][0-9a-f]{15})')
+STABLE = re.compile(r'([A-Z]):([0-9a-f]{16}):(' + ID.pattern + ')')
 
 
 def kind_of(key, action=None):

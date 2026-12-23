@@ -57,19 +57,10 @@ def catalogue(directory, keyword='', before=None):
 
 
 def guest_query(directory, action, data):
-    if not isinstance(data, dict):
-        raise Problem('invalid_fields', 'expected a guest query')
-    if action == 'guest-catalogue' and data.keys() <= {'q', 'before'}:
-        try:
-            return catalogue(directory, data.get('q', ''), data.get('before'))
-        except ValueError:
-            raise Problem('invalid_fields', 'check catalogue query') from None
-    if action == 'guest-article' and data.keys() in ({'article_id'}, {'article_id', 'offset'}):
-        offset = data.get('offset', 0)
-        if type(offset) is not int or not 0 <= offset < (1 << 63):
-            raise Problem('invalid_fields', 'check offset')
-        item = article(directory, data['article_id'], offset)
-        if item is None:
-            raise Problem('not_found', 'article unavailable', 404)
-        return item
-    raise Problem('invalid_fields', 'check guest query')
+    # The HTTP boundary has validated the complete, closed query model.
+    if action == 'guest-catalogue':
+        return catalogue(directory, data.get('q', ''), data.get('before'))
+    item = article(directory, **data)
+    if item is None:
+        raise Problem('not_found', 'article unavailable', 404)
+    return item

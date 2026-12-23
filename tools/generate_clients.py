@@ -28,25 +28,42 @@ def generate(api, rpc):
     encrypted = rpc['x-yonder']
     paths = {k: path for k, (path, _) in plain.items()}
     ops = {k: post for k, (_, post) in plain.items()}
-    reads = sorted(k for k, op in ops.items() if 'read' in op['tags'])
-    writes = sorted(k for k, op in ops.items() if 'write' in op['tags'])
+    # Only a signed operation explicitly accepting a session may receive a bearer.
+    reads = sorted(k for k, op in ops.items() if {'MemberProof': []} in op.get('security', [])
+                   and {'ReadSession': []} in op['security'])
+    writes = sorted(k for k, op in ops.items() if op.get('security') == [{'MemberProof': []}]
+                    and any(p['in'] == 'header' and p['required'] for p in op.get('parameters', [])))
     originals = {k: op['x-original'] for k, op in ops.items() if 'x-original' in op}
     cursors = {k: op['x-cursor'] for k, op in ops.items() if 'x-cursor' in op}
-    candidates = sorted(k for k, op in ops.items() if 'candidate_proof' in
-                        op['requestBody']['content']['application/json']['schema'].get('required', []))
-    keys = {param['name'] for k in writes for param in ops[k]['parameters'] if param['required']}
+
+    def resolve(schema):
+        if '$ref' in schema:
+            return api['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
+        return schema
+
+    def request(action):
+        schema = resolve(ops[action]['requestBody']['content']['application/json']['schema'])
+        # Signed requests can have a packet variant. Neither its position nor model names are public API.
+        if 'properties' in schema:
+            return schema
+        variants = map(resolve, schema['oneOf'])
+        regular, = (s for s in variants if 'packet' not in s.get('required', []))
+        return regular
+
+    candidates = sorted(k for k in writes if 'candidate_proof' in request(k).get('required', []))
+    keys = {p['name'] for k in writes for p in ops[k]['parameters'] if p['in'] == 'header' and p['required']}
     key_header, = keys
     stream_header, = binary['rpc'][1]['parameters']
     auth = api['components']['securitySchemes']['MemberProof']['name']
-    challenge = ops['challenge']['responses']['200']['content']['application/json']['schema']
-    if '$ref' in challenge:
-        challenge = api['components']['schemas'][challenge['$ref'].removeprefix('#/components/schemas/')]
+    challenge = resolve(ops['challenge']['responses']['200']['content']['application/json']['schema'])
     wire = {'AUTH_HEADER': auth, 'KEY_HEADER': key_header, 'MAX_BODY': spec['maxBody'], 'CHUNK_BYTES': spec['chunkBytes'],
             'PROOF_SCHEME': spec['proofScheme'], 'SIGNATURE_DOMAIN': spec['signatureDomain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['inviteAlphabet'], 'INVITE_PATTERN': spec['invitePattern'], 'ID_PATTERN': spec['idPattern'],
             'CHALLENGE_PATTERN': challenge['properties']['challenge']['pattern']}
+    max_g = request('post')['properties']['reward_g']['maximum']
     js = [f'// {STAMP}']
-    for name, value in dict(wire, PATHS=paths, READ_ACTIONS=reads, SEALED_FAMILY=spec['sealedFamily']).items():
+    for name, value in dict(wire, PORT=spec['port'], MAX_G=max_g, PATHS=paths,
+                            READ_ACTIONS=reads, SEALED_FAMILY=spec['sealedFamily']).items():
         js.append(f'export const {name} = {json.dumps(value, indent=2, sort_keys=True)};')
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
                      PORT=spec['port'], MAX_REPLY=spec['maxReply'], MAX_FRAME=encrypted['maxFrame'],
@@ -54,6 +71,7 @@ def generate(api, rpc):
                      RELAY_KEY=spec['relayKey'], RELAY_BLOCK=spec['relayBlock'], RELAY_LIMIT=spec['relayLimit'],
                      RELAY_HEADER=stream_header['name'], RELAY_INFO=spec['relayDomain'].encode(),
                      STREAM_OPERATIONS=tuple(spec['streamOperations']), KEY_CHANGES=tuple(candidates),
+                     CANDIDATE_PREFIX=spec['candidatePrefix'], MEMORY_PREFIX=spec['memoryPrefix'],
                      SEALED_PREFIX=spec['sealedPrefix'], KEY_PATTERN=spec['keyPattern'],
                      ID_ROLES=tuple(spec['idRoles']), ID_CURSORS=cursors, COMMUNICATION=tuple(spec['communication']),
                      OPPORTUNITY_REASONS=tuple(spec['opportunityReasons']), DISCUSSION=tuple(spec['discussion']),

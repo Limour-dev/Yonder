@@ -11,6 +11,7 @@ from .common import encode
 
 PROOF_SCHEME = 'Yonder1'
 SIGNATURE_DOMAIN = 'yonder:request:v1'
+CANDIDATE_PREFIX = 'accept:'
 
 
 def b64(raw):
@@ -57,6 +58,6 @@ def verify_request(proof, challenge, action, data, key):
             raise ValueError('missing candidate proof')
         # Discard randomized signatures before idempotency hashing or persistence.
         candidate = data.pop('candidate_proof')
-        if verify(candidate, challenge, 'accept:' + action, [handle, data], key) != data.get('new_key_hash'):
+        if verify(candidate, challenge, CANDIDATE_PREFIX + action, [handle, data], key) != data.get('new_key_hash'):
             raise ValueError('wrong candidate proof')
     return handle

@@ -10,6 +10,7 @@ import stat
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .api_generated import MEMORY_PREFIX
 from .brief import private_database
 from .cli_writes import deliver
 from .client_paths import journal_key
@@ -86,7 +87,7 @@ def seal(raw, cipher, me, index_key=None, route=None):
     iv = secrets.token_bytes(12)
     mid = tagged_id(index_key, route, iv) if route else hex_id(secrets.randbelow(2**63 - 1) + 1)
     note = dict(memory_id=mid)
-    note['ciphertext'] = 'ym2:' + b64(iv + cipher.encrypt(iv, raw, binding(me, note)))
+    note['ciphertext'] = MEMORY_PREFIX + b64(iv + cipher.encrypt(iv, raw, binding(me, note)))
     return note
 
 

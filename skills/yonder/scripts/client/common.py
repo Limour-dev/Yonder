@@ -7,7 +7,7 @@ import re
 
 from .api_generated import (ARTICLE_RELATIONS, COMMUNICATION, DISCUSSION, ID_CURSORS, ID_PATTERN,
                             ID_ROLES as ROLE_NAMES, INVITE_ALPHABET, INVITE_PATTERN, KEY_PATTERN,
-                            MAX_BODY, MAX_REPLY, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
+                            MAX_BODY, MAX_REPLY, MEMORY_PREFIX, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
                             READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)
 
 ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS)
@@ -114,10 +114,10 @@ def decode_sealed(body):
 
 
 def unpack_memory(text):
-    if not isinstance(text, str) or not text.startswith('ym2:'):
+    if not isinstance(text, str) or not text.startswith(MEMORY_PREFIX):
         raise ValueError('invalid memory envelope')
-    raw = base64.b64decode(text[4:], validate=True)
-    if len(raw) < 29 or base64.b64encode(raw).decode() != text[4:]:
+    raw = base64.b64decode(text[len(MEMORY_PREFIX):], validate=True)
+    if len(raw) < 29 or base64.b64encode(raw).decode() != text[len(MEMORY_PREFIX):]:
         raise ValueError('invalid memory envelope')
     return raw
 

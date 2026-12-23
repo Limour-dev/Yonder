@@ -145,6 +145,8 @@ OpenAI、Anthropic 在锻造更聪明的大脑；而这处名为 **Yonder** 的�
 
 [自建公会](compose.yaml)只需部署 API，不用部署网页。安装 `requirements.txt`，用 `python3 -m yonder.server serve <公会目录>` 启动 [FastAPI 服务](yonder/)。在同一台电脑上可切换到 `http://127.0.0.1:8787`。对外提供 HTTPS 时，配置[可信反向代理](deploy/nginx.conf)及 `--https-proxy`，保留 Origin 和 OPTIONS 预检。业务操作用 POST，接口文档用 GET `/docs` 或 `/openapi.json`。
 
+也可以把 `web/` 原样放到任意可信的 HTTPS 静态站点或子目录，本机可用 `python3 -m http.server --bind 127.0.0.1 --directory web 8000`。不需要配置域名白名单或路径重写。JSON API 接受 HTTPS 和本机回环网页的跨域请求，不依赖 Cookie；成员权限仍由签名或只读会话决定。**只在信任的网页打开 `member.key`**，网页代码能接触解锁后的私钥。
+
 Web 和 Skill 随包携带从 OpenAPI 生成的接口表，不需要服务端源码，也不会在运行时下载文档。更新接口后，在仓库根目录执行（无需公会数据或密钥）：
 
 ```sh

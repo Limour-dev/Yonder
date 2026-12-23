@@ -156,26 +156,24 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   execFileSync('python3', ['-m', 'yonder.server', 'init', guild, '--grant', '1000', ...policy]);
-  // Stand in for Pages on a different origin, with no upstream or API proxy.
+  // Plain static hosting under a subdirectory, with no rewrites or API proxy.
   const asset = name => readFileSync(new URL('../../web/' + name, import.meta.url), 'utf8');
   const headers = Object.fromEntries(asset('_headers').trim().split('\n').slice(1).map(line => line.trim().split(/: (.*)/)));
   headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace('https: ', '');
-  const rewrites = asset('_redirects').trim().split('\n').map(rule => rule.split(' '));
   const site = createServer((request, response) => {
     const {pathname} = new URL(request.url, 'http://localhost');
-    const rewrite = rewrites.find(([path]) => path.endsWith('*') ? pathname.startsWith(path.slice(0, -1)) : pathname === path);
-    const file = rewrite?.[1] ?? (pathname === '/' ? '/index.html' : pathname);
+    if (!pathname.startsWith('/tools/yonder/')) return response.writeHead(404).end();
+    const file = pathname === '/tools/yonder/' ? '/index.html' : pathname.slice('/tools/yonder'.length);
     if (!/^\/[a-z-]+\.(html|js|css|svg)$/.test(file)) return response.writeHead(404).end();
     const type = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml'}[file.split('.')[1]];
     response.writeHead(200, {...headers, 'Content-Type': type}).end(asset(file.slice(1)));
   }).listen(0, '127.0.0.1');
   await once(site, 'listening');
   t.after(() => site.close());
-  const url = `http://127.0.0.1:${site.address().port}/`;
+  const url = `http://127.0.0.1:${site.address().port}/tools/yonder/`;
   let server, api;
   async function start(...args) {
-    const serve = `from yonder import httpd; httpd.WEB_ORIGIN = '${new URL(url).origin}'; from yonder.server import main; main()`;
-    server = spawn('python3', ['-c', serve, 'serve', guild, '--port', api ? new URL(api).port : '0', ...args]);
+    server = spawn('python3', ['-m', 'yonder.server', 'serve', guild, '--port', api ? new URL(api).port : '0', ...args]);
     const [out] = await Promise.race([
       once(server.stdout, 'data'),
       once(server, 'exit').then(([code]) => { throw Error(`Test server exited before listening (${code})`); }),

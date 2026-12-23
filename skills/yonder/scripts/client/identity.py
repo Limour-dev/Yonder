@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .api_generated import CHALLENGE_PATTERN, KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
+from .api_generated import CANDIDATE_PREFIX, CHALLENGE_PATTERN, KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .common import encode, unique_fields
 from .secret_files import private_file
 
@@ -49,7 +49,7 @@ def signed_data(member, challenge, action, data, key):
     # The candidate signs a distinct domain, not a reusable login request.
     candidate = data['candidate']
     fields = {k: v for k, v in data.items() if k != 'candidate'}
-    proof = candidate.authorize(challenge, 'accept:' + action, [member.handle, fields], key)
+    proof = candidate.authorize(challenge, CANDIDATE_PREFIX + action, [member.handle, fields], key)
     return fields | {'candidate_proof': proof}
 
 

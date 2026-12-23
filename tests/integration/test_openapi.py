@@ -3,6 +3,10 @@
 import asyncio
 import inspect
 import json
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 from fastapi.routing import APIRoute
@@ -29,9 +33,27 @@ class Contract(unittest.TestCase):
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge'})
         self.assertEqual(set(api['paths']), {'/v1/' + a for a in BY_ACTION} |
                          {'/v1/challenge', '/v1/guest-catalogue', '/v1/guest-article', '/v1/end-session'})
+        # Exercise the actual distribution boundary: two JSON files and the generator,
+        # without the repository, site packages or even a Python import path to the node.
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            script = root / 'tools/generate_clients.py'
+            script.parent.mkdir()
+            script.write_bytes((ROOT / 'tools/generate_clients.py').read_bytes())
+            (root / 'api.json').write_text(json.dumps(api))
+            (root / 'rpc.json').write_text(json.dumps(encrypted))
+            paths = ['web/api-generated.js', 'skills/yonder/scripts/client/api_generated.py']
+            for path in paths:
+                (root / path).parent.mkdir(parents=True)
+            subprocess.run([sys.executable, '-IS', script, 'api.json', 'rpc.json'], cwd=root, check=True)
+            for path in paths:
+                self.assertEqual((ROOT / path).read_bytes(), (root / path).read_bytes(), path)
+
+        variants = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']['oneOf']
+        variants.reverse()
+        api['paths']['/v1/me']['post']['tags'] = ['account']
         for path, content in generate(api, encrypted).items():
             self.assertEqual((ROOT / path).read_text(encoding='utf-8'), content, path)
-
         # Renaming a model is invisible; changing a public path or constraint is not.
         operation = api['paths']['/alternate'] = api['paths'].pop('/v1/challenge')
         schema = operation['post']['responses']['200']['content']['application/json']['schema']
@@ -51,6 +73,12 @@ class Published(ClientCase):
         self.assertEqual((status, headers.get_content_type()), (200, 'application/json'))
         paths = json.loads(body)['paths']
         self.assertEqual(paths['/v1/me']['post']['security'], [{'MemberProof': []}, {'ReadSession': []}])
+        self.assertEqual(paths['/v1/end-session']['post']['security'], [{'ReadSession': []}])
+        guest = paths['/v1/guest-article']['post']
+        query = guest['requestBody']['content']['application/json']['schema']
+        self.assertFalse(query['additionalProperties'])
+        self.assertEqual(query['properties']['offset']['minimum'], 0)
+        self.assertNotIn('security', guest)
         write = paths['/v1/post']['post']
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])

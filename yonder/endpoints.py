@@ -7,7 +7,7 @@ from . import rpc, relay_stream
 from .channels import Channels
 from .common import MAX_BODY, WRITES, encode, rpc_body_size
 from .frames import decode_json, reply_page
-from .httpd import BINARY, WEB_ORIGIN, read_body
+from .httpd import BINARY, WEB_ORIGIN_PATTERN, read_body
 from .identity import KEY_CHANGES, verify_request
 from .limits import RATE_LIMITED, Buckets, client_address
 from .sessions import READ_ACTIONS, ReadSessions
@@ -19,15 +19,13 @@ def allowed_origin(headers, trusted_proxy):
         return False
     host = headers['Host']
     origins = headers.getlist('Origin')
+    if origins and (len(origins) != 1 or not re.fullmatch(WEB_ORIGIN_PATTERN, origins[0])):
+        return False
     if trusted_proxy and 'X-Forwarded-Proto' in headers:
         # The proxy terminates TLS and overwrites this field, never appends to it.
-        if headers.getlist('X-Forwarded-Proto') != ['https']:
-            return False
-        if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
-            return False
-        return origins in (['https://' + host], [WEB_ORIGIN])
-    return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
-            origins in ([], ['http://' + host], [WEB_ORIGIN]))
+        return (bool(origins) and headers.getlist('X-Forwarded-Proto') == ['https'] and
+                re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host) is not None)
+    return re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) is not None
 
 
 class Endpoints:
@@ -52,7 +50,7 @@ class Endpoints:
         trusted = peer == self.https_proxy
         return client_address(peer, request.headers, trusted), trusted
 
-    async def post(self, action, request):
+    async def post(self, action, request, authorization):
         headers = request.headers
         address, trusted_proxy = self.source(request)
         if relay_stream.HEADER in headers:
@@ -70,7 +68,7 @@ class Endpoints:
                 return 429, BINARY, b''
             return await self.encrypted_post(action, headers, request)
         data = await self.json_input(action, request, address, trusted_proxy)
-        status, result = await self.plain_post(action, headers, request, data)
+        status, result = await self.plain_post(action, headers, request, data, authorization)
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
 
     async def encrypted_post(self, operation, headers, reader):
@@ -112,9 +110,10 @@ class Endpoints:
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
 
-    async def plain_post(self, action, headers, reader, data):
+    async def plain_post(self, action, headers, reader, data, auth):
         try:
-            [auth] = headers.getlist('Authorization')
+            if not auth or len(headers.getlist('Authorization')) != 1:
+                raise ValueError('expected a single authorization')
             [key] = headers.getlist('Idempotency-Key') or ['']
             read = action in READ_ACTIONS and action not in WRITES and not key
             if auth.startswith('Bearer '):

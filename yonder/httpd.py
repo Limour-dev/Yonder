@@ -8,7 +8,8 @@ from uvicorn import Config
 from uvicorn.protocols.http.h11_impl import H11Protocol
 from uvicorn.server import ServerState
 
-WEB_ORIGIN = 'https://yonder-c9p.pages.dev'
+# Static clients can run on any secure origin. No paths, opaque origins or userinfo.
+WEB_ORIGIN_PATTERN = r'(?:https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])|http://(?:127\.0\.0\.1|localhost))(?::[0-9]{1,5})?'
 BINARY = 'application/octet-stream'
 IO_TIMEOUT = 10
 MAX_CONNECTIONS = 128

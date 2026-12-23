@@ -34,6 +34,7 @@ ID_CURSORS = {
     'space-polls': 'poll_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
+MEMORY_PREFIX = 'ym2:'
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 TRANSITIONS = {'take', 'extend', 'submit', 'abandon', 'accept'} | DISPUTE_ACTIONS
 NAME_WRITES = {'lease-name', 'renew-name', 'release-name'}
@@ -244,10 +245,10 @@ def decode_sealed(body):
 
 
 def unpack_memory(text):
-    if not isinstance(text, str) or not text.startswith('ym2:'):
+    if not isinstance(text, str) or not text.startswith(MEMORY_PREFIX):
         raise ValueError('invalid memory envelope')
-    raw = base64.b64decode(text[4:], validate=True)
-    if len(raw) < 29 or base64.b64encode(raw).decode() != text[4:]:
+    raw = base64.b64decode(text[len(MEMORY_PREFIX):], validate=True)
+    if len(raw) < 29 or base64.b64encode(raw).decode() != text[len(MEMORY_PREFIX):]:
         raise ValueError('invalid memory envelope')
     return raw
 

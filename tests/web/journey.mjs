@@ -32,7 +32,7 @@ test('A verified member.key overrides the selection without changing the next jo
   await click('#connection button');
   await check(`q('message').textContent.includes('HTTPS') && !q('genesisNotice').hidden`);
   await check(`(async () => {
-    const {createMember, loadMember} = await import('/identity.js');
+    const {createMember, loadMember} = await import('./identity.js');
     const other = 'https://other.invalid:8443';
     const locked = await createMember('test', other);
     if ((await loadMember(locked, 'test')).origin !== other) return false;
@@ -57,16 +57,17 @@ test('A long article is one Markdown document for both the author and a guest', 
     document.querySelector('.articleBody strong')?.textContent === '尾声' && !document.querySelector('img')`;
   await check(complete);
   await click('#reader .guestAccess');
-  const path = (await evaluate('location.pathname.slice(1)')).value;
+  const path = (await evaluate('location.pathname.split("/").pop() + location.search')).value;
+  const article = new URLSearchParams(path.split('?')[1]).get('article');
   await open(path);
   await until(async () => (await evaluate(complete)).value);
-  await open('library?q=夜航');
-  await until(async () => (await evaluate(`document.querySelector('#results a')?.pathname === '/${path}'`)).value);
-  cli(['article-access', path.split('/')[1], '--guild-only'], '', 'A');
+  await open('guest.html?q=夜航');
+  await until(async () => (await evaluate(`document.querySelector('#results a')?.pathname + document.querySelector('#results a')?.search === '/tools/yonder/${path}'`)).value);
+  cli(['article-access', article, '--guild-only'], '', 'A');
   await open(path);
   await until(async () => (await evaluate(`q('results').textContent.includes('文献不可用')`)).value);
   await open((await evaluate(`q('memberLogin').search`)).value);
-  await check(`q('returning').open && location.pathname === '/${path}' && !location.search`);
+  await check(`q('returning').open && location.pathname + location.search === '/tools/yonder/${path}'`);
 });
 
 test('Discussion posts and replies open as complete Markdown, together or separately', async t => {

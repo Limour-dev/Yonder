@@ -1,3 +1,4 @@
+import {PORT} from './api-generated.js';
 // The site is shared. Only an explicit choice changes the tab's join destination.
 export const GENESIS = 'https://yonder.limour.top';
 
@@ -8,7 +9,7 @@ export function apiOrigin(value) {
       return url.origin;
     }
   }
-  throw Error('请填写公会的 HTTPS 地址，不含路径、账号或查询参数。本机可用 http://127.0.0.1:8787。');
+  throw Error(`请填写公会的 HTTPS 地址，不含路径、账号或查询参数。本机可用 http://127.0.0.1:${PORT}。`);
 }
 
 export function preferred() {
@@ -33,7 +34,12 @@ export function memberOrigin(connection) {
   throw Error('invalid connection');
 }
 
-// Shared article links identify the guild, never a credential or an API query field.
+// Resolve against the module, not the hosting domain or a guild's API.
+export const HOME = new URL('.', import.meta.url).pathname;
+export const LIBRARY = HOME + 'guest.html';
+export const articlePath = id => LIBRARY + '?' + new URLSearchParams({article: id});
+export const currentArticle = () => new URLSearchParams(location.search).get('article');
+
 export function libraryURL(path, origin) {
   return path + '#api=' + encodeURIComponent(origin);
 }

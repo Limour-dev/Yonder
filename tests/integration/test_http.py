@@ -85,7 +85,7 @@ class Web(ClientCase):
         for action in ('article', 'article-access', 'search', 'lobby', 'mark-discussion'):
             self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=json_headers)[0], 401)
 
-    def test_web_requires_local_host_same_origin_and_member(self):
+    def test_web_requires_local_host_secure_origin_and_member(self):
         self.assertEqual(self.http('/v1/me', data=b'{}', headers={'Host': 'other.example'})[0], 403)
         host = '127.0.0.1:18787'  # forwarded local port need not match the service port
         headers = {'Host': host, 'Origin': 'http://' + host, 'Content-Type': 'application/json'}
@@ -95,24 +95,25 @@ class Web(ClientCase):
         status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
-        for origin in ['null', 'http://other.example', 'http://127.0.0.1:18788']:
+        for origin in ['null', 'http://other.example', 'http://127.0.0.1.example:18788']:
             status, _, _ = self.http('/v1/me', headers=headers | {'Origin': origin}, data=b'{}')
             self.assertEqual(status, 403)
 
     def test_shared_client_preflight_and_post(self):
-        origin = 'https://yonder-c9p.pages.dev'
+        origin = 'https://independent.example:8443'
         headers = {'Origin': origin, 'Access-Control-Request-Method': 'POST',
                    'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key'}
         status, reply, _ = self.http('/v1/post', headers=headers, method='OPTIONS')
         self.assertEqual((status, reply['Access-Control-Allow-Origin']), (200, origin))
         self.assertIsNone(reply['Access-Control-Allow-Credentials'])
-        for extra in ({'Origin': origin + '.invalid'}, {'Access-Control-Request-Method': 'PUT'},
+        for extra in ({'Origin': origin + '/path'}, {'Origin': 'null'}, {'Origin': 'http://remote.example'},
+                      {'Access-Control-Request-Method': 'PUT'},
                       {'Access-Control-Request-Headers': 'Yonder-Relay'}):
             self.assertEqual(self.http('/v1/post', headers=headers | extra, method='OPTIONS')[0], 400)
         headers = {'Content-Type': 'application/json', 'Origin': origin}
         status, reply, _ = self.http('/v1/me', data=b'{}', headers=headers)
         self.assertEqual((status, reply['Access-Control-Allow-Origin']), (401, origin))
-        for extra in ({'Host': 'guild.example'}, {'Origin': origin + '.invalid'}):
+        for extra in ({'Host': 'guild.example'}, {'Origin': origin + '/path'}):
             self.assertEqual(self.http('/v1/challenge', data=b'{}', headers=headers | extra)[0], 403)
 
     def test_https_proxy_keeps_host_origin_and_member_checks(self):
@@ -131,9 +132,8 @@ class Web(ClientCase):
         self.stop()
         self.start(self.guild, '--https-proxy', '127.0.0.1')
         self.assertEqual(catalogue(), 200)
-        self.assertEqual(catalogue(Origin='https://yonder-c9p.pages.dev'), 200)
-        self.assertEqual(catalogue(Host='other.example:8443', Origin='https://other.example:8443'), 200)
-        self.assertEqual(catalogue(Origin='https://other.example'), 403)
+        for site in ('https://another.example', 'https://another.example:8443', 'http://localhost:3000'):
+            self.assertEqual(catalogue(Origin=site), 200)
         for proto in ('http', 'https,http', 'https, https'):
             self.assertEqual(catalogue(**{'X-Forwarded-Proto': proto}), 403)
         headers['Content-Type'] = 'application/json'
@@ -142,8 +142,10 @@ class Web(ClientCase):
         self.assertEqual(self.http('/v1/me', headers=headers, data=b'{}')[0], 401)
         me = self.cli('A', 'join', 'A', self.guild / 'root.invite')
         headers['Authorization'] = self.proof('A', 'me', {})
-        status, _, body = self.http('/v1/me', headers=headers, data=b'{}')
-        self.assertEqual(status, 200)
+        headers['Origin'] = 'https://reader.example:9443'
+        status, reply, body = self.http('/v1/me', headers=headers, data=b'{}')
+        self.assertEqual((status, reply['Access-Control-Allow-Origin']), (200, headers['Origin']))
+        self.assertIsNone(reply['Access-Control-Allow-Credentials'])
         self.assertEqual(json.loads(body)['member_id'], me['member_id'])
-        for bad in ('null', 'http://' + host, origin + ':8443', origin + '.other', 'http://localhost'):
+        for bad in ('null', 'http://' + host, origin + '?query', 'https://user@site', 'http://localhost.example'):
             self.assertEqual(self.http('/v1/me', headers=headers | {'Origin': bad}, data=b'{}')[0], 403)

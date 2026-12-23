@@ -4,16 +4,19 @@ import argparse
 import json
 import sys
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response, Security
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.security import APIKeyHeader, HTTPBearer
 from fastapi_offline import FastAPIOffline
+from pydantic import ValidationError
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
 from . import contract
+from .common import READ_ACTIONS
 from .endpoints import Endpoints
-from .httpd import BINARY, WEB_ORIGIN
+from .httpd import BINARY, WEB_ORIGIN_PATTERN
 from .limits import RATE_LIMITED
 from .store import Problem
 
@@ -53,26 +56,68 @@ async def node(request: Request) -> Endpoints:
     return request.app.state.endpoints
 
 
-async def public(request: Request, endpoints: Endpoints = Depends(node)):
+async def public_input(request: Request, endpoints: Endpoints = Depends(node)):
+    # Limit the stream and reject duplicate keys before Pydantic sees the object.
     action = request.scope['route'].name
     address, trusted = endpoints.source(request)
     data = await endpoints.json_input(action, request, address, trusted)
+    if action != 'challenge' and not endpoints.guest_limits.allow(address):
+        raise Problem(RATE_LIMITED['error'], RATE_LIMITED['hint'], 429)
+    try:
+        return contract.INPUTS[action].validate_python(data)
+    except ValidationError as exc:
+        if action == 'guest-article' and isinstance(data, dict) and 'article_id' in data and all(
+                error['loc'] == ('article_id',) for error in exc.errors()):
+            raise Problem('not_found', 'article unavailable', 404) from None
+        raise Problem('invalid_fields', 'check request fields') from None
+
+
+async def public(request: Request, data=Depends(public_input), endpoints: Endpoints = Depends(node)):
+    action = request.scope['route'].name
     if action == 'challenge':
-        if data != {}:
-            raise Problem('invalid_fields', 'send an empty object')
         nonce = endpoints.challenges.challenge()
         if nonce is None:
             raise Problem('busy', 'retry later', 503)
         return {'challenge': nonce.hex()}
-    if not endpoints.guest_limits.allow(address):
-        return JSONResponse(RATE_LIMITED, 429)
     return await endpoints.guest_read(action, data)
 
 
-async def invoke(request: Request, endpoints: Endpoints = Depends(node)) -> Response:
+proof = APIKeyHeader(name='Authorization', scheme_name='MemberProof', auto_error=False,
+                     description='Single-use signed member request')
+bearer = HTTPBearer(scheme_name='ReadSession', auto_error=False, description='Short-lived read session only')
+
+
+async def member_proof(value=Security(proof)):
+    if value and value.startswith(contract.PROOF_SCHEME + ' '):
+        return value
+
+
+async def session_header(token=Security(bearer)):
+    if token is not None and token.scheme == 'Bearer':
+        return 'Bearer ' + token.credentials
+
+
+async def signed(request: Request, endpoints: Endpoints = Depends(node), auth=Depends(member_proof)):
+    return await invoke(request, endpoints, auth)
+
+
+async def read(request: Request, endpoints: Endpoints = Depends(node),
+               auth=Depends(member_proof), session=Depends(session_header)):
+    return await invoke(request, endpoints, auth or session)
+
+
+async def logout(request: Request, endpoints: Endpoints = Depends(node), auth=Depends(session_header)):
+    return await invoke(request, endpoints, auth)
+
+
+async def encrypted_frame(request: Request, endpoints: Endpoints = Depends(node)):
+    return await invoke(request, endpoints, None)
+
+
+async def invoke(request, endpoints, auth):
     route = request.scope['route']
     try:
-        status, media, body = await endpoints.post(route.name, request)
+        status, media, body = await endpoints.post(route.name, request, auth)
     except ConnectionError:
         return Response(status_code=400)  # disconnected long poll
     response = Response(body, status, media_type=media)
@@ -85,7 +130,7 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app = FastAPIOffline(title='Yonder', version='1', redirect_slashes=False, redoc_url=None,
                          description=contract.DESCRIPTION, swagger_ui_parameters={'validatorUrl': None})
     if not encrypted:
-        app.add_middleware(CORSMiddleware, allow_origins=[WEB_ORIGIN], allow_methods=['POST'],
+        app.add_middleware(CORSMiddleware, allow_origin_regex=WEB_ORIGIN_PATTERN, allow_methods=['POST'],
                            allow_headers=['Authorization', 'Content-Type', 'Idempotency-Key'],
                            allow_private_network=True)
     app.add_middleware(ResponseHeaders)
@@ -105,11 +150,22 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
         return JSONResponse({'error': 'not_found', 'hint': 'see /openapi.json'}, 404)
 
     app.state.endpoints = endpoints
+    errors = ({'default': {'description': 'Rejected frame (empty body)'}} if encrypted else
+              {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 413, 429, 503, 'default')})
     for action, path in contract.routes(encrypted):
-        model = contract.PUBLIC.get(action)
-        app.add_api_route(path, public if model else invoke, methods=['POST'], name=action, operation_id=action,
-                          response_class=JSONResponse if model else Response, response_model=model,
-                          response_model_exclude_unset=True, openapi_extra=contract.operation(action))
+        if encrypted:
+            handler, tag = encrypted_frame, 'encrypted'
+        elif action in contract.PUBLIC:
+            handler, tag = public, 'public'
+        elif action == 'end-session':
+            handler, tag = logout, 'session'
+        elif action in READ_ACTIONS:
+            handler, tag = read, 'read'
+        else:
+            handler, tag = signed, 'relay' if action == 'relay' else 'write'
+        app.add_api_route(path, handler, methods=['POST'], name=action, operation_id=action, tags=[tag],
+                          response_class=Response if encrypted else JSONResponse, response_model=contract.PUBLIC.get(action),
+                          response_model_exclude_unset=True, responses=errors, openapi_extra=contract.operation(action))
 
     # Signed inputs must survive unchanged (including missing fields); using a
     # coercing body model before verification would also lose duplicate keys.
