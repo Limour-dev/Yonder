@@ -2,11 +2,12 @@
 import argparse
 import asyncio
 import json
-from fastapi.dependencies.utils import get_flat_dependant
+from contextlib import aclosing
 import sqlite3
 import sys
 from typing import Annotated
-from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response, Security
+
+from fastapi import APIRouter, Body, Depends, FastAPI, Form, Header, Request, Response, Security
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -14,6 +15,7 @@ from fastapi.routing import APIRoute
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from fastapi_offline import FastAPIOffline
 from pydantic import ValidationError
+from starlette.datastructures import FormData
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
@@ -22,14 +24,12 @@ from .common import unique_fields
 from .domains import OPERATIONS, Access
 from .endpoints import Endpoints, Member, signature
 from .middleware import Admission, ResponseHeaders, WEB_ORIGIN_PATTERN
-from .multipart import BINARY, MEDIA, body_schema, parts
+from .multipart import BINARY, MEDIA, Upload, encoding, parts
 from .store import Problem
 from .originals import BLOCK
 
 
 async def node(request: Request) -> Endpoints:
-    if request.scope.get('raw_path', request.url.path.encode()) != request.url.path.encode() or request.query_params:
-        raise Problem('not_found', 'use the operation path without a query', 404)
     return request.app.state.endpoints
 
 
@@ -49,44 +49,60 @@ class JsonRequest(Request):
         return self.decoded
 
 
+class MultipartRequest(Request):
+    """Expose the decoded first part and a lazy second part to FastAPI's Form binding."""
+    async def form(self):
+        return self.fields
+
+
 class AdmittedRoute(APIRoute):
     """Inspect the matched route before FastAPI buffers the request body."""
+    member = False
+
+    def admit(self, request: Request, media: str):
+        endpoints = request.app.state.endpoints
+        headers = request.headers
+        size = request.state.size
+        if headers.get('content-type', '').partition(';')[0].strip().lower() != media:
+            raise Problem('unsupported_media_type', 'expected ' + media, 415)
+        budget = endpoints.request_limits
+        if self.endpoint is records:
+            budget = endpoints.streams.stream_addresses
+            if size > relay_stream.LIMIT:
+                raise Problem('invalid_size', 'invalid TLS record length', 413)
+            if not endpoints.streams.available(headers.get(relay_stream.HEADER)):
+                raise Problem('gone', 'reopen stream', 410)
+        elif relay_stream.HEADER in headers:
+            raise Problem('invalid_request', 'unexpected relay ticket')
+        elif self.endpoint in (challenge, rpc_challenge):
+            budget = endpoints.challenge_limits
+            if self.endpoint is rpc_challenge and size:
+                raise Problem('invalid_request', 'send an empty body')
+        if not budget.allow(request.state.address):
+            raise Problem('rate_limited', 'retry later', 429)
+        if media != MEDIA:  # Multipart charges only buffered parts, not the streamed original.
+            request.state.claim(size)
+        if self.member and (media == MEDIA or size > BLOCK) and not headers.get('authorization'):
+            raise Problem('unauthorized', 'provide authorization', 401)
+        if self.endpoint is encrypted:
+            request.state.claim(size * 138)  # encrypted JSON: density unavailable before decryption
+
     def get_route_handler(self):
         handler = super().get_route_handler()
-        media = self.body_field.field_info.media_type if self.body_field else MEDIA
+        media = self.body_field.field_info.media_type
 
         async def handle(request: Request):
-            endpoints = await node(request)
-            headers = request.headers
-            size = request.state.size
-            if headers.get('content-type', '').partition(';')[0].strip().lower() != media:
-                raise Problem('unsupported_media_type', 'expected ' + media, 415)
-            budget = endpoints.request_limits
-            if self.endpoint is records:
-                budget = endpoints.streams.stream_addresses
-                if size > relay_stream.LIMIT:
-                    raise Problem('invalid_size', 'invalid TLS record length', 413)
-                if not endpoints.streams.available(headers.get(relay_stream.HEADER)):
-                    raise Problem('gone', 'reopen stream', 410)
-            elif relay_stream.HEADER in headers:
-                raise Problem('invalid_request', 'unexpected relay ticket')
-            elif self.endpoint in (challenge, rpc_challenge):
-                budget = endpoints.challenge_limits
-                if self.endpoint is rpc_challenge and size:
-                    raise Problem('invalid_request', 'send an empty body')
-            if not budget.allow(request.state.address):
-                raise Problem('rate_limited', 'retry later', 429)
+            self.admit(request, media)
             if media == MEDIA:
-                return await handler(request)
-            request.state.claim(size)
-            # One transport block is already buffered in normal ASGI operation.
-            # Reject larger uncredentialed bodies before requesting another byte.
-            if size > BLOCK and any(d.call in (proof, bearer) for d in get_flat_dependant(self.dependant).dependencies):
-                if 'authorization' not in headers:
-                    raise Problem('unauthorized', 'provide authorization', 401)
+                opaque = self.endpoint is encrypted_upload
+                async with aclosing(parts(request, encrypted=opaque)) as stream:
+                    metadata = await anext(stream)
+                    if not opaque:
+                        metadata = await asyncio.to_thread(unique, metadata)
+                    incoming = MultipartRequest(request.scope, request.receive)
+                    incoming.fields = FormData({'metadata': metadata, 'original': stream})
+                    return await handler(incoming)
             if media == BINARY:
-                if self.endpoint is encrypted:
-                    request.state.claim(size * 138)  # encrypted JSON: density unavailable before decryption
                 return await handler(request)
             incoming = JsonRequest(request.scope, request.receive)
             raw = await incoming.body()
@@ -95,6 +111,10 @@ class AdmittedRoute(APIRoute):
             return await handler(incoming)
 
         return handle
+
+
+class MemberRoute(AdmittedRoute):
+    member = True
 
 
 async def guest(request: Request, endpoints: Node):
@@ -125,7 +145,7 @@ STREAM_ERRORS = errors({409: 'Concurrent record exchange. Reopen the stream.', 4
 
 Guest = Annotated[Endpoints, Depends(guest)]
 public = APIRouter(prefix='/v1', tags=['public'], route_class=AdmittedRoute)
-members = APIRouter(prefix='/v1', route_class=AdmittedRoute, responses=AUTH)
+members = APIRouter(prefix='/v1', route_class=MemberRoute, responses=AUTH)
 
 
 @public.post('/protocol')
@@ -187,7 +207,7 @@ async def verify(request, endpoints, auth, data, key=''):
         endpoints.challenges.consume(bytes.fromhex(nonce))
     except (IndexError, ValueError):
         raise Problem('unauthorized', 'sign using a fresh challenge', 401) from None
-    return await signature(auth, nonce, request.scope['route'].name, data, key)
+    return await signature(auth, nonce, request.scope['route'].unique_id, data, key)
 
 
 async def signed(request: Request, endpoints: Node, auth: Proof, key: Key) -> Member:
@@ -209,6 +229,9 @@ async def read(request: Request, endpoints: Node, auth: Proof, session: Session)
     return await verify(request, endpoints, auth, await request.json())
 
 
+async def signed_upload(request: Request, endpoints: Node, auth: Proof, key: Key) -> Member:
+    form = await request.form()
+    return await verify(request, endpoints, auth, form['metadata'], key)
 
 
 @members.post('/end-session', name='end-session', tags=['session'])
@@ -240,24 +263,15 @@ def register(action, op):
         return await endpoints.member_post(action, request, data, member)
 
     if op.upload:
-        metadata = contract.upload_input(action, model, op.upload)
-        schema = contract.adapter(metadata).json_schema(ref_template='#/components/schemas/{model}')
-        schema.pop('$defs', None)  # The same models are components of the POST operation.
+        metadata = op.metadata(action)
 
         @members.put(path, name='upload-' + action, tags=['originals'], response_model=op.result,
-                     description=f'Send metadata first, then original. Replace {op.upload} with SHA256 hex of the exact UTF-8 bytes. Sign metadata with upload-{action}. ' + op.description,
-                     responses=failures, openapi_extra=body_schema(schema))
-        async def upload(request: Request, endpoints: Node, auth: Proof, key: Key):
-            if not auth:
-                raise Problem('unauthorized', 'sign the metadata', 401)
-            stream = parts(request)
-            raw = await asyncio.to_thread(unique, await anext(stream))
-            member = await verify(request, endpoints, auth, raw, key)
-            try:
-                data = contract.adapter(metadata).validate_python(raw)
-            except ValidationError:
-                raise Problem('invalid_fields', 'check request fields') from None
-            return await endpoints.upload(action, request, data, member, stream)
+                     description=f'Send metadata first, then original. Replace {op.upload} with SHA256 hex of the '
+                                 f'exact UTF-8 bytes. Sign metadata with upload-{action}. ' + op.description,
+                     responses=failures, openapi_extra=encoding())
+        async def upload(form: Annotated[Upload[metadata], Form(media_type=MEDIA)], request: Request,
+                         endpoints: Node, member: Annotated[Member, Depends(signed_upload)]):
+            return await endpoints.upload(action, request, form.metadata, member, form.original)
 
     if op.download:
         @members.post(path + '/original', name='download-' + action, tags=['originals'],
@@ -276,11 +290,16 @@ for action, operation in OPERATIONS.items():
 BINARY_RESULT = {200: {'content': {BINARY: {'schema': {'type': 'string', 'format': 'binary'}}}}}
 
 
+binary = APIRouter(prefix='/rpc', route_class=AdmittedRoute, default_response_class=Response,
+                   tags=['encrypted'], responses=BINARY_RESULT)
+
 RpcFrame = Annotated[bytes, Body(media_type=BINARY, min_length=33)]
 Records = Annotated[bytes, Body(media_type=BINARY, min_length=1, max_length=relay_stream.LIMIT)]
 StreamName = Annotated[contract.RelayId, Header(alias=relay_stream.HEADER, description='Stream ticket name')]
 
 
+@binary.post('/challenge', name='rpc-challenge', responses={200: {'content': {BINARY: {'schema': {
+    'type': 'string', 'format': 'binary', 'minLength': 32, 'maxLength': 32}}}}})
 async def rpc_challenge(endpoints: Node, empty: Annotated[bytes, Body(media_type=BINARY, max_length=0)] = b''):
     """Send an empty application/octet-stream POST without Origin. Receive a 32-byte single-use challenge."""
     nonce = endpoints.receiver.challenge()
@@ -303,7 +322,7 @@ async def rpc_operation(request, endpoints, frame, stream=None):
         op = OPERATIONS.get(action)
         if not op or (upload and (not operation.startswith('upload-') or not op.upload)) or (reading and not op.download):
             raise Problem('unknown_action', 'check operationId', 404)
-        model = contract.upload_input(action, op.input, op.upload) if upload else op.input
+        model = op.metadata(action) if upload else op.input
         try:
             contract.adapter(op.key).validate_python(key)
             data = contract.adapter(contract.Download[model] if reading else model).validate_python(data)
@@ -327,6 +346,9 @@ async def rpc_operation(request, endpoints, frame, stream=None):
     body = await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
     return Response(body, media_type=BINARY)
 
+
+@binary.post('', name='rpc', responses={200: BINARY_RESULT[200] | {'headers': {
+    'Yonder-Original': {'schema': {'const': 'true'}, 'description': 'Authenticated original instead of JSON'}}}})
 async def encrypted(request: Request, endpoints: Node, frame: RpcFrame):
     """Exchange one encrypted member operation without Origin.
 
@@ -342,15 +364,15 @@ async def encrypted(request: Request, endpoints: Node, frame: RpcFrame):
     return await rpc_operation(request, endpoints, frame)
 
 
-async def encrypted_upload(request: Request, endpoints: Node):
+@binary.put('', name='rpc-upload', openapi_extra=encoding(encrypted=True))
+async def encrypted_upload(request: Request, endpoints: Node, form: Annotated[Upload[bytes], Form(media_type=MEDIA)]):
     """Send two binary multipart parts in order. metadata is raw challenge || HPKE ciphertext
     as in POST /rpc with info=upload_domain || challenge. Insert a fresh 32-byte AES-256 key,
     12-byte nonce and detached 16-byte GCM tag after the reply key and before JSON. Sign the
     upload operationId and its JSON metadata. original is the complete UTF-8 original encrypted
     with this key and nonce, AAD=info (ciphertext only). Receive [status,result] as for POST /rpc.
     """
-    stream = parts(request, encrypted=True)
-    return await rpc_operation(request, endpoints, await anext(stream), stream)
+    return await rpc_operation(request, endpoints, form.metadata, form.original)
 
 
 async def records(endpoints: Node, name: StreamName, records: Records):
@@ -366,16 +388,6 @@ async def records(endpoints: Node, name: StreamName, records: Records):
     if status != 200:
         raise Problem('stream_rejected', 'reopen stream', status)
     return Response(body, media_type=BINARY)
-
-
-binary = APIRouter(route_class=AdmittedRoute, default_response_class=Response, tags=['encrypted'], responses=BINARY_RESULT)
-binary.post('/rpc/challenge', name='rpc-challenge', responses={200: {'content': {BINARY: {'schema': {
-    'type': 'string', 'format': 'binary', 'minLength': 32, 'maxLength': 32}}}}})(rpc_challenge)
-binary.post('/rpc', name='rpc', responses={200: BINARY_RESULT[200] | {'headers': {
-    'Yonder-Original': {'schema': {'const': 'true'}, 'description': 'Authenticated original instead of JSON'}}}})(encrypted)
-binary.put('/rpc', name='rpc-upload', openapi_extra=body_schema())(encrypted_upload)
-
-
 
 
 def error(status, code, hint=None):
@@ -429,9 +441,11 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     async def internal(request, exc):
         return error(500, 'internal_error')
 
-    app.router.route_class = AdmittedRoute
-    app.post('/rpc/stream' if encrypted else '/v1/relay-stream', name='rpc-stream' if encrypted else 'relay-stream',
-             response_class=Response, responses=BINARY_RESULT | STREAM_ERRORS, tags=['relay'])(records)
+    streams = APIRouter(route_class=AdmittedRoute, tags=['relay'], default_response_class=Response,
+                        responses=BINARY_RESULT | STREAM_ERRORS)
+    streams.post('/rpc/stream' if encrypted else '/v1/relay-stream',
+                 name='rpc-stream' if encrypted else 'relay-stream')(records)
+    app.include_router(streams)
     if encrypted:
         app.include_router(binary)
     else:

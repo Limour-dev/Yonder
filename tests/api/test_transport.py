@@ -258,6 +258,21 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, article = await exchange(self.plain.app, '/v1/article', encode(query), headers)
         self.assertEqual((status, article['body']), (200, 'text'))
 
+    async def test_multipart_proof_precedes_validation_and_original(self):
+        headers = await self.headers('upload-chat', {'body': 'a' * 64}, 'signed-upload')
+        for metadata, expected in [(b'{"body":"tampered"}', (401, 'unauthorized')),
+                                   (b'{"body":"first","body":"second"}', (400, 'invalid_json'))]:
+            body = multipart(metadata, b'original')
+            prefix = body.split(b'Content-Disposition: form-data; name="original"')[0]
+            blocks = iter([dict(type='http.request', body=prefix, more_body=True)])
+
+            async def metadata_only():
+                return next(blocks)
+
+            status, reply = await exchange(self.plain.app, '/v1/chat', body, headers | MULTIPART,
+                                           method='PUT', receive=metadata_only)
+            self.assertEqual((status, reply['error']), expected)
+
     async def test_original_inputs_rejected_before_streaming(self):
 
         vote = dict(poll_id='0000000000000001', choice='yes', share_with_group=True)

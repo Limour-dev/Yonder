@@ -136,6 +136,30 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             reply.validate_python(dict(data, events=[dict(kind='discussion', message_id=ref)]))
 
+    def check_refs(self, value, schemas):
+        # Every emitted schema reference must be resolvable from this export alone.
+        if isinstance(value, dict):
+            if '$ref' in value:
+                self.assertTrue(value['$ref'].startswith('#/components/schemas/'))
+                self.assertIn(value['$ref'].split('/')[-1], schemas)
+            for child in value.values():
+                self.check_refs(child, schemas)
+        elif isinstance(value, list):
+            for child in value:
+                self.check_refs(child, schemas)
+
+    def check_form(self, api, put, metadata, original):
+        body = put['requestBody']
+        self.assertTrue(body['required'])
+        content = body['content']['multipart/form-data']
+        self.assertEqual(content['encoding'], {'metadata': {'contentType': metadata},
+                                              'original': {'contentType': original}})
+        form = api['components']['schemas'][content['schema']['$ref'].split('/')[-1]]
+        self.assertFalse(form['additionalProperties'])
+        self.assertCountEqual(form['required'], ['metadata', 'original'])
+        self.assertEqual(form['properties']['original']['format'], 'binary')
+        return form['properties']
+
     def check_originals(self, api):
         models = api['components']['schemas']
         originals = {name: op.upload for name, op in OPERATIONS.items() if op.upload}
@@ -147,11 +171,17 @@ class Contract(unittest.TestCase):
                 if name in originals:
                     put = methods['put']
                     self.assertEqual(put['operationId'], 'upload-' + name)
-                    content = put['requestBody']['content']['multipart/form-data']
-                    metadata = content['schema']['properties']['metadata']
+                    self.assertEqual(put['security'], post['security'])
+                    self.assertEqual(put['parameters'], post['parameters'])
+                    form = self.check_form(api, put, 'application/json', 'text/plain')
+                    metadata = models[form['metadata']['$ref'].split('/')[-1]]
+                    # The digest constraint narrows the entire POST schema, even a
+                    # discriminated union. Discover the field without a protocol table.
+                    base = post['requestBody']['content']['application/json']['schema'].copy()
+                    base.pop('title', None)
                     field = originals[name]
-                    self.assertIn(field, metadata['required'])
-                    self.assertEqual(metadata['properties'][field]['pattern'], '^[0-9a-f]{64}$')
+                    digest = {'type': 'string', 'format': 'sha256', 'pattern': '^[0-9a-f]{64}$'}
+                    self.assertEqual(metadata, base | {'required': [field], 'properties': {field: digest}})
                 if name.startswith('download-'):
                     ref = post['requestBody']['content']['application/json']['schema']['$ref']
                     query = models[ref.split('/')[-1]]['properties']['query']
@@ -179,16 +209,16 @@ class Contract(unittest.TestCase):
         rpc = create_app(encrypted=True)
         for app in (plain, rpc):
             for route in app.routes:
-                if isinstance(route, APIRoute):
+                if isinstance(route, APIRoute) and route.include_in_schema:
                     self.assertTrue(inspect.iscoroutinefunction(route.endpoint), route.path)
+                    self.assertIsNotNone(route.body_field, route.path)
                     if route.name in OPERATIONS:
-                        self.assertIsNotNone(route.body_field, route.path)
                         self.assertIsNotNone(route.response_model, route.path)
                     self.assertEqual(route.unique_id, route.name)
         api = plain.openapi()
         models = api['components']['schemas']
         for schema in models.values():
-            if 'properties' in schema:
+            if schema.get('type') == 'object':
                 self.assertFalse(schema['additionalProperties'])
         protocol = api['paths']['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
         parameters = models[protocol['$ref'].split('/')[-1]]['properties']
@@ -200,10 +230,11 @@ class Contract(unittest.TestCase):
         encrypted = rpc.openapi()
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge', '/rpc/stream'})
         for document in (api, encrypted):
+            self.check_refs(document, document['components']['schemas'])
             names = [op['operationId'] for path in document['paths'].values() for op in path.values()]
             self.assertEqual(len(names), len(set(names)))
-        upload = api['paths']['/v1/publish-article']['put']
-        self.assertIn('multipart/form-data', upload['requestBody']['content'])
+        binary = 'application/octet-stream'
+        self.check_form(encrypted, encrypted['paths']['/rpc']['put'], binary, binary)
         for path in ('/v1/guest-article', '/v1/article/original'):
             self.assertIn('text/plain', api['paths'][path]['post']['responses']['200']['content'])
         for document, path in ((api, '/v1/relay-stream'), (encrypted, '/rpc/stream'), (encrypted, '/rpc')):

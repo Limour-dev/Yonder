@@ -48,6 +48,9 @@ class Admission:
         self.reserved = 0
 
     def check(self, request):
+        path = request.url.path.encode()
+        if request.scope.get('raw_path', path) != path or request.query_params:
+            raise Problem('not_found', 'use the operation path without a query', 404)
         node = request.app.state.endpoints
         headers = request.headers
         address, trusted = node.source(request)

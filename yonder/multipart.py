@@ -1,4 +1,8 @@
 """Ordered two-part streams. Never ask Starlette to spool a file before authentication."""
+from collections.abc import AsyncIterator
+from typing import Annotated
+
+from pydantic import BaseModel, WithJsonSchema
 from python_multipart import MultipartParser
 from python_multipart.multipart import parse_options_header
 from python_multipart.exceptions import MultipartParseError
@@ -8,21 +12,27 @@ from .store import Problem
 
 MEDIA = 'multipart/form-data'
 BINARY = 'application/octet-stream'
+PLAIN = {'metadata': 'application/json', 'original': 'text/plain'}
+ENCRYPTED = dict.fromkeys(PLAIN, BINARY)
 INVALID = ('invalid_multipart', 'send metadata then original with a closing boundary')
 
 
-def body_schema(schema=None):
-    metadata, original = ('application/json', 'text/plain') if schema else (BINARY, BINARY)
-    binary = {'type': 'string', 'format': 'binary'}
-    return {'requestBody': {'required': True, 'content': {MEDIA: {
-        'schema': {'type': 'object', 'additionalProperties': False, 'required': ['metadata', 'original'],
-                   'properties': {'metadata': schema or binary, 'original': binary}},
-        'encoding': {'metadata': {'contentType': metadata}, 'original': {'contentType': original}},
-    }}}}
+class Upload[T](BaseModel, strict=True, extra='forbid', arbitrary_types_allowed=True):
+    """Ordered form. Only metadata is buffered; original is consumed after authorization."""
+    metadata: T
+    original: Annotated[AsyncIterator[bytes], WithJsonSchema({'type': 'string', 'format': 'binary'})]
+
+
+def encoding(*, encrypted=False):
+    # FastAPI derives the form schema but not the MIME type of each part.
+    types = ENCRYPTED if encrypted else PLAIN
+    fields = {name: {'contentType': media} for name, media in types.items()}
+    return {'requestBody': {'content': {MEDIA: {'encoding': fields}}}}
 
 
 async def parts(request, encrypted=False):
     """Yield metadata once; suspend until the caller admits the original."""
+    fields = tuple((ENCRYPTED if encrypted else PLAIN).items())
     _, params = parse_options_header(request.headers['content-type'])
     boundary = params.get(b'boundary', b'')
     if not 1 <= len(boundary) <= 70:  # RFC 2046, bounds parser lookbehind
@@ -48,9 +58,9 @@ async def parts(request, encrypted=False):
             raise Problem(*INVALID)
         kind, options = parse_options_header(headers.get(b'content-disposition', b''))
         media, params = parse_options_header(headers.get(b'content-type', b''))
-        expected = BINARY.encode() if encrypted else (b'application/json' if part == 1 else b'text/plain')
-        if (kind != b'form-data' or options.get(b'name') != (b'metadata' if part == 1 else b'original')
-                or media.lower() != expected or params.get(b'charset', b'utf-8').lower() != b'utf-8'
+        field, expected = fields[part - 1]
+        if (kind != b'form-data' or options.get(b'name') != field.encode()
+                or media.lower() != expected.encode() or params.get(b'charset', b'utf-8').lower() != b'utf-8'
                 or b'content-transfer-encoding' in headers or b'content-encoding' in headers):
             raise Problem(*INVALID)
         headers.clear()

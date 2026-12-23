@@ -48,8 +48,9 @@ The node does not receive the encryption key.
 
 For large originals use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
 Send multipart/form-data, metadata (application/json) first and original (text/plain UTF-8) second.
-Replace the operation's text field with lowercase SHA256 hex of those exact bytes. Sign this
-object with the PUT operationId. Retries, including after a lost response, use the same key and original.
+The metadata schema adds a required `format: sha256` field to the POST constraints: replace that
+field's text with lowercase SHA256 hex of those exact bytes. Sign the metadata with the PUT operationId.
+Retries, including after a lost response, use the same key and original.
 When a JSON result contains {{source,size}} instead of text, find `download-<operationId>` in this
 document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
 sign the whole object with the download operationId or use a bearer token. Visibility is checked
@@ -1213,7 +1214,9 @@ def adapter(model):
 
 @cache
 def upload_input(action, model, field):
-    digest = adapter(Digest)
+    # In OpenAPI 3.1 these constraints apply alongside the POST schema, including
+    # its alternatives. A normally optional original is mandatory for a PUT.
+    digest = adapter(Annotated[Digest, Field(json_schema_extra={'format': 'sha256'})])
 
     def check(data):
         digest.validate_python(data.get(field))
@@ -1222,7 +1225,7 @@ def upload_input(action, model, field):
     metadata = Annotated[model, AfterValidator(check), Field(json_schema_extra={
         'required': [field], 'properties': {field: digest.json_schema()},
     })]
-    return TypeAliasType('Upload' + action.title().replace('-', ''), metadata)
+    return TypeAliasType('Metadata' + action.title().replace('-', ''), metadata)
 
 
 class Download[T](BaseModel, strict=True, extra='forbid'):

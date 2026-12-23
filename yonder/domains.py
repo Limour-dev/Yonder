@@ -33,6 +33,9 @@ class Operation:
     def readable(self):
         return self.access in (Access.READ, Access.WAIT)
 
+    def metadata(self, action):
+        return q.upload_input(action, self.input, self.upload)
+
     @property
     def key(self):
         if self.readable:
