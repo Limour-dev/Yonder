@@ -7,6 +7,8 @@ from .store import MAX_G, Problem
 
 MAX_DURATION = 2**31 - 1  # positive signed 32-bit seconds; not a policy default
 PAGE_SIZE = 20
+WAIT_SECONDS = 10
+CHAT_PREVIEW = 10
 
 
 def cursor_field(action, data, fields):

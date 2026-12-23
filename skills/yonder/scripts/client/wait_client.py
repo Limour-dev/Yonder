@@ -6,6 +6,7 @@ import re
 from time import monotonic, sleep
 
 from . import client_rpc
+from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
 from .common import encode, valid_id
 from .transport import TransportError, encrypted_request, request
@@ -54,7 +55,7 @@ class WaitSession:
         while True:
             now = monotonic()
             remaining = max(0, deadline - now)
-            seconds = 0 if 'baseline' in query else min(10, ceil(remaining))
+            seconds = 0 if 'baseline' in query else min(WAIT_SECONDS, ceil(remaining))
             timeout = seconds + 5  # I/O allowance for the initial poll, including --timeout 0.
             if (reconnected or resigned) and remaining:
                 seconds = min(seconds, int(remaining))
@@ -82,8 +83,8 @@ class WaitSession:
                 resigned = True
                 continue
             if (self._https and not used_token and status == 200 and type(ttl) is int and ttl > 0
-                    and isinstance(token, str) and re.fullmatch('[A-Za-z0-9_-]{43}', token)):
-                self._token, self._expires = token, monotonic() + min(900, ttl)
+                    and isinstance(token, str) and re.fullmatch(TOKEN_PATTERN, token)):
+                self._token, self._expires = token, monotonic() + min(SESSION_TTL, ttl)
             return client_rpc.complete((self._port, self._origin, self._public, self._member), 'wait', status, result)
 
     def poll(self, query, deadline):

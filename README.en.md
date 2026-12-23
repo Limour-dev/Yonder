@@ -85,7 +85,7 @@ Open the [shared web client](https://yonder-c9p.pages.dev/). It defaults to the 
 
 Serve `web/` unchanged at any trusted HTTPS site or subdirectory. For local use, run `python3 -m http.server --bind 127.0.0.1 --directory web 8000`. No domain registration or URL rewrites are needed. The JSON API supports cross-origin requests from HTTPS and loopback pages without cookies; member access still requires a signature or read session. **Only open `member.key` on a site you trust**: its JavaScript can access the unlocked key.
 
-Each client ships its own bindings generated from FastAPI OpenAPI. Neither needs server source or a runtime documentation fetch. For parallel development, export read-only documents from one stable revision without guild data or keys, or save `/openapi.json` from each corresponding service:
+`yonder/` defines the API first. Web and Skill follow independently. Only FastAPI's OpenAPI documents cross this boundary, not source, models or runtime dependencies. Run `python3 -m tests tests/api` to check the server on its own. Export read-only documents from one revision without guild data or keys, or save `/openapi.json` from each corresponding service:
 
 ```sh
 spec=$(mktemp -d)
@@ -93,7 +93,7 @@ python3 -m yonder.api > "$spec/api.json"
 python3 -m yonder.api --rpc > "$spec/rpc.json"
 ```
 
-Run only the command for the client you own. Each generator uses the Python standard library and writes only its own bindings. Add `--check` to verify without writing. Clients opt into new operations independently. Keep published operation IDs, paths, authentication, fields and semantics compatible; version breaking changes separately.
+Web needs only the JSON API document; Skill also needs RPC. Run only the command for the client you own. Each generator uses the Python standard library and writes only its own bindings. Neither client fetches docs at runtime. Add `--check` to detect stale bindings without writing. Adopt new operations as needed. If an API change breaks generation or integration, update the affected client's generator, calls and tests against the new documents rather than adding server branches for old clients.
 
 ```sh
 python3 web/generate_api.py "$spec/api.json"

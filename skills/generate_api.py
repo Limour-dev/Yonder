@@ -51,11 +51,26 @@ def generate(api, rpc):
     encrypted = rpc['x-yonder']
     paths = {k: path for k, (path, _) in plain.items()}
     ops = {k: post for k, (_, post) in plain.items()}
-    # Only a signed operation explicitly accepting a session may receive a bearer.
-    reads = sorted(k for k, op in ops.items() if {'MemberProof': []} in op.get('security', [])
-                   and {'ReadSession': []} in op['security'])
-    writes = sorted(k for k, op in ops.items() if op.get('security') == [{'MemberProof': []}]
-                    and any(p['in'] == 'header' and p['required'] for p in op.get('parameters', [])))
+    schemes = api['components']['securitySchemes']
+    proof, = ops['post']['security']
+    session, = ops['end-session']['security']
+    proof_name, = proof
+    session_name, = session
+    auth = schemes[proof_name]
+    if (auth['type'] != 'apiKey' or auth['in'] != 'header' or schemes[session_name].get('scheme') != 'bearer'
+            or auth['name'].lower() != 'authorization'):
+        raise ValueError('unsupported authentication scheme')
+    reads, writes = [], []
+    for name, op in ops.items():
+        if name in {'challenge', 'end-session', 'relay'}:
+            continue
+        security = op.get('security', [])
+        if security == [proof]:
+            writes.append(name)
+        elif security in ([proof, session], [session, proof]):
+            reads.append(name)
+        else:
+            raise ValueError(f'unsupported authentication for {name}')
     originals = {k: op['x-original'] for k, op in ops.items() if 'x-original' in op}
     cursors = {k: op['x-cursor'] for k, op in ops.items() if 'x-cursor' in op}
 
@@ -64,25 +79,38 @@ def generate(api, rpc):
             return api['components']['schemas'][schema['$ref'].removeprefix('#/components/schemas/')]
         return schema
 
-    def request(action):
-        schema = resolve(ops[action]['requestBody']['content']['application/json']['schema'])
-        # Signed requests can have a packet variant. Neither its position nor model names are public API.
+    def model(action, *, response=False):
+        op = ops[action]
+        body = op['responses']['200'] if response else op['requestBody']
+        schema = resolve(body['content']['application/json']['schema'])
+        # Select the normal shape, not an upload or a continuation frame.
         if 'properties' in schema:
             return schema
         variants = map(resolve, schema.get('anyOf') or schema['oneOf'])
-        regular, = (s for s in variants if 'packet' not in s.get('required', []))
+        regular, = (s for s in variants if ('node_id' in s['required'] if response else 'packet' not in s.get('required', [])))
         return regular
 
-    candidates = sorted(k for k in writes if 'candidate_proof' in request(k).get('required', []))
-    keys = {p['name'] for k in writes for p in ops[k]['parameters'] if p['in'] == 'header' and p['required']}
-    key_header, = keys
+    def field(action, name, *, response=False):
+        return resolve(model(action, response=response)['properties'][name])
+
+    def pattern(schema):
+        return schema['pattern'].removeprefix('^').removesuffix('$')
+
+    candidates = sorted(k for k in writes if 'candidate_proof' in model(k).get('required', []))
+    keys = {(p['name'], pattern(p['schema'])) for k in writes for p in ops[k]['parameters']
+            if p['in'] == 'header' and p['required']}
+    (key_header, key_pattern), = keys
     stream_header, = binary['rpc'][1]['parameters']
-    auth = api['components']['securitySchemes']['MemberProof']['name']
-    challenge = resolve(ops['challenge']['responses']['200']['content']['application/json']['schema'])
-    wire = {'AUTH_HEADER': auth, 'KEY_HEADER': key_header, 'MAX_BODY': spec['maxBody'], 'CHUNK_BYTES': spec['chunkBytes'],
+    chat = field('lobby', 'chat_limit')
+    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'MAX_BODY': spec['maxBody'], 'CHUNK_BYTES': spec['chunkBytes'],
             'PROOF_SCHEME': spec['proofScheme'], 'SIGNATURE_DOMAIN': spec['signatureDomain'], 'ORIGINAL_FIELDS': originals,
-            'INVITE_ALPHABET': spec['inviteAlphabet'], 'INVITE_PATTERN': spec['invitePattern'], 'ID_PATTERN': spec['idPattern'],
-            'CHALLENGE_PATTERN': challenge['properties']['challenge']['pattern']}
+            'INVITE_ALPHABET': spec['inviteAlphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
+            'ID_PATTERN': pattern(field('wait', 'node_id', response=True)),
+            'CHALLENGE_PATTERN': field('challenge', 'challenge', response=True)['pattern'],
+            'WAIT_SECONDS': int(field('wait', 'timeout_seconds')['maximum']),
+            'TOKEN_PATTERN': field('wait', 'access_token', response=True)['pattern'],
+            'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
+            'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
                      PORT=spec['port'], MAX_REPLY=spec['maxReply'], MAX_FRAME=encrypted['maxFrame'],
                      REQUEST=encrypted['requestDomain'].encode(), RESPONSE=encrypted['responseDomain'].encode(),
@@ -90,15 +118,17 @@ def generate(api, rpc):
                      RELAY_HEADER=stream_header['name'], RELAY_INFO=spec['relayDomain'].encode(),
                      STREAM_OPERATIONS=tuple(spec['streamOperations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidatePrefix'], MEMORY_PREFIX=spec['memoryPrefix'],
-                     SEALED_PREFIX=spec['sealedPrefix'], KEY_PATTERN=spec['keyPattern'],
-                     ID_ROLES=tuple(spec['idRoles']), ID_CURSORS=cursors, COMMUNICATION=tuple(spec['communication']),
-                     OPPORTUNITY_REASONS=tuple(spec['opportunityReasons']), DISCUSSION=tuple(spec['discussion']),
-                     ARTICLE_RELATIONS=tuple(spec['articleRelations']))
+                     SEALED_PREFIX=spec['sealedPrefix'], KEY_PATTERN=key_pattern,
+                     ID_ROLES=tuple(spec['idRoles']), ID_CURSORS=cursors,
+                     COMMUNICATION=tuple(sorted(field('post', 'communication')['properties'])),
+                     OPPORTUNITY_REASONS=tuple(field('opportunities', 'reason')['enum']),
+                     DISCUSSION=tuple(field('discussions', 'kind')['enum']),
+                     ARTICLE_RELATIONS=tuple(field('article-relations', 'relation')['enum']))
     py = [f'# {STAMP}']
     for name, value in constants.items():
         py.append(f'{name} = {pformat(value, width=110, compact=True)}')
     for name, values in [('WRITES', writes), ('READ_ACTIONS', reads)]:
-        py.append(f'{name} = frozenset({pformat(values, width=100, compact=True)})')
+        py.append(f'{name} = frozenset({pformat(sorted(values), width=100, compact=True)})')
     return '\n'.join(py) + '\n'
 
 

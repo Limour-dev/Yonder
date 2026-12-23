@@ -13,8 +13,11 @@ from . import common
 from .contract import Digest, Identifier as ID, WITH_ACCOUNT
 from .domains import BY_ACTION
 from .identity import KEY_CHANGES
+from .sessions import TOKEN_PATTERN, TTL
 
 Time = Annotated[str, Field(json_schema_extra={'format': 'date-time'})]
+AccessToken = Annotated[str, Field(pattern=f'^{TOKEN_PATTERN}$')]
+SessionLifetime = Annotated[int, Field(gt=0, le=TTL, description='Read session lifetime in seconds')]
 
 
 class OriginalRef(TypedDict):
@@ -32,15 +35,15 @@ class ReplyPart(TypedDict):
     inline: dict
     size: int
     reply_part: str
-    access_token: NotRequired[str]
-    expires_in: NotRequired[int]
+    access_token: NotRequired[AccessToken]
+    expires_in: NotRequired[SessionLifetime]
 
 
 @with_config(strict=True, extra='forbid')
 class PacketProgress(TypedDict):
     packet_offset: int
-    access_token: NotRequired[str]
-    expires_in: NotRequired[int]
+    access_token: NotRequired[AccessToken]
+    expires_in: NotRequired[SessionLifetime]
 
 
 @with_config(strict=True, extra='forbid')
@@ -93,9 +96,10 @@ Periods = projection('Periods', duration_seconds=int, review_seconds=int, fallba
                      reopen_seconds=int, appeal_seconds=int)
 Rules = projection('Rules', contract=Periods, lease_days=int, renewal_days=int)
 MESSAGE = dict(message_id=ID, room_id=ID, body=str, sender=ID, seq=int, sent_at=Time,
+               name=str, profile_published=bool, preview=str, truncated=bool,
                reply_to_id=ID | None, attempt_id=ID | None, original_refs=Refs)
 Message = projection('Message', **MESSAGE)
-Room = projection('Room', room_id=ID, kind=str, unread=int, read_seq=int,
+Room = projection('Room', room_id=ID, kind=str, title=str | None, seq=int, unread=int, read_seq=int,
                   members=list[projection('RoomMember', member_id=ID, name=str)])
 Conversation = projection('Conversation', room=Room, items=list[Message], unread_ids=list[ID], remaining=int,
                           peer_id=ID, member_id=ID, as_of=Time, recent_ids=list[ID], sent_ids=list[ID],
@@ -110,7 +114,7 @@ Citation = projection('Citation', number=int, cite_id=ID, cite_post_id=ID | None
                       relation=str, cite_status=str, source_author_id=ID | None, source_title=str | None,
                       paragraph=int | None)
 SHELF = dict(article_id=ID, title=str, published_at=Time, author=ID, guest_readable=bool,
-             discussion_count=int, reply_count=int)
+             discussion_count=int, reply_count=int, last_discussion_at=Time | None)
 TOPIC = dict(article_id=ID, discussion_id=ID, kind=str, article_author_id=ID | None, article_status=str)
 DiscussionPost = projection('DiscussionPost', post_id=ID, discussion_id=ID, author=ID, posted_at=Time,
                             withdrawn=bool, body=str, original_refs=Refs, paragraph=int | None,
@@ -155,7 +159,8 @@ RESULTS = {
                  status=Literal['baseline', 'timeout', 'changed'], chat=Chat, context=Conversation | None),
     'show': dict(**TASK, criteria=str), 'post': TASK,
     'article': dict(**SHELF, body=str, paragraph_count=int, paragraph=int, citations=list[Citation], draft_sources=list[dict]),
-    'search': dict(items=list[projection('SearchHit', **SHELF, seq=int, excerpt=str, matched_paragraph=int | None)]),
+    'search': dict(items=list[projection('SearchHit', **SHELF, seq=int, excerpt=str, matched_paragraph=int | None,
+                                         cite_status=Literal['none', 'published', 'mixed', 'withdrawn'])]),
     'article-access': dict(article_id=ID, guest_readable=bool),
     'publish-article': dict(article_id=ID, published=bool), 'article-draft': dict(cite_id=ID, cite_post_id=ID),
     'article-relations': dict(article_id=ID, author=ID, citations=list[Citation], draft_sources=list[dict],
@@ -175,7 +180,8 @@ RESULTS = {
     'discussion-post': dict(**TOPIC, post=DiscussionPost),
     'discussions': dict(items=list[projection('Topic', **TOPIC, last_post_id=ID, last_post_at=Time, author=ID,
                                               reply_count=int, withdrawn=bool, excerpt=str)]),
-    'context': dict(context=Conversation), 'inbox': dict(items=list[Room]),
+    'context': dict(context=Conversation),
+    'inbox': dict(items=list[Room], total_unread=int, discussion_unread=int, revision_unread=int),
     'message': MESSAGE, 'messages': dict(items=list[Message], quotes=list[Message], room=Room | None),
     'memory': dict(member_id=ID, usage=projection('Usage', items=int, used_bytes=int), anchor_id=ID | None,
                    retained=int, items=list[projection('Memory', seq=int, memory_id=ID, created_at=Time,
@@ -232,7 +238,7 @@ RESULTS = {
 def response_model(action):
     fields = dict(node_id=Required[ID], guild_id=Required[ID], currency=str, policy=str, **RESULTS[action])
     if action in common.READ_ACTIONS:
-        fields.update(access_token=str, expires_in=int, original_refs=Refs)
+        fields.update(access_token=AccessToken, expires_in=SessionLifetime, original_refs=Refs)
         if 'before' in BY_ACTION[action].FIELDS[action]:
             fields['next_before'] = ID | None if action in common.ID_CURSORS else int | str | None
     elif action != 'relay':

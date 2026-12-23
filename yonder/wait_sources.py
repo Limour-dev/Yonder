@@ -2,7 +2,7 @@
 
 from . import social, spaces
 from .common import valid_id
-from .parameters import check_fields
+from .parameters import WAIT_SECONDS, check_fields
 from .store import MAX_G, PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
 
@@ -36,7 +36,7 @@ def validate(action, data, key):
             reserved += 1
         if not reserved or 'sources' in data:
             fields['sources'] = wait_sources
-    check_fields(data, fields, bounds={'timeout_seconds': (0, 10)})
+    check_fields(data, fields, bounds={'timeout_seconds': (0, WAIT_SECONDS)})
 
 
 def wait_baseline(sources):

@@ -37,6 +37,11 @@ INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 INVITE_PATTERN = '[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}'
 ID_PATTERN = '[0-7][0-9a-f]{15}'
 CHALLENGE_PATTERN = '^[0-9a-f]{64}$'
+WAIT_SECONDS = 10
+TOKEN_PATTERN = '^[A-Za-z0-9_-]{43}$'
+SESSION_TTL = 900
+CHAT_LIMIT = 20
+CHAT_DEFAULT = 10
 PATHS = {'abandon': '/v1/abandon',
  'accept': '/v1/accept',
  'appeal': '/v1/appeal',
@@ -228,7 +233,7 @@ ID_CURSORS = {'article-relations': 'article_id',
  'space-offers': 'offer_id',
  'space-polls': 'poll_id',
  'spaces': 'membership_id'}
-COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
+COMMUNICATION = ('collaboration_window', 'contact_method', 'expected_duration', 'offline_plan', 'response_expectation')
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 ARTICLE_RELATIONS = ('citation', 'revision', 'response')

@@ -1,6 +1,7 @@
 // Transport owns the challenge, read session and structured frames, not the signing key.
 import {b64, encode} from './identity.js';
-import {AUTH_HEADER, CHALLENGE_PATTERN, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS, READ_ACTIONS, WRITE_ACTIONS} from './api-generated.js';
+import {AUTH_HEADER, CHALLENGE_PATTERN, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS,
+        READ_ACTIONS, SESSION_TTL, TOKEN_PATTERN, WRITE_ACTIONS} from './api-generated.js';
 
 async function authorize(origin, sign, action, data, key, signal) {
   const response = await post(origin, 'challenge', {}, undefined, undefined, signal);
@@ -42,7 +43,8 @@ export function memberSession({origin, sign}) {
       const response = await post(origin, action, input, proof, key, signal);
       const {access_token, expires_in, ...result} = await response.json();
       signal.throwIfAborted();
-      if (issue && response.ok && access_token) {
+      if (issue && response.ok && typeof access_token === 'string' && new RegExp(TOKEN_PATTERN).test(access_token)
+          && Number.isInteger(expires_in) && expires_in > 0 && expires_in <= SESSION_TTL) {
         token = access_token;
         expires = start + expires_in * 1000;
       }

@@ -3,7 +3,7 @@
 from . import (arbitration, attempts, bounties, delegation, moderation, names, opportunities,
                polls, social, spaces, task_state)
 from .common import DAY_MS
-from .parameters import PAGE_SIZE, check_fields
+from .parameters import CHAT_PREVIEW, PAGE_SIZE, check_fields
 from .store import wallet
 
 FIELDS = {'me': {}, 'lobby': {}}
@@ -79,4 +79,4 @@ def query(db, actor, action, data, now, task_page, *, credential):
                        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                        'work': opportunities.work_summary(db, actor, now),
                        'review_windows': attempts.review_windows(db, actor, now, identity),
-                       'chat': social.preview(db, actor, now, data.get('chat_limit', 10))}
+                       'chat': social.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW))}

@@ -1,5 +1,6 @@
 import {$} from './ui.js';
 import {chatRead, member} from './runtime.js';
+import {WAIT_SECONDS} from './api-generated.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
 let controller, timer;
@@ -37,7 +38,7 @@ export function watchChat(page, unread, update) {
     const source = room_id ? {sources: [{room_id, after}]} : {public_after: after};
     let change, next;
     try {
-      change = await chatRead('wait', {...source, timeout_seconds: 10}, signal);
+      change = await chatRead('wait', {...source, timeout_seconds: WAIT_SECONDS}, signal);
       if (signal.aborted) return;
       if (change.status === 'changed') {
         next = unread ? await chatRead('unread', target, signal)

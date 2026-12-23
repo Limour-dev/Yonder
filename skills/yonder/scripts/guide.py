@@ -3,6 +3,8 @@
 import argparse
 from pathlib import Path
 
+from .client.api_generated import CHAT_DEFAULT, CHAT_LIMIT
+
 
 class Trail:
     """Intent aliases, guardrail and short reading paths; arguments come from argparse."""
@@ -288,7 +290,7 @@ NOTES = {
     '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
-    '--chat-limit': '公屏摘录 0 到 20 条。大厅手札默认 2 条，--brief 默认不带，原件默认 10 条。',
+    '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅手札默认 2 条，--brief 默认不带，原件默认 {CHAT_DEFAULT} 条。',
     '--detail': '读完整原件，也可放在动作前。',
     '--peek': '只查看，不标读。节选可用 --detail 看全文。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',

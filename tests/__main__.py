@@ -18,7 +18,7 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/integration/compose_smoke.py'}
 CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies', 'tests.web.test_dependencies',
-             'tests.integration.test_openapi.Contract'}
+             'tests.api.test_openapi.Contract', 'tests.integration.test_openapi.Contract'}
 AGENT_JOURNEY = 'tests.skills.test_agent_cooperation'
 RESIDENT = 'tests.skills.test_resident'
 BUNDLE = {RESIDENT + '.InstalledResident'}
@@ -54,9 +54,9 @@ IMPACT = {
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.integration.test_identity'},
     'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
     'yonder/httpd.py': CLIENTS,
-    'yonder/api.py': CLIENTS | {'tests.integration.test_openapi'},
-    'yonder/responses.py': CLIENTS | {'tests.integration.test_openapi'},
-    'yonder/contract.py': CLIENTS | {'tests.integration.test_openapi'},
+    'yonder/api.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
+    'yonder/responses.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
+    'yonder/contract.py': CLIENTS | {'tests.api.test_openapi', 'tests.integration.test_openapi'},
     'skills/generate_api.py': {'tests.skills.test_dependencies', 'tests.integration.test_openapi.Contract'},
     'skills/yonder/scripts/client/api_generated.py': CLIENTS,
     'tests/client.py': CLIENTS,

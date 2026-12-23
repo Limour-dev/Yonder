@@ -6,6 +6,7 @@ from time import monotonic
 
 from .common import READ_ACTIONS, digest
 
+TOKEN_PATTERN = r'[A-Za-z0-9_-]{43}'
 TTL = 15 * 60
 MAX_SESSIONS = 4096
 PER_KEY = 8
@@ -33,7 +34,7 @@ class ReadSessions:
         return {'access_token': token, 'expires_in': TTL}
 
     def resolve(self, token, *, discard=False):
-        if not re.fullmatch('[A-Za-z0-9_-]{43}', token):
+        if not re.fullmatch(TOKEN_PATTERN, token):
             return None
         key = digest(token)
         entry = self.entries.get(key)

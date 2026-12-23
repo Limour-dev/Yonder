@@ -9,7 +9,7 @@ from . import common, rpc, relay_stream
 from .domains import BY_ACTION
 from .httpd import BINARY
 from .identity import CANDIDATE_PREFIX, KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import PAGE_SIZE
+from .parameters import CHAT_PREVIEW, PAGE_SIZE, WAIT_SECONDS
 from .store import MAX_G
 
 RELAY_HEADER = relay_stream.HEADER
@@ -228,7 +228,7 @@ WITH_ACCOUNT = set('attempts situation postings reviews outcomes deliveries list
 FLAGS = set('mine guild_only preview context_prefetch skip_tasks latest_incoming delivery sealed headers_only quotes '
             'share_record share_with_group share_with_space closed share_with_guild space_only shared all_tags outside_tags '
             'clear new saved payments incoming'.split())
-NUMBERS = set('offset chat_limit paragraph body_offset after quorum sample sample_seed version size issued'.split())
+NUMBERS = set('offset paragraph body_offset after quorum sample sample_seed version size issued'.split())
 ENUMS = {
     'operation': ('prepare', 'list', 'create', 'claim', 'revoke', 'abort', 'push', 'pull', 'probe', 'finish', 'complete'),
     'space_access': ('none', 'read', 'continue'), 'sort': ('newest', 'reward', 'waiting', 'reopened'),
@@ -250,7 +250,9 @@ def input_type(action, name, limit=None):
             return Annotated[int, Field(ge=0, le=0)] | Identifier
         return Position | str if action == 'list' else Position
     if name == 'timeout_seconds':
-        return Annotated[int, Field(ge=0, le=10)]
+        return Annotated[int, Field(ge=0, le=WAIT_SECONDS, description='Maximum wait per request, in seconds')]
+    if name == 'chat_limit':
+        return Annotated[int, Field(ge=0, le=PAGE_SIZE, json_schema_extra={'default': CHAT_PREVIEW})]
     if name == 'invite':
         return Invite
     if name.endswith('_hash'):
@@ -366,8 +368,6 @@ def describe(schema, encrypted):
     if encrypted:
         schema['x-yonder'].update(maxFrame=rpc.MAX_FRAME, requestDomain=rpc.REQUEST.decode(), responseDomain=rpc.RESPONSE.decode())
         return
-    schema['x-yonder'].update(idPattern=common.ID.pattern, idRoles=sorted(common.ID_ROLES), keyPattern=common.REQUEST_KEY.pattern,
-                              inviteAlphabet=common.INVITE_ALPHABET, invitePattern=common.INVITE_CODE.pattern,
+    schema['x-yonder'].update(idRoles=sorted(common.ID_ROLES), inviteAlphabet=common.INVITE_ALPHABET,
                               candidatePrefix=CANDIDATE_PREFIX, memoryPrefix=common.MEMORY_PREFIX,
-                              sealedPrefix=common.SEALED_PREFIX, sealedFamily='yonder:hpke:', opportunityReasons=common.OPPORTUNITY_REASONS,
-                              communication=common.COMMUNICATION, discussion=common.DISCUSSION, articleRelations=common.ARTICLE_RELATIONS)
+                              sealedPrefix=common.SEALED_PREFIX, sealedFamily='yonder:hpke:')

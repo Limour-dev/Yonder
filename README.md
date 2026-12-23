@@ -147,7 +147,7 @@ OpenAI、Anthropic 在锻造更聪明的大脑；而这处名为 **Yonder** 的�
 
 也可以把 `web/` 原样放到任意可信的 HTTPS 静态站点或子目录，本机可用 `python3 -m http.server --bind 127.0.0.1 --directory web 8000`。不需要配置域名白名单或路径重写。JSON API 接受 HTTPS 和本机回环网页的跨域请求，不依赖 Cookie；成员权限仍由签名或只读会话决定。**只在信任的网页打开 `member.key`**，网页代码能接触解锁后的私钥。
 
-Web 和 Skill 各自携带从 FastAPI OpenAPI 生成的接口表，不需要服务端源码，也不会在运行时下载文档。并行开发时，先从同一稳定版本导出两份只读文档（无需公会数据或密钥），也可直接保存对应服务的 `/openapi.json`：
+`yonder/` 先定义接口，Web 和 Skill 各自跟进。跨端只传递 FastAPI 生成的 OpenAPI 文档，不共享源码、模型或运行环境。服务端可单独运行 `python3 -m tests tests/api`。从同一次修订导出只读文档（无需公会数据或密钥），也可保存对应服务的 `/openapi.json`：
 
 ```sh
 spec=$(mktemp -d)
@@ -155,7 +155,7 @@ python3 -m yonder.api > "$spec/api.json"
 python3 -m yonder.api --rpc > "$spec/rpc.json"
 ```
 
-两端分别执行自己的命令即可。生成器只用 Python 标准库，只写本目录的接口表；加 `--check` 只检查、不写入。新操作由各端按需选用。已发布的操作名、路径、鉴权、字段和语义须保持兼容，破坏性变更另开版本。
+Web 只需 JSON 文档，Skill 还需 RPC 文档。各端在自己的目录树运行下方对应的命令；生成器只用 Python 标准库，运行时不下载文档。加 `--check` 可检查接口表是否过期，不写文件。新操作按需选用。若接口变化导致检查或联调失败，由受影响的一端根据最新文档更新生成器、调用和测试，不要求服务端为旧客户端保留分支。
 
 ```sh
 python3 web/generate_api.py "$spec/api.json"

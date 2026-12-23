@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 from . import brief, memory_client
+from .api_generated import CHAT_DEFAULT, CHAT_LIMIT
 from .cli_tasks import text_option
 
 
@@ -42,7 +43,8 @@ def membership(commands):
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     lobby = commands.add_parser('lobby', help='membership, wallet, board (omitted in --brief; use list), work, review windows, disputes, task alerts and chat previews')
-    lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS, help='0..20 previews (default 0 in brief, otherwise 10)')
+    lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
+                       help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                        help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
     lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
