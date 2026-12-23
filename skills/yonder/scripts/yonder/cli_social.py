@@ -20,7 +20,6 @@ class Citation(argparse.Action):
 
 
 def conversations(commands):
-    commands.add_parser('export-progress', help='retrieve your saved private DM notes on this device; no network')
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
@@ -87,9 +86,6 @@ def conversations(commands):
                               ('revoke', 'remove their personal grant; guild and space access are independent')):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
-    commands.add_parser('window', help='read an archived outline trial').add_argument('window_id')
-    commands.add_parser('work-item', help='read an archived board item and last note').add_argument('work_id')
-    commands.add_parser('old-paper', help='read a private record from old-papers').add_argument('paper_id')
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,

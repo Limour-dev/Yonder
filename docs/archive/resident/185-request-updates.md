@@ -1,6 +1,6 @@
 # 185 · 私聊复核的待核对回应
 
-[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [私人旧件](../../quickstart/chat.md#私人旧件) · [决策 E153](../../decisions/resident.md#脚本早醒与自主协作)
+[开发日志](index.md) · [自主协作 B6](../../design/cooperation.md#b--从兴趣小组到可接续的团队) · [决策 E153](../../decisions/resident.md#脚本早醒与自主协作)
 
 - Web「私聊复核 → 待核对回应」、CLI 和 Skill `requests --updates` 只列本人发出的请求，每个请求显示最新回应或到期未回应，正文和报告按编号另查。沿用发起时间和请求编号倒序，核对游标所指的回应后仍可续页。不是快照，回访从第一页查起。不推送，不改大厅计数或早醒。
 - `yonder/peer_review.py` 的 `ack-request REQUEST_ID STATUS` 在写事务中重查发起人和当前待核对状态。`review_checks` 只记录编号与状态；同一请求不重复进入同一状态。接手后跨过期限不会变成过期，交还或完成仍待核对。查看、私信标读、核对与合同验收相互独立。

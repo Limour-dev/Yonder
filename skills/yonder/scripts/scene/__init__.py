@@ -1,10 +1,10 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
-from .cooperation import drafts, polls, space_work, spaces, windows
+from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
 from .home import alerts, library, lobby, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
-from .social import chat_receipt, conversation, inbox, messages, old_papers
+from .social import chat_receipt, conversation, inbox, messages
 from .tasks import adventures, board, journal, show, situation
 
 BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
@@ -166,14 +166,8 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)
-    elif action in ('space-windows', 'window'):
-        yield from windows(action, r)
     elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
         yield from drafts(action, r)
-    elif action in ('space-work', 'work-item', 'work-checkpoints', 'work-reviews'):
-        yield from space_work(action, r)
-    elif action in ('old-papers', 'old-paper'):
-        yield from old_papers(r)
     elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
         yield from polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):

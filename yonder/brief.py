@@ -10,7 +10,7 @@ import sqlite3
 import stat
 
 from .cli_output import summary
-from .common import ID, ID_CURSORS, ID_ROLES, encode, hex_id, iso_time, valid_id
+from .common import ID, ID_CURSORS, ID_ROLES, encode, hex_id, valid_id
 from .secret_files import private_file
 
 
@@ -20,10 +20,10 @@ ROLES = ID_ROLES | {'before', 'next_before'}
 KINDS = {
     'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
          'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
-         'creator maintainer lead peer inviter',
+         'creator maintainer peer inviter',
     'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
     'M': 'message confirmed replies_to other_after after_incoming after next_after', 'P': 'post',
-    'C': 'discussion', 'B': 'bounty', 'W': 'work prerequisite example_dependent', 'L': 'poll',
+    'C': 'discussion', 'B': 'bounty', 'L': 'poll',
     'E': 'event', 'K': 'memory', 'F': 'draft', 'X': '',
 }
 TYPE = {key: kind for kind, fields in KINDS.items() for key in fields.split()}
@@ -174,6 +174,9 @@ class References:
                             db.execute('DELETE FROM pages WHERE query=?', (query,))
                         if cursor:
                             db.execute('INSERT INTO pages VALUES (?,?)', (query, encode(cursor)))
+                            # Only continuations are disposable. Never recycle a short code for another object.
+                            db.execute('''DELETE FROM pages WHERE rowid <= (
+                                SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 32)''')
                 except OSError:
                     pass  # next_before remains usable manually.
             if after_output is None:
@@ -231,17 +234,3 @@ class References:
                 return value
 
             return visit('', result)
-
-
-def saved_notes(home, scope):
-    """Return the resident's own notebook, including finished entries, without creating one."""
-    path = home / 'progress.sqlite3'
-    notes = []
-    if path.exists():
-        with private_database(path) as db:
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='goals'").fetchone():
-                rows = db.execute('''SELECT room,message,note,done,updated FROM goals
-                                     WHERE scope=? ORDER BY updated,room,message''', (scope,))
-                notes = [dict(room_id=r, message_id=m, updated_at=iso_time(t * 1000), done=bool(done),
-                              **json.loads(body)) for r, m, body, done, t in rows]
-    return dict(local_only=True, notes=notes)

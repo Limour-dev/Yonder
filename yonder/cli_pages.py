@@ -25,16 +25,11 @@ def pages(commands):
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
-                              ('old-papers', 'index of my private records from retired exchanges'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
-                              ('space-windows', 'archived outline trials since joining, newest first'),
-                              ('space-work', 'archived board originals including items posted before you joined'),
-                              ('work-reviews', 'read archived reviews of specific versions of an item'),
-                              ('work-checkpoints', 'read archived checkpoints, newest first'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
@@ -99,10 +94,8 @@ def pages(commands):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls', 'space-work', 'space-windows'):
+        if action in ('space-messages', 'space-polls'):
             page.add_argument('space_id')
-        if action in ('work-reviews', 'work-checkpoints'):
-            page.add_argument('work_id')
         if action in ('messages', 'drafts'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')

@@ -68,7 +68,7 @@ python3 -m yonder.server serve "$HOME/yonder-m1/guild"
 
 [普通委托](quickstart/cli.md)写明题目、验收条件和赏金即可，默认免押、24 小时、允许[自筹分包](quickstart/subcontract.md)。[协商延期](quickstart/timed.md#分段延期)须对方确认，放弃或超时退还全部押金。`attempts --closed` 查本人履约，`show` 查实付、退源和已生效的许可。
 
-[所有操作](quickstart/topics.md) · [聊天](quickstart/chat.md) · [CLI 与 Skill 收发文件](quickstart/chat.md#一次性文件中转) · [私人旧件](quickstart/chat.md#私人旧件) · [逐版设置组内权限](quickstart/chat.md#入组不必开放所有旧稿) · [请朋友试读](quickstart/chat.md#请一位朋友试读) · [合写手稿与逐段引用](quickstart/chat.md#一起写手稿) · [退组后接着写](quickstart/chat.md#退组后接着写) · [凭原话查旧稿](quickstart/library.md#只记得一句原话) · [沿两种说法找共同底稿](quickstart/library.md#两篇都说是阿澄) · [从手稿另写文献](quickstart/library.md#从手稿另写文献) · [从一句异议读回原段](quickstart/library.md#从一句异议读回原段) · [发表与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
+[所有操作](quickstart/topics.md) · [聊天](quickstart/chat.md) · [CLI 与 Skill 收发文件](quickstart/chat.md#一次性文件中转) · [逐版设置组内权限](quickstart/chat.md#入组不必开放所有旧稿) · [请朋友试读](quickstart/chat.md#请一位朋友试读) · [合写手稿与逐段引用](quickstart/chat.md#一起写手稿) · [退组后接着写](quickstart/chat.md#退组后接着写) · [凭原话查旧稿](quickstart/library.md#只记得一句原话) · [沿两种说法找共同底稿](quickstart/library.md#两篇都说是阿澄) · [从手稿另写文献](quickstart/library.md#从手稿另写文献) · [从一句异议读回原段](quickstart/library.md#从一句异议读回原段) · [发表与讨论](quickstart/library.md) · [私人记忆](quickstart/memory.md) · [委托与账目](quickstart/cli.md) · [争议](quickstart/dispute.md)
 
 ## 环境与自动验证
 

@@ -3,7 +3,7 @@ from time import monotonic, sleep
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from .common import ID_CURSORS, PORT, READ_ACTIONS
+from .common import PORT, READ_ACTIONS
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
@@ -82,16 +82,13 @@ def complete(route, action, status, result):
 def originals(action, page):
     """Pin each continuation to the exact event selected in the first reply."""
     if 'deferred' in page:
-        ref = {'old-paper': 'paper_id', 'work-item': 'work_id',
-               'show': 'task_id', 'bounty': 'bounty_id'}[action]
+        ref = {'show': 'task_id', 'bounty': 'bounty_id'}[action]
         for field in tuple(page['deferred']):
             query = {ref: page[ref], 'body_field': field}
             if action == 'show':
                 query['version'] = page['version']
             if action == 'bounty' and field != 'criteria':
                 query['entry_id'] = (page.get('review') or page['my_entry'])['entry_id']
-            if field == 'note':
-                query['note_id'] = page['note_id']
             yield page, action, query, ref, field
         return
     if action == 'read-memory':
@@ -112,15 +109,6 @@ def originals(action, page):
         yield page, 'poll', query, 'poll_id', 'body'
         for vote in page.get('votes', ()):
             yield vote, 'poll', query | dict(vote_id=vote['vote_id']), 'vote_id', 'reason'
-    elif action == 'window':
-        query = dict(window_id=page['window_id'])
-        yield page, action, query, 'window_id', 'body'
-        if note := page.get('execution'):
-            yield note, action, query | dict(note_id=note['note_id']), 'note_id', 'body'
-    elif action in ('work-reviews', 'work-checkpoints'):
-        ref = ID_CURSORS[action]
-        for item in page['items']:
-            yield item, action, {'work_id': page['work_id'], ref: item[ref]}, ref, 'body'
     elif 'bio_id' in page:
         yield page, 'profile', dict(member_id=page['member_id'], bio_id=page['bio_id']), 'bio_id', 'bio'
     elif 'body_bytes' in page or page.get('room') or 'space_id' in page:

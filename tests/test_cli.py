@@ -1,7 +1,6 @@
 """Real loopback HTTP, separate clients and a restartable service process."""
 
 import asyncio
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 from html import unescape
 from http.client import HTTPConnection
@@ -11,12 +10,10 @@ import sys
 import time
 
 from tests.client import ClientCase, SerialClientCase
-from yonder import originals
-from yonder.codes import ACTION
-from yonder.common import encode, hex_id
+from yonder.common import encode
 from yonder.identity import Member
 from yonder.transport import request
-from yonder.store import Problem, connect, uid, utc_now
+from yonder.store import utc_now
 from yonder.service import execute
 
 
@@ -242,190 +239,6 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['reply_to_id'], message)
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
-
-    @contextmanager
-    def old_records(self):
-        now = utc_now()
-        # Seed old on-disk facts without keeping a second implementation of the protocol.
-        self.stop()
-        with connect(self.guild) as db:
-            def event(actor, action, ref=None):
-                number = uid(db)
-                credential, = db.execute('SELECT id FROM credentials WHERE member_id=?', (actor,)).fetchone()
-                db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-                           (number, actor, credential, ACTION[action], str(number), bytes(32), ref or number, now, '{}'))
-                return number
-
-            db.execute('BEGIN IMMEDIATE')
-            yield db, event, now
-            db.commit()
-        self.start(self.guild, '--resume-timers')
-
-    def test_outline_archive_has_no_live_deadlines_and_requires_continuous_membership(self):
-        ids = self.join_members('B', 'C')
-        space = self.cli('B', 'create-space', 'guide')['space_id']
-
-        def invite(version):
-            offer = self.cli('B', 'offer-space', space, 'invite', ids['C'], '--version', str(version))
-            self.cli('C', 'decide-space', offer['offer_id'], 'accept')
-
-        invite(1)
-        author, peer = (int(ids[who], 16) for who in ('B', 'C'))
-        plan, execution = ('灯塔🌊\r\n' + '\x01' * 185000 + suffix for suffix in ('原案', '说明'))
-        with self.old_records() as (db, event, now):
-            def trial(body, previous=None):
-                ref = event(author, 'open-window')
-                db.execute('''INSERT INTO space_windows(window_id,space_id,version,title,body_bytes,
-                              consent_until,window_seconds,previous_window_id) VALUES (?,?,2,?,?,?,300,?)''',
-                           (ref, int(space, 16), 'outline', originals.save(db, ref, body), now + 300000, previous))
-                db.executemany('INSERT INTO window_members VALUES (?,?)', ((ref, author), (ref, peer)))
-                return ref
-
-            stopped = trial('first')
-            db.execute('INSERT INTO window_stops VALUES (?,?,0,?)', (stopped, event(peer, 'object-window', stopped), now))
-            revised = trial(plan, stopped)
-            for member in (author, peer):
-                db.execute('INSERT INTO window_consents VALUES (?,?,?)',
-                           (revised, member, event(member, 'consent-window', revised)))
-            db.execute('INSERT INTO window_starts VALUES (?,?,?)', (revised, now - 300000, now))
-            note = event(peer, 'record-window', revised)
-            db.execute('INSERT INTO window_notes VALUES (?,?,?)', (revised, note, originals.save(db, note, execution)))
-            pending = trial('unresolved')
-
-        reader = Member.load(self.root / 'C/member.key')
-        for action in ('open-window', 'consent-window', 'object-window', 'record-window'):
-            self.assertEqual(request(self.port, reader, action, {}, 'retired')[1]['error'], 'unknown_action')
-        listing = self.cli('C', 'space-windows', space)['items']
-        self.assertEqual([item['status'] for item in listing], ['archived', 'archived', 'discussion'])
-        self.assertEqual(self.cli('C', 'space-windows', space, '--before', hex_id(pending))['items'], listing[1:])
-        record = self.cli('C', 'window', hex_id(revised))
-        self.assertEqual((record['body'], record['execution']['body']), (plan, execution))
-        self.assertEqual((record['previous_window_id'], record['consent_count']), (hex_id(stopped), 2))
-        self.assertEqual(self.cli('C', 'window', hex_id(stopped))['objector_id'], ids['C'])
-        self.cli('C', 'leave-space', space, '--version', '2')
-        self.cli('C', 'window', hex_id(revised), error='not_found')
-        invite(3)
-        self.assertFalse(self.cli('C', 'space-windows', space)['items'])
-        self.cli('C', 'space-windows', space, '--before', hex_id(pending), error='not_found')
-        for extra in ({}, dict(note_id=hex_id(note))):
-            query = dict(window_id=hex_id(revised), body_offset=10, **extra)
-            self.assertEqual(request(self.port, reader, 'window', query, '')[0], 404)
-        self.assertEqual(self.cli('B', 'space-windows', space)['items'], listing)
-
-    def test_shared_board_originals_survive_departure_without_private_invitations(self):
-        ids = self.join_members('B', 'C')
-        space = self.cli('B', 'create-space', 'guide')['space_id']
-        offer = self.cli('B', 'offer-space', space, 'invite', ids['C'], '--version', '1')
-        self.cli('C', 'decide-space', offer['offer_id'], 'accept')
-        author, peer = (int(ids[who], 16) for who in ('B', 'C'))
-        description, progress, delta, opinion = ('试读🌏\r\n' + '\x01' * 185000 + suffix
-                                                 for suffix in ('说明', '进展', '检查点', '意见'))
-        with self.old_records() as (db, event, now):
-            def post(body, lead):
-                ref = event(author, 'open-work')
-                db.execute('''INSERT INTO space_work(work_id,space_id,author_id,title,body_bytes,revision,status,
-                              claimant_id,expires_at) VALUES (?,?,?,?,?,5,1,?,?)''',
-                           (ref, int(space, 16), author, 'title', originals.save(db, ref, body), lead, now + 300000))
-                return ref
-
-            intro = post('intro', peer)
-            work = post(description, author)
-            db.execute('INSERT INTO work_dependencies VALUES (?,?)', (work, intro))
-            note = event(author, 'update-work', work)
-            db.execute('''UPDATE space_work SET note_id=?,note_bytes=?,note_kind=0,note_author_id=?,noted_at=?
-                          WHERE work_id=?''', (note, originals.save(db, note, progress), author, now, work))
-            check = event(author, 'checkpoint-work', work)
-            db.execute('INSERT INTO work_checkpoints(checkpoint_id,work_id,revision,body_bytes) VALUES (?,?,4,?)',
-                       (check, work, originals.save(db, check, delta)))
-            review = event(peer, 'review-work', work)
-            db.execute('INSERT INTO work_reviews(review_id,work_id,revision,note_id,body_bytes) VALUES (?,?,3,?,?)',
-                       (review, work, note, originals.save(db, review, opinion)))
-            transfer = event(author, 'offer-transfer', work)
-            db.execute('''UPDATE space_work SET checkpoint_id=?,successor_id=?,transfer_id=?,transfer_until=?,
-                          snoozed_until=? WHERE work_id=?''', (check, peer, transfer, now + 300000, now + 60000, work))
-
-        ref = hex_id(work)
-        reader = Member.load(self.root / 'C/member.key')
-        for action in ('open-work', 'claim-work', 'work-dependency', 'offer-transfer', 'work-ready', 'work-transfers',
-                       'accept-transfer', 'transfer-results', 'review-work', 'update-work', 'checkpoint-work'):
-            self.assertEqual(request(self.port, reader, action, {}, 'retired')[1]['error'], 'unknown_action')
-        self.cli('A', 'work-item', ref, error='not_found')
-        private = {'successor_id', 'transfer_id', 'snoozed_until', 'partner_id', 'claimant_id', 'wait_id'}
-        self.assertFalse(private.intersection(self.cli('C', 'work-item', ref)))
-        self.assertFalse(private.intersection(self.cli('C', 'space-work', space)['items'][0]))
-        self.cli('C', 'leave-space', space, '--version', '2')
-        for action, extra in [('work-item', dict(body_field='note', note_id=hex_id(note))),
-                              ('work-reviews', dict(review_id=hex_id(review))),
-                              ('work-checkpoints', dict(checkpoint_id=hex_id(check)))]:
-            query = dict(work_id=ref, body_offset=10, **extra)
-            self.assertEqual(request(self.port, reader, action, query, '')[0], 404)
-        invite = self.cli('B', 'offer-space', space, 'invite', self.cli('A', 'me')['member_id'], '--version', '3')
-        self.cli('A', 'decide-space', invite['offer_id'], 'accept')
-        items = self.cli('A', 'space-work', space)['items']
-        self.assertEqual([i['work_id'] for i in items], [ref, hex_id(intro)])
-        item = self.cli('A', 'work-item', ref)
-        self.assertEqual((item['body'], item['note'], item['revision']), (description, progress, 5))
-        self.assertEqual(item['prerequisites'][0]['work_id'], hex_id(intro))
-        self.assertEqual(self.cli('A', 'work-checkpoints', ref)['items'][0]['body'], delta)
-        record, = self.cli('A', 'work-reviews', ref)['items']
-        self.assertEqual((record['body'], record['current'], record['note_id']), (opinion, False, hex_id(note)))
-
-    def test_private_originals_after_retirement(self):
-        ids = self.join_members('B', 'C')
-        message = self.cli('B', 'dm', ids['C'], body=b'draft')['message_id']
-        author, peer = (int(ids[who], 16) for who in ('B', 'C'))
-        cover, material = '仅校对🌊\r\n' * 80000, '正文\n' * 150000
-        question, report = '校对 🌏\r\n' * 96000, '第 3 页\n' * 110000
-        with self.old_records() as (db, event, now):
-            review = event(author, 'request-review')
-            db.execute('INSERT INTO review_requests VALUES (?,?,?,?,?,?,?)',
-                       (review, author, peer, int(message, 16), originals.save(db, review, question), now, now + 1000))
-            db.execute('INSERT INTO review_acceptances VALUES (?,?,?)', (review, event(peer, 'respond', review), now))
-            ending = event(peer, 'respond', review)
-            db.execute('INSERT INTO review_endings VALUES (?,?,?,?,?)',
-                       (review, ending, now, 2, originals.save(db, ending, report)))
-            pending, accepted, declined, withdrawn = [event(author, 'offer-handoff') for _ in range(4)]
-            for ref in (pending, accepted, declined, withdrawn):
-                originals.save(db, ref, cover + material)
-                db.execute('INSERT INTO handoffs VALUES (?,?,?,?,?,?,?,?)',
-                           (ref, author, peer, now, now + 300000, None, len(cover.encode()), len(material.encode())))
-            for decision, ref in enumerate((accepted, declined, withdrawn)):
-                actor = author if ref == withdrawn else peer
-                db.execute('INSERT INTO handoff_decisions VALUES (?,?,?,?)',
-                           (ref, event(actor, 'decide-handoff', ref), decision, now))
-        papers = self.cli('C', 'old-papers')['items']
-        order = (withdrawn, declined, accepted, pending, review)
-        self.assertEqual([p['paper_id'] for p in papers], list(map(hex_id, order)))
-        for item in papers:
-            self.assertEqual(set(item), {'paper_id', 'kind', 'opened_at', 'author_id', 'recipient_id'})
-        self.assertEqual(self.cli('B', 'old-papers', '--before', hex_id(accepted))['items'], papers[-2:])
-        self.assertFalse(self.cli('A', 'old-papers')['items'])
-        self.cli('A', 'old-papers', '--before', hex_id(review), error='not_found')
-        for ref in (review, accepted):
-            self.cli('A', 'old-paper', hex_id(ref), error='not_found')
-        detail = self.cli('B', 'old-paper', hex_id(review))
-        self.assertEqual((detail['message_id'], detail['body'], detail['report']), (message, question, report))
-        self.assertEqual(self.cli('C', 'inbox')['items'][0]['unread'], 1)
-        self.assertEqual(self.cli('B', 'old-paper', hex_id(pending))['body'], material)
-        header = self.cli('C', 'old-paper', hex_id(pending))
-        self.assertEqual(header['cover'], cover)
-        self.assertFalse({'body', 'attempt_id'} & header.keys())
-        reader = Member.load(self.root / 'C/member.key')
-        query = dict(paper_id=hex_id(pending), body_field='body', body_offset=0)
-        self.assertEqual(request(self.port, reader, 'old-paper', query, '')[0], 404)
-        past = query | dict(body_field='cover', body_offset=len(cover.encode()))
-        self.assertEqual(request(self.port, reader, 'old-paper', past, '')[1]['error'], 'invalid_offset')
-        received = self.cli('C', 'old-paper', hex_id(accepted))
-        self.assertEqual((received['cover'], received['body']), (cover, material))
-        for who in ('B', 'C'):
-            for ref in (declined, withdrawn):
-                closed = self.cli(who, 'old-paper', hex_id(ref))
-                self.assertFalse({'body', 'cover', 'attempt_id'} & closed.keys())
-            member = Member.load(self.root / who / 'member.key')
-            with self.assertRaises(Problem) as ended:
-                execute(self.guild, member.handle, 'old-paper', query | dict(paper_id=hex_id(accepted)),
-                        clock=lambda: received['expires_at'])
-            self.assertEqual(ended.exception.code, 'not_found')
 
     def test_group_proposal_and_named_votes(self):
         ids = self.join_members('B', 'C')

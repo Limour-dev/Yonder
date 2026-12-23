@@ -26,14 +26,9 @@ DUE = f'''SELECT d.*,c.reward_g,c.terms,(SELECT worker FROM attempts WHERE id=d.
           ORDER BY d.deadline_at'''
 
 
-def end_execution(db, row, event, now, reason):
-    end = row['deadline_at'] if reason == 'timeout' else tick(db, now)
-    return reopen(db, row, event, now, end)
-
-
 def timeout(db, row, now):
     event = uid(db)
-    result = end_execution(db, row, event, now, 'timeout')
+    result = reopen(db, row, event, now, row['deadline_at'])
     db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                   VALUES (?,1,?,?,?)''', (event, row['attempt_id'], now, encode(result).decode()))
 
@@ -191,7 +186,7 @@ def advance(db, row, actor, action, data, event, now):
             raise Problem(*CONFLICT)
         check_execution_time(db, row, now)
         db.execute('INSERT INTO failure_notes VALUES (?,?,?)', (attempt, event, originals.save(db, event, data['body'])))
-        return attempt, end_execution(db, row, event, now, 'abandon')
+        return attempt, reopen(db, row, event, now, tick(db, now))
     elif action == 'submit':
         if row['state'] != 'working':
             raise Problem(*CONFLICT)

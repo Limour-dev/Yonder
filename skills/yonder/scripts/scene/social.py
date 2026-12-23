@@ -189,22 +189,3 @@ def chat_receipt(action, r):
         else:
             yield f"若是私信，查直接答复目录 messages --replies-to {r['message_id']}"
             yield f'回看 messages {code}　回信箱 inbox'
-
-
-def old_papers(r):
-    yield '私人旧件 · 只读'
-    if not r.get('items', True):
-        yield '  这一页是空的。'
-    for item in r.get('items', [r]):
-        kind = '旧复核' if item['kind'] == 'review' else '旧交接'
-        yield f"{kind} old-paper {item['paper_id']}　{when(item['opened_at'])}"
-        yield f"  发起人 {item['author_id']}　接收人 {item['recipient_id']}"
-    if 'message_id' in r:
-        yield '原私信 message ' + r['message_id']
-    if 'expires_at' in r:
-        yield '读取截止 ' + when(r['expires_at'])
-    if r.get('attempt_id'):
-        yield '来源尝试 ' + r['attempt_id']
-    for key, label in (('cover', '封面'), ('body', '正文'), ('report', '报告')):
-        if key in r:
-            yield label + '\n' + passage(r, key)

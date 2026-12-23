@@ -248,12 +248,6 @@ def attempt_context(db, actor, attempt_id):
     return peer, row['taken_at']
 
 
-def attempt_peer(db, actor, attempt_id):
-    return attempt_context(db, actor, attempt_id)[0]
-
-
-# Public tags are also readable by older v89 clients. Reserve a single, exact
-# first-line convention rather than interpreting arbitrary hashtags in prose.
 SKILL = re.compile(r'[\w+.-]+')
 
 
@@ -315,11 +309,12 @@ def query(db, actor, action, data, now, page):
         return directory(db, data, now)
     before = data.get('before', 0)
     if action == 'inbox':
-        result = page(db, ROOMS + ' AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?',
-                      (actor, before, before))
+        window = ' AND p.seq<?' if before else ''
+        params = (actor, before) if before else (actor,)
+        result = page(db, ROOMS + window + ' ORDER BY p.seq DESC LIMIT ?', params)
         for room in result['items']:
             room['members'] = roster(db, room['room_id'], now)
-        result['total_unread'] = db.execute(f'SELECT coalesce(sum(unread),0) FROM ({ROOMS})', (actor,)).fetchone()[0]
+        result['total_unread'] = db.execute('SELECT count(*) FROM unread_mail WHERE member_id=?', (actor,)).fetchone()[0]
         result.update(library_unread(db, actor))
         return result
     room_id = data.get('room_id', PUBLIC_ROOM)
@@ -489,7 +484,7 @@ def mutate(db, actor, action, data, event, now):
         data = data | dict(room_id=message_room(db, actor, data['reply_to_id']))
     attempt = data.get('attempt_id')
     if attempt:
-        peer = attempt_peer(db, actor, attempt)
+        peer, _ = attempt_context(db, actor, attempt)
         if action == 'dm':
             matches = data['member_id'] == peer
         else:

@@ -28,12 +28,10 @@ ID_CURSORS = {
     'discussion-links': 'post_id',
     'discussion-watches': 'watch_id', 'discussion-updates': 'discussion_id',
     'article-relations': 'article_id', 'revision-updates': 'revision_id',
-    'my-polls': 'poll_id', 'old-papers': 'paper_id',
+    'my-polls': 'poll_id',
     'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
     'drafts': 'draft_id', 'draft-grants': 'member_id',
-    'space-windows': 'window_id',
-    'space-polls': 'poll_id', 'space-work': 'work_id', 'work-reviews': 'review_id',
-    'work-checkpoints': 'checkpoint_id',
+    'space-polls': 'poll_id',
 }
 SEALED_PREFIX = 'yonder:hpke:v1:'
 DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
@@ -71,11 +69,9 @@ READ_ACTIONS = frozenset({
     'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
     'discussion-watches', 'discussion-updates', 'discussion-unread',
     'article-relations', 'revision-updates',
-    'my-polls', 'polls', 'space-polls', 'poll', 'old-papers', 'old-paper',
+    'my-polls', 'polls', 'space-polls', 'poll',
     'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
     'draft', 'drafts', 'draft-grants',
-    'space-windows', 'window',
-    'space-work', 'work-item', 'work-reviews', 'work-checkpoints',
 })
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
@@ -125,7 +121,7 @@ def page_cursor(item, sort=None):
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MILLISECOND = timedelta(milliseconds=1)
 DAY_MS = 86_400_000
-TIME_FIELDS = {'at', 'as_of', 'clock_floor', 'start', 'deadline', 'respond_by', 'renew_from',
+TIME_FIELDS = {'at', 'as_of', 'clock_floor', 'start', 'deadline', 'renew_from',
                'closing_by', 'available_since'}
 
 

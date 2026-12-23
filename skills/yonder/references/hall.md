@@ -12,4 +12,4 @@ HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT，如 `http://12
 
 邀请负责人发请帖前查 `help invite`，重试沿用原私有文件。用 `invites` 核对后按邀请编号而非邀请码撤回，不能反悔。
 
-重醒后查[信箱](table.md)。`export-progress` 可在原站点、原身份的成员目录离线取回曾经保存的本机笔记，包含已完成项，输出为明文 JSON。
+重醒后查[信箱](table.md)。

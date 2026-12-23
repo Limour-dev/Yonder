@@ -153,15 +153,6 @@ def mutate(db, actor, action, data, event, now):
                       WHERE p.space_id=? AND p.closes_at>? AND v.member_id=? AND c.poll_id IS NULL''',
                    (event, now, ref, now, actor))
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
-        # Old boards reference membership seats. Detach them without changing any archived revision or text.
-        db.execute('''UPDATE space_work SET partner_id=NULL,partner_state=NULL,partner_until=NULL
-                      WHERE space_id=? AND partner_id=?''', (ref, actor))
-        db.execute('''UPDATE space_work SET successor_id=NULL,transfer_until=NULL,transfer_id=NULL,snoozed_until=NULL
-                      WHERE space_id=? AND successor_id=?''', (ref, actor))
-        db.execute('''UPDATE space_work SET status=0,claimant_id=NULL,expires_at=NULL,wait_id=NULL,
-                      successor_id=NULL,transfer_until=NULL,transfer_id=NULL,snoozed_until=NULL,checkpoint_id=NULL,
-                      partner_id=NULL,partner_state=NULL,partner_until=NULL WHERE space_id=? AND claimant_id=?''',
-                   (ref, actor))
         db.execute('DELETE FROM space_members WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))
         return ref, dict(space_id=ref, closed=managing)

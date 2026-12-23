@@ -57,6 +57,8 @@ class Commissions(GuildTest):
         task = dict(task_id=job['task_id'])
         self.assertEqual(self.read(self.b, 'opportunities', before=0)['items'][0]['deposit_g'], 0)
         self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
+        save = (self.b, 'bookmark', dict(task, version=1))
+        saved = self.call(*save)
         self.appoint_appeals()
         self.call(self.c, 'join', self.invitation())
         complaint = self.call(self.c, 'report', dict(member_id=worker, body='check'))
@@ -66,7 +68,10 @@ class Commissions(GuildTest):
         self.reject('restricted', self.b, 'take', dict(task, version=1))
         self.now = '2030-01-02T03:05:05.000+00:00'
         self.assertEqual(self.read(self.b, 'list', before=0, max_deposit_g=0)['items'][0]['task_id'], job['task_id'])
+        self.assertEqual(self.read(self.b, 'opportunities', before=0, saved=True)['saved_total'], 1)
         self.call(self.b, 'take', dict(task, version=1))
+        self.assertEqual(self.call(*save), saved)
+        self.reject('not_found', self.b, 'unbookmark', dict(bookmark_id=saved['bookmark_id']))
         self.assert_ledger(4000)
 
     def test_zero_deposit_retake_and_child_are_independent(self):
@@ -306,16 +311,6 @@ class Operations(GuildTest):
         self.call(self.a, 'accept', ref)
         self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1500)
         self.assert_ledger(2000)
-
-    def test_private_correspondence_has_no_workflow(self):
-        for action in ('request-review', 'respond', 'ack-request', 'requests', 'request', 'offer-handoff',
-                       'decide-handoff', 'ack-handoff', 'snooze-handoff', 'handoffs', 'handoff'):
-            with self.subTest(action=action):
-                self.reject('unknown_action', self.b, action)
-        for action in ('me', 'lobby'):
-            identity = self.read(self.b, action)
-            self.assertFalse({'request_counts', 'pending_handoff_count'} & identity.keys())
-            self.assertIn('pending_poll_count', identity)
 
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()

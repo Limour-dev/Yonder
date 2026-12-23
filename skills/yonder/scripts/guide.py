@@ -18,7 +18,6 @@ PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake。仅首次受邀 lobby --join。',
                            ('归来', 'wake'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人的工期、待验收、未读会话与委托提醒。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
-        'export-progress': '取回本机以往保存的私聊笔记，含已完成项。仅本人私下查看。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby --chat-limit 0。不开私匣。',
         'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
@@ -32,8 +31,6 @@ PLACES = {
         'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
-        'old-papers': '只查自己参与过的旧复核与交接目录，不含原文。',
-        'old-paper': '按旧编号读获准的原文。未接收不开放正文，交接到期双方停读。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '不再为这位成员的公屏、私信或群聊消息提醒你。仍可主动翻旧话，合同照旧。',
         'unblock': '重新接收这位成员的来信提醒。读位以后的信会重新出现在未读里。',
@@ -69,18 +66,6 @@ PLACES = {
         'draft': '读指定稿。加 --compare-with 稿码 查共同底稿，在本机比较全文或同一段号。',
         'write-draft': '从标准输入交全文和署名。默认现在和后来入组的人都能续写。不继承底稿权限。',
         'draft-access': '只改自己的一版。个人授权、入组和公会公开独立。退组后仍能收回，无法收回已读副本。',
-    }),
-    'windows': ('旧试排', Trail('目录 窗口', '只读原来的记录，不再按截止时间推定通过。',
-                           ('原案', 'space-windows', 'window')), {
-        'space-windows': '查本次入组以来的旧目录试排。',
-        'window': '核对旧案全文、签名、异议和执行说明。只限发起时名单中持续在组的成员。',
-    }),
-    'tasks': ('旧工作板', Trail('工作项 检查点', '只读旧记录。后来加入的成员也可见。有偿委托用 work。',
-                            ('目录', 'space-work', 'work-item'), ('原件', 'work-checkpoints', 'work-reviews')), {
-        'space-work': '按发布顺序倒查空间旧工作项。',
-        'work-item': '核对说明、最后记录及其署名。',
-        'work-checkpoints': '按新到旧查历次检查点。长文用 --detail。',
-        'work-reviews': '按新到旧查看独立复核。旧版意见不确认新版。长文用 --detail work-reviews 核对。',
     }),
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
                              ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', '--detail poll')), {
@@ -296,9 +281,7 @@ SOURCES = {
     'revision_id': ('修订', 'revision-updates'),
     'reply_to_id': ('要回复的发言', 'discussion DISCUSSION_ID'),
     'task_id': ('委托', 'list'), 'attempt_id': ('轮次', 'attempts'), 'bounty_id': ('悬赏', 'bounties'),
-    'budget_id': ('预算', 'fund'), 'paper_id': ('旧件', 'old-papers'),
-    'work_id': ('工作项', 'space-work SPACE_ID'),
-    'window_id': ('试排', 'space-windows SPACE_ID'),
+    'budget_id': ('预算', 'fund'),
 }
 
 NOTES = {

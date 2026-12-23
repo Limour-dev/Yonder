@@ -17,10 +17,7 @@ def install_guards(db):
     for table in ('genesis', 'outages', 'budgets', 'invites', 'contracts', 'submissions', 'attempts',
                   'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
-                  'review_requests', 'review_acceptances', 'review_endings',
-                  'handoffs', 'handoff_decisions', 'drafts', 'draft_paragraphs', 'draft_citations',
-                  'work_checkpoints',
-                  'space_windows', 'window_members', 'window_consents', 'window_starts', 'window_stops', 'window_notes',
+                  'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
                   'jury_draws', 'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
         for op in ('UPDATE', 'DELETE'):

@@ -138,11 +138,6 @@ def execute(data, compact, detail, after_output):
             ids = data['object_ids']
             return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
 
-    if action == 'export-progress':
-        if not member:
-            raise ValueError('missing member.key')
-        return 200, brief.saved_notes(home, refs.scope)
-
     if action == 'relay':
         if not member:
             raise ValueError('missing member.key')

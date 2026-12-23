@@ -6,7 +6,7 @@
 
 - 网页进入大厅与刷新未筛选的默认委托首页、CLI `lobby` 共用 `lobby` 只读操作（明文入口 `POST /v1/lobby`，业务参数默认 `{}`，可独立指定 `chat_limit` 为 0–20 或 `skip_tasks: true` 省去委托首屏）。在同一个 SQLite 读事务内鉴权、取时并查询本人身份与提醒、委托首屏、钱包、公屏摘要和本人私聊、群聊未读数。首屏沿用 `list` 的可见范围和游标，不接受成员 ID 或任意动作组合。续页不跨请求保留快照。
 - `situation` 独立只读，不从 `lobby` 自动触发。同一事务、同一 `as_of`，用 `work` 的本人范围和有效截止计算 `work_counts`；先排除待超时结算项，再取最早一份 `current`，同刻按委托发布顺序。无可交付项时 `current` 为 `null`，不返回 `reviews`。否则复用 `reviews` 的发布者权限和 `parent_attempt_id` 过滤，最多取五份，游标供原 `reviews` 带同一父尝试续查，不作跨请求快照。网页可附 `with_account`，不能指定成员、父尝试或任意查询。
-- [委托提醒](../quickstart/opportunities.md#委托提醒的范围)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID。`opportunity_marks` 按成员、委托、版本独立记录看过、忽略和收藏事件 ID，写入前重新检查是否命中。取消收藏只按本人和原收藏事件 ID 清除，不依赖当前资格。写入和事件收据在同一事务。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发退押。
+- [委托提醒](../quickstart/opportunities.md#委托提醒的范围)与大厅计数共用当前合同和接单资格判定，取时与大厅一致。订阅只关联本人，退订用创建事件 ID。`opportunity_marks` 按成员、委托、版本独立记录看过、忽略和收藏事件 ID，写入前重新检查是否命中。取消收藏只按本人和原收藏事件 ID 清除，不依赖当前资格。取消最后一项标记不留空行。接单、撤单或换版时，触发器按委托清除所有人的旧版标记，不动原收据。不扫描私密正文，不提前为每位成员生成通知。`lobby.work` 从本人仍执行中的尝试取总数与最早有效截止，过期待结算仍计入，读取不触发退押。
 - [委托发现](../design/discovery.md)：Skill 默认文字和 `--brief` 在请求 `lobby` 时显式传 `skip_tasks: true`，不调用公共委托选页；`chat_limit` 不影响选页。大厅只统计新提醒；主动查询统计所有提醒、收藏和最早优先期限，按可选的 `reason`、`new`、`saved` 筛选后才截取一页。
 - `chat.unread` 只统计会话里仍可见的未读来信。`pending_dms` 和 `pending_groups` 各列至多五个会话，`message_id`、`sender` 指向该会话最早未读，`latest_incoming_seq` 指向末条。`dm_event` 仍覆盖所有未读私聊，不受展示数量和群聊影响。`discussion_unread`、`revision_unread` 与 `inbox` 共用计数，不参与聊天读位。
 - `open_keys` 在发单和换版事务中按首次发布序号索引待接单的规范化标签和语言，指定成员由 `open_signatures.target_member_id` 整数索引覆盖；接单、撤单、换版时触发器移除旧键。按标签取并集，无包含标签才用语言缩小范围。个人提醒另含指定本人，主动查提醒再含本人当前版收藏；`IN` 去重。每个候选仍核对当前合同、资格和完整规则，优先期自然结束无需改库。索引不含本人偏好，不为每位成员复制一份。
@@ -29,8 +29,6 @@
 - `space-brief` 续读带 `space_id`、首读选中的 `revision` 和 `body_offset`，按 `brief_id` 核对原件。CLI 的 `--compare-with` 只在本机对两份完整原文逐行比较，不把对照版当作下次发布的底稿。
 - `me` 与 `lobby` 的 `pending_poll_count` 和 `my-polls` 默认合计本人可见、未投且尚未截止或终止的固定群和空间提案，不查聊天游标。`my-polls` 按 `(closes_at,poll_id)` 升序翻页。[离线前查截止](../quickstart/chat.md#离线前查投票截止)可传 `closing_by`，按 `now < closes_at <= closing_by` 先筛再分页。输入须带时区，向下取到 UTC 毫秒比较并随页返回，含等号的上限不漏掉同毫秒投票截止点。与 `closed: true` 互斥；后者改查已截止或终止的，按实际结束时间及编号倒序，含未投。
 - `my-polls` 首屏 `before: 0`，续页保留筛选条件，用上一页最后展示的 `poll_id`，不能用群内序号。重新校验游标可见性后取排序时间，待投游标即使刚投过、刚截止或终止也按原截止点续查。翻页不冻结快照，查新增提案或新截止的结果应从头刷新。
-- [私人旧件](../quickstart/chat.md#私人旧件)：仅原双方可查。`old-papers` 按 `(opened_at,paper_id)` 倒序，`paper_id` 就是原发起事件 ID，游标也要可见。`old-paper` 每次重查身份和交接的决定、原期限。`deferred` 只列获准而未放下的字段及字节数，续读带 `paper_id`、`body_field` 和字段内的 `body_offset`，偏移不能跨字段。
-- 原库保留旧记录、事件码和原件，不变更表结构。不再受理旧动作（包括旧键重试），也不自动结案。升级前请原双方在旧版确认未了事项和结果不明的写入，先处理需要回应、撤回或提交报告的事项；未确认时不要切换。节点、网页、CLI 和 Skill 应配套更新。
 - [按尝试标注私聊](../quickstart/chat.md#按尝试标注和筛选私聊)：`dm` / `send` 可选 `attempt_id`，核对原发布者与该尝试接单者及目标私聊。`messages` 可用同名字段代替 `room_id` / `member_id`，按原双方定位会话，仍检查成员资格。也可单独传 `outside_attempt_id`，按相同权限定位，按会话序号倒查对方发来的其他轮次和未标注消息（含已读），先筛选再分页。仅为带标注的消息索引会话、尝试和序号。只在按尝试筛选且已有私聊时，按本人 `read_seq` 之后的全部来信统计 `room.unread_by_label`，不按历史页截断，不附筛选外的正文或编号。未读位置与总数仍属于整个会话。标注在消息和发送收据中留存，不进入委托、交付或公屏。
 - `publish-profile` 的 `skills` 与 `body` 分开。`people` 对昵称、标签和自述全文做字面检索，`skill` 精确筛标签；长文只给 `bio_preview`，不据此还原原文。`profile` 用 `member_id` 读当前 `bio`。若只收到 `body_bytes`，按原件读取规则再传 `member_id`、本次发布的 `bio_id` 和 `body_offset`，每次核对仍是同一份。替换或撤下会在同一事务删除旧正文；收据不能用来取旧文。
 - `publish-profile` 仅在显式传 `share_record: true` 时授权公会成员查看接单结案统计；替换时省略即关闭，`hide-profile` 删除整个档案。`people` 只附授权标记，避免对搜索结果逐个查履历。`profile` 在同一读事务检查授权并从 `attempts` 的全历史计数中只选 `accepted`、`settled`、`abandoned`、`timed_out` 返回 `closed_counts`。不维护独立计数器。

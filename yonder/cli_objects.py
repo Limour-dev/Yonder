@@ -18,7 +18,7 @@ READERS = {
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'T': ('show', 'task_id'),
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
     'B': ('bounty', 'bounty_id'),
-    'W': ('work-item', 'work_id'), 'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
+    'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
 
