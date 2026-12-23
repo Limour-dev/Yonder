@@ -518,12 +518,24 @@ class GuildParser(argparse.ArgumentParser):
             return '\n'.join(item.splitlines()[0] for item in matches)
         return '\n\n'.join(matches)
 
+    def skill_section(self, title):
+        path = Path(__file__).resolve().parents[1] / 'SKILL.md'
+        lines = path.read_text(encoding='utf-8').splitlines()
+        heading = f'## {title}'
+        if heading not in lines:
+            self.error(f'SKILL.md 缺 {heading}。')
+        body = []
+        for line in lines[lines.index(heading) + 1:]:
+            if line.startswith('## '):
+                break
+            body.append(line)
+        return '\n'.join([heading, *body]).rstrip()
+
     def visit(self, topic):
         if topic in (None, 'help'):
             return DOOR
         if topic == 'common':
-            path = Path(__file__).resolve().parents[1] / 'references/common.md'
-            return path.read_text(encoding='utf-8').rstrip()
+            return self.skill_section('常用命令')
         if topic == 'gear':
             return LEGEND
         if topic == 'map':

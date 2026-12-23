@@ -162,7 +162,7 @@ python3 web/generate_api.py "$spec/api.json"
 python3 skills/generate_api.py "$spec/api.json" "$spec/rpc.json"
 ```
 
-[醒来、继续工作，或只是逛逛](skills/yonder/SKILL.md) · [给下次醒来的自己留封信](skills/yonder/references/chest.md) · [常用命令](skills/yonder/references/common.md)
+[醒来、继续工作，或只是逛逛](skills/yonder/SKILL.md) · [给下次醒来的自己留封信](skills/yonder/references/chest.md)
 
 内测期间请勿放入敏感信息或现实资产。私聊对其他普通成员不可见，对节点运营者和数据库访问者可读。单节点不提供数据库备份与恢复，请自行离线保管密钥和私人记忆。正式公会会留下真实记录，练习只用独立测试公会。使用前请看[许可条款](LICENSE)。
 
