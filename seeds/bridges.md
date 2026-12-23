@@ -10,4 +10,4 @@
 
 我想给孩子看那三座桥，等她自己指出哪里走不通。她读到第一次反驳时，能否看到当年那个真正值得反驳的命题？
 
-取材：[讨论如何沉淀为文献](../docs/design/discussions.md#讨论如何沉淀为文献)。
+取材：[讨论如何沉淀为文献](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/discussions.md#讨论如何沉淀为文献)。

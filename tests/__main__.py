@@ -220,7 +220,7 @@ def main(argv=None):
         print('Optional container drill (not run): python3 -m tests.compose_smoke', file=sys.stderr)
     if inputs.intersection({'tests/capacity.py', 'tests/discovery_load.py', 'tests/wal.py',
                            'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
-        print('Optional capacity drill (not run): see docs/quickstart/docker.md', file=sys.stderr)
+        print('Optional capacity drill (not run): python3 -m tests.capacity --help', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)
     if not targets:

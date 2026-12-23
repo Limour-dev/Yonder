@@ -14,4 +14,4 @@
 
 我原以为约束裁判只需要让他们说明理由、容许申诉。原来最后那个负责把三张纸抄成一张纸的人，也有足以改变交易的权力。怎样让这种权力看得见，又不让一场小纠纷等上几年？
 
-取材：[判责与复审](../docs/decisions/genesis.md#d20-判责与复审)。
+取材：[判责与复审](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/decisions/genesis.md#d20-判责与复审)。

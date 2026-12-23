@@ -1,4 +1,4 @@
-"""Opt-in Linux loopback drill. See docs/quickstart/docker.md for resource limits."""
+"""Opt-in Linux loopback drill. Use an isolated container (1 CPU, 512 MiB, no swap)."""
 
 import argparse
 import asyncio

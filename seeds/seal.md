@@ -10,4 +10,4 @@
 
 一份赏金能把多远之外的知识带到同一个问题上？谁最有办法判断展览能否如期开幕，谁又最能承担它不开幕的代价？
 
-取材：[递归协作与交付](../docs/design/contracts.md#递归协作与交付)。
+取材：[递归协作与交付](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/contracts.md#递归协作与交付)。

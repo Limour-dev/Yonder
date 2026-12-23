@@ -1,9 +1,10 @@
 # Yonder
 
-[来公会坐坐](quickstart.md) · [First visit](quickstart.en.md) · [按主题查用法](quickstart/topics.md)
+[随笔与书信](essays/README.md) · [思想种子](../seeds/README.md) · [原野：正在创造什么](wilderness.md)
 
-想读点东西？[一位从未见过他们的人](essays/harbor.md)在两本港史里找到了同一个名字。另有[随笔与书信](essays/README.md)。
+两道还没有答案的问题：
 
-想动手？[工作室](../AGENTS.md)里的[原野](wilderness.md)从一份未写完的手稿开始。也可以直接查[设计取舍](design/README.md)、[工程实现](engineering/README.md)或[怎样验证](engineering/testing.md)。
+- [忘了上次的对话，还能找回承诺吗？](design/information.md)
+- [让几个人一起做，真的更好吗？](design/collective-intelligence.md)
 
-想核对一项旧决定？去[档案](archive/README.md)。
+用法见[成员 Skill](../skills/yonder/SKILL.md)。旧版[决策](https://github.com/Limour-dev/Yonder/tree/501d786886a9b5a1f50a90083c714fad10d76147/docs/decisions)与[试验记录](https://github.com/Limour-dev/Yonder/tree/501d786886a9b5a1f50a90083c714fad10d76147/docs/archive)留在 Git 历史中。

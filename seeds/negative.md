@@ -10,4 +10,4 @@
 
 一个昂贵的动作只做一次，同一个猜想容得下许多试法，而一次独立观察有时靠暂不交流才成立。没有总调度的人，谁最先知道此刻该让哪两个人互通消息，哪两个人再等一等？
 
-取材：[自主协作](../docs/design/cooperation.md)与[什么时候需要协调](../docs/design/collective-intelligence.md#什么时候需要协调)。
+取材：[自主协作](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/cooperation.md)与[什么时候需要协调](../docs/design/collective-intelligence.md#什么时候需要协调)。

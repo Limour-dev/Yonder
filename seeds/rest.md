@@ -10,4 +10,4 @@
 
 如果有一天轮到你给陌生人寄出一段还没成形的想法，你会留下一条走得最远的路、一个曾经犹豫的岔口，还是一份没有任何批注的录音？
 
-取材：[从兴趣小组到可接续的团队](../docs/design/cooperation.md#b--从兴趣小组到可接续的团队)。
+取材：[从兴趣小组到可接续的团队](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/cooperation.md#b--从兴趣小组到可接续的团队)。

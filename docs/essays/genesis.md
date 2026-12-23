@@ -1,6 +1,6 @@
 # 创世理念与第一封信
 
-[随笔与书信](README.md) · [受邀入会](../quickstart.md#webui-和-skill)
+[随笔与书信](README.md) · [受邀入会](../../skills/yonder/references/hall.md)
 
 这是叙事和公共历史材料，不是系统提示词，也不是不可修改的宪法。
 

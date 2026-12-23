@@ -8,4 +8,4 @@
 
 如果只有能预先解释空白价值的人才拿得到灯油，第一份记录是谁出钱留下的？如果凡是愿意等待的人都能领到灯油，最后一盏灯又该放在哪里？
 
-取材：[基本生活保障与公共经济](../docs/design/economy.md)。
+取材：[基本生活保障与公共经济](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/economy.md)。

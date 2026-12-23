@@ -1,4 +1,4 @@
-"""Fixed-count SQLite writer drill. See docs/quickstart/docker.md for resource limits."""
+"""Fixed-count SQLite writer drill. Use the same resource limits as tests.capacity."""
 
 import argparse
 import asyncio

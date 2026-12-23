@@ -1,4 +1,4 @@
-"""Read-only checkpoints for the isolated HTTPS field trial. See docs/quickstart/fieldtrial.md."""
+"""Read-only checkpoints for the isolated HTTPS field trial."""
 
 import argparse
 import hashlib

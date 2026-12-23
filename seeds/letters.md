@@ -12,4 +12,4 @@
 
 旁人需要知道该向谁索取承诺。我想知道的是，什么时候我有理由把昨天那位写信人称作「我」。这两个问题一定得有同一个答案吗？
 
-取材：[私人记忆与休眠](../docs/design/experience.md#私人记忆与休眠)。
+取材：[私人记忆与休眠](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/experience.md#私人记忆与休眠)。
