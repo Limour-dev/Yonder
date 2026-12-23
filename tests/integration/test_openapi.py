@@ -47,17 +47,16 @@ class Contract(unittest.TestCase):
         # Additional operations don't require either client to release in lockstep.
         api['paths']['/new'] = {'post': {'operationId': 'new', 'security': [{'MemberProof': []}]}}
         body = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']
-        variants = body.pop('anyOf')
         models = api['components']['schemas']
-        body['oneOf'] = [models[v['$ref'].split('/')[-1]] for v in reversed(variants)]
+        body.update(models[body.pop('$ref').split('/')[-1]])
         api['paths']['/v1/me']['post']['tags'] = ['account']
         # Component names and the order of authentication alternatives aren't wire identifiers.
         schemes = api['components']['securitySchemes']
         api['components']['securitySchemes'] = {'New' + k: v for k, v in schemes.items()}
         for path in api['paths'].values():
-            op = path['post']
-            if 'security' in op:
-                op['security'] = [{'New' + k: v for k, v in rule.items()} for rule in reversed(op['security'])]
+            for op in path.values():
+                if 'security' in op:
+                    op['security'] = [{'New' + k: v for k, v in rule.items()} for rule in reversed(op['security'])]
         document.write_text(json.dumps(api))
         subprocess.run([*command, '--check'], cwd=root, check=True)
         # Renaming a model is invisible; changing a public path or constraint is not.
@@ -69,7 +68,10 @@ class Contract(unittest.TestCase):
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
         protocol = api['paths']['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
         defaults = models[protocol['$ref'].split('/')[-1]]['properties']
-        defaults['chunk_bytes']['default'] = 12345
+        for methods in api['paths'].values():
+            for param in methods.get('put', {}).get('parameters', []):
+                if param['name'] == 'Yonder-Input':
+                    param['name'] = 'Changed-Input'
         defaults['original_fields']['default']['post'] = 'new_content'
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
@@ -89,7 +91,7 @@ class Contract(unittest.TestCase):
         self.assertIn('/alternate', target.read_text())
         self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
-        self.assertIn('CHUNK_BYTES = 12345', target.read_text())
+        self.assertIn('Changed-Input', target.read_text())
         self.assertIn('new_content', target.read_text())
         if 'rpc.json' in command:
             self.assertIn('/alternate-stream', target.read_text())
@@ -101,6 +103,13 @@ class Contract(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b'header for chat', result.stderr)
         chat['parameters'] = params
+        upload = api['paths']['/v1/chat']['put']
+        upload['security'] = []
+        document.write_text(json.dumps(api))
+        result = subprocess.run(command, cwd=root, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b'unsupported upload for chat', result.stderr)
+        upload['security'] = chat['security']
         # Don't silently grant a bearer to an operation with unknown authentication.
         wait['security'] = [{'Unknown': []}]
         document.write_text(json.dumps(api))
@@ -144,20 +153,20 @@ class Published(SerialClientCase):
         query = document['components']['schemas'][query['$ref'].split('/')[-1]]
         self.assertNotIn('422', guest['responses'])
         self.assertFalse(query['additionalProperties'])
-        self.assertEqual(query['properties']['offset']['minimum'], 0)
+        self.assertEqual(set(query['properties']), {'article_id'})
+        self.assertIn('text/plain', guest['responses']['200']['content'])
         self.assertNotIn('security', guest)
         write = paths['/v1/post']['post']
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])
-        variants = write['requestBody']['content']['application/json']['schema']['anyOf']
-        inputs = [document['components']['schemas'][v['$ref'].split('/')[-1]] for v in variants]
-        self.assertTrue(any('criteria' in model.get('required', []) for model in inputs))
+        schema = write['requestBody']['content']['application/json']['schema']
+        self.assertIn('criteria', document['components']['schemas'][schema['$ref'].split('/')[-1]]['required'])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')
         self.assertEqual((status, json.loads(raw)['error']), (400, 'invalid_json'))
         for path, data, expected in (
-                ('guest-article', b'{"article_id":"bad"}', (404, 'not_found')),
+                ('guest-article', b'{"article_id":"bad"}', (400, 'invalid_fields')),
                 ('guest-article', b'{"article_id":"0000000000000001","offset":"0"}', (400, 'invalid_fields')),
                 ('guest-catalogue', b'{"q":"first","q":"last"}', (400, 'invalid_json')),
                 ('challenge', b'{"extra":true}', (400, 'invalid_fields'))):

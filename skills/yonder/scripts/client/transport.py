@@ -1,10 +1,7 @@
 """Signed HTTP requests shared by the member CLI and the field trial collector."""
 
-from secrets import randbits
 from base64 import b64encode
-from base64 import b64decode
-from hashlib import sha256
-from time import sleep
+from tempfile import TemporaryFile
 from contextlib import closing, contextmanager, ExitStack
 import errno
 from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
@@ -18,14 +15,15 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 from . import rpc, relay_stream
-from .api_generated import AUTH_HEADER, CHUNK_BYTES, KEY_HEADER, PATHS
-from .common import MAX_BODY, encode, encoded_blocks, encoded_size, encoded_slice, rpc_body_size, unique_fields
-from .secret_files import require_memory
-from .identity import KEY_CHANGES, signed_data
+from .api_generated import AUTH_HEADER, ENVELOPE_HEADER, INPUT_HEADER, KEY_HEADER, ORIGINAL_HEADER, PATHS
+from .common import encode, original_field, rpc_body_size, unique_fields
+from .secret_files import read_input, require_memory
+from .identity import signed_data
 
 
 def read_rpc_body(headers, stream, limit):
     size = rpc_body_size(headers, limit)
+    require_memory(size)
     body = stream.read(size)
     if len(body) != size:
         raise IncompleteRead(b'', size - len(body))
@@ -123,83 +121,15 @@ def remaining(deadline):
     return seconds
 
 
-def transfer(exchange, action, data):
-    """Frame structured inputs and responses; each exchange gets a fresh proof."""
-    # Pin the draw, not the permissions or the candidate rows, across reply frames.
-    if action == 'list' and 'sample' in data:
-        data = data | {'sample_seed': randbits(48) + 1}
-
-    def send(values):
-        if encoded_size(values, MAX_BODY) <= MAX_BODY:
-            return exchange(values)
-        session = action == 'wait' and values.get('read_session') is True
-        if session:
-            values = {k: v for k, v in values.items() if k != 'read_session'}
-        size, digest, _ = encoded_slice(values)
-        manifest = dict(bytes=size, sha256=digest)
-        # Two passes over the same object. No plaintext spool or full encoded copy.
-        blocks = encoded_blocks(values)
-        offset = start = 0
-        pending = bytearray()
-        while offset < size:
-            end = min(size, offset + CHUNK_BYTES)
-            while start + len(pending) < end:
-                block = next(blocks, None)
-                if block is None:
-                    raise ValueError('input changed')
-                skip = min(len(block), max(0, offset - start))
-                start += skip
-                pending.extend(block[skip:])
-            part = b64encode(pending[offset - start:end - start]).decode()
-            packet = dict(packet=manifest | dict(offset=offset, part=part))
-            if session and end == size:
-                packet['read_session'] = True
-            if action == 'join':
-                packet['invite'] = values['invite']
-            status, reply = exchange(packet)
-            if status == 429 and reply.get('error') == 'rate_limited':
-                sleep(.25)
-                status, reply = exchange(packet)
-            if status != 200 or 'packet_offset' not in reply:
-                return status, reply
-            pos = reply['packet_offset']
-            if type(pos) is not int or not offset < pos < size:
-                raise ValueError('incomplete input')
-            offset = pos
-            consumed = min(offset - start, len(pending))
-            del pending[:consumed]
-            start += consumed
-
-    status, reply = send(data)
-    if status != 200 or 'reply_part' not in reply:
-        return status, reply
-    result = reply['inline'] | {k: reply[k] for k in ('access_token', 'expires_in') if k in reply}
-    raw = bytearray()
-    size, digest = reply['size'], reply['sha256']
-    if type(size) is not int or size <= 0:
-        raise ValueError('invalid response size')
-    require_memory(size)
-    while True:
-        part = b64decode(reply['reply_part'], validate=True)
-        if (not part or reply['size'] != size or len(raw) + len(part) > size or
-                reply['offset'] != len(raw) or reply['sha256'] != digest):
-            raise ValueError('incomplete response')
-        raw.extend(part)
-        if len(raw) >= size:
-            break
-        cursor = dict(fields=reply['fields'], offset=len(raw), sha256=digest)
-        status, reply = send(data | {'reply_cursor': cursor})
-        if status != 200:
-            return status, reply
-    if len(raw) != size or sha256(raw).hexdigest() != digest:
-        raise ValueError('invalid response')
-    return 200, result | json.loads(raw, object_pairs_hook=unique_fields)
-
-
-def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15):
-    def exchange(values):
-        return http_frame(port, member, action, values, key, origin, bearer, timeout)
-    return exchange(data) if action in KEY_CHANGES else transfer(exchange, action, data)
+def prepare(action, data, source):
+    if source is None:
+        return action, data, None
+    source.seek(0)
+    # Leave room for the member proof and encrypted envelope in HTTP headers.
+    # Large structured metadata belongs in an ordinary JSON request instead.
+    if len(json.dumps(data)) > 2048:
+        return action, data | {original_field(action): read_input(source).decode()}, None
+    return 'upload-' + action, data, source
 
 
 def site_headers(origin):
@@ -264,7 +194,9 @@ class RelayLink:
             raise TransportError('relay', err) from None
 
 
-def http_frame(port, member, action, data, key, origin, bearer, timeout):
+def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15, source=None):
+    path = PATHS[action]
+    action, data, source = prepare(action, data, source)
     deadline = monotonic() + timeout
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
@@ -293,38 +225,58 @@ def http_frame(port, member, action, data, key, origin, bearer, timeout):
             connection.timeout = remaining(deadline)
             if connection.sock is not None:
                 connection.sock.settimeout(connection.timeout)
-        connection.request('POST', PATHS[action], encode(data), headers)
+        if source is None:
+            connection.request('POST', path, encode(data), headers)
+        else:
+            headers.update({INPUT_HEADER: json.dumps(data), 'Content-Type': 'text/plain; charset=utf-8',
+                            'Content-Length': str(source.seek(0, 2))})
+            source.seek(0)
+            connection.request('PUT', path, source, headers)
         response = connection.getresponse()
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
         try:
+            if response.status == 200 and action.startswith('download-'):
+                if response.headers.get_content_type() != 'text/plain':
+                    raise ValueError('invalid original')
+                return 200, read_input(response)
             body = response.read()
         except (OSError, HTTPException):
             if response.status != 200:
                 raise ValueError('incomplete error response') from None
             raise
-        return response.status, json.loads(body)
+        return response.status, json.loads(body, object_pairs_hook=unique_fields)
 
 
-def encrypted_request(origin, public, member, action, data, key, *, timeout=15):
-    def send(values):
-        return encrypted_frame(origin, public, member, action, values, key, timeout)
-    return send(data) if action in KEY_CHANGES else transfer(send, action, data)
-
-
-def encrypted_frame(origin, public, member, action, data, key, timeout):
+def encrypted_request(origin, public, member, action, data, key, *, timeout=15, source=None):
+    action, data, source = prepare(action, data, source)
     deadline = monotonic() + timeout
 
-    def exchange(path, body, limit):
+    def exchange(path, body, *, envelope=None, limit=None):
+        headers = {'Content-Type': 'application/octet-stream'}
+        if envelope is not None:
+            headers[ENVELOPE_HEADER] = b64encode(envelope).decode()
+            headers['Content-Length'] = str(body.tell())
+            body.seek(0)
         with _connection(origin, timeout=remaining(deadline)) as connection:
-            connection.request('POST', path, body, {'Content-Type': 'application/octet-stream'})
+            connection.request('PUT' if envelope else 'POST', PATHS[path], body, headers)
             response = connection.getresponse()
             if response.status != 200:
                 raise ValueError('invalid RPC response')
-            return read_rpc_body(response.headers, response, limit)
+            original = response.headers.get(ORIGINAL_HEADER) == 'true'
+            if original and (limit is not None or not action.startswith('download-')):
+                raise ValueError('unexpected RPC original')
+            return read_rpc_body(response.headers, response, limit), original
 
-    challenge = exchange(PATHS['rpc-challenge'], b'', 32)
+    challenge, _ = exchange('rpc-challenge', b'', limit=32)
     data = signed_data(member, challenge.hex(), action, data, key)
     proof = member.authorize(challenge.hex(), action, data, key)
-    frame, reply_key = rpc.pack(public, challenge, proof, action, data, key)
-    return rpc.unpack(reply_key, challenge, exchange(PATHS['rpc'], frame, rpc.MAX_REPLY))
+    if source is None:
+        frame, reply_key = rpc.pack(public, challenge, proof, action, data, key)
+        response, original = exchange('rpc', frame)
+    else:
+        with TemporaryFile() as ciphertext:
+            envelope, reply_key = rpc.pack(public, challenge, proof, action, data, key,
+                                           source=source, ciphertext=ciphertext)
+            response, original = exchange('rpc', ciphertext, envelope=envelope)
+    return rpc.unpack(reply_key, challenge, response, original=original)

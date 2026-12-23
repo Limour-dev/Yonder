@@ -93,13 +93,14 @@ class Identity(SerialClientCase):
         self.assertEqual(self.request(auth, 'wallet'), (200, self.cli('A', 'wallet')))
         self.assertEqual(self.request(auth, 'me', opt_in)[0], 400)
         self.assertEqual(self.request(auth, 'me', Origin='http://example.invalid')[0], 403)
-        self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 401)
+        self.assertEqual(self.request(auth, 'me', **{'Idempotency-Key': 'k'})[0], 400)
         # Routing rejects unknown operations without trying to interpret credentials.
         self.assertEqual(self.request(auth, 'unknown')[0], 404)
         for action in writes:
             with self.subTest(action=action):
-                self.assertEqual(self.request(auth, action)[0], 401)
-                self.assertEqual(self.request(auth, action, {'body': 'test'}, **{'Idempotency-Key': 'k'})[0], 401)
+                self.assertEqual(self.request(auth, action)[0], 400)
+                key = client.RELAY_KEY if action == 'relay' else 'k'
+                self.assertEqual(self.request(auth, action, {'body': 'test'}, **{'Idempotency-Key': key})[0], 401)
         self.assertEqual(self.request(auth, 'end-session'), (200, {}))
         self.assertEqual(self.request(auth, 'me')[1]['error'], 'invalid_token')
 

@@ -166,7 +166,6 @@ def bind_routes(endpoints, *, encrypted):
 
 class SerialClientCase(ClientCase):
     """Reuse the CLI parser, not identities or responses. Only for serial calls: stdio is global."""
-    inline_bytes = None
     listen_port = 0  # Browser credentials require the original address across restarts.
 
     @classmethod
@@ -188,26 +187,12 @@ class SerialClientCase(ClientCase):
         self.fork_server(server.main, guild, *options)
 
     def fork_server(self, main, guild, *options):
-        def start():
-            if self.inline_bytes:
-                from yonder import originals
-                # Keep continuation coverage with short synthetic originals.
-                # fill() and pack() capture the normal page budget at import.
-                pack = originals.pack
-                originals.INLINE_BYTES = self.inline_bytes
-
-                def small_pages(db, fields, budget=self.inline_bytes, **kwargs):
-                    return pack(db, fields, min(budget, self.inline_bytes), **kwargs)
-
-                originals.pack = small_pages
-            main()
-
         read, write = os.pipe()
         with os.fdopen(read) as output:
             argv = ['yonder.server', 'serve', str(guild), *map(str, options), '--port', str(self.listen_port)]
             with (os.fdopen(write, 'w') as stream, patch.multiple(sys, argv=argv, stdout=stream),
                   patch('yonder.api.create_app', bind_routes)):
-                self.server = multiprocessing.get_context('fork').Process(target=start)
+                self.server = multiprocessing.get_context('fork').Process(target=main)
                 self.server.start()
             self.assertTrue(select([output], [], [], 10)[0], 'service startup timed out')
             line = output.readline()
@@ -275,11 +260,6 @@ class SerialClientCase(ClientCase):
 
     def inspect(self, directory, *options):
         return json.loads(self.server_command('inspect', directory, *options))
-
-
-class ServiceClientCase(SerialClientCase):
-    """Exercise business scenarios over signed HTTP, with short continuation pages."""
-    inline_bytes = 64 * 1024
 
 
 @dataclass

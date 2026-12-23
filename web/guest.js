@@ -32,6 +32,10 @@ async function query(action, data) {
     response = await send();
   }
   if (!response.ok) throw Error('guest read failed', {cause: response.status});
+  if (action === 'article') {
+    if (response.headers.get('Content-Type')?.split(';')[0] !== 'text/plain') throw Error('invalid article');
+    return new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(await response.arrayBuffer());
+  }
   return response.json();
 }
 
@@ -67,22 +71,15 @@ async function catalogue() {
 async function article() {
   $('back').hidden = false;
   const article_id = currentArticle();
-  const parts = [];
-  let offset = 0, item;
-  // Reauthorize every page. Never render a partial article after a grant is withdrawn.
-  do {
-    item = await query('article', {article_id, offset});
-    parts.push(item.body);
-    offset = item.next_offset;
-  } while (offset !== undefined);
+  const body = await query('article', {article_id});
   const panel = text('article', '', 'panel box');
-  const heading = text('h1', item.title);
+  const heading = text('h1', `文献 ${article_id}`);
   heading.dir = 'auto';
   const share = text('p', '任何人都能阅读、保存或转发。');
   share.append(copyLink(linkTo(articlePath(article_id))));
-  panel.append(heading, published(item), share, articleBody(parts.join('')));
+  panel.append(heading, share, articleBody(body));
   $('back').append(text('span', '游客可读', 'tag'));
-  document.title = item.title + ' · Yonder';
+  document.title = heading.textContent + ' · Yonder';
   results.replaceChildren(panel);
 }
 

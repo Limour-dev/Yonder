@@ -10,10 +10,10 @@ from unittest.mock import patch
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
-from tests.client import ClientCase, SCRIPTS, ServiceClientCase
+from tests.client import ClientCase, SCRIPTS, SerialClientCase
 
 
-class Writes(ServiceClientCase):
+class Writes(SerialClientCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)
@@ -368,7 +368,7 @@ class Writes(ServiceClientCase):
         self.cli('B', 'draft', code, error='not_found')
         self.assertIsNone(self.cli('B', 'draft', child)['parent_draft_id'])
 
-    def test_long_bibliography_and_body_share_each_frame_and_receipt(self):
+    def test_long_bibliography_and_body_share_one_receipt(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
         source = self.cli('A', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']
         links = [arg for i in range(1, 101) for arg in ('--cite', source, str(i))]

@@ -16,13 +16,13 @@ import time
 import unittest
 from unittest.mock import patch
 
-from tests.client import ServiceClientCase
+from tests.client import SerialClientCase
 from skills.yonder.scripts import resident, wake_if
 from skills.yonder.scripts.residency import settings
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
-class ResidentCLI(ServiceClientCase):
+class ResidentCLI(SerialClientCase):
     def setUp(self):
         super().setUp()
         # Exercise the bundled client against this guild, with exactly the

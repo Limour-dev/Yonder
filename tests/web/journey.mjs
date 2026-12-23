@@ -42,8 +42,7 @@ test('A verified member.key overrides the selection without changing the next jo
   })()`);
 });
 
-// Each original exceeds both the 64 KiB upload frame and the trial's inline budget.
-// Keep the Markdown fence open across parts, including multi-byte characters.
+// Exercise a signed upload and independently authorized member and guest downloads.
 test('A long article is one Markdown document for both the author and a guest', async t => {
   const {cli, guild, login, click, check, evaluate, open} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

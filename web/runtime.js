@@ -107,7 +107,7 @@ async function run(fn, exclusive = false) {
 // lock the composer, change pending receipts or overwrite navigation errors.
 export async function chatRead(action, data, lifetime) {
   const read = (name, query) => chatRequest(name, query, lifetime);
-  return complete(read, await read(action, data));
+  return complete(read, action, data);
 }
 
 async function chatRequest(action, data, lifetime) {
@@ -120,17 +120,13 @@ async function chatRequest(action, data, lifetime) {
 }
 
 async function api(action, data = {}) {
-  return complete(request, await request(action, data));
+  return complete(request, action, data);
 }
 
-async function request(action, data, key) {
+async function request(action, data, key, upload) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  let {response, result} = await session.request(action, data, key, signal);
-  if (response.status === 429 && (data.body?.part || data.criteria?.part || 'body_offset' in data)) {
-    await new Promise(resolve => setTimeout(resolve, 250));
-    ({response, result} = await session.request(action, data, key, signal));
-  }
+  const {response, result} = await session.request(action, data, key, signal, upload);
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
@@ -161,9 +157,7 @@ function write(action, data, done, key = crypto.randomUUID()) {
   pending = async () => {
     let receipt;
     try {
-      receipt = await deliver(request, action, data, key, percent => {
-        $('progress').textContent = `正在发送原文 · ${percent}%`;
-      });
+      receipt = await deliver(request, action, data, key);
     } catch (err) {
       if (pending) pending.uncertain = true;
       throw err;

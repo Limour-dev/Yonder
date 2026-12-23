@@ -64,7 +64,8 @@ class WaitSession:
                 self._token = None
             used_token = self._token is not None
             try:
-                status, result = self._exchange(dict(query, timeout_seconds=seconds), timeout)
+                data = dict(query, timeout_seconds=seconds)
+                status, result = self._exchange(data, timeout)
             except TransportError as err:
                 if reconnected or resigned or not err.transient or monotonic() + 0.25 >= deadline:
                     raise
@@ -85,7 +86,7 @@ class WaitSession:
             if (self._https and not used_token and status == 200 and type(ttl) is int and ttl > 0
                     and isinstance(token, str) and re.fullmatch(TOKEN_PATTERN, token)):
                 self._token, self._expires = token, monotonic() + min(SESSION_TTL, ttl)
-            return client_rpc.complete((self._port, self._origin, self._public, self._member), 'wait', status, result)
+            return client_rpc.complete((self._port, self._origin, self._public, self._member), 'wait', data, status, result)
 
     def poll(self, query, deadline):
         while True:

@@ -8,8 +8,8 @@ from io import BytesIO
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .api_generated import CHUNK_BYTES
-from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, SEALED_PREFIX, encode, encoded_size, original_field, valid_id
+from .common import BLOCK, COMMUNICATION, SEALED_PREFIX, encode, original_field, valid_id
+from .secret_files import read_input
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -117,7 +117,7 @@ def append_text(source, digest, raw, reader):
             nonblank = nonblank or bool(text.strip())
             digest.update(raw)
             source.write(raw)
-            raw = reader.read(MAX_BODY)
+            raw = reader.read(BLOCK)
         decoder.decode(b'', final=True)
         if not nonblank:
             raise ValueError
@@ -126,29 +126,32 @@ def append_text(source, digest, raw, reader):
 
 
 def spool_terms(source, data):
-    digest = hashlib.sha256()
     notes = {}
-    for field in [*sorted(COMMUNICATION), 'criteria']:
-        start = source.tell()
-        if field in data:
-            reader = BytesIO(data.pop(field).encode())
-            append_text(source, digest, reader.read(MAX_BODY), reader)
-        elif field + '_file' in data:
+    for field in COMMUNICATION:
+        if field + '_file' in data:
             with open(data.pop(field + '_file'), 'rb') as reader:
-                append_text(source, digest, reader.read(MAX_BODY), reader)
-        else:
-            continue
-        if field != 'criteria':
-            notes[field] = source.tell() - start
+                try:
+                    data[field] = read_input(reader).decode()
+                except UnicodeDecodeError:
+                    raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
+        if field in data:
+            note = data.pop(field)
+            if not note.strip() or '\x00' in note:
+                raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent')
+            notes[field] = note
     if notes:
         data['communication'] = notes
-    data['criteria'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
+    if 'criteria_file' in data:
+        with open(data.pop('criteria_file'), 'rb') as reader:
+            spool(source, reader.read(BLOCK), reader, data, 'criteria')
+    else:
+        spool(source, data.pop('criteria').encode(), BytesIO(), data, 'criteria')
 
 
-def spool(source, first, stream, data):
+def spool(source, first, stream, data, field='body'):
     digest = hashlib.sha256()
     append_text(source, digest, first, stream)
-    data['body'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
+    data[field] = digest.hexdigest()
 
 
 def spool_sealed(source, first, stream, data):
@@ -171,37 +174,26 @@ def spool_sealed(source, first, stream, data):
             if b'=' in chunk:
                 raise ValueError
             size += len(b64decode(chunk, validate=True))
-            block = stream.read(MAX_BODY)
+            block = stream.read(BLOCK)
         end = b64decode(tail, validate=True)
         if b64encode(end) != tail or size + len(end) <= 1088 + 16 or digest.hexdigest() != expected:
             raise ValueError
     except ValueError:
         raise InvalidRequest('invalid_ciphertext', 'restore the original sealed file and SHA-256 from seal; nothing sent') from None
-    data['body'] = dict(bytes=source.tell(), sha256=expected)
+    data['body'] = expected
 
 
 def deliver(send, member, action, data, key, source=None):
     field = original_field(action)
     if source is None:
-        if field not in data or encoded_size(data, MAX_BODY) <= MAX_BODY:
+        if field not in data:
             return send(member, action, data, key)
-        if action not in ORIGINAL_WRITES:
-            raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')
         raw = data[field].encode()
+        if len(raw) <= BLOCK:
+            return send(member, action, data, key)
         source = BytesIO(raw)
-        data = data | {field: dict(bytes=len(raw), sha256=hashlib.sha256(raw).hexdigest())}
-    offset = 0
-    while True:
-        source.seek(offset)
-        part = b64encode(source.read(CHUNK_BYTES)).decode()
-        payload = data | {field: data[field] | dict(offset=offset, part=part)}
-        status, result = send(member, action, payload, key)
-        if status != 200 or 'body_offset' not in result:
-            return status, result
-        next_offset = result['body_offset']
-        if type(next_offset) is not int or not offset < next_offset < data[field]['bytes']:
-            raise ValueError('interrupted upload; retry original input')
-        offset = next_offset
+        data = data | {field: hashlib.sha256(raw).hexdigest()}
+    return send(member, action, data, key, source=source)
 
 
 def submit(home, scope, send, member, action, data, key, after_output, source=None):
@@ -212,7 +204,8 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         return deliver(send, member, action, data, key, source)
 
     path = home / 'writes.sqlite3'
-    intent = index(scope, action, data)
+    # A literal message that looks like a digest must not reuse an upload's pending key.
+    intent = index(scope, action, data if source is None else [data, source.tell()])
     try:
         token, payload, resumed = reserve(path, scope, action, data, intent, missing)
     except OSError:

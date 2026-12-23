@@ -1,36 +1,46 @@
-"""One-use encrypted RPC frames. No HTTP, credential storage or business logic."""
-
+"""One-use encrypted RPC messages. No HTTP, credential storage or business logic."""
 import json
+import os
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from .api_generated import MAX_FRAME, REQUEST, RESPONSE
-from .common import MAX_BODY, MAX_REPLY, encode
+from .api_generated import DOWNLOAD, REQUEST, RESPONSE, UPLOAD
+from .common import BLOCK, encode, unique_fields
 from .sealed import suite
 
 
-def pack(public, challenge, proof, action, data, key):
+def pack(public, challenge, proof, action, data, key, *, source=None, ciphertext=None):
     if len(challenge) != 32:
         raise ValueError('invalid challenge')
-    if len(encode(data)) > MAX_BODY:
-        raise ValueError('request too large')
     reply_key = AESGCM.generate_key(bit_length=256)
-    message = reply_key + encode([proof, action, data, key])
-    frame = challenge + suite().encrypt(message, public, REQUEST + challenge)
-    if len(frame) > MAX_FRAME:
-        raise ValueError('request too large')
-    return frame, reply_key
+    info = (REQUEST if source is None else UPLOAD) + challenge
+    header = reply_key
+    if source is not None:
+        # The detached tag precedes the body. Keep the encrypted bytes for this attempt only.
+        secret, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
+        enc = Cipher(algorithms.AES(secret), modes.GCM(nonce)).encryptor()
+        enc.authenticate_additional_data(info)
+        while block := source.read(BLOCK):
+            ciphertext.write(enc.update(block))
+        ciphertext.write(enc.finalize())
+        header += secret + nonce + enc.tag
+    message = header + encode([proof, action, data, key])
+    return challenge + suite().encrypt(message, public, info), reply_key
 
 
-def unpack(reply_key, challenge, frame):
-    if not 28 <= len(frame) <= MAX_REPLY:
+def unpack(reply_key, challenge, frame, *, original=False):
+    if len(frame) < 28:
         raise ValueError('invalid reply size')
+    info = (DOWNLOAD if original else RESPONSE) + challenge
     try:
-        payload = AESGCM(reply_key).decrypt(frame[:12], frame[12:], RESPONSE + challenge)
+        payload = AESGCM(reply_key).decrypt(frame[:12], frame[12:], info)
     except InvalidTag:
         raise ValueError('invalid reply') from None
-    status, result = json.loads(payload)
+    if original:
+        return 200, payload
+    status, result = json.loads(payload, object_pairs_hook=unique_fields)
     if type(status) is not int or not isinstance(result, dict):
         raise ValueError('invalid reply format')
     return status, result

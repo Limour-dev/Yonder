@@ -8,12 +8,11 @@ from skills.yonder.scripts.client.transport import request
 
 
 class Web(SerialClientCase):
-    inline_bytes = 160 * 1024
 
     def test_guest_projections_are_fresh_minimal_and_unavailable_alike(self):
         author = self.cli('A', 'join', 'internal-author', self.guild / 'root.invite')['member_id']
         source = self.cli('A', 'publish-article', 'internal-source', body=b'hidden')['article_id']
-        # CRLF and a literal search term straddle storage blocks. Paragraph 2 itself needs several replies.
+        # CRLF and a literal search term straddle storage blocks.
         first = 'x' * 65535 + '\r\n  甲'
         prefix = first + '\r\n　\r\n'
         second = '"' * (3 * 65536 - len(prefix.encode()) - 2) + 'needle🌏 </div><img src="/private">'
@@ -27,65 +26,58 @@ class Web(SerialClientCase):
         self.assertEqual(hit['matched_paragraph'], 2)
         status, _, missing = self.guest('article', article_id='7fffffffffffffff')
         self.assertEqual(status, 404)
-        for article_id in (book, source, 'invalid'):
+        for article_id in (book, source):
             self.assertEqual(self.guest('article', article_id=article_id)[::2], (404, missing))
         self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'share')
         self.stop()
         self.start(self.guild)
         member = Member.load(self.root / 'A/member.key')
-        part = dict(article_id=book, paragraph=2, body_offset=1)
+        query = dict(article_id=book, paragraph=2)
+        _, page = request(self.port, member, 'article', query, '')
+        download = dict(query=query, source=page['body']['source'])
         article = self.cli('A', 'article', book)
         self.assertEqual((article['body'], article['paragraph_count']), (original, 3))
         self.assertEqual(self.cli('A', 'article', book, '--paragraph', '2')['body'], second)
         self.assertEqual(self.cli('A', 'article', book, '--paragraph', '1')['body'], first)
-        for status, headers, body in (self.guest('article', article_id=book), self.guest('catalogue', q='NEEDLE')):
-            self.assertEqual(status, 200)
-            self.assertEqual(headers['Cache-Control'], 'no-store')
-            self.assertEqual(headers.get_content_type(), 'application/json')
-            self.assertIn(b'</title><script>', body)
-            self.assertIn(book.encode(), body)
-            for secret in ('internal-', source, author):
-                self.assertNotIn(secret.encode(), body)
-        offset = 0
-        pages = []
-        while True:
-            status, _, raw = self.guest('article', article_id=book, offset=offset)
-            self.assertEqual(status, 200)
-            page = json.loads(raw)
-            pages.append(page['body'])
-            if 'next_offset' not in page:
-                break
-            offset = page['next_offset']
-        self.assertGreater(offset, 0)
-        self.assertEqual(''.join(pages), original)
+        status, headers, body = self.guest('article', article_id=book)
+        self.assertEqual((status, headers.get_content_type()), (200, 'text/plain'))
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertEqual(int(headers['Content-Length']), len(original.encode()))
+        self.assertEqual(body, original.encode())
+        status, headers, body = self.guest('catalogue', q='NEEDLE')
+        self.assertEqual((status, headers.get_content_type()), (200, 'application/json'))
+        self.assertEqual(headers['Cache-Control'], 'no-store')
+        self.assertIn(b'</title><script>', body)
+        self.assertIn(book.encode(), body)
+        for secret in ('internal-', source, author):
+            self.assertNotIn(secret.encode(), body)
         self.assertNotIn(book.encode(), self.guest('catalogue', q='internal')[2])
         self.cli('A', 'article-access', book, '--guild-only', '--retry', 'close')
-        self.assertEqual(self.guest('article', article_id=book, offset=offset)[::2], (404, missing))
-        self.assertEqual(request(self.port, member, 'article', part, '')[0], 200)
+        self.assertEqual(request(self.port, member, 'download-article', download, ''), (200, second.encode()))
         self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
         self.assertNotIn(book.encode(), self.guest('catalogue')[2])
         self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'again')
         self.assertEqual(self.guest('article', article_id=book)[0], 200)
         self.cli('A', 'withdraw-article', book, '--retry', 'gone')
-        self.assertEqual(self.guest('article', article_id=book, offset=offset)[::2], (404, missing))
-        self.assertEqual(request(self.port, member, 'article', part, '')[0], 404)
+        self.assertEqual(request(self.port, member, 'download-article', download, '')[0], 404)
         self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
 
     def test_guest_request_boundary(self):
-        for path in ('/', '/library', '/app.js', '/v1/guest-catalogue'):
-            status, headers, _ = self.http(path)
-            self.assertEqual(status, 405)
-            self.assertEqual(headers['Allow'], 'POST')
+        for path in ('/', '/library', '/app.js'):
+            self.assertEqual(self.http(path)[0], 404)
+        self.assertEqual(self.http('/v1/guest-catalogue')[0], 405)
         for data in (dict(q='\x00'), dict(before='1'), dict(limit=200), dict(q=[])):
             self.assertEqual(self.guest('catalogue', **data)[0], 400)
-        for offset in (-1, True, '0', 2**63):
-            self.assertEqual(self.guest('article', article_id='0000000000000001', offset=offset)[0], 400)
+        self.assertEqual(self.guest('article', article_id='invalid')[0], 400)
         for headers in ({'Host': 'other.example'}, {'Origin': 'null'}):
             self.assertEqual(self.http('/v1/guest-catalogue', data=b'{}', headers=headers)[0], 403)
         json_headers = {'Content-Type': 'application/json'}
         self.assertEqual(self.http('/library', data=b'{}', headers=json_headers)[0], 404)
         for action in ('article', 'article-access', 'search', 'lobby', 'mark-discussion'):
-            self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=json_headers)[0], 401)
+            headers = json_headers.copy()
+            if action in ('article-access', 'mark-discussion'):
+                headers['Idempotency-Key'] = 'guest'
+            self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=headers)[0], 401, action)
 
     def test_web_requires_local_host_secure_origin_and_member(self):
         self.assertEqual(self.http('/v1/me', data=b'{}', headers={'Host': 'other.example'})[0], 403)
@@ -108,8 +100,11 @@ class Web(SerialClientCase):
         status, reply, _ = self.http('/v1/post', headers=headers, method='OPTIONS')
         self.assertEqual((status, reply['Access-Control-Allow-Origin']), (200, origin))
         self.assertIsNone(reply['Access-Control-Allow-Credentials'])
+        upload = headers | {'Access-Control-Request-Method': 'PUT',
+                            'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key,yonder-input'}
+        self.assertEqual(self.http('/v1/post', headers=upload, method='OPTIONS')[0], 200)
         for extra in ({'Origin': origin + '/path'}, {'Origin': 'null'}, {'Origin': 'http://remote.example'},
-                      {'Access-Control-Request-Method': 'PUT'},
+                      {'Access-Control-Request-Method': 'PATCH'},
                       {'Access-Control-Request-Headers': 'Yonder-Relay'}):
             self.assertEqual(self.http('/v1/post', headers=headers | extra, method='OPTIONS')[0], 400)
         headers = {'Content-Type': 'application/json', 'Origin': origin}

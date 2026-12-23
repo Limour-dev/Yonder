@@ -89,6 +89,27 @@ def generate(api):
         if headers:
             raise ValueError(f'unexpected required parameters for {name}')
     key_header, = keys
+    inputs = set()
+    for name in originals:
+        upload = api['paths'][paths[name]]['put']
+        if (upload['operationId'] != 'upload-' + name or upload.get('security') != [proof]
+                or 'text/plain' not in upload['requestBody']['content']):
+            raise ValueError(f'unsupported upload for {name}')
+        headers = {p['name'] for p in upload['parameters'] if p['in'] == 'header' and p.get('required')}
+        headers.remove(key_header)
+        header, = headers
+        inputs.add(header)
+    input_header, = inputs
+    downloads = {'download-' + action for action in reads}
+    for path, methods in api['paths'].items():
+        op = methods.get('post', {})
+        name = op.get('operationId')
+        if name in downloads:
+            if (name in paths or not re.fullmatch('/[a-z0-9-]+(?:/[a-z0-9-]+)*', path)
+                    or op.get('security') not in ([proof, session], [session, proof])
+                    or 'text/plain' not in op['responses']['200']['content']):
+                raise ValueError(f'unsupported download for {name}')
+            paths[name] = path
     task = fields('post')
     wait = fields('wait', response=True)
     # Select the long poll by its public inputs, not the schema name or union order.
@@ -97,7 +118,7 @@ def generate(api):
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
                      WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),
-                     MAX_BODY=spec['max_body'], CHUNK_BYTES=spec['chunk_bytes'], PROOF_SCHEME=spec['proof_scheme'],
+                     PROOF_SCHEME=spec['proof_scheme'], INPUT_HEADER=input_header,
                      SIGNATURE_DOMAIN=spec['signature_domain'], ORIGINAL_FIELDS=originals,
                      INVITE_ALPHABET=spec['invite_alphabet'], INVITE_PATTERN=pattern(fields('join')['invite']),
                      ID_PATTERN=pattern(wait['node_id']), PORT=spec['port'],

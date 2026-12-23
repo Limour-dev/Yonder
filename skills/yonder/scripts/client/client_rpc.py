@@ -1,25 +1,25 @@
 """Resolve a member endpoint and deliver requests without replaying writes."""
+from secrets import randbits
 from time import monotonic, sleep
 
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
-from .common import PORT, READ_ACTIONS, WRITES, original_field, valid_id
+from .api_generated import PATHS
+from .common import PORT, READ_ACTIONS, WRITES, valid_id
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
 
 
-def send(port, origin, public, identity, action, data, key):
+def send(port, origin, public, identity, action, data, key, **options):
     route = port, origin, public, identity
-    reply = exchange(*route, action, data, key)
-    if action in WRITES and reply[0] == 200:
-        receipt = reply[1]
-        field = data.get(original_field(action))
-        uploading = isinstance(field, dict) and 'part' in field
-        if not isinstance(receipt, dict) or not (valid_id(receipt.get('event_id')) or
-                                                 uploading and set(receipt) == {'body_offset'}):
+    if action == 'list' and 'sample' in data:
+        data = data | {'sample_seed': randbits(48) + 1}
+    status, result = exchange(*route, action, data, key, **options)
+    if action in WRITES and status == 200:
+        if not isinstance(result, dict) or not valid_id(result.get('event_id')):
             return 1, dict(error='invalid_receipt', hint='outcome uncertain; retry same key and input')
-    return complete(route, action, *reply)
+    return complete(route, action, data, status, result)
 
 
 def references(value):
@@ -27,48 +27,41 @@ def references(value):
         for child in value:
             yield from references(child)
     elif isinstance(value, dict):
-        refs = value.pop('original_refs', {})
-        for child in value.values():
-            yield from references(child)
-        for field, spec in refs.items():
-            yield value, field, spec
+        for field, child in value.items():
+            if isinstance(child, dict) and child.keys() == {'source', 'size'}:
+                yield value, field, child
+            else:
+                yield from references(child)
 
 
-def complete(route, action, status, result):
-    """Only read continuations; never sign a write on instructions from a response."""
+def complete(route, action, data, status, result):
+    """Only repeat our own read, never sign an operation chosen by a response."""
     if status != 200 or action not in READ_ACTIONS:
         return status, result
+    query = {k: v for k, v in data.items() if k != 'read_session'}
+    download = 'download-' + action
     for item, field, spec in references(result):
-        read, ref, size = spec['action'], spec['ref'], spec['size']
-        if read not in READ_ACTIONS or type(size) is not int or size <= 0:
+        size = spec['size']
+        if (download not in PATHS or type(size) is not int or size < 0
+                or not isinstance(spec['source'], str)):
             raise ValueError('invalid original reference')
-        query = spec['query']
-        offset, parts = 0, []
-        while offset < size:
-            code, reply = exchange(*route, read, query | {'body_offset': offset}, '')
-            if code != 200:
-                return code, reply
-            part = reply['body_part']
-            if (reply[ref] != query[ref] or reply['body_offset'] != offset or
-                    reply['body_bytes'] != size or not part):
-                raise ValueError('incomplete original')
-            parts.append(part)
-            offset += len(part.encode())
-        if offset != size:
+        code, raw = exchange(*route, download, dict(query=query, source=spec['source']), '')
+        if code != 200:
+            return code, raw
+        if not isinstance(raw, bytes) or len(raw) != size:
             raise ValueError('incomplete original')
-        item[field] = ''.join(parts)
+        item[field] = raw.decode()
     return status, result
 
 
-def exchange(port, origin, public, identity, action, data, key):
+def exchange(port, origin, public, identity, action, data, key, **options):
     def attempt(timeout):
         if public:
-            return encrypted_request(origin, public, identity, action, data, key, timeout=timeout)
-        return request(port, identity, action, data, key, origin, timeout=timeout)
+            return encrypted_request(origin, public, identity, action, data, key, timeout=timeout, **options)
+        return request(port, identity, action, data, key, origin, timeout=timeout, **options)
 
-    # A busy node explicitly declined admission. Give the next packet (or the
-    # next command after a long upload) one turn, never replay an uncertain write.
-    read = not key and action in READ_ACTIONS
+    # Retry explicit admission refusal, never replay an uncertain write.
+    read = not key and (action in READ_ACTIONS or action.startswith('download-'))
     deadline = monotonic() + 15
     try:
         status, result = attempt(10 if read else 15)

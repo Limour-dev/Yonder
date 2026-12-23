@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from skills.yonder.scripts.client.common import READ_ACTIONS, encode, unique_fields
 from skills.yonder.scripts.client.secret_files import private_file
 from skills.yonder.scripts.client.identity import Member, b64, unpack
-from skills.yonder.scripts.client.transport import encrypted_request, parse_origin, request
+from skills.yonder.scripts.client import client_rpc
+from skills.yonder.scripts.client.transport import parse_origin
 
 
 ROLES = {'offer': 'C', 'resume': 'B', 'submitted': 'B', 'review': 'A',
@@ -67,10 +68,7 @@ def reader(member, url):
 
     def fetch(action, **params):
         require(action in READ_ACTIONS, 'read-only trial')
-        if pin:
-            status, result = encrypted_request(origin, pin, member, action, params, '')
-        else:
-            status, result = request(None, member, action, params, '', origin)
+        status, result = client_rpc.send(None, origin, pin, member, action, params, '')
         require(status == 200, f'{action} failed ({status})')
         return result
 

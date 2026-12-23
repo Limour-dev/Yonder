@@ -1,23 +1,20 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
-from base64 import b64encode
 from hashlib import sha256
 from contextlib import closing
 import json
-import os
 import sqlite3
 import subprocess
 import sys
 from unittest.mock import patch
 
-from tests.client import ClientCase, SCRIPTS, ServiceClientCase
+from tests.client import ClientCase, SCRIPTS, SerialClientCase
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
-from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client.transport import request
 from skills.yonder.scripts.client.wait_client import WaitSession
 
 
-class Waiting(ServiceClientCase):
+class Waiting(SerialClientCase):
     def boot(self):
         super().boot()
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
@@ -62,10 +59,9 @@ class Waiting(ServiceClientCase):
         self.cli('C', 'send', self.room, body=body.encode())
 
         def rotate_midway(port, member, action, data, *args, **kwargs):
-            reply = request(port, member, action, data, *args, **kwargs)
-            if action == 'message' and data['body_offset'] == 0:
+            if action == 'download-unread':
                 self.cli('B', 'rotate', '--credential-id', me['credential_id'])
-            return reply
+            return request(port, member, action, data, *args, **kwargs)
 
         pending = []
         with patch.object(client_rpc, 'request', side_effect=rotate_midway):
@@ -132,29 +128,19 @@ class Waiting(ServiceClientCase):
         self.cli('B', 'unblock', sender)
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 1, 'group': 0})
 
-    def test_interrupted_reply_resumes_after_restart_and_marks_only_on_commit(self):
+    def test_incomplete_reply_retries_after_restart_and_marks_only_on_commit(self):
         incoming = self.cli('C', 'send', self.room, body=b'question')['message_id']
         raw = ('月光\r\n🌏' * 13000).encode()
         data = dict(room_id=self.room, message_ids=[incoming], reply_to_id=incoming)
-        sender = Member.load(self.root / 'B/member.key')
-
-        def send(key, start, part):
-            body = dict(bytes=len(raw), sha256=sha256(raw).hexdigest(), offset=start, part=b64encode(part).decode())
-            return request(self.port, sender, 'send', data | dict(body=body), key)
-
-        send('abandoned', 0, raw[:100])
-        stale, = (self.guild / 'incoming').iterdir()
-        os.utime(stale, (1, 1))
-        send('reply', 0, raw[:40000])
-        send('reply', 40000, raw[40000:80000])
+        data['body'] = sha256(raw).hexdigest()
+        headers = {'Content-Type': 'text/plain', 'Idempotency-Key': 'reply', 'Yonder-Input': json.dumps(data),
+                   'Authorization': self.proof('B', 'upload-send', data, 'reply')}
+        self.assertEqual(self.http('/v1/send', method='PUT', headers=headers, data=raw[:80000])[0], 400)
         self.stop()
         self.start(self.guild)
-        self.assertFalse(stale.exists())
-        self.assertEqual(send('reply', 0, raw[:10]), (200, {'body_offset': 80000}))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.assertEqual(self.cli('C', 'inbox')['total_unread'], 1)
         self.cli('B', 'send', self.room, '--reply-to', incoming, '--read-through', incoming, '--retry', 'reply', body=raw)
-        self.assertFalse(list((self.guild / 'incoming').iterdir()))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
         _, reply = self.cli('C', 'unread', self.room)['items']
         self.assertEqual(reply['body'].encode(), raw)

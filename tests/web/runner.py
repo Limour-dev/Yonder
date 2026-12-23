@@ -11,11 +11,11 @@ import time
 import traceback
 from unittest.mock import patch
 
-from tests.client import ServiceClientCase, cli_parser, routes
+from tests.client import SerialClientCase, cli_parser, routes
 from yonder import limits, outages, server, store
 
 
-class Trial(ServiceClientCase):
+class Trial(SerialClientCase):
     server = None
     listener = None
 

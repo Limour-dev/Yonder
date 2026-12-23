@@ -8,8 +8,7 @@ import tempfile
 from time import monotonic
 
 from .capacity import (GRANT, POST, TIMERS, DrillServer, Participant, TimedLock, TimedSlots,
-                       audit_tasks, join, request, seed_timers, summary)
-from yonder.httpd import Connections
+                       audit_tasks, join, loopback, request, summary)
 from yonder.server import GuildServer, READ_SLOTS
 from yonder.service import execute
 from yonder.genesis import initialize
@@ -130,9 +129,6 @@ class Traffic:
 
 async def load(app, visitors, publisher, args, receipts):
     reads, writes = Traffic(), Traffic()
-    clients = Connections(app.app)
-    listener = await clients.bind('127.0.0.1', 0)
-    address = listener.sockets[0].getsockname()
 
     async def visit(i, reader, member):
         offset = -0.02 if args.pattern == 'burst' else 0.5 * ((i + 0.5) / len(visitors) - 0.5)
@@ -146,26 +142,22 @@ async def load(app, visitors, publisher, args, receipts):
         if result is not None:
             receipts[key] = result
 
-    async with listener:
+    async with loopback(app.app) as address:
         if await GuildServer.scan(app) or monotonic() >= app.deadline:
             raise RuntimeError('timers already due before load')
         app.readers = ReadSlots()
         app.writer = TimedLock()
-        await listener.start_serving()
-        try:
-            async with asyncio.timeout(60), asyncio.TaskGroup() as group:
-                # Aim at the first periodic scan, not at fixture creation time.
-                center = monotonic() + 1
-                app.writer.scanner = group.create_task(app.scan_periodically(0))
-                async with asyncio.TaskGroup() as traffic:
-                    for i, (reader, member) in enumerate(visitors):
-                        traffic.create_task(visit(i, reader, member))
-                    for i in range(POSTS):
-                        traffic.create_task(post(i))
-                    await app.done.wait()
-                app.writer.scanner.cancel()
-        finally:
-            await clients.stop()
+        async with asyncio.timeout(60), asyncio.TaskGroup() as group:
+            # Aim at the first periodic scan, not at fixture creation time.
+            center = monotonic() + 1
+            app.writer.scanner = group.create_task(app.scan_periodically(0))
+            async with asyncio.TaskGroup() as traffic:
+                for i, (reader, member) in enumerate(visitors):
+                    traffic.create_task(visit(i, reader, member))
+                for i in range(POSTS):
+                    traffic.create_task(post(i))
+                await app.done.wait()
+            app.writer.scanner.cancel()
 
     batches = [dict(count=n, lag_ms=round((returned - app.deadline) * 1000, 3),
                     wait_ms=round((scan.acquired - scan.waiting) * 1000, 3))
@@ -183,8 +175,8 @@ def run(args):
         founder, publisher, worker = Participant(), Participant(), Participant()
         visitors, receipts = seed(directory, args, founder, publisher, worker)
         # A different publisher keeps write-side wallet history independent of board size.
-        tasks, deadline = seed_timers(directory, publisher, worker)
-        app = DrillServer(directory, deadline)
+        app = DrillServer(directory)
+        tasks = app.seed_timers(publisher, worker)
         try:
             report = vars(args) | asyncio.run(load(app, visitors, publisher, args, receipts))
         finally:

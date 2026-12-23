@@ -4,9 +4,8 @@ export const KEY_HEADER = "Idempotency-Key";
 export const WAIT_SECONDS = 10;
 export const TOKEN_PATTERN = "^[A-Za-z0-9_-]{43}$";
 export const SESSION_TTL = 900;
-export const MAX_BODY = 65536;
-export const CHUNK_BYTES = 46080;
 export const PROOF_SCHEME = "Yonder1";
+export const INPUT_HEADER = "Yonder-Input";
 export const SIGNATURE_DOMAIN = "yonder:request:v1";
 export const ORIGINAL_FIELDS = {
   "abandon": "body",
@@ -54,6 +53,18 @@ export const PATHS = {
   "dispute": "/v1/dispute",
   "disputes": "/v1/disputes",
   "dm": "/v1/dm",
+  "download-article": "/v1/article/original",
+  "download-discussion": "/v1/discussion/original",
+  "download-discussion-post": "/v1/discussion-post/original",
+  "download-lobby": "/v1/lobby/original",
+  "download-message": "/v1/message/original",
+  "download-messages": "/v1/messages/original",
+  "download-profile": "/v1/profile/original",
+  "download-reports": "/v1/reports/original",
+  "download-restrictions": "/v1/restrictions/original",
+  "download-show": "/v1/show/original",
+  "download-unread": "/v1/unread/original",
+  "download-wait": "/v1/wait/original",
   "end-session": "/v1/end-session",
   "extend": "/v1/extend",
   "gift": "/v1/gift",

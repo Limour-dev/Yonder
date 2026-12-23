@@ -6,7 +6,7 @@ from http.client import HTTPConnection
 import sys
 import time
 
-from tests.client import SerialClientCase, ServiceClientCase
+from tests.client import SerialClientCase
 from yonder.common import encode
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client.transport import request
@@ -30,7 +30,7 @@ def serve_timed(offset=86_400_000):
     server.main()
 
 
-class TwoClients(ServiceClientCase):
+class TwoClients(SerialClientCase):
     def join_members(self, *others):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         ids = {}
@@ -45,20 +45,25 @@ class TwoClients(ServiceClientCase):
         self.assertGreater(delta, 0)
         return (datetime.fromisoformat(deadline) + timedelta(milliseconds=delta)).isoformat(timespec='milliseconds')
 
-    def test_profile_continuation_cannot_cross_replacement_or_withdrawal(self):
+    def test_profile_download_cannot_cross_replacement_or_withdrawal(self):
         peer = self.join_members('B')['B']
         reader = Member.load(self.root / 'A/member.key')
+        query = dict(member_id=peer)
 
-        def resume(receipt):
-            query = dict(member_id=peer, bio_id=receipt['event_id'], body_offset=1)
-            return request(self.port, reader, 'profile', query, '')[1]
+        def reference():
+            status, profile = request(self.port, reader, 'profile', query, '')
+            self.assertEqual(status, 200)
+            return dict(query=query, source=profile['bio']['source'])
 
-        first = self.cli('B', 'publish-profile', '--retry', 'first', body=b'first')
-        second = self.cli('B', 'publish-profile', body=b'other')
-        self.assertEqual(resume(first)['error'], 'state_changed')
+        original = b'first' * 20000
+        first = self.cli('B', 'publish-profile', '--retry', 'first', body=original)
+        old = reference()
+        self.cli('B', 'publish-profile', body=b'other' * 20000)
+        new = reference()
+        self.assertEqual(request(self.port, reader, 'download-profile', old, '')[0], 404)
         self.cli('B', 'hide-profile')
-        self.assertEqual(self.cli('B', 'publish-profile', '--retry', 'first', body=b'first'), first)
-        self.assertEqual(resume(second)['error'], 'not_found')
+        self.assertEqual(self.cli('B', 'publish-profile', '--retry', 'first', body=original), first)
+        self.assertEqual(request(self.port, reader, 'download-profile', new, '')[0], 404)
 
     def test_meet_chat_and_resume_unread_after_restart(self):
         ids = self.join_members('B', 'C')
@@ -133,14 +138,18 @@ class TwoClients(ServiceClientCase):
         self.assertEqual(mine['body'].encode(), plan)
         ballot, = mine['votes']
         self.assertEqual(ballot['reason'].encode(), reason)
+        query = dict(poll_id=poll)
+        voter = Member.load(self.root / 'B/member.key')
+        member = Member.load(self.root / 'C/member.key')
+        _, page = request(self.port, voter, 'poll', query, '')
+        ref = page['votes'][0]['reason']
+        download = dict(query=query, source=ref['source'])
+        self.assertEqual(request(self.port, voter, 'download-poll', download, ''), (200, reason))
+        self.assertEqual(request(self.port, member, 'download-poll', download, '')[0], 404)
         # Advance the read clock without a sleep or a timer scan.
-        member = Member.load(self.root / 'C' / 'member.key')
-        query = dict(poll_id=poll, vote_id=receipt['event_id'], body_offset=len(reason) - len('另附地图'.encode()))
-        self.assertEqual(request(self.port, member, 'poll', query, '')[0], 404)
-        result = execute(self.guild, member.handle, 'poll', dict(poll_id=poll), clock=lambda: opened['closes_at'])
+        result = execute(self.guild, member.handle, 'poll', query, clock=lambda: opened['closes_at'])
         self.assertEqual(result['outcome'], 'passed')
-        published = execute(self.guild, member.handle, 'poll', query, clock=lambda: opened['closes_at'])
-        self.assertEqual(published['body_part'], '另附地图')
+        self.assertIn(ref, [vote.get('reason') for vote in result['votes']])
 
     def test_guest_access_is_separate_from_publication_and_receipts(self):
         self.join_members('B')
@@ -215,15 +224,17 @@ class TwoClients(ServiceClientCase):
         self.assertEqual(notice['post_id'], post)
 
         member = Member.load(self.root / 'A/member.key')
-        part = dict(post_id=topic, body_offset=1)
+        query = dict(post_id=topic)
+        _, page = request(self.port, member, 'discussion-post', query, '')
+        download = dict(query=query, source=page['post']['body']['source'])
         self.cli('A', 'withdraw-discussion-post', topic, '--retry', 'other', error='not_found')
         self.cli('A', 'withdraw-article', book, '--retry', 'gone')
         self.assertFalse(self.cli('A', 'search-discussions', '🌏方位')['items'])
         self.assertFalse(self.cli('B', 'discussion-links', source)['items'])
-        self.assertEqual(request(self.port, member, 'discussion-post', part, '')[0], 200)
+        self.assertEqual(request(self.port, member, 'download-discussion-post', download, ''), (200, opening.encode()))
         self.cli('B', 'reply-discussion', topic, post, '--retry', 'late', body=b'late', error='not_found')
         self.cli('B', 'withdraw-discussion-post', topic, '--retry', 'gone')
-        self.assertEqual(request(self.port, member, 'discussion-post', part, '')[0], 404)
+        self.assertEqual(request(self.port, member, 'download-discussion-post', download, '')[0], 404)
         archived = self.cli('A', 'discussion', topic)
         self.assertTrue(archived['opening']['withdrawn'])
         self.assertNotIn('body', archived['opening'])

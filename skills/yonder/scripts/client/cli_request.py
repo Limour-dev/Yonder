@@ -1,6 +1,6 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
 
-from .common import (ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES,
+from .common import (ORIGINAL_WRITES, REQUEST_KEY, WRITES,
                      parse_invite, valid_id)
 
 
@@ -53,8 +53,6 @@ def payload(action, options, raw=None):
     data = options.copy()
     if raw is None:
         return data
-    if action not in ORIGINAL_WRITES and len(raw) > MAX_BODY:
-        raise InvalidRequest('invalid_size', 'input exceeds one request; nothing sent')
     try:
         data['body'] = raw.decode()
     except UnicodeDecodeError:

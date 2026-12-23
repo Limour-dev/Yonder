@@ -8,7 +8,7 @@ import time
 from threading import Barrier, Event
 from unittest.mock import patch
 
-from tests.client import ServiceClientCase
+from tests.client import SerialClientCase
 from tests.skills.test_resident import ResidentCase
 from skills.yonder.scripts.client import client_rpc, relay_client
 from skills.yonder.scripts.client.common import RELAY_BLOCK as BLOCK, RELAY_KEY
@@ -125,7 +125,7 @@ wake_events = ["room:{room}:message"]
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 + delta, 0))
 
 
-class Everyday(ServiceClientCase):
+class Everyday(SerialClientCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
         for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):

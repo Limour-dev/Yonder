@@ -7,7 +7,7 @@ import re
 
 from .api_generated import (ARTICLE_RELATIONS, COMMUNICATION, DISCUSSION, ID_CURSORS, ID_PATTERN,
                             ID_ROLES as ROLE_NAMES, INVITE_ALPHABET, INVITE_PATTERN, KEY_PATTERN,
-                            MAX_BODY, MAX_REPLY, MEMORY_PREFIX, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
+                            MEMORY_PREFIX, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
                             READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)
 
 ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS)
@@ -33,51 +33,8 @@ def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
 
 
-def encoded_blocks(value):
-    """Same canonical JSON as encode for wire objects, including very long strings."""
-    if isinstance(value, dict):
-        yield b'{'
-        for i, key in enumerate(sorted(value)):
-            if i:
-                yield b','
-            yield from encoded_blocks(key)
-            yield b':'
-            yield from encoded_blocks(value[key])
-        yield b'}'
-    elif isinstance(value, (tuple, list)):
-        yield b'['
-        for i, item in enumerate(value):
-            if i:
-                yield b','
-            yield from encoded_blocks(item)
-        yield b']'
-    elif isinstance(value, str) and len(value) > 8192:
-        yield b'"'
-        for start in range(0, len(value), 8192):
-            yield encode(value[start:start + 8192])[1:-1]
-        yield b'"'
-    else:
-        yield encode(value)
-
-
-def encoded_size(value, budget):
-    size = 0
-    for block in encoded_blocks(value):
-        size += len(block)
-        if size > budget:
-            break
-    return size
-
-
-def encoded_slice(value, offset=0, limit=0):
-    """Digest the complete value while retaining only the requested byte range."""
-    size, digest, part = 0, hashlib.sha256(), bytearray()
-    for block in encoded_blocks(value):
-        digest.update(block)
-        if size < offset + limit and size + len(block) > offset:
-            part.extend(block[max(0, offset - size):offset + limit - size])
-        size += len(block)
-    return size, digest.hexdigest(), part
+# Local I/O buffer, not a limit on an operation or its original.
+BLOCK = 64 * 1024
 
 
 def rpc_body_size(headers, limit):
@@ -89,7 +46,7 @@ def rpc_body_size(headers, limit):
             len(lengths) != 1 or not re.fullmatch('[0-9]+', lengths[0])):
         raise ValueError('invalid RPC envelope')
     size = int(lengths[0])
-    if size > limit:
+    if limit is not None and size > limit:
         raise ValueError('RPC body too large')
     return size
 

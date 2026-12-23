@@ -129,7 +129,28 @@ def generate(api, rpc):
     # Only the polling alternative may park; baseline and delivery return immediately.
     poll, = [m['properties'] for m in models('wait')
              if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
-    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'MAX_BODY': spec['max_body'], 'CHUNK_BYTES': spec['chunk_bytes'],
+    inputs = set()
+    for name in originals:
+        upload = api['paths'][paths[name]]['put']
+        if (upload['operationId'] != 'upload-' + name or upload.get('security') != [proof]
+                or 'text/plain' not in upload['requestBody']['content']):
+            raise ValueError(f'unsupported upload for {name}')
+        headers = {p['name'] for p in upload['parameters'] if p['in'] == 'header' and p.get('required')}
+        headers.remove(key_header)
+        header, = headers
+        inputs.add(header)
+    input_header, = inputs
+    supported = {'download-' + k for k in reads}
+    downloads = operations(api, supported & {item.get('post', {}).get('operationId') for item in api['paths'].values()})
+    for name, (path, op) in downloads.items():
+        if op.get('security') not in ([proof, session], [session, proof]) or 'text/plain' not in op['responses']['200']['content']:
+            raise ValueError(f'unsupported download for {name}')
+        paths[name] = path
+    upload = rpc['paths'][binary['rpc'][0]]['put']
+    if upload['operationId'] != 'rpc-upload' or upload.get('security', rpc.get('security', [])):
+        raise ValueError('unsupported RPC upload')
+    original_header, = binary['rpc'][1]['responses']['200']['headers']
+    wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header, 'INPUT_HEADER': input_header,
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
             'ID_PATTERN': pattern(field('wait', 'node_id', response=True)),
@@ -139,7 +160,8 @@ def generate(api, rpc):
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
             'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
-                     PORT=spec['port'], MAX_REPLY=spec['max_reply'], MAX_FRAME=frame_limit(binary['rpc'][1]),
+                     PORT=spec['port'], ENVELOPE_HEADER=required_header(upload)['name'], ORIGINAL_HEADER=original_header,
+                     UPLOAD=spec['upload_domain'].encode(), DOWNLOAD=spec['download_domain'].encode(),
                      REQUEST=spec['request_domain'].encode(), RESPONSE=spec['response_domain'].encode(),
                      RELAY_KEY=spec['relay_key'], RELAY_BLOCK=spec['relay_block'], RELAY_LIMIT=stream_limit,
                      RELAY_HEADER=stream_header, RELAY_INFO=spec['relay_domain'].encode(),

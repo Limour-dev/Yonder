@@ -11,7 +11,7 @@ from tempfile import TemporaryFile
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
-from .common import ORIGINAL_WRITES, MAX_BODY, WRITES, digest, encode
+from .common import ORIGINAL_WRITES, BLOCK, WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -104,9 +104,9 @@ def execute(data, compact, detail, after_output):
     port, origin, public, endpoint = resolved
     page = None
 
-    def send(identity, action, data, key):
+    def send(identity, action, data, key, **options):
         payload = cli_request.compact_lobby(action, data, compact)
-        return client_rpc.send(port, origin, public, identity, action, payload, key)
+        return client_rpc.send(port, origin, public, identity, action, payload, key, **options)
 
     if member:
         refs = brief.References(home, member, endpoint)
@@ -204,7 +204,9 @@ def execute(data, compact, detail, after_output):
         key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
-    raw = sys.stdin.buffer.read(MAX_BODY + 1) if cli_request.needs_input(action, data) else None
+    raw = None
+    if cli_request.needs_input(action, data):
+        raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
     try:
         if action in ('post', 'post-bounty'):
             with TemporaryFile() as source:
@@ -215,7 +217,7 @@ def execute(data, compact, detail, after_output):
                 cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         data.pop('ciphertext_sha256', None)
-        if action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY:
+        if action in ORIGINAL_WRITES and raw and len(raw) > BLOCK:
             with TemporaryFile() as source:
                 cli_writes.spool(source, raw, sys.stdin.buffer, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))

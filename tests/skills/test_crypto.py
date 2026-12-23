@@ -1,6 +1,6 @@
 """Signed RPC frames and private bodies. Never connect to a remote host."""
 
-from base64 import b64decode, b64encode
+from base64 import b64encode
 from hashlib import sha256
 import ssl
 from unittest import TestCase
@@ -16,7 +16,7 @@ from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client import relay_stream, transport, cli_writes
 from skills.yonder.scripts.client.secret_files import ResourceUnavailable
 from skills.yonder.scripts.client.cli_request import InvalidRequest
-from skills.yonder.scripts.client.common import SEALED_PREFIX, encoded_blocks, encoded_slice
+from skills.yonder.scripts.client.common import SEALED_PREFIX
 
 
 class StreamChecks(TestCase):
@@ -33,30 +33,27 @@ class StreamChecks(TestCase):
             with self.assertRaises((ValueError, ssl.SSLError)):
                 server.receive(records if replay else records[:-1])
 
-    def test_structured_resume_and_memory_refusal(self):
-        data = {'z': ['\\"🌏\r\n' * 50000, True, None], 'a': {'text': '尾'}}
-        raw = encode(data)
-        digest = sha256(raw).hexdigest()
-        self.assertEqual(b''.join(encoded_blocks(data)), raw)
-        self.assertEqual(encoded_slice(data, 123, 456), (len(raw), digest, raw[123:579]))
-        offsets = []
+    def test_original_must_match_the_requested_query_and_byte_count(self):
+        from skills.yonder.scripts.client import client_rpc
+        query = dict(message_id='1' * 16)
+        source = 'f' * 64
+        page = {'body': dict(source=source, size=4)}
+        route = (1, None, None, None)
+        with patch.object(client_rpc, 'exchange', return_value=(200, b'abc')) as fetch:
+            with self.assertRaisesRegex(ValueError, 'incomplete original'):
+                client_rpc.complete(route, 'message', query | {'read_session': True}, 200, page)
+            fetch.assert_called_once_with(*route, 'download-message', dict(query=query, source=source), '')
+            self.assertIsInstance(page['body'], dict)
 
-        def send(frame):
-            packet = frame['packet']
-            offset, part = packet['offset'], b64decode(packet['part'])
-            offsets.append(offset)
-            self.assertEqual(packet['sha256'], digest)
-            self.assertEqual(part, raw[offset:offset + len(part)])
-            end = offset + len(part)
-            if end == len(raw):
-                return 200, {'ok': True}
-            return 200, {'packet_offset': end if offset else 200001}
-
-        self.assertEqual(transport.transfer(send, 'post', data), (200, {'ok': True}))
-        self.assertEqual(offsets[1], 200001)
-        reply = dict(reply_part='e30=', inline={}, size=2, offset=0, sha256=sha256(b'{}').hexdigest())
-        with patch('skills.yonder.scripts.client.transport.require_memory', side_effect=ResourceUnavailable), self.assertRaises(ResourceUnavailable):
-            transport.transfer(lambda _: (200, reply), 'me', {})
+    def test_rpc_refuses_unaffordable_reply_before_reading(self):
+        from email.message import Message
+        headers = Message()
+        headers['Content-Type'] = 'application/octet-stream'
+        headers['Content-Length'] = '2'
+        stream = BytesIO(b'{}')
+        with patch.object(transport, 'require_memory', side_effect=ResourceUnavailable), self.assertRaises(ResourceUnavailable):
+            transport.read_rpc_body(headers, stream, None)
+        self.assertEqual(stream.tell(), 0)
 
     def test_sealed_spool_rejects_interior_padding_even_with_matching_digest(self):
         raw = SEALED_PREFIX.encode() + b64encode(b'x' * 180001)
@@ -72,7 +69,6 @@ class StreamChecks(TestCase):
 
 
 class PrivateBodies(SerialClientCase):
-    inline_bytes = 32 * 1024
 
     def boot(self):
         # Key creation is offline. Only start the listener once its RPC key exists.
@@ -80,10 +76,6 @@ class PrivateBodies(SerialClientCase):
         self.port = '1'  # Valid parser input for offline commands; no listener.
 
     def setUp(self):
-        # Exercise request and reply continuation without sending megabytes
-        # (and exhausting the per-member upload bucket) for each retry.
-        self.frame_limit = self.inline_bytes * 2
-        self.enterContext(patch.object(server_rpc, 'MAX_REPLY', self.frame_limit))
         super().setUp()
         self.public = self.root / 'recipient.pub'
         self.fp = self.cli('A', 'keygen', self.public)['fingerprint']
@@ -104,12 +96,12 @@ class PrivateBodies(SerialClientCase):
         self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
         self.start(self.guild, '--rpc-home', home)
         origin = f'http://127.0.0.1:{self.port}'
-        self.assertEqual(self.http('/v1/me', data=b'{}')[0], 400)
-        self.assertEqual(self.http('/')[0], 405)
+        self.assertEqual(self.http('/v1/me', data=b'{}')[0], 415)
+        self.assertEqual(self.http('/')[0], 404)
         headers = {'Content-Type': 'application/octet-stream'}
-        for extra in ({'Origin': 'null'}, {'Content-Encoding': 'gzip'}, {'Content-Length': '1'}):
+        for extra, expected in (({'Origin': 'null'}, 403), ({'Content-Encoding': 'gzip'}, 400), ({'Content-Length': '1'}, 400)):
             status, _, body = self.http('/rpc/challenge', headers=headers | extra, data=b'')
-            self.assertEqual((status, body), (400, b''))
+            self.assertEqual(status, expected)
         self.cli('A', 'me', error='rpc_config')
         self.cli('B', '--url', origin, 'me', error='rpc_config')
         joined = self.cli('A', '--url', origin, 'join', 'A', self.guild / 'root.invite')
@@ -137,7 +129,7 @@ class PrivateBodies(SerialClientCase):
         frame, key = rpc.pack(node.public_key(), challenge, *args)
         for text in (proof.encode(), b'private delivery', b'private-request-id'):
             self.assertNotIn(text, frame)
-        self.assertEqual(receiver.receive(frame), (key, challenge, *args))
+        self.assertEqual(receiver.receive(frame), (key, challenge, *args, None))
         with self.assertRaises(ValueError):
             receiver.receive(frame)
         with self.assertRaises(ValueError):
@@ -179,12 +171,10 @@ class PrivateBodies(SerialClientCase):
         remote('B', 'relay', 'take', token, '--out', output)
         self.assertEqual(output.read_bytes(), raw)
 
-    def test_quoted_page_and_context_larger_than_one_encrypted_reply(self):
+    def test_encrypted_quotes_and_context_preserve_utf8(self):
         remote = self.start_encrypted_guild()
         peer = remote('B', 'me')['member_id']
-        # Each control character needs six bytes on the JSON wire.
-        text = '\ufeff字🌏\r\n' + '\x01' * (self.frame_limit // 6) + '尾'
-        self.assertGreater(len(encode(text)), self.frame_limit)
+        text = '\ufeff字🌏\r\n' + '\x01' * 70000 + '尾'
         original = remote('A', 'dm', peer, body=text.encode())
         room, mid = original['room_id'], original['message_id']
         reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')
@@ -196,11 +186,10 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
         self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
 
-    def test_metadata_crosses_request_and_reply_frames(self):
+    def test_large_structured_metadata(self):
         remote = self.start_encrypted_guild()
         title = '星图e\u0301🌏' * 2000
         tags = [str(i) + '远方' * 400 for i in range(32)]
-        self.assertGreater(len(encode(tags)), self.frame_limit)
         args = [arg for tag in tags for arg in ('--tag', tag)]
         task = remote('A', 'post', title, '--criteria', 'text', '--reward', '50', '--deposit', '10', *args)
         view = remote('B', 'show', task['task_id'])
@@ -210,7 +199,7 @@ class PrivateBodies(SerialClientCase):
     def test_encrypted_terms_and_independent_child(self):
         remote = self.start_encrypted_guild()
         path = self.root / 'terms'
-        text = '原文🌏\r\n' + '\x01' * (self.frame_limit // 6) + '终'
+        text = '原文🌏\r\n' + '\x01' * 70000 + '终'
         path.write_bytes(text.encode())
         task = remote('A', 'post', 'job', '--criteria', 'main', '--offline-plan-file', path,
                       '--reward', '50', '--deposit', '10')['task_id']

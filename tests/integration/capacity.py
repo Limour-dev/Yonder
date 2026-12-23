@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict, deque
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,10 +17,10 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import uvicorn
 from yonder import attempts, dashboard, economy, names, service, store
 from yonder.common import deadline_after, digest, encode
 from yonder.secret_files import invite_code
-from yonder.httpd import Connections
 from skills.yonder.scripts.client.identity import Member
 from yonder.server import READ_SLOTS, GuildServer
 from yonder.service import execute
@@ -499,14 +499,18 @@ class TimedSlots(asyncio.Semaphore):
 
 
 class DrillServer(GuildServer):
-    def __init__(self, directory, deadline):
+    def __init__(self, directory):
         super().__init__(directory)
-        # Anchor once to UTC. Keep all subsequent intervals on one monotonic timeline.
-        self.deadline = time.monotonic() + (deadline - time.time())
         self.batches = []
         self.scheduled = []
         self.transactions = []
         self.done = asyncio.Event()
+
+    def seed_timers(self, publisher, worker):
+        # Build the ASGI app before starting the one-second fixture clock.
+        tasks, deadline = seed_timers(self.directory, publisher, worker)
+        self.deadline = time.monotonic() + (deadline - time.time())
+        return tasks
 
     async def timed_sleep(self, delay):
         target = time.monotonic() + delay
@@ -545,6 +549,24 @@ class DrillServer(GuildServer):
                 'expiry_batches': batches}
 
 
+@asynccontextmanager
+async def loopback(app):
+    config = uvicorn.Config(app, host='127.0.0.1', port=0, access_log=False, lifespan='off', proxy_headers=False)
+    server = uvicorn.Server(config)
+    with config.bind_socket() as sock:
+        async with asyncio.TaskGroup() as group:
+            task = group.create_task(server.serve(sockets=[sock]))
+            try:
+                async with asyncio.timeout(10):
+                    while not server.started:
+                        if task.done():
+                            raise RuntimeError('loopback server exited during startup')
+                        await asyncio.sleep(.001)
+                yield sock.getsockname()
+            finally:
+                server.should_exit = True
+
+
 async def request(address, handle, action, data, key='', pause=None):
     body = encode(data)
     if action == 'challenge':
@@ -552,8 +574,9 @@ async def request(address, handle, action, data, key='', pause=None):
     else:
         challenge = await request(address, None, 'challenge', {})
         proof = handle.member.authorize(challenge['challenge'], action, data, key)
-    head = (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\nAuthorization: {proof}\r\n'
-            f'Idempotency-Key: {key}\r\nContent-Type: application/json\r\n'
+    auth = f'Authorization: {proof}\r\n' if proof else ''
+    token = f'Idempotency-Key: {key}\r\n' if key else ''
+    head = (f'POST /v1/{action} HTTP/1.1\r\nHost: localhost\r\n{auth}{token}Content-Type: application/json\r\n'
             f'Connection: close\r\nContent-Length: {len(body)}\r\n\r\n').encode()
     reader, writer = await asyncio.open_connection(*address)
     try:
@@ -647,7 +670,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         return call
 
     # Measure inside the worker thread, excluding dispatch and lock acquisition.
-    def timed_execute(directory, handle, action, data, key, *, connection=None):
+    def timed_execute(directory, handle, action, data, key, **options):
         # Each call runs in its own context, even when threads are reused.
         visitor = visitors.get(handle) if action != 'post' else None
         if action == 'post':
@@ -658,7 +681,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
             current_visit.set(samples)
             samples[action + '_wait_ms'].append(TimedSlots.wait.get())
         start = time.monotonic()
-        result = execute(directory, handle, action, data, key, connection=connection)
+        result = execute(directory, handle, action, data, key, **options)
         finished = time.monotonic()
         elapsed = finished - start
         if visitor:
@@ -745,14 +768,10 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         if pages < (2 if len(expected) > PAGE_SIZE else 1):
             raise RuntimeError('insufficient pagination samples')
 
-    connections = Connections(app.app)
-    listener = await connections.bind('127.0.0.1', 0)
-    async with listener:
+    async with loopback(app.app) as address:
         settled = await GuildServer.scan(app)  # startup scan, not part of the periodic samples
         if settled or time.monotonic() >= app.deadline:
             raise RuntimeError('fixture too slow; timers already due before mixed load')
-        await listener.start_serving()
-        address = listener.sockets[0].getsockname()
         app.writer = TimedLock()
         with (patch('yonder.server.execute', timed_execute), patch('yonder.server.expire_due', app.timed_scan),
               patch.object(store, 'balance', component(balance, 'balance', current_post)),
@@ -780,7 +799,6 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
                     await app.done.wait()
                     app.writer.scanner.cancel()
                 release.set()  # don't queue the last visits behind a burst of 32 slow clients
-    await connections.stop()
 
     if not reads or len(writes) < 2 or len(writes) != len(app.writer.writes):
         raise RuntimeError('missing requests or lock samples')
@@ -919,9 +937,9 @@ def main():
         report['writer'] = args.writer or ('timer' if peers else 'publisher')
         writer_handle = {'timer': load_pair[0], 'publisher': publisher, 'worker': worker}[report['writer']]
         initial_head = sum(sizes.values()) + sum(map(len, peers.values())) + TIMERS
-        tasks, deadline = seed_timers(directory, *load_pair)
+        app = DrillServer(directory)
+        tasks = app.seed_timers(*load_pair)
         report['read_slots'] = args.read_slots
-        app = DrillServer(directory, deadline)
         app.readers = TimedSlots(args.read_slots)
         with writer_session(app) as stats:
             metrics, receipts = asyncio.run(load(app, load_pair[0], tasks[0], readers, args.lobby_load or 'snapshot',

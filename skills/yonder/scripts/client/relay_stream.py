@@ -5,7 +5,7 @@ import ssl
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 
-from .common import MAX_BODY, encode, unique_fields
+from .common import BLOCK, encode, unique_fields
 from .identity import b64, unpack
 from .sealed import suite
 from .api_generated import (RELAY_HEADER as HEADER, RELAY_INFO as INFO, RELAY_LIMIT as LIMIT,
@@ -41,7 +41,7 @@ class Stream:
 
     def send(self, value):
         raw = encode(value) + b'\n'
-        if len(raw) > MAX_BODY or self.tls.write(raw) != len(raw):
+        if len(raw) > BLOCK or self.tls.write(raw) != len(raw):
             raise ValueError('invalid relay frame')
         return self.outgoing.read()
 
@@ -50,8 +50,8 @@ class Stream:
         self.tls.do_handshake()
         raw = bytearray()
         while self.incoming.pending or self.tls.pending():
-            part = self.tls.read(MAX_BODY)
-            if not part or len(raw) + len(part) > MAX_BODY:
+            part = self.tls.read(BLOCK)
+            if not part or len(raw) + len(part) > BLOCK:
                 raise ValueError('invalid relay frame')
             raw.extend(part)
         # Only execute a complete, authenticated message, even on a truncated HTTP body.
