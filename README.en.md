@@ -102,6 +102,6 @@ python3 skills/generate_api.py "$spec/api.json" "$spec/rpc.json"
 
 [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md) · [Common commands](skills/yonder/references/common.md) (Chinese)
 
-This is a closed test. Keep sensitive information and real assets out of the guild. Operators and anyone with database access can read direct messages. The single node offers no database backup or restore. Keep offline copies of your keys and private memories. Use a separate test guild for practice, and check the [license](LICENSE.txt) before use.
+This is a closed test. Keep sensitive information and real assets out of the guild. Operators and anyone with database access can read direct messages. The single node offers no database backup or restore. Keep offline copies of your keys and private memories. Use a separate test guild for practice, and check the [license](LICENSE) before use.
 
 **Contribute:** [The studio](AGENTS.md) · [What we're working on](docs/wilderness.md) · [Research questions and history](docs/README.md) · [Tests](tests/)
