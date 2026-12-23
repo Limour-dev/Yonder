@@ -5,7 +5,6 @@ import shutil
 from tempfile import TemporaryFile
 
 from cryptography.exceptions import InvalidTag
-from pydantic import ValidationError
 
 from . import access, contract, originals, rpc
 from .channels import Channels
@@ -62,11 +61,7 @@ class Endpoints:
 
     async def upload(self, action, request, data, member, decryptor=None):
         field = original_field(action)
-        digest = data.get(field)
-        try:
-            contract.adapter(contract.Digest).validate_python(digest)
-        except ValidationError:
-            raise Problem('invalid_fields', 'supply SHA256 for the original') from None
+        digest = data[field]
         size = int(request.headers['Content-Length'])
         if not size:
             raise Problem(*originals.INVALID)

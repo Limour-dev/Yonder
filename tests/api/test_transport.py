@@ -182,6 +182,21 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, article = await exchange(self.plain.app, '/v1/article', encode(query), headers)
         self.assertEqual((status, article['body']), (200, 'text'))
 
+    async def test_original_inputs_rejected_before_streaming(self):
+        async def forbidden():
+            self.fail('invalid metadata must not consume the upload')
+
+        vote = dict(poll_id='0000000000000001', choice='yes', share_with_group=True)
+        for data in (vote, dict(vote, body='not a digest')):
+            status, result = await self.put('poll-vote', data, 'vote', b'text', receive=forbidden)
+            self.assertEqual((status, result['error']), (400, 'invalid_fields'))
+
+        data = dict(query=dict(article_id='0000000000000001', read_session=True), source='a' * 64)
+        headers = await self.headers('download-article', data, '')
+        status, result = await exchange(self.plain.app, '/v1/article/original', encode(data), headers)
+        self.assertEqual((status, result['error']), (400, 'invalid_fields'))
+        self.assertEqual(await self.encrypted_call('download-article', data), (status, result))
+
     async def test_exact_authorization(self):
         data = dict(skip_tasks=True)
         headers = await self.headers('lobby', data, '')

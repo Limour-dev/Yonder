@@ -124,6 +124,46 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             reply.validate_python(dict(data, events=[dict(kind='discussion', message_id=ref)]))
 
+    def check_originals(self, api):
+        models = api['components']['schemas']
+        protocol = api['paths']['/v1/protocol']['post']['responses']['200']['content']['application/json']['schema']
+        originals = models[protocol['$ref'].split('/')[-1]]['properties']['original_fields']['default']
+        for path, methods in api['paths'].items():
+            post = methods['post']
+            name = post['operationId']
+            with self.subTest(path=path):
+                self.assertEqual('put' in methods, name in originals)
+                if name in originals:
+                    put = methods['put']
+                    self.assertEqual(put['operationId'], 'upload-' + name)
+                    header = next(p for p in put['parameters'] if p['name'] == 'Yonder-Input')
+                    ref = header['schema']['contentSchema']['$ref']
+                    metadata = models[ref.split('/')[-1]]
+                    field = originals[name]
+                    self.assertIn(field, metadata['required'])
+                    self.assertEqual(metadata['properties'][field]['pattern'], '^[0-9a-f]{64}$')
+                if name.startswith('download-'):
+                    ref = post['requestBody']['content']['application/json']['schema']['$ref']
+                    query = models[ref.split('/')[-1]]['properties']['query']
+                    self.assertEqual(query['not'], {'required': ['read_session']})
+
+    def check_combinations(self, api):
+        models = api['components']['schemas']
+
+        def request_schema(name):
+            op = api['paths']['/v1/' + name]['post']
+            ref = op['requestBody']['content']['application/json']['schema']['$ref']
+            return models[ref.split('/')[-1]]
+
+        terms = request_schema('post')
+        self.assertEqual(terms['dependentRequired'], {'priority_seconds': ['target_member_id']})
+        self.assertCountEqual(terms['not']['required'], ['budget_id', 'parent_attempt_id'])
+        self.assertEqual(request_schema('list')['dependentRequired'], {'sample_seed': ['sample']})
+        for name, fields in [('history', {'payments', 'task_id'}), ('message', {'room_id', 'since_attempt_id'}),
+                             ('messages', {'quotes', 'headers_only'})]:
+            forbidden = request_schema(name)['not']['anyOf']
+            self.assertIn(fields, [set(pair['required']) for pair in forbidden])
+
     def test_routes(self):
         self.assertEqual(READ_ACTIONS, BY_ACTION.keys() - WRITES)
         self.assertTrue(READ_ACTIONS.isdisjoint(WRITES))
@@ -138,13 +178,14 @@ class Contract(unittest.TestCase):
                         self.assertIsNotNone(route.response_model, route.path)
                     self.assertEqual(route.unique_id, route.name)
         api = plain.openapi()
+        models = api['components']['schemas']
+        self.check_originals(api)
+        self.check_combinations(api)
         encrypted = rpc.openapi()
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge', '/rpc/stream'})
         self.assertEqual(RESULTS.keys(), BY_ACTION.keys())
         upload = api['paths']['/v1/publish-article']['put']
         self.assertIn('text/plain', upload['requestBody']['content'])
-        header = next(h for h in upload['parameters'] if h['name'] == 'Yonder-Input')
-        self.assertIn('contentSchema', header['schema'])
         for path in ('/v1/guest-article', '/v1/article/original'):
             self.assertIn('text/plain', api['paths'][path]['post']['responses']['200']['content'])
         for document, path in ((api, '/v1/relay-stream'), (encrypted, '/rpc/stream'), (encrypted, '/rpc')):
@@ -160,7 +201,6 @@ class Contract(unittest.TestCase):
         self.assertEqual((schema['minLength'], schema['maxLength']), (32, 32))
         self.assertIn('401', api['paths']['/v1/me']['post']['responses'])
         wait = api['paths']['/v1/wait']['post']
-        models = api['components']['schemas']
         choices = wait['requestBody']['content']['application/json']['schema']['anyOf']
         inputs = [models[s['$ref'].split('/')[-1]] for s in choices]
         for schema in inputs:

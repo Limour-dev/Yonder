@@ -1,7 +1,8 @@
 """Public wire schemas for FastAPI. Never expose storage columns or Python types."""
 
 from functools import cache
-from typing import Annotated, Literal, NotRequired, TypedDict
+from itertools import combinations
+from typing import Annotated, Literal, NotRequired, TypeAliasType, TypedDict
 
 from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, TypeAdapter, field_validator,
                       model_validator, with_config)
@@ -43,13 +44,14 @@ For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext i
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
 
-For large originals PUT the complete UTF-8 text with Content-Length. Yonder-Input is ASCII JSON
-(escape non-ASCII) matching the corresponding POST input except the original text field holds
-the lowercase SHA256 hex of those exact bytes. Sign this object with the PUT operationId.
-Retries, including after a lost response, use the same key and original. A JSON result may
-contain {{source,size}} instead of text. POST {{"query":input,"source":source}} with the same input
-without read_session, using the download operationId for signing,
-to its /original endpoint. Visibility is checked again. Size counts UTF-8 bytes.
+For large originals use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
+Yonder-Input is ASCII JSON (escape non-ASCII) matching the header's contentSchema. Replace the field
+named in `protocol.original_fields` with the lowercase SHA256 hex of those exact bytes. Sign this
+object with the PUT operationId. Retries, including after a lost response, use the same key and original.
+When a JSON result contains {{source,size}} instead of text, find `download-<operationId>` in this
+document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
+sign the whole object with the download operationId or use a bearer token. Visibility is checked
+again. Size counts UTF-8 bytes.
 Structured requests require Content-Length and available parsing memory; retry 503 later.
 '''
 
@@ -579,6 +581,8 @@ RelayControl = Annotated[RelayQuery | CreateTransfer | ClaimTransfer | RelayRevo
 RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayRevoke | RelayAbort | RelayFinish |
                        RelayPull | RelayProbe | RelayPush, Field(discriminator='operation')]
 
+
+@with_config(strict=True, extra='forbid', json_schema_extra={'minProperties': 1})
 class Communication(Empty, total=False):
     contact_method: Text
     collaboration_window: Text
@@ -727,6 +731,17 @@ class Group(Title):
     member_ids: Identifiers
 
 
+def exclusive(fields, *, conflicts=()):
+    """Allow at most one selector, plus any operation-specific exclusions."""
+    pairs = [*combinations(fields, 2), *conflicts]
+    return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
+
+
+MESSAGE_SCOPES = ('room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id')
+PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id', 'attempt_id', 'outside_attempt_id')
+NO_QUOTES = ('headers_only', *(key for key in PAGE_SCOPES if key not in ('room_id', 'member_id')))
+
+
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
     since_attempt_id: Identifier
@@ -736,13 +751,13 @@ class MessageScope(ReadOptions, total=False):
 
     @model_validator(mode='after')
     def single_scope(self):
-        scopes = self.keys() & {'room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id',
-                                'member_id', 'attempt_id', 'outside_attempt_id'}
-        if len(scopes) > 1 or ('quotes' in self and ('headers_only' in self or scopes - {'room_id', 'member_id'})):
+        if len(self.keys() & PAGE_SCOPES) > 1 or ('quotes' in self and self.keys() & NO_QUOTES):
             raise ValueError('choose one scope; expand quotes only in a conversation')
         return self
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(
+    PAGE_SCOPES, conflicts=[('quotes', key) for key in NO_QUOTES]))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
     attempt_id: Identifier
@@ -758,6 +773,7 @@ class MessageId(Empty):
     message_id: Identifier
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
     pass
 
@@ -776,7 +792,8 @@ class ReadChat(RoomAnchor):
 
 class PublishProfile(Empty):
     body: Original
-    skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]], Field(min_length=1), AfterValidator(distinct_ids)]]
+    skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
+                                  Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
     share_record: NotRequired[Flag]
 
 
@@ -925,6 +942,10 @@ Amount = Annotated[int, Field(ge=0, le=MAX_G)]
 ReviewPeriod = Annotated[Positive, Field(le=REVIEW_LIMIT)]
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'dependentRequired': {'sample_seed': ['sample']},
+    'dependentSchemas': {'sample': {'properties': {'before': {'const': 0}}}},
+})
 class TaskList(AccountRead, Filters):
     before: Amount | Text
     page_size: NotRequired[PageSize]
@@ -976,6 +997,10 @@ class BountyTerms(Title):
     reward_g: Version
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'not': {'required': ['budget_id', 'parent_attempt_id']},
+    'dependentRequired': {'priority_seconds': ['target_member_id']},
+})
 class Post(BountyTerms, Terms, Labels, total=False):
     deposit_g: Amount
     parent_attempt_id: Identifier
@@ -1080,6 +1105,10 @@ class Bookmark(Empty):
     bookmark_id: Identifier
 
 
+HISTORY_FILTERS = ('event_id', 'task_id', 'payments', 'counterparty_id')
+
+
+@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(HISTORY_FILTERS))
 class History(AccountPage, total=False):
     event_id: Identifier
     task_id: Identifier
@@ -1088,7 +1117,7 @@ class History(AccountPage, total=False):
 
     @model_validator(mode='after')
     def one_filter(self):
-        if len(self.keys() & {'event_id', 'task_id', 'payments', 'counterparty_id'}) > 1:
+        if len(self.keys() & HISTORY_FILTERS) > 1:
             raise ValueError('choose one history filter')
         return self
 
@@ -1229,10 +1258,46 @@ def adapter(model):
     return TypeAdapter(model)
 
 
+@cache
+def upload_input(action):
+    """The signed header is the POST input with one required digest, even for optional text."""
+    field = common.original_field(action)
+    digest = adapter(Digest)
+
+    def check(data):
+        digest.validate_python(data.get(field))
+        return data
+
+    # Name the inner type so FastAPI keeps its constraints inside Json[...] rather
+    # than merging them into the header string. They apply alongside the POST schema.
+    metadata = Annotated[INPUTS[action], AfterValidator(check), Field(json_schema_extra={
+        'required': [field], 'properties': {field: digest.json_schema()},
+    })]
+    return TypeAliasType('Upload' + action.title().replace('-', ''), metadata)
+
+
+class Download[T](BaseModel, strict=True, extra='forbid'):
+    query: T = Field(json_schema_extra={'not': {'required': ['read_session']}})
+    source: Digest
+
+    @field_validator('query')
+    @classmethod
+    def no_session(cls, query):
+        if 'read_session' in query:
+            raise ValueError('omit read_session on downloads')
+        return query
+
+
 DESCRIPTIONS = {
     'join': 'Register the signing key using an invitation. Keep the same key and input across retries.',
     'lobby': ('Read the current member overview. Set chat_limit to zero to omit chat previews. '
               'Supply context_room_id, context_guild_id and context_member_id together for a DM context.'),
+    'list': ('Use parent_attempt_id alone with pagination and read options to list child tasks. '
+             'For sampling start at before=0. A duration range must be in ascending order.'),
+    'history': 'Choose at most one filter: event_id, task_id, payments or counterparty_id.',
+    'message': 'Choose at most one conversation scope in addition to message_id.',
+    'messages': ('Choose at most one conversation scope. Omit quotes with headers_only or when '
+                 'scoping by anything other than room_id or member_id.'),
     'post': ('Publish terms. Use priority_seconds only with target_member_id. Choose at most one of budget_id '
              'and parent_attempt_id.'),
     'show': 'Read the current contract and any evidence visible to you.',

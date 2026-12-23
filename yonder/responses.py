@@ -11,7 +11,7 @@ Time = Annotated[str, Field(json_schema_extra={'format': 'date-time'})]
 
 
 class Original(Empty):
-    """Repeat the visible query at its /original endpoint with this opaque source."""
+    """Repeat the visible query with this opaque source using download-<operationId>."""
     source: Digest
     size: Annotated[int, Field(ge=0, description='UTF-8 bytes')]
 

@@ -11,9 +11,10 @@ from fastapi import APIRouter, Body, Depends, FastAPI, Header, Request, Response
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.routing import APIRoute
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from fastapi_offline import FastAPIOffline
-from pydantic import BaseModel, ConfigDict, Json, ValidationError
+from pydantic import Json, ValidationError
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
@@ -35,16 +36,31 @@ Node = Annotated[Endpoints, Depends(node)]
 
 
 def unique(raw):
-    # FastAPI caches the raw body. Inspect the original pairs before authorizing
-    # its decoded value: a dict alone has already lost duplicate property names.
+    # Reject duplicate names before a dict loses the original pairs.
     try:
         return json.loads(raw.decode('utf-8'), object_pairs_hook=unique_fields)
     except (ValueError, RecursionError):
         raise Problem('invalid_json', 'send UTF-8 JSON with unique keys') from None
 
 
-async def json_input(request: Request):
-    return await asyncio.to_thread(unique, await request.body())
+class JsonRequest(Request):
+    async def json(self):
+        return self.decoded
+
+
+class JsonRoute(APIRoute):
+    """Give proof verification and FastAPI the same uncoerced JSON, parsed once off-loop."""
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if 'POST' not in self.methods:
+            return handler  # Never buffer a streaming PUT.
+
+        async def handle(request: Request):
+            incoming = JsonRequest(request.scope, request.receive)
+            incoming.decoded = await asyncio.to_thread(unique, await incoming.body())
+            return await handler(incoming)
+
+        return handle
 
 
 async def guest(request: Request, endpoints: Node):
@@ -54,7 +70,8 @@ async def guest(request: Request, endpoints: Node):
 
 
 Guest = Annotated[Endpoints, Depends(guest)]
-public = APIRouter(prefix='/v1', tags=['public'], dependencies=[Depends(json_input)])
+public = APIRouter(prefix='/v1', tags=['public'], route_class=JsonRoute)
+members = APIRouter(prefix='/v1', route_class=JsonRoute)
 
 
 @public.post('/protocol')
@@ -108,7 +125,6 @@ Proof = Annotated[str | None, Security(proof)]
 Session = Annotated[HTTPAuthorizationCredentials | None, Security(bearer)]
 Key = Annotated[contract.WriteKey, Header(alias='Idempotency-Key', description='Reuse only for identical retries')]
 RelayKey = Annotated[contract.RelayKey, Header(alias='Idempotency-Key', description='Volatile control only')]
-Input = Annotated[object, Depends(json_input)]
 
 
 async def verify(request, endpoints, auth, data, key=''):
@@ -120,15 +136,15 @@ async def verify(request, endpoints, auth, data, key=''):
     return await signature(auth, nonce, request.scope['route'].name, data, key)
 
 
-async def signed(request: Request, endpoints: Node, auth: Proof, data: Input, key: Key) -> Member:
-    return await verify(request, endpoints, auth, data, key)
+async def signed(request: Request, endpoints: Node, auth: Proof, key: Key) -> Member:
+    return await verify(request, endpoints, auth, await request.json(), key)
 
 
-async def relay(request: Request, endpoints: Node, auth: Proof, data: Input, key: RelayKey) -> Member:
-    return await verify(request, endpoints, auth, data, key)
+async def relay(request: Request, endpoints: Node, auth: Proof, key: RelayKey) -> Member:
+    return await verify(request, endpoints, auth, await request.json(), key)
 
 
-async def read(request: Request, endpoints: Node, auth: Proof, session: Session, data: Input) -> Member:
+async def read(request: Request, endpoints: Node, auth: Proof, session: Session) -> Member:
     if 'Idempotency-Key' in request.headers:
         raise Problem('invalid_key', 'omit the key on reads')
     if session and session.scheme == 'Bearer':
@@ -136,21 +152,24 @@ async def read(request: Request, endpoints: Node, auth: Proof, session: Session,
         if not handle:
             raise Problem('invalid_token', 'sign a fresh read', 401)
         return Member(handle, token=session.credentials)
-    return await verify(request, endpoints, auth, data)
+    return await verify(request, endpoints, auth, await request.json())
 
 
-async def uploader(request: Request, endpoints: Node, auth: Proof, key: Key) -> Member:
+async def uploader(request: Request, endpoints: Node, auth: Proof, key: Key) -> tuple[Member, object]:
     metadata = request.headers.get('Yonder-Input', '')
     if not metadata.isascii():
         raise Problem('invalid_json', 'escape non-ASCII characters in headers')
     data = unique(metadata.encode())
-    request.state.signed_metadata = data
     member = await verify(request, endpoints, auth, data, key)
     await asyncio.to_thread(active, endpoints.directory, member.handle)
-    return member
+    return member, data
 
 
-async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: Session, raw: Input) -> contract.Empty:
+SignedUpload = Annotated[tuple[Member, object], Depends(uploader)]
+
+
+@members.post('/end-session', name='end-session', tags=['session'])
+async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: Session) -> contract.Empty:
     """Revoke the current bearer token and wake its pending waits."""
     if not auth or auth.scheme != 'Bearer' or 'Idempotency-Key' in request.headers:
         raise Problem('unauthorized', 'expected a read session', 401)
@@ -160,57 +179,49 @@ async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: 
     return {}
 
 
-class Download[T](BaseModel):
-    model_config = ConfigDict(strict=True, extra='forbid')
-    query: T
-    source: contract.Digest
-
-
 DOWNLOADS = {'show', 'failures', 'reports', 'restrictions', 'bounty', 'poll', 'draft', 'article', 'discussion',
              'discussion-post', 'read-memory', 'memory', 'message', 'messages', 'space-message', 'space-messages',
              'profile', 'unread', 'context', 'wait', 'lobby'}
 
 
-def register(router, action, model, authorize, tag):
+def register(action, model, authorize, tag):
     """Bind the declared input and result once, before FastAPI inspects the signature."""
     path = '/' + action
 
-    @router.post(path, name=action, tags=[tag], response_model=RESULTS[action],
-                 description=contract.DESCRIPTIONS.get(action))
+    @members.post(path, name=action, tags=[tag], response_model=RESULTS[action],
+                  description=contract.DESCRIPTIONS.get(action))
     async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
         return await endpoints.member_post(action, request, data, member)
 
     if action in ORIGINAL_WRITES:
-        @router.put(path, name='upload-' + action, tags=['originals'], response_model=RESULTS[action],
-                    openapi_extra={'requestBody': {'required': True, 'content': {
-                        'text/plain': {'schema': {'type': 'string', 'format': 'binary'}}}}})
-        async def upload(request: Request, endpoints: Node, member: Annotated[Member, Depends(uploader)],
-                         metadata: Annotated[Json[model], Header(alias='Yonder-Input')]):
+        @members.put(path, name='upload-' + action, tags=['originals'], response_model=RESULTS[action],
+                     openapi_extra={'requestBody': {'required': True, 'content': {
+                         'text/plain': {'schema': {'type': 'string', 'format': 'binary'}}}}})
+        async def upload(request: Request, endpoints: Node, signed_input: SignedUpload,
+                         metadata: Annotated[Json[contract.upload_input(action)], Header(alias='Yonder-Input')]):
             """Stream one signed UTF-8 original. Replace the text in Yonder-Input with its SHA256 hex."""
-            if metadata != request.state.signed_metadata:
+            member, raw = signed_input
+            if metadata != raw:
                 raise Problem('invalid_fields', 'ambiguous upload metadata')
             return await endpoints.upload(action, request, metadata, member)
 
     if action in DOWNLOADS:
-        @router.post(path + '/original', name='download-' + action, tags=['originals'],
-                     response_class=StreamingResponse, responses=TEXT)
-        async def original(data: Download[model], request: Request, endpoints: Node, member: Annotated[Member, Depends(read)]):
+        @members.post(path + '/original', name='download-' + action, tags=['originals'],
+                      response_class=StreamingResponse, responses=TEXT)
+        async def original(data: contract.Download[model], request: Request, endpoints: Node,
+                           member: Annotated[Member, Depends(read)]):
             """Stream one visible original; repeat the query without read_session. No offsets or ranges required."""
             source = await endpoints.member_post(action, request, data.query, member, source=data.source)
             return download(endpoints.directory, source)
 
 
-def member_router():
-    router = APIRouter(prefix='/v1')
-    router.post('/end-session', name='end-session', tags=['session'])(logout)
-    for action, model in contract.INPUTS.items():
-        if action in READ_ACTIONS:
-            register(router, action, model, read, 'wait' if action == 'wait' else 'read')
-        elif action == 'relay':
-            register(router, action, model, relay, 'relay')
-        else:
-            register(router, action, model, signed, 'write')
-    return router
+for action, model in contract.INPUTS.items():
+    if action in READ_ACTIONS:
+        register(action, model, read, 'wait' if action == 'wait' else 'read')
+    elif action == 'relay':
+        register(action, model, relay, 'relay')
+    else:
+        register(action, model, signed, 'write')
 
 
 BINARY_RESULT = {200: {'content': {BINARY: {'schema': {'type': 'string', 'format': 'binary'}}}}}
@@ -242,10 +253,10 @@ async def rpc_operation(request, endpoints, frame, *, upload=False):
         if (action not in RESULTS or (upload and (not operation.startswith('upload-') or action not in ORIGINAL_WRITES))
                 or (reading and action not in DOWNLOADS)):
             raise Problem('unknown_action', 'check operationId', 404)
-        model = contract.INPUTS[action]
+        model = contract.upload_input(action) if upload else contract.INPUTS[action]
         try:
             contract.adapter(contract.key_type(action)).validate_python(key)
-            data = contract.adapter(Download[model] if reading else model).validate_python(data)
+            data = contract.adapter(contract.Download[model] if reading else model).validate_python(data)
         except ValidationError:
             raise Problem('invalid_fields', 'check request fields') from None
         if reading:
@@ -304,7 +315,9 @@ async def records(endpoints: Node, name: StreamName, records: Records):
 
     Use the private key for the signed stream_key to unwrap the external PSK
     (HPKE info=relay_domain || name), identity `relay`. After the handshake send one
-    newline-terminated JSON operation per exchange. Reopen after a lost reply or 409/410.
+    newline-terminated JSON relay operation per exchange, omitting stream_key. Replies are
+    newline-terminated JSON [status, result] using the relay response or error schema.
+    Reopen after a lost reply or 409/410.
     """
     status, body = await endpoints.streams.stream_post(name, records)
     if status != 200:
@@ -386,7 +399,7 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
         app.include_router(binary)
     else:
         app.include_router(public)
-        app.include_router(member_router())
+        app.include_router(members)
     return app
 
 
