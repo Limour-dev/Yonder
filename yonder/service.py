@@ -10,15 +10,17 @@ from .store import utc_now, wallet
 from .validation import domain_model, validate
 
 
-def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, relays=None, source=None):
+def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, on_commit=None,
+           relays=None, source=None):
     """One operation under a verified credential. Source selection never bypasses the query."""
     parsed = validate(action, data, key)
     result = execute(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                     relays=relays, source=source)
+                     on_commit=on_commit, relays=relays, source=source)
     return result if isinstance(result, originals.Source) else adapter(OPERATIONS[action].result).validate_python(result)
 
 
-def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, relays=None, source=None):
+def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, on_commit=None,
+            relays=None, source=None):
     """Execute a structurally validated request. Keep semantic checks before checkout."""
     op = OPERATIONS[action]
     if action in ('list', 'post'):
@@ -35,7 +37,7 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
                          access=access, read=partial(_read, relays=relays, source=source), write=_write,
                          transient=op.access in (Access.RELAY, Access.WAIT), writing=op.access is Access.WRITE,
-                         field=op.upload)
+                         field=op.upload, on_commit=on_commit)
 
 def _read(call, relays, source):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now

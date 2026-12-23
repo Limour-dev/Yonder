@@ -7,6 +7,7 @@ from .common import deadline_after, encode
 from .outages import tick
 from .store import transfer
 from .task_state import WEEK
+from .transaction import Source
 
 
 def next_open_version(db, row, terms, increase=0, *, sponsor_event=None):
@@ -18,6 +19,7 @@ def next_open_version(db, row, terms, increase=0, *, sponsor_event=None):
     rules = json.loads(terms)
     seq = db.execute("""UPDATE tasks SET state=0,version=version+1,current_attempt=NULL,open_until=?
                         WHERE id=? RETURNING seq""", (rules['open_until'], task)).fetchone()[0]
+    db.changed(Source.TASK, task)
     opportunities.index_open(db, seq, rules, title, publication)
     return {'task_id': task, 'state': 'open', 'version': row['version'] + 1,
             'reward_g': row['reward_g'] + increase}
@@ -66,6 +68,7 @@ def complete(db, row, event, now, basis, refund=0, *, full, items=()):
     if row['deposit_g']:
         transfer(db, event, 'return', attempt, attempt, worker, row['deposit_g'])
     db.execute("UPDATE tasks SET state=3,completed_at=? WHERE id=?", (now, task))
+    db.changed(Source.TASK, task)
     return split
 
 
@@ -75,6 +78,7 @@ def cancel_task(db, row, event, now):
     refund_reward(db, row, event, initial)
     refund_extras(db, task, event)
     db.execute("UPDATE tasks SET state=4,current_attempt=NULL,cancelled_at=? WHERE id=?", (now, task))
+    db.changed(Source.TASK, task)
     return dict(task_id=task, version=row['version'], state='cancelled', publisher_refund_g=initial)
 
 

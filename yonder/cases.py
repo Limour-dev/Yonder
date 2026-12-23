@@ -7,6 +7,7 @@ from .codes import ACTION
 from .common import deadline_after, encode
 from .settlement import complete
 from .store import Problem, uid
+from .transaction import Source
 
 
 def release_dispute(db, row, result, now, refund, action):
@@ -48,6 +49,7 @@ def open_case(db, row, event, start, system_note=None, *, body_bytes=None):
     initial = deadline_after(start, terms['fallback_seconds'])
     deadline = deadline_after(initial, arbitration.APPEAL_SECONDS)
     db.execute('INSERT INTO disputes VALUES (?,?,?,?,?,?)', (attempt, event, initial, deadline, system_note, body_bytes))
+    db.changed(Source.TASK, row['task_id'])
     arbitration.seat(db, attempt, event, jury_pool.draw(db, attempt, event))
     return dict(task_id=row['task_id'], attempt_id=attempt, version=row['version'], state='disputed',
                 case_id=event, initial_until=initial, release_at=deadline)

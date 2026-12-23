@@ -2,41 +2,9 @@
 import asyncio
 from collections import Counter
 
-from .common import digest, hex_id
+from .common import digest
 from .store import Problem
-
-
-def interests(data, token):
-    keys = set()
-    if token:
-        keys.add(('session', digest(token)))
-    if 'public_after' in data:
-        keys.add('public')
-    if 'discussion_after' in data:
-        keys.add('discussion')
-    for source in data.get('sources', ()):
-        for field in ('task_id', 'space_id', 'room_id'):
-            if field in source:
-                keys.add((field, source[field]))
-    return keys
-
-
-def changes(action, receipt):
-    # The existing expiry scanner commits the time-driven task transitions.
-    # A rejected request can also commit an independent timeout.
-    if not receipt or not isinstance(receipt, dict):
-        return {'tasks'}
-    keys = {(field, hex_id(receipt[field])) for field in ('task_id', 'space_id', 'room_id') if receipt.get(field)}
-    if action == 'chat':
-        keys.add('public')
-    if 'post_id' in receipt:
-        keys.add('discussion')
-    if 'revoked_credential_id' in receipt:
-        keys.add(('member', receipt['member_id']))
-        keys.add('credentials')
-    if action in ('withdraw-message', 'block', 'unblock'):
-        keys.add('messages')
-    return keys
+from .wait_sources import interests
 
 
 class Waits:
@@ -46,9 +14,11 @@ class Waits:
         self.active = Counter()
         self.pending = {}
 
-    def notify(self, changed=None):
+    def notify(self, changed):
+        # Only in-flight initial reads still subscribe to entire sources.
+        scopes = {kind for kind, _ in changed}
         for signal, keys in self.pending.items():
-            if changed is None or not keys.isdisjoint(changed):
+            if not keys.isdisjoint(changed) or not keys.isdisjoint(scopes):
                 signal.set()
 
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
@@ -57,16 +27,15 @@ class Waits:
             return await snapshot()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + (min(timeout, lifetime) if lifetime is not None else timeout)
-        keys = interests(data, token)
-        if any('task_id' in s for s in data.get('sources', ())):
-            keys.add('tasks')
-        if 'public_after' in data or any('room_id' in s for s in data.get('sources', ())):
-            keys.add('messages')
-        # Register before the first read. Until authentication reveals the member,
-        # invalidate on any credential change as well.
+
+        def subscribe(member):
+            keys = interests(data, member)
+            if token:
+                keys.add(('session', digest(token)))
+            self.pending[signal] = keys
+
         signal = asyncio.Event()
-        keys.add('credentials')
-        self.pending[signal] = keys
+        subscribe(None)  # Register before the first read.
         disconnected = asyncio.create_task(reader.receive())
         member = None
         try:
@@ -82,8 +51,7 @@ class Waits:
                         raise Problem('wait_limit', 'close another wait or retry later', 429)
                     member = candidate
                     self.active[member] += 1
-                    keys.discard('credentials')
-                    keys.add(('member', member))
+                    subscribe(member)
                 if signal.is_set():
                     continue  # A commit raced this snapshot, including a revocation.
                 if result['events'] or final:

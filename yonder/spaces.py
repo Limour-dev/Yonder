@@ -4,6 +4,7 @@ from . import originals
 from .codes import OFFER
 from .common import deadline_after
 from .store import Problem
+from .transaction import Source
 
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
@@ -87,6 +88,7 @@ def decide(db, actor, data, event, now):
         if kind == 'invite':
             db.execute('INSERT INTO space_members VALUES (?,?,?,?,?)',
                        (ref, actor, event, now, row['version'] + 1))
+            db.changed(Source.SPACE, ref)
         else:
             # Leaving cancels the nomination in the same transaction as removing membership.
             current(db, actor, ref)
@@ -117,6 +119,7 @@ def mutate(db, actor, action, data, event, now):
         size = originals.save(db, event, data['body'])
         db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes,reply_to_id)
                       VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, size, reply))
+        db.changed(Source.SPACE, ref)
         return ref, dict(space_id=ref, message_id=event, version=space['version'])
     managing = actor == space['maintainer_id']
     members = roster(db, ref)
@@ -133,6 +136,7 @@ def mutate(db, actor, action, data, event, now):
                    (event, now, ref, now, actor))
         db.execute('DELETE FROM space_offers WHERE space_id=? AND member_id=?', (ref, actor))
         db.execute('DELETE FROM space_members WHERE space_id=? AND member_id=?', (ref, actor))
+        db.changed(Source.SPACE, ref)
         db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))
         return ref, dict(space_id=ref, closed=managing)
 

@@ -3,11 +3,37 @@
 from . import social, spaces
 from .store import PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
+from .transaction import Source
 
 
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
+def interests(data, member):
+    """Map validated wire subscriptions to the same integer IDs as the writer."""
+    # Before authentication a bare source covers every member. Thereafter
+    # subscribe only to this reader's deliveries, filters and credential.
+    def personal(kind):
+        return kind if member is None else (kind, member)
+
+    keys = {personal(Source.CREDENTIAL)}
+    if 'public_after' in data:
+        keys.add((Source.ROOM, PUBLIC_ROOM))
+        keys.add(personal(Source.BLOCKS))
+    if 'discussion_after' in data:
+        keys.add(personal(Source.DISCUSSION))
+        keys.add((Source.DISCUSSION, None))  # Post withdrawal across inboxes.
+    for source in data.get('sources', ()):
+        if 'room_id' in source:
+            keys.add((Source.ROOM, int(source['room_id'], 16)))
+            keys.add(personal(Source.BLOCKS))
+            if source.get('incoming'):
+                keys.add(personal(Source.UNREAD))
+        elif 'space_id' in source:
+            keys.add((Source.SPACE, int(source['space_id'], 16)))
+        else:
+            keys.add((Source.TASK, int(source['task_id'], 16)))
+    return keys
 
 
 def incoming_notice(db, actor, member, source):

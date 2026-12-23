@@ -75,7 +75,7 @@ class GuildServer:
         async with self.writer:
             self.endpoints.streams.expire_channels()
             if self.relays.entries:
-                await self.worker.run(self.relays.sweep)
+                await self.worker.dispatch(self.relays.sweep)
             if outage_start is None:
                 return await self.worker.run(expire_due)
             return await self.worker.run(expire_due, outage_start=outage_start)

@@ -13,6 +13,7 @@ from .settlement import cancel_task, complete, reopen
 from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
 from .task_state import (CONFLICT, MISSING, check_execution_time, check_open_time,
                          next_extension, task_by_id)
+from .transaction import Source, Transaction
 
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
 
@@ -83,9 +84,9 @@ def due_work(db, now, limit):
             yield release, timer
 
 
-def expire_due(directory, *, clock=utc_now, connection=None, outage_start=None):
+def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
-        db.execute('BEGIN IMMEDIATE')
+        db = Transaction(db, on_commit)
         now = epoch_ms(clock())
         if outage_start is not None:
             record(db, outage_start, now)
@@ -186,6 +187,7 @@ def advance(db, row, actor, action, data, event, now):
             db.execute('INSERT INTO accounts VALUES (?,2,?)', (attempt, actor))
             transfer(db, event, 'lock', attempt, actor, attempt, row['deposit_g'])
         db.execute("UPDATE tasks SET state=1,current_attempt=? WHERE id=?", (attempt, task))
+        db.changed(Source.TASK, task)
         state = 'working'
     elif action == 'extend':
         if row['state'] != 'working':
@@ -223,6 +225,7 @@ def advance(db, row, actor, action, data, event, now):
         size = originals.save(db, event, data['body'])
         db.execute('INSERT INTO submissions VALUES (?,?,?,?,?)', (attempt, event, size, now, until))
         db.execute("UPDATE tasks SET state=2 WHERE id=?", (task,))
+        db.changed(Source.TASK, task)
         state = 'submitted'
     elif action == 'accept':
         if row['state'] != 'submitted':

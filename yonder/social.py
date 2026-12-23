@@ -7,6 +7,7 @@ from . import originals
 from .attempts import closed_counts
 from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, uid
+from .transaction import Source
 
 
 # The same unread window backs both context and its lightweight prefetch.
@@ -393,18 +394,22 @@ def create_room(db, actor, others, title=None):
 def mutate(db, actor, action, data, event, now):
     if action == 'withdraw-message':
         mid = data['message_id']
-        if not db.execute('SELECT 1 FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone():
+        message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
+        if not message:
             raise Problem('not_found', 'choose a message you sent', 404)
-        db.execute('DELETE FROM originals WHERE event_id=?', (mid,))
+        if db.execute('DELETE FROM originals WHERE event_id=?', (mid,)).rowcount:
+            db.changed(Source.ROOM, message['room_id'])
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
         peer = data['member_id']
         if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_members', 'choose another member of this guild')
         if action == 'block':
-            db.execute('INSERT OR IGNORE INTO chat_blocks VALUES (?,?)', (actor, peer))
+            changed = db.execute('INSERT OR IGNORE INTO chat_blocks VALUES (?,?)', (actor, peer))
         else:
-            db.execute('DELETE FROM chat_blocks WHERE member_id=? AND sender=?', (actor, peer))
+            changed = db.execute('DELETE FROM chat_blocks WHERE member_id=? AND sender=?', (actor, peer))
+        if changed.rowcount:
+            db.changed(Source.BLOCKS, actor)
         return peer, dict(member_id=peer, blocked=action == 'block')
     if action in ('publish-profile', 'hide-profile'):
         db.execute('DELETE FROM originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
@@ -460,6 +465,8 @@ def mutate(db, actor, action, data, event, now):
             read_seq = pending[-1] if pending else room['read_seq']
             db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?',
                        (read_seq, room_id, actor))
+            if pending:
+                db.changed(Source.UNREAD, actor)
             if action == 'read-chat':
                 return room_id, {'room_id': room_id, 'read_seq': read_seq}
     reply = data.get('reply_to_id')
@@ -469,6 +476,7 @@ def mutate(db, actor, action, data, event, now):
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
     size = originals.save(db, event, data['body'])
     db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
+    db.changed(Source.ROOM, room_id)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     if 'message_ids' in data:
         receipt['read_seq'] = read_seq

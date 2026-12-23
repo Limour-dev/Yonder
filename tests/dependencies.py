@@ -17,7 +17,7 @@ GROUPS = {
     'presentation': 'cli_output brief',
     'commands': 'cli_tasks cli_member cli_pages cli_social cli_request cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client',
-    'storage': 'store codes outages originals parameters',
+    'storage': 'store transaction codes outages originals parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
     'library': 'library discussion_inbox guest_library',
@@ -54,6 +54,7 @@ PORTS = {
     'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
                 'board': 'task_page', 'opportunities': 'validate'},
     'endpoints': {'kernel': 'Call'},
+    'waiting': {'wait_sources': 'interests'},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
     'library': {'manuscripts': 'source_rows visible_sources require DERIVED'},
     'dashboard': {

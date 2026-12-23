@@ -399,7 +399,7 @@ def timed_connection(manager, samples):
     start = time.monotonic()
     with manager as db:
         samples['connect'].append(time.monotonic() - start)
-        yield SimpleNamespace(execute=db.execute, commit=timed(db.commit, samples['commit']))
+        yield SimpleNamespace(execute=db.execute, executemany=db.executemany, commit=timed(db.commit, samples['commit']))
         closing = time.monotonic()
     samples['close'].append(time.monotonic() - closing)
 
@@ -519,9 +519,9 @@ class DrillServer(GuildServer):
         await asyncio.sleep(delay)
         self.scheduled.append(target)  # exclude the final cancelled sleep
 
-    def timed_scan(self, directory, *, connection):
+    def timed_scan(self, directory, *, connection, on_commit):
         start = time.monotonic()
-        settled = expire_due(directory, connection=connection)
+        settled = expire_due(directory, connection=connection, on_commit=on_commit)
         self.transactions.append((start, time.monotonic()))
         return settled
 

@@ -1,6 +1,7 @@
 """Private discussion watches and delivery pointers, independent of chat and wake subscriptions."""
 
 from .store import Problem
+from .transaction import Source
 
 ACTIONS = {'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts',
            'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion'}
@@ -18,8 +19,11 @@ def deliver(db, actor, article, topic, post, target):
         recipients = '''SELECT member_id FROM discussion_watches WHERE discussion_id=?
                         UNION SELECT author FROM discussion_posts WHERE post_id=?'''
         params = (topic, target)
-    db.execute(f'''INSERT INTO discussion_notices(member_id,discussion_id,post_id)
-                   SELECT member_id,?,? FROM ({recipients}) WHERE member_id!=?''', (topic, post, *params, actor))
+    delivered = db.execute(f'''INSERT INTO discussion_notices(member_id,discussion_id,post_id)
+                               SELECT member_id,?,? FROM ({recipients}) WHERE member_id!=?
+                               RETURNING member_id''', (topic, post, *params, actor))
+    for member, in delivered:
+        db.changed(Source.DISCUSSION, member)
 
 
 def watch(db, actor, data, event):
@@ -66,6 +70,7 @@ def mutate(db, actor, action, data, event):
     db.execute('''INSERT INTO discussion_reads(member_id,discussion_id,read_post_id) VALUES (?,?,?)
                   ON CONFLICT(member_id,discussion_id) DO UPDATE SET read_post_id=excluded.read_post_id''', params)
     db.execute('DELETE FROM discussion_notices WHERE member_id=? AND discussion_id=? AND post_id<=?', params)
+    db.changed(Source.DISCUSSION, actor)
     return data['discussion_id'], dict(discussion_id=data['discussion_id'], read_post_id=data['post_id'])
 
 

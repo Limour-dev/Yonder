@@ -4,6 +4,7 @@ from hashlib import sha256
 
 from . import names
 from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid
+from .transaction import Source
 
 
 
@@ -74,6 +75,7 @@ def change_key(db, actor, credential, action, data, now):
         elif data['credential_id'] != credential:
             raise Problem(*FORBIDDEN)
         db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
+        db.changed(Source.CREDENTIAL, actor)
     replacement = uid(db)
     inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
                              ON CONFLICT(key_hash) DO NOTHING''',

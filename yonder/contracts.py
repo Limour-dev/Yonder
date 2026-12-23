@@ -10,6 +10,7 @@ from .settlement import cancel_task, next_open_version
 from .store import FORBIDDEN, Problem, transfer, uid
 from .task_state import (CONFLICT, check_execution_time, check_open_time, periods,
                          task_by_id, waiting_terms)
+from .transaction import Source
 from .transitions import advance, checked_task
 
 
@@ -81,6 +82,7 @@ def mutate(db, actor, action, data, event, now):
         ready = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
         seq = db.execute('''INSERT INTO tasks(id,root_task_id,publisher,version,state,created_at,open_until)
                             VALUES (?,?,?,1,0,?,?)''', (task, root, actor, now, terms['open_until'])).lastrowid
+        db.changed(Source.TASK, task)
         db.execute('INSERT INTO contracts VALUES (?,1,?,?,?,?,?,?,?,NULL)',
                    (task, data['title'], event, size, data['reward_g'], deposit,
                     encode(terms).decode(), data.get('parent_attempt_id')))

@@ -9,11 +9,12 @@ from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
+from .transaction import Transaction
 
 
 @dataclass(frozen=True)
 class Call:
-    db: sqlite3.Connection
+    db: sqlite3.Connection | Transaction
     actor: int
     credential: int
     registered: bool  # Created in this transaction, not a previously active credential.
@@ -24,11 +25,15 @@ class Call:
     key: str
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, access, read, write, transient, writing, field):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, write,
+           transient, writing, field):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
-        db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
+        if writing:
+            db = Transaction(db, on_commit)
+        else:
+            db.execute('BEGIN')
         now = epoch_ms(clock())
         actor, credential, registered = access.authenticate(db, fingerprint, action, data, now)
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
@@ -67,8 +72,8 @@ def _record(call, origin, access, write, request_hash):
 
     access.check_write(call)
     event = uid(db)
-    obj, changes = write(call, event)
-    result = origin | changes | {'event_id': event, 'at': now}
+    obj, receipt = write(call, event)
+    result = origin | receipt | {'event_id': event, 'at': now}
     db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
                (event, call.actor, call.credential, ACTION[call.action], call.key, request_hash, obj, now,
                 encode(result).decode()))

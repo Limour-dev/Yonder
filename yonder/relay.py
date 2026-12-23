@@ -185,7 +185,7 @@ class Relays:
         self.boot = secrets.token_hex(16)
         self.entries = {}
 
-    def sweep(self, directory=None, *, connection=None, clock=None):
+    def sweep(self):
         now = tick()
         for name, item in list(self.entries.items()):
             if now >= max(item.issued + TTL, item.active_until):

@@ -12,6 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 from yonder.api import create_app
 from yonder.domains import OPERATIONS
 from yonder.endpoints import Endpoints
+from yonder.transaction import Source
 from yonder.waiting import Waits
 
 
@@ -340,9 +341,9 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             nonlocal snapshots
             snapshots += 1
             if snapshots == 1:
-                waits.notify()
+                waits.notify({(Source.CREDENTIAL, 7)})
                 await asyncio.sleep(0.3)  # Commit notification arrives before the query returns.
-            return dict(member_id='reader', events=['changed'] if snapshots == 2 else [])
+            return dict(member_id=7, events=['changed'] if snapshots == 2 else [])
 
         async with asyncio.timeout(0.8):
             result = await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
@@ -369,7 +370,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
 
         poll = asyncio.create_task(waits.poll(Reader(), dict(timeout_seconds=2, public_after='start'), snapshot))
         await started.wait()
-        waits.notify({('member', 8), ('room_id', 'private')})
+        waits.notify({(Source.CREDENTIAL, 8), (Source.ROOM, 42), (Source.BLOCKS, 8)})
         await asyncio.sleep(1.1)
         self.assertEqual(snapshots, 1)
         await poll

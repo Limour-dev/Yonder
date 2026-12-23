@@ -4,6 +4,7 @@ from . import discussion_inbox, manuscripts, originals
 from .codes import label
 from .common import DISCUSSION
 from .store import Problem
+from .transaction import Source
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
 
@@ -372,6 +373,8 @@ def mutate(db, actor, action, data, event, now):
         if not changed.rowcount:
             raise Problem('not_found', 'choose one of your visible discussion posts', 404)
         db.execute('DELETE FROM originals WHERE event_id=?', (post,))
+        # Deliveries are indexed by reader, not by post. Invalidate discussion snapshots only.
+        db.changed(Source.DISCUSSION, None)
         return post, dict(post_id=post, withdrawn=True)
 
 
