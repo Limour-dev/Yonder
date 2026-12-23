@@ -722,6 +722,23 @@ class MemberId(Empty):
     member_id: Identifier
 
 
+class Cooperation(Page, MemberId):
+    pass
+
+
+class WorkLinks(ReadOptions, MemberId):
+    page_size: NotRequired[PageSize]
+    before: NotRequired[SortedCursor]
+
+    @model_validator(mode='after')
+    def cursor(self):
+        if 'before' in self:
+            left, sep, _ = str(position(self['before'])).partition(':')
+            if not sep or not left.isdigit():
+                raise ValueError('use next_before unchanged')
+        return self
+
+
 class DirectMessage(Chat, MemberId):
     attempt_id: NotRequired[Identifier]
 
@@ -1040,7 +1057,8 @@ class Situation(AccountRead, total=False):
 
 
 class Attempt(ReadOptions, AttemptId):
-    pass
+    preview: NotRequired[Flag]
+    include_evidence: NotRequired[Annotated[Flag, Field(description='Include submission or failure note text unless previewing')]]
 
 
 class Attempts(AccountPage, total=False):
@@ -1103,13 +1121,14 @@ class Bookmark(Empty):
     bookmark_id: Identifier
 
 
-HISTORY_FILTERS = ('event_id', 'task_id', 'payments', 'counterparty_id')
+HISTORY_FILTERS = ('event_id', 'task_id', 'attempt_id', 'payments', 'counterparty_id')
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(HISTORY_FILTERS))
 class History(AccountPage, total=False):
     event_id: Identifier
     task_id: Identifier
+    attempt_id: Identifier
     payments: Flag
     counterparty_id: Identifier
 

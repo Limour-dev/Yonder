@@ -103,6 +103,25 @@ def lines(action, r):
         if action not in ('extend', 'proxy-extend'):
             book = {'post': 'postings', 'accept': 'outcomes', 'submit': 'deliveries'}.get(action, 'work')
             yield f'手札 {book}　回大厅 lobby'
+    elif action == 'cooperation':
+        peer = r['member_id']
+        yield f'与 {peer} 的往来 · 按接单先后，新轮在前'
+        if r.get('room_id'):
+            yield f'已有私信 messages --with {peer}'
+        yield f'实际支付 history --payments-with {peer}　作品出处 work-links {peer}'
+        yield from adventures(action, r)
+    elif action == 'work-links':
+        yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'
+        labels = {'continuation': '续写', 'citation': '引用', 'response': '回应', 'draft_source': '取材于'}
+        if not r['items']:
+            yield '  这页没有可见的直接关联。'
+        for item in r['items']:
+            for prefix in ('', 'source_'):
+                if prefix:
+                    yield '    ' + '、'.join(labels[k] for k in item['relations'])
+                target = ('draft ' + item[prefix + 'draft_id'] if prefix + 'draft_id' in item else
+                          'article ' + item[prefix + 'article_id'] + '　' + inline(item[prefix + 'title']))
+                yield f"  {item[prefix + 'author_id']}　{target}"
     elif action in ('attempts', 'outcomes', 'attempt'):
         yield from adventures(action, r)
     elif action in BOARDS:

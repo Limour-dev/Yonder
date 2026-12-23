@@ -4,7 +4,7 @@ import hashlib
 import json
 
 from . import originals
-from .attempts import closed_counts
+from .attempts import closed_counts, cooperation
 from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, uid
 from .transaction import Source
@@ -239,6 +239,12 @@ def directory(db, data, now):
 def query(db, actor, action, data, now, page):
     if action == 'context':
         return dict(context=dm_context(db, actor, data['room_id'], now, after=data.get('after_id')))
+    if action == 'cooperation':
+        peer = data['member_id']
+        _, room = find_dm(db, actor, peer)
+        if room is not None:
+            membership(db, actor, room, count_unread=False)
+        return dict(member_id=peer, room_id=room) | cooperation(db, actor, peer, data['before'], now, page)
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:

@@ -121,6 +121,7 @@ def library(action, r):
         yield '\n翻开 article ' + r['items'][0]['article_id']
     elif action == 'article':
         yield f"来源与反向引用 article-relations {r['article_id']}　只查修订加 --relation revision"
+        yield f"与作者的作品往来 work-links {r['author']}"
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
@@ -159,5 +160,6 @@ def profiles(action, r):
         yield '冒险者档案 · ' + profile_label(r)
         yield passage(r, 'bio')
         yield from assessment(r)
+        yield f'回看往来 cooperation {code}　作品出处 work-links {code}'
         yield f'\n查赏金往来 history --payments-with {code}'
         yield f'翻旧信 messages --with {code}　拟信 help dm'

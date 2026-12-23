@@ -255,6 +255,9 @@ def reconcile(closing):
 def show(r):
     yield '委托书 · 预览'
     yield task(r)
+    yield '回看与委托人的往来 cooperation ' + r['publisher']
+    if r.get('attempt_id'):
+        yield f"当事人可回看 attempt {r['attempt_id']}　与承接人的往来 cooperation {r['worker']}"
     yield '\n验收条件\n' + passage(r, 'criteria')
     if notes := r.get('terms', {}).get('communication'):
         yield '\n通讯约定 · 仅供协商，失联不自动停表或改约。'
@@ -305,7 +308,7 @@ def show(r):
         if peer:
             yield f'  查往来 history --payments-with {peer}　翻旧信 messages --with {peer}'
     if r.get('parent_task_id'):
-        yield f"  主委托 show {r['parent_task_id']}（核对第 {r['parent_version']} 版与父单轮次，可能暂不可见）"
+        yield f"  原父单第 {r['parent_version']} 版 · 当事人回看 attempt {r['parent_attempt_id']}"
     yield f"\n条款与正文未列全，签约、交付、验收前读原件：--detail show {r['task_id']}"
     if r.get('eligible_to_take'):
         yield '查 help take'
@@ -329,6 +332,27 @@ def adventures(action, r):
         yield '  这一页尚未落笔。'
     for item in items:
         yield '\n' + task(item)
+        if action != 'attempt' and item.get('attempt_id'):
+            yield '      回看 attempt ' + item['attempt_id']
+        if action in ('cooperation', 'attempt'):
+            yield f"      承接人实收赏金 {item['worker_reward_g']} G　接单凭据 {item['take_event_id']}"
+            if action == 'cooperation':
+                continue
+            ref = item['attempt_id']
+            peer = item['publisher'] if 'deposit_returned_g' in item else item['worker']
+            yield '验收条件 · 预览\n' + passage(item, 'criteria')
+            for key, name in (('submission', '交付'), ('failure', '失败笔记')):
+                if key in item:
+                    yield f"  {name}凭据 {item[key]['event_id']}"
+            yield f'合同与本轮原件 --detail attempt {ref}　与对方的往来 cooperation {peer}'
+            yield f'本轮标注的私信 messages --attempt-id {ref}　本轮流水 history --attempt-id {ref}'
+            if item['terms']['subcontract']:
+                yield f'可见直接子单 list --parent-attempt-id {ref}'
+            if item.get('parent_attempt_id') and 'deposit_returned_g' not in item:
+                yield '原父单 attempt ' + item['parent_attempt_id']
+            if 'closing' in item:
+                yield '  ' + row(item['closing'], 'publisher_spent_g', 'publisher_refund_g', 'deposit_returned_g')
+            continue
         if item.get('closing_event_id'):
             if action == 'outcomes':
                 yield '      ' + row(item, 'worker_reward_g', 'publisher_spent_g', 'publisher_refund_g',
@@ -337,7 +361,7 @@ def adventures(action, r):
                 if item['state'] == 'accepted':
                     yield '      你的交付通过了验收。'
                 yield f"      实得赏金 {item['worker_reward_g']} G　收回押金 {item['deposit_returned_g']} G"
-    if items:
+    if items and action != 'cooperation':
         first = items[0]
         if first.get('closing_event_id'):
             yield '\n' + reconcile(first)

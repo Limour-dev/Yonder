@@ -1,8 +1,11 @@
 import {$, text} from './ui.js';
-import {api, hold, member, notice, preview, remember, run, write} from './runtime.js';
+import {api, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {view} from './account.js';
 import {openEditor, show} from './navigation.js';
+import {sharedRound, roundLink, transfer} from './cards.js';
+import {workLink} from './library.js';
+import {related, relatedPage} from './related.js';
 
 export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
 
@@ -20,6 +23,7 @@ function chatLine(item, origin, room) {
   author.title = `查看档案 · ${sender}`;
   author.onclick = () => run(() => showProfile(sender, name));
   line.append(author);
+  if (item.attempt_id) line.append(roundLink(item.attempt_id, `回看标注轮次 ${item.attempt_id}`));
   if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
   line.append(text('small', new Date(sent_at).toLocaleString()),
     text('p', body ?? (preview + (truncated ? '…' : ''))));
@@ -85,22 +89,42 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
     card.append(text('pre', bio_preview ?? bio, 'biography'));
   } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
-    const dm = text('button', origin ? '私聊接单者' : '私聊');
+    const dm = text('button', origin ? `私聊${origin.role}` : '私聊');
     dm.onclick = () => run(() => newConversation('dm', member_id, origin));
     const actions = text('div', '', 'row');
     actions.append(dm, targetButton(member_id));
     card.append(actions);
+    const records = text('div', '', 'stack');
+    actions.append(socialButton('回看往来', () => cooperation(records, member_id)));
+    card.append(records);
   }
   return card;
 }
 
-async function showProfile(member_id, name, origin) {
+async function cooperation(panel, member_id) {
+  const rounds = text('div', '', 'stack');
+  panel.replaceChildren();
+  const {room_id} = await relatedPage(rounds, 'cooperation', {member_id}, sharedRound, '没有一起签过的委托。');
+  if (room_id) panel.append(socialButton('打开已有私信', () => thread(room_id)));
+  panel.append(related('赏金往来', 'history', {counterparty_id: member_id}, transfer, '没有双方赏金支付。'),
+    related('作品间的直接出处', 'work-links', {member_id}, workLink, '没有当前可读的直接出处。'),
+    text('strong', '一起签过的委托 · 最近接单在前'), rounds);
+}
+
+$('findCooperation').onsubmit = event => {
+  event.preventDefault();
+  const id = $('partnerId').value;
+  run(() => showProfile(id, id, null, true));
+};
+
+async function showProfile(member_id, name, origin, withRecords = false) {
   const profile = await api('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name}, origin);
-  if (origin) card.append(text('small', `接单者 · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
+  if (origin) card.append(text('small', `${origin.role} · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
   $('people').replaceChildren(card);
   $('morePeople').hidden = $('bioForm').hidden = true;
   view('community');
+  if (withRecords && member_id !== member) await cooperation(card.querySelector('.stack'), member_id);
 }
 
 async function findPeople(keyword = '', before) {
@@ -286,7 +310,10 @@ function renderThread(page, {unread, before, origin}) {
     composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
-    if (peer) $('proposal').append(targetButton(peer));
+    if (peer) {
+      $('proposal').append(targetButton(peer));
+      $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
+    }
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));
   if (!items.length && !before) $('messages').append(text('p',

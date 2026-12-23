@@ -167,6 +167,10 @@ class Commissions(GuildTest):
         self.assertEqual(status(self.a, 'publisher'), 'incoming')
         self.assertEqual(status(self.b, 'worker'), 'outgoing')
         self.call(self.a, 'settle', dict(offer, offer_id=reply['event_id']))
+        closed = self.read(self.a, 'attempt', attempt_id=attempt)
+        self.assertEqual((closed['worker_reward_g'], closed['closing']['publisher_refund_g']), (0, 100))
+        refund, = self.read(self.a, 'history', attempt_id=attempt)['items']
+        self.assertEqual((refund['event_id'], refund['kind']), (closed['closing_event_id'], 'return'))
         for member in (self.a, self.b):
             self.assertNotIn('collaboration', self.read(member, 'lobby', skip_tasks=True))
 

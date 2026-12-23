@@ -3,7 +3,7 @@ import {SEALED_FAMILY} from './api-generated.js';
 import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './navigation.js';
-import {renderClosing, attemptCard, card, review, reviewTime} from './cards.js';
+import {renderClosing, attemptCard, roundLink, card, review, reviewTime} from './cards.js';
 import {newConversation, showProfile} from './chat.js';
 
 export {childJobs, show, openEditor, reviewChanged};
@@ -287,14 +287,16 @@ function renderContact(row) {
   const profile = $('workerProfile');
   const recipient = member === publisher ? worker : member === worker ? publisher : null;
   button.hidden = !attempt_id || !recipient;
-  profile.hidden = button.hidden || member !== publisher;
+  profile.hidden = button.hidden;
+  $('roundHistory').replaceChildren(...(recipient && attempt_id ? [roundLink(attempt_id)] : []));
   button.onclick = profile.onclick = null;
   if (button.hidden) return;
   const role = member === publisher ? '接单者' : '发布者';
   const origin = {task_id, attempt_id, role};
   button.textContent = `私聊${role}`;
   button.onclick = () => run(() => newConversation('dm', recipient, origin));
-  if (!profile.hidden) profile.onclick = () => run(() => showProfile(worker, worker_name, origin));
+  profile.textContent = `查看${role}档案与往来`;
+  profile.onclick = () => run(() => showProfile(recipient, member === publisher ? worker_name : row.publisher_name, origin));
 }
 
 function renderParentRecord({publisher, parent_attempt_id}) {
@@ -309,7 +311,7 @@ function renderParentRecord({publisher, parent_attempt_id}) {
   toggle.textContent = label;
   toggle.onclick = () => run(async () => {
     if (panel.hidden) {
-      const record = await api('attempt', {attempt_id: parent_attempt_id});
+      const record = await api('attempt', {attempt_id: parent_attempt_id, preview: true});
       // Don't offer a link to the latest version in place of the original attempt.
       panel.replaceChildren(text('small', `我的父单履约记录 · 尝试 ${parent_attempt_id}`), attemptCard(record));
     }

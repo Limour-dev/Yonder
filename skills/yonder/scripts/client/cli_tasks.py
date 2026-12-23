@@ -53,8 +53,10 @@ def versioned(*commands):
 def contracts(commands):
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
-    attempt = commands.add_parser('attempt', help='read one of my work attempts, even after a retake')
+    attempt = commands.add_parser('attempt', help='read the signed round as worker or publisher, even after a retake')
     attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
+    attempt.add_argument('--include-evidence', action='store_true', default=argparse.SUPPRESS,
+                         help='include submission or failure note text in full output (also enabled by --detail)')
     jury_notice = ('Disputes and review expiry automatically draw volunteers. Pending jurors '
                    'can read plaintext delivery and objection. Check jury_ready in show: with fewer than three independent '
                    'volunteers, even completed work may go unpaid.')

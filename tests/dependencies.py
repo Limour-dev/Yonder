@@ -56,7 +56,7 @@ PORTS = {
     'endpoints': {'kernel': 'Call'},
     'waiting': {'wait_sources': 'interests'},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
-    'library': {'manuscripts': 'source_rows visible_sources require DERIVED'},
+    'library': {'manuscripts': 'source_rows visible_sources require DERIVED VISIBLE'},
     'dashboard': {
         'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
         'arbitration': 'pending_count first_pending APPEAL_SECONDS', 'task_state': 'periods windows',
@@ -69,7 +69,7 @@ PORTS = {
     'relay': {'moderation': 'enforce'},
     'wait_sources': {'social': 'membership preview dm_context', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
     'polls': {'social': 'membership'},
-    'social': {'attempts': 'closed_counts'},
+    'social': {'attempts': 'closed_counts cooperation'},
     'board': {'names': 'display', 'arbitration': 'describe details', 'disputes': 'dispute_details',
               'economy': 'sponsorship_open', 'jury_pool': 'sufficient', 'settlement': 'license_beneficiary'},
     'contracts': {'fund': 'authorize', 'jury_pool': 'sufficient',

@@ -86,11 +86,6 @@ def query(db, actor, action, data, now, page):
             result['reviews'] = reviews(db, actor, 0, now, partial(page, limit=data.get('page_size', 5)),
                                         parent_attempt_id=current['attempt_id'])
         return result
-    if action == 'attempt':
-        record = lookup(db, actor, data['attempt_id'], now)
-        if record is None:
-            raise Problem(*MISSING)
-        return record
     before, parent = data['before'], data.get('parent_attempt_id')
     if action == 'attempts':
         return history(db, actor, before, now, page, closed=data.get('closed', False))
@@ -139,15 +134,41 @@ def closed_counts(db, actor, now, *, profile=False):
     return {state: counts[state] for state in (PROFILE_STATES if profile else CLOSED_STATES)}
 
 
-def lookup(db, actor, attempt_id, now):
-    # A public parent link is not permission to read another worker's record.
-    sql = TAKE_HISTORY + CLASSIFIED + DETAILS + ' WHERE m.attempt_id=?'
-    row = db.execute(sql, (actor, tick(db, now), attempt_id)).fetchone()
-    if row is None:
-        return None
-    item = dict(row)
+# Bind both ends before paging. The take receipt, not current_attempt, identifies
+# the signatories; a retake by either the same or another worker is a new row.
+PARTIES = '''WITH taken AS (
+    SELECT e.rowid seq,e.id take_event_id,a.id attempt_id,a.task_id,a.version,
+           t.publisher,a.worker,a.taken_at,a.deadline_at
+    FROM events e JOIN effective_attempts a ON a.id=e.object_id
+    JOIN tasks t ON t.id=a.task_id WHERE e.action=8 AND e.actor=a.worker AND '''
+
+
+def party_record(item, actor):
     del item['closed_seq']
-    return item | {'has_children': bool(row['has_children'])}
+    if actor == item['worker']:
+        item['has_children'] = bool(item['has_children'])
+    else:
+        # A publisher owns neither the deposit account nor the child's contract.
+        del item['deposit_returned_g'], item['has_children']
+    return item
+
+
+def cooperation(db, actor, peer, before, now, page):
+    sql = PARTIES + '''e.actor IN (?1,?2) AND
+        ((a.worker=?1 AND t.publisher=?2) OR (a.worker=?2 AND t.publisher=?1))
+        AND (?3=0 OR e.rowid<?3)) ''' + CLASSIFIED + DETAILS
+    result = page(db, sql + ' ORDER BY m.seq DESC LIMIT ?', (actor, peer, before, tick(db, now)))
+    for item in result['items']:
+        party_record(item, actor)
+    return result
+
+
+def signed_attempt(db, actor, attempt_id, now):
+    sql = PARTIES + 'a.id=? AND ? IN (t.publisher,a.worker)) ' + CLASSIFIED + DETAILS
+    row = db.execute(sql, (attempt_id, actor, tick(db, now))).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    return party_record(dict(row), actor)
 
 
 def history(db, actor, before, now, page, closed=False):
@@ -424,12 +445,12 @@ def closing(db, actor, task, now):
     """Project only this party's figures from the same records as the history lists."""
     fields = ('state', 'closed_at', 'closing_event_id', 'worker_reward_g')
     if actor == task['publisher']:
-        scope = f'WITH closed AS ({CLOSED_BY_PUBLISHER} AND t.id=?) '
-        record = db.execute(scope + OUTCOME_ROWS, (actor, task['task_id'], 0, 0, 1)).fetchone()
+        scope = f'WITH closed AS ({CLOSED_BY_PUBLISHER} AND t.id=? AND t.current_attempt IS ?) '
+        record = db.execute(scope + OUTCOME_ROWS, (actor, task['task_id'], task['attempt_id'], 0, 0, 1)).fetchone()
         fields += ('funding_event_id', 'publisher_funding_g', 'publisher_refund_g',
                    'publisher_spent_g',)
     else:
-        record = lookup(db, actor, task['attempt_id'], now)
+        record = signed_attempt(db, actor, task['attempt_id'], now)
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
     refund = db.execute('''SELECT destination,amount_g FROM transfers

@@ -115,6 +115,8 @@ OPERATIONS = {
     'hide-profile': write(social, q.Empty, r.Publication, 'Remove your profile from discovery.'),
     'people': read(social, q.People, r.Page[r.Profile], 'Search published profiles.'),
     'profile': read(social, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True),
+    'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
+    'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
     'polls': read(polls, q.Polls, r.Page[r.Poll], 'List group polls.'),
     'space-polls': read(polls, q.SpacePage, r.Page[r.Poll], 'List space polls.'),
@@ -153,7 +155,7 @@ OPERATIONS = {
     'abandon': write(contracts, q.Submission, r.TaskReceipt, 'End your attempt with a private explanation.', upload='body'),
     'extend': write(contracts, q.ProposeExtension | q.ConfirmExtension, r.TaskReceipt, 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.'),
     'situation': read(attempts, q.Situation, r.Situation, 'Read current work and child reviews.'),
-    'attempt': read(attempts, q.Attempt, r.AttemptResult, 'Inspect your attempt.'),
+    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the contract and evidence of a round as either signatory.', download=True),
     'attempts': read(attempts, q.Attempts, r.AttemptPage, 'List your attempts or only closed ones.'),
     'postings': read(attempts, q.Postings, r.AttemptPage, 'List your active postings.'),
     'reviews': read(attempts, q.Postings, r.AttemptPage, 'List pending reviews as publisher.'),
@@ -176,7 +178,7 @@ OPERATIONS = {
     'work': read(opportunities, q.AccountPage, r.AttemptPage, 'List work by deadline.'),
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
-    'history': read(economy, q.History, r.History, 'Choose at most one filter: event_id, task_id, payments or counterparty_id.'),
+    'history': read(economy, q.History, r.History, 'Choose at most one filter: event_id, task_id, attempt_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'gift': write(economy, q.Gift, r.Payment, 'Transfer giftable G to another member.'),

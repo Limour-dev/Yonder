@@ -40,6 +40,7 @@ export const PATHS = {
   "challenge": "/v1/challenge",
   "chat": "/v1/chat",
   "claim-ubi": "/v1/claim-ubi",
+  "cooperation": "/v1/cooperation",
   "decline-priority": "/v1/decline-priority",
   "delegations": "/v1/delegations",
   "deliveries": "/v1/deliveries",
@@ -53,8 +54,10 @@ export const PATHS = {
   "disputes": "/v1/disputes",
   "dm": "/v1/dm",
   "download-article": "/v1/article/original",
+  "download-attempt": "/v1/attempt/original",
   "download-discussion": "/v1/discussion/original",
   "download-discussion-post": "/v1/discussion-post/original",
+  "download-draft": "/v1/draft/original",
   "download-lobby": "/v1/lobby/original",
   "download-message": "/v1/message/original",
   "download-messages": "/v1/messages/original",
@@ -64,6 +67,8 @@ export const PATHS = {
   "download-show": "/v1/show/original",
   "download-unread": "/v1/unread/original",
   "download-wait": "/v1/wait/original",
+  "draft": "/v1/draft",
+  "drafts": "/v1/drafts",
   "end-session": "/v1/end-session",
   "extend": "/v1/extend",
   "gift": "/v1/gift",
@@ -128,13 +133,15 @@ export const PATHS = {
   "wallet": "/v1/wallet",
   "withdraw-article": "/v1/withdraw-article",
   "withdraw-discussion-post": "/v1/withdraw-discussion-post",
-  "work": "/v1/work"
+  "work": "/v1/work",
+  "work-links": "/v1/work-links"
 };
 export const READ_ACTIONS = [
   "article",
   "article-relations",
   "attempt",
   "attempts",
+  "cooperation",
   "delegations",
   "deliveries",
   "discussion",
@@ -143,6 +150,8 @@ export const READ_ACTIONS = [
   "discussion-updates",
   "discussions",
   "disputes",
+  "draft",
+  "drafts",
   "history",
   "inbox",
   "invites",
@@ -166,7 +175,8 @@ export const READ_ACTIONS = [
   "unread",
   "wait",
   "wallet",
-  "work"
+  "work",
+  "work-links"
 ];
 export const WRITE_ACTIONS = [
   "abandon",

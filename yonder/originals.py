@@ -245,11 +245,11 @@ def named(item, fields):
 
 def evidence_fields(page, action):
     # Enumerate only what the domain has disclosed in this snapshot.
-    if action == 'show':
+    if action in ('show', 'attempt'):
         court = page.get('arbitration', {})
         if 'appeal_bytes' in court:
             yield court, 'appeal_body', court['case_id'], court.pop('appeal_bytes')
-        rows = [page.get('submission'), page.get('dispute'), *court.get('ballots', ()),
+        rows = [page.get('submission'), page.get('failure'), page.get('dispute'), *court.get('ballots', ()),
                 *court.get('initial', {}).get('ballots', ())]
         for row in rows:
             if row and (size := row.pop('body_bytes', None)):

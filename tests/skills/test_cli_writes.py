@@ -346,6 +346,13 @@ class Writes(SkillCase):
             self.assertIn(fragment, wake)
         for fragment in ('original', 'secret story', 'optional'):
             self.assertNotIn(fragment, wake)
+        shared = self.skill('fresh', 'cooperation', self.a)
+        self.assertIn('已有私信 messages --with', shared)
+        ref = re.search(r'回看 attempt (@A_[\w-]+)', shared)[1]
+        original = self.skill('fresh', 'attempt', ref)
+        self.assertIn('list --parent-attempt-id ' + ref, original)
+        self.assertIn('history --attempt-id ' + ref, original)
+        self.assertIn('messages --attempt-id ' + ref, original)
 
         def refs(command):
             return re.findall(r'(?<!\S)' + command + r' (@[\w-]+)', wake)
@@ -454,9 +461,13 @@ class Writes(SkillCase):
         self.assertEqual([(r['number'], r['paragraph']) for r in page['citations']], [(1, 1)])
         # The restarted node has a different loopback port and short-code scope.
         code = self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id']
+        links = self.skill('B', 'work-links', self.a)
+        self.assertIn('draft ' + code, links)
+        self.assertIn('article @D_', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
         self.assertNotIn('手稿出处', self.skill('B', 'article-relations', ref))
+        self.assertNotIn(code, self.skill('B', 'work-links', self.a))
 
     def test_footnotes_from_a_second_reader(self):
         book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']

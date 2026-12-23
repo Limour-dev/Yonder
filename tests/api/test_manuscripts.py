@@ -21,6 +21,30 @@ class Manuscripts(GuildTest):
                                                       member_id=self.reader), str(version))
         self.call(self.c, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
 
+    def test_pair_links_only_through_live_endpoints(self):
+        peer = self.read(self.a, 'me')['member_id']
+        base = self.write(self.a, self.first, 'first', share_with_guild=True)
+        link = dict(draft_id=base, paragraph=1)
+        follow = self.write(self.b, self.second, 'next', parent_draft_id=base, citations=[link])
+        book = dict(title='same', body='text', share_with_guild=True)
+        old = self.call(self.a, 'publish-article', book)['article_id']
+        new = self.call(self.b, 'publish-article', dict(book, draft_sources=[link], citations=[dict(cite_id=old)]))['article_id']
+        options = dict(member_id=peer, page_size=1)
+        page = self.read(self.b, 'work-links', **options)
+        self.assertEqual(page['items'][0]['source_article_id'], old)
+        more = self.read(self.b, 'work-links', before=page['next_before'], **options)
+        self.assertEqual(more['items'][0]['source_draft_id'], base)
+        row, = self.read(self.b, 'work-links', before=more['next_before'], **options)['items']
+        self.assertEqual((row['draft_id'], row['relations']), (follow, ['citation', 'continuation']))
+        self.assertNotIn(follow, str(self.read(self.a, 'work-links', member_id=self.read(self.b, 'me')['member_id'])))
+        self.call(self.a, 'draft-access', dict(draft_id=base, space_only=True))
+        self.assertFalse(self.read(self.b, 'work-links', before=page['next_before'], **options)['items'])
+        self.assertIsNone(self.read(self.b, 'work-links', **options)['next_before'])
+        self.call(self.a, 'withdraw-article', dict(article_id=old))
+        empty = self.read(self.b, 'work-links', **options)
+        self.assertFalse(empty['items'])
+        self.assertNotIn(new, str(empty))
+
     def test_find_a_line_only_in_readable_versions(self):
         hidden = self.write(self.a, self.first, '灯油 private')
         # The first byte of the compass ends one block, the rest starts the next.

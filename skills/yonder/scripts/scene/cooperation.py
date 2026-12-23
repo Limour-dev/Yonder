@@ -56,6 +56,7 @@ def drafts(action, r):
         yield f'给一位朋友试读 draft-access {ref} --read 成员码'
     else:
         yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
+        yield f"与作者的作品往来 work-links {r['author_id']}"
         yield (f"第 {r['paragraph']} 段 / " if 'paragraph' in r else '') + f"共 {r['paragraph_count']} 段"
         if 'diff' in r:
             if common := r.get('common_draft_id'):

@@ -28,6 +28,8 @@ def pages(commands):
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
+                              ('cooperation', 'attempts I shared with a member, either role; no profile required'),
+                              ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('article-relations', 'source and articles directly citing this publication, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
@@ -54,6 +56,8 @@ def pages(commands):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action in ('cooperation', 'work-links'):
+            page.add_argument('member_id')
         if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
         if action == 'article-relations':
@@ -166,6 +170,8 @@ def pages(commands):
             scope.add_argument('--task-id', default=argparse.SUPPRESS,
                                help='my transfers across all versions of this task, excluding subcontracts; '
                                     'omit --before for totals across all pages')
+            scope.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                               help='my transfers at take and closure of this exact round')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
                                help='reward payments I sent or received, with my refund or deposit return shown separately')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,

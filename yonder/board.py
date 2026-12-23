@@ -188,11 +188,24 @@ def contract_details(db, row):
     return terms
 
 
+def add_closing(db, actor, result, now):
+    closing = attempts.closing(db, actor, result, now)
+    result['closing'] = closing
+    if closing['worker_reward_g']:
+        receipt, = db.execute('SELECT result FROM events WHERE id=?', (closing['closing_event_id'],)).fetchone()
+        result['license'] = json.loads(receipt)['license']
+
+
 def query(db, actor, action, data, now, page, *, funds=None):
     if action in ('list', 'archive', 'court'):
         return task_page(db, actor, action, data, now, funds)
-    if action == 'show':
-        row = visible_task(db, actor, data['task_id'])
+    if action in ('show', 'attempt'):
+        if action == 'attempt':
+            row = attempts.signed_attempt(db, actor, data['attempt_id'], now)
+            row.update(db.execute('''SELECT publication_id,criteria_bytes,terms FROM contracts
+                                     WHERE task_id=? AND version=?''', (row['task_id'], row['version'])).fetchone())
+        else:
+            row = visible_task(db, actor, data['task_id'])
         result = dict(row)
         event = result.pop('publication_id')
         size = result.pop('criteria_bytes')
@@ -213,6 +226,19 @@ def query(db, actor, action, data, now, page, *, funds=None):
             originals.named(result, fields)
         if notes:
             result['terms']['communication'] = {k: result.pop(k) for k in notes if k in result}
+        if action == 'attempt':
+            if actor != row['publisher']:
+                result['terms'].pop('member_filter', None)
+            for table, key in (('submissions', 'submission'), ('failure_notes', 'failure')):
+                evidence = db.execute(f'SELECT event_id,body_bytes FROM {table} WHERE attempt_id=?',
+                                      (row['attempt_id'],)).fetchone()
+                if evidence:
+                    result[key] = dict(evidence)
+            if row['submitted_at'] is not None and row['closing_event_id']:
+                # A submitted attempt cannot reopen. Only then is the final
+                # settlement of the task necessarily this round's settlement.
+                add_closing(db, actor, result, now)
+            return result
         del result['cancellable']
         for role in ('publisher', 'worker'):
             if row[role]:
@@ -241,11 +267,7 @@ def query(db, actor, action, data, now, page, *, funds=None):
             result['next_extension'] = extension
         if actor in (row['publisher'], row['worker']):
             if row['state'] in ('completed', 'cancelled'):
-                result['closing'] = attempts.closing(db, actor, result, now)
-                if result['closing']['worker_reward_g']:
-                    receipt, = db.execute('SELECT result FROM events WHERE id=?',
-                                          (result['closing']['closing_event_id'],)).fetchone()
-                    result['license'] = json.loads(receipt)['license']
+                add_closing(db, actor, result, now)
             submission = db.execute('SELECT event_id,body_bytes,submitted_at,review_until FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:

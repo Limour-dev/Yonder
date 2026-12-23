@@ -204,6 +204,41 @@ def sources(db, article, *, cited=None, revisions=False, identify=False):
     return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
 
 
+def work_links(db, actor, data, page):
+    # Both kinds of work use immutable event IDs. Resolve both endpoints from
+    # live views; a withdrawn citation target or revoked grant leaves no stub.
+    sql = manuscripts.VISIBLE + ''', works(id,author,title) AS NOT MATERIALIZED (
+        SELECT draft_id,author_id,NULL FROM visible WHERE author_id IN (?1,?2)
+        UNION ALL SELECT article_id,author,title FROM articles WHERE author IN (?1,?2)
+    ), edges(work,source,relation) AS (
+        SELECT draft_id,parent_draft_id,'continuation' FROM drafts WHERE parent_draft_id IS NOT NULL
+        UNION ALL SELECT draft_id,source_id,'citation' FROM draft_citations
+        UNION ALL SELECT article_id,draft_id,'draft_source' FROM article_drafts
+        UNION ALL SELECT article_id,source_id,relation FROM article_citations
+    ) SELECT w.author author_id,s.author source_author_id,w.title,s.title source_title,
+             w.id work,s.id source,group_concat(DISTINCT e.relation) relations,
+             w.id || ':' || s.id cursor
+      FROM works w JOIN edges e ON e.work=w.id JOIN works s ON s.id=e.source
+      WHERE w.author!=s.author'''
+    params = [actor, data['member_id']]
+    if before := data['before']:
+        sql += ' AND (w.id,s.id)<(?,?)'
+        params.extend(map(int, before.split(':')))
+    # One row per pair, even for several paragraphs or a cited continuation.
+    sql += ' GROUP BY w.id,s.id ORDER BY w.id DESC,s.id DESC LIMIT ?'
+    result = page(db, sql, params, cursor='cursor')
+    for item in result['items']:
+        del item['cursor']
+        item['relations'] = sorted(item['relations'].split(','))
+        for key, prefix in (('work', ''), ('source', 'source_')):
+            kind = 'article_id'
+            if item[prefix + 'title'] is None:
+                del item[prefix + 'title']
+                kind = 'draft_id'
+            item[prefix + kind] = item.pop(key)
+    return result
+
+
 def article_relations(db, actor, data, page):
     article = data['article_id']
     author = article_author(db, article)
@@ -262,6 +297,8 @@ def query(db, actor, action, data, now, page):
         return discussion(db, data, page)
     if action == 'article-draft':
         return article_draft(db, data['post_id'])
+    if action == 'work-links':
+        return work_links(db, actor, data, page)
     if action == 'article-relations':
         return article_relations(db, actor, data, page)
     if action == 'revision-updates':

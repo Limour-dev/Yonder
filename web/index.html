@@ -175,6 +175,9 @@
         <form id="findPeople" class="row" autocomplete="off">
           <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索"><button>搜索</button>
         </form>
+        <form id="findCooperation" class="row" autocomplete="off">
+          <input id="partnerId" data-id required aria-label="成员 ID" placeholder="成员 ID，无需公开档案"><button>回看往来</button>
+        </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
       <section id="books" hidden>
@@ -325,6 +328,7 @@
         <div id="official" class="terms" hidden></div>
         <button id="workerProfile" class="quiet" hidden>查看接单者档案</button>
         <button id="contactParty" class="quiet" hidden></button>
+        <div id="roundHistory"></div>
         <small id="taskLabels"></small>
         <h3 id="amounts"></h3><h3>验收条件</h3><pre id="criteria"></pre>
         <section id="communication" hidden>

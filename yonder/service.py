@@ -46,8 +46,9 @@ def _read(call, relays, source):
         result = op.owner.transient(call, relays)
     else:
         result = query(db, actor, action, data, now, credential=call.credential)
-    if action in ('show', 'failures', 'reports', 'restrictions'):
-        originals.evidence(result, action, data.get('preview'))
+    if action in ('show', 'attempt', 'failures', 'reports', 'restrictions'):
+        metadata = data.get('preview') or (action == 'attempt' and not data.get('include_evidence'))
+        originals.evidence(result, action, metadata)
     return originals.project(db, result, source)
 
 

@@ -10,6 +10,7 @@ OUTPUT = Path(__file__).with_name('api-generated.js')
 SUPPORTED = set('''
 challenge end-session guest-article guest-catalogue protocol
 abandon accept appeal article article-access article-relations attempt attempts cancel chat claim-ubi
+cooperation draft drafts work-links
 decline-priority delegations deliveries discuss discussion discussion-post discussion-unread discussion-updates
 discussions dispute disputes dm extend gift group hide-profile history inbox invite invites join lease-name list
 lobby mark-discussion me message messages opportunities outcomes people post postings profile publish-article

@@ -135,12 +135,15 @@ def history(r):
         context = item.get('event_task') or r.get('event_task')
         if context:
             yield '    ' + row(context, 'task_id', 'version', 'attempt_id') + '　' + quote(context['title'])
+            if context.get('attempt_id'):
+                yield '    当事人回看 attempt ' + context['attempt_id']
         extra = row(item, 'deposit_returned_g', 'publisher_spent_g', 'publisher_refund_g',
                     'sponsored_g')
         if extra:
             yield '    ' + extra
     if peers:
         first = peers[0]
+        yield '与对方的往来 cooperation ' + first['counterparty_id']
         yield f"\n回看 show {first['event_task']['task_id']}　往来 messages --with {first['counterparty_id']}"
     else:
         yield '\n赏金往来 history --payments　手札 attempts --closed'

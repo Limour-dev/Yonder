@@ -458,6 +458,11 @@ class TwoClients(SerialClientCase):
                          (1, 'abandoned', receipt['event_id']))
         self.assertIs(original['has_children'], True)
         self.assertNotIn(note.decode().strip(), str(original))
+        peer = self.cli('A', 'me')['member_id']
+        shared, = self.cli('B', '--brief', 'cooperation', peer)['items']
+        self.assertTrue(shared['attempt_id'].startswith('@A_'))
+        self.assertEqual(self.cli('B', 'attempt', shared['attempt_id'], '--include-evidence')['failure']['body'], note.decode())
+        self.assertEqual(self.cli('B', 'history', '--attempt-id', shared['attempt_id'])['items'][0]['event_id'], receipt['event_id'])
         self.cli('C', 'attempt', child['parent_attempt_id'], error='not_found')
         child['open_until'] = self.compensated(child['open_until'])
         self.assertEqual(self.cli('B', 'postings'), children)

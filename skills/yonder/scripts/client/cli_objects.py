@@ -20,6 +20,7 @@ READERS = {
     'B': ('bounty', 'bounty_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
+    'A': ('attempt', 'attempt_id'),
 }
 
 

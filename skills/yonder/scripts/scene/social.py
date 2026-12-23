@@ -21,9 +21,11 @@ def messages(items, *, letter=False, scoped=False):
         if 'message_id' in item and 'preview' not in item:
             line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
         if item.get('attempt_id'):
-            line += '　标注轮次 ' + item['attempt_id']
+            line += '　标注轮次 attempt ' + item['attempt_id']
         if sender not in seen and item.get('profile_published'):
             line += '　档案 profile ' + sender
+        if sender not in seen:
+            line += '　往来 cooperation ' + sender
         seen.add(sender)
         yield '  ' + line
         if 'preview' in item or 'body' in item or 'body_preview' in item:

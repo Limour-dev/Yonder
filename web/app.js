@@ -9,11 +9,12 @@ import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {applyContractRules, reviewChanged, show, openEditor, childJobs} from './tasks.js';
 import {bindNavigation} from './navigation.js';
+import {showProfile} from './chat.js';
 import './market.js';
 
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
 for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
-bindNavigation({show, openEditor, childJobs, list});
+bindNavigation({show, openEditor, childJobs, list, showProfile});
 bindErrors(() => view(null), reviewChanged, removeArticle);
 
 function displayGuild(origin) {

@@ -832,8 +832,43 @@ class Attempt(Change, Evidence, total=False):
     child_reviews: int
 
 
-class AttemptResult(Read, Attempt):
-    pass
+class SignedAttempt(Attempt):
+    take_event_id: ID
+    publisher: ID
+    worker: ID
+    attempt_id: ID
+    task_id: ID
+    version: int
+    state: str
+    worker_reward_g: int
+
+
+class Cooperation(PageInfo):
+    member_id: ID
+    room_id: ID | None
+    items: list[SignedAttempt]
+
+
+class WorkLink(Projection, total=False):
+    author_id: Required[ID]
+    source_author_id: Required[ID]
+    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'response']]]
+    draft_id: ID
+    article_id: ID
+    title: str
+    source_draft_id: ID
+    source_article_id: ID
+    source_title: str
+
+
+class AttemptResult(Read, SignedAttempt, total=False):
+    terms: Required[Terms]
+    criteria: Required[Text]
+    submission: Evidence
+    failure: Evidence
+    preview: bool
+    license: awards.License
+    closing: awards.Closing
 
 
 class BallotRecord(Projection):

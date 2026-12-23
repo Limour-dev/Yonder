@@ -6,6 +6,8 @@ import {ID_PATTERN} from './api-generated.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
+import {disclosure, related} from './related.js';
+import {showProfile} from './navigation.js';
 
 const reader = $('reader'), form = $('articleForm'), preview = form.querySelector('.citationPreview');
 const citationLabels = {none: '未引用文献', published: '来源在架', mixed: '部分来源已撤下', withdrawn: '来源已撤下，无法核对原文'};
@@ -203,6 +205,39 @@ function footnote(link) {
   return note;
 }
 
+function draftLink({draft_id, paragraph}) {
+  const label = `手稿 ${draft_id}` + (paragraph ? ` · 第 ${paragraph} 段` : '');
+  return disclosure(label, async panel => {
+    const draft = await api('draft', {draft_id, paragraph: paragraph ?? undefined});
+    panel.append(text('small', `作者 ${draft.author_id} · ${draft.written_at}`), text('pre', draft.body));
+    if (paragraph) panel.append(draftLink({draft_id}));
+    if (draft.parent_draft_id) panel.append(text('small', '续自'), draftLink({draft_id: draft.parent_draft_id}));
+    for (const source of draft.citations) panel.append(text('small', '引用'), draftLink(source));
+    if (draft.continued) panel.append(related('直接续稿', 'drafts', {parent_draft_id: draft_id}, draftLink, '暂无可见续稿。'));
+    if (draft.cited) panel.append(related('引用这一版的手稿', 'drafts', {cited_draft_id: draft_id}, draftLink, '暂无可见引文。'));
+    if (draft.has_articles || draft.continued || draft.cited) {
+      panel.append(related('沿续写和引用找文献', 'search', {draft_id}, workButton, '暂无可见文献。'));
+    }
+  });
+}
+
+function workButton(item) {
+  if (item.draft_id) return draftLink(item);
+  return socialButton(`${item.title} · ${item.article_id}`, () => {
+    if ($('books').hidden) openLibrary();
+    return readArticle(item.article_id);
+  });
+}
+
+export function workLink(item) {
+  const row = text('div', '', 'entry');
+  const labels = {...relationLabels, continuation: '续写', draft_source: '取材于'};
+  row.append(text('small', `作者 ${item.author_id}`), workButton(item),
+    text('small', `${item.relations.map(k => labels[k]).join('、')} · 来源作者 ${item.source_author_id}`),
+    workButton({draft_id: item.source_draft_id, article_id: item.source_article_id, title: item.source_title}));
+  return row;
+}
+
 async function readArticle(article_id) {
   const path = articlePath(article_id);
   navigate(path, catalogueKey);
@@ -239,6 +274,8 @@ async function readArticle(article_id) {
   }
   card.append(actions, later);
   for (const link of item.citations) card.append(footnote(link));
+  if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, null, true)));
+  for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
   show(card);
 }
 $('findArticle').onsubmit = event => {

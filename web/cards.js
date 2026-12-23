@@ -1,6 +1,7 @@
 import {$, text, money, change, states, workStates, offerStates, accessLabel, taskLabels} from './ui.js';
-import {api, member, run} from './runtime.js';
-import {show, childJobs, list} from './navigation.js';
+import {api, member, run, socialButton} from './runtime.js';
+import {show, childJobs, list, showProfile} from './navigation.js';
+import {disclosure, related} from './related.js';
 
 export {card, transfer, posting, review, outcome, unfinished, workerDispute, attempt, workEntry,
   renderClosing, appendChildReviews, currentTaskButton, attemptCard, reviewTime};
@@ -142,6 +143,7 @@ function outcome(row) {
   details.append(text('div', `出资事件 ${row.funding_event_id}`), text('div', `结案事件 ${row.closing_event_id}`));
   node.append(details, currentTaskButton(row));
   if (!row.budget_id) closingTransfers(node, row.closing_event_id);
+  if (row.attempt_id) node.append(roundLink(row.attempt_id));
   return node;
 }
 
@@ -180,7 +182,7 @@ function renderClosing({closing, publisher, license}) {
 }
 
 function attempt(row) {
-  return attemptCard(row, currentTaskButton(row));
+  return attemptCard(row, ['abandoned', 'timed_out'].includes(row.state) ? null : currentTaskButton(row));
 }
 
 function attemptCard(row, currentLink) {
@@ -202,7 +204,7 @@ function attemptCard(row, currentLink) {
   node.append(details);
   if (currentLink) node.append(currentLink);
   if (row.closed_at) closingTransfers(node, row.closing_event_id);
-  if (row.state === 'abandoned') node.append(text('small', `本人 CLI 可查失败经验 · 委托 ${row.task_id}`));
+  node.append(roundLink(row.attempt_id, row.state === 'abandoned' ? `回看失败经验 · 委托 ${row.task_id}` : '回看本轮'));
   if (row.has_children) {
     const parent_attempt_id = row.attempt_id;
     const links = text('div', '', 'row');
@@ -215,6 +217,57 @@ function attemptCard(row, currentLink) {
     node.append(links, text('small', `本人 CLI 可查分包总支出 · 父尝试 ${parent_attempt_id}`));
   }
   return node;
+}
+
+export function sharedRound(row) {
+  const node = workEntry(row);
+  node.append(text('span', `${workStates[row.state]} · v${row.version} · ${new Date(row.taken_at).toLocaleString()} 接单`),
+    text('small', `发布者 ${row.publisher} · 接单者 ${row.worker}`),
+    text('small', `委托 ${row.task_id} · 尝试 ${row.attempt_id}`),
+    text('strong', `接单者实收赏金 ${money(row.worker_reward_g)}`), roundLink(row.attempt_id));
+  return node;
+}
+
+function labeledMessage(item) {
+  const line = text('div', '', 'chatLine');
+  line.append(text('small', `${item.sender} · ${item.sent_at} · 消息 ${item.message_id}`), text('pre', item.body));
+  return line;
+}
+
+export function roundLink(attempt_id, label = '回看本轮') {
+  return disclosure(label, async panel => {
+    const row = await api('attempt', {attempt_id, include_evidence: true});
+    const peer = row.publisher === member ? row.worker : row.publisher;
+    panel.append(text('strong', `${row.title} · v${row.version} · ${workStates[row.state]}`),
+      text('small', `委托 ${row.task_id} · 尝试 ${attempt_id} · 接单事件 ${row.take_event_id}`),
+      text('small', `发布者 ${row.publisher} · 接单者 ${row.worker} · ${new Date(row.taken_at).toLocaleString()} 接单`),
+      socialButton(`与 ${peer} 的往来`, () => showProfile(peer, peer, null, true)),
+      text('span', `约定赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)}`),
+      text('small', '当时的验收条件'), text('pre', row.criteria));
+    panel.append(text('small', `执行 ${row.terms.duration_seconds} 秒 · 核验 ${row.terms.review_seconds} 秒 · ` +
+      (row.terms.subcontract ? '可独立分包' : '不允许分包')));
+    if (row.submitted_at) panel.append(text('small', `交付时间 ${new Date(row.submitted_at).toLocaleString()}`));
+    const terms = document.createElement('details');
+    terms.append(text('summary', '本版合同条款'), text('pre', JSON.stringify(row.terms, null, 2)));
+    panel.append(terms);
+    for (const [record, name] of [[row.submission, '交付'], [row.failure, '失败笔记']]) {
+      if (record) panel.append(text('small', `${name} · 事件 ${record.event_id}`), text('pre', record.body));
+    }
+    if (row.closing_event_id) panel.append(text('small', `结案事件 ${row.closing_event_id}`));
+    if (row.closing && row.publisher === member) publisherAmounts(panel, row.closing);
+    if (row.worker === member) panel.append(text('span', `实收赏金 ${money(row.worker_reward_g)} · 退押 ${money(row.deposit_returned_g)}`));
+    if (row.license) {
+      const scope = row.license.scope === 'whole_delivery' ? '整份交付' : row.license.license_items.join('、');
+      panel.append(text('small', `实付后非独占使用权 · ${row.license.beneficiary_id}`), text('pre', scope));
+    }
+    panel.append(related('本轮标注的私信', 'messages', {attempt_id}, labeledMessage, '没有本轮标注的私信。'),
+      related('本轮本人流水', 'history', {attempt_id}, transfer, '没有本轮本人流水。'));
+    if (row.terms.subcontract) panel.append(related('可见直接子单', 'list', {parent_attempt_id: attempt_id}, card, '暂无可见直接子单。'));
+    if (row.parent_attempt_id && row.publisher === member) panel.append(roundLink(row.parent_attempt_id, '回看原父单'));
+    if (!['abandoned', 'timed_out'].includes(row.state)) {
+      panel.append(socialButton('打开本轮委托与核验记录', () => show(row.task_id, attempt_id)));
+    }
+  });
 }
 
 function balanceSummary(totals) {
@@ -249,6 +302,7 @@ function transfer(row) {
     text('span', `可用变动 ${change(row.available_delta_g)} · 托管变动 ${change(row.escrow_delta_g)}`),
     text('small', new Date(row.created_at).toLocaleString()),
     text('small', `${row.source_kind} ${row.source} → ${row.destination_kind} ${row.destination}`), text('small', `事件 ${row.event_id}`));
+  if (row.counterparty_id && row.event_task?.attempt_id) node.append(roundLink(row.event_task.attempt_id));
   return node;
 }
 

@@ -64,6 +64,7 @@ PATHS = {'abandon': '/v1/abandon',
  'claim-ubi': '/v1/claim-ubi',
  'close-budget': '/v1/close-budget',
  'context': '/v1/context',
+ 'cooperation': '/v1/cooperation',
  'court': '/v1/court',
  'create-space': '/v1/create-space',
  'decide-space': '/v1/decide-space',
@@ -85,6 +86,7 @@ PATHS = {'abandon': '/v1/abandon',
  'disputes': '/v1/disputes',
  'dm': '/v1/dm',
  'download-article': '/v1/article/original',
+ 'download-attempt': '/v1/attempt/original',
  'download-bounty': '/v1/bounty/original',
  'download-context': '/v1/context/original',
  'download-discussion': '/v1/discussion/original',
@@ -249,6 +251,7 @@ PATHS = {'abandon': '/v1/abandon',
  'withdraw-jury': '/v1/withdraw-jury',
  'withdraw-message': '/v1/withdraw-message',
  'work': '/v1/work',
+ 'work-links': '/v1/work-links',
  'write-draft': '/v1/write-draft'}
 PORT = 8787
 ORIGINAL_HEADER = 'Yonder-Original'
@@ -289,11 +292,11 @@ WRITES = frozenset(['abandon', 'accept', 'appeal', 'appeal-restriction', 'articl
  'volunteer-jury', 'vote', 'watch-article', 'watch-discussion', 'withdraw-article',
  'withdraw-discussion-post', 'withdraw-jury', 'withdraw-message', 'write-draft'])
 READ_ACTIONS = frozenset(['archive', 'article', 'article-draft', 'article-relations', 'attempt', 'attempts', 'bounties',
- 'bounty', 'budget', 'context', 'court', 'delegations', 'deliveries', 'discussion',
+ 'bounty', 'budget', 'context', 'cooperation', 'court', 'delegations', 'deliveries', 'discussion',
  'discussion-links', 'discussion-post', 'discussion-unread', 'discussion-updates',
  'discussion-watches', 'discussions', 'disputes', 'draft', 'draft-grants', 'drafts', 'failures',
  'fund', 'history', 'inbox', 'invites', 'jury', 'list', 'lobby', 'me', 'memory', 'message',
  'messages', 'my-polls', 'opportunities', 'outcomes', 'people', 'poll', 'polls', 'postings',
  'profile', 'read-memory', 'reports', 'restrictions', 'reviews', 'revision-updates', 'search',
  'search-discussions', 'show', 'situation', 'space', 'space-message', 'space-messages',
- 'space-offers', 'space-polls', 'spaces', 'ubi', 'unread', 'wait', 'wallet', 'work'])
+ 'space-offers', 'space-polls', 'spaces', 'ubi', 'unread', 'wait', 'wallet', 'work', 'work-links'])

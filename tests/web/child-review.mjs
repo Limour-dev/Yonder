@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {trial} from './trial.mjs';
 
 test('Child review: check my original parent attempt in place after a retake', async t => {
-  const {login, click, check, root, guild, cli} = await trial(t);
+  const {login, evaluate, click, check, root, guild, cli} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   for (const who of ['B', 'C']) {
     cli(['invite', `${root}/${who}.invite`], '', 'A');
@@ -73,4 +73,35 @@ test('Child review: check my original parent attempt in place after a retake', a
   assert.equal(stopped.event_task.version, 1);
   assert.equal(stopped.event_task.current_version, 2);
   assert.equal(stopped.event_task.attempt_id, first.attempt_id);
+
+  // No public profile or previously opened thread. Start from a signatory.
+  const alice = cli(['me'], '', 'A').member_id;
+  cli(['dm', alice, '--attempt-id', first.attempt_id, '--retry', 'old'], 'marked first');
+  await click('#directory');
+  await evaluate(`q('partnerId').value = '${alice}'`);
+  await click('#findCooperation button');
+  await check(`q('people').innerText.includes('未发布公开档案') && q('people').innerText.includes('打开已有私信')`);
+  await click('#people article article:last-of-type button');
+  await check(`q('people').innerText.includes('private note') && q('people').innerText.includes('主动放弃')`);
+  await evaluate(`window.findRelated = label => [...q('people').querySelectorAll('button')].find(b => b.textContent === label).id = 'related'`);
+  for (const [label, expected] of [['本轮标注的私信', 'marked first'], ['本轮本人流水', stop.event_id], ['可见直接子单', '查词']]) {
+    await evaluate(`q('related')?.removeAttribute('id'); findRelated('${label}')`);
+    await click('#related');
+    await check(`q('related').parentNode.innerText.includes('${expected}')`);
+  }
+
+  const bob = cli(['me']).member_id;
+  const space = cli(['create-space', 'Source'], '', 'A').space_id;
+  const draft = cli(['write-draft', space], 'original manuscript', 'A').draft_id;
+  cli(['draft-access', draft, '--continue', bob], '', 'A');
+  cli(['publish-article', 'Afterword', '--from-draft', draft], 'publication');
+  await evaluate(`q('related').removeAttribute('id'); findRelated('作品间的直接出处')`);
+  await click('#related');
+  await check(`q('related').parentNode.innerText.includes('Afterword')`);
+  await click('#related + div .stack button');
+  await check(`q('people').innerText.includes('original manuscript')`);
+  cli(['draft-access', draft, '--revoke', bob], '', 'A');
+  await click('#related');
+  await click('#related');
+  await check(`!q('people').textContent.includes('${draft}') && !q('people').textContent.includes('Afterword')`);
 });

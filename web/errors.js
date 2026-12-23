@@ -31,6 +31,8 @@ export function explain(action, data, key, result, {taskMissing, reviewChanged, 
   }
   if (error === 'not_found') {
     if (['profile', 'article', 'article-relations', 'discussions'].includes(action)) return null;
+    if (action === 'draft' || action === 'drafts') throw Error('手稿不存在或当前不可见。');
+    if (action === 'attempt') throw Error('找不到本人参与的这一轮委托。');
     if (action === 'show') {
       taskMissing(data.task_id);
       throw Error('委托不存在或当前不可见，执行和待验收期间仅双方可查看。', {cause: 'task_hidden'});

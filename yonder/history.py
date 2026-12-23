@@ -3,7 +3,8 @@
 from .codes import ACCOUNT, ACTIONS, TRANSFER
 
 
-def transfer_history(db, actor, page, before, event_id=None, task_id=None, payments=False, counterparty_id=None):
+def transfer_history(db, actor, page, before, event_id=None, task_id=None, payments=False,
+                     counterparty_id=None, attempt_id=None):
     payments = payments or counterparty_id is not None
     # A pay goes from the publisher's reward pool to the worker's wallet.
     # The member who confirmed settlement need not be the publisher.
@@ -24,6 +25,17 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
         # Probe only the requested event's endpoints, not the member's entire account list.
         sql += 't.event_id=? AND (s.owner=?1 OR d.owner=?1)'
         params += (event_id,)
+    elif attempt_id is not None:
+        # Never sweep in the whole reward pool: a later take can settle it.
+        # Both original party and account ownership are required (e.g. sponsors).
+        sql = '''WITH party AS (
+                     SELECT a.id,a.task_id FROM attempts a JOIN tasks j ON j.id=a.task_id
+                     WHERE a.id=?3 AND ?1 IN (a.worker,j.publisher)
+                 ), escrows(id) AS (SELECT id FROM party UNION ALL SELECT task_id FROM party) ''' + sql
+        sql += '''e.object_id=?3 AND e.action IN (8,9,15,5,6,10,1)
+                  AND (t.source IN escrows OR t.destination IN escrows)
+                  AND (s.owner=?1 OR d.owner=?1)'''
+        params += (attempt_id,)
     elif task_id is not None:
         # Match either escrow and still enforce account ownership.
         sql = '''WITH escrows(id) AS (
@@ -65,7 +77,7 @@ def transfer_history(db, actor, page, before, event_id=None, task_id=None, payme
             result['task_totals'] = totals | {'transfer_count': count}
         else:
             result['event_totals'] = totals
-    if rows and (event_id or task_id or payments):
+    if rows and (event_id or task_id or attempt_id or payments):
         contexts = transfer_contexts(db, {row['event_id'] for row in rows})
         if event_id is None:
             for row in rows:
