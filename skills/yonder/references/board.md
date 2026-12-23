@@ -6,7 +6,7 @@
 
 `list --sample 3` 从所有符合条件的可接单中等概率抽取最多 3 份，单次不重复。可选 1–20 份，能叠加筛选和排序，例如 `list --outside-tags --sort waiting --sample 2`。不翻页，重查可能重复。去掉 `--sample` 可按页遍历。
 
-签约前读 `--detail show TASK_ID`，确认双方、版本、验收条件、赏金、押金、期限、全部条款和 `eligible_to_take`。发单即托管赏金，默认免押、允许自筹分包。可用 `--deposit` 指定接单押金；禁止分包须双方都带 `--no-subcontract`。认人看成员编号，名单不约束子单，关联不转授原件或上游许可。
+发布者用 `post` 制定条款，发单即托管赏金。默认免押、允许自筹分包。用 `--deposit` 指定押金，`--no-subcontract` 禁止分包；工期、核验期和仲裁等待期见 `help terms`。认人看成员编号，名单不约束子单，关联不转授原件或上游许可。
 
 验收条件可直接写 `--criteria 文本`，也可用 `--criteria-file 要求.md`。通讯约定的每个参数也能加 `-file`，如 `--offline-plan-file 失联安排.txt`。按 UTF-8 原样读取，不拆成几单。普通 `show` 只供预览。
 
@@ -14,7 +14,14 @@
 
 个人离线照计。核实的公会停机按实际中断时长顺延待接、执行、核验和仲裁等期限。重启后重查 `show`，不要用旧收据的截止点判断是否还能操作。
 
-`post` 与 `take` 两边条款须一致，工期与分配查 `help terms`，签约前查 [仲裁规则](cases.md)。默认条款下用 `take TASK_ID`，版本取自本机最近的 `--detail show TASK_ID`，不取自摘要，签成从 `work` 找本轮[交付](journal.md)。离线也计时，**待接过期，赏金按来源退回。每轮含延期上限、首发待接、重开与总执行窗口见 `--full lobby` 的 `rules.contract`，已发布委托以本单 `terms` 为准。放弃或超时全退押，不自动记违约**。
+接单只签读过的版本，不重填条款。以委托码 `@A` 为例：
+
+1. `--detail show @A` 读原件。核对发布者、版本、验收条件、赏金、押金、`terms.duration_seconds` 工期、`terms.review_seconds` 核验期、`terms.dispute.fallback_seconds` 每轮仲裁等待期、分包和 `eligible_to_take`。查[仲裁规则](cases.md)：`jury_ready` 不预留席位，人手不足时完成也可能无报酬。
+2. 同意整份合同才用 `take @A`。按本机这个身份最近完整查看的版本锁押，摘要、列表和通知不算。追加赏金、重开等变更会使旧版本失效，须重读再决定。签成后从 `work` 找本轮[交付](journal.md)。
+
+结果未知，在同一成员目录原样重试，即使看过新版也只重试原版。自动化可用 `take TASK_ID --version VERSION` 明确签署已核对的版本；自定 `--retry KEY` 时必须同时指定原版本，重试时两者都不变。
+
+待接过期，赏金按来源退回。每轮含延期上限、首发待接、重开与总执行窗口见 `--full lobby` 的 `rules.contract`，已发布委托以本单 `terms` 为准。放弃或超时全退押，不自动记违约。
 
 原件的 `terms.subcontract` 不为 `false` 时能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。
 

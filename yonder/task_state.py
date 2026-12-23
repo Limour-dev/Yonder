@@ -22,10 +22,10 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
 
 
 def periods(data):
-    # Apply identical defaults to publication and the worker's confirmation.
-    duration = data.get('duration_seconds', 86400)
-    return dict(duration_seconds=duration,
-                review_seconds=data.get('review_seconds', REVIEW_LIMIT), fallback_seconds=data.get('fallback_seconds', REVIEW_LIMIT))
+    """Resolve publication defaults once, before creating the first version."""
+    return dict(duration_seconds=data.get('duration_seconds', 86400),
+                review_seconds=data.get('review_seconds', REVIEW_LIMIT),
+                fallback_seconds=data.get('fallback_seconds', REVIEW_LIMIT))
 
 
 def windows():

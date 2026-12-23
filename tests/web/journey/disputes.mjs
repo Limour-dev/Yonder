@@ -111,7 +111,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
 
   // The CLI court still exposes public status, not third-party evidence.
   const privateCase = cli([...post, ...terms, '--retry', 'private-case']);
-  const privateWork = cli(['take', privateCase.task_id, '--version', '1', ...terms, '--retry', 'private'], '', 'C').attempt_id;
+  const privateWork = cli(['take', privateCase.task_id, '--version', '1', '--retry', 'private'], '', 'C').attempt_id;
   cli(['submit', privateWork, '--retry', 'private-submit'], 'hidden delivery', 'C');
   const privateReason = cli(['dispute', privateWork, '--retry', 'private-dispute'], 'hidden reason');
   const hidden = cli(['propose', privateWork, '--after-id', privateReason.event_id, '--publisher-refund', '0', '--license-item', 'delivery', '--retry', 'private-offer']);

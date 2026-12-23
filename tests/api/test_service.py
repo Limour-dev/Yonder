@@ -81,6 +81,40 @@ class Commissions(GuildTest):
         self.reject('not_found', self.b, 'unbookmark', dict(bookmark_id=saved['bookmark_id']))
         self.assert_ledger(4000)
 
+    def test_replay_binds_take_to_exact_version_and_complete_publication(self):
+        job = dict(self.job, deposit_g=13, duration_seconds=60, review_seconds=1, fallback_seconds=17,
+                   allow_subcontract=False, communication=dict(offline_plan='wait'), tags=['proof'], language='en')
+        task = self.call(self.a, 'post', job)['task_id']
+        original = dict(task_id=task, version=1)
+        first = self.call(self.b, 'take', original)
+        self.assertNotIn('specified_terms', first)
+        self.call(self.b, 'abandon', dict(attempt_id=first['attempt_id'], body='missing page'))
+        self.reject('state_changed', self.b, 'take', original, 'second')
+        second = self.call(self.b, 'take', dict(task_id=task, version=2), 'second')
+        self.assertEqual(second['deadline_at'], '2030-01-02T03:05:05.000+00:00')
+        self.assertEqual(self.call(self.b, 'take', original), first)
+        self.assert_ledger(2000)
+        with connect(self.path) as db:
+            db.execute('BEGIN')
+            for statement in ('UPDATE contracts SET reward_g=1', 'INSERT OR REPLACE INTO contracts SELECT * FROM contracts',
+                              'UPDATE tasks SET publisher=publisher', 'DELETE FROM originals',
+                              'INSERT OR REPLACE INTO originals SELECT * FROM originals'):
+                with self.subTest(statement=statement), self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
+                    db.execute(statement)
+            db.execute('DROP TRIGGER immutable_contracts_UPDATE')
+            db.execute('DROP TRIGGER immutable_events_UPDATE')
+            for field, value in [('review_seconds', 'true'), ('fallback_seconds', '20'), ('tags', '["other"]'),
+                                 ('allow_subcontract', 'true'), ('extra', '1')]:
+                db.execute('SAVEPOINT tamper')
+                db.execute('UPDATE contracts SET terms=json_set(terms,?,json(?)) WHERE version=2', ('$.' + field, value))
+                with self.subTest(field=field), self.assertRaisesRegex(audit.AuditError, 'contract terms'):
+                    audit.verify(db)
+                db.execute('ROLLBACK TO tamper')
+            db.execute('UPDATE events SET request_hash=? WHERE id=?',
+                       (store.request_digest(dict(task_id=int(task, 16), version=1)), int(second['event_id'], 16)))
+            with self.assertRaisesRegex(audit.AuditError, 'open contract request'):
+                audit.verify(db)
+
     def test_zero_deposit_retake_and_child_are_independent(self):
         self.call(self.c, 'join', self.invitation())
         root = self.call(self.a, 'post', self.job)
@@ -88,8 +122,7 @@ class Commissions(GuildTest):
         first = self.call(self.b, 'take', dict(task, version=1))['attempt_id']
         child = self.call(self.b, 'post', dict(self.job, parent_attempt_id=first, deposit_g=0, allow_subcontract=False))
         child_task = dict(task_id=child['task_id'], version=1)
-        self.reject('state_changed', self.c, 'take', child_task)
-        attempt = self.call(self.c, 'take', dict(child_task, allow_subcontract=False))['attempt_id']
+        attempt = self.call(self.c, 'take', child_task)['attempt_id']
         self.reject('state_changed', self.c, 'post', dict(self.job, parent_attempt_id=attempt))
         stop = self.call(self.b, 'abandon', dict(attempt_id=first, body='缺页'))
         self.assertEqual(stop['refund_g'], 0)
@@ -141,8 +174,7 @@ class Commissions(GuildTest):
         for i in range(22):
             data = dict(self.job, reward_g=1, duration_seconds=120 if i == 21 else 60)
             task = self.call(self.a, 'post', data, str(i))['task_id']
-            terms = dict(task_id=task, version=1, duration_seconds=data['duration_seconds'])
-            last = self.call(self.b, 'take', terms, str(i))['attempt_id']
+            last = self.call(self.b, 'take', dict(task_id=task, version=1), str(i))['attempt_id']
         self.now = '2030-01-02T03:05:06.000+00:00'
         page = self.read(self.b, 'work')
         self.assertTrue(all(item['state'] == 'pending_timeout' for item in page['items']))
@@ -228,7 +260,7 @@ class PublicCommissions(GuildTest):
         extra = dict(task, version=1, amount_g=50)
         self.call(self.a, 'sponsor', extra)
         self.assertEqual(self.read(self.a, 'ubi')['reserved_sponsorship_g'], 50)
-        claim = self.call(self.c, 'take', dict(task, version=2, **periods))
+        claim = self.call(self.c, 'take', dict(task, version=2))
         self.call(self.a, 'close-budget', dict(budget_id=budget))
         self.call(self.c, 'submit', dict(attempt_id=claim['attempt_id'], body='目录'))
         self.now = '2030-01-02T03:04:06.000+00:00'
@@ -343,6 +375,9 @@ class Operations(GuildTest):
         self.assert_ledger(2000)
         with connect(self.path) as db:
             db.execute('BEGIN')
+            with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable publication'):
+                db.execute('UPDATE originals SET content=? WHERE event_id=?', (raw[:-1] + b'X', int(receipt['event_id'], 16)))
+            db.execute('DROP TRIGGER immutable_publication_UPDATE')
             db.execute('UPDATE originals SET content=? WHERE event_id=?', (raw[:-1] + b'X', int(receipt['event_id'], 16)))
             with self.assertRaisesRegex(ValueError, 'ledger audit failed'):
                 check_snapshot(db)

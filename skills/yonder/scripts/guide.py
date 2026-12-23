@@ -92,7 +92,7 @@ PLACES = {
                              ('找单', 'list', 'show'), ('原件', '--detail show')), {
         'list': '用关键词找标题或验收条件，留空看全部可接委托。筛选可叠加，不与查子单混用。细读用 show。',
         'show': '委托摘要。--detail show TASK_ID 展开版本、轮次、条款和正文。',
-        'take': '默认免押、可自筹分包，条款见 --detail show TASK_ID。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
+        'take': '先读 --detail show @A，核对版本、赏金、押金、工期、核验、仲裁和分包。认可就用 take @A，按原约锁押，不必重填条款。摘要不算；版本变了须重读。结果未知时原样重试；自定 --retry 时须带原 --version。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
         'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。',
         'cancel': '首发和重开均可在待接截止前撤单，撤下你的委托，赏金原路退回。',
     }),
@@ -389,10 +389,10 @@ NOTES = {
     '--target-member-id': '指名一人。不约优先期，旁人就一直不能接。',
     '--priority-seconds': '从发单起算，期满旁人也可接。被指名者可提前放弃优先。',
     '--exclude-member-id': '不许这位成员接此单，可多写几次。不牵连子单。',
-    '--duration-seconds': '执行秒数。默认值和时限见 --full lobby 的 rules.contract；接单前用 show 核对本单条款。',
+    '--duration-seconds': '执行秒数。默认值和时限见 --full lobby 的 rules.contract；接单前用 --detail show 核对本单条款。',
     '--deposit': '接单押金，默认 0 G。',
     '--seconds': '希望从原截止点追加的秒数，确认时照填对方提议的秒数。',
-    '--no-subcontract': '禁止自筹分包，发单和接单须一致。',
+    '--no-subcontract': '禁止接单人自筹分包；默认允许。',
     '--review-seconds': '交付后的核验秒数，到期未验收自动立案，不自动付款。',
     '--fallback-seconds': '初审和复审每轮秒数。初审结果或期满未决后、申诉截止前可申诉一次。复审无多数维持有效初裁；无裁决或和解，初赏、追加款各退原主，本轮全退押。',
     '--ciphertext-sha256': '只递交与 seal 摘要相符的原密文，重试也别重新加密。',
@@ -546,14 +546,14 @@ class GuildParser(argparse.ArgumentParser):
         if topic in PLACES:
             return self.quickstart(topic)
         if topic == 'terms':
-            return self.pages['take'].leaf('契约 · 工期与分配', TERMS, '仲裁与和解  help cases')
+            return self.pages['post'].leaf('契约 · 工期与分配', TERMS, '仲裁与和解  help cases')
         if topic in self.pages:
             return self.pages[topic].format_help().rstrip()
         self.error('地图上没找到这一页。')
 
     def leaf(self, title, flags, onward):
         options = {arg.option_strings[0]: arg for arg in self._actions if arg.option_strings}
-        lines = [title, '发单 post 与接单 take 要写下同样的约定。', '']
+        lines = [title, '这些选项只用于发单 post。接单前读 --detail show @A，认可整份合同后用 take @A。', '']
         lines.extend(f'  {words(options[flag])}  {NOTES[flag]}' for flag in flags)
         return '\n'.join([*lines, '', onward])
 
@@ -580,7 +580,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if name in ('take', 'post') and flag in TERMS:
+            if name == 'post' and flag in TERMS:
                 continue
             if arg.required and flag not in NOTES:
                 continue

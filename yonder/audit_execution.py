@@ -83,6 +83,7 @@ class Execution(Records):
         require(digest == fingerprint, problem)
 
     def take(self, data, actor, funding):
+        require('specified_terms' not in data, 'unexpected worker terms')
         at, obj = data['at'], data['attempt_id']
         start = tick(self.db, at)
         deadline = deadline_after(start, funding.duration_seconds)

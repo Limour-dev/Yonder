@@ -4,9 +4,12 @@ import {terms} from './terms.mjs';
 export async function checkRetakes({login, click, check, evaluate, cli, advance}, balance) {
   // A late submission cannot cross into the reopened version or carry over consent.
   const short = cli(['post', '短时翻译', '--criteria', 'Hello', '--reward', '10', '--deposit', '5',
-    '--duration-seconds', '1', '--retry', 'short'], '', 'D');
+    '--duration-seconds', '1', '--review-seconds', '180', '--fallback-seconds', '240', '--no-subcontract',
+    '--retry', 'short'], '', 'D');
   await click('#board');
   await click('.card');
+  await check(`q('terms').textContent.includes('限时 1 秒') && q('terms').textContent.includes('提交后 180 秒') &&
+    q('terms').textContent.includes('立案后 240 秒') && q('terms').textContent.includes('不允许分包')`);
   await click('#agreeTerms');
   await click('#take');
   await check(`!q('submit').hidden && q('taskId').textContent.includes('${short.task_id}')`);
@@ -29,6 +32,23 @@ export async function checkRetakes({login, click, check, evaluate, cli, advance}
   await check(`q('extension').hidden && q('withdrawal').hidden && !q('abandon').elements.body.value`);
   assert.equal(cli(['attempts'], '', 'C').items[0].deposit_returned_g, 5);
 
+  // A lost dispatch followed by cancellation must release the retry lock on
+  // definitive rejection, without signing anything else or refreshing for us.
+  await evaluate(`const sendTake = window.fetch;
+    window.fetch = async (...args) => {
+      if (new URL(args[0]).pathname !== '/v1/take') return sendTake(...args);
+      window.fetch = sendTake;
+      throw Error('lost take before dispatch');
+    }`);
+  await click('#agreeTerms');
+  await click('#take');
+  await check(`!q('retry').hidden`);
+  cli(['cancel', short.task_id, '--version', '2', '--retry', 'close-short'], '', 'D');
+  await click('#retry');
+  await check(`q('message').textContent.includes('状态已变化') && q('retry').hidden`);
+  await click('#reload');
+  await check(`q('claim').hidden`);
+
   // The same worker retakes a timed-out job. An old child draft cannot charge the new attempt.
   const brief = ['--duration-seconds', '2'];
   const late = cli(['post', '限时组队', '--criteria', '翻译', '--reward', '10', '--deposit', '5', ...brief, '--retry', 'late']);
@@ -40,7 +60,7 @@ export async function checkRetakes({login, click, check, evaluate, cli, advance}
   await check(`q('subcontractHint').textContent.includes('${oldParent}')`);
   advance(2100);
   assert.equal(cli(['show', late.task_id]).version, 2);
-  const again = cli(['take', late.task_id, '--version', '2', ...brief, '--retry', 'again'], '', 'C');
+  const again = cli(['take', late.task_id, '--version', '2', '--retry', 'again'], '', 'C');
   const afterRetake = balance('C');
   assert.throws(() => cli(['post', '旧草稿', '--criteria', '检查', '--reward', '10', '--deposit', '5',
     '--parent-attempt-id', oldParent, '--retry', 'stale'], '', 'C'), /expired/);
@@ -115,7 +135,7 @@ export async function checkRetakes({login, click, check, evaluate, cli, advance}
   const reopened = cli(['show', failedId]);
   assert.equal(reopened.version, 2);
   assert.equal(reopened.reward_g, 40);
-  const secondRound = cli(['take', failedId, '--version', '2', ...terms, '--retry', 'take-second'], '', 'D');
+  const secondRound = cli(['take', failedId, '--version', '2', '--retry', 'take-second'], '', 'D');
   assert.deepEqual(cli(['failures', failedId], '', 'D').items, []);
   assert.deepEqual(cli(['search', '缺少上下文'], '', 'D').items, []);
   await click('#retry');
@@ -183,10 +203,10 @@ export async function checkRetakes({login, click, check, evaluate, cli, advance}
   // A stale work list must not drop the same member into a new attempt.
   const retryable = ['--duration-seconds', '600'];
   const jobToRetake = cli(['post', '换轮', '--criteria', '检查', '--reward', '10', '--deposit', '5', ...retryable, '--retry', 'retake']);
-  const original = cli(['take', jobToRetake.task_id, '--version', '1', ...retryable, '--retry', 'old'], '', 'C');
+  const original = cli(['take', jobToRetake.task_id, '--version', '1', '--retry', 'old'], '', 'C');
   await click('#work');
   cli(['abandon', original.attempt_id, '--retry', 'stop-old'], '退出', 'C');
-  const replacement = cli(['take', jobToRetake.task_id, '--version', '2', ...retryable, '--retry', 'new'], '', 'C');
+  const replacement = cli(['take', jobToRetake.task_id, '--version', '2', '--retry', 'new'], '', 'C');
   await click(`[data-work="${jobToRetake.task_id}"] button`);
   await check(`q('message').textContent.includes('尝试已变化') && q('detail').hidden`);
   await click('#refresh');

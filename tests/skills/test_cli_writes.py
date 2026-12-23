@@ -139,6 +139,62 @@ class Writes(SkillCase):
         self.assertNotEqual(latest['message_id'], first['message_id'])
         self.assertEqual(len(self.cli('B', 'unread', first['room_id'])['items']), 2)
 
+    def test_skill_signs_custom_terms_only_after_complete_output(self):
+        self.cli('A', 'subscribe', 'survey')
+        task = self.cli('B', 'post', 'survey', '--reward', '34', '--deposit', '12', '--criteria', 'x' * 300,
+                        '--duration-seconds', '500', '--review-seconds', '88', '--fallback-seconds', '79',
+                        '--no-subcontract')['task_id']
+        code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
+        self.assertEqual(self.cli('A', 'opportunities')['items'][0]['task_id'], task)
+        self.assertIn('预览', self.skill('A', 'show', code))
+        callbacks = []
+        self.assertEqual(self.invoke('show', code, after_output=callbacks)[0], 200)
+        with patch.object(client_rpc, 'send') as send:
+            self.cli('A', 'take', code, error='observation_required')
+            send.assert_not_called()
+        detail = self.skill('A', '--detail', 'show', code)
+        for value in (task, 'x' * 300, 'duration_seconds', '500', 'review_seconds', '88', 'fallback_seconds',
+                      '79', 'subcontract', 'reward_g', 'deposit_g', 'jury_ready'):
+            self.assertIn(value, detail)
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            self.assertIn('你接下了委托', self.skill('A', 'take', code))
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[-3:-1], ('take', dict(task_id=task, version=1)))
+        signed = self.cli('A', 'show', code)
+        self.assertFalse(signed['can_subcontract'])
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 988)
+        self.assertNotIn('--no-subcontract', self.skill('A', 'help', 'take'))
+        self.assertIn('--no-subcontract', self.skill('A', 'help', 'terms'))
+
+    def test_lost_take_receipt_survives_reopening_and_another_full_read(self):
+        task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text',
+                        '--duration-seconds', '500', '--no-subcontract')['task_id']
+        code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
+        self.cli('A', '--detail', 'show', code)
+        key = self.lose('take', code)
+        attempt = self.cli('A', 'show', task)['attempt_id']
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 990)
+        self.cli('A', 'abandon', attempt, body=b'cannot finish')
+        self.assertEqual(self.cli('A', '--detail', 'show', code)['version'], 2)
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            receipt = self.cli('A', 'take', code)
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[-3:], ('take', dict(task_id=task, version=1), key))
+        self.assertTrue(receipt['resumed'])
+        self.assertEqual((receipt['version'], receipt['attempt_id']), (1, attempt))
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 1000)
+        self.assertEqual(self.cli('A', 'show', task)['state'], 'open')
+
+    def test_new_preview_cannot_authorize_a_sponsored_version(self):
+        task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text')['task_id']
+        self.cli('A', '--detail', 'show', task)
+        self.cli('B', 'sponsor', task, '--version', '1', '--amount', '5')
+        self.assertEqual(self.cli('A', '--brief', 'show', task)['version'], 2)
+        self.cli('A', 'take', task, error='state_changed')
+        self.cli('A', 'take', task, error='observation_required')
+        self.assertEqual(self.cli('A', '--detail', 'show', task)['reward_g'], 35)
+        self.assertEqual(self.cli('A', 'take', task)['version'], 2)
+
     def test_guard_pinned_across_disconnect_and_later_full_read(self):
         task = self.cli('B', 'post', 'test', '--reward', '10', '--criteria', 'text', '--deposit', '1')['task_id']
         self.cli('A', '--brief', 'show', task)

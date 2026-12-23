@@ -12,7 +12,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   const terms = ['--duration-seconds', '600'];
   const main = cli(['post', '主单', '--criteria', 'text', '--reward', '500', '--deposit', '100',
     ...terms, '--retry', 'main'], '', 'A');
-  const first = cli(['take', main.task_id, '--version', '1', ...terms, '--retry', 'first']);
+  const first = cli(['take', main.task_id, '--version', '1', '--retry', 'first']);
   const child = cli(['post', '查词', '--criteria', 'text', '--reward', '200', '--deposit', '50',
     '--parent-attempt-id', first.attempt_id, '--retry', 'child']);
   const take = cli(['take', child.task_id, '--version', '1', '--retry', 'take'], '', 'C');
@@ -25,7 +25,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   await check(`q('parentHistory').innerText.includes('执行截止 ${first.deadline_at}')`);
   await click('#parentRecord');
   const stop = cli(['abandon', first.attempt_id, '--retry', 'stop'], 'private note');
-  const next = cli(['take', main.task_id, '--version', '2', ...terms, '--retry', 'again']);
+  const next = cli(['take', main.task_id, '--version', '2', '--retry', 'again']);
   await click('#parentJob');
   await check(`q('message').textContent.includes('尝试已变化') && q('parentHistory').hidden`);
   await click('#parentRecord');

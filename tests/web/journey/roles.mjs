@@ -94,7 +94,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   const tasks = cli(['list']).items;
   assert.equal(tasks.length, 1);
   const task = cli(['show', tasks[0].task_id]);
-  const a = cli(['take', task.task_id, '--version', String(task.version), '--no-subcontract', '--retry', 'first']);
+  const a = cli(['take', task.task_id, '--version', String(task.version), '--retry', 'first']);
   await click('#myJobs');
   await check(`visible('postings') && visible('reviews') && !visible('ledger')`);
   await click('#postings');

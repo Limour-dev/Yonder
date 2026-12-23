@@ -129,7 +129,7 @@ class WalRecovery(GuildTest):
 
     def check_expiry(self, committed):
         task = self.call(self.a, 'post', POST | DURATION)['task_id']
-        take = (self.b, 'take', dict(task_id=task, version=1) | DURATION, 'claim')
+        take = (self.b, 'take', dict(task_id=task, version=1), 'claim')
         timers, claim, event, attempted = self.recover(committed, take)
         self.assertEqual(attempted['attempt_id'], claim['attempt_id'])
         self.assertEqual((timers['due_count'], timers['due_deposit_g']), (0, 0) if committed else (1, 100))

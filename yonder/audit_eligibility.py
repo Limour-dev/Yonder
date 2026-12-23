@@ -5,12 +5,8 @@ from dataclasses import dataclass
 from . import originals
 from .audit_checks import require
 from .common import deadline_after
-from .store import request_digest
 from .outages import tick
 from .parameters import MAX_DURATION
-
-
-FIELDS = {'eligible', 'member_filter', 'eligibility_scope', 'has_exclusions', 'priority_until', 'priority_declined_at'}
 
 
 def check_post_request(db, funding, data, terms, options):
@@ -26,35 +22,29 @@ def check_post_request(db, funding, data, terms, options):
         request['budget_id'] = funding.official['budget_id']
     if funding.parent:
         request['parent_attempt_id'] = funding.parent
-    check_contract_request('post', funding, request, data['specified_terms'], fingerprint,
-                           digest=lambda values: originals.stored_digest(db, data['event_id'], values, 'criteria'))
-
-
-def check_contract_request(action, funding, request, specified, fingerprint, digest=request_digest):
-    # Bind explicit defaults too, without rereading an unbounded original for each possible spelling.
+    # Explicit defaults are part of the publisher's signed input, not the worker's.
+    specified = data['specified_terms']
     defaults = dict(duration_seconds=86400, review_seconds=259200, fallback_seconds=259200,
-                    allow_subcontract=True)
+                    allow_subcontract=True, deposit_g=0)
     values = dict(duration_seconds=funding.duration_seconds, review_seconds=funding.review_seconds,
-                  fallback_seconds=funding.fallback_seconds, allow_subcontract=funding.subcontract)
-    if action == 'post':
-        defaults['deposit_g'] = 0
-        values['deposit_g'] = funding.deposit
+                  fallback_seconds=funding.fallback_seconds, allow_subcontract=funding.subcontract,
+                  deposit_g=funding.deposit)
     require(specified == sorted(set(specified) & values.keys()), 'contract options')
     for key, value in values.items():
         if key in specified:
             request[key] = value
         else:
             require(value == defaults[key], 'unsigned contract term')
-    require(digest(request) == fingerprint, action + ' request')
+    require(originals.stored_digest(db, data['event_id'], request, 'criteria') == fingerprint, 'post request')
 
 
 @dataclass
 class Eligibility:
     target: int | None
     excluded: list
-    until: str | None
+    until: int | None
     rules: dict
-    opened_at: str
+    opened_at: int
 
     @classmethod
     def published(cls, db, funding, data, terms, members):
@@ -90,11 +80,6 @@ class Eligibility:
     @property
     def unfiltered(self):
         return self.target is None and not self.excluded
-
-    def check_version(self, terms, at):
-        require(at >= self.opened_at and {k: terms[k] for k in FIELDS & terms.keys()} == self.rules and
-                terms.get('has_exclusions') is self.rules.get('has_exclusions'), 'eligibility terms')
-        self.opened_at = at
 
     def decline(self, actor, at, data):
         require(actor == self.target and self.until and self.opened_at <= at < self.until and

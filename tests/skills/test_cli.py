@@ -428,7 +428,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(view['terms']['subcontract']['funding'], 'worker_wallet')
         self.assertEqual(view['terms']['arbitration']['signing'], 'shortage_allowed_completed_work_may_go_unpaid')
         self.assertFalse(view['jury_ready'])
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')['attempt_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         link = ['--parent-attempt-id', attempt]
         args = ['post', 'child', '--criteria', 'text', '--reward', '200', '--deposit', '50',
                 *link, '--retry', 'child']
@@ -531,7 +531,7 @@ class TwoClients(SerialClientCase):
         options = ['--duration-seconds', '600', '--fallback-seconds', '300']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')['attempt_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--retry', 'submit', body=b'done')
         args = ['dispute', attempt, '--retry', 'object']
         receipt = self.cli('B', *args, body=b'no reply')
@@ -554,7 +554,7 @@ class TwoClients(SerialClientCase):
         options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')['attempt_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--retry', 'submit', body=b'incomplete')
         dispute = self.cli('A', 'dispute', attempt, '--retry', 'object', body=b'missing citation')
         case = dispute['case_id']
@@ -588,7 +588,7 @@ class TwoClients(SerialClientCase):
         options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')['attempt_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         self.cli('B', 'submit', attempt, '--retry', 'submit', body=b'incomplete')
         case = self.cli('A', 'dispute', attempt, '--retry', 'object', body=b'missing citation')
         vote = ['vote', attempt, '--case-id', case['case_id'], '--publisher-refund', '500',
@@ -617,7 +617,7 @@ class TwoClients(SerialClientCase):
         options = ['--duration-seconds', '600', '--review-seconds', '1']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')['attempt_id']
+        attempt = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')['attempt_id']
         submission = self.cli('B', 'submit', attempt, '--retry', 'submit', body=b'delivery')
         self.stop()
         self.assert_resume_required(self.guild)
@@ -652,7 +652,7 @@ class TwoClients(SerialClientCase):
         options = ['--duration-seconds', '600']
         task = self.cli('A', 'post', 'test', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', *options, '--retry', 'post')['task_id']
-        claim = self.cli('B', 'take', task, '--version', '1', *options, '--retry', 'take')
+        claim = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')
         attempt = claim['attempt_id']
         proposal = self.cli('A', 'extend', attempt, '--seconds', '300', '--after-id', attempt, '--retry', 'offer')
         self.assertEqual(proposal['deadline_at'], claim['deadline_at'])
@@ -755,9 +755,7 @@ class TwoClients(SerialClientCase):
         self.join_members('B')
         task = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '500',
                         '--deposit', '100', '--duration-seconds', '1', '--retry', 'post')['task_id']
-        take = ['take', task, '--version', '1', '--retry', 'take']
-        self.cli('B', *take, error='state_changed')
-        claim = self.cli('B', *take, '--duration-seconds', '1')
+        claim = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')
         self.assertTrue(claim['deadline_at'].endswith('+00:00'))
         limit = time.monotonic() + 8
         while self.cli('A', 'show', task)['state'] != 'open':
@@ -768,7 +766,7 @@ class TwoClients(SerialClientCase):
         self.stop()
         # The second attempt began after reopening and expired before recovery.
         handle = Member.load(self.root / 'B' / 'member.key').handle
-        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2, 'duration_seconds': 1}, 'retry',
+        execute(self.guild, handle, 'take', {'task_id': task, 'version': 2}, 'retry',
                 clock=lambda: utc_now() - 2000)
         self.assert_resume_required(self.guild)
         self.assert_serve_refused(self.guild, b'--outage-start', '--resume-timers')
@@ -868,7 +866,7 @@ class Restart(SerialClientCase):
         duration = ['--duration-seconds', '3600']
         timed = self.cli('A', 'post', 'timed', '--criteria', 'text', '--reward', '200',
                          '--deposit', '100', *duration, '--retry', 'post.2')['task_id']
-        claim = self.cli('B', 'take', timed, '--version', '1', *duration, '--retry', 'claim.2')
+        claim = self.cli('B', 'take', timed, '--version', '1', '--retry', 'claim.2')
         self.check_funds(300, 1400, 300)
         records = self.records()
         report = self.stop_and_inspect()

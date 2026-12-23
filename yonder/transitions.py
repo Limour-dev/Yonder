@@ -11,7 +11,7 @@ from .parameters import PAGE_SIZE
 from .settlement import cancel_task, complete, reopen
 from .store import FORBIDDEN, Problem, connect, transfer, uid, utc_now
 from .task_state import (CONFLICT, MISSING, check_execution_time, check_open_time,
-                         next_extension, periods, task_by_id)
+                         next_extension, task_by_id)
 
 EXPIRED = ('expired', 'attempt timed out; refresh the task before taking a new version', 409)
 
@@ -138,13 +138,10 @@ def advance(db, row, actor, action, data, event, now):
     if action == 'submit':
         require_plaintext(data['body'])
     if action == 'take':
-        if (row['state'] != 'open' or data['version'] != row['version'] or
-                any(value != terms[key] for key, value in periods(data).items()) or
-                data.get('allow_subcontract', True) != terms['allow_subcontract']):
+        if row['state'] != 'open' or data['version'] != row['version']:
             raise Problem(*CONFLICT)
         check_open_time(db, row, terms, now)
         screening['jury_ready'] = jury_pool.sufficient(db, task, row['publisher'], terms, actor)
-        screening['specified_terms'] = sorted(data.keys() & (periods(data).keys() | {'allow_subcontract'}))
         deadline = deadline_after(tick(db, now), terms['duration_seconds'])
         attempt = uid(db)
         db.execute('INSERT INTO attempts VALUES (?,?,?,?,?,?)',

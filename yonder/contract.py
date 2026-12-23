@@ -987,14 +987,7 @@ class TaskList(AccountRead, Filters):
 
 
 class Show(TaskAnchor, AccountRead):
-    preview: NotRequired[Flag]
-
-
-class Terms(Empty, total=False):
-    duration_seconds: Annotated[Duration, Field(le=604800, description='Execution from take, omitted means 86400 seconds')]
-    review_seconds: Annotated[ReviewPeriod, Field(description='Manual review window from delivery, omitted means 259200 seconds')]
-    fallback_seconds: Annotated[ReviewPeriod, Field(description='Initial dispute or appeal period, omitted means 259200 seconds')]
-    allow_subcontract: Annotated[bool, Field(description='Enable independent child contracts; omitted means true')]
+    preview: NotRequired[Annotated[Flag, Field(description='Truncated discovery view only; not a contract review')]]
 
 
 class BountyTerms(Title):
@@ -1006,7 +999,11 @@ class BountyTerms(Title):
     'not': {'required': ['budget_id', 'parent_attempt_id']},
     'dependentRequired': {'priority_seconds': ['target_member_id']},
 })
-class Post(BountyTerms, Terms, Labels, total=False):
+class Post(BountyTerms, Labels, total=False):
+    duration_seconds: Annotated[Duration, Field(le=604800, description='Execution from take, omitted means 86400 seconds')]
+    review_seconds: Annotated[ReviewPeriod, Field(description='Manual review window from delivery, omitted means 259200 seconds')]
+    fallback_seconds: Annotated[ReviewPeriod, Field(description='Initial dispute or appeal period, omitted means 259200 seconds')]
+    allow_subcontract: Annotated[bool, Field(description='Enable independent child contracts; omitted means true')]
     deposit_g: Annotated[Amount, Field(description='Worker stake in whole G, zero if omitted')]
     parent_attempt_id: Identifier
     communication: Communication
@@ -1028,10 +1025,6 @@ class Post(BountyTerms, Terms, Labels, total=False):
 
 class TaskVersion(TaskAnchor):
     version: Version
-
-
-class Take(TaskVersion, Terms):
-    pass
 
 
 class AttemptId(Empty):

@@ -243,7 +243,7 @@ class InstalledResident(ResidentCLI):
         terms = ['--duration-seconds', '1800']
         task = self.cli('A', 'post', 'UTC', '--criteria', 'Expand UTC', '--reward', '500',
                         '--deposit', '100', *terms, '--retry', 'post')['task_id']
-        parent = self.cli('B', 'take', task, '--version', '1', *terms, '--retry', 'take')
+        parent = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')
         key, retry = self.root / 'memory.key', self.root / 'B/letter.sealed'
         self.cli('B', 'memory-keygen', key)
         env = dict(HOME=str(self.root), PATH=os.pathsep.join([str(Path(sys.executable).parent), os.defpath]),

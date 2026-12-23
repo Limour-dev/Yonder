@@ -1078,6 +1078,18 @@ class Transition(Projection, total=False):
     offer_id: ID
 
 
+class TakeReceipt(Receipt):
+    task_id: ID
+    version: int
+    attempt_id: ID
+    state: Literal['working']
+    reward_g: int
+    deposit_g: int
+    deadline_at: Time
+    review_seconds: int
+    jury_ready: bool
+
+
 class TaskReceipt(Receipt, Task, Transition, total=False):
     fallback_seconds: int
     jury_ready: bool

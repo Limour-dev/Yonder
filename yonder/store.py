@@ -7,7 +7,7 @@ from pathlib import Path
 import os
 import sqlite3
 
-from .codes import TRANSFER_CODE
+from .codes import ACTION, TRANSFER_CODE
 from .common import encode
 
 DB_NAME = 'guild.sqlite3'
@@ -48,6 +48,22 @@ def check_rules(db):
         raise ValueError('unsupported guild rules; use matching code')
 
 
+def guard_publications(db):
+    # Connection-local guards also cover existing guilds without rewriting their schema.
+    # SQLite REPLACE must run the immutable records' DELETE guards too.
+    db.execute('PRAGMA recursive_triggers=ON')
+    db.execute('''CREATE TEMP TRIGGER immutable_task_origin
+                  BEFORE UPDATE OF id,root_task_id,publisher,created_at ON main.tasks
+                  BEGIN SELECT RAISE(ABORT, 'immutable task origin'); END''')
+    db.execute('''CREATE TEMP TRIGGER immutable_task_delete BEFORE DELETE ON main.tasks
+                  BEGIN SELECT RAISE(ABORT, 'immutable task origin'); END''')
+    # The writer stores every block before appending the publication event.
+    for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
+        db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
+                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action={ACTION['post']})
+                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
+
+
 @contextmanager
 def connect(directory: Path, *, readonly=False):
     path = directory / DB_NAME
@@ -61,6 +77,8 @@ def connect(directory: Path, *, readonly=False):
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
         check_rules(db)
+        if not readonly:
+            guard_publications(db)
         yield db  # close also rolls back any failed/uncommitted transaction
 
 

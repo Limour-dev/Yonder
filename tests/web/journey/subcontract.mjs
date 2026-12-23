@@ -24,7 +24,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   assert.equal(job.reason, 'keyword');
   const contract = cli(['show', job.task_id]);
   assert.ok(contract.eligible_to_take && contract.terms.subcontract && contract.terms.dispute);
-  const main = cli(['take', job.task_id, '--version', '1', ...terms, '--retry', 'glossary']);
+  const main = cli(['take', job.task_id, '--version', '1', '--retry', 'glossary']);
   assert.equal(cli(['lobby']).work.first.attempt_id, main.attempt_id);
   cli(['chat', '--retry', 'help'], '我能查词', 'C');
   const partner = cli(['lobby']).chat.public[0].sender;

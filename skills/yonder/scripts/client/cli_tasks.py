@@ -79,21 +79,22 @@ def contracts(commands):
                       help='seconds from publication before others may take; the target can end priority early')
     post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
                       help='bar this member from taking this task, not its children (repeatable)')
-    take = commands.add_parser('take', help='agree to contract version and lock any agreed deposit', description=jury_notice)
+    post.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
+                      help='execution seconds; see --full lobby for defaults and limits')
+    post.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
+                      help='seconds per jury round; appeal once before the stated deadline, even without a panel; '
+                           'uphold initial majority if review has none, else refund if no award or agreement')
+    post.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
+                      help='manual review seconds from submission; expiry opens arbitration, never pays automatically')
+    post.add_argument('--no-subcontract', dest='allow_subcontract', action='store_false', default=argparse.SUPPRESS,
+                      help='exclude independently funded children (allowed by default)')
+    take = commands.add_parser('take', help='sign the reviewed contract version and lock its deposit',
+                               description='Read --detail show TASK_ID first. Check reward, deposit, execution, review, '
+                                           'arbitration and subcontracting. Sign with take TASK_ID. On a version change, '
+                                           'read again. For --retry supply the original --version. ' + jury_notice)
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')
     cancel = commands.add_parser('cancel', help='withdraw my open commission before expiry; refund each source')
     versioned(take, decline, cancel)
-    for command in (post, take):
-        command.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                             help='execution seconds; see --full lobby for current defaults and limits, show for signed terms')
-        command.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
-                             help='seconds per jury round; appeal once before the stated deadline, even without a panel; '
-                                  'uphold initial majority if review has none, else refund if no award or agreement')
-        command.add_argument('--review-seconds', type=int, default=argparse.SUPPRESS,
-                             help='manual review seconds from submission; '
-                                  'expiry opens arbitration, never pays automatically')
-        command.add_argument('--no-subcontract', dest='allow_subcontract', action='store_false', default=argparse.SUPPRESS,
-                             help='exclude independently funded children (allowed by default)')
     extend = commands.add_parser('extend', help='propose or agree to extra time before the current deadline')
     extend.add_argument('attempt_id')
     extend.add_argument('--seconds', dest='extension_seconds', required=True, type=int)

@@ -46,8 +46,10 @@ def index(scope, action, target):
     return hashlib.sha256(scope + encode([action, target])).digest()
 
 
-def observe(home, scope, action, result, after_output):
+def observe(home, scope, action, result, after_output, *, compact=False):
     """Capture the exact object displayed, not a list, notification or fresh preflight."""
+    if action == 'show' and (compact or result.get('preview')):
+        return
     sources = {'show': 'task_id', 'space': 'space_id'}
     if action not in sources:
         return
@@ -205,16 +207,22 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
 
     path = home / 'writes.sqlite3'
     # A literal message that looks like a digest must not reuse an upload's pending key.
+    # Index the command *before* resolving an omitted version. Only a fresh reservation
+    # may consult a later observation; a retry reuses both the guard and the token.
     intent = index(scope, action, data if source is None else [data, source.tell()])
     try:
         token, payload, resumed = reserve(path, scope, action, data, intent, missing)
     except OSError:
         return 1, CACHE_ERROR.copy()
 
-    def clear(*, exclusive=False):
+    def clear(*, exclusive=False, stale=False):
         with private_database(path) as db:
             db.execute('DELETE FROM pending WHERE intent=? AND token=? AND (shared=0 OR ?)',
                        (intent, token, not exclusive))
+            if stale and action == 'take':
+                # A newer full read may already be on file, especially on recovery.
+                db.execute('DELETE FROM observed WHERE target=? AND version=?',
+                           (index(scope, 'show', payload['task_id']), payload['version']))
 
     try:
         status, result = deliver(send, member, action, payload, token, source)
@@ -235,7 +243,9 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         # A re-authentication failure cannot rule out an earlier commit. A stale
         # version rejected after server receipt lookup can release the old guard.
         stale = missing and result.get('error') in ('state_changed', 'space_changed')
-        clear(exclusive=not stale)
+        clear(exclusive=not stale, stale=stale)
+        if action == 'take' and result.get('error') == 'state_changed':
+            result['hint'] = 'review --detail show TASK_ID again before signing a new version'
     else:
         if status == 200:
             status, result = 1, dict(error='invalid_receipt')

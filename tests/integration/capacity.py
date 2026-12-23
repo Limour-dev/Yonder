@@ -151,7 +151,7 @@ def reopen_orders(directory, publisher, worker, number, records, closed):
         key = f'reopen-{i}'
         task = execute(directory, publisher, 'post', POST | terms, key, clock=clock)['task_id']
         for version in (1, 2, 3):
-            take = terms | {'task_id': task, 'version': version}
+            take = {'task_id': task, 'version': version}
             attempt = execute(directory, worker, 'take', take, f'{key}-{version}', clock=clock)['attempt_id']
             ref = {'attempt_id': attempt}
             after = attempt
@@ -326,7 +326,7 @@ def seed_timers(directory, publisher, worker):
     # Synchronize only the seed attempts. The HTTP service and scanner use real UTC.
     taken = utc_now()
     for task in tasks:
-        receipt = execute(directory, worker, 'take', terms | {'task_id': task, 'version': 1},
+        receipt = execute(directory, worker, 'take', {'task_id': task, 'version': 1},
                           task, clock=lambda: taken)
     return tasks, datetime.fromisoformat(receipt['deadline_at']).timestamp()
 

@@ -118,7 +118,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`q('state').innerText === '待接单' && q('terms').textContent.includes('优先截止')`);
   await check(`q('terms').textContent.includes('排除 ${c.member_id}')`);
   await check(`q('terms').textContent.includes('异议立即抽三席') && q('terms').textContent.includes('待投席位开放明文')`);
-  const targetedWork = cli(['take', cli(['list']).items[0].task_id, '--version', '1', ...terms, '--retry', 'private']);
+  const targetedWork = cli(['take', cli(['list']).items[0].task_id, '--version', '1', '--retry', 'private']);
   cli(['submit', targetedWork.attempt_id, '--retry', 'private-submit'], 'targeted delivery');
   await click('#reviews');
   await check(`!q('items').textContent.includes('targeted delivery')`);
@@ -144,7 +144,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await check(`q('items').textContent.includes('可在详情撤单')`);
   await click('#items button');
   await check(`!q('cancel').hidden && q('extension').hidden && q('terms').textContent.includes('协商延期')`);
-  const work = cli(['take', disputed.task_id, '--version', '1', ...terms, '--retry', 'case']).attempt_id;
+  const work = cli(['take', disputed.task_id, '--version', '1', '--retry', 'case']).attempt_id;
   await click('#postings');
   await check(`q('items').textContent.includes('执行截止 ${cli(['show', disputed.task_id]).deadline_at}')`);
   cli(['submit', work, '--retry', 'case'], 'private delivery');

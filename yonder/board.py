@@ -146,7 +146,7 @@ def task_items(db, actor, action, data, now, funds, labels):
 
 
 def contract_details(db, row):
-    """Expand the guild's fixed rules only for show, not for every stored version."""
+    """Expand this version for review. Never apply publication defaults on read."""
     terms = json.loads(row['terms'])
     initial = terms.pop('initial_reward_g')
     terms['license_rule'] = dict(**license_beneficiary(db, row['publisher'], terms),

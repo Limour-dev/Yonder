@@ -66,17 +66,16 @@ def mutate(db, actor, action, data, event, now):
                 raise Problem(*CONFLICT)
             check_execution_time(db, parent, now)
             root, = db.execute('SELECT root_task_id FROM tasks WHERE id=?', (parent['task_id'],)).fetchone()
-        times = periods(data)
+        options = periods(data) | {'allow_subcontract': data.get('allow_subcontract', True)}
         official = 'budget_id' in data
-        terms = times | eligibility_terms(db, actor, data, now)
-        terms.update(waiting_terms(times, tick(db, now)))
+        terms = options | eligibility_terms(db, actor, data, now)
+        terms.update(waiting_terms(options, tick(db, now)))
         terms['initial_reward_g'] = data['reward_g']
         terms.update({k: data[k] for k in opportunities.LABELS if k in data})
         size, notes = originals.save_terms(db, event, data['criteria'], data.get('communication', {}))
         if notes:
             terms['communication'] = notes
         deposit = data.get('deposit_g', 0)
-        terms['allow_subcontract'] = data.get('allow_subcontract', True)
         if official:
             terms['official'] = fund.authorize(db, actor, data)
         ready = jury_pool.sufficient(db, root, actor, terms, data.get('target_member_id'))
@@ -96,8 +95,8 @@ def mutate(db, actor, action, data, event, now):
         return task, {'task_id': task, 'state': 'open', 'version': 1,
                       **({'official': terms['official']} if 'official' in terms else {}),
                       'reward_g': data['reward_g'], 'deposit_g': deposit,
-                      **times, 'jury_ready': ready, 'allow_subcontract': terms['allow_subcontract'],
-                      'specified_terms': sorted(data.keys() & (times.keys() | {'deposit_g', 'allow_subcontract'})),
+                      **options, 'jury_ready': ready,
+                      'specified_terms': sorted(data.keys() & (options.keys() | {'deposit_g'})),
                       'parent_attempt_id': data.get('parent_attempt_id')}
     row = checked_task(db, actor, action, data, now)
     return advance(db, row, actor, action, data, event, now)

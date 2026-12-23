@@ -7,7 +7,7 @@ import json
 from . import fund, income, originals, store
 from .audit_checks import AuditError, require
 from .audit_disputes import Disputes, check_vote_request
-from .audit_eligibility import Eligibility, check_contract_request
+from .audit_eligibility import Eligibility
 from .audit_execution import Execution
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from . import codes
@@ -39,8 +39,8 @@ class Funding:
     fallback_seconds: int
     deposit: int
     duration_seconds: int
-    open_until: str
-    execution_until: str
+    open_until: int
+    execution_until: int
     delegable: bool = False
     subcontract: bool = False
     publication: tuple | None = None
@@ -209,12 +209,9 @@ class Replay:
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
-            if action == 'take':
-                funding = self.stakes[data['task_id']]
-                request = dict(task_id=data['task_id'], version=funding.version)
-                check_contract_request(action, funding, request, data['specified_terms'], fingerprint)
-            elif action in ('cancel', 'sponsor', 'decline-priority'):
-                request = dict(task_id=obj, version=self.stakes[obj].version)
+            if action in ('take', 'cancel', 'sponsor', 'decline-priority'):
+                task = data['task_id'] if action == 'take' else obj
+                request = dict(task_id=task, version=self.stakes[task].version)
                 if action == 'sponsor':
                     request['amount_g'] = data['amount_g']
                 require(fingerprint == store.request_digest(request), 'open contract request')
@@ -431,36 +428,40 @@ class Replay:
             publication_id,title,criteria_bytes FROM contracts WHERE task_id=? AND version=?''', (task, funding.version)).fetchone()
         reward, deposit, parent, raw, sponsor, event, title, size = row
         require(sponsor == sponsor_event, 'sponsorship reference', self.seq)
-        terms = json.loads(raw)
         require(reward == data['reward_g'] == self.balances[task], 'escrow balance', self.seq)
-        require(parent == funding.parent and terms.get('official') == funding.official and
-                terms['initial_reward_g'] == funding.amount, 'contract origin', self.seq)
-        require(type(funding.deposit) is int and 0 <= deposit == funding.deposit <= store.MAX_G and
-                type(funding.duration_seconds) is int and type(terms['duration_seconds']) is int and
-                terms['duration_seconds'] == funding.duration_seconds > 0 and 'extension_seconds' not in terms,
-                'execution terms', self.seq)
+        require(parent == funding.parent, 'contract origin', self.seq)
+        require(type(funding.deposit) is int and 0 <= deposit == funding.deposit <= store.MAX_G, 'deposit', self.seq)
         if funding.version == 1:
-            funding.publication = (self.event, title, size, terms.get('communication'))
-        require((event, title, size, terms.get('communication')) == funding.publication, 'contract publication')
-        require(funding.duration_seconds <= 604800 and
-                terms['open_until'] == funding.open_until and terms['execution_until'] == funding.execution_until,
-                'execution windows')
-        require(0 < terms['review_seconds'] == funding.review_seconds <= 259200, 'review period', self.seq)
-        require(type(funding.fallback_seconds) is int and 0 < terms['fallback_seconds'] == funding.fallback_seconds <= 259200,
-                'fallback terms', self.seq)
-        if funding.version == 1:
-            funding.subcontract = terms['allow_subcontract']
+            require(type(funding.duration_seconds) is int and 0 < funding.duration_seconds <= 604800 and
+                    type(funding.review_seconds) is int and 0 < funding.review_seconds <= 259200 and
+                    type(funding.fallback_seconds) is int and 0 < funding.fallback_seconds <= 259200,
+                    'contract periods', self.seq)
+            terms = json.loads(raw)
+            funding.subcontract = data['allow_subcontract']
             target = terms.get('member_filter', {}).get('target_member_id')
             ready = len(self.disputes.eligible(task, self.volunteers) - {target}) >= 3
-            require(data['jury_ready'] is ready and data['allow_subcontract'] is funding.subcontract, 'post terms')
+            require(data['jury_ready'] is ready and type(funding.subcontract) is bool, 'post terms')
             funding.eligibility = Eligibility.published(self.db, funding, data, terms, self.members)
             funding.delegable = not funding.official and funding.eligibility.unfiltered
-        funding.eligibility.check_version(terms, at)
-        require(terms['allow_subcontract'] is funding.subcontract and type(funding.subcontract) is bool,
-                'subcontract terms', self.seq)
-        sponsors = self.sponsors.get(task, ())
-        require(terms.get('sponsorship_count', 0) == len(sponsors) and
-                terms.get('sponsored_g', 0) == sum(g for _, _, g in sponsors), 'sponsorship terms', self.seq)
+            # The post fingerprint binds these optional fields and the original bytes.
+            notes = {k: terms[k] for k in ('communication', 'tags', 'language') if k in terms}
+            funding.publication = self.event, title, size, notes
+
+        publication, original_title, original_size, notes = funding.publication
+        require((event, title, size) == (publication, original_title, original_size), 'contract publication')
+        # Rebuild the whole version. Only the opening window, priority release and
+        # contributions can change; no extra terms or bool/int substitutions.
+        expected = dict(initial_reward_g=funding.amount, duration_seconds=funding.duration_seconds,
+                        review_seconds=funding.review_seconds, fallback_seconds=funding.fallback_seconds,
+                        allow_subcontract=funding.subcontract, execution_until=funding.execution_until,
+                        open_until=funding.open_until, **notes, **funding.eligibility.rules)
+        if funding.official:
+            expected['official'] = funding.official
+        if sponsors := self.sponsors.get(task):
+            expected.update(sponsorship_count=len(sponsors), sponsored_g=sum(g for _, _, g in sponsors))
+        require(raw == encode(expected).decode(), 'contract terms', self.seq)
+        require(at >= funding.eligibility.opened_at, 'contract clock', self.seq)
+        funding.eligibility.opened_at = at
 
     def working_attempt(self, obj):
         task, = self.db.execute('SELECT task_id FROM attempts WHERE id=?', (obj,)).fetchone()
@@ -546,7 +547,7 @@ class Replay:
             self.open_version(task, data, timer, sponsor_event=self.event)
             return
         if action not in ('abandon', 'timeout'):
-            require(data['version'] == funding.version, 'contract version', self.seq)
+            require(type(data['version']) is int and data['version'] == funding.version, 'contract version', self.seq)
         refund_to = store.PUBLIC_FUND if source in self.closed_budgets else source
         if action in ('cancel', 'expire-task'):
             if action == 'expire-task':

@@ -146,8 +146,8 @@ def execute(data, compact, detail, after_output):
 
     def finish(reply):
         status, result = reply
-        if status == 200 and not (action == 'show' and compact):
-            cli_writes.observe(home, refs.scope, action, result, after_output)
+        if status == 200:
+            cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
         if status == 200 and 'context' in result:
             return status, result | {'context': refs.unread_detail(result['context'])}
         if compact and status == 200:

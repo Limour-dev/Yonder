@@ -20,6 +20,20 @@ def request_model(action):
     return TypeAdapter(OPERATIONS[action].input)
 
 class Contract(unittest.TestCase):
+    def test_take_signs_only_a_task_version(self):
+        model = request_model('take')
+        schema = model.json_schema()
+        self.assertEqual(set(schema['properties']), {'task_id', 'version'})
+        self.assertEqual(set(schema['required']), {'task_id', 'version'})
+        self.assertFalse(schema['additionalProperties'])
+        target = dict(task_id='0000000000000001', version=2)
+        self.assertEqual(model.validate_python(target), target)
+        terms = dict(duration_seconds=600, review_seconds=120, fallback_seconds=90, allow_subcontract=False)
+        request_model('post').validate_python(dict(title='test', criteria='text', reward_g=1, **terms))
+        for field, value in terms.items():
+            with self.subTest(field=field), self.assertRaises(ValidationError):
+                model.validate_python(target | {field: value})
+
     def test_strict_nested_projections_and_typed_conversions(self):
         wallet = TypeAdapter(OPERATIONS['wallet'].result)
         fields = dict(node_id=1, guild_id=2, currency='G', policy='test', available_g=2, escrow_g=0)
