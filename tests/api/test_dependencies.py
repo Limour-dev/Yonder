@@ -2,13 +2,13 @@
 
 import unittest
 
-from tests import __main__ as runner
+from tests import ROOT
 from tests.dependencies import PORTS, check, graph
 
 
 class Dependencies(unittest.TestCase):
     def test_production_graph(self):
-        server = graph(runner.ROOT)
+        server = graph(ROOT)
         check(server)
         self.assertNotIn('yonder.__main__', server)
         # Don't accumulate stale permissions when a consumer drops an import.

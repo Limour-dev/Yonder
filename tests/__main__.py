@@ -1,6 +1,7 @@
 """Run affected unittest suites in parallel. See python3 -m tests -h."""
 
 import argparse
+from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import os
 from pathlib import Path
@@ -9,109 +10,52 @@ import sys
 import tempfile
 import time
 
+from tests import ROOT
+from tests.dependencies import GROUP, SCRIPTS, callers
 from tests.plan import partition, shards
 from tests.web.browser import browser_checks, web
 
-ROOT = Path(__file__).resolve().parents[1]
 MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suffix('').parts)
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/integration/compose_smoke.py'}
-CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies', 'tests.web.test_dependencies',
-             'tests.api.test_openapi.Contract', 'tests.integration.test_openapi.Contract'}
-AGENT_JOURNEY = 'tests.skills.test_agent_cooperation'
-RESIDENT = 'tests.skills.test_resident'
-BUNDLE = {RESIDENT + '.InstalledResident'}
-WEB = 'tests.integration.test_http'
-CLI_AND_WEB = {'tests.skills.test_cli', WEB}
-CLIENTS = {*CLI_AND_WEB, RESIDENT, AGENT_JOURNEY, 'tests.skills.test_crypto',
-           'tests.integration.test_identity', 'tests.integration.test_restart', 'tests.skills.test_cli_writes',
-           'tests.skills.test_cli_objects', 'tests.skills.test_wait_client'}
-HISTORY = AGENT_JOURNEY + '.Everyday.test_history_after_restart'
-# Narrow only known boundaries. Shared code (service, schema, store, common), execution/dispute transitions
-# and audit modules gate startup across domains and default to all.
-IMPACT = {
-    'tests/dependencies.py': CONTRACTS,
-    'skills/yonder/yonder': BUNDLE,
-    'skills/yonder/scripts/run.py': {RESIDENT, AGENT_JOURNEY},
-    **{f'skills/yonder/{name}': {RESIDENT, AGENT_JOURNEY} for name in (
-        'scripts/resident.py', 'scripts/wake_if.py', 'scripts/pi_web.py', 'references/resident.md',
-        'assets/systemd/yonder-resident@.service', 'assets/systemd/yonder-resident@.timer')},
-    **{f'skills/yonder/scripts/residency/{name}.py': {RESIDENT, AGENT_JOURNEY}
-       for name in ('__init__', 'listener')},
-    'skills/yonder/scripts/client/__main__.py': CLIENTS,
-    'yonder/memory.py': {HISTORY, 'tests.api.test_memory', 'tests.integration.test_memory', 'tests.api.test_service',
-                         'tests.integration.test_identity', *BUNDLE},
-    'skills/yonder/scripts/client/memory_client.py': {HISTORY, 'tests.integration.test_memory', *BUNDLE},
-    'skills/yonder/scripts/client/brief.py': {*BUNDLE, *CLI_AND_WEB, 'tests.skills.test_wait_client', AGENT_JOURNEY},
-    'yonder/library.py': {HISTORY, *CLI_AND_WEB, 'tests.api.test_guest_articles', 'tests.api.test_manuscripts',
-                          'tests.skills.test_cli_writes', 'tests.integration.test_identity',
-                          'tests.api.test_memory.Memory.test_owner_only_no_public_index_or_payload_receipt'},
-    'skills/yonder/scripts/client/client_paths.py': CLIENTS,
-    'skills/yonder/scripts/client/transport.py': CLIENTS,
-    'skills/yonder/scripts/client/relay_client.py': {AGENT_JOURNEY},
-    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.skills.test_crypto', 'tests.integration.test_identity', *BUNDLE},
-    'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.integration.test_identity'},
-    'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
-    'yonder/middleware.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi'},
-    'yonder/multipart.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi'},
-    'yonder/api.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'yonder/responses.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'yonder/awards.py': CLIENTS | {'tests.api.test_service', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'yonder/contract.py': CLIENTS | {'tests.api.test_transport', 'tests.api.test_openapi', 'tests.integration.test_openapi'},
-    'skills/generate_api.py': {'tests.skills.test_dependencies', 'tests.integration.test_openapi.Contract'},
-    'skills/yonder/scripts/client/api_generated.py': CLIENTS,
-    'tests/client.py': CLIENTS,
+GENERATED = 'tests.integration.test_openapi.Contract'
+
+# Cross-process launches and installed assets have no import edge. Point to
+# the launching test, not its dependents (e.g. other users of ResidentCase).
+LAUNCHERS = {
+    f'{SCRIPTS}/run.py': {'tests/skills/test_resident.py', 'tests/skills/test_wait_client.py',
+                          'tests/skills/test_cli_writes.py'},
+    **{f'skills/yonder/{name}': {'tests/skills/test_resident.py'} for name in (
+        'references/resident.md', 'assets/systemd/yonder-resident@.service',
+        'assets/systemd/yonder-resident@.timer')},
 }
+
+# Changes to shared state, rights, money or recovery need checks beyond
+# today's importers. Reuse the architectural classifications, not caller lists.
+CRITICAL = {'storage', 'kernel', 'membership', 'tasks', 'cases', 'economy', 'settlement',
+            'audit', 'lifecycle', 'credentials', 'protocol'}
+
+
+def server_modules(*groups):
+    return {f'yonder/{name}.py' for name, group in GROUP.items() if group in groups}
 
 
 # Domain entry points use the same impact rules as file changes.
 DOMAINS = {
-    'resident': {'skills/yonder/scripts/resident.py', 'skills/yonder/scripts/residency/policy.py'},
-    'skill': {'skills/yonder/scripts/run.py', 'skills/yonder/scripts/client/__main__.py'},
-    'cli': {'skills/yonder/scripts/client/__main__.py'},
-    'library': {'yonder/library.py', 'yonder/discussion_inbox.py'},
+    'resident': {f'{SCRIPTS}/resident.py', f'{SCRIPTS}/residency/policy.py'},
+    'skill': {f'{SCRIPTS}/run.py', f'{SCRIPTS}/client/__main__.py'},
+    'cli': {f'{SCRIPTS}/client/__main__.py'},
+    'library': server_modules('library'),
     'social': {'yonder/social.py', 'yonder/spaces.py'},
-    'memory': {'yonder/memory.py', 'skills/yonder/scripts/client/memory_client.py'},
-    'identity': {'yonder/identity.py', 'yonder/names.py', 'yonder/members.py', 'yonder/dashboard.py',
-                 'yonder/moderation.py'},
-    'contracts': {'yonder/board.py', 'yonder/contracts.py', 'yonder/task_state.py', 'yonder/disputes.py',
-                  'yonder/opportunities.py', 'yonder/attempts.py', 'yonder/jury_pool.py', 'yonder/delegation.py'},
-    'economy': {'yonder/economy.py', 'yonder/income.py', 'yonder/fund.py', 'yonder/bounties.py'},
+    'memory': {'yonder/memory.py', f'{SCRIPTS}/client/memory_client.py'},
+    'identity': {'yonder/identity.py', 'yonder/dashboard.py', *server_modules('membership')},
+    'contracts': server_modules('tasks', 'cases'),
+    'economy': server_modules('economy', 'settlement'),
     'server': {'yonder/server.py'},
     'restart': {'tests/integration/test_restart.py', 'tests/api/test_wal_recovery.py'},
     'web': {'tests/web/smoke.mjs'},
-    'runner': {'tests/dependencies.py'},
-}
-
-# Follow callers transitively. IMPACT only adds suites not covered by callers.
-CALLERS = {
-    'skills/yonder/scripts/residency/policy.py': {'skills/yonder/scripts/residency/settings.py',
-                                                 'skills/yonder/scripts/residency/clock.py'},
-    'skills/yonder/scripts/residency/settings.py': {'skills/yonder/scripts/residency/harness.py'},
-    'skills/yonder/scripts/residency/clock.py': {'skills/yonder/scripts/residency/harness.py'},
-    'skills/yonder/scripts/residency/harness.py': {'skills/yonder/scripts/residency/listener.py'},
-    'skills/yonder/scripts/residency/positions.py': {'skills/yonder/scripts/residency/listener.py'},
-    'yonder/task_state.py': {'yonder/board.py', 'yonder/wait_sources.py', 'yonder/delegation.py'},
-    'yonder/disputes.py': {'yonder/board.py'},
-    'yonder/economy.py': {'yonder/board.py'},
-    'yonder/history.py': {'yonder/economy.py'},
-    'yonder/income.py': {'yonder/economy.py'},
-    'yonder/fund.py': {'yonder/contracts.py'},
-    'yonder/endpoints.py': {'yonder/server.py', 'tests.api.test_transport'},
-    'yonder/channels.py': {'yonder/endpoints.py', 'tests.skills.test_agent_cooperation'},
-    'yonder/projection.py': {'yonder/service.py'},
-    'yonder/inspection.py': {'yonder/server.py'},
-    'yonder/guest_library.py': {'yonder/library.py'},
-    'yonder/discussion_inbox.py': {'yonder/library.py'},
-    'yonder/attempts.py': {'yonder/board.py', 'yonder/social.py'},
-    'yonder/originals.py': {'yonder/social.py', 'yonder/spaces.py', 'yonder/manuscripts.py',
-                            'skills/yonder/scripts/client/cli_writes.py', 'skills/yonder/scripts/client/client_rpc.py'},
-    'yonder/social.py': {'yonder/dashboard.py', 'yonder/wait_sources.py', 'yonder/polls.py'},
-    'yonder/manuscripts.py': {'yonder/library.py', AGENT_JOURNEY},
-    'yonder/spaces.py': {'tests/api/test_service.py', 'yonder/polls.py',
-                         'yonder/wait_sources.py', 'yonder/manuscripts.py'},
-    'tests/skills/test_resident.py': {AGENT_JOURNEY},
+    'runner': {'tests/dependencies.py', 'tests.web.test_dependencies', 'tests.api.test_openapi.Contract', GENERATED},
 }
 
 
@@ -125,53 +69,74 @@ def changed(base):
             git('ls-files', '-z', '--others', '--exclude-standard'))
 
 
-def direct(path):
-    if path in MODULES:
-        return {MODULES[path]}
-    if path in ('tests/skills', 'tests/api', 'tests/web', 'tests/integration'):
-        return {module for source, module in MODULES.items() if source.startswith(path + '/')}
-    if path.startswith('tests.') and '.test_' in path and '/' not in path:
-        return {path}
-    if web(path):
-        return {WEB, 'tests.web.test_dependencies', 'tests.integration.test_openapi.Contract'}
-    if path in IMPACT:
-        return IMPACT[path]
-    if path in CALLERS:
-        return set()  # Covered entirely by the caller paths below.
-    if path in ('skills/yonder/scripts/guide.py', 'skills/yonder/scripts/scene.py'):
-        return BUNDLE
-    if path.startswith('skills/yonder/scripts/'):
-        return ALL
-    if path in CONTAINER:
-        return {'tests.skills.test_cli.Restart'}
-    if path.endswith('.md') or path.startswith('docs/') or path == '.gitignore':
-        return set()
-    return ALL
+def selection(root, origin, reverse):
+    if root.startswith('tests.') and '.test_' in root and '/' not in root:
+        return {root: origin}
+    if root in ('tests/skills', 'tests/api', 'tests/web', 'tests/integration'):
+        return {module: origin for path, module in MODULES.items() if path.startswith(root + '/')}
+    if root in CONTAINER:
+        return {'tests.skills.test_cli.Restart': origin + ' (container)'}
+    if root == 'skills/yonder/yonder':
+        return {'tests.skills.test_resident.InstalledResident': origin}
+    if root == 'skills/generate_api.py':
+        return {GENERATED: origin, 'tests.skills.test_dependencies': origin}
+    if root not in LAUNCHERS and (root.endswith('.md') or root.startswith('docs/') or root == '.gitignore'):
+        return {}
+
+    # Breadth first: one shortest witness per suite and input, even through
+    # cycles, diamonds and tests that import other test modules.
+    found = {}
+    if web(root) and root not in MODULES:
+        for name in ('tests.integration.test_http', 'tests.web.test_dependencies', GENERATED):
+            found[name] = origin + ' (web)'
+    pending = deque([(root, origin)])
+    seen = {root}
+    while pending:
+        path, reason = pending.popleft()
+        if path in MODULES:
+            found[MODULES[path]] = reason
+        for callers_of_path, label in ((reverse, ''), (LAUNCHERS, '(launch) ')):
+            for caller in sorted(callers_of_path.get(path, ())):
+                if caller not in seen:
+                    seen.add(caller)
+                    pending.append((caller, f'{reason} -> {label}{caller}'))
+
+    # A static scan alone is not evidence of runtime coverage. In particular,
+    # the worktree cannot tell us the former callers of a deleted module.
+    if root.endswith('.py') and root.startswith(('tests/', 'yonder/', SCRIPTS + '/')) and root not in reverse:
+        return {name: origin + ' (missing module, original callers unknown: all)' for name in ALL}
+    if not found:
+        return {name: origin + ' (shared or unknown: all)' for name in ALL}
+    if root.startswith('yonder/'):
+        found['tests.api.test_dependencies'] = origin + ' (server import contract)'
+    elif root.startswith(SCRIPTS + '/'):
+        found['tests.skills.test_dependencies'] = origin + ' (Skill import contract)'
+        if root == f'{SCRIPTS}/client/api_generated.py':
+            found[GENERATED] = origin + ' (generated protocol)'
+    if (root in {'yonder/service.py', 'yonder/access.py', 'tests/__main__.py', 'tests/plan.py'} or
+            root.startswith('yonder/') and GROUP.get(Path(root).stem) in CRITICAL):
+        for name in ALL:
+            found.setdefault(name, origin + ' (critical boundary: all)')
+    return found
 
 
 def reasons(paths, domains=()):
-    selected = {}
+    selected = defaultdict(set)
     roots = [(p, p) for p in paths]
     roots.extend((p, f'domain:{d} -> {p}') for d in domains for p in DOMAINS[d])
+    if not roots:
+        return {}
+    reverse = {}
+    # Explicit unittest names and area runs must work even if an unrelated
+    # distribution is absent or broken.
+    if any(root.endswith('.py') or root in LAUNCHERS for root, _ in roots):
+        try:
+            reverse = callers(ROOT)
+        except (OSError, SyntaxError, ImportError, ValueError) as exc:
+            return {name: {f'{origin} (cannot resolve imports: {exc}; all)' for _, origin in roots} for name in ALL}
     for root, origin in roots:
-        pending = [(root, origin)]
-        seen = set()
-        while pending:
-            path, reason = pending.pop()
-            if path in seen:
-                continue
-            seen.add(path)
-            targets = direct(path)
-            if ((path.startswith(('yonder/', 'skills/yonder/scripts/')) and path.endswith('.py'))
-                    or path == 'requirements.txt'):
-                for contract in CONTRACTS:
-                    selected.setdefault(contract, set()).add(reason + ' (import contracts)')
-            if targets is ALL:
-                reason += ' (shared or unknown: all)'
-            for name in targets:
-                selected.setdefault(name, set()).add(reason)
-            for caller in sorted(CALLERS.get(path, ())):
-                pending.append((caller, f'{reason} -> {caller}'))
+        for name, reason in selection(root, origin, reverse).items():
+            selected[name].add(reason)
     # Fold explicit descendants into their parent, retaining all causes.
     for name in sorted(selected):
         parts = name.split('.')

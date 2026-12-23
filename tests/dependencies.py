@@ -1,9 +1,11 @@
-"""Static import contracts for production Python. Never import the application to inspect it."""
+"""Static import contracts and test impact. Never import the application to inspect it."""
 
 import ast
 from collections import defaultdict
 from graphlib import CycleError, TopologicalSorter
 from importlib.util import resolve_name
+
+from tests import ROOT
 
 
 # Modules in a group may use each other's public names. Other edges must go
@@ -89,22 +91,42 @@ PORTS = {
 }
 
 
+SCRIPTS = 'skills/yonder/scripts'
+
+
+def sources(root, directory):
+    return {'.'.join(path.relative_to(root).with_suffix('').parts): path
+            for path in (root / directory).rglob('*.py')}
+
+
 def graph(root, *, skill=False):
-    base = root / 'skills/yonder/scripts' if skill else root
-    sources = base if skill else base / 'yonder'
-    result = {}
-    for path in sources.rglob('*.py'):
-        name = '.'.join(path.relative_to(base).with_suffix('').parts)
-        result[name] = imports(name, path.read_text(encoding='utf-8'))
-    return result
+    # The installed Skill sees scripts.*, never the repository's skills.* or yonder.*.
+    files = sources(root / SCRIPTS, '.') if skill else sources(root, 'yonder')
+    return {name: imports(name, path.read_text(encoding='utf-8'), modules=files)
+            for name, path in files.items()}
 
 
-def imports(module, source):
-    """Map local dependencies to imported symbols and direct module attributes, including lazy imports."""
+def imports(module, source, *, modules=None):
+    """Map local dependencies to symbols, including imports inside functions.
+
+    Tests can address both distributions by their full repository names. Only
+    production code is subject to the alias and public interface contracts.
+    """
     tree = ast.parse(source, filename=module)
     edges = defaultdict(set)
     aliases = {}
-    packages = {'client', 'yonder', 'web', 'residency', 'scene'}
+    test = module.startswith('tests.')
+    skill = not test and not module.startswith('yonder.')
+    if modules is None:
+        modules = sources(ROOT / SCRIPTS, '.') if skill else sources(ROOT, 'yonder')
+        if test:
+            modules.update(sources(ROOT, 'tests'))
+            modules.update(sources(ROOT, SCRIPTS))
+    # Keep forbidden cross-distribution imports visible to check(), too.
+    local = {'client', 'yonder', 'scripts', 'tests', 'tools', 'web', 'residency', 'scene',
+             'resident', 'run', 'guide', 'pi_web', 'wake_if'}
+    local.update(name.partition('.')[0] for name in modules)
+    packages = {name.removesuffix('.__init__') for name in modules if name.endswith('.__init__')}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue
@@ -112,33 +134,68 @@ def imports(module, source):
         if isinstance(node, ast.ImportFrom):
             base = node.module or ''
             if node.level:
-                package = ('scripts.' + module).rpartition('.')[0]
+                package = (('scripts.' if skill else '') + module).rpartition('.')[0]
                 base = resolve_name('.' * node.level + base, package)
-            base = base.removeprefix('scripts.')
         for item in node.names:
-            submodule = base in {'client', 'yonder', 'residency'}
-            target = f'{base}.{item.name}' if submodule else base or item.name
-            if target.split('.')[0] == 'skills':
+            child = f'{base}.{item.name}' if base else item.name
+            if skill:
+                child = child.removeprefix('scripts.')
+            # A name exported by __init__ is not necessarily a submodule.
+            submodule = not base or child in modules or child in packages
+            target = child if submodule else base
+            if skill:
+                target = '__init__' if target == 'scripts' else target.removeprefix('scripts.')
+            if not test and target.split('.')[0] == 'skills':
                 raise ValueError(f'{module}: distribution cannot import from repository: {target}')
             if module == 'residency.policy' and target not in {'dataclasses', 'hashlib', 'json', 'typing'}:
                 raise ValueError(f'{module}: non-policy import {target}')
-            if target.split('.')[0] not in packages | {'resident', 'run', 'guide', 'pi_web', 'wake_if', 'tests', 'tools'}:
+            if target.split('.')[0] not in local:
                 continue
             if target in packages:
                 target += '.__init__'
-            if base and not submodule:
+            if not submodule:
                 edges[target].add(item.name)
             else:
+                edges.setdefault(target, set())  # even a side-effect import is an edge
+                if test:
+                    continue
                 if not item.asname and '.' in item.name:
                     raise ValueError(f'{module}: use an explicit alias for {item.name}')
                 alias = item.asname or item.name
                 if aliases.setdefault(alias, target) != target:
                     raise ValueError(f'{module}: ambiguous import alias {alias}')
-                edges.setdefault(target, set())  # even a side-effect import is an edge
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
             edges[aliases[node.value.id]].add(node.attr)
     return dict(edges)
+
+
+def callers(root):
+    """Reverse imports by repository path, keeping the two distributions separate."""
+    tests = sources(root, 'tests')
+    edges = {}
+    for skill in (False, True):
+        prefix = SCRIPTS.replace('/', '.') + '.' if skill else ''
+        for name, imports_by_name in graph(root, skill=skill).items():
+            edges[prefix + name] = {prefix + target for target in imports_by_name}
+    modules = edges.keys() | tests.keys()
+    for name, path in tests.items():
+        edges[name] = imports(name, path.read_text(encoding='utf-8'), modules=modules).keys()
+
+    paths = {name: name.replace('.', '/') + '.py' for name in modules}
+    reverse = {path: set() for path in paths.values()}
+    for name, targets in edges.items():
+        for target in targets:
+            if target not in paths:
+                raise ValueError(f'unknown dependency: {name} -> {target}')
+            reverse[paths[target]].add(paths[name])
+        # Initializers run before their children. Keep these implicit edges out
+        # of check(): the initializer itself can legitimately import a child.
+        package = name.removesuffix('.__init__').rpartition('.')[0]
+        parent = package + '.__init__'
+        if parent in paths:
+            reverse[paths[parent]].add(paths[name])
+    return reverse
 
 
 def check(graph):

@@ -6,10 +6,10 @@ from unittest.mock import patch
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
-from tests.client import SerialClientCase
+from .command import SkillCase
 
 
-class Objects(SerialClientCase):
+class Objects(SkillCase):
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)

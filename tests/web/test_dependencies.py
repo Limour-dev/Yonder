@@ -1,14 +1,24 @@
 """The static site must load on its own, without cyclic page initialization."""
 
 from graphlib import TopologicalSorter
-from pathlib import Path
 import re
 import unittest
 
+from tests import ROOT
+from tests.web.browser import browser_checks
+
 
 class Dependencies(unittest.TestCase):
+    def test_browser_preview(self):
+        chat, = browser_checks(['web/live-chat.js'])
+        self.assertIn('tests/web/realtime.mjs', chat)
+        self.assertIn('tests/web/journey.mjs', chat)
+        shared, = browser_checks(['web/unknown.js'])
+        self.assertIn('tests/web/smoke.mjs', shared)
+        self.assertFalse(list(browser_checks(['yonder/server.py'])))
+
     def test_static_modules(self):
-        web = Path(__file__).resolve().parents[2] / 'web'
+        web = ROOT / 'web'
         imports = re.compile(r'''^(?:import|export)\s+(?:[^;]*?\sfrom\s+)?['"]([^'"]+)['"]''', re.M)
         graph = {}
         for file in web.glob('*.js'):

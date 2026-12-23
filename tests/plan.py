@@ -10,6 +10,7 @@ FAST = {
     'tests.api.test_dependencies.Dependencies',
     'tests.skills.test_dependencies.Dependencies',
     'tests.web.test_dependencies.Dependencies',
+    'tests.integration.test_selection.Selection',
     'tests.api.test_openapi.Contract',
     'tests.api.test_memory.Memory',
     'tests.api.test_service.Operations',

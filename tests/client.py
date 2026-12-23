@@ -139,12 +139,11 @@ class ClientCase(unittest.TestCase):
 
 
 @lru_cache(maxsize=4)
-def cli_parser(port, skill):
+def cli_parser(port, parser_class):
     # YONDER_PORT is the only environment default captured by build_parser.
     from skills.yonder.scripts.client import __main__ as client
-    if skill:
-        from skills.yonder.scripts.guide import GuildParser
-        return client.build_parser(skill=True, parser_class=GuildParser)
+    if parser_class:
+        return client.build_parser(skill=True, parser_class=parser_class)
     return client.build_parser()
 
 
@@ -173,10 +172,10 @@ class SerialClientCase(ClientCase):
         super().setUpClass()
         routes(False)
         routes(True)
-        cli_parser(os.getenv('YONDER_PORT'), False)
+        cli_parser(os.getenv('YONDER_PORT'), None)
 
     def setUp(self):
-        self.parser = cli_parser(os.getenv('YONDER_PORT'), False)
+        self.parser = cli_parser(os.getenv('YONDER_PORT'), None)
         super().setUp()
 
     def serve(self, guild, *options):
@@ -240,17 +239,11 @@ class SerialClientCase(ClientCase):
         result = self.client_command('--port', self.port, '--home', self.root / who, *args, body=body)
         return self.client_reply(result, error)
 
-    def client_command(self, *args, body=b'', skill=False):
+    def client_command(self, *args, body=b'', parser_class=None, scene=None):
         from skills.yonder.scripts.client import __main__ as client
-        render = None
-        if skill:
-            from skills.yonder.scripts.scene import render
-        parser = cli_parser(os.getenv('YONDER_PORT'), skill)
+        parser = cli_parser(os.getenv('YONDER_PORT'), parser_class)
         with patch.object(client, 'build_parser', lambda **kw: parser):
-            return self.command(client.main, *args, body=body, scene=render)
-
-    def skill_command(self, *args, body=b''):
-        return self.client_command(*args, body=body, skill=True)
+            return self.command(client.main, *args, body=body, scene=scene)
 
     def server_command(self, *args):
         from yonder import server

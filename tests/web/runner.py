@@ -11,18 +11,20 @@ import time
 import traceback
 from unittest.mock import patch
 
-from tests.client import SerialClientCase, cli_parser, routes
+from tests.client import cli_parser, routes
+from tests.skills.command import SkillCase
+from skills.yonder.scripts.guide import GuildParser
 from yonder import limits, outages, server, store
 
 
-class Trial(SerialClientCase):
+class Trial(SkillCase):
     server = None
     listener = None
 
     def prepare(self):
-        cli_parser(os.getenv('YONDER_PORT'), False)
+        cli_parser(os.getenv('YONDER_PORT'), None)
         routes(False)
-        cli_parser(None, True)
+        cli_parser(None, GuildParser)
 
     def init(self, guild, *policy):
         self.server_command('init', guild, '--grant', '1000', *policy)

@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from tests.client import SerialClientCase
-from tests.__main__ import ROOT
+from tests import ROOT
 
 
 class Contract(unittest.TestCase):
