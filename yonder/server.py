@@ -111,6 +111,7 @@ class GuildServer(Endpoints):
                     await self.worker.run(originals.sweep)
                 except OSError:
                     print('incoming cleanup failed', file=sys.stderr)
+            self.expire_channels()
             if self.relays.entries:
                 await self.worker.run(self.relays.sweep)
             if outage_start is None:

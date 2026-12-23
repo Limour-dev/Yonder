@@ -1,5 +1,9 @@
 """Signed RPC frames and private bodies. Never connect to a remote host."""
 
+from base64 import b64decode, b64encode
+from hashlib import sha256
+import ssl
+from unittest import TestCase
 from io import BytesIO
 import shutil
 from unittest.mock import patch
@@ -8,6 +12,62 @@ from tests.client import SerialClientCase
 from yonder import __main__ as cli, rpc, sealed
 from yonder.common import MAX_REPLY, digest, encode
 from yonder.identity import Member
+from yonder import relay_stream, transport, cli_writes
+from yonder.secret_files import ResourceUnavailable
+from yonder.cli_request import InvalidRequest
+from yonder.common import SEALED_PREFIX, encoded_blocks, encoded_slice
+
+
+class StreamChecks(TestCase):
+    def test_relay_replay_and_truncation(self):
+        for replay in (False, True):
+            private, public = relay_stream.offer()
+            server, ticket = relay_stream.accept(public)
+            _, client = relay_stream.connect(private, ticket)
+            client.finish_handshake(server.hello(client.hello()))
+            data = dict(block='x' * 40000)
+            records = client.send(data)
+            if replay:
+                self.assertEqual(server.receive(records), data)
+            with self.assertRaises((ValueError, ssl.SSLError)):
+                server.receive(records if replay else records[:-1])
+
+    def test_structured_resume_and_memory_refusal(self):
+        data = {'z': ['\\"🌏\r\n' * 50000, True, None], 'a': {'text': '尾'}}
+        raw = encode(data)
+        digest = sha256(raw).hexdigest()
+        self.assertEqual(b''.join(encoded_blocks(data)), raw)
+        self.assertEqual(encoded_slice(data, 123, 456), (len(raw), digest, raw[123:579]))
+        offsets = []
+
+        def send(frame):
+            packet = frame['packet']
+            offset, part = packet['offset'], b64decode(packet['part'])
+            offsets.append(offset)
+            self.assertEqual(packet['sha256'], digest)
+            self.assertEqual(part, raw[offset:offset + len(part)])
+            end = offset + len(part)
+            if end == len(raw):
+                return 200, {'ok': True}
+            return 200, {'packet_offset': end if offset else 200001}
+
+        self.assertEqual(transport.transfer(send, 'post', data), (200, {'ok': True}))
+        self.assertEqual(offsets[1], 200001)
+        reply = dict(reply_part='e30=', inline={}, size=2, offset=0, sha256=sha256(b'{}').hexdigest())
+        with patch('yonder.transport.require_memory', side_effect=ResourceUnavailable), self.assertRaises(ResourceUnavailable):
+            transport.transfer(lambda _: (200, reply), 'me', {})
+
+    def test_sealed_spool_rejects_interior_padding_even_with_matching_digest(self):
+        raw = SEALED_PREFIX.encode() + b64encode(b'x' * 180001)
+        for body in (raw, raw + b'AAAA'):
+            target = BytesIO()
+            options = dict(ciphertext_sha256=sha256(body).hexdigest())
+            if body == raw:
+                cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), options)
+                self.assertEqual(target.getvalue(), raw)
+            else:
+                with self.assertRaises(InvalidRequest):
+                    cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), options)
 
 
 class PrivateBodies(SerialClientCase):
@@ -98,6 +158,16 @@ class PrivateBodies(SerialClientCase):
         remote('A', 'invite', self.root / 'b.invite')
         remote('B', 'join', 'B', self.root / 'b.invite')
         return remote
+
+    def test_relay_across_encrypted_connections(self):
+        remote = self.start_encrypted_guild()
+        peer = remote('B', 'me')['member_id']
+        raw = self.secret * 25000
+        self.file.write_bytes(raw)
+        token = remote('A', 'relay', 'put', peer, '--file', self.file)['transfer']
+        output = self.root / 'received'
+        remote('B', 'relay', 'take', token, '--out', output)
+        self.assertEqual(output.read_bytes(), raw)
 
     def test_quoted_page_and_context_larger_than_one_encrypted_reply(self):
         remote = self.start_encrypted_guild()

@@ -1,16 +1,17 @@
 """Bounded, process-local continuation for one member-to-member transfer."""
 from base64 import b64decode, b64encode
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
 import os
 from pathlib import Path
 import secrets
 import stat
 import sys
+import ssl
 from time import monotonic, sleep
 
 from .common import RELAY_BLOCK, RELAY_KEY
-from .transport import TransportError, encrypted_request, request
+from .transport import RelayLink, TransportError, encrypted_request, request
 
 
 def command(commands):
@@ -94,6 +95,7 @@ class Session:
         self.deadline = monotonic() + 300
         self.offset = self.recoveries = 0
         self.binding = {}
+        self.wait_offset = None
 
     def progress(self, state):
         if sys.stderr.isatty():
@@ -132,7 +134,10 @@ class Session:
 
     def pause(self):
         self.progress('waiting for peer')
-        sleep(.4)
+        if self.offset != self.wait_offset:
+            self.wait_offset, self.delay = self.offset, .01
+        sleep(self.delay)
+        self.delay = min(.4, self.delay * 2)
 
     def put(self, peer, source, size, unchanged):
         stamp = self.call('prepare')
@@ -227,13 +232,17 @@ class Session:
 
 
 def run(member, port, origin, public, data):
+    if data['operation'] in ('put', 'take') and not getattr(ssl, 'HAS_PSK', False):
+        return 1, dict(error='tls_psk_unavailable', hint='use Python 3.13+ with TLS 1.3 PSK support')
+
     def exchange(payload, timeout):
         if public:
             return encrypted_request(origin, public, member, 'relay', payload, RELAY_KEY, timeout=timeout)
         return request(port, member, 'relay', payload, RELAY_KEY, origin, timeout=timeout)
 
     try:
-        return 200, Session(exchange).run(data)
+        with closing(RelayLink(exchange, origin, port, bool(public))) as link:
+            return 200, Session(link).run(data)
     except Refused as err:
         return err.reply
     except TransportError as err:

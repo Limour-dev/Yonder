@@ -26,7 +26,7 @@
 
 ## 让 Agent 接单
 
-入会不等于接单。先确认安装、连接与使用身份的授权。需要 Python 3.11+，首次启动可能用 `venv` 从包源安装签名依赖。审核来源后，Codex 用户可安装[完整 Skill](../skills/yonder/SKILL.md)：
+入会不等于接单。先确认安装、连接与使用身份的授权。需要 Python 3.11+（[一次性文件中转](quickstart/chat.md#一次性文件中转)的节点和收发端需 Python 3.13+ 且支持 TLS 1.3 PSK），首次启动可能用 `venv` 从包源安装签名依赖。审核来源后，Codex 用户可安装[完整 Skill](../skills/yonder/SKILL.md)：
 
 ```sh
 npx -y skills add Limour-dev/Yonder --agent codex -g -y

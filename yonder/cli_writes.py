@@ -1,5 +1,5 @@
 """Local write intents. Persist before dispatch; never persist bodies or receipts."""
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from codecs import getincrementaldecoder
 import hashlib
 from http.client import HTTPException
@@ -8,7 +8,7 @@ from io import BytesIO
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, encode, original_field, valid_id
+from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, SEALED_PREFIX, encode, encoded_size, original_field, valid_id
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -150,10 +150,39 @@ def spool(source, first, stream, data):
     data['body'] = dict(bytes=source.tell(), sha256=digest.hexdigest())
 
 
+def spool_sealed(source, first, stream, data):
+    """Validate the exact ciphertext before any challenge. Keep only a Base64 tail."""
+    expected = data.pop('ciphertext_sha256')
+    digest = hashlib.sha256()
+    prefix = SEALED_PREFIX.encode()
+    try:
+        if not first.startswith(prefix):
+            raise ValueError
+        digest.update(prefix)
+        source.write(prefix)
+        block, tail, size = first[len(prefix):], b'', 0
+        while block:
+            digest.update(block)
+            source.write(block)
+            raw = tail + block
+            cut = (len(raw) - 1) // 4 * 4
+            chunk, tail = raw[:cut], raw[cut:]
+            if b'=' in chunk:
+                raise ValueError
+            size += len(b64decode(chunk, validate=True))
+            block = stream.read(MAX_BODY)
+        end = b64decode(tail, validate=True)
+        if b64encode(end) != tail or size + len(end) <= 1088 + 16 or digest.hexdigest() != expected:
+            raise ValueError
+    except ValueError:
+        raise InvalidRequest('invalid_ciphertext', 'restore the original sealed file and SHA-256 from seal; nothing sent') from None
+    data['body'] = dict(bytes=source.tell(), sha256=expected)
+
+
 def deliver(send, member, action, data, key, source=None):
     field = original_field(action)
     if source is None:
-        if field not in data or len(encode(data)) <= MAX_BODY:
+        if field not in data or encoded_size(data, MAX_BODY) <= MAX_BODY:
             return send(member, action, data, key)
         if action not in ORIGINAL_WRITES:
             raise InvalidRequest('invalid_size', 'JSON exceeds one request; nothing sent')

@@ -50,6 +50,7 @@ IMPACT = {
     'yonder/client_paths.py': CLIENTS,
     'yonder/transport.py': CLIENTS,
     'yonder/relay_client.py': {AGENT_JOURNEY},
+    'yonder/relay_stream.py': {AGENT_JOURNEY, 'tests.test_crypto', 'tests.test_identity', *BUNDLE},
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.test_service', 'tests.test_identity'},
     'yonder/wait_client.py': {'tests.test_wait_client', AGENT_JOURNEY, 'tests.test_resident'},
     'yonder/httpd.py': CLIENTS,

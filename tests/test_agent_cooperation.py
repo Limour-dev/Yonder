@@ -188,6 +188,46 @@ class Everyday(SerialClientCase):
                 contents = path.read_bytes()
                 self.assertFalse(any(marker in contents for marker in markers), path.name)
 
+    def test_stream_across_connection_boundaries_and_lost_receipts(self):
+        raw = os.urandom(41 * BLOCK + 17)
+        source, dest = self.root / 'source', self.root / 'dest'
+        source.write_bytes(raw)
+        lost, signed = set(), []
+        post = relay_client.RelayLink.post
+
+        def drop(link, records, deadline):
+            reply = post(link, records, deadline)
+            direction = 'upload' if len(records) > BLOCK else 'download' if len(reply) > BLOCK else None
+            if direction and direction not in lost:
+                lost.add(direction)
+                raise ConnectionResetError
+            return reply
+
+        def record(port, member, action, data, *args, **kwargs):
+            signed.append(data['operation'])
+            return request(port, member, action, data, *args, **kwargs)
+
+        def transfer(who, **data):
+            return relay_client.run(Member.load(self.root / who / 'member.key'), int(self.port), None, None, data)
+
+        with patch.object(relay_client.RelayLink, 'post', drop), patch.object(relay_client, 'request', record):
+            with ThreadPoolExecutor(1) as pool:
+                upload = pool.submit(transfer, 'A', operation='put', file=source, member_id=self.reader)
+                for _ in range(30):
+                    relay_client.sleep(.05)
+                    files = transfer('B', operation='list')[1]['items']
+                    if files:
+                        break
+                self.assertFalse(files[0]['uploaded'])
+                status, result = transfer('B', operation='take', transfer=files[0]['transfer'], stream=False, out=dest)
+                self.assertEqual(status, 200, result)
+                self.assertEqual(upload.result()[0], 200)
+        self.assertEqual(lost, {'upload', 'download'})
+        self.assertEqual(dest.read_bytes(), raw)
+        self.assertNotIn('push', signed)
+        self.assertEqual(signed.count('probe'), 1)
+        self.assertEqual(signed.count('pull'), 1)
+
     def test_revoke_during_playback(self):
         source = self.root / 'recording'
         raw = os.urandom(2 * BLOCK)
@@ -201,13 +241,15 @@ class Everyday(SerialClientCase):
         self.assertEqual(source.read_bytes(), raw)
         sender = Member.load(self.root / 'A/member.key')
 
-        def cut(port, member, action, data, *args, **kwargs):
+        original = relay_client.Session.call
+
+        def cut(session, op, **data):
             if data.get('offset') == BLOCK:
                 revoke = dict(operation='revoke', transfer=token)
-                self.assertTrue(request(port, sender, action, revoke, RELAY_KEY)[1]['revoked'])
-            return request(port, member, action, data, *args, **kwargs)
+                self.assertTrue(request(int(self.port), sender, 'relay', revoke, RELAY_KEY)[1]['revoked'])
+            return original(session, op, **data)
 
-        with patch.object(relay_client, 'request', cut):
+        with patch.object(relay_client.Session, 'call', cut):
             result = self.client_command('--port', self.port, '--home', self.root / 'B', 'relay', 'take', token, '--stream')
         self.assertEqual(result.stdout, raw[:BLOCK])
         self.assertEqual(json.loads(result.stderr)['error'], 'relay_gone')

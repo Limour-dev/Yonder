@@ -5,7 +5,7 @@ from base64 import b64encode
 from base64 import b64decode
 from hashlib import sha256
 from time import sleep
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, ExitStack
 import errno
 from http.client import HTTPConnection, HTTPSConnection, HTTPException, IncompleteRead
 from ipaddress import ip_address
@@ -17,8 +17,9 @@ from time import monotonic
 from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
-from . import rpc
-from .common import MAX_BODY, encode, rpc_body_size
+from . import rpc, relay_stream
+from .common import MAX_BODY, encode, encoded_blocks, encoded_size, encoded_slice, rpc_body_size, unique_fields
+from .secret_files import require_memory
 from .identity import KEY_CHANGES, signed_data
 
 
@@ -126,19 +127,31 @@ def transfer(exchange, action, data):
     # Pin the draw, not the permissions or the candidate rows, across reply frames.
     if action == 'list' and 'sample' in data:
         data = data | {'sample_seed': randbits(48) + 1}
+
     def send(values):
-        raw = encode(values)
-        if len(raw) <= MAX_BODY:
+        if encoded_size(values, MAX_BODY) <= MAX_BODY:
             return exchange(values)
         session = action == 'wait' and values.get('read_session') is True
         if session:
-            raw = encode({k: v for k, v in values.items() if k != 'read_session'})
-        manifest = dict(bytes=len(raw), sha256=sha256(raw).hexdigest())
-        offset = 0
-        while offset < len(raw):
-            part = b64encode(raw[offset:offset + 45 * 1024]).decode()
+            values = {k: v for k, v in values.items() if k != 'read_session'}
+        size, digest, _ = encoded_slice(values)
+        manifest = dict(bytes=size, sha256=digest)
+        # Two passes over the same object. No plaintext spool or full encoded copy.
+        blocks = encoded_blocks(values)
+        offset = start = 0
+        pending = bytearray()
+        while offset < size:
+            end = min(size, offset + 45 * 1024)
+            while start + len(pending) < end:
+                block = next(blocks, None)
+                if block is None:
+                    raise ValueError('input changed')
+                skip = min(len(block), max(0, offset - start))
+                start += skip
+                pending.extend(block[skip:])
+            part = b64encode(pending[offset - start:end - start]).decode()
             packet = dict(packet=manifest | dict(offset=offset, part=part))
-            if session and offset + 45 * 1024 >= len(raw):
+            if session and end == size:
                 packet['read_session'] = True
             if action == 'join':
                 packet['invite'] = values['invite']
@@ -149,18 +162,26 @@ def transfer(exchange, action, data):
             if status != 200 or 'packet_offset' not in reply:
                 return status, reply
             pos = reply['packet_offset']
-            if type(pos) is not int or not offset < pos < len(raw):
+            if type(pos) is not int or not offset < pos < size:
                 raise ValueError('incomplete input')
             offset = pos
+            consumed = min(offset - start, len(pending))
+            del pending[:consumed]
+            start += consumed
 
     status, reply = send(data)
     if status != 200 or 'reply_part' not in reply:
         return status, reply
-    result, raw = reply['inline'] | {k: reply[k] for k in ('access_token', 'expires_in') if k in reply}, bytearray()
+    result = reply['inline'] | {k: reply[k] for k in ('access_token', 'expires_in') if k in reply}
+    raw = bytearray()
     size, digest = reply['size'], reply['sha256']
+    if type(size) is not int or size <= 0:
+        raise ValueError('invalid response size')
+    require_memory(size)
     while True:
         part = b64decode(reply['reply_part'], validate=True)
-        if not part or reply['offset'] != len(raw) or reply['sha256'] != digest:
+        if (not part or reply['size'] != size or len(raw) + len(part) > size or
+                reply['offset'] != len(raw) or reply['sha256'] != digest):
             raise ValueError('incomplete response')
         raw.extend(part)
         if len(raw) >= size:
@@ -171,7 +192,8 @@ def transfer(exchange, action, data):
             return status, reply
     if len(raw) != size or sha256(raw).hexdigest() != digest:
         raise ValueError('invalid response')
-    return 200, result | json.loads(raw)
+    return 200, result | json.loads(raw, object_pairs_hook=unique_fields)
+
 
 def request(port, member, action, data, key, origin=None, *, bearer=None, timeout=15):
     def exchange(values):
@@ -179,17 +201,73 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
     return exchange(data) if action in KEY_CHANGES else transfer(exchange, action, data)
 
 
+def site_headers(origin):
+    if origin.scheme != 'https':
+        raise ValueError('HTTPS required for remote signed requests')
+    host = f'[{origin.hostname}]' if ':' in origin.hostname else origin.hostname
+    if origin.port not in (None, 443):
+        host += f':{origin.port}'
+    return {'Host': host, 'Origin': 'https://' + host}
+
+
+class RelayLink:
+    """A lost response discards both TLS sequence spaces, not the logical claim."""
+    def __init__(self, signed, origin, port, encrypted):
+        self.signed, self.origin, self.port = signed, origin, port
+        self.path = '/rpc' if encrypted else '/v1/relay'
+        self.headers = {} if encrypted or origin is None else site_headers(origin)
+        self.stack = ExitStack()
+        self.stream = None
+
+    def close(self):
+        self.stack.close()
+        self.stream = None
+
+    def post(self, records, deadline):
+        connection = self.connection
+        connection.timeout = remaining(deadline)
+        if connection.sock is not None:
+            connection.sock.settimeout(connection.timeout)
+        headers = self.headers | {'Content-Type': 'application/octet-stream', relay_stream.HEADER: self.name}
+        connection.request('POST', self.path, records, headers)
+        response = connection.getresponse()
+        if response.status in (409, 410, 429):
+            raise ConnectionResetError
+        if response.status != 200:
+            raise ValueError('invalid relay stream')
+        return read_rpc_body(response.headers, response, relay_stream.LIMIT)
+
+    def __call__(self, data, timeout):
+        if data['operation'] not in relay_stream.OPERATIONS:
+            self.close()
+            if data['operation'] not in ('create', 'claim'):
+                return self.signed(data, timeout)
+        if self.stream is None:
+            private, public = relay_stream.offer()
+            status, result = self.signed(data | dict(stream_key=public), timeout)
+            if status == 200:
+                self.name, self.stream = relay_stream.connect(private, result.pop('stream'))
+                self.connection = None
+            return status, result
+        deadline = monotonic() + timeout
+        try:
+            if self.connection is None:
+                self.connection = self.stack.enter_context(_connection(self.origin, self.port, timeout))
+                self.stream.finish_handshake(self.post(self.stream.hello(), deadline))
+            status, result = self.stream.receive(self.post(self.stream.send(data), deadline))
+            if type(status) is not int or not isinstance(result, dict):
+                raise ValueError('invalid relay response')
+            return status, result
+        except (HTTPException, OSError) as err:
+            self.close()
+            raise TransportError('relay', err) from None
+
+
 def http_frame(port, member, action, data, key, origin, bearer, timeout):
     deadline = monotonic() + timeout
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
-        if origin.scheme != 'https':
-            raise ValueError('HTTPS required for remote signed requests')
-        # Match the browser's Origin, including brackets and non-default ports.
-        host = f'[{origin.hostname}]' if ':' in origin.hostname else origin.hostname
-        if origin.port not in (None, 443):
-            host += f':{origin.port}'
-        headers.update({'Host': host, 'Origin': 'https://' + host})
+        headers.update(site_headers(origin))
     with _connection(origin, port, timeout) as connection:
         if bearer is not None:
             if origin is None or action not in ('wait', 'end-session') or key:

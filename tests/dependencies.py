@@ -10,7 +10,7 @@ from importlib.util import resolve_name
 # down to a shared layer or through one of the named ports below.
 GROUPS = {
     'protocol': 'common secret_files',
-    'credentials': 'identity client_paths sealed rpc',
+    'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
     'presentation': 'cli_output brief',
     'commands': 'cli_tasks cli_member cli_pages cli_social cli_request cli_writes cli_objects cli_credentials memory_client',

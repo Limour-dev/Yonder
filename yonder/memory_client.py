@@ -224,14 +224,14 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
     cipher = AESGCM(secret)
     index_key = hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
     if waking:
-        return wake(me, member, send, cipher, index_key)
+        return selection(None, member, send, me, cipher, index_key, home, scope)
     if action == 'remember':
         return remember(data, stdin, member, send, me, cipher, index_key, home, scope, after_output)
     if data.get('memory_id') is not None:
         if data['before'] is not None or data.get('continue_page') or data['tag'] or data['find'] is not None:
             return 400, {'error': 'invalid_fields', 'hint': 'use filters only with the directory'}
         return read_entry(member, send, me, cipher, data['memory_id'], index_key)
-    return directory(data, member, send, me, cipher, index_key)
+    return selection(data, member, send, me, cipher, index_key, home, scope)
 
 
 def pending(path, index_key, intent, candidate=None):
@@ -311,26 +311,93 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
     return status, result
 
 
-def directory(data, member, send, me, cipher, index_key):
-    tags, text = data['tag'] or [], data['find']
+class SelectionCache:
+    """Only encrypted first-page matches, never bodies, filters or memory keys."""
+    def __init__(self, home, index_key, scope, query):
+        self.path = home / 'memory-cache.sqlite3'
+        self.slot = hmac.digest(index_key, b'selection:' + (scope or b'') + encode(query), 'sha256')
+        self.cipher = AESGCM(hmac.digest(index_key, b'selection-cache:v1', 'sha256'))
+
+    def load(self):
+        try:
+            with private_database(self.path) as db:
+                db.execute('CREATE TABLE IF NOT EXISTS pages (slot BLOB UNIQUE, value BLOB)')
+                row = db.execute('SELECT value FROM pages WHERE slot=?', (self.slot,)).fetchone()
+            if row:
+                raw = row[0]
+                return json.loads(self.cipher.decrypt(raw[:12], raw[12:], self.slot))
+        except (OSError, ValueError, InvalidTag, TypeError):
+            pass  # Disposable: a cold scan is authoritative.
+
+    def store(self, value):
+        try:
+            iv = secrets.token_bytes(12)
+            raw = iv + self.cipher.encrypt(iv, encode(value), self.slot)
+            with private_database(self.path) as db:
+                db.execute('INSERT OR REPLACE INTO pages VALUES (?,?)', (self.slot, raw))
+                db.execute('DELETE FROM pages WHERE rowid NOT IN (SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 32)')
+        except (OSError, OverflowError, MemoryError):
+            pass
+
+
+def selection(data, member, send, me, cipher, index_key, home, scope):
+    waking = data is None
+    tags, text = ([], None) if waking else (data['tag'] or [], data['find'])
     if not valid_tags(tags) or text == '':
         return 400, {'error': 'invalid_memory_filter'}
-    before = data['before'] or 0
+    before = 0 if waking else data['before'] or 0
+    cache = None if before else SelectionCache(home, index_key, scope, [waking, tags, text])
+    saved = cache and cache.load()
     matches, skipped = [], 0
+    head = count = cursor = None
+    limits = {'wake': 1, 'pin': PINS} if waking else {'all': 20}
+
+    def add(item, unreadable):
+        group = item['kind'] if waking else 'all'
+        if limits.get(group):
+            matches.append((item, unreadable))
+            limits[group] -= 1
+        return not any(limits.values())
+
     while True:
-        status, page = send(member, 'memory', {'before': before, 'sealed': True}, '')
+        query = dict(before=before)
+        if not waking:
+            query['sealed'] = True
+        if saved:
+            query['after'] = saved['seq']
+        status, page = send(member, 'memory', query, '')
         if status != 200:
             return status, page
+        # Entries are immutable and seq never reused. The anchor alone cannot
+        # detect removal/revision of an older pin. Check the entire old count.
+        if saved and (page.pop('anchor_id', None) != saved['mid'] or page.pop('retained', None) != saved['count']):
+            if count is not None:
+                return 409, {'error': 'memory_directory_changed'}
+            saved = None
+            continue
+        if count is None:
+            count = page['usage']['items']
+            if page['items']:
+                first = page['items'][0]
+                head = dict(seq=first['seq'], mid=first['memory_id'], count=count)
+        elif count != page['usage']['items']:
+            return 409, {'error': 'memory_directory_changed'}
+        cursor = page['next_before']
         for item in page['items']:
+            mid = item['memory_id']
+            if waking:
+                kind = kind_of(index_key, mid, bytes.fromhex(item['iv'])).removeprefix('tags:')
+                if add(item | dict(kind=kind), 0):
+                    break
+                continue
             if 'ciphertext' not in item:
-                status, note = send(member, 'read-memory', {'memory_id': item['memory_id']}, '')
+                status, note = send(member, 'read-memory', {'memory_id': mid}, '')
                 if status != 200:
                     return status, note
                 item['ciphertext'] = note['ciphertext']
             try:
-                entry = unpack_entry(me, cipher, item, item['memory_id'], index_key)
+                entry = unpack_entry(me, cipher, item, mid, index_key)
             except InvalidTag:
-                # An owner can have several independent keys. Never search unauthenticated text.
                 skipped += 1
                 if tags or text:
                     continue
@@ -338,53 +405,49 @@ def directory(data, member, send, me, cipher, index_key):
             if not all(t in entry['tags'] for t in tags) or (text and text not in entry['body']):
                 continue
             del item['ciphertext']
-            matches.append(item | dict(kind=entry['kind'], tags=entry['tags']))
-            if len(matches) == 20:
-                if item is not page['items'][-1]:
-                    page['next_before'] = item['seq']
+            if add(item | dict(kind=entry['kind'], tags=entry['tags']), skipped):
+                if item is not page['items'][-1] or saved:
+                    cursor = item['seq']
                 break
-        cursor = page['next_before']
-        if cursor is None or len(matches) == 20:
-            return 200, page | dict(items=matches, unreadable=skipped)
-        if type(cursor) is not int or cursor <= 0 or (before and cursor >= before):
+        if not any(limits.values()):
             break
-        before = cursor
-    return 400, {'error': 'memory_directory_incomplete'}
-
-
-def wake(me, member, send, cipher, index_key):
-    before = 0
-    summary = {'enabled': True}
-    while True:
-        status, page = send(member, 'memory', {'before': before}, '')
-        if status != 200:
-            return status, page
-        if not before:
-            summary['count'] = page['usage']['items']
-        for item in page['items']:
-            mid = item['memory_id']
-            kind = kind_of(index_key, mid, bytes.fromhex(item['iv'])).removeprefix('tags:')
-            if ((kind == 'wake' and 'letter' not in summary) or
-                    (kind == 'pin' and len(summary.get('pins', [])) < PINS)):
-                if item['size_bytes'] > PREFETCH[kind] + len(header(kind)) + 28:
-                    entry = dict(memory_id=mid, kind=kind, deferred=True, size_bytes=item['size_bytes'])
-                else:
-                    status, entry = read_entry(member, send, me, cipher, mid, index_key)
-                    if status != 200:
-                        return status, entry
-                    if entry['kind'] != kind:
-                        raise InvalidTag
-                entry['created_at'] = item['created_at']
-                if kind == 'wake':
-                    summary['letter'] = entry
-                else:
-                    summary.setdefault('pins', []).append(entry)
-                if 'letter' in summary and len(summary.get('pins', [])) == PINS:
-                    return 200, me | {'private_memory': summary}
-        cursor = page['next_before']
         if cursor is None:
-            return 200, me | {'private_memory': summary}
-        if type(cursor) is not int or cursor <= 0 or (before and cursor >= before):
+            if saved:
+                cursor = saved['cursor']
+                for i, (item, prior) in enumerate(saved['matches']):
+                    if add(item, skipped + prior):
+                        if i + 1 < len(saved['matches']) or cursor:
+                            cursor = item['seq']
+                        skipped += prior
+                        break
+                else:
+                    skipped += saved['skipped']
             break
+        if type(cursor) is not int or cursor <= 0 or (before and cursor >= before):
+            return 400, {'error': 'memory_directory_incomplete'}
         before = cursor
-    return 400, {'error': 'memory_directory_incomplete'}
+    if cache and head:
+        cache.store(head | dict(matches=matches, cursor=cursor, skipped=skipped))
+    if waking:
+        return wake(me, member, send, cipher, index_key, count, matches)
+    return 200, page | dict(items=[item for item, _ in matches], next_before=cursor, unreadable=skipped)
+
+
+def wake(me, member, send, cipher, index_key, count, matches):
+    summary = dict(enabled=True, count=count)
+    for item, _ in matches:
+        mid, kind = item['memory_id'], item['kind']
+        if item['size_bytes'] > PREFETCH[kind] + len(header(kind)) + 28:
+            entry = dict(memory_id=mid, kind=kind, deferred=True, size_bytes=item['size_bytes'])
+        else:
+            status, entry = read_entry(member, send, me, cipher, mid, index_key)
+            if status != 200:
+                return status, entry
+            if entry['kind'] != kind:
+                raise InvalidTag
+        entry['created_at'] = item['created_at']
+        if kind == 'wake':
+            summary['letter'] = entry
+        else:
+            summary.setdefault('pins', []).append(entry)
+    return 200, me | {'private_memory': summary}

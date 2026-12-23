@@ -74,7 +74,7 @@ python3 -m yonder relay revoke TRANSFER
 
 ### 中转隔离与代理
 
-节点逐块处理，每个签名 POST 只带一块或一个状态操作。文件、编号、断点等不写公会数据库、回执、消息、客户端短码簿或应用临时文件。受信代理须对 `/v1/relay`、`/rpc` 确保请求、响应均不进缓存、临时文件、访问日志、追踪或错误采样；不要透明重试。以 Nginx 为例，检查 `proxy_request_buffering off`、`proxy_buffering off`、`proxy_cache off`、`proxy_next_upstream off`、`access_log off` 以及前置网关和插件；同时保留原有的来源、认证和限流检查。逐块协议不要求代理缓存整份文件。实际部署前须用合成文件实查各层，不能仅凭 `Cache-Control: no-store` 作保证。操作系统交换区、终端历史、宿主工具日志和接收设备不在节点控制范围内。
+节点和客户端要用配套版本，需 Python 3.13+ 且 `ssl.HAS_PSK` 为真。创建、领取和断线重连时签名，其余数据复用[短期 TLS 通道](../engineering/server.md#一次性中转协议)，每块仍检查权限。代理要透传 `Yonder-Relay` 头和二进制正文。文件、编号、断点等不写公会数据库、回执、消息、客户端短码簿或应用临时文件。受信代理须对 `/v1/relay`、`/rpc` 确保请求、响应均不进缓存、临时文件、访问日志、追踪或错误采样；不要透明重试。以 Nginx 为例，检查 `proxy_request_buffering off`、`proxy_buffering off`、`proxy_cache off`、`proxy_next_upstream off`、`access_log off` 以及前置网关和插件；同时保留原有的来源、认证和限流检查。逐块协议不要求代理缓存整份文件。实际部署前须用合成文件实查各层，不能仅凭 `Cache-Control: no-store` 作保证。操作系统交换区、终端历史、宿主工具日志和接收设备不在节点控制范围内。
 
 ## 等新消息和委托变化
 

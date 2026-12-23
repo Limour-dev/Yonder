@@ -34,10 +34,10 @@ def reusable(method, path, headers, version):
     if [v.lower() for v in headers.get_all('Connection', [])] not in ([], ['keep-alive']):
         return False
     # A successful /v1/ POST consumed exactly one validated Content-Length.
-    # GET never reads a body, and encrypted RPC remains single-request.
+    # GET never reads a body, and ordinary encrypted RPC remains single-request.
     if method == 'GET':
         return 'Content-Length' not in headers
-    return method == 'POST' and path.startswith('/v1/')
+    return method == 'POST' and (path.startswith('/v1/') or (path == '/rpc' and 'Yonder-Relay' in headers))
 
 
 async def read_body(reader, size):

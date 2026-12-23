@@ -5,12 +5,14 @@ import asyncio
 import json
 from pathlib import Path
 import re
+from time import monotonic
+from dataclasses import dataclass
+import ssl
 
 from base64 import b64encode
-from hashlib import sha256
 
-from . import rpc
-from .common import MAX_BODY, WRITES, encode, rpc_body_size, unique_fields
+from . import rpc, relay_stream
+from .common import MAX_BODY, RELAY_KEY, WRITES, encode, encoded_size, encoded_slice, rpc_body_size, unique_fields
 from .httpd import read_body
 from .identity import KEY_CHANGES, verify_request
 from .limits import Buckets, client_address
@@ -49,19 +51,19 @@ def web_request(headers, trusted_proxy, *, post=False):
 
 def decode_json(raw):
     data = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-    encode(data)  # reject unpaired UTF-16 surrogates in escaped JSON
+    encoded_size(data, float('inf'))  # reject unpaired UTF-16 surrogates in escaped JSON
     return data
 
 
 def reply_page(result, cursor):
     """Only large structured fields travel separately. Re-run authorization for each read."""
-    if cursor is None and len(encode(result)) < rpc.MAX_REPLY - 1024:
+    if cursor is None and encoded_size(result, rpc.MAX_REPLY) < rpc.MAX_REPLY - 1024:
         return 200, result
     if cursor is None:
         inline, large = {}, {}
         budget = rpc.MAX_REPLY // 4
         for name, value in result.items():
-            size = len(encode(value))
+            size = encoded_size(value, budget)
             if size > budget:
                 large[name] = value
             else:
@@ -74,12 +76,29 @@ def reply_page(result, cursor):
             return 409, {'error': 'state_changed'}
         inline, large = {}, {k: result[k] for k in fields}
         offset = cursor['offset']
-    raw = encode(large)
-    digest = sha256(raw).hexdigest()
-    if offset >= len(raw) or (cursor and cursor['sha256'] != digest):
+    size, digest, part = encoded_slice(large, offset, rpc.MAX_REPLY // 2)
+    if offset >= size or (cursor and cursor['sha256'] != digest):
         return 409, {'error': 'state_changed', 'hint': 'refresh the original request'}
-    return 200, dict(inline=inline, reply_part=b64encode(raw[offset:offset + rpc.MAX_REPLY // 2]).decode(),
-                     sha256=digest, offset=offset, fields=list(large), size=len(raw))
+    return 200, dict(inline=inline, reply_part=b64encode(part).decode(),
+                     sha256=digest, offset=offset, fields=list(large), size=size)
+
+
+@dataclass
+class Channel:
+    handle: str
+    transfer: str
+    secret: str
+    download: bool
+    stream: relay_stream.Stream
+    expires: float
+    handshake: bool = True
+    busy: bool = False
+
+    def permits(self, data):
+        return (isinstance(data, dict) and data.get('operation') in relay_stream.OPERATIONS and
+                (data['operation'] == 'pull') == self.download and data.get('transfer') == self.transfer and
+                data.get('secret') == self.secret)
+
 
 class Endpoints(ABC):
     async def receive_packet(self, handle, action, data, key):
@@ -97,11 +116,24 @@ class Endpoints(ABC):
         self.write_limits = Buckets(32, 4)
         self.relay_limits = Buckets(48, 16)
         self.relay_active = {}
+        self.channels = {}
+        self.stream_addresses = Buckets(1024, 512)
+        self.stream_work = Buckets(512, 256)
+        self.stream_bytes = Buckets(8 << 20, 4 << 20)
         self.guest_limits = Buckets(24, 8)
 
     async def dispatch(self, method, path, headers, reader, peer):
         trusted_proxy = peer == self.https_proxy
         address = client_address(peer, headers, trusted_proxy)
+        if method == 'POST' and relay_stream.HEADER in headers:
+            if not self.stream_addresses.allow(address):
+                return 429, BINARY, b''
+            if self.receiver is not None:
+                if path != '/rpc' or 'Origin' in headers:
+                    return 403, BINARY, b''
+            elif path != '/v1/relay' or not web_request(headers, trusted_proxy, post=True):
+                return 403, BINARY, b''
+            return await self.stream_post(headers, reader)
         challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
         budget = self.challenge_limits if method == 'POST' and path == challenge else self.request_limits
         if not budget.allow(address):
@@ -202,16 +234,98 @@ class Endpoints(ABC):
             result = result | self.sessions.issue(handle)
         return status, result
 
-    async def admit(self, handle, action, data, key, reader, *, token=None):
+    def expire_channels(self, transfer=None):
+        now = monotonic()
+        for name, channel in list(self.channels.items()):
+            if channel.expires <= now or channel.transfer == transfer:
+                del self.channels[name]
+
+    async def stream_post(self, headers, reader):
+        try:
+            [name] = headers.get_all(relay_stream.HEADER, [])
+            size = rpc_body_size(headers, relay_stream.LIMIT)
+            channel = self.channels.get(name)
+            if not channel or channel.expires <= monotonic():
+                return 410, BINARY, b''
+            records = await read_body(reader, size)
+            if channel.busy or self.channels.get(name) is not channel or channel.expires <= monotonic():
+                return 409, BINARY, b''
+            channel.busy = True
+            try:
+                stream = channel.stream
+                if channel.handshake:
+                    response = stream.hello(records)
+                    channel.handshake = False
+                else:
+                    data = stream.receive(records)
+                    if not channel.permits(data):
+                        raise ValueError('wrong relay direction or binding')
+                    reply = await self.admit(channel.handle, 'relay', data, RELAY_KEY, reader, channel=channel)
+                    response = stream.send(reply)
+                channel.expires = monotonic() + 30
+                return 200, BINARY, response
+            except BaseException:
+                self.channels.pop(name, None)
+                raise
+            finally:
+                channel.busy = False
+        except (ValueError, RecursionError, TypeError, ssl.SSLError, asyncio.IncompleteReadError):
+            return 400, BINARY, b''
+
+    async def relay_operation(self, handle, data, key, channel):
+        if not isinstance(data, dict):
+            return 400, {'error': 'invalid_fields'}
+        op = data.get('operation')
+        opening = channel is None and op in ('create', 'claim', *relay_stream.OPERATIONS)
+        if opening:
+            if not getattr(ssl, 'HAS_PSK', False):
+                return 503, {'error': 'tls_psk_unavailable'}
+            data = data.copy()
+            public = data.pop('stream_key', None)
+            try:
+                stream, ticket = await asyncio.to_thread(relay_stream.accept, public)
+            except (TypeError, ValueError):
+                return 400, {'error': 'invalid_stream_key'}
+
+        def charge(block):
+            if not isinstance(block, str):
+                return True
+            # Payload bytes, including retries. Canonical Base64 has at most two pad bytes.
+            size = len(block) // 4 * 3 - int(block.endswith('=')) - int(block.endswith('=='))
+            return self.stream_bytes.allow(handle, max(0, size))
+
+        if not charge(data.get('block')):
+            return 429, RATE_LIMITED
+        status, result = await self.outcome(handle, 'relay', data, key)
+        if status == 200 and data.get('operation') in ('complete', 'revoke', 'abort'):
+            self.expire_channels(data['transfer'])
+        if status == 200 and not charge(result.get('block')):
+            # An offer is not an acknowledgement: retrying this offset is safe.
+            return 429, RATE_LIMITED
+        if opening and status == 200:
+            now = monotonic()
+            transfer = result['transfer'] if op == 'create' else data['transfer']
+            download = op in ('claim', 'pull')
+            # One slot per transfer direction, replaced on reauthentication.
+            for name, old in list(self.channels.items()):
+                if old.expires <= now or (old.transfer == transfer and old.download == download):
+                    del self.channels[name]
+            if len(self.channels) >= 128:
+                return 429, RATE_LIMITED
+            self.channels[ticket['name']] = Channel(handle, transfer, data['secret'], download, stream, now + 30)
+            result = result | dict(stream=ticket)
+        return status, result
+
+    async def admit(self, handle, action, data, key, reader, *, token=None, channel=None):
         # Both transports and all read sessions for a signing key share these
         # budgets. Do not queue rejected work, or throttle the settlement scan.
         if action == 'relay':
             if (sum(self.relay_active.values()) >= 16 or self.relay_active.get(handle, 0) >= 2 or
-                    not self.relay_limits.allow(handle)):
+                    not (self.stream_work if channel else self.relay_limits).allow(handle)):
                 return 429, RATE_LIMITED
             self.relay_active[handle] = self.relay_active.get(handle, 0) + 1
             try:
-                return await self.outcome(handle, action, data, key)
+                return await self.relay_operation(handle, data, key, channel)
             finally:
                 self.relay_active[handle] -= 1
                 if not self.relay_active[handle]:

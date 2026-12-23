@@ -1,6 +1,6 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
 
-from .common import (ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES, decode_sealed, digest,
+from .common import (ORIGINAL_WRITES, MAX_BODY, REQUEST_KEY, WRITES,
                      parse_invite, valid_id)
 
 
@@ -53,27 +53,14 @@ def payload(action, options, raw=None):
     data = options.copy()
     if raw is None:
         return data
-    expected = data.pop('ciphertext_sha256', None)
-    if expected is None:
-        if action not in ORIGINAL_WRITES and len(raw) > MAX_BODY:
-            raise InvalidRequest('invalid_size', 'input exceeds one request; nothing sent')
-        try:
-            data['body'] = raw.decode()
-        except UnicodeDecodeError:
-            raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
-        if action in ORIGINAL_WRITES:
-            if not data['body'].strip() or '\x00' in data['body']:
-                raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
-    else:
-        # Check the same bytes we send, before even requesting an RPC challenge.
-        try:
-            data['body'] = raw.decode('ascii')
-            decode_sealed(data['body'])
-            if digest(data['body']) != expected:
-                raise ValueError
-        except ValueError:
-            raise InvalidRequest('invalid_ciphertext',
-                                 'restore the original sealed file and SHA-256 from seal; nothing sent') from None
+    if action not in ORIGINAL_WRITES and len(raw) > MAX_BODY:
+        raise InvalidRequest('invalid_size', 'input exceeds one request; nothing sent')
+    try:
+        data['body'] = raw.decode()
+    except UnicodeDecodeError:
+        raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
+    if action in ORIGINAL_WRITES and (not data['body'].strip() or '\x00' in data['body']):
+        raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
     return data
 
 

@@ -12,7 +12,7 @@ from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_
                cli_writes, client_rpc, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import ORIGINAL_WRITES, MAX_BODY, WRITES, digest, encode
-from .secret_files import invite_file, read_input
+from .secret_files import ResourceUnavailable, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
 from .transport import TransportError
@@ -216,9 +216,9 @@ def execute(data, compact, detail, after_output):
                 cli_writes.spool_terms(source, data)
                 return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         if data.get('ciphertext_sha256') is not None:
-            raw = read_input(sys.stdin.buffer, raw)
-            data = cli_request.payload(action, data, raw)
-            return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
+            with TemporaryFile() as source:
+                cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
+                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         data.pop('ciphertext_sha256', None)
         if action in ORIGINAL_WRITES and raw and len(raw) > MAX_BODY:
             with TemporaryFile() as source:
@@ -292,6 +292,8 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     except TransportError as err:
         status = 1
         result = cli_output.transport_error(action, err.connection, err.reason)
+    except (ResourceUnavailable, MemoryError):
+        status, result = 1, dict(error='resource_unavailable', hint='check local memory; retry same input and key')
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,

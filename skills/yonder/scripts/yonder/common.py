@@ -16,7 +16,7 @@ ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write
                    'save-memory', 'dispute', 'vote', 'appeal', 'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction'}
 MAX_REPLY = 2**21
 RELAY_BLOCK = 32 * 1024
-RELAY_KEY = 'volatile'  # Force a fresh signature, never a bearer session or durable receipt.
+RELAY_KEY = 'volatile'  # Signed controls and scoped relay streams, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
 # Tuple positions are stored in article_discussions.kind; append only.
@@ -166,6 +166,53 @@ def original_field(action):
 
 def encode(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
+
+
+def encoded_blocks(value):
+    """Same canonical JSON as encode for wire objects, including very long strings."""
+    if isinstance(value, dict):
+        yield b'{'
+        for i, key in enumerate(sorted(value)):
+            if i:
+                yield b','
+            yield from encoded_blocks(key)
+            yield b':'
+            yield from encoded_blocks(value[key])
+        yield b'}'
+    elif isinstance(value, (tuple, list)):
+        yield b'['
+        for i, item in enumerate(value):
+            if i:
+                yield b','
+            yield from encoded_blocks(item)
+        yield b']'
+    elif isinstance(value, str) and len(value) > 8192:
+        yield b'"'
+        for start in range(0, len(value), 8192):
+            yield encode(value[start:start + 8192])[1:-1]
+        yield b'"'
+    else:
+        yield encode(value)
+
+
+def encoded_size(value, budget):
+    size = 0
+    for block in encoded_blocks(value):
+        size += len(block)
+        if size > budget:
+            break
+    return size
+
+
+def encoded_slice(value, offset=0, limit=0):
+    """Digest the complete value while retaining only the requested byte range."""
+    size, digest, part = 0, hashlib.sha256(), bytearray()
+    for block in encoded_blocks(value):
+        digest.update(block)
+        if size < offset + limit and size + len(block) > offset:
+            part.extend(block[max(0, offset - size):offset + limit - size])
+        size += len(block)
+    return size, digest.hexdigest(), part
 
 
 def rpc_body_size(headers, limit):

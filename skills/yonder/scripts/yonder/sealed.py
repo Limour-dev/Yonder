@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import hpke
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey, MLKEM768PublicKey
 
 from .common import SEALED_PREFIX, decode_sealed, digest, encode, unique_fields, valid_id
-from .secret_files import private_file, read_input
+from .secret_files import ResourceUnavailable, private_file, read_input
 from .client_paths import mode_of
 from .identity import Member, fingerprint
 
@@ -134,6 +134,8 @@ def local(paths, action, data, stream):
         return 200, unseal(paths, data['purpose'], data['attempt_id'], stream)
     except UnsupportedAlgorithm:
         return 400, {'error': 'crypto_unavailable', 'hint': 'check ML-KEM-768 and HPKE support'}
+    except (ResourceUnavailable, MemoryError):
+        return 503, {'error': 'resource_unavailable', 'hint': 'check local memory; never send plaintext'}
     except (OSError, ValueError, InvalidTag, KeyError, TypeError, RecursionError):
         return 400, {'error': 'crypto_error',
                      'hint': 'check keys, permissions, output path, input and attempt; never send plaintext'}

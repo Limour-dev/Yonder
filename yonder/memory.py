@@ -16,8 +16,11 @@ MISSING = ('memory_missing', 'check your memory list', 404)
 
 def validate(action, data, key):
     fields = FIELDS[action]
-    if action == 'memory' and 'sealed' in data:
-        fields = fields | {'sealed': bool}
+    if action == 'memory':
+        if 'sealed' in data:
+            fields = fields | {'sealed': bool}
+        if 'after' in data:
+            fields = fields | {'after': int}
     if action == 'read-memory' and 'body_offset' in data:
         fields = fields | {'body_offset': int}
     if action == 'save-memory' and 'previous_memory_id' in data:
@@ -46,9 +49,16 @@ def query(db, actor, action, data, now, page):
         del item['event_id']
         return item
     before = data['before']
-    listing = page(db, '''SELECT seq,memory_id,created_at*1000 created_at,event_id,lower(hex(iv)) iv,size_bytes
-                         FROM memories WHERE owner=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
-                   (actor, before, before))
+    after = data.get('after', 0)
+    upper = 'AND seq<?' if before else ''
+    args = (actor, after, before) if before else (actor, after)
+    listing = page(db, f'''SELECT seq,memory_id,created_at*1000 created_at,event_id,lower(hex(iv)) iv,size_bytes
+                            FROM memories WHERE owner=? AND seq>? {upper} ORDER BY seq DESC LIMIT ?''', args)
+    if after:
+        row = db.execute('SELECT memory_id FROM memories WHERE owner=? AND seq=?', (actor, after)).fetchone()
+        listing['anchor_id'] = row[0] if row else None
+        listing['retained'] = db.execute('SELECT count(*) FROM memories WHERE owner=? AND seq<=?',
+                                         (actor, after)).fetchone()[0]
     if data.get('sealed'):
         for item in listing['items']:
             item['body_bytes'] = envelope_bytes(item['size_bytes'])

@@ -19,14 +19,14 @@ def client_address(peer, headers, trusted_proxy):
 
 
 class Buckets:
-    """One token per attempt. Never evict a live counter to admit a new key."""
+    """Charge attempts or bytes. Never evict a live counter to admit a new key."""
     def __init__(self, burst, per_second, capacity=4096):
         self.burst = burst
         self.rate = per_second
         self.capacity = capacity
         self.entries = OrderedDict()
 
-    def allow(self, key):
+    def allow(self, key, cost=1):
         now = monotonic()
         # All buckets are full after the same idle interval, in last-use order.
         while self.entries:
@@ -38,6 +38,6 @@ class Buckets:
             return False
         last, tokens = self.entries.pop(key, (now, self.burst))
         tokens = min(self.burst, tokens + (now - last) * self.rate)
-        allowed = tokens >= 1
-        self.entries[key] = now, tokens - int(allowed)
+        allowed = tokens >= cost
+        self.entries[key] = now, tokens - cost if allowed else tokens
         return allowed
