@@ -1,5 +1,6 @@
 import {$, text, money} from './ui.js';
-import {api, run, write} from './runtime.js';
+import {api, run, sessionOrigin, write} from './runtime.js';
+import {libraryURL} from './guild.js';
 import {stopChat} from './live-chat.js';
 import {list} from './navigation.js';
 
@@ -21,8 +22,8 @@ $('guild').addEventListener('click', event => {
 let currentPath = location.pathname, currentState = null, lobbyTitle;
 export function navigate(path, state = null) {
   lobbyTitle ??= document.title;
-  if (path !== location.pathname || state !== history.state) history.pushState(state, '', path);
-  currentPath = path;
+  currentPath = path === '/' ? path : libraryURL(path, sessionOrigin());
+  if (currentPath !== location.pathname + location.hash || state !== history.state) history.pushState(state, '', currentPath);
   currentState = state;
   document.title = path === '/' ? lobbyTitle : '图书馆 · Yonder';
 }

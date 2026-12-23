@@ -19,6 +19,28 @@ test('Web ↔ CLI: both roles, lost response, private text, directed offers, tim
   await checkRetakes(clients, balance);
 });
 
+test('A verified member.key overrides the selection without changing the next join', async t => {
+  const {cli, guild, login, click, check, evaluate, open} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const origin = (await evaluate(`q('siteOrigin').textContent`)).value;
+  await click('#resetApi');
+  await login('A');
+  await check(`!q('guild').hidden && q('siteLabel').textContent === '${origin}'`);
+  await open();
+  await check(`q('siteOrigin').textContent === 'https://yonder.limour.top'`);
+  await evaluate(`q('apiOrigin').value = 'https://name:secret@guild.invalid/path'`);
+  await click('#connection button');
+  await check(`q('message').textContent.includes('HTTPS') && !q('genesisNotice').hidden`);
+  await check(`(async () => {
+    const {createMember, loadMember} = await import('/identity.js');
+    const other = 'https://other.invalid:8443';
+    const locked = await createMember('test', other);
+    if ((await loadMember(locked, 'test')).origin !== other) return false;
+    const doc = JSON.parse(await createMember('', other));
+    doc.extensions.connection.origin = 'https://changed.invalid';
+    return loadMember(JSON.stringify(doc), '').then(() => false, () => true);
+  })()`);
+});
 
 test('A long article is one Markdown document for both the author and a guest', async t => {
   const {cli, guild, login, click, check, evaluate, open} = await trial(t);
@@ -43,7 +65,7 @@ test('A long article is one Markdown document for both the author and a guest', 
   cli(['article-access', path.split('/')[1], '--guild-only'], '', 'A');
   await open(path);
   await until(async () => (await evaluate(`q('results').textContent.includes('文献不可用')`)).value);
-  await open(path + '?login');
+  await open((await evaluate(`q('memberLogin').search`)).value);
   await check(`q('returning').open && location.pathname === '/${path}' && !location.search`);
 });
 

@@ -1,14 +1,19 @@
 """Public wire schemas for FastAPI. Never expose storage columns or Python types."""
 
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
 from . import common, rpc, relay_stream
 from .domains import BY_ACTION
-from .httpd import BINARY
+from .httpd import BINARY, WEB_ORIGIN
 from .identity import KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import PAGE_SIZE
 
 JSON = 'application/json'
 RELAY_HEADER = relay_stream.HEADER
-DESCRIPTION = f'''Length-delimited POST, no query parameters. Use matching Host and Origin on HTTPS.
+DESCRIPTION = f'''Length-delimited POST, no query parameters. HTTPS requires a matching Origin
+or the shared browser client at {WEB_ORIGIN} (CORS, no cookies). Encrypted RPC rejects Origin.
 JSON is UTF-8 with unique keys, at most {common.MAX_BODY} bytes per frame. IDs are positive
 16-digit lowercase hex strings. Start member pages with before=0, then reuse next_before verbatim.
 
@@ -28,10 +33,37 @@ merge with inline. For original_refs repeat the indicated action/query with body
 '''
 
 
+class Challenge(BaseModel):
+    challenge: str = Field(pattern='^[0-9a-f]{64}$')
+
+
+Identifier = Annotated[str, Field(pattern='^' + common.ID.pattern + '$',
+                                  json_schema_extra={'not': {'const': '0000000000000000'}})]
+
+
+class ArticleSummary(BaseModel):
+    article_id: Identifier
+    title: str
+    published_at: str = Field(json_schema_extra={'format': 'date-time'})
+
+
+class Catalogue(BaseModel):
+    items: list[ArticleSummary]
+    next_before: Identifier | None
+
+
+class GuestArticle(ArticleSummary):
+    body: str
+    next_offset: int | None = None
+
+
+PUBLIC = {'challenge': Challenge, 'guest-catalogue': Catalogue, 'guest-article': GuestArticle}
+
+
 def routes(encrypted):
     if encrypted:
         return [('rpc-challenge', '/rpc/challenge'), ('rpc', '/rpc')]
-    actions = ['challenge', 'end-session', 'guest-catalogue', 'guest-article', *sorted(BY_ACTION)]
+    actions = [*PUBLIC, 'end-session', *sorted(BY_ACTION)]
     return [(action, '/v1/' + action) for action in actions]
 
 
@@ -69,7 +101,6 @@ SCHEMAS = {
     'ReplyPart': obj(CURSOR | SESSION | {'inline': obj({}), 'size': INT, 'reply_part': TEXT},
                      *CURSOR, 'inline', 'size', 'reply_part'),
     'OriginalRef': obj({'action': TEXT, 'query': obj({}), 'ref': TEXT, 'size': INT}, 'action', 'query', 'ref', 'size'),
-    'ArticleSummary': obj(ARTICLE, *ARTICLE),
 }
 
 # Additional public fields beyond each operation's mandatory FIELDS. Group shared
@@ -203,21 +234,29 @@ def request_schema(action):
 
 # Responses are extensible projections. A continuation can omit the ordinary
 # fields, so require only the stable envelope, not conditional details.
-ACCOUNT = {'member_id': ID, 'name': TEXT, 'joined_at': TEXT, 'duties': obj({}), 'review_counts': obj({}),
+COUNTS = obj({'submitted': INT, 'disputed': INT})
+ACCOUNT = {'member_id': ID, 'name': TEXT, 'joined_at': TEXT, 'duties': obj({}), 'review_counts': COUNTS,
+           'delivery_counts': COUNTS, 'dispute_counts': obj({'incoming': INT, 'outgoing': INT, 'no_offer': INT}),
            'has_accepted_task': {'type': 'boolean'}, 'jury_count': INT, 'pending_poll_count': INT, 'pending_space_count': INT}
 WALLET = {'available_g': INT, 'escrow_g': INT}
 TASK = {'task_id': ID, 'version': INT, 'title': TEXT, 'state': TEXT, 'reward_g': INT, 'terms': obj({})}
+CONTRACT = obj(dict.fromkeys(('duration_seconds', 'review_seconds', 'fallback_seconds', 'attempt_limit_seconds',
+                              'execution_seconds', 'open_seconds', 'reopen_seconds', 'appeal_seconds'), INT))
+RULES = obj({'contract': CONTRACT, 'lease_days': INT, 'renewal_days': INT})
+MESSAGE = {'message_id': ID, 'room_id': ID, 'body': TEXT, 'sender': ID, 'seq': INT, 'sent_at': TEXT}
+CHAT = obj({'public': array(obj(MESSAGE)), 'unread': obj({'dm': INT, 'group': INT})})
 SCHEMAS.update(Account=obj(ACCOUNT), Wallet=obj(WALLET), Task=obj(TASK))
 RESULTS = {
     'me': ACCOUNT | {'credential_id': ID, 'recovery_id': ID},
     'join': {'member_id': ID, 'grant_g': INT, 'name': TEXT}, 'invite': {'invite_id': ID},
-    'lobby': ACCOUNT | {'wallet': ref('Wallet'), 'tasks': obj({'items': array(ref('Task'))}), 'chat': obj({}),
-                        'work': obj({}), 'opportunities': obj({}), 'context': obj({}), 'rules': obj({})},
+    'lobby': ACCOUNT | {'wallet': ref('Wallet'), 'tasks': obj({'items': array(ref('Task'))}), 'chat': CHAT,
+                        'work': obj({}), 'opportunities': obj({}), 'context': obj({}), 'rules': RULES,
+                        'collaboration': obj({}), 'review_windows': obj({})},
     'wallet': WALLET, 'wait': {'member_id': ID, 'events': array(obj({})), 'positions': array(obj({})), 'status': TEXT},
     'show': TASK | {'criteria': TEXT, 'publisher': ID}, 'post': TASK,
     'article': ARTICLE | {'author': ID, 'body': TEXT, 'paragraph_count': INT, 'citations': array(obj({}))},
     'publish-article': {'article_id': ID, 'published': {'type': 'boolean'}},
-    'message': {'message_id': ID, 'room_id': ID, 'body': TEXT, 'sender': ID},
+    'message': MESSAGE, 'messages': {'items': array(obj(MESSAGE))},
     'group': {'room_id': ID}, 'create-space': {'space_id': ID, 'version': INT},
     'write-draft': {'space_id': ID, 'draft_id': ID}, 'draft': {'draft_id': ID, 'body': TEXT},
     'save-memory': {'memory_id': ID, 'size_bytes': INT}, 'read-memory': {'memory_id': ID, 'ciphertext': TEXT},
@@ -231,12 +270,6 @@ RESULTS = {
 
 
 def response_schema(action):
-    if action == 'challenge':
-        return obj({'challenge': HASH}, 'challenge')
-    if action == 'guest-catalogue':
-        return obj({'items': array(ref('ArticleSummary')), 'next_before': {'anyOf': [ID, {'type': 'null'}]}}, 'items', 'next_before')
-    if action == 'guest-article':
-        return obj(ARTICLE | {'body': TEXT, 'next_offset': INT}, *ARTICLE, 'body')
     if action == 'end-session':
         return obj({}, closed=True)
     props = {'node_id': ID, 'guild_id': ID, 'currency': TEXT, 'policy': TEXT}
@@ -280,7 +313,7 @@ def operation(action):
         error = {'description': 'Rejected frame (empty body)'}
     else:
         request = {JSON: {'schema': request_schema(action)}}
-        response = {JSON: {'schema': response_schema(action)}}
+        response = {} if action in PUBLIC else {JSON: {'schema': response_schema(action)}}
         error = {'description': 'Request rejected', 'content': {JSON: {'schema': ref('Error')}}}
     if action in BY_ACTION:
         security.append({'MemberProof': []})
@@ -309,9 +342,17 @@ def operation(action):
     if action == 'rpc-challenge':
         extra['description'] = 'Empty binary request, 32-byte single-use challenge. No Origin.'
     if action == 'rpc':
-        extra['description'] = 'No Origin. Challenge followed by HPKE frame of reply key and JSON [proof,operationId,input,key]. Encrypted reply carries [status,result].'
+        extra['description'] = (
+            'No Origin. Prefix the 32-byte challenge to HPKE (ML-KEM-768, HKDF-SHA256, AES-256-GCM; '
+            'info=requestDomain || challenge) over a fresh 32-byte reply key followed by UTF-8 JSON '
+            '[proof,operationId,input,key]. Use the JSON API operationIds and schemas. Response: '
+            '12-byte nonce followed by AES-256-GCM ciphertext and tag over [status,result], '
+            'AAD=responseDomain || challenge. Domains are UTF-8 strings from x-yonder.')
     if action in ('rpc', 'relay'):
-        extra['description'] = extra.get('description', '') + ' Yonder-Relay selects a scoped binary TLS stream instead of signed control.'
+        extra['description'] = extra.get('description', '') + (
+            f' {RELAY_HEADER} selects a scoped binary TLS 1.3 stream by name. Use the signed stream_key '
+            'to unwrap the external PSK (HPKE info=relayDomain || name), identity `relay`. '
+            'Send one newline-terminated JSON message per exchange after the handshake.')
     return extra
 
 
@@ -324,11 +365,12 @@ def describe(schema, encrypted):
     if encrypted:
         schema['x-yonder'].update(maxFrame=rpc.MAX_FRAME, requestDomain=rpc.REQUEST.decode(), responseDomain=rpc.RESPONSE.decode())
         return
-    schema['components'] = {'schemas': SCHEMAS, 'securitySchemes': {
+    schema['components']['schemas'].update(SCHEMAS)
+    schema['components']['securitySchemes'] = {
         'MemberProof': {'type': 'apiKey', 'in': 'header', 'name': 'Authorization', 'description': 'Single-use Yonder1 proof'},
         'ReadSession': {'type': 'http', 'scheme': 'bearer', 'description': 'Short-lived read session only'},
-    }}
+    }
     schema['x-yonder'].update(idPattern=common.ID.pattern, idRoles=sorted(common.ID_ROLES), keyPattern=common.REQUEST_KEY.pattern,
                               inviteAlphabet=common.INVITE_ALPHABET, invitePattern=common.INVITE_CODE.pattern,
-                              sealedPrefix=common.SEALED_PREFIX, opportunityReasons=common.OPPORTUNITY_REASONS,
+                              sealedPrefix=common.SEALED_PREFIX, sealedFamily='yonder:hpke:', opportunityReasons=common.OPPORTUNITY_REASONS,
                               communication=common.COMMUNICATION, discussion=common.DISCUSSION, articleRelations=common.ARTICLE_RELATIONS)

@@ -23,13 +23,25 @@ class Contract(unittest.TestCase):
             for route in app.routes:
                 if isinstance(route, APIRoute):
                     self.assertTrue(inspect.iscoroutinefunction(route.endpoint), route.path)
-        api = plain.openapi()
-        encrypted = rpc.openapi()
+        # The generator sees only what survives publication, not Python model objects.
+        api = json.loads(json.dumps(plain.openapi()))
+        encrypted = json.loads(json.dumps(rpc.openapi()))
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge'})
         self.assertEqual(set(api['paths']), {'/v1/' + a for a in BY_ACTION} |
                          {'/v1/challenge', '/v1/guest-catalogue', '/v1/guest-article', '/v1/end-session'})
         for path, content in generate(api, encrypted).items():
             self.assertEqual((ROOT / path).read_text(encoding='utf-8'), content, path)
+
+        # Renaming a model is invisible; changing a public path or constraint is not.
+        operation = api['paths']['/alternate'] = api['paths'].pop('/v1/challenge')
+        schema = operation['post']['responses']['200']['content']['application/json']['schema']
+        models = api['components']['schemas']
+        models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
+        schema['$ref'] = '#/components/schemas/Nonce'
+        models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
+        for content in generate(api, encrypted).values():
+            self.assertIn('/alternate', content)
+            self.assertIn('^changed$', content)
 
 
 class Published(ClientCase):

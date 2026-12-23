@@ -33,6 +33,10 @@ ORIGINAL_FIELDS = {'abandon': 'body',
  'submit': 'body',
  'vote': 'body',
  'write-draft': 'body'}
+INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+INVITE_PATTERN = '[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}'
+ID_PATTERN = '[0-7][0-9a-f]{15}'
+CHALLENGE_PATTERN = '^[0-9a-f]{64}$'
 PATHS = {'abandon': '/v1/abandon',
  'accept': '/v1/accept',
  'appeal': '/v1/appeal',
@@ -205,10 +209,7 @@ RELAY_INFO = b'yonder:relay:tls13:psk:'
 STREAM_OPERATIONS = ('push', 'probe', 'pull')
 KEY_CHANGES = ('enroll-recovery', 'recover', 'rotate')
 SEALED_PREFIX = 'yonder:hpke:v1:'
-INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-INVITE_PATTERN = '[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
-ID_PATTERN = '[0-7][0-9a-f]{15}'
 ID_ROLES = ('actor', 'author', 'current_attempt', 'destination', 'id', 'invited_by', 'issuer', 'juror',
  'latest_offer_actor', 'publisher', 'recipient', 'reference', 'refund_to', 'reporter', 'reviewer', 'sender',
  'source', 'successor', 'worker')

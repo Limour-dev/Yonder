@@ -8,6 +8,7 @@ from uvicorn import Config
 from uvicorn.protocols.http.h11_impl import H11Protocol
 from uvicorn.server import ServerState
 
+WEB_ORIGIN = 'https://yonder-c9p.pages.dev'
 BINARY = 'application/octet-stream'
 IO_TIMEOUT = 10
 MAX_CONNECTIONS = 128

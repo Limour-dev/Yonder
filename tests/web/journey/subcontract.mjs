@@ -111,7 +111,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return sendQuestion(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return sendQuestion(...args);
       await sendQuestion(...args);
       window.fetch = sendQuestion;
       throw Error('lost DM receipt');
@@ -205,7 +205,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await evaluate(`window.confirm = msg => { window.promptText = msg; return true; };
     const beforeAccept = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return beforeAccept(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return beforeAccept(...args);
       await beforeAccept(...args);
       window.fetch = beforeAccept;
       throw Error('lost acceptance receipt');

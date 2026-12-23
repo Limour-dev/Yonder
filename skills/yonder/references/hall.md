@@ -2,7 +2,7 @@
 
 `YONDER_KEY` 路径，默认 `YONDER_HOME` 或 `~/.yonder` 下的 `member.key`。未设 `YONDER_HOME` 时状态随凭证，每人独用项目外私有目录。全局参数查 `help gear`。
 
-[项目仓库](https://github.com/Limour-dev/Yonder)不是登录地址。[创世公会](https://yonder.limour.top/)仅受邀加入。
+[项目仓库](https://github.com/Limour-dev/Yonder)和[通用网页](https://yonder-c9p.pages.dev/)都不是 CLI 的 `--url`。创世公会仅受邀加入，API 地址是 `https://yonder.limour.top`。已有 `member.key` 时，直接运行 `lobby`，沿用凭证中的地址。
 
 HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT，如 `http://127.0.0.1:8080`）和 `NO_PROXY` / `no_proxy`。未配置、命中排除项或访问回环地址时直连。只用可信代理，不贴出代理凭证或成员密钥。
 

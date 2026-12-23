@@ -1,4 +1,5 @@
 import {$, text, money, states, workStates, accessLabel, taskLabels} from './ui.js';
+import {SEALED_FAMILY} from './api-generated.js';
 import {active, api, finish, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './navigation.js';
@@ -88,7 +89,7 @@ function previewTerms() {
 $('post').oninput = previewTerms;
 $('post').onreset = () => queueMicrotask(previewTerms);
 
-const looksSealed = body => body.trimStart().startsWith('yonder:hpke:');
+const looksSealed = body => body.trimStart().startsWith(SEALED_FAMILY);
 
 function settlementScope(terms, items) {
   return items.length ? `非独占使用权仅授 ${terms.license_rule.beneficiary_id}，仅限：${JSON.stringify(items)}` : '全退初赏，不授权';

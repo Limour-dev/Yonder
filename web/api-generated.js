@@ -35,6 +35,10 @@ export const ORIGINAL_FIELDS = {
   "vote": "body",
   "write-draft": "body"
 };
+export const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const INVITE_PATTERN = "[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}";
+export const ID_PATTERN = "[0-7][0-9a-f]{15}";
+export const CHALLENGE_PATTERN = "^[0-9a-f]{64}$";
 export const PATHS = {
   "abandon": "/v1/abandon",
   "accept": "/v1/accept",
@@ -260,3 +264,4 @@ export const READ_ACTIONS = [
   "wallet",
   "work"
 ];
+export const SEALED_FAMILY = "yonder:hpke:";

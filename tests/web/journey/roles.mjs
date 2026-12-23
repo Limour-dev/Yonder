@@ -12,7 +12,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await evaluate(`q('code').value = ${JSON.stringify(code.toLowerCase().replaceAll('-', ''))};
     const realFetch = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return realFetch(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return realFetch(...args);
       await realFetch(...args);
       window.fetch = realFetch;
       throw Error('lost join response');
@@ -57,7 +57,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await check(`q('items').textContent.includes('未使用') && !q('items').textContent.includes('${cancelled}')`);
   await evaluate(`const send = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return send(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return send(...args);
       await send(...args);
       window.fetch = send;
       throw Error('lost revocation response');
@@ -78,7 +78,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
     form.allow_subcontract.click();
     const original = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return original(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return original(...args);
       await original(...args);
       window.fetch = original;
       return Response.json({event_id: '0000000000000000'}); // Committed, but no valid receipt.
@@ -159,15 +159,15 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#returning summary');
   await upload('key', key);
   await evaluate(`const lobbyRequests = [], fetchLogin = window.fetch;
-    window.fetch = (...args) => { lobbyRequests.push(args[0]); return fetchLogin(...args); }`);
+    window.fetch = (...args) => { lobbyRequests.push(new URL(args[0]).pathname); return fetchLogin(...args); }`);
   await click('#enter');
   await check(`q('available').textContent === '500 G' && q('items').querySelectorAll('.card').length === 1`);
   assert.equal((await evaluate(`window.fetch = fetchLogin; lobbyRequests.join(',')`)).value, '/v1/challenge,/v1/lobby');
   await check(`${navigation} && visible('chatter') && !visible('ledger') && q('target').textContent.includes('1 条新提醒')`);
   await evaluate(`const pages = []; let releasePage;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return fetchLogin(...args);
-      pages.push(args[0]);
+      if (new URL(args[0]).pathname === '/v1/challenge') return fetchLogin(...args);
+      pages.push(new URL(args[0]).pathname);
       if (pages.length === 1) await new Promise(resolve => { releasePage = resolve; });
       return fetchLogin(...args);
     };
@@ -180,7 +180,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await evaluate(`window.fetch = fetchLogin`);
   await check(`q('items').textContent.includes('指定给你') && q('items').childElementCount === 1`);
   await click('#board');
-  await evaluate(`pages.length = 0; window.fetch = (...args) => { pages.push(args[0]); return fetchLogin(...args); }`);
+  await evaluate(`pages.length = 0; window.fetch = (...args) => { pages.push(new URL(args[0]).pathname); return fetchLogin(...args); }`);
   await click('.card');
   assert.equal((await evaluate(`window.fetch = fetchLogin; pages.join(',')`)).value, '/v1/show');
   await check(`q('terms').textContent.includes('仅指定成员') && q('terms').textContent.includes('你符合接单资格')`);
@@ -194,7 +194,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await evaluate(`const fetchBoard = window.fetch;
     window.fetch = async (...args) => {
       const response = await fetchBoard(...args);
-      if (args[0] !== '/v1/lobby') return response;
+      if (new URL(args[0]).pathname !== '/v1/lobby') return response;
       window.fetch = fetchBoard;
       const snapshot = await response.json();
       snapshot.work = {total: 2, first: {pending_timeout: true}, next_working: snapshot.work.first};

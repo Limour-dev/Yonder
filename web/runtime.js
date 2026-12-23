@@ -15,7 +15,14 @@ export function bindErrors(onUnauthorized, onReviewChanged, onMissingSource) {
 }
 
 export async function openSession(value, password) {
-  session = memberSession(await loadMember(value, password));
+  const identity = await loadMember(value, password);
+  session?.close();
+  session = memberSession(identity);
+  return session.origin;
+}
+
+export function sessionOrigin() {
+  return session.origin;
 }
 
 export function closeSession() {

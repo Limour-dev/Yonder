@@ -99,6 +99,22 @@ class Web(ClientCase):
             status, _, _ = self.http('/v1/me', headers=headers | {'Origin': origin}, data=b'{}')
             self.assertEqual(status, 403)
 
+    def test_shared_client_preflight_and_post(self):
+        origin = 'https://yonder-c9p.pages.dev'
+        headers = {'Origin': origin, 'Access-Control-Request-Method': 'POST',
+                   'Access-Control-Request-Headers': 'authorization,content-type,idempotency-key'}
+        status, reply, _ = self.http('/v1/post', headers=headers, method='OPTIONS')
+        self.assertEqual((status, reply['Access-Control-Allow-Origin']), (200, origin))
+        self.assertIsNone(reply['Access-Control-Allow-Credentials'])
+        for extra in ({'Origin': origin + '.invalid'}, {'Access-Control-Request-Method': 'PUT'},
+                      {'Access-Control-Request-Headers': 'Yonder-Relay'}):
+            self.assertEqual(self.http('/v1/post', headers=headers | extra, method='OPTIONS')[0], 400)
+        headers = {'Content-Type': 'application/json', 'Origin': origin}
+        status, reply, _ = self.http('/v1/me', data=b'{}', headers=headers)
+        self.assertEqual((status, reply['Access-Control-Allow-Origin']), (401, origin))
+        for extra in ({'Host': 'guild.example'}, {'Origin': origin + '.invalid'}):
+            self.assertEqual(self.http('/v1/challenge', data=b'{}', headers=headers | extra)[0], 403)
+
     def test_https_proxy_keeps_host_origin_and_member_checks(self):
         host = 'guild.example'
         origin = 'https://' + host
@@ -115,6 +131,7 @@ class Web(ClientCase):
         self.stop()
         self.start(self.guild, '--https-proxy', '127.0.0.1')
         self.assertEqual(catalogue(), 200)
+        self.assertEqual(catalogue(Origin='https://yonder-c9p.pages.dev'), 200)
         self.assertEqual(catalogue(Host='other.example:8443', Origin='https://other.example:8443'), 200)
         self.assertEqual(catalogue(Origin='https://other.example'), 403)
         for proto in ('http', 'https,http', 'https, https'):

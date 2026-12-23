@@ -7,7 +7,7 @@ from . import rpc, relay_stream
 from .channels import Channels
 from .common import MAX_BODY, WRITES, encode, rpc_body_size
 from .frames import decode_json, reply_page
-from .httpd import BINARY, read_body
+from .httpd import BINARY, WEB_ORIGIN, read_body
 from .identity import KEY_CHANGES, verify_request
 from .limits import RATE_LIMITED, Buckets, client_address
 from .sessions import READ_ACTIONS, ReadSessions
@@ -25,9 +25,9 @@ def allowed_origin(headers, trusted_proxy):
             return False
         if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
             return False
-        return origins == ['https://' + host]
+        return origins in (['https://' + host], [WEB_ORIGIN])
     return (re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) and
-            (not origins or origins == ['http://' + host]))
+            origins in ([], ['http://' + host], [WEB_ORIGIN]))
 
 
 class Endpoints:
@@ -47,11 +47,14 @@ class Endpoints:
         self.streams = Channels(self.outcome)
         self.guest_limits = Buckets(24, 8)
 
+    def source(self, request):
+        peer = request.client.host if request.client else ''
+        trusted = peer == self.https_proxy
+        return client_address(peer, request.headers, trusted), trusted
+
     async def post(self, action, request):
         headers = request.headers
-        peer = request.client.host if request.client else ''
-        trusted_proxy = peer == self.https_proxy
-        address = client_address(peer, headers, trusted_proxy)
+        address, trusted_proxy = self.source(request)
         if relay_stream.HEADER in headers:
             if not self.streams.stream_addresses.allow(address):
                 return 429, BINARY, b''
@@ -61,17 +64,13 @@ class Endpoints:
             elif action != 'relay' or not allowed_origin(headers, trusted_proxy):
                 return 403, BINARY, b''
             return await self.streams.stream_post(headers, request)
-        budget = self.challenge_limits if action in ('challenge', 'rpc-challenge') else self.request_limits
-        if not budget.allow(address):
-            if self.receiver is not None:
-                return 429, BINARY, b''
-            return 429, 'application/json', encode(RATE_LIMITED)
         if self.receiver is not None:
+            budget = self.challenge_limits if action == 'rpc-challenge' else self.request_limits
+            if not budget.allow(address):
+                return 429, BINARY, b''
             return await self.encrypted_post(action, headers, request)
-        try:
-            status, result = await self.plain_post(action, headers, request, trusted_proxy, address)
-        except Problem as err:
-            status, result = err.status, {'error': err.code, 'hint': err.hint}
+        data = await self.json_input(action, request, address, trusted_proxy)
+        status, result = await self.plain_post(action, headers, request, data)
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
 
     async def encrypted_post(self, operation, headers, reader):
@@ -92,9 +91,13 @@ class Endpoints:
         status, result = await self.admit(handle, action, data, key, reader)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
-    async def plain_post(self, action, headers, reader, trusted_proxy, address):
-        if not allowed_origin(headers, trusted_proxy):
-            raise Problem('forbidden', 'use an allowed address and matching origin', 403)
+    async def json_input(self, action, reader, address, trusted_proxy):
+        headers = reader.headers
+        budget = self.challenge_limits if action == 'challenge' else self.request_limits
+        if not budget.allow(address):
+            raise Problem(RATE_LIMITED['error'], RATE_LIMITED['hint'], 429)
+        if relay_stream.HEADER in headers or not allowed_origin(headers, trusted_proxy):
+            raise Problem('forbidden', 'use an allowed address and origin', 403)
         if (len(headers.getlist('Content-Type')) != 1 or
                 headers['Content-Type'].partition(';')[0].strip().lower() != 'application/json' or
                 'Transfer-Encoding' in headers or len(headers.getlist('Content-Length')) != 1 or
@@ -105,18 +108,11 @@ class Endpoints:
             if not 0 < size <= MAX_BODY:
                 raise Problem('invalid_size', 'use 1..65536 bytes', 413)
             raw = await read_body(reader, size)
-            data = await asyncio.to_thread(decode_json, raw)
+            return await asyncio.to_thread(decode_json, raw)
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
-        if action == 'challenge':
-            nonce = self.challenges.challenge()
-            if nonce is None:
-                raise Problem('busy', 'retry later', 503)
-            return 200, {'challenge': nonce.hex()}
-        if action in ('guest-catalogue', 'guest-article'):
-            if not self.guest_limits.allow(address):
-                return 429, RATE_LIMITED
-            return await self.guest_read(action, data)
+
+    async def plain_post(self, action, headers, reader, data):
         try:
             [auth] = headers.getlist('Authorization')
             [key] = headers.getlist('Idempotency-Key') or ['']

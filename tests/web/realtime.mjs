@@ -103,7 +103,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await host.stop();
   }
 
-  // Restart on a fresh port. Recover from the original records, not the previous tab or the host prompt.
+  // Restart at the API address bound to the credential. Recover from the original records.
   const outage = new Date().toISOString().replace('Z', '+00:00');
   await stop();
   await start('--resume-timers', '--outage-start', outage);

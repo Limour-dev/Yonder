@@ -173,7 +173,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await evaluate(`const beforeSettle = window.fetch;
     window.confirm = msg => { window.promptText = msg; return true; };
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return beforeSettle(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return beforeSettle(...args);
       await beforeSettle(...args);
       window.fetch = beforeSettle;
       throw Error('lost settlement receipt');

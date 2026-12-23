@@ -38,10 +38,15 @@ def generate(api, rpc):
     key_header, = keys
     stream_header, = binary['rpc'][1]['parameters']
     auth = api['components']['securitySchemes']['MemberProof']['name']
+    challenge = ops['challenge']['responses']['200']['content']['application/json']['schema']
+    if '$ref' in challenge:
+        challenge = api['components']['schemas'][challenge['$ref'].removeprefix('#/components/schemas/')]
     wire = {'AUTH_HEADER': auth, 'KEY_HEADER': key_header, 'MAX_BODY': spec['maxBody'], 'CHUNK_BYTES': spec['chunkBytes'],
-            'PROOF_SCHEME': spec['proofScheme'], 'SIGNATURE_DOMAIN': spec['signatureDomain'], 'ORIGINAL_FIELDS': originals}
+            'PROOF_SCHEME': spec['proofScheme'], 'SIGNATURE_DOMAIN': spec['signatureDomain'], 'ORIGINAL_FIELDS': originals,
+            'INVITE_ALPHABET': spec['inviteAlphabet'], 'INVITE_PATTERN': spec['invitePattern'], 'ID_PATTERN': spec['idPattern'],
+            'CHALLENGE_PATTERN': challenge['properties']['challenge']['pattern']}
     js = [f'// {STAMP}']
-    for name, value in dict(wire, PATHS=paths, READ_ACTIONS=reads).items():
+    for name, value in dict(wire, PATHS=paths, READ_ACTIONS=reads, SEALED_FAMILY=spec['sealedFamily']).items():
         js.append(f'export const {name} = {json.dumps(value, indent=2, sort_keys=True)};')
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
                      PORT=spec['port'], MAX_REPLY=spec['maxReply'], MAX_FRAME=encrypted['maxFrame'],
@@ -49,8 +54,7 @@ def generate(api, rpc):
                      RELAY_KEY=spec['relayKey'], RELAY_BLOCK=spec['relayBlock'], RELAY_LIMIT=spec['relayLimit'],
                      RELAY_HEADER=stream_header['name'], RELAY_INFO=spec['relayDomain'].encode(),
                      STREAM_OPERATIONS=tuple(spec['streamOperations']), KEY_CHANGES=tuple(candidates),
-                     SEALED_PREFIX=spec['sealedPrefix'], INVITE_ALPHABET=spec['inviteAlphabet'],
-                     INVITE_PATTERN=spec['invitePattern'], KEY_PATTERN=spec['keyPattern'], ID_PATTERN=spec['idPattern'],
+                     SEALED_PREFIX=spec['sealedPrefix'], KEY_PATTERN=spec['keyPattern'],
                      ID_ROLES=tuple(spec['idRoles']), ID_CURSORS=cursors, COMMUNICATION=tuple(spec['communication']),
                      OPPORTUNITY_REASONS=tuple(spec['opportunityReasons']), DISCUSSION=tuple(spec['discussion']),
                      ARTICLE_RELATIONS=tuple(spec['articleRelations']))

@@ -49,7 +49,7 @@ class GuildServer:
     async def guest_read(self, action, data):
         try:
             async with self.readers:
-                return 200, await asyncio.to_thread(guest_query, self.directory, action, data)
+                return await asyncio.to_thread(guest_query, self.directory, action, data)
         except (sqlite3.Error, OSError) as err:
             raise Problem('storage_error', 'library unavailable', 503) from err
 

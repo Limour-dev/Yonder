@@ -1,6 +1,8 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, text} from './ui.js';
-import {active, api, finish, member, run, socialButton, write} from './runtime.js';
+import {active, api, finish, member, run, sessionOrigin, socialButton, write} from './runtime.js';
+import {libraryURL} from './guild.js';
+import {ID_PATTERN} from './api-generated.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
 import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
@@ -92,7 +94,7 @@ function byline(item) {
 
 function memberLink(label, path, open) {
   const link = text('a', label);
-  link.href = path;
+  link.href = libraryURL(path, sessionOrigin());
   link.onclick = event => {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -218,7 +220,7 @@ async function readArticle(article_id) {
   const actions = text('div', '', 'row');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
-  actions.append(cite, copyLink(path), discussButton(article_id));
+  actions.append(cite, copyLink(libraryURL(path, sessionOrigin())), discussButton(article_id));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
   const later = text('div', '', 'later');
   const follow = socialButton('查看后文', () => backlinks(article_id, later));
@@ -305,11 +307,12 @@ $('findArticles').onsubmit = event => {
   run(() => findArticles({scope: $('libraryScope').value, keyword: $('articleKeyword').value.trim()}));
 };
 
+const citationPattern = new RegExp(String.raw`^(${ID_PATTERN})(?:\s+([1-9]\d*))?(?:\s+@(${ID_PATTERN}))?$`);
 function citations() {
   const links = [];
   for (const line of $('citeId').value.split('\n')) {
     if (!line.trim()) continue;
-    const match = /^([0-7][0-9a-f]{15})(?:\s+([1-9]\d*))?(?:\s+@([0-7][0-9a-f]{15}))?$/.exec(line.trim());
+    const match = citationPattern.exec(line.trim());
     if (!match || (match[2] && !Number.isSafeInteger(Number(match[2])))) {
       throw Error('每行填写文献 ID，可依次加段号（从 1 起）和 @发言ID，以空格分开。');
     }

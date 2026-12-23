@@ -16,7 +16,7 @@ SUITES.update({f'web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.i
 
 
 def web(path):
-    return path.startswith(('web/', 'tests/web/')) or path in ('tests/web', 'deploy/nginx.conf')
+    return path.startswith(('web/', 'tests/web/')) or path == 'tests/web'
 
 
 def browser_checks(paths):

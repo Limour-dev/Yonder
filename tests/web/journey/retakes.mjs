@@ -77,7 +77,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
   await evaluate(`window.confirm = () => true;
     const sendExtension = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return sendExtension(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return sendExtension(...args);
       await sendExtension(...args);
       window.fetch = sendExtension;
       throw Error('lost extension response');
@@ -107,7 +107,7 @@ export async function checkRetakes({login, click, check, evaluate, cli}, balance
     window.confirm = msg => { window.promptText = msg; return true; };
     const sendNote = window.fetch;
     window.fetch = async (...args) => {
-      if (args[0] === '/v1/challenge') return sendNote(...args);
+      if (new URL(args[0]).pathname === '/v1/challenge') return sendNote(...args);
       await sendNote(...args);
       window.fetch = sendNote;
       throw Error('lost abandonment response');

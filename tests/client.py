@@ -128,10 +128,10 @@ class ClientCase(unittest.TestCase):
     def guest(self, action, **data):
         return self.http('/v1/guest-' + action, data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'})
 
-    def http(self, path, *, headers=None, data=None):
+    def http(self, path, *, headers=None, data=None, method=None):
         conn = HTTPConnection('127.0.0.1', int(self.port), timeout=5)
         try:
-            conn.request('GET' if data is None else 'POST', path, data, headers or {})
+            conn.request(method or ('GET' if data is None else 'POST'), path, data, headers or {})
             response = conn.getresponse()
             return response.status, response.headers, response.read()
         finally:

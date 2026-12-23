@@ -4,14 +4,18 @@ import argparse
 import json
 import sys
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi_offline import FastAPIOffline
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
 from . import contract
-from .httpd import BINARY
+from .endpoints import Endpoints
+from .httpd import BINARY, WEB_ORIGIN
+from .limits import RATE_LIMITED
+from .store import Problem
 
 
 class ResponseHeaders:
@@ -41,13 +45,34 @@ class ResponseHeaders:
         await self.app(scope, receive, start)
 
 
-async def invoke(request: Request) -> Response:
+async def node(request: Request) -> Endpoints:
     route = request.scope['route']
     # Neither percent-encoded aliases nor unsigned query parameters are operations.
     if request.scope.get('raw_path', route.path.encode()) != route.path.encode() or request.scope['query_string']:
         raise HTTPException(404)
+    return request.app.state.endpoints
+
+
+async def public(request: Request, endpoints: Endpoints = Depends(node)):
+    action = request.scope['route'].name
+    address, trusted = endpoints.source(request)
+    data = await endpoints.json_input(action, request, address, trusted)
+    if action == 'challenge':
+        if data != {}:
+            raise Problem('invalid_fields', 'send an empty object')
+        nonce = endpoints.challenges.challenge()
+        if nonce is None:
+            raise Problem('busy', 'retry later', 503)
+        return {'challenge': nonce.hex()}
+    if not endpoints.guest_limits.allow(address):
+        return JSONResponse(RATE_LIMITED, 429)
+    return await endpoints.guest_read(action, data)
+
+
+async def invoke(request: Request, endpoints: Endpoints = Depends(node)) -> Response:
+    route = request.scope['route']
     try:
-        status, media, body = await request.app.state.endpoints.post(route.name, request)
+        status, media, body = await endpoints.post(route.name, request)
     except ConnectionError:
         return Response(status_code=400)  # disconnected long poll
     response = Response(body, status, media_type=media)
@@ -59,7 +84,15 @@ async def invoke(request: Request) -> Response:
 def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app = FastAPIOffline(title='Yonder', version='1', redirect_slashes=False, redoc_url=None,
                          description=contract.DESCRIPTION, swagger_ui_parameters={'validatorUrl': None})
+    if not encrypted:
+        app.add_middleware(CORSMiddleware, allow_origins=[WEB_ORIGIN], allow_methods=['POST'],
+                           allow_headers=['Authorization', 'Content-Type', 'Idempotency-Key'],
+                           allow_private_network=True)
     app.add_middleware(ResponseHeaders)
+
+    @app.exception_handler(Problem)
+    async def rejected(request, exc):
+        return JSONResponse({'error': exc.code, 'hint': exc.hint}, exc.status)
 
     @app.exception_handler(HTTPException)
     async def unmatched(request, exc):
@@ -73,8 +106,10 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
 
     app.state.endpoints = endpoints
     for action, path in contract.routes(encrypted):
-        app.add_api_route(path, invoke, methods=['POST'], name=action, operation_id=action,
-                          response_class=Response, openapi_extra=contract.operation(action))
+        model = contract.PUBLIC.get(action)
+        app.add_api_route(path, public if model else invoke, methods=['POST'], name=action, operation_id=action,
+                          response_class=JSONResponse if model else Response, response_model=model,
+                          response_model_exclude_unset=True, openapi_extra=contract.operation(action))
 
     # Signed inputs must survive unchanged (including missing fields); using a
     # coercing body model before verification would also lose duplicate keys.

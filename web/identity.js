@@ -1,5 +1,6 @@
 import {ml_dsa65} from './mldsa.js';
 import {PROOF_SCHEME, SIGNATURE_DOMAIN} from './api-generated.js';
+import {memberOrigin} from './guild.js';
 
 export {b64, encode};
 const utf8 = new TextEncoder();
@@ -11,7 +12,7 @@ function unpack(text, size) {
   return raw;
 }
 
-// Wire objects have ASCII field names and integer quantities. Match common.encode.
+// Canonical JSON for the public signature protocol.
 function encode(value) {
   return utf8.encode(JSON.stringify(value, (_, v) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return v;
@@ -29,9 +30,9 @@ async function crypt(mode, passphrase, salt, iv, input) {
 
 const binding = doc => encode(['yonder:member:v1', doc.encryption.private_key, doc.extensions?.connection ?? {}]);
 
-export async function createMember(passphrase) {
+export async function createMember(passphrase, origin) {
   const seed = random(32);
-  const connection = location.protocol === 'https:' ? {origin: location.origin} : {port: Number(location.port || 80)};
+  const connection = origin.startsWith('https:') ? {origin} : {port: Number(new URL(origin).port || 80)};
   const doc = {format: 'yonder-member', version: 1,
     identity: {algorithm: 'ML-DSA-65', private_key: b64(seed)},
     encryption: {algorithm: 'ML-KEM-768', private_key: b64(random(64))},
@@ -56,12 +57,12 @@ export async function loadMember(text, passphrase) {
     unpack(doc.encryption.private_key, 64);
     const pair = ml_dsa65.keygen(unpack(doc.identity.private_key, 32));
     if (!ml_dsa65.verify(unpack(doc.binding, 3309), binding(doc), pair.publicKey)) throw Error('binding');
-    const config = doc.extensions?.connection ?? {};
-    if (config.node_public_key || (config.origin && config.origin !== location.origin)) throw Error('origin');
-    return (challenge, action, data, key) => {
+    const origin = memberOrigin(doc.extensions?.connection ?? {});
+    function sign(challenge, action, data, key) {
       const message = encode([SIGNATURE_DOMAIN, challenge, action, key || '', data]);
       return `${PROOF_SCHEME} ${challenge} ${b64(pair.publicKey)} ${b64(ml_dsa65.sign(message, pair.secretKey))}`;
-    };
+    }
+    return {origin, sign};
   } catch {
     throw Error('请核对 member.key、口令和公会网址。加密 RPC 身份请使用 CLI。');
   }

@@ -1,31 +1,31 @@
 // Transport owns the challenge, read session and structured frames, not the signing key.
 import {b64, encode} from './identity.js';
-import {AUTH_HEADER, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS, READ_ACTIONS} from './api-generated.js';
+import {AUTH_HEADER, CHALLENGE_PATTERN, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS, READ_ACTIONS} from './api-generated.js';
 
-async function authorize(sign, action, data, key, signal) {
-  const response = await fetch(PATHS.challenge, {method: 'POST', mode: 'same-origin', redirect: 'error',
-    credentials: 'omit', headers: {'Content-Type': 'application/json'}, body: '{}', signal});
+async function authorize(origin, sign, action, data, key, signal) {
+  const response = await post(origin, 'challenge', {}, undefined, undefined, signal);
   if (!response.ok) throw Error('无法获取登录挑战，请稍后重试');
   const {challenge} = await response.json();
   signal.throwIfAborted();
-  if (typeof challenge !== 'string' || !/^[a-f0-9]{64}$/.test(challenge)) throw Error('无效登录挑战');
+  if (typeof challenge !== 'string' || !new RegExp(CHALLENGE_PATTERN).test(challenge)) throw Error('无效登录挑战');
   return sign(challenge, action, data, key);
 }
 
-function post(action, data, authorization, key, signal, keepalive = false) {
-  const headers = {'Content-Type': 'application/json', [AUTH_HEADER]: authorization};
+function post(origin, action, data, authorization, key, signal, keepalive = false) {
+  const headers = {'Content-Type': 'application/json'};
+  if (authorization) headers[AUTH_HEADER] = authorization;
   if (key) headers[KEY_HEADER] = key;
-  return fetch(PATHS[action], {method: 'POST', mode: 'same-origin', redirect: 'error',
-    credentials: 'omit', headers, body: JSON.stringify(data), signal, keepalive});
+  return fetch(origin + PATHS[action], {method: 'POST', mode: 'cors', redirect: 'error',
+    credentials: 'omit', referrerPolicy: 'no-referrer', headers, body: JSON.stringify(data), signal, keepalive});
 }
 
 // Credentials belong to this loaded identity only, never to a page preview or a receipt.
-export function memberSession(sign) {
+export function memberSession({origin, sign}) {
   let token, expires = 0, acquiring = false;
   async function frame(action, data, key, signal) {
     if (!key && token && performance.now() < expires) {
       const used = token;
-      const response = await post(action, data, `Bearer ${used}`, key, signal);
+      const response = await post(origin, action, data, `Bearer ${used}`, key, signal);
       const result = await response.json();
       signal.throwIfAborted();
       if (response.status !== 401 || result.error !== 'invalid_token') return {response, result};
@@ -38,8 +38,8 @@ export function memberSession(sign) {
     if (issue) acquiring = true;
     try {
       const input = issue ? {...data, read_session: true} : data;
-      const proof = await authorize(sign, action, input, key, signal);
-      const response = await post(action, input, proof, key, signal);
+      const proof = await authorize(origin, sign, action, input, key, signal);
+      const response = await post(origin, action, input, proof, key, signal);
       const {access_token, expires_in, ...result} = await response.json();
       signal.throwIfAborted();
       if (issue && response.ok && access_token) {
@@ -95,8 +95,8 @@ export function memberSession(sign) {
     return {response: reply.response, result: {...inline, ...JSON.parse(new TextDecoder().decode(bytes))}};
   }
   function close() {
-    if (token) post('end-session', {}, `Bearer ${token}`, undefined, undefined, true).catch(() => {});
+    if (token) post(origin, 'end-session', {}, `Bearer ${token}`, undefined, undefined, true).catch(() => {});
     token = null;
   }
-  return {request, close};
+  return {origin, request, close};
 }

@@ -21,9 +21,13 @@
     <section class="gate panel" id="gate">
       <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
       <div class="box">
+        <form id="connection" autocomplete="off">
+          <label>公会 API<input id="apiOrigin" type="url" spellcheck="false" required></label>
+          <div class="row"><button>切换公会</button><button type="button" class="quiet" id="resetApi">恢复创世公会</button></div>
+        </form>
+        <p>当前公会：<strong id="siteOrigin"></strong></p>
         <p><a id="guestLibrary" href="/library">逛图书馆 →</a> 无需登录，可读作者对外分享的文献。</p>
         <h2>加入公会</h2>
-        <small>当前站点：<strong id="siteOrigin"></strong></small>
         <p id="genesisNotice" hidden>这里是创世公会。入会、发言和交易都会留下真实记录，请勿在此演练。</p>
         <form id="join" autocomplete="off">
           <label>普通昵称 · 可选，免费租用<input id="nickname" placeholder="留空使用成员 ID"></label>
@@ -46,7 +50,7 @@
             <button id="enter">进入大厅 →</button>
           </form>
         </details>
-        <small>请核对网址，仅在可信设备上登录。刷新后需重新登录。</small>
+        <small>登录优先连接 member.key 绑定的 API，私钥只在本页使用。请核对网址，刷新后需重新登录。</small>
       </div>
     </section>
     <section id="guild" hidden>
@@ -391,7 +395,7 @@
   </main>
   <footer>
     <a href="https://github.com/Limour-dev/Yonder" target="_blank" rel="noopener noreferrer">GitHub 项目 · Limour-dev/Yonder</a>
-    <a id="genesisLink" href="https://yonder.limour.top" target="_blank" rel="noopener noreferrer">创世公会 · yonder.limour.top</a>
+    <a href="https://yonder-c9p.pages.dev/" target="_blank" rel="noopener noreferrer">Yonder · 通用公会客户端</a>
     <div>请勿提交敏感信息或现实资产。演练请使用独立测试公会、合成资料和测试 G。</div>
   </footer>
 </body>

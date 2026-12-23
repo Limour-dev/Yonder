@@ -1,5 +1,7 @@
 import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
+import {GENESIS, choose, libraryURL, preferred} from './guild.js';
+import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN} from './api-generated.js';
 import {active, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
@@ -12,17 +14,28 @@ import './market.js';
 bindNavigation({show, openEditor, childJobs, list});
 bindErrors(() => view(null), reviewChanged, removeArticle);
 
-$('siteOrigin').textContent = location.origin;
-if (location.origin === $('genesisLink').origin) {
-  document.title = 'Yonder · 创世公会';
-  $('siteLabel').textContent = '创世公会';
-  $('genesisNotice').hidden = false;
-} else if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
-  $('siteLabel').textContent = '本地公会';
+function displayGuild(origin) {
+  const genesis = origin === GENESIS;
+  $('siteLabel').textContent = genesis ? '创世公会' : origin;
+  document.title = 'Yonder · ' + $('siteLabel').textContent;
+  $('genesisNotice').hidden = !genesis;
 }
 
-if (location.search === '?login') {
-  history.replaceState(null, '', location.pathname);
+function selectGuild(origin) {
+  $('apiOrigin').value = $('siteOrigin').textContent = origin;
+  $('guestLibrary').href = libraryURL('/library', origin);
+  displayGuild(origin);
+}
+selectGuild(preferred());
+$('connection').onsubmit = event => {
+  event.preventDefault();
+  run(() => selectGuild(choose($('apiOrigin').value)));
+};
+$('resetApi').onclick = () => run(() => selectGuild(choose(GENESIS)));
+
+const loginPath = new URLSearchParams(location.search).get('login');
+if (loginPath && new RegExp(`^/library(?:/${ID_PATTERN})?$`).test(loginPath)) {
+  history.replaceState(null, '', loginPath);
   $('returning').open = true;
   $('enter').textContent = '登录并重查图书馆 →';
   $('returning').scrollIntoView();
@@ -33,16 +46,16 @@ window.addEventListener('popstate', () => {
   run(() => location.pathname === '/' ? list('list') : restoreLibrary());
 });
 
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function inviteCode() {
   const random = crypto.getRandomValues(new Uint8Array(20));
-  return Array.from(random, byte => alphabet[byte % 32]).join('').match(/.{4}/g).join('-');
+  return Array.from(random, byte => INVITE_ALPHABET[byte % INVITE_ALPHABET.length]).join('').match(/.{4}/g).join('-');
 }
 
 function parseInvite(input) {
-  const raw = input.trim().replaceAll('-', '');
-  if (!/^[A-HJ-NP-Z2-9]{20}$/i.test(raw)) throw Error('请核对邀请码，或选择有效的邀请文件');
-  return raw.toUpperCase().match(/.{4}/g).join('-');
+  const raw = input.trim().replaceAll('-', '').toUpperCase();
+  const code = raw.replace(/(.{4})(?=.)/g, '$1-');
+  if (!new RegExp(`^${INVITE_PATTERN}$`).test(code)) throw Error('请核对邀请码，或选择有效的邀请文件');
+  return code;
 }
 
 window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
@@ -70,7 +83,10 @@ $('join').onsubmit = event => {
     const invite = parseInvite($('code').value);
     const name = $('nickname').value.trim();
     if (!candidate) {
-      candidate = await createMember($('newPassword').value);
+      const origin = preferred();
+      if ($('apiOrigin').value !== origin) throw Error('请先切换到要加入的公会');
+      candidate = await createMember($('newPassword').value, origin);
+      $('connection').inert = true;
       $('newPassword').readOnly = true;
       $('verifyKey').hidden = $('redownload').hidden = false;
       $('register').textContent = '核对凭证并加入公会';
@@ -93,8 +109,9 @@ $('login').onsubmit = event => {
   event.preventDefault();
   run(async () => {
     const value = await readFile('key');
-    await openSession(value, $('password').value);
-    return enter();
+    const origin = await openSession(value, $('password').value);
+    await enter();
+    displayGuild(origin);
   });
 };
 

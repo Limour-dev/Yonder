@@ -1,4 +1,4 @@
-import {CHUNK_BYTES, MAX_BODY, ORIGINAL_FIELDS} from './api-generated.js';
+import {CHUNK_BYTES, ID_PATTERN, MAX_BODY, ORIGINAL_FIELDS} from './api-generated.js';
 
 // References are attached to the destination object. Never expose a partial read.
 export async function complete(read, page) {
@@ -32,7 +32,7 @@ export async function complete(read, page) {
 }
 
 export function receipt(value) {
-  if (typeof value?.event_id !== 'string' || !/^[0-7][0-9a-f]{15}$/.test(value.event_id) ||
+  if (typeof value?.event_id !== 'string' || !new RegExp(`^${ID_PATTERN}$`).test(value.event_id) ||
       value.event_id === '0000000000000000') throw Error('未收到有效收据');
   return value;
 }
