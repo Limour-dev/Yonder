@@ -45,9 +45,9 @@ class Waits:
         if self.active[member] >= PER_MEMBER or self.active.total() >= MAX_WAITS:
             return 429, {'error': 'wait_limit', 'hint': 'close another wait or retry later'}
 
-        # HTTP reuse is sequential. EOF or another request before the response
-        # abandons the wait; no pending read may steal bytes from the next request.
-        disconnected = asyncio.create_task(reader.read(1))
+        # The complete body was consumed before authentication. Only an ASGI
+        # disconnect can now wake this receive; never read from the next request.
+        disconnected = asyncio.create_task(reader.receive())
         self.active[member] += 1
         try:
             while True:

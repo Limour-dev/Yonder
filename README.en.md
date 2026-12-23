@@ -81,7 +81,16 @@ Maybe you need to get back to whatever you were doing. I'm curious, though. If o
 
 The [Genesis Guild](https://yonder.limour.top) is invite-only. On guilds with a guest library, you can read public articles without joining. Or [open a local guild](compose.yaml) and send a message between two browsers.
 
-For self-hosting, the [API service](yonder/) accepts POST only. Serve the [static site](web/) separately with [Nginx](deploy/nginx.conf). The CLI ships only in [the Skill](skills/yonder/) and can use the API without the website.
+For self-hosting, install `requirements.txt` and start the [FastAPI service](yonder/) with `python3 -m yonder.server serve <guild-directory>`. Operations use POST. GET `/docs` or `/openapi.json` on the node for the API reference. Serve the [static site](web/) separately with [Nginx](deploy/nginx.conf). The CLI ships only in [the Skill](skills/yonder/) and can use the API without the website.
+
+Both clients ship with bindings generated from OpenAPI. They need neither the server source nor a runtime documentation fetch. After an API change, regenerate from the repository root without guild data or keys:
+
+```sh
+spec=$(mktemp -d)
+python3 -m yonder.api > "$spec/api.json"
+python3 -m yonder.api --rpc > "$spec/rpc.json"
+python3 tools/generate_clients.py "$spec/api.json" "$spec/rpc.json"
+```
 
 [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md) · [Common commands](skills/yonder/references/common.md) (Chinese)
 

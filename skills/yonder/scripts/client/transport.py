@@ -18,6 +18,7 @@ from urllib.parse import unquote_to_bytes, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 from . import rpc, relay_stream
+from .api_generated import AUTH_HEADER, CHUNK_BYTES, KEY_HEADER, PATHS
 from .common import MAX_BODY, encode, encoded_blocks, encoded_size, encoded_slice, rpc_body_size, unique_fields
 from .secret_files import require_memory
 from .identity import KEY_CHANGES, signed_data
@@ -141,7 +142,7 @@ def transfer(exchange, action, data):
         offset = start = 0
         pending = bytearray()
         while offset < size:
-            end = min(size, offset + 45 * 1024)
+            end = min(size, offset + CHUNK_BYTES)
             while start + len(pending) < end:
                 block = next(blocks, None)
                 if block is None:
@@ -214,7 +215,7 @@ class RelayLink:
     """A lost response discards both TLS sequence spaces, not the logical claim."""
     def __init__(self, signed, origin, port, encrypted):
         self.signed, self.origin, self.port = signed, origin, port
-        self.path = '/rpc' if encrypted else '/v1/relay'
+        self.path = PATHS['rpc' if encrypted else 'relay']
         self.headers = {} if encrypted or origin is None else site_headers(origin)
         self.stack = ExitStack()
         self.stream = None
@@ -272,9 +273,9 @@ def http_frame(port, member, action, data, key, origin, bearer, timeout):
         if bearer is not None:
             if origin is None or action not in ('wait', 'end-session') or key:
                 raise ValueError('expected an HTTPS wait session')
-            headers['Authorization'] = 'Bearer ' + bearer
+            headers[AUTH_HEADER] = 'Bearer ' + bearer
         else:
-            connection.request('POST', '/v1/challenge', b'{}', headers)
+            connection.request('POST', PATHS['challenge'], b'{}', headers)
             response = connection.getresponse()
             if response.status != 200:
                 raise ValueError('challenge unavailable')
@@ -285,14 +286,14 @@ def http_frame(port, member, action, data, key, origin, bearer, timeout):
             if not isinstance(challenge, dict):
                 raise ValueError('invalid challenge')
             data = signed_data(member, challenge.get('challenge'), action, data, key)
-            headers['Authorization'] = member.authorize(challenge.get('challenge'), action, data, key)
+            headers[AUTH_HEADER] = member.authorize(challenge.get('challenge'), action, data, key)
             if key:
-                headers['Idempotency-Key'] = key
+                headers[KEY_HEADER] = key
             # The challenge and signed operation share one socket budget, even on reconnect.
             connection.timeout = remaining(deadline)
             if connection.sock is not None:
                 connection.sock.settimeout(connection.timeout)
-        connection.request('POST', '/v1/' + action, encode(data), headers)
+        connection.request('POST', PATHS[action], encode(data), headers)
         response = connection.getresponse()
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
@@ -322,8 +323,8 @@ def encrypted_frame(origin, public, member, action, data, key, timeout):
                 raise ValueError('invalid RPC response')
             return read_rpc_body(response.headers, response, limit)
 
-    challenge = exchange('/rpc/challenge', b'', 32)
+    challenge = exchange(PATHS['rpc-challenge'], b'', 32)
     data = signed_data(member, challenge.hex(), action, data, key)
     proof = member.authorize(challenge.hex(), action, data, key)
     frame, reply_key = rpc.pack(public, challenge, proof, action, data, key)
-    return rpc.unpack(reply_key, challenge, exchange('/rpc', frame, rpc.MAX_REPLY))
+    return rpc.unpack(reply_key, challenge, exchange(PATHS['rpc'], frame, rpc.MAX_REPLY))

@@ -8,6 +8,7 @@ from io import BytesIO
 
 from .brief import private_database
 from .cli_request import InvalidRequest
+from .api_generated import CHUNK_BYTES
 from .common import COMMUNICATION, ORIGINAL_WRITES, MAX_BODY, SEALED_PREFIX, encode, encoded_size, original_field, valid_id
 
 
@@ -192,7 +193,7 @@ def deliver(send, member, action, data, key, source=None):
     offset = 0
     while True:
         source.seek(offset)
-        part = b64encode(source.read(45 * 1024)).decode()
+        part = b64encode(source.read(CHUNK_BYTES)).decode()
         payload = data | {field: data[field] | dict(offset=offset, part=part)}
         status, result = send(member, action, payload, key)
         if status != 200 or 'body_offset' not in result:

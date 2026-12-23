@@ -37,6 +37,8 @@ class GuildServer:
         waits = Waits()
         self.endpoints = Endpoints(waits, receiver, https_proxy=https_proxy, outcome=self.outcome,
                                    receive_packet=self.receive_packet, guest_read=self.guest_read)
+        from .api import create_app
+        self.app = create_app(self.endpoints, encrypted=receiver is not None)
         self.directory = directory
         self.writer = asyncio.Lock()
         self.relays = Relays()
@@ -113,8 +115,10 @@ class GuildServer:
             raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
         if report['as_of'] < report['outages']['clock_floor']:
             raise ValueError('clock precedes last event or resumption')
-        clients = Connections(self.endpoints.dispatch)
-        listener = await asyncio.start_server(clients, bind, port, start_serving=False)
+        clients = Connections(self.app)
+        # Build FastAPI's schema cache off-loop before accepting long polls.
+        await asyncio.to_thread(self.app.openapi)
+        listener = await clients.bind(bind, port)
         try:
             settled = await self.scan(outage_start=outage_start)  # fail closed before accepting any requests
             await listener.start_serving()
@@ -126,7 +130,7 @@ class GuildServer:
             await self.scan_periodically(settled)
         finally:
             listener.close()
-            clients.stop()
+            await clients.stop()
             await asyncio.to_thread(self.worker.shutdown)
             await listener.wait_closed()
 

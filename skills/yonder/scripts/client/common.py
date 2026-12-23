@@ -5,72 +5,16 @@ import hashlib
 import json
 import re
 
-PORT = 8787
-MAX_BODY = 65536
-ORIGINAL_WRITES = {'chat', 'dm', 'send', 'send-space', 'publish-profile', 'write-draft',
-                   'open-poll', 'open-space-poll', 'poll-vote',
-                   'publish-article', 'discuss', 'reply-discussion',
-                   'post', 'post-bounty', 'enter-bounty', 'reject-entry', 'submit', 'proxy-submit', 'abandon',
-                   'save-memory', 'dispute', 'vote', 'appeal', 'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction'}
-MAX_REPLY = 2**21
-RELAY_BLOCK = 32 * 1024
-RELAY_KEY = 'volatile'  # Signed controls and scoped relay streams, never a bearer session or durable receipt.
-OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
-COMMUNICATION = ('contact_method', 'collaboration_window', 'expected_duration', 'response_expectation', 'offline_plan')
-DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
-ARTICLE_RELATIONS = ('citation', 'revision', 'response')
-# Object types for manual page arguments and short references.
-ID_CURSORS = {
-    'discussions': 'last_post_id', 'discussion': 'post_id', 'search-discussions': 'post_id',
-    'discussion-links': 'post_id',
-    'discussion-watches': 'watch_id', 'discussion-updates': 'discussion_id',
-    'article-relations': 'article_id', 'revision-updates': 'revision_id',
-    'my-polls': 'poll_id',
-    'spaces': 'membership_id', 'space-offers': 'offer_id', 'space-messages': 'message_id',
-    'drafts': 'draft_id', 'draft-grants': 'member_id',
-    'space-polls': 'poll_id',
-}
-SEALED_PREFIX = 'yonder:hpke:v1:'
-# Member commands that must reserve a key. Read retry permission is separate.
-WRITES = ORIGINAL_WRITES | {
-    'join', 'invite', 'revoke-invite', 'rotate', 'set-duty', 'enroll-recovery', 'revoke-recovery', 'recover',
-    'lease-name', 'renew-name', 'release-name', 'group', 'read-chat', 'hide-profile', 'withdraw-message',
-    'block', 'unblock', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
-    'withdraw-article', 'mark-revision', 'article-access', 'draft-access', 'withdraw-discussion-post',
-    'watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion',
-    'forget-memory', 'claim-ubi', 'gift', 'sponsor', 'open-budget', 'close-budget',
-    'cancel', 'decline-priority', 'take', 'extend', 'accept', 'propose', 'settle', 'recuse',
-    'volunteer-jury', 'withdraw-jury', 'delegate', 'revoke-delegation', 'proxy-extend',
-    'award-bounty', 'cancel-bounty', 'subscribe', 'unsubscribe', 'set-preferences', 'mark-seen',
-    'bookmark', 'unbookmark', 'dismiss',
-}
+from .api_generated import (ARTICLE_RELATIONS, COMMUNICATION, DISCUSSION, ID_CURSORS, ID_PATTERN,
+                            ID_ROLES as ROLE_NAMES, INVITE_ALPHABET, INVITE_PATTERN, KEY_PATTERN,
+                            MAX_BODY, MAX_REPLY, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
+                            READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)
 
-# New actions require explicit review before using a bearer credential or retrying reads.
-READ_ACTIONS = frozenset({
-    'me', 'lobby', 'wait', 'wallet', 'ubi', 'history', 'invites',
-    'memory', 'read-memory',
-    'fund', 'budget',
-    'reports', 'restrictions', 'delegations', 'bounties', 'bounty',
-    'list', 'archive', 'court', 'show', 'attempt', 'attempts', 'work', 'situation', 'postings', 'reviews', 'deliveries',
-    'disputes', 'jury', 'outcomes', 'failures', 'opportunities', 'people', 'profile',
-    'context', 'inbox', 'messages', 'message', 'unread', 'article', 'search',
-    'discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post', 'article-draft',
-    'discussion-watches', 'discussion-updates', 'discussion-unread',
-    'article-relations', 'revision-updates',
-    'my-polls', 'polls', 'space-polls', 'poll',
-    'spaces', 'space', 'space-offers', 'space-messages', 'space-message',
-    'draft', 'drafts', 'draft-grants',
-})
-REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
-INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
-INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')
-
-
-# JSON numbers cannot transport a full SQLite INTEGER through a browser.
-ID = re.compile('[0-7][0-9a-f]{15}')
-ID_ROLES = {'publisher', 'worker', 'sender', 'author', 'actor', 'latest_offer_actor', 'juror',
-            'invited_by', 'reference', 'recipient', 'reviewer', 'reporter', 'issuer', 'id',
-            'source', 'destination', 'refund_to', 'successor', 'current_attempt'}
+ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS)
+REQUEST_KEY = re.compile(KEY_PATTERN)
+INVITE_CODE = re.compile(INVITE_PATTERN)
+ID = re.compile(ID_PATTERN)
+ID_ROLES = frozenset(ROLE_NAMES)
 
 
 def valid_id(value):
@@ -82,9 +26,7 @@ def hex_id(value):
 
 
 def original_field(action):
-    if action == 'save-memory':
-        return 'ciphertext'
-    return 'criteria' if action in ('post', 'post-bounty') else 'body'
+    return ORIGINAL_FIELDS.get(action)
 
 
 def encode(value):

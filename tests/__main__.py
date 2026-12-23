@@ -17,7 +17,8 @@ MODULES = {p.relative_to(ROOT).as_posix(): '.'.join(p.relative_to(ROOT).with_suf
            for p in (ROOT / 'tests').rglob('test*.py')}
 ALL = set(MODULES.values())
 CONTAINER = {'Dockerfile', '.dockerignore', 'compose.yaml', 'requirements.docker.lock', 'tests/integration/compose_smoke.py'}
-CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies', 'tests.web.test_dependencies'}
+CONTRACTS = {'tests.api.test_dependencies', 'tests.skills.test_dependencies', 'tests.web.test_dependencies',
+             'tests.integration.test_openapi.Contract'}
 AGENT_JOURNEY = 'tests.skills.test_agent_cooperation'
 RESIDENT = 'tests.skills.test_resident'
 BUNDLE = {RESIDENT + '.InstalledResident'}
@@ -53,6 +54,10 @@ IMPACT = {
     'yonder/relay.py': {AGENT_JOURNEY, 'tests.api.test_service', 'tests.integration.test_identity'},
     'skills/yonder/scripts/client/wait_client.py': {'tests.skills.test_wait_client', AGENT_JOURNEY, RESIDENT},
     'yonder/httpd.py': CLIENTS,
+    'yonder/api.py': CLIENTS | {'tests.integration.test_openapi'},
+    'yonder/contract.py': CLIENTS | {'tests.integration.test_openapi'},
+    'tools/generate_clients.py': CONTRACTS,
+    'skills/yonder/scripts/client/api_generated.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }
 
@@ -126,7 +131,7 @@ def direct(path):
     if path.startswith('tests.') and '.test_' in path and '/' not in path:
         return {path}
     if web(path):
-        return {WEB, 'tests.web.test_dependencies'}
+        return {WEB, 'tests.web.test_dependencies', 'tests.integration.test_openapi.Contract'}
     if path in IMPACT:
         return IMPACT[path]
     if path in CALLERS:
@@ -225,7 +230,7 @@ def main(argv=None):
     if inputs.intersection(CONTAINER):
         print('Optional container drill (not run): python3 -m tests.integration.compose_smoke', file=sys.stderr)
     if inputs.intersection({'tests/integration/capacity.py', 'tests/integration/discovery_load.py', 'tests/integration/wal.py',
-                           'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
+                           'yonder/api.py', 'yonder/server.py', 'yonder/endpoints.py', 'yonder/httpd.py', 'yonder/store.py'}):
         print('Optional capacity drill (not run): python3 -m tests.integration.capacity --help', file=sys.stderr)
     causes = {name: {'--all'} for name in ALL} if args.all else reasons(paths, args.domain)
     targets = partition(causes, args.layer)

@@ -1,2 +1,7 @@
 # Member signatures, optional HPKE body encryption and encrypted RPC.
 cryptography==49.0.0
+
+# Node only. The standalone Skill has its own requirements.
+fastapi==0.135.4
+fastapi-offline==1.7.7
+uvicorn==0.44.0

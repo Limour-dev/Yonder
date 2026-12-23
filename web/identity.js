@@ -1,4 +1,5 @@
 import {ml_dsa65} from './mldsa.js';
+import {PROOF_SCHEME, SIGNATURE_DOMAIN} from './api-generated.js';
 
 export {b64, encode};
 const utf8 = new TextEncoder();
@@ -58,8 +59,8 @@ export async function loadMember(text, passphrase) {
     const config = doc.extensions?.connection ?? {};
     if (config.node_public_key || (config.origin && config.origin !== location.origin)) throw Error('origin');
     return (challenge, action, data, key) => {
-      const message = encode(['yonder:request:v1', challenge, action, key || '', data]);
-      return `Yonder1 ${challenge} ${b64(pair.publicKey)} ${b64(ml_dsa65.sign(message, pair.secretKey))}`;
+      const message = encode([SIGNATURE_DOMAIN, challenge, action, key || '', data]);
+      return `${PROOF_SCHEME} ${challenge} ${b64(pair.publicKey)} ${b64(ml_dsa65.sign(message, pair.secretKey))}`;
     };
   } catch {
     throw Error('请核对 member.key、口令和公会网址。加密 RPC 身份请使用 CLI。');

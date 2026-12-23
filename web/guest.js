@@ -1,6 +1,7 @@
 // The guest page never loads credentials or starts the member client.
 import {$, text} from './ui.js';
 import {articleBody, copyLink} from './reader.js';
+import {PATHS} from './api-generated.js';
 
 // A history restore can skip HTTP even with no-store. Recheck grants on return.
 window.addEventListener('pagehide', () => {
@@ -18,7 +19,7 @@ search.onsubmit = event => {
 };
 
 async function query(action, data) {
-  const send = () => fetch('/v1/guest-' + action, {
+  const send = () => fetch(PATHS['guest-' + action], {
     method: 'POST', credentials: 'omit', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
   });
   let response = await send();

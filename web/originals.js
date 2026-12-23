@@ -1,3 +1,5 @@
+import {CHUNK_BYTES, MAX_BODY, ORIGINAL_FIELDS} from './api-generated.js';
+
 // References are attached to the destination object. Never expose a partial read.
 export async function complete(read, page) {
   async function fill(item) {
@@ -36,8 +38,8 @@ export function receipt(value) {
 }
 
 export async function deliver(send, action, data, key, progress) {
-  const field = action === 'post' ? 'criteria' : 'body';
-  if (typeof data[field] !== 'string' || new Blob([JSON.stringify(data)]).size <= 65536) {
+  const field = ORIGINAL_FIELDS[action];
+  if (typeof data[field] !== 'string' || new Blob([JSON.stringify(data)]).size <= MAX_BODY) {
     return receipt(await send(action, data, key));
   }
   const bytes = new TextEncoder().encode(data[field]);
@@ -45,7 +47,7 @@ export async function deliver(send, action, data, key, progress) {
   const sha256 = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   let offset = 0;
   while (true) {
-    const part = btoa(String.fromCharCode(...bytes.subarray(offset, offset + 45 * 1024)));
+    const part = btoa(String.fromCharCode(...bytes.subarray(offset, offset + CHUNK_BYTES)));
     const result = await send(action, {...data, [field]: {bytes: bytes.length, sha256, offset, part}}, key);
     if (!Object.hasOwn(result, 'body_offset')) return receipt(result);
     const next = result.body_offset;

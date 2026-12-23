@@ -130,8 +130,8 @@ class Traffic:
 
 async def load(app, visitors, publisher, args, receipts):
     reads, writes = Traffic(), Traffic()
-    clients = Connections(app.endpoints.dispatch)
-    listener = await asyncio.start_server(clients, '127.0.0.1', 0, start_serving=False)
+    clients = Connections(app.app)
+    listener = await clients.bind('127.0.0.1', 0)
     address = listener.sockets[0].getsockname()
 
     async def visit(i, reader, member):
@@ -165,7 +165,7 @@ async def load(app, visitors, publisher, args, receipts):
                     await app.done.wait()
                 app.writer.scanner.cancel()
         finally:
-            clients.stop()
+            await clients.stop()
 
     batches = [dict(count=n, lag_ms=round((returned - app.deadline) * 1000, 3),
                     wait_ms=round((scan.acquired - scan.waiting) * 1000, 3))

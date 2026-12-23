@@ -8,11 +8,8 @@ from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PrivateKey
 from .common import MAX_BODY, encode, unique_fields
 from .identity import b64, unpack
 from .sealed import suite
-
-HEADER = 'Yonder-Relay'
-LIMIT = MAX_BODY + 4096
-INFO = b'yonder:relay:tls13:psk:'
-OPERATIONS = ('push', 'probe', 'pull')
+from .api_generated import (RELAY_HEADER as HEADER, RELAY_INFO as INFO, RELAY_LIMIT as LIMIT,
+                            STREAM_OPERATIONS as OPERATIONS)
 
 
 class Stream:

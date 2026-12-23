@@ -5,12 +5,9 @@ import json
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .api_generated import MAX_FRAME, REQUEST, RESPONSE
 from .common import MAX_BODY, MAX_REPLY, encode
 from .sealed import suite
-
-REQUEST = b'yonder:rpc:v1:request:'
-RESPONSE = b'yonder:rpc:v1:response:'
-MAX_FRAME = MAX_BODY + 9216  # HPKE envelope plus member public key and signature
 
 
 def pack(public, challenge, proof, action, data, key):

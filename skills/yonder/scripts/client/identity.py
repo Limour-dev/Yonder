@@ -14,6 +14,7 @@ from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from .api_generated import KEY_CHANGES, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .common import encode, unique_fields
 from .secret_files import private_file
 
@@ -39,10 +40,7 @@ def fingerprint(public):
 def message(challenge, action, data, key):
     if not isinstance(challenge, str) or not re.fullmatch('[0-9a-f]{64}', challenge):
         raise ValueError('invalid challenge')
-    return encode(['yonder:request:v1', challenge, action, key, data])
-
-
-KEY_CHANGES = {'rotate', 'enroll-recovery', 'recover'}
+    return encode([SIGNATURE_DOMAIN, challenge, action, key, data])
 
 
 def signed_data(member, challenge, action, data, key):
@@ -123,7 +121,7 @@ class Member:
 
     def authorize(self, challenge, action, data, key):
         sig = self.signing.sign(message(challenge, action, data, key))
-        return f'Yonder1 {challenge} {b64(self.public)} {b64(sig)}'
+        return f'{PROOF_SCHEME} {challenge} {b64(self.public)} {b64(sig)}'
 
     def binding(self):
         # Detect corruption of either seed or connection settings. Not protection

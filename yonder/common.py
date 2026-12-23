@@ -212,8 +212,8 @@ def encoded_slice(value, offset=0, limit=0):
 
 def rpc_body_size(headers, limit):
     """Both HTTP peers require one length-delimited, untransformed binary body."""
-    lengths = headers.get_all('Content-Length', [])
-    if (len(headers.get_all('Content-Type', [])) != 1 or
+    lengths = headers.getlist('Content-Length')
+    if (len(headers.getlist('Content-Type')) != 1 or
             headers['Content-Type'].lower() != 'application/octet-stream' or
             'Transfer-Encoding' in headers or 'Content-Encoding' in headers or
             len(lengths) != 1 or not re.fullmatch('[0-9]+', lengths[0])):

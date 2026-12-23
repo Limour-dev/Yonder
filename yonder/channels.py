@@ -58,7 +58,7 @@ class Channels:
 
     async def stream_post(self, headers, reader):
         try:
-            [name] = headers.get_all(relay_stream.HEADER, [])
+            [name] = headers.getlist(relay_stream.HEADER)
             size = rpc_body_size(headers, relay_stream.LIMIT)
             channel = self.channels.get(name)
             if not channel or channel.expires <= monotonic():

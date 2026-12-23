@@ -745,7 +745,8 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
         if pages < (2 if len(expected) > PAGE_SIZE else 1):
             raise RuntimeError('insufficient pagination samples')
 
-    listener = await asyncio.start_server(Connections(app.endpoints.dispatch), '127.0.0.1', 0, start_serving=False)
+    connections = Connections(app.app)
+    listener = await connections.bind('127.0.0.1', 0)
     async with listener:
         settled = await GuildServer.scan(app)  # startup scan, not part of the periodic samples
         if settled or time.monotonic() >= app.deadline:
@@ -779,6 +780,7 @@ async def load(app, publisher, task, readers, lobby_load, *, writer_handle, init
                     await app.done.wait()
                     app.writer.scanner.cancel()
                 release.set()  # don't queue the last visits behind a burst of 32 slow clients
+    await connections.stop()
 
     if not reads or len(writes) < 2 or len(writes) != len(app.writer.writes):
         raise RuntimeError('missing requests or lock samples')

@@ -9,9 +9,9 @@ RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the 
 def client_address(peer, headers, trusted_proxy):
     # Only use a single address overwritten by the configured TLS terminator.
     # Missing or ambiguous forwarding shares the proxy's own budget.
-    if trusted_proxy and headers.get_all('X-Forwarded-Proto') == ['https']:
+    if trusted_proxy and headers.getlist('X-Forwarded-Proto') == ['https']:
         try:
-            [value] = headers.get_all('X-Forwarded-For', [])
+            [value] = headers.getlist('X-Forwarded-For')
             if '%' not in value and len(value) <= 45:
                 address = ip_address(value)
                 return str(getattr(address, 'ipv4_mapped', None) or address)

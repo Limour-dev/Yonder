@@ -9,6 +9,9 @@ from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from .common import encode
 
+PROOF_SCHEME = 'Yonder1'
+SIGNATURE_DOMAIN = 'yonder:request:v1'
+
 
 def b64(raw):
     return base64.b64encode(raw).decode('ascii')
@@ -28,13 +31,13 @@ def fingerprint(public):
 def message(challenge, action, data, key):
     if not isinstance(challenge, str) or not re.fullmatch('[0-9a-f]{64}', challenge):
         raise ValueError('invalid challenge')
-    return encode(['yonder:request:v1', challenge, action, key, data])
+    return encode([SIGNATURE_DOMAIN, challenge, action, key, data])
 
 
 def verify(proof, challenge, action, data, key):
     try:
         scheme, nonce, public, signature = proof.split(' ')
-        if scheme != 'Yonder1' or nonce != challenge:
+        if scheme != PROOF_SCHEME or nonce != challenge:
             raise ValueError('wrong challenge')
         raw = unpack(public, 1952)
         verifier = mldsa.MLDSA65PublicKey.from_public_bytes(raw)

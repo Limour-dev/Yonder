@@ -15,13 +15,13 @@ from .store import Problem
 
 
 def allowed_origin(headers, trusted_proxy):
-    if len(headers.get_all('Host', [])) != 1:
+    if len(headers.getlist('Host')) != 1:
         return False
     host = headers['Host']
-    origins = headers.get_all('Origin', [])
+    origins = headers.getlist('Origin')
     if trusted_proxy and 'X-Forwarded-Proto' in headers:
         # The proxy terminates TLS and overwrites this field, never appends to it.
-        if headers.get_all('X-Forwarded-Proto') != ['https']:
+        if headers.getlist('X-Forwarded-Proto') != ['https']:
             return False
         if not re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host):
             return False
@@ -47,39 +47,38 @@ class Endpoints:
         self.streams = Channels(self.outcome)
         self.guest_limits = Buckets(24, 8)
 
-    async def dispatch(self, method, path, headers, reader, peer):
+    async def post(self, action, request):
+        headers = request.headers
+        peer = request.client.host if request.client else ''
         trusted_proxy = peer == self.https_proxy
         address = client_address(peer, headers, trusted_proxy)
-        if method == 'POST' and relay_stream.HEADER in headers:
+        if relay_stream.HEADER in headers:
             if not self.streams.stream_addresses.allow(address):
                 return 429, BINARY, b''
             if self.receiver is not None:
-                if path != '/rpc' or 'Origin' in headers:
+                if action != 'rpc' or 'Origin' in headers:
                     return 403, BINARY, b''
-            elif path != '/v1/relay' or not allowed_origin(headers, trusted_proxy):
+            elif action != 'relay' or not allowed_origin(headers, trusted_proxy):
                 return 403, BINARY, b''
-            return await self.streams.stream_post(headers, reader)
-        challenge = '/rpc/challenge' if self.receiver is not None else '/v1/challenge'
-        budget = self.challenge_limits if method == 'POST' and path == challenge else self.request_limits
+            return await self.streams.stream_post(headers, request)
+        budget = self.challenge_limits if action in ('challenge', 'rpc-challenge') else self.request_limits
         if not budget.allow(address):
             if self.receiver is not None:
                 return 429, BINARY, b''
-            return 429, 'application/json; charset=utf-8', encode(RATE_LIMITED)
-        if method != 'POST':
-            return 405, 'text/plain', b'Method not allowed'
+            return 429, 'application/json', encode(RATE_LIMITED)
         if self.receiver is not None:
-            return await self.encrypted_post(path, headers, reader)
+            return await self.encrypted_post(action, headers, request)
         try:
-            status, result = await self.plain_post(path, headers, reader, trusted_proxy, address)
+            status, result = await self.plain_post(action, headers, request, trusted_proxy, address)
         except Problem as err:
             status, result = err.status, {'error': err.code, 'hint': err.hint}
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
 
-    async def encrypted_post(self, path, headers, reader):
+    async def encrypted_post(self, operation, headers, reader):
         try:
-            if 'Origin' in headers or path not in ('/rpc/challenge', '/rpc'):
+            if 'Origin' in headers:
                 raise ValueError('invalid RPC')
-            if path == '/rpc/challenge':
+            if operation == 'rpc-challenge':
                 rpc_body_size(headers, 0)
                 challenge = await asyncio.to_thread(self.receiver.challenge)
                 if challenge is None:
@@ -93,13 +92,12 @@ class Endpoints:
         status, result = await self.admit(handle, action, data, key, reader)
         return 200, BINARY, await asyncio.to_thread(rpc.reply, reply_key, challenge, status, result)
 
-    async def plain_post(self, path, headers, reader, trusted_proxy, address):
+    async def plain_post(self, action, headers, reader, trusted_proxy, address):
         if not allowed_origin(headers, trusted_proxy):
             raise Problem('forbidden', 'use an allowed address and matching origin', 403)
-        if not path.startswith('/v1/'):
-            raise Problem('not_found', 'use /v1/<action>', 404)
-        if (headers.get_content_type() != 'application/json' or 'Transfer-Encoding' in headers or
-                len(headers.get_all('Content-Length', [])) != 1 or
+        if (len(headers.getlist('Content-Type')) != 1 or
+                headers['Content-Type'].partition(';')[0].strip().lower() != 'application/json' or
+                'Transfer-Encoding' in headers or len(headers.getlist('Content-Length')) != 1 or
                 not re.fullmatch('[0-9]+', headers['Content-Length'])):
             raise Problem('invalid_request', 'send length-delimited JSON')
         try:
@@ -110,19 +108,18 @@ class Endpoints:
             data = await asyncio.to_thread(decode_json, raw)
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
-        if path == '/v1/challenge':
+        if action == 'challenge':
             nonce = self.challenges.challenge()
             if nonce is None:
                 raise Problem('busy', 'retry later', 503)
             return 200, {'challenge': nonce.hex()}
-        action = path[4:]
         if action in ('guest-catalogue', 'guest-article'):
             if not self.guest_limits.allow(address):
                 return 429, RATE_LIMITED
             return await self.guest_read(action, data)
         try:
-            [auth] = headers.get_all('Authorization', [])
-            [key] = headers.get_all('Idempotency-Key', [''])
+            [auth] = headers.getlist('Authorization')
+            [key] = headers.getlist('Idempotency-Key') or ['']
             read = action in READ_ACTIONS and action not in WRITES and not key
             if auth.startswith('Bearer '):
                 discard = action == 'end-session' and data == {} and not key
