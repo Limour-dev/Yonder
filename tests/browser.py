@@ -5,7 +5,6 @@ TASKS = {'child-review', 'realtime'}
 PAGES = {
     'chat': CHAT,
     'live-chat': CHAT,
-    'relay': CHAT,
     'market': TASKS,
     'tasks': TASKS,
 }

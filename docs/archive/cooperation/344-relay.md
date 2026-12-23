@@ -17,7 +17,7 @@
 ## H3 · 两端显式操作
 
 - [CLI](../../../yonder/relay_client.py)和随包 Skill 提供 `relay list/put/take/revoke`。仅在原进程自动接续；不走只读重试、短码渲染或本机进度。旧的 Skill 工作换手主题改用 `help work-relay`，`help relay` 也指向它。上传检查源文件是否变化；下载先独占创建用户指定的新文件，检查块与整份摘要，失败清理。另用 1 MiB 上限文件核对父目录链接被拒绝且不占用领取，正常接收后逐字节相同。
-- [网页](../../../yonder/web/relay.js)仅在双人私聊中折叠显示，查清单和选择文件均不触发传输。确认领取后才在内存中组装，校验完成后以固定二进制文件名请求保存，不内联、不自动续传。[Firefox 与 Skill 双向演练](../../../tests/web-smoke/realtime.mjs)包括多块、零字节字符和脚本样文本。
+- 当时的网页私聊曾支持显式收发，Firefox 与 Skill 双向演练覆盖多块、零字节字符和脚本样文本。网页入口已移除，现行用法见 [CLI 与 Skill 收发文件](../../quickstart/chat.md#一次性文件中转)。
 
 ## 验证与限制
 

@@ -1,7 +1,6 @@
 import {$, text} from './ui.js';
 import {api, hold, member, notice, originals, preview, remember, run, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
-import {relayPanel} from './relay.js';
 import {view} from './account.js';
 import {openEditor, show} from './tasks.js';
 
@@ -218,7 +217,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('groupForm').reset();
   $('messages').replaceChildren();
   $('messages').scrollTop = 0;
-  $('proposal').replaceChildren(relayPanel(recipient));
+  $('proposal').replaceChildren();
   const context = $('contactContext');
   context.replaceChildren();
   if (origin) {

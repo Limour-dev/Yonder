@@ -13,9 +13,9 @@ const workStates = {open: states.open, working: states.working, pending_timeout:
   abandoned: '主动放弃', timed_out: '已超时'};
 const offerStates = {incoming: '对方已提案，待回应', outgoing: '我已提案，等待对方回应', no_offer: '暂无和解方案'};
 
-function download(filename, value, newline = true) {
+function download(filename, value) {
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([value, newline ? '\n' : ''], {type: 'application/octet-stream'}));
+  link.href = URL.createObjectURL(new Blob([value, '\n'], {type: 'application/octet-stream'}));
   link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);

@@ -122,7 +122,7 @@ async function api(action, data = {}, key) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
   let {response, result} = await session.request(action, data, key, signal);
-  if (response.status === 429 && ('evidence_id' in data || action === 'relay' || data.body?.part || data.criteria?.part || 'body_offset' in data)) {
+  if (response.status === 429 && ('evidence_id' in data || data.body?.part || data.criteria?.part || 'body_offset' in data)) {
     await new Promise(resolve => setTimeout(resolve, 250));
     ({response, result} = await session.request(action, data, key, signal));
   }
