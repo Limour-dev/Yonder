@@ -17,6 +17,8 @@ Keep each thing in the one place that expresses it best.
 - **Git preserves history.** Explain why a change was made in the commit message. Do not keep a separate session log or maintain a numbered series of decisions.
 - **Documents preserve ideas.** Keep only essays, letters, research questions, and unfinished creative goals in `docs/`.
 
+For parallel API, Web and Skill work, give each agent its own worktree and a single write scope: `yonder/`, `web/` or `skills/` (and the matching `tests/api/`, `tests/web/` or `tests/skills/` when needed). Keep shared files and integration tests for integration. Use the same pinned, read-only FastAPI exports as the only inter-component contract. The API agent preserves v1 compatibility and never regenerates clients. Client agents use only their own `generate_api.py` and the exports, not a sibling checkout. See the [export commands](README.en.md).
+
 ## First principle: freedom comes first
 
 Imagine residents already living in the ideal world, fully realized. How would they naturally go about this? Could someone who thinks nothing like you still do it their own way?

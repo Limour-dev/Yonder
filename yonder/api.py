@@ -4,12 +4,13 @@ import argparse
 import json
 import sys
 
-from fastapi import Depends, FastAPI, Request, Response, Security
+from fastapi import APIRouter, Depends, FastAPI, Request, Response, Security
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.routing import APIRoute
 from fastapi.security import APIKeyHeader, HTTPBearer
 from fastapi_offline import FastAPIOffline
-from pydantic import ValidationError
 from starlette.datastructures import MutableHeaders
 from starlette.exceptions import HTTPException
 
@@ -56,30 +57,64 @@ async def node(request: Request) -> Endpoints:
     return request.app.state.endpoints
 
 
-async def public_input(request: Request, endpoints: Endpoints = Depends(node)):
-    # Limit the stream and reject duplicate keys before Pydantic sees the object.
-    action = request.scope['route'].name
-    address, trusted = endpoints.source(request)
-    data = await endpoints.json_input(action, request, address, trusted)
-    if action != 'challenge' and not endpoints.guest_limits.allow(address):
-        raise Problem(RATE_LIMITED['error'], RATE_LIMITED['hint'], 429)
-    try:
-        return contract.INPUTS[action].validate_python(data)
-    except ValidationError as exc:
-        if action == 'guest-article' and isinstance(data, dict) and 'article_id' in data and all(
-                error['loc'] == ('article_id',) for error in exc.errors()):
-            raise Problem('not_found', 'article unavailable', 404) from None
-        raise Problem('invalid_fields', 'check request fields') from None
+class PublicRequest(Request):
+    """Expose the bounded, duplicate-checked frame to FastAPI's body parser."""
+
+    def __init__(self, request, raw, data):
+        super().__init__(request.scope, request.receive)
+        self.raw, self.data = raw, data
+
+    async def body(self):
+        return self.raw
+
+    async def json(self):
+        return self.data
 
 
-async def public(request: Request, data=Depends(public_input), endpoints: Endpoints = Depends(node)):
-    action = request.scope['route'].name
-    if action == 'challenge':
-        nonce = endpoints.challenges.challenge()
-        if nonce is None:
-            raise Problem('busy', 'retry later', 503)
-        return {'challenge': nonce.hex()}
-    return await endpoints.guest_read(action, data)
+class PublicRoute(APIRoute):
+    def get_route_handler(self):
+        handle = super().get_route_handler()
+
+        async def checked(request: Request):
+            # FastAPI reads the body before dependencies. Enforce admission first.
+            endpoints = await node(request)
+            address, trusted = endpoints.source(request)
+            raw, data = await endpoints.json_input(self.name, request, address, trusted)
+            if self.name != 'challenge' and not endpoints.guest_limits.allow(address):
+                raise Problem(RATE_LIMITED['error'], RATE_LIMITED['hint'], 429)
+            try:
+                return await handle(PublicRequest(request, raw, data))
+            except RequestValidationError as exc:
+                if self.name == 'guest-article' and isinstance(data, dict) and 'article_id' in data and all(
+                        error['loc'] == ('body', 'article_id') for error in exc.errors()):
+                    raise Problem('not_found', 'article unavailable', 404) from None
+                raise Problem('invalid_fields', 'check request fields') from None
+
+        return checked
+
+
+public = APIRouter(prefix='/v1', tags=['public'], route_class=PublicRoute)
+
+
+@public.post('/challenge', operation_id='challenge')
+async def challenge(data: contract.Empty, request: Request) -> contract.Challenge:
+    """Issue a single-use challenge for a member proof."""
+    nonce = request.app.state.endpoints.challenges.challenge()
+    if nonce is None:
+        raise Problem('busy', 'retry later', 503)
+    return contract.Challenge(challenge=nonce.hex())
+
+
+@public.post('/guest-catalogue', name='guest-catalogue', operation_id='guest-catalogue')
+async def catalogue(data: contract.CatalogueQuery, request: Request) -> contract.Catalogue:
+    """Follow next_before until null, even when a search page is empty."""
+    return await request.app.state.endpoints.guest_read('guest-catalogue', data)
+
+
+@public.post('/guest-article', name='guest-article', operation_id='guest-article', response_model_exclude_unset=True)
+async def article(data: contract.ArticleQuery, request: Request) -> contract.GuestArticle:
+    """Append body chunks until next_offset is absent. Each read rechecks guest access."""
+    return await request.app.state.endpoints.guest_read('guest-article', data)
 
 
 proof = APIKeyHeader(name='Authorization', scheme_name='MemberProof', auto_error=False,
@@ -152,11 +187,13 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
     app.state.endpoints = endpoints
     errors = ({'default': {'description': 'Rejected frame (empty body)'}} if encrypted else
               {code: {'model': contract.Error} for code in (400, 401, 403, 404, 409, 413, 429, 503, 'default')})
+    if not encrypted:
+        app.include_router(public, responses=errors)
+    # Signed inputs must survive unchanged through verification. Describe their
+    # wire schemas explicitly instead of coercing the body before authentication.
     for action, path in contract.routes(encrypted):
         if encrypted:
             handler, tag = encrypted_frame, 'encrypted'
-        elif action in contract.PUBLIC:
-            handler, tag = public, 'public'
         elif action == 'end-session':
             handler, tag = logout, 'session'
         elif action in READ_ACTIONS:
@@ -164,11 +201,9 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
         else:
             handler, tag = signed, 'relay' if action == 'relay' else 'write'
         app.add_api_route(path, handler, methods=['POST'], name=action, operation_id=action, tags=[tag],
-                          response_class=Response if encrypted else JSONResponse, response_model=contract.PUBLIC.get(action),
-                          response_model_exclude_unset=True, responses=errors, openapi_extra=contract.operation(action))
+                          summary=action.replace('-', ' ').capitalize(), response_class=Response if encrypted else JSONResponse,
+                          responses=errors, openapi_extra=contract.operation(action))
 
-    # Signed inputs must survive unchanged (including missing fields); using a
-    # coercing body model before verification would also lose duplicate keys.
     generate = app.openapi
 
     def openapi():

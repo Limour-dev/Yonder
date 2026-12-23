@@ -12,7 +12,10 @@ class Dependencies(unittest.TestCase):
         imports = re.compile(r'''^(?:import|export)\s+(?:[^;]*?\sfrom\s+)?['"]([^'"]+)['"]''', re.M)
         graph = {}
         for file in web.glob('*.js'):
-            targets = imports.findall(file.read_text(encoding='utf-8'))
+            source = file.read_text(encoding='utf-8')
+            if file.name != 'api-generated.js':
+                self.assertNotRegex(source, r'''['"`]/(?:v1/|rpc\b)''', file.name)
+            targets = imports.findall(source)
             for name in targets:
                 self.assertRegex(name, r'^\./[a-z0-9-]+\.js$', file.name)
             graph[file.name] = {name[2:] for name in targets}

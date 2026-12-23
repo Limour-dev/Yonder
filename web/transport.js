@@ -1,6 +1,6 @@
 // Transport owns the challenge, read session and structured frames, not the signing key.
 import {b64, encode} from './identity.js';
-import {AUTH_HEADER, CHALLENGE_PATTERN, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS, READ_ACTIONS} from './api-generated.js';
+import {AUTH_HEADER, CHALLENGE_PATTERN, CHUNK_BYTES, KEY_HEADER, MAX_BODY, PATHS, READ_ACTIONS, WRITE_ACTIONS} from './api-generated.js';
 
 async function authorize(origin, sign, action, data, key, signal) {
   const response = await post(origin, 'challenge', {}, undefined, undefined, signal);
@@ -52,7 +52,7 @@ export function memberSession({origin, sign}) {
     }
   }
   async function request(action, data, key, signal) {
-    if (!Object.hasOwn(PATHS, action) || (!key && !READ_ACTIONS.includes(action))) throw Error('无效操作');
+    if (!(key ? WRITE_ACTIONS : READ_ACTIONS).includes(action)) throw Error('无效操作');
     const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
       byte => byte.toString(16).padStart(2, '0')).join('');
     async function send(query) {

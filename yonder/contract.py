@@ -2,7 +2,7 @@
 
 from typing import Annotated, NotRequired, TypedDict
 
-from pydantic import AfterValidator, BaseModel, Field, TypeAdapter, with_config
+from pydantic import AfterValidator, BaseModel, Field, with_config
 
 from . import common, rpc, relay_stream
 from .domains import BY_ACTION
@@ -18,6 +18,10 @@ cookies from any HTTPS site or HTTP localhost/127.0.0.1. Include exactly one suc
 when using an HTTPS proxy; a non-browser client can send the API origin. Encrypted RPC rejects Origin.
 JSON is UTF-8 with unique keys, at most {common.MAX_BODY} bytes per frame. IDs are positive
 16-digit lowercase hex strings. Start member pages with before=0, then reuse next_before verbatim.
+Stop on null. `x-cursor` identifies an ID cursor's source field; otherwise treat cursors as opaque.
+`x-original` identifies the resumable text field. `x-yonder` publishes wire constants for offline
+clients. Use operationId, not the URL, component name, tag or summary, to identify an operation.
+Read only the response fields you need: visibility, requested options and continuations affect presence.
 
 Fetch a single-use challenge (valid {rpc.CHALLENGE_TTL}s) and send
 `Authorization: {PROOF_SCHEME} <challenge> <base64 public key> <base64 signature>`.
@@ -26,6 +30,9 @@ with ML-DSA-65. Sort object keys, do not escape non-ASCII. Use an empty key for 
 retry writes with the same Idempotency-Key and input but a fresh proof. For candidate_proof
 sign `{CANDIDATE_PREFIX}<operationId>` with the new key over `[old public key SHA256 hex,input without candidate_proof]`.
 Signed reads may include read_session=true; use the returned bearer token only for reads or logout.
+`expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
+On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
+`hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
 For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext is
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
@@ -39,8 +46,9 @@ merge with inline. For original_refs repeat the indicated action/query with body
 
 
 class Error(BaseModel):
-    error: str
-    hint: str | None = None
+    error: str = Field(description='Machine-readable code. New values may appear.',
+                       examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
+    hint: str | None = Field(default=None, description='Optional human-readable guidance')
 
 
 class Challenge(BaseModel):
@@ -90,16 +98,10 @@ class GuestArticle(ArticleSummary):
     next_offset: int | None = None
 
 
-PUBLIC = {'challenge': Challenge, 'guest-catalogue': Catalogue, 'guest-article': GuestArticle}
-INPUTS = {'challenge': TypeAdapter(Empty), 'guest-catalogue': TypeAdapter(CatalogueQuery),
-          'guest-article': TypeAdapter(ArticleQuery)}
-
-
 def routes(encrypted):
     if encrypted:
         return [('rpc-challenge', '/rpc/challenge'), ('rpc', '/rpc')]
-    actions = [*PUBLIC, 'end-session', *sorted(BY_ACTION)]
-    return [(action, '/v1/' + action) for action in actions]
+    return [(action, '/v1/' + action) for action in ('end-session', *sorted(BY_ACTION))]
 
 
 def ref(name):
@@ -231,8 +233,6 @@ def field(action, name, limit=None):
 
 
 def request_schema(action):
-    if action in INPUTS:
-        return INPUTS[action].json_schema()
     required = dict(BY_ACTION[action].FIELDS[action]) if action in BY_ACTION else {}
     if action == 'relay':
         required['operation'] = 8
@@ -269,23 +269,44 @@ def request_schema(action):
 # Responses are extensible projections. A continuation can omit the ordinary
 # fields, so require only the stable envelope, not conditional details.
 COUNTS = obj({'submitted': INT, 'disputed': INT})
-ACCOUNT = {'member_id': ID, 'name': TEXT, 'joined_at': TEXT, 'duties': obj({}), 'review_counts': COUNTS,
-           'delivery_counts': COUNTS, 'dispute_counts': obj({'incoming': INT, 'outgoing': INT, 'no_offer': INT}),
-           'has_accepted_task': {'type': 'boolean'}, 'jury_count': INT, 'pending_poll_count': INT, 'pending_space_count': INT}
 WALLET = {'available_g': INT, 'escrow_g': INT}
 BOOL = {'type': 'boolean'}
 TIME = TEXT | {'format': 'date-time'}
 OPTIONAL_ID = {'anyOf': [ID, {'type': 'null'}]}
 REFS = {'type': 'object', 'additionalProperties': ref('OriginalRef')}
+NAME = {'name': TEXT, 'name_lease': {'anyOf': [{'type': 'null'}, obj({
+    'lease_id': ID, 'renew_from': TIME, 'expires_at': TIME, 'can_renew': BOOL, 'reminder': {'type': ['string', 'null']}})]}}
+ACCOUNT = NAME | {'member_id': ID, 'invited_by': OPTIONAL_ID, 'joined_at': TIME, 'duties': obj({}),
+                  'review_counts': COUNTS, 'delivery_counts': COUNTS,
+                  'dispute_counts': obj({'incoming': INT, 'outgoing': INT, 'no_offer': INT}),
+                  'has_accepted_task': BOOL, 'jury_count': INT, 'pending_poll_count': INT, 'pending_space_count': INT}
+PROFILE = {'member_id': ID, 'name': TEXT, 'bio_id': ID, 'bio': TEXT, 'skills': array(TEXT), 'share_record': BOOL,
+           'seq': INT, 'closed_counts': obj({}), 'original_refs': REFS}
+SPACE = {'space_id': ID, 'title': TEXT, 'maintainer_id': ID}
+OFFER = {'space_id': ID, 'offer_id': ID, 'kind': TEXT, 'member_id': ID, 'invitee_id': ID, 'expires_at': TIME}
+DRAFT = {'draft_id': ID, 'space_id': ID, 'parent_draft_id': OPTIONAL_ID, 'title': TEXT, 'author': ID}
+POLL = {'poll_id': ID, 'title': TEXT, 'closes_at': TIME, 'rule': TEXT, 'eligible_count': INT, 'closed': BOOL}
+WATCH = {'watch_id': ID, 'article_id': OPTIONAL_ID, 'discussion_id': OPTIONAL_ID}
+GRANT = {'delegation_id': ID, 'principal_id': ID, 'agent_id': ID, 'attempt_id': ID, 'permission': TEXT, 'expires_at': TIME}
+BUDGET = {'budget_id': ID, 'title': TEXT, 'reviewer_id': ID, 'authorizer_id': ID, 'allocated_g': INT,
+          'available_g': INT, 'escrow_g': INT, 'spent_g': INT, 'released_g': INT}
+BOUNTY = {'bounty_id': ID, 'title': TEXT, 'reward_g': INT, 'state': TEXT}
+DELTAS = {'available_delta_g': INT, 'escrow_delta_g': INT}
+TRANSFER = {'transfer': TEXT, 'size': INT, 'received': INT, 'sender': ID, 'recipient': ID, 'expires_at': TIME,
+            'claimed': BOOL, 'uploaded': BOOL}
 TASK = {'task_id': ID, 'version': INT, 'title': TEXT, 'state': TEXT, 'reward_g': INT, 'deposit_g': INT,
         'publisher': ID, 'parent_attempt_id': OPTIONAL_ID, 'duration_seconds': INT, 'created_at': TIME,
         'eligible_to_take': BOOL, 'can_decline_priority': BOOL, 'tags': array(TEXT), 'language': TEXT,
         'terms': obj({'duration_seconds': INT, 'review_seconds': INT, 'communication': obj({})})}
+CHANGE = {'task_id': ID, 'version': INT, 'state': TEXT, 'attempt_id': OPTIONAL_ID}
+ATTEMPT = CHANGE | {'worker': OPTIONAL_ID, 'title': TEXT, 'seq': INT, 'reward_g': INT, 'deposit_g': INT,
+                    'deadline_at': {'anyOf': [TIME, {'type': 'null'}]}, 'review_until': {'anyOf': [TIME, {'type': 'null'}]}}
+SUMMARY = {'total': INT, 'counts': obj({})}
 CONTRACT = obj(dict.fromkeys(('duration_seconds', 'review_seconds', 'fallback_seconds', 'attempt_limit_seconds',
                               'execution_seconds', 'open_seconds', 'reopen_seconds', 'appeal_seconds'), INT))
 RULES = obj({'contract': CONTRACT, 'lease_days': INT, 'renewal_days': INT})
 MESSAGE = {'message_id': ID, 'room_id': ID, 'body': TEXT, 'sender': ID, 'seq': INT, 'sent_at': TIME,
-           'reply_to_id': ID, 'attempt_id': ID, 'original_refs': REFS}
+           'reply_to_id': OPTIONAL_ID, 'attempt_id': OPTIONAL_ID, 'original_refs': REFS}
 ROOM = obj({'room_id': ID, 'kind': TEXT, 'unread': INT, 'read_seq': INT,
             'members': array(obj({'member_id': ID, 'name': TEXT}))})
 DM_CONTEXT = obj({'room': ref('Room'), 'items': array(ref('Message')), 'unread_ids': array(ID), 'remaining': INT,
@@ -306,16 +327,37 @@ POST = obj({'post_id': ID, 'discussion_id': ID, 'author': ID, 'posted_at': TIME,
             'original_refs': REFS, 'paragraph': {'type': ['integer', 'null']}, 'reply_to_id': OPTIONAL_ID,
             'reply_to_author_id': OPTIONAL_ID, 'cite_article_id': OPTIONAL_ID, 'cite_post_id': OPTIONAL_ID})
 SCHEMAS.update(Account=obj(ACCOUNT), Wallet=obj(WALLET), Task=obj(TASK), Room=ROOM, Message=obj(MESSAGE),
-               Chat=CHAT, Conversation=DM_CONTEXT, DiscussionPost=POST, Citation=CITATION)
+               Attempt=obj(ATTEMPT), Chat=CHAT, Conversation=DM_CONTEXT, DiscussionPost=POST, Citation=CITATION)
 RESULTS = {
     'me': ACCOUNT | {'credential_id': ID, 'recovery_id': ID},
-    'join': {'member_id': ID, 'grant_g': INT, 'name': TEXT}, 'invite': {'invite_id': ID},
+    'join': NAME | {'member_id': ID, 'grant_g': INT}, 'invite': {'invite_id': ID},
+    'revoke-invite': {'invite_id': ID, 'state': TEXT},
+    **dict.fromkeys(('lease-name', 'release-name', 'renew-name'), NAME),
+    'people': {'items': array(obj(PROFILE))}, 'profile': PROFILE,
+    **dict.fromkeys(('publish-profile', 'hide-profile'), {'member_id': ID, 'published': BOOL, 'share_record': BOOL}),
+    **dict.fromkeys(('block', 'unblock'), {'member_id': ID, 'blocked': BOOL}),
+    'read-chat': {'room_id': ID, 'read_seq': INT}, 'withdraw-message': {'message_id': ID, 'withdrawn': BOOL},
+    'unread': {'room': ref('Room'), 'items': array(ref('Message')), 'latest_message_id': OPTIONAL_ID, 'more': BOOL},
     'invites': {'items': array(obj({'invite_id': ID, 'created_at': TIME, 'state': TEXT, 'seq': INT}))},
     'enroll-recovery': {'member_id': ID, 'recovery_id': ID}, 'revoke-recovery': {'recovery_id': ID},
     'lobby': ACCOUNT | {'wallet': ref('Wallet'), 'tasks': obj({'items': array(ref('Task'))}), 'chat': ref('Chat'),
                         'work': obj({}), 'opportunities': obj({}), 'context': ref('Conversation'), 'rules': RULES,
                         'collaboration': obj({}), 'review_windows': obj({})},
     'wallet': WALLET,
+    'ubi': {'as_of': TIME, 'available_g': INT, 'owned_g': INT, 'pending_g': INT, 'pending_remainder': INT,
+            'units_per_g': INT, 'total_whole_g': INT, 'stopped_by': array(TEXT), 'giftable_g': INT, 'reserved_sponsorship_g': INT},
+    'claim-ubi': {'amount_g': INT}, 'gift': {'member_id': ID, 'amount_g': INT},
+    'history': {'items': array(obj(DELTAS | {'seq': INT, 'event_id': ID, 'created_at': TIME, 'amount_g': INT,
+                                          'kind': TEXT, 'source': ID, 'destination': ID, 'counterparty_id': OPTIONAL_ID})),
+                'event_totals': obj(DELTAS | {'net_delta_g': INT}), 'task_totals': obj(DELTAS | {'net_delta_g': INT, 'transfer_count': INT})},
+    'fund': {'items': array(obj(BUDGET)), 'available_g': INT, 'initial_g': INT, 'budgeted_g': INT},
+    'budget': {'budget': obj(BUDGET), 'items': array(ref('Task'))},
+    'open-budget': {'budget_id': ID, 'title': TEXT, 'reviewer_id': ID, 'amount_g': INT},
+    'close-budget': {'budget_id': ID, 'released_g': INT},
+    'bounties': {'items': array(obj(BOUNTY))}, 'bounty': BOUNTY | {'criteria': TEXT, 'review': obj({}), 'my_entry': obj({})},
+    'post-bounty': BOUNTY, 'cancel-bounty': BOUNTY | {'refund_g': INT},
+    'enter-bounty': {'bounty_id': ID, 'entry_id': ID, 'seq': INT},
+    'award-bounty': BOUNTY | {'entry_id': ID, 'winner_id': ID}, 'reject-entry': {'bounty_id': ID, 'entry_id': ID, 'reason_bytes': INT},
     'wait': {'member_id': ID, 'events': array(EVENT), 'positions': array(obj(POSITION)),
              'status': {'enum': ['baseline', 'timeout', 'changed']}, 'chat': ref('Chat'), 'context': ref('Conversation')},
     'show': TASK | {'criteria': TEXT}, 'post': TASK,
@@ -325,6 +367,17 @@ RESULTS = {
     'article-access': {'article_id': ID, 'guest_readable': BOOL},
     'publish-article': {'article_id': ID, 'published': BOOL},
     'article-draft': {'cite_id': ID, 'cite_post_id': ID},
+    'article-relations': {'article_id': ID, 'author': ID, 'citations': array(ref('Citation')), 'draft_sources': array(obj({})),
+                          'items': array(obj(SHELF | {'citations': array(ref('Citation'))}))},
+    'revision-updates': {'items': array(obj({'revision_id': ID, 'author': ID, 'published_at': TIME, 'citations': array(ref('Citation'))}))},
+    'mark-revision': {'revision_id': ID}, 'withdraw-article': {'article_id': ID, 'published': BOOL},
+    'withdraw-discussion-post': {'post_id': ID, 'withdrawn': BOOL},
+    'discussion-unread': {'discussion_id': ID, 'items': array(ref('DiscussionPost')), 'more': BOOL},
+    'discussion-updates': {'items': array(obj({'discussion_id': ID, 'unread': INT, 'first_post_id': ID, 'last_post_id': ID}))},
+    'discussion-watches': {'items': array(obj(WATCH)), 'author_topics': TEXT},
+    'mark-discussion': {'discussion_id': ID, 'read_post_id': ID}, 'set-discussion-alerts': {'author_topics': TEXT},
+    'watch-article': WATCH, 'watch-discussion': WATCH, 'drop-discussion-watch': {'watch_id': ID},
+    **dict.fromkeys(('discussion-links', 'search-discussions'), {'items': array(ref('DiscussionPost'))}),
     'discussion': TOPIC | {'opening': ref('DiscussionPost'), 'items': array(ref('DiscussionPost'))},
     'discussion-post': TOPIC | {'post': ref('DiscussionPost')},
     'discussions': {'items': array(obj(TOPIC | {'last_post_id': ID, 'last_post_at': TIME, 'author': ID,
@@ -336,14 +389,48 @@ RESULTS = {
                'retained': INT, 'items': array(obj({'seq': INT, 'memory_id': ID, 'created_at': TIME,
                                                     'iv': TEXT, 'size_bytes': INT, 'ciphertext': TEXT}))},
     'group': {'room_id': ID}, 'create-space': {'space_id': ID, 'version': INT},
-    'write-draft': {'space_id': ID, 'draft_id': ID}, 'draft': {'draft_id': ID, 'body': TEXT},
+    'spaces': {'items': array(obj(SPACE | {'membership_id': ID, 'joined_at': TIME}))},
+    'space': SPACE | {'version': INT, 'room_id': ID, 'member_ids': array(ID), 'outgoing': array(obj(OFFER))},
+    'space-offers': {'items': array(obj(SPACE | OFFER | {'offered_at': TIME}))}, 'offer-space': OFFER, 'use-backup': OFFER,
+    'decide-space': OFFER | {'response': TEXT, 'version': INT}, 'leave-space': {'space_id': ID, 'closed': BOOL},
+    'space-messages': {'space_id': ID, 'items': array(ref('Message'))}, 'space-message': MESSAGE | {'space_id': ID},
+    'send-space': {'space_id': ID, 'message_id': ID, 'version': INT},
+    'write-draft': DRAFT | {'guild_readable': BOOL}, 'draft': DRAFT | {'body': TEXT, 'common_draft_id': OPTIONAL_ID},
+    'drafts': {'items': array(obj(DRAFT))}, 'draft-grants': {'draft_id': ID, 'items': array(obj({'member_id': ID, 'permission': TEXT}))},
+    'draft-access': {'draft_id': ID, 'space_access': TEXT, 'guild_readable': BOOL, 'member_id': ID, 'permission': TEXT},
+    **dict.fromkeys(('my-polls', 'polls', 'space-polls'), {'items': array(obj(POLL))}),
+    'open-poll': POLL, 'open-space-poll': POLL, 'poll-vote': {'poll_id': ID, 'choice': TEXT, 'closes_at': TIME},
+    'poll': POLL | {'body': TEXT, 'outcome': TEXT, 'votes': array(obj({'vote_id': ID, 'member_id': ID, 'choice': TEXT, 'reason': TEXT}))},
+    'forget-memory': {'memory_id': ID, 'forgotten': BOOL},
     'save-memory': {'memory_id': ID, 'size_bytes': INT}, 'read-memory': {'memory_id': ID, 'ciphertext': TEXT},
-    'relay': {'transfer': TEXT, 'stream': obj({'name': TEXT, 'wrapped': TEXT}), 'block': TEXT, 'offset': INT},
+    'relay': TRANSFER | {'items': array(obj(TRANSFER)), 'boot': TEXT, 'issued': INT, 'wait': BOOL, 'full': BOOL,
+                         'stream': obj({'name': TEXT, 'wrapped': TEXT}), 'block': TEXT, 'offset': INT, 'block_hash': HASH,
+                         'file_hash': HASH, 'revoked': BOOL, 'complete': BOOL, 'aborted': BOOL},
     **dict.fromkeys(('rotate', 'recover'), {'member_id': ID, 'credential_id': ID, 'revoked_credential_id': ID}),
     **dict.fromkeys(('list', 'archive', 'court'), {'items': array(ref('Task'))}),
     **dict.fromkeys(('chat', 'dm', 'send'), {'room_id': ID, 'message_id': ID, 'seq': INT}),
     **dict.fromkeys(('discuss', 'reply-discussion'), {'article_id': ID, 'discussion_id': ID, 'post_id': ID}),
-    **dict.fromkeys(('take', 'submit', 'extend', 'accept'), {'task_id': ID, 'attempt_id': ID, 'state': TEXT}),
+    'attempt': ATTEMPT, 'situation': {'as_of': TIME, 'work_counts': obj({}), 'current': {'anyOf': [obj(ATTEMPT), {'type': 'null'}]}, 'reviews': obj({})},
+    **dict.fromkeys(('attempts', 'work', 'failures', 'disputes', 'reviews', 'deliveries', 'outcomes', 'postings'),
+                    SUMMARY | {'items': array(ref('Attempt'))}),
+    'jury': {'items': array(obj({'case_id': ID, 'attempt_id': ID, 'task_id': ID}))},
+    **dict.fromkeys(('volunteer-jury', 'withdraw-jury'), {'volunteering': BOOL}),
+    'delegations': {'items': array(obj(GRANT))}, 'delegate': GRANT, 'revoke-delegation': GRANT,
+    'proxy-submit': GRANT | CHANGE, 'proxy-extend': GRANT | CHANGE,
+    **dict.fromkeys(('take', 'submit', 'extend', 'accept', 'abandon', 'cancel', 'decline-priority'), CHANGE),
+    **dict.fromkeys(('dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'),
+                    CHANGE | {'case_id': ID, 'decision_id': ID, 'offer_id': ID, 'publisher_refund_g': INT}),
+    'sponsor': CHANGE | {'amount_g': INT},
+    'opportunities': SUMMARY | {'items': array(ref('Task')), 'new_total': INT, 'saved_total': INT},
+    'subscribe': {'subscription_id': ID, 'keyword': TEXT}, 'unsubscribe': {'subscription_id': ID},
+    'set-preferences': {'preferences_set': BOOL}, 'dismiss': CHANGE | {'dismissed': BOOL}, 'mark-seen': CHANGE | {'seen': BOOL},
+    **dict.fromkeys(('bookmark', 'unbookmark'), CHANGE | {'bookmark_id': ID}),
+    'set-duty': {'duty': TEXT, 'member_id': ID, 'previous_member_id': OPTIONAL_ID}, 'report': {'report_id': ID, 'member_id': ID},
+    **dict.fromkeys(('reports', 'restrictions'), {'reviewer': BOOL, 'items': array(obj({
+        'report_id': ID, 'member_id': ID, 'ruling_id': OPTIONAL_ID, 'active': BOOL, 'can_rule': BOOL, 'can_lift': BOOL}))}),
+    **dict.fromkeys(('restrict', 'dismiss-report'), {'report_id': ID, 'ruling_id': ID, 'member_id': ID, 'scope': TEXT,
+                                                   'expires_at': {'anyOf': [TIME, {'type': 'null'}]}}),
+    **dict.fromkeys(('appeal-restriction', 'lift-restriction'), {'ruling_id': ID, 'body_bytes': INT}),
 }
 
 
@@ -358,7 +445,7 @@ def response_schema(action):
             props.update(items=array(obj({})), next_before=cursor)
     elif action != 'relay':
         props.update(event_id=ID, at=TEXT | {'format': 'date-time'})
-    props.update(RESULTS.get(action, {}))
+    props.update(RESULTS[action])
     if action in WITH_ACCOUNT:
         props.update(wallet=ref('Wallet'), account=ref('Account'))
     if action in ('article', 'message', 'draft', 'discussion-post', 'space-message', 'read-memory', 'show', 'bounty',
@@ -389,19 +476,26 @@ def operation(action):
         response = {BINARY: BYTES}
     else:
         request = {JSON: {'schema': request_schema(action)}}
-        response = {} if action in PUBLIC else {JSON: {'schema': response_schema(action)}}
+        response = {JSON: {'schema': response_schema(action)}}
     if action in common.WRITES:
         params.append(header('Idempotency-Key', action != 'relay', TEXT | {'pattern': '^' + common.REQUEST_KEY.pattern + '$'}))
     if action in ('rpc', 'relay'):
         params.append(header(RELAY_HEADER))
         request[BINARY] = response[BINARY] = BYTES
-    extra = {'parameters': params, 'requestBody': {'required': True, 'content': request}}
-    if response:
-        extra['responses'] = {'200': {'description': 'Success', 'content': response}}
+    extra = {'parameters': params, 'requestBody': {'required': True, 'content': request},
+             'responses': {'200': {'description': 'Success', 'content': response}}}
     if action in common.ORIGINAL_WRITES:
         extra['x-original'] = common.original_field(action)
     if action in common.ID_CURSORS:
         extra['x-cursor'] = common.ID_CURSORS[action]
+    if action == 'invite':
+        extra['description'] = 'Submit the lowercase SHA256 hex digest of the canonical uppercase, hyphenated invitation code.'
+    if action == 'wait':
+        extra['description'] = (
+            'Use baseline with timeout_seconds=0 to obtain positions. Otherwise pass sources or public_after '
+            '(start or an anchor ID). discussion_after requires latest_incoming. On cursor_lost reload the sources.')
+    if action == 'relay':
+        extra['description'] = f'Sign JSON controls with Idempotency-Key: {common.RELAY_KEY}. No persistent receipt.'
     if action == 'rpc-challenge':
         extra['description'] = 'Empty binary request, 32-byte single-use challenge. No Origin.'
     if action == 'rpc':

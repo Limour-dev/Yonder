@@ -102,7 +102,7 @@ def imports(module, source):
     tree = ast.parse(source, filename=module)
     edges = defaultdict(set)
     aliases = {}
-    packages = {'client', 'yonder', 'residency', 'scene'}
+    packages = {'client', 'yonder', 'web', 'residency', 'scene'}
     for node in ast.walk(tree):
         if not isinstance(node, (ast.Import, ast.ImportFrom)):
             continue

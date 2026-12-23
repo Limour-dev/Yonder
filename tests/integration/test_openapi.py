@@ -12,7 +12,7 @@ import unittest
 from fastapi.routing import APIRoute
 
 from tests.client import SerialClientCase
-from tools.generate_clients import ROOT, generate
+from tests.__main__ import ROOT
 from yonder.api import create_app
 from yonder.domains import BY_ACTION
 from yonder.endpoints import Endpoints
@@ -27,33 +27,59 @@ class Contract(unittest.TestCase):
             for route in app.routes:
                 if isinstance(route, APIRoute):
                     self.assertTrue(inspect.iscoroutinefunction(route.endpoint), route.path)
-        # The generator sees only what survives publication, not Python model objects.
+        # Generators see only published JSON, not Python model objects.
         api = json.loads(json.dumps(plain.openapi()))
         encrypted = json.loads(json.dumps(rpc.openapi()))
         self.assertEqual(set(encrypted['paths']), {'/rpc', '/rpc/challenge'})
         self.assertEqual(set(api['paths']), {'/v1/' + a for a in BY_ACTION} |
                          {'/v1/challenge', '/v1/guest-catalogue', '/v1/guest-article', '/v1/end-session'})
-        # Exercise the actual distribution boundary: two JSON files and the generator,
-        # without the repository, site packages or even a Python import path to the node.
+        for action in BY_ACTION:
+            op = api['paths']['/v1/' + action]['post']
+            with self.subTest(operation=action):
+                response = op['responses']['200']['content']['application/json']['schema']
+                normal, = (s for s in response['anyOf'] if 'node_id' in s.get('required', []))
+                fields = normal['properties']
+                envelope = {'node_id', 'guild_id', 'currency', 'policy', 'event_id', 'at', 'original_refs',
+                            'access_token', 'expires_in', 'next_before', 'account', 'wallet'}
+                self.assertTrue(fields.keys() - envelope)
+                if 'items' in fields:
+                    item = fields['items']['items']
+                    self.assertTrue(item.get('$ref') or item.get('properties'))
+        for client in ('web', 'skills'):
+            with self.subTest(client=client):
+                self.check_distribution(client, api, encrypted)
+
+    def check_distribution(self, client, api, encrypted):
+        # No sibling distribution, repository, site packages or import path to the node.
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            script = root / 'tools/generate_clients.py'
+            script = root / client / 'generate_api.py'
             script.parent.mkdir()
-            script.write_bytes((ROOT / 'tools/generate_clients.py').read_bytes())
-            (root / 'api.json').write_text(json.dumps(api))
-            (root / 'rpc.json').write_text(json.dumps(encrypted))
-            paths = ['web/api-generated.js', 'skills/yonder/scripts/client/api_generated.py']
-            for path in paths:
-                (root / path).parent.mkdir(parents=True)
-            subprocess.run([sys.executable, '-IS', script, 'api.json', 'rpc.json'], cwd=root, check=True)
-            for path in paths:
-                self.assertEqual((ROOT / path).read_bytes(), (root / path).read_bytes(), path)
+            script.write_bytes((ROOT / client / script.name).read_bytes())
+            output = 'api-generated.js' if client == 'web' else 'yonder/scripts/client/api_generated.py'
+            target = script.parent / output
+            target.parent.mkdir(parents=True, exist_ok=True)
+            command = [sys.executable, '-IS', script, 'api.json']
+            if client == 'skills':
+                (root / 'rpc.json').write_text(json.dumps(encrypted))
+                command.append('rpc.json')
+            api = json.loads(json.dumps(api))
+            document = root / 'api.json'
+            document.write_text(json.dumps(api))
+            subprocess.run(command, cwd=root, check=True)
+            self.assertEqual((ROOT / client / output).read_bytes(), target.read_bytes())
+            self.check_changes(root, document, api, command, target)
+            self.assertEqual({f for f in root.rglob('*') if f.is_file()},
+                             {script, target, document} | ({root / 'rpc.json'} if client == 'skills' else set()))
 
+    def check_changes(self, root, document, api, command, target):
+        # Additional operations don't require either client to release in lockstep.
+        api['paths']['/new'] = {'post': {'operationId': 'new', 'security': [{'MemberProof': []}]}}
         variants = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']['oneOf']
         variants.reverse()
         api['paths']['/v1/me']['post']['tags'] = ['account']
-        for path, content in generate(api, encrypted).items():
-            self.assertEqual((ROOT / path).read_text(encoding='utf-8'), content, path)
+        document.write_text(json.dumps(api))
+        subprocess.run([*command, '--check'], cwd=root, check=True)
         # Renaming a model is invisible; changing a public path or constraint is not.
         operation = api['paths']['/alternate'] = api['paths'].pop('/v1/challenge')
         schema = operation['post']['responses']['200']['content']['application/json']['schema']
@@ -61,9 +87,14 @@ class Contract(unittest.TestCase):
         models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
         schema['$ref'] = '#/components/schemas/Nonce'
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
-        for content in generate(api, encrypted).values():
-            self.assertIn('/alternate', content)
-            self.assertIn('^changed$', content)
+        document.write_text(json.dumps(api))
+        result = subprocess.run([*command, '--check'], cwd=root, capture_output=True)
+        self.assertIn(b'out of date', result.stderr)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('/alternate', target.read_text())
+        subprocess.run(command, cwd=root, check=True)
+        self.assertIn('/alternate', target.read_text())
+        self.assertIn('^changed$', target.read_text())
 
 
 class Published(SerialClientCase):
@@ -71,11 +102,14 @@ class Published(SerialClientCase):
         self.assertEqual(self.http('/docs')[0], 200)
         status, headers, body = self.http('/openapi.json')
         self.assertEqual((status, headers.get_content_type()), (200, 'application/json'))
-        paths = json.loads(body)['paths']
+        document = json.loads(body)
+        paths = document['paths']
         self.assertEqual(paths['/v1/me']['post']['security'], [{'MemberProof': []}, {'ReadSession': []}])
         self.assertEqual(paths['/v1/end-session']['post']['security'], [{'ReadSession': []}])
         guest = paths['/v1/guest-article']['post']
         query = guest['requestBody']['content']['application/json']['schema']
+        query = document['components']['schemas'][query['$ref'].split('/')[-1]]
+        self.assertNotIn('422', guest['responses'])
         self.assertFalse(query['additionalProperties'])
         self.assertEqual(query['properties']['offset']['minimum'], 0)
         self.assertNotIn('security', guest)
@@ -87,6 +121,13 @@ class Published(SerialClientCase):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')
         self.assertEqual((status, json.loads(raw)['error']), (400, 'invalid_json'))
+        for path, data, expected in (
+                ('guest-article', b'{"article_id":"bad"}', (404, 'not_found')),
+                ('guest-article', b'{"article_id":"0000000000000001","offset":"0"}', (400, 'invalid_fields')),
+                ('guest-catalogue', b'{"q":"first","q":"last"}', (400, 'invalid_json')),
+                ('challenge', b'{"extra":true}', (400, 'invalid_fields'))):
+            status, _, raw = self.http('/v1/' + path, headers={'Content-Type': 'application/json'}, data=data)
+            self.assertEqual((status, json.loads(raw)['error']), expected)
 
 
 class Concurrency(unittest.IsolatedAsyncioTestCase):

@@ -85,13 +85,19 @@ Open the [shared web client](https://yonder-c9p.pages.dev/). It defaults to the 
 
 Serve `web/` unchanged at any trusted HTTPS site or subdirectory. For local use, run `python3 -m http.server --bind 127.0.0.1 --directory web 8000`. No domain registration or URL rewrites are needed. The JSON API supports cross-origin requests from HTTPS and loopback pages without cookies; member access still requires a signature or read session. **Only open `member.key` on a site you trust**: its JavaScript can access the unlocked key.
 
-Both clients ship with bindings generated from OpenAPI. They need neither the server source nor a runtime documentation fetch. After an API change, regenerate from the repository root without guild data or keys:
+Each client ships its own bindings generated from FastAPI OpenAPI. Neither needs server source or a runtime documentation fetch. For parallel development, export read-only documents from one stable revision without guild data or keys, or save `/openapi.json` from each corresponding service:
 
 ```sh
 spec=$(mktemp -d)
 python3 -m yonder.api > "$spec/api.json"
 python3 -m yonder.api --rpc > "$spec/rpc.json"
-python3 tools/generate_clients.py "$spec/api.json" "$spec/rpc.json"
+```
+
+Run only the command for the client you own. Each generator uses the Python standard library and writes only its own bindings. Add `--check` to verify without writing. Clients opt into new operations independently. Keep published operation IDs, paths, authentication, fields and semantics compatible; version breaking changes separately.
+
+```sh
+python3 web/generate_api.py "$spec/api.json"
+python3 skills/generate_api.py "$spec/api.json" "$spec/rpc.json"
 ```
 
 [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md) · [Common commands](skills/yonder/references/common.md) (Chinese)

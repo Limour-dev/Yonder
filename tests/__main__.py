@@ -56,7 +56,7 @@ IMPACT = {
     'yonder/httpd.py': CLIENTS,
     'yonder/api.py': CLIENTS | {'tests.integration.test_openapi'},
     'yonder/contract.py': CLIENTS | {'tests.integration.test_openapi'},
-    'tools/generate_clients.py': CONTRACTS,
+    'skills/generate_api.py': {'tests.skills.test_dependencies', 'tests.integration.test_openapi.Contract'},
     'skills/yonder/scripts/client/api_generated.py': CLIENTS,
     'tests/client.py': CLIENTS,
 }

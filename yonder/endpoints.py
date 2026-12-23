@@ -67,7 +67,7 @@ class Endpoints:
             if not budget.allow(address):
                 return 429, BINARY, b''
             return await self.encrypted_post(action, headers, request)
-        data = await self.json_input(action, request, address, trusted_proxy)
+        _, data = await self.json_input(action, request, address, trusted_proxy)
         status, result = await self.plain_post(action, headers, request, data, authorization)
         return status, 'application/json; charset=utf-8', await asyncio.to_thread(encode, result)
 
@@ -106,7 +106,7 @@ class Endpoints:
             if not 0 < size <= MAX_BODY:
                 raise Problem('invalid_size', 'use 1..65536 bytes', 413)
             raw = await read_body(reader, size)
-            return await asyncio.to_thread(decode_json, raw)
+            return raw, await asyncio.to_thread(decode_json, raw)
         except (ValueError, RecursionError, asyncio.IncompleteReadError):
             raise Problem('invalid_json', 'send valid UTF-8 JSON') from None
 
