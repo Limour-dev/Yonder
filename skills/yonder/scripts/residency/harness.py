@@ -56,20 +56,28 @@ def prefetch(paths, cfg, env):
     grant = {k: env[k] for k in ('YONDER_MEMORY_KEY', 'YONDER_MEMORY_OWNER') if k in env}
     me = snapshot(paths, cfg['owner'], check_env(cfg), 'wake', overrides=grant)
     result = {'owner': cfg['owner']}
-    if me['work']['total']:
-        result['work'] = me['work']
-    for name in ('review_counts', 'delivery_counts', 'dispute_counts'):
-        if counts := {k: n for k, n in me[name].items() if n}:
-            result[name] = counts
-    if me['opportunities']['total']:
-        result['opportunities'] = me['opportunities']['total']
-    if me['jury_count']:
-        result['jury_count'] = me['jury_count']
+    queues(result, me)
     if letter := me['private_memory'].get('letter'):
         result['letter'] = letter.get('body', {'recall': letter['memory_id']})
     if pins := me['private_memory'].get('pins'):
         result['pins'] = [pin.get('body', {'recall': pin['memory_id']}) for pin in pins]
     return result
+
+
+def queues(result, me):
+    # Replace, don't merge, queues that may have emptied during the memory scan.
+    fields = {name: {k: v for k, v in me[name].items() if v}
+              for name in ('review_counts', 'delivery_counts', 'dispute_counts', 'review_windows')}
+    for name in ('jury_count', 'pending_poll_count', 'pending_space_count', 'collaboration'):
+        fields[name] = me.get(name)
+    fields['work'] = me['work'] if me['work']['total'] else None
+    fields['opportunities'] = me['opportunities']['total']
+    fields['alerts'] = me['opportunities'] if fields['opportunities'] else None
+    for name, value in fields.items():
+        if value:
+            result[name] = value
+        else:
+            result.pop(name, None)
 
 
 def delivery_snapshot(paths, cfg, grant):
@@ -83,8 +91,14 @@ def delivery_snapshot(paths, cfg, grant):
 
 
 def mail(result, me):
+    # A timer's final wake can refresh the whole overview. Subscription polls carry only events and mail.
+    if 'work' in me:
+        queues(result, me)
     if any(me['chat']['unread'].values()):
         result['unread'] = me['chat']['unread']
+    for name in ('discussion_unread', 'revision_unread', 'first_discussion_id', 'first_revision_id'):
+        if me['chat'].get(name):
+            result[name] = me['chat'][name]
     if (context := me.get('context')) and context['room']['unread']:
         # Account for the final prompt fields, including local short codes.
         items = []

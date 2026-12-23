@@ -54,7 +54,8 @@ def write(owner, model, result, description, *, upload=None):
 OPERATIONS = {
     'me': read(dashboard, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.'),
     'lobby': read(dashboard, q.Lobby | q.LobbyWithContext, r.Lobby,
-                  'Read your overview. Set chat_limit to zero to omit previews. Supply all three context IDs for DM context.', download=True),
+                  'Read your overview. skip_tasks omits the public board and rules; chat_limit=0 omits public previews. '
+                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True),
     'join': write(members, q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': write(members, q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),

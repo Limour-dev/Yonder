@@ -25,6 +25,13 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   cli(['send', dm.room_id, '--retry', 'reply'], '私聊回复');
   await click('#board');
   await check(`q('talk').textContent.includes('1 未读') && !q('chatter').textContent.includes('私聊回复')`);
+  await check(`q('quickLinks').textContent.includes('私信 1') && !q('square').textContent.includes('私聊回复')`);
+  await evaluate(`(async () => {
+    const {renderLobby} = await import('./listings.js');
+    const {api, run} = await import('./runtime.js');
+    await run(async () => renderLobby(await api('lobby', {skip_tasks: true, chat_limit: 0})));
+  })()`);
+  await check(`q('quickLinks').textContent.includes('私信 1') && q('items').textContent.includes('未加载公开委托')`);
   await click('#talk');
   await click('#inbox button');
   await check(`q('messages').textContent.includes('私聊回复') && !q('ack').hidden`);

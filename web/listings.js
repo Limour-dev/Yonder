@@ -10,12 +10,15 @@ export {list, listing, renderLobby};
 
 let listing;
 
-const directed = {target: '指定给你', priority: '限时优先'};
+const directed = {target: '指定给你', priority: '限时优先', keyword: '订阅命中', preference: '偏好命中'};
+const alertButton = reason => $(reason === 'keyword' ? 'keywordAlerts' : reason);
 function renderDirected({reason_counts, earliest_priority_until}) {
   $('directed').hidden = false;
   for (const [reason, label] of Object.entries(directed)) {
     const count = reason_counts[reason];
-    $(reason).textContent = count ? `${label}（${count} 条新提醒）` : label;
+    const button = alertButton(reason);
+    button.hidden = !count && (reason === 'keyword' || reason === 'preference');
+    button.textContent = count ? `${label}（${count} 条新提醒）` : label;
   }
   $('priorityDeadline').textContent = earliest_priority_until ? `新提醒最早优先截止 ${earliest_priority_until}` : '';
 }
@@ -23,7 +26,7 @@ function renderDirected({reason_counts, earliest_priority_until}) {
 function opportunity(row) {
   const node = workEntry(row);
   if (row.tags || row.language) node.append(text('small', taskLabels(row)));
-  const reason = row.reason === 'priority' ? `你优先至 ${row.priority_until}` : directed.target;
+  const reason = row.reason === 'priority' ? `你优先至 ${row.priority_until}` : directed[row.reason];
   node.append(text('span', `${reason} · v${row.version} · 限时 ${row.duration_seconds} 秒`),
     text('small', `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)} · 发布者 ${row.publisher}`),
     currentTaskButton(row));
@@ -45,37 +48,50 @@ const listings = {
   invites: ['邀请记录', invitation, '暂无邀请。点击「生成邀请码」发出第一份邀请。'],
 };
 
-function renderClaimReminders({publisher, worker}) {
+function renderClaimReminders({publisher, worker, children}, disputes = []) {
   const panel = $('claimReminders');
   panel.replaceChildren();
   function reminder(item, label) {
     if (!item) return;
     const line = text('div', '', 'row');
-    const open = text('button', item.count > 1 ? '核对最早一单' : '核对交付', 'quiet');
+    const open = text('button', item.count > 1 ? '核对最早一单' : item.release_at ? '核对异议' : '核对交付', 'quiet');
     open.onclick = () => run(() => show(item.task_id, item.attempt_id));
-    line.append(text('strong', `${label}（${item.count} 单）`), text('small', `核验截止 ${item.review_until}`), open);
+    const time = item.release_at ? `${item.due ? '到期待结算' : '结算期限'} ${item.release_at}` : `核验截止 ${item.review_until}`;
+    line.append(text('strong', `${label}（${item.count} 单）`), text('small', time), open);
     panel.append(line);
   }
-  reminder(publisher.ready, '我发布的 · 核验到期，等待自动立案');
-  reminder(publisher.upcoming, '我发布的 · 请在截止前核验');
+  function published(phase, label) {
+    const item = publisher[phase], child = children?.[phase];
+    reminder(item, `我发布的 · ${label}` + (child ? ` · 含直接子单 ${child.count} 单` : ''));
+    if (child && child.attempt_id !== item.attempt_id) reminder(child, `直接子单 · ${label}`);
+  }
+  published('ready', '核验到期，等待自动立案');
+  published('upcoming', '请在截止前核验');
   reminder(worker.ready, '我已提交 · 核验到期，等待自动立案');
   reminder(worker.upcoming, '我已提交 · 等待核验');
+  for (const item of disputes) {
+    reminder(item, `${item.role === 'publisher' ? '发单' : '接单'}异议 · ${offerStates[item.offer_status]}`);
+  }
   panel.hidden = !panel.childElementCount;
 }
 
 function quickLinks(snapshot) {
   const links = $('quickLinks');
   links.replaceChildren();
-  function shortcut(id, count) {
+  function shortcut(id, count, label) {
     if (!count) return;
-    const button = text('button', $(id).textContent, 'quiet');
+    const button = text('button', label ?? $(id).textContent, 'quiet');
     button.onclick = () => $(id).click();
     links.append(button);
   }
   const {review_counts, delivery_counts} = snapshot;
   shortcut('reviews', review_counts.submitted + review_counts.disputed);
   shortcut('disputes', delivery_counts.disputed);
-  if (!$('invite').hidden && !snapshot.tasks.items.length) shortcut('invite', true);
+  shortcut('delegations', snapshot.collaboration?.delegation);
+  const {unread: {dm, group}, discussion_unread} = snapshot.chat;
+  shortcut('talk', dm + group, `未读 · 私信 ${dm} · 群聊 ${group}`);
+  shortcut('inboxDiscussions', discussion_unread, `讨论未读 ${discussion_unread} 条`);
+  if (!$('invite').hidden && snapshot.tasks?.items.length === 0) shortcut('invite', true);
 }
 
 function renderCollaboration(snapshot) {
@@ -88,27 +104,32 @@ function renderCollaboration(snapshot) {
     panel.append(text('small', `${label}（${count}）${first} · 本人 CLI 可查全部`));
   }
   reminder('待我仲裁', snapshot.jury_count, jury?.case_id,
-    `尝试 ${jury?.attempt_id} · 投票截止 ${jury?.release_at}，有利益冲突请回避`);
+    `show ${jury?.task_id} · 投票截止 ${jury?.release_at}，有利益冲突请回避`);
   if (delegation) {
     const state = delegation.state === 'clock_error' ? '时间异常，暂停执行' : '待核对';
-    panel.append(text('small', `受托授权${state} · 最早到期 ${delegation.expires_at} · 授权 ${delegation.delegation_id} · ` +
-      `尝试 ${delegation.attempt_id} · 执行截止 ${delegation.deadline_at} · 本人 CLI 可查全部授权`));
+    const permission = delegation.permission === 'submit' ? '代交作品' : '代提延期';
+    panel.append(text('small', `受托授权${state}（${delegation.count}）· ${delegation.principal_id} 授权你${permission} · ` +
+      `最早到期 ${delegation.expires_at} · 授权 ${delegation.delegation_id} · 执行截止 ${delegation.deadline_at}`));
   }
   if (bounty) {
     const state = bounty.state === 'clock_error' ? '时间异常，暂停评审' : '待评审';
-    panel.append(text('small', `悬赏${state} · 最早截止 ${bounty.review_until} · 悬赏 ${bounty.bounty_id} · 本人 CLI 可查全部`));
+    reminder(`悬赏${state} · 共 ${bounty.entry_count} 份投稿`, bounty.count, `bounty ${bounty.bounty_id}`,
+      `最早截止 ${bounty.review_until}`);
   }
-  reminder('记名投票待投', snapshot.pending_poll_count, poll?.poll_id, `截止 ${poll?.closes_at}`);
-  reminder('协作空间待回应', snapshot.pending_space_count, space?.offer_id,
-    space?.expires_at ? `到期 ${space.expires_at}` : '');
+  if (poll) reminder('记名投票待投', snapshot.pending_poll_count, `poll ${poll.poll_id}`, `截止 ${poll.closes_at}`);
+  if (space) reminder('协作空间待回应', snapshot.pending_space_count, `space-offers · ${space.offer_id}`,
+    space.expires_at ? `到期 ${space.expires_at}` : '');
+  const {revision_unread, first_revision_id} = snapshot.chat;
+  if (revision_unread) reminder('修订未读', revision_unread, `article ${first_revision_id}`, 'revision-updates');
   panel.hidden = !panel.childElementCount;
 }
 
 function renderLobby(snapshot) {
-  renderList('list', snapshot.tasks);
+  renderList('list', snapshot.tasks ?? {items: []});
+  if (!snapshot.tasks) $('items').replaceChildren(text('p', '未加载公开委托。刷新可查看委托栏。'));
   renderAccount(snapshot, snapshot.wallet);
   renderDirected(snapshot.opportunities);
-  renderClaimReminders(snapshot.review_windows);
+  renderClaimReminders(snapshot.review_windows, snapshot.collaboration?.disputes);
   renderCollaboration(snapshot);
   quickLinks(snapshot);
   const {total, first} = snapshot.work;
@@ -127,6 +148,11 @@ function renderLobby(snapshot) {
       reminder.append(open);
       appendChildReviews(reminder, current);
     }
+    if (first.pending_timeout && first.task_id) {
+      const expired = text('button', `核对到期工作（${snapshot.work.counts.pending_timeout}）`, 'quiet');
+      expired.onclick = () => run(() => show(first.task_id, first.attempt_id));
+      reminder.append(text('small', `最早到期 ${first.deadline_at}`), expired);
+    }
     reminder.prepend(text('strong', status.join(' · ')));
     const all = text('button', '查看全部待交付', 'quiet');
     all.onclick = () => run(() => list('work'));
@@ -135,7 +161,7 @@ function renderLobby(snapshot) {
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
   $('chatter').replaceChildren(...lines.map(item => chatLine(item)));
-  if (!lines.length) $('chatter').append(text('p', '还没有人发言。来打个招呼，或找一位一起做事的同伴。'));
+  if (!lines.length) $('chatter').append(text('p', '暂无公屏摘录。来打个招呼，或找一位一起做事的同伴。'));
 }
 
 $('findTasks').onsubmit = event => {
@@ -243,7 +269,7 @@ function renderList(action, page, before, filters = {}, stale = false) {
 
 $('board').onclick = () => run(() => list('list'));
 for (const reason of Object.keys(directed)) {
-  $(reason).onclick = () => run(() => list('opportunities', {reason}));
+  alertButton(reason).onclick = () => run(() => list('opportunities', {reason}));
 }
 $('ledger').onclick = () => run(() => list('history'));
 $('postings').onclick = () => run(() => list('postings'));

@@ -305,6 +305,8 @@ class ChatOverview(Projection):
     pending_groups: NotRequired[list[Pending]]
     discussion_unread: int
     revision_unread: int
+    first_discussion_id: NotRequired[ID]
+    first_revision_id: NotRequired[ID]
 
 
 class MessagePosition(Empty):
@@ -962,10 +964,15 @@ class Reasons(Projection):
     keyword: int
 
 
+class AlertPointer(Projection):
+    task_id: ID
+
+
 class Alerts(Projection):
     total: int
     reason_counts: Reasons
     earliest_priority_until: NotRequired[Time]
+    first: NotRequired[dict[Literal['keyword', 'priority', 'target', 'preference'], AlertPointer]]
 
 
 class Window(Projection):
@@ -973,6 +980,7 @@ class Window(Projection):
     task_id: ID
     attempt_id: ID
     review_until: Time
+    parent_attempt_id: NotRequired[ID]
 
 
 class Queue(Projection, total=False):
@@ -983,15 +991,30 @@ class Queue(Projection, total=False):
 class Windows(Projection):
     publisher: Queue
     worker: Queue
+    children: NotRequired[Queue]
+
+
+class DisputeWindow(Projection):
+    role: Literal['publisher', 'worker']
+    offer_status: Literal['incoming', 'outgoing', 'no_offer']
+    count: int
+    task_id: ID
+    attempt_id: ID
+    release_at: Time
+    due: bool
 
 
 class PendingJury(Projection):
     case_id: ID
+    task_id: ID
     attempt_id: ID
     release_at: Time
 
 
 class PendingDelegation(Projection):
+    count: int
+    task_id: ID
+    permission: Literal[*codes.PERMISSION]
     delegation_id: ID
     attempt_id: ID
     principal_id: ID
@@ -1002,6 +1025,8 @@ class PendingDelegation(Projection):
 
 
 class PendingBounty(Projection):
+    count: int
+    entry_count: int
     bounty_id: ID
     review_until: Time
     state: str
@@ -1013,11 +1038,14 @@ class PendingPoll(Projection):
 
 
 class PendingSpace(Projection):
+    space_id: ID
+    kind: Literal[*codes.OFFER]
     offer_id: ID
     expires_at: Time | None
 
 
 class Collaboration(Projection, total=False):
+    disputes: list[DisputeWindow]
     jury: PendingJury
     delegation: PendingDelegation
     bounty: PendingBounty

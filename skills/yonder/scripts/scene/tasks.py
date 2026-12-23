@@ -34,8 +34,7 @@ def remaining(seconds):
     return '查询时还剩 ' + (duration(seconds) if seconds else '不足 1 秒')
 
 
-def journal(r):
-    work = r.get('work', {})
+def unfinished(work):
     if work.get('total'):
         counts = work['counts']
         yield (f"可交付 {counts['working']} · 已到期待结算 {counts['pending_timeout']}　work"
@@ -54,27 +53,73 @@ def journal(r):
                 yield '    ' + extension_offer(item)
             if item['child_reviews']:
                 yield '    ' + child_reviews(item)
+
+
+def review_notes(r):
+    windows = r.get('review_windows', {})
     for field, role, title, command in [('review_counts', 'publisher', '你发的委托', 'reviews'),
                                         ('delivery_counts', 'worker', '你的交付', 'deliveries')]:
         counts = r.get(field, {})
-        summary = '，'.join(f'{n} 份{STATES[k]}' for k, n in counts.items() if n)
-        if summary:
+        if not any(counts.values()):
+            continue
+        if 'work' not in r:  # me has counts, but no lobby shortcuts.
+            summary = '，'.join(f'{n} 份{STATES[k]}' for k, n in counts.items() if n)
             yield f'{title}：{summary}　{command}'
-        for phase, item in r.get('review_windows', {}).get(role, {}).items():
+        for phase, item in windows.get(role, {}).items():
             status = '核验到期，等待自动立案' if phase == 'ready' else '等你核验' if role == 'publisher' else '等对方核验'
-            yield f"  {status} {item['count']} 份　最早 {when(item['review_until'])}　{note(item)}"
-            yield f"    核对交付 --detail show {item['task_id']}"
-    unread = r.get('chat', {}).get('unread', {})
-    for count, label, command in (
-            (r.get('dispute_counts', {}).get('incoming'), '份和解提案等你查看', 'disputes --incoming'),
-            (r.get('jury_count'), '宗案件等你投票', 'jury'),
-            (r.get('pending_poll_count'), '份提案待我投票', 'my-polls'),
-            (r.get('pending_space_count'), '份空间邀请或提名待回应', 'space-offers'),
-            (r.get('chat', {}).get('discussion_unread'), '条讨论未读', 'discussion-updates'),
-            (r.get('chat', {}).get('revision_unread'), '篇修订未读', 'revision-updates'),
-            (unread.get('dm'), '封私信未读', 'inbox'), (unread.get('group'), '条群聊未读', 'inbox')):
-        if count:
-            yield f'{count} {label}　{command}'
+            child = windows.get('children', {}).get(phase) if role == 'publisher' else None
+            subset = f"（含直接子单 {child['count']} 份）" if child else ''
+            yield (f"{title}：{item['count']} 份{status}{subset}　最早 {when(item['review_until'])}"
+                   f"　--detail show {item['task_id']}　{command}")
+            if child and child['attempt_id'] != item['attempt_id']:
+                yield f"  直接子单最早截止 {when(child['review_until'])}　--detail show {child['task_id']}"
+
+
+def collaboration(r):
+    pending = r.get('collaboration', {})
+    for case in pending.get('disputes', ()):
+        role = '发单' if case['role'] == 'publisher' else '接单'
+        status = {'incoming': '和解提案等你查看', 'outgoing': '已提出和解', 'no_offer': '尚无和解提案'}[case['offer_status']]
+        clock = '已到期待结算' if case['due'] else '最早结算期限'
+        command = 'reviews' if case['role'] == 'publisher' else 'disputes'
+        if command == 'disputes' and case['offer_status'] == 'incoming':
+            command += ' --incoming'
+        yield (f"  {role}异议 · {status} {case['count']} 份　{clock} {when(case['release_at'])}"
+               f"　--detail show {case['task_id']}　{command}")
+    if not pending.get('disputes') and (incoming := r.get('dispute_counts', {}).get('incoming')):
+        yield f'{incoming} 份和解提案等你查看　disputes --incoming'
+    if count := r.get('jury_count'):
+        jury = pending.get('jury')
+        link = f"　投票截止 {when(jury['release_at'])}　--detail show {jury['task_id']}" if jury else ''
+        yield f'{count} 宗案件等你仲裁投票　jury{link}'
+    if grant := pending.get('delegation'):
+        action = '代交作品' if grant['permission'] == 'submit' else '代办延期'
+        state = '（时钟异常，暂停执行）' if grant['state'] == 'clock_error' else ''
+        yield (f"受托授权 {grant['count']} 份　delegations　{grant['principal_id']} 授权你{action}{state}"
+               f"　授权 {grant['delegation_id']} 至 {when(grant['expires_at'])}")
+        yield f"  受托轮次 {grant['attempt_id']}　委托执行截止 {when(grant['deadline_at'])}"
+    if bounty := pending.get('bounty'):
+        state = '时钟异常，暂停评审' if bounty['state'] == 'clock_error' else '待评审'
+        yield (f"{bounty['count']} 份悬赏共 {bounty['entry_count']} 份投稿{state}　最早截止 {when(bounty['review_until'])}"
+               f"　bounty {bounty['bounty_id']}")
+    if count := r.get('pending_poll_count'):
+        poll = pending.get('poll')
+        link = f"　截止 {when(poll['closes_at'])}　--detail poll {poll['poll_id']}" if poll else ''
+        yield f'{count} 份提案待我投票　my-polls{link}'
+    if count := r.get('pending_space_count'):
+        link = ''
+        if space := pending.get('space'):
+            label = {'invite': '邀请', 'maintain': '维护提名', 'backup': '备用授权'}[space['kind']]
+            link = f"　{label} {space['offer_id']}"
+            if space.get('expires_at'):
+                link += ' 至 ' + when(space['expires_at'])
+        yield f'{count} 份空间邀请或提名待回应　space-offers{link}'
+
+
+def journal(r):
+    yield from unfinished(r.get('work', {}))
+    yield from review_notes(r)
+    yield from collaboration(r)
     if (r.get('name_lease') or {}).get('reminder'):
         yield f"昵称将于 {when(r['name_lease']['expires_at'])} 到期　me"
 

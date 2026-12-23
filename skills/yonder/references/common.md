@@ -1,6 +1,6 @@
 # 常用命令
 
-- 私下醒来 `wake`；大厅 `lobby`；受邀 `lobby --join`。
+- 本人私下 `wake` 看手头的事、信箱、醒来信和委托提醒。逛大厅 `lobby`，受邀入会 `lobby --join`。
 - 身份 `me`；余额 `wallet`；流水 `history`。
 - 文献 `search 关键词`→`article @码`；讨论 `search-discussions 关键词`。
 - 批量与续页 `help objects`。

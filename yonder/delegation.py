@@ -28,13 +28,15 @@ GRANTS = '''SELECT g.*,a.task_id,a.taken_at,i.created_at issued_at,c.title,a.dea
 
 def first_pending(db, actor, now):
     # Use the same price and attempt checks as delegations; grants expire in UTC.
-    row = db.execute(f'''SELECT delegation_id,attempt_id,principal_id,taken_at,expires_at,deadline_at
+    row = db.execute(f'''SELECT count(*) OVER () count,delegation_id,attempt_id,task_id,principal_id,
+                                permission,taken_at,expires_at,deadline_at
                          FROM ({GRANTS} WHERE g.agent_id=?3 AND g.expires_at>?1)
                          WHERE state='active' ORDER BY expires_at,seq LIMIT 1''',
                      (now, tick(db, now), actor)).fetchone()
     if row:
         item = dict(row)
-        attempt = dict(attempt_id=item['attempt_id'], worker=item.pop('principal_id'), taken_at=item.pop('taken_at'))
+        item['permission'] = PERMISSION[item['permission']]
+        attempt = item | {'worker': item['principal_id']}
         item['state'] = 'active' if execution_clock_ok(db, attempt, now) else 'clock_error'
         return item
 

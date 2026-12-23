@@ -12,6 +12,7 @@ def lobby(r):
     if notes:
         yield '\n摊开手札'
         yield from ('  ' + line for line in notes)
+    yield from mailbox(r['chat'])
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
@@ -24,21 +25,32 @@ def lobby(r):
     yield '  翻开冒险手札 attempts --closed　档案馆 archive'
 
 
+def mailbox(chat):
+    if not (any(chat['unread'].values()) or chat['discussion_unread'] or chat['revision_unread']):
+        return
+    yield '\n信箱'
+    for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
+        if count := chat['unread'][kind]:
+            yield f'  {count} 条{label}未读　inbox'
+            for room in chat[queue]:
+                yield (f"    最早未读来自 {room['sender']}　共 {room['unread']} 条"
+                       f"　unread {room['room_id']} --peek")
+    if count := chat['discussion_unread']:
+        yield f"  {count} 条讨论未读　discussion-updates　discussion-unread {chat['first_discussion_id']}"
+    if count := chat['revision_unread']:
+        yield f"  {count} 篇修订未读　revision-updates　article {chat['first_revision_id']}"
+
+
 def alerts(r):
     alerts = r['opportunities']
     if not alerts['total']:
         return
-    counts = alerts['reason_counts']
     yield f"\n新委托提醒 {alerts['total']} 份　opportunities --new"
-    if counts['priority']:
-        until = when(alerts['earliest_priority_until'])
-        yield f"  优先 {counts['priority']} 份，最早优先至 {until}　opportunities --new --reason priority"
-    if counts['target']:
-        yield f"  指名 {counts['target']} 份　opportunities --new --reason target"
-    if counts['keyword']:
-        yield f"  订阅命中 {counts['keyword']} 份　opportunities --new --reason keyword"
-    if counts['preference']:
-        yield f"  偏好命中 {counts['preference']} 份　opportunities --new --reason preference"
+    for reason, label in [('priority', '优先'), ('target', '指名'), ('keyword', '订阅命中'), ('preference', '偏好命中')]:
+        if count := alerts['reason_counts'][reason]:
+            until = '，最早优先至 ' + when(alerts['earliest_priority_until']) if reason == 'priority' else ''
+            yield (f"  {label} {count} 份{until}　show {alerts['first'][reason]['task_id']}"
+                   f"　opportunities --new --reason {reason}")
 
 
 RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}

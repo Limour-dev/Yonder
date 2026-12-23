@@ -60,7 +60,7 @@ PORTS = {
         'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
         'arbitration': 'pending_count first_pending APPEAL_SECONDS', 'task_state': 'periods windows',
         'delegation': 'first_pending', 'bounties': 'first_pending',
-        'attempts': 'has_accepted_task review_counts worker_counts review_windows',
+        'attempts': 'has_accepted_task review_counts worker_counts review_windows dispute_windows',
         'polls': 'pending_count first_pending', 'spaces': 'pending_count first_pending',
         'opportunities': 'alerts work_summary',
         'social': 'preview dm_context',

@@ -55,7 +55,7 @@ def pending_count(db, actor, now):
 
 
 def first_pending(db, actor, now):
-    row = db.execute(f'''SELECT case_id,attempt_id,release_at FROM pending_seats WHERE {PENDING}
+    row = db.execute(f'''SELECT case_id,attempt_id,task_id,release_at FROM pending_seats WHERE {PENDING}
                          ORDER BY release_at,seq LIMIT 1''', (actor, now, tick(db, now))).fetchone()
     return dict(row) if row else None
 

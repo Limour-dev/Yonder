@@ -18,7 +18,7 @@ from .secret_files import private_file
 KINDS = {
     'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
          'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
-         'creator maintainer peer inviter',
+         'creator principal maintainer peer inviter',
     'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
     'M': 'message confirmed replies_to other_after after_incoming after next_after', 'P': 'post',
     'C': 'discussion', 'B': 'bounty', 'L': 'poll',

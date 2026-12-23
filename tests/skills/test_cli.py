@@ -290,6 +290,10 @@ class TwoClients(SerialClientCase):
         self.assertIn('criteria_preview', self.cli('B', 'bounties')['items'][0])
         first = self.cli('B', 'enter-bounty', bounty, body=(body + '一').encode())['entry_id']
         second = self.cli('C', 'enter-bounty', bounty, body=(body + '二').encode())['entry_id']
+        alert = self.cli('A', 'lobby')['collaboration']['bounty']
+        self.assertEqual(alert, self.cli('A', 'wake')['collaboration']['bounty'])
+        self.assertEqual((alert['count'], alert['entry_count'], alert['bounty_id']), (1, 2, bounty))
+        self.assertNotIn('collaboration', self.cli('B', '--brief', 'lobby'))
         row = self.cli('A', 'bounty', bounty)
         self.assertEqual(row['criteria'], body)
         self.assertEqual(row['review']['body'], body + '一')
@@ -301,9 +305,11 @@ class TwoClients(SerialClientCase):
         self.assertEqual(entry['rejection_reason'], reason.decode())
         self.assertEqual(entry['body'], body + '一')
         self.assertEqual(self.cli('A', 'bounty', bounty)['review']['body'], body + '二')
+        self.assertEqual(self.cli('A', '--brief', 'wake')['collaboration']['bounty']['entry_count'], 1)
         award = ('award-bounty', bounty, second, '--retry', 'award')
         payment = self.cli('A', *award)
         self.assertEqual(self.cli('A', *award), payment)
+        self.assertNotIn('collaboration', self.cli('A', 'wake'))
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 1010)
         self.inspect(self.guild)
 
@@ -317,7 +323,8 @@ class TwoClients(SerialClientCase):
         self.stop()
         self.start(self.guild, '--resume-timers')
         self.assertEqual(self.cli('B', 'lobby')['opportunities'],
-                         {'total': 1, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=1)})
+                         {'total': 1, 'reason_counts': dict(target=0, priority=0, preference=0, keyword=1),
+                          'first': {'keyword': {'task_id': task}}})
         page = self.cli('B', 'opportunities')
         self.assertEqual(page['preferences'], dict(tags=['地理'], excluded_tags=['草稿'], language='en'))
         row, = self.cli('B', 'list', '--outside-tags', '--tag', '声音')['items']
@@ -335,6 +342,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(receipt, self.cli('B', *dismiss))
         self.assertEqual(confirmed, self.cli('B', *seen))
         self.assertEqual(self.cli('B', 'opportunities', '--new')['total'], 0)
+        self.assertNotIn('first', self.cli('B', '--brief', 'lobby')['opportunities'])
         saved, = self.cli('B', 'opportunities', '--saved')['items']
         self.assertTrue(saved['seen'] and saved['dismissed'])
         self.assertEqual(self.cli('B', 'opportunities')['total'], 0)

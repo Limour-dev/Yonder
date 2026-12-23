@@ -80,6 +80,12 @@ def preview(db, actor, now, limit):
         public.append(item)
     counts = {'dm': 0, 'group': 0}
     result = {'public': public, 'unread': counts, **library_unread(db, actor)}
+    if result['discussion_unread']:
+        result['first_discussion_id'], = db.execute('''SELECT discussion_id FROM discussion_notices
+                                                      WHERE member_id=? ORDER BY post_id LIMIT 1''', (actor,)).fetchone()
+    if result['revision_unread']:
+        result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM revision_notices WHERE member_id=?',
+                                                  (actor,)).fetchone()
     # Keep the reminder key over ALL unread DMs, even beyond the visible shortcuts.
     digest = hashlib.sha256()
     rooms = db.execute('''WITH pending AS (

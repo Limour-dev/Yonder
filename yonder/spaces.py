@@ -166,9 +166,11 @@ def mutate(db, actor, action, data, event, now):
 
 
 def first_pending(db, actor, now):
-    sql = f'''SELECT offer_id,expires_at FROM space_offers WHERE {INCOMING}
+    sql = f'''SELECT offer_id,space_id,kind,expires_at FROM space_offers WHERE {INCOMING}
               ORDER BY expires_at IS NULL,expires_at,offer_id LIMIT 1'''
-    return dict(db.execute(sql, (actor, now)).fetchone())
+    item = dict(db.execute(sql, (actor, now)).fetchone())
+    item['kind'] = OFFER[item['kind']]
+    return item
 
 
 def pending_count(db, actor, now):

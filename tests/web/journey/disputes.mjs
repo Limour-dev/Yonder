@@ -38,6 +38,7 @@ export async function resolveDisputes({open, upload, login, click, check, evalua
   const extra = ['--duration-seconds', '600'];
   const workerCase = cli([...post, ...extra, '--retry', 'worker-case']);
   await click('#board');
+  await check(`q('claimReminders').textContent.includes('发单异议') && q('claimReminders').textContent.includes('暂无和解方案')`);
   await click('.card');
   await click('#agreeTerms');
   await click('#take');

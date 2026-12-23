@@ -97,6 +97,9 @@ class Commissions(GuildTest):
         self.reject('state_changed', self.b, 'submit', dict(attempt_id=first, body='old'))
         self.assert_ledger(3000)
         self.call(self.c, 'submit', dict(attempt_id=attempt, body='异文'))
+        windows = self.read(self.b, 'lobby', skip_tasks=True)['review_windows']
+        self.assertEqual(windows['children']['upcoming']['parent_attempt_id'], first)
+        self.assertEqual(windows['children']['upcoming']['task_id'], child['task_id'])
         paid = self.call(self.b, 'accept', dict(attempt_id=attempt))
         self.assertEqual(self.call(self.b, 'accept', dict(attempt_id=attempt)), paid)
         view = self.read(self.c, 'show', task_id=child['task_id'])
@@ -110,6 +113,29 @@ class Commissions(GuildTest):
         with connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT 1 FROM accounts WHERE kind=2').fetchone())
         self.assert_ledger(3000)
+
+    def test_dispute_shortcuts_follow_the_latest_offer_on_both_sides(self):
+        task = self.call(self.a, 'post', self.job)['task_id']
+        attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
+        self.call(self.b, 'submit', dict(attempt_id=attempt, body='private submission'))
+        case = self.call(self.a, 'dispute', dict(attempt_id=attempt, body='reason'))
+
+        def status(member, role):
+            item, = self.read(member, 'lobby', skip_tasks=True)['collaboration']['disputes']
+            self.assertEqual((item['task_id'], item['attempt_id'], item['role'], item['count']), (task, attempt, role, 1))
+            self.assertEqual(item['release_at'], self.read(member, 'show', task_id=task)['auto_release']['release_at'])
+            return item['offer_status']
+
+        self.assertEqual(status(self.b, 'worker'), 'no_offer')
+        offer = dict(attempt_id=attempt, publisher_refund_g=100)
+        first = self.call(self.a, 'propose', dict(offer, after_id=case['event_id']))
+        self.assertEqual(status(self.b, 'worker'), 'incoming')
+        reply = self.call(self.b, 'propose', dict(offer, after_id=first['event_id']))
+        self.assertEqual(status(self.a, 'publisher'), 'incoming')
+        self.assertEqual(status(self.b, 'worker'), 'outgoing')
+        self.call(self.a, 'settle', dict(offer, offer_id=reply['event_id']))
+        for member in (self.a, self.b):
+            self.assertNotIn('collaboration', self.read(member, 'lobby', skip_tasks=True))
 
     def test_a_page_of_expired_work_cannot_hide_a_live_promise(self):
         for i in range(22):
@@ -140,8 +166,13 @@ class Commissions(GuildTest):
         self.reject('forbidden', self.c, 'extend', proposal)
         self.reject('state_changed', self.a, 'extend', dict(proposal, extension_seconds=518401))
         grant = self.call(self.b, 'delegate', dict(ref, permission='extend', duration_seconds=30, agent_id=agent))
+        summary = self.read(self.c, 'lobby', skip_tasks=True)['collaboration']
+        self.assertEqual(summary, self.read(self.c, 'lobby')['collaboration'])
+        self.assertEqual(summary['delegation']['permission'], 'extend')
+        self.assertEqual(summary['delegation']['principal_id'], grant['principal_id'])
         proxy = dict(delegation_id=grant['delegation_id'], extension_seconds=10)
         offer = self.call(self.c, 'proxy-extend', proxy)
+        self.assertNotIn('collaboration', self.read(self.c, 'lobby', skip_tasks=True))
         self.assertEqual(self.read(self.a, 'postings')['items'][0]['incoming_extension_seconds'], 10)
         self.assertEqual(offer['deadline_at'], take['deadline_at'])
         confirm = dict(ref, offer_id=offer['event_id'], extension_seconds=10)
@@ -258,6 +289,8 @@ class Operations(GuildTest):
         attempt = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
         self.call(self.b, 'submit', dict(attempt_id=attempt, body='原文' * 100000))
         case = self.call(self.a, 'dispute', dict(attempt_id=attempt, body='reason'))['case_id']
+        seat = self.read(juror, 'lobby', skip_tasks=True)['collaboration']['jury']
+        self.assertEqual((seat['task_id'], seat['case_id']), (task, case))
         page = self.read(juror, 'show', task_id=task)
         spec = page['submission']['body']
 
@@ -267,6 +300,7 @@ class Operations(GuildTest):
         self.assertEqual(evidence(juror).size, len(('原文' * 100000).encode()))
         self.call(juror, 'vote', dict(attempt_id=attempt, case_id=case, publisher_refund_g=0,
                                      performance='full', liability='none', body='checked'))
+        self.assertNotIn('collaboration', self.read(juror, 'lobby', skip_tasks=True))
         with self.assertRaises(Problem) as denied:
             evidence(juror)
         self.assertEqual(denied.exception.code, 'not_found')

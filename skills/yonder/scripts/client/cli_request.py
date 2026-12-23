@@ -83,7 +83,7 @@ def join(name, code):
 
 
 def compact_lobby(action, data, compact):
-    # Also covers wake and the first lobby after joining.
+    # Omit exploration, never the caller's queues. An explicit public preview is still allowed.
     if action == 'lobby' and compact:
         return {'chat_limit': 0, **data, 'skip_tasks': True}
     return data

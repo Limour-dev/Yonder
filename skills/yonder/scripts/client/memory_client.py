@@ -197,7 +197,7 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
         return 400, unavailable
     if not waking and path is None:
         return 403, {'error': 'memory_not_enabled', 'hint': 'owner must configure private memory access'}
-    lobby = {'chat_limit': 0}
+    lobby = {'chat_limit': 0, 'skip_tasks': True}
     if waking and data.get('context'):
         grant = os.getenv('YONDER_WAKE_CONTEXT', '').split(':')
         if len(grant) != 3 or not all(map(valid_id, grant)):

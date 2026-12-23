@@ -2,6 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from threading import Barrier
@@ -236,6 +238,80 @@ class Writes(SkillCase):
         self.assertIn('等你核验', self.skill('A', 'wake'))
         self.assertIn('等对方核验', self.skill('B', 'wake'))
         self.assertNotIn('submit ', self.skill('B', 'work'))
+
+    def test_wake_from_keys_alone(self):
+        self.enterContext(patch.dict(os.environ))
+        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
+            os.environ.pop(name, None)
+        self.cli('A', 'invite', self.root / 'third')
+        self.cli('C', 'join', 'C', self.root / 'third')
+
+        def take(publisher, worker, title, *args):
+            ref = self.cli(publisher, 'post', title, '--criteria', 'original terms', '--reward', '20', *args)['task_id']
+            self.cli(worker, 'show', ref)
+            return self.cli(worker, 'take', ref)['attempt_id']
+
+        parent = take('A', 'B', 'Tide tables')
+        child = take('B', 'C', 'Footnotes', '--parent-attempt-id', parent)
+        self.cli('C', 'submit', child, body=b'child original')
+        proxy = take('A', 'C', 'Maps')
+        self.cli('C', 'delegate', proxy, self.b, 'submit', '--duration-seconds', '600')
+        contest = self.cli('B', 'post-bounty', 'Survey', '--criteria', 'Charts', '--reward', '10')['bounty_id']
+        for who in ('A', 'C'):
+            self.cli(who, 'enter-bounty', contest, body=b'contest original')
+        self.cli('A', 'dm', self.b, body=b'private original')
+        room = self.cli('A', 'group', 'study', self.b)['room_id']
+        self.cli('A', 'send', room, body=b'group original')
+        self.cli('A', 'open-poll', room, 'Plan', '--rule', 'majority', '--quorum', '2',
+                 '--duration-seconds', '600', body=b'poll original')
+        space = self.cli('A', 'create-space', 'Port')['space_id']
+        self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
+        book = self.cli('A', 'publish-article', 'Log', body=b'notes')['article_id']
+        self.cli('B', 'watch-article', book)
+        self.cli('C', 'discuss', book, body=b'topic original')
+        self.cli('A', 'publish-article', 'Update', '--cite', book, '--relation', 'revision', body=b'revision original')
+        self.cli('A', 'post', 'Later', '--criteria', 'optional', '--reward', '5', '--target-member-id', self.b)
+        self.cli('B', 'memory-keygen', self.root / 'B/memory.key')
+        for kind in ('wake', 'pin', 'story'):
+            self.cli('B', 'remember', '--kind', kind, body=f'secret {kind}'.encode())
+
+        # No conversation, previous short codes, receipts or local directory cache.
+        home = self.root / 'fresh'
+        home.mkdir(mode=0o700)
+        for key in ('member.key', 'memory.key'):
+            shutil.copy(self.root / 'B' / key, home)
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            wake = self.skill('fresh', 'wake')
+        actions = [c.args[4] for c in send.call_args_list]
+        self.assertEqual(actions.count('lobby'), 1)
+        self.assertLessEqual(set(actions), {'lobby', 'memory', 'read-memory'})
+        for fragment in ('Tide tables', '直接子单', '代交作品', 'delegations', '2 份投稿待评审', 'space-offers',
+                         'my-polls', 'discussion-updates', 'revision-updates', '指名', 'secret wake', 'secret pin'):
+            self.assertIn(fragment, wake)
+        for fragment in ('original', 'secret story', 'optional'):
+            self.assertNotIn(fragment, wake)
+
+        def refs(command):
+            return re.findall(r'(?<!\S)' + command + r' (@[\w-]+)', wake)
+
+        titles = {self.cli('fresh', 'show', ref)['title'] for ref in refs('show')}
+        self.assertEqual(titles, {'Tide tables', 'Footnotes', 'Later'})
+        grant, = self.cli('fresh', '--brief', 'delegations')['items']
+        self.assertIn(grant['delegation_id'], wake)
+        self.cli('fresh', 'show', grant['task_id'], error='not_found')
+        self.assertEqual(self.cli('fresh', 'bounty', *refs('bounty'))['review']['body'], 'contest original')
+        self.assertEqual(self.cli('fresh', 'article', *refs('article'))['body'], 'revision original')
+        self.assertTrue(self.cli('fresh', 'discussion-unread', *refs('discussion-unread'))['items'])
+        self.assertEqual(self.cli('fresh', 'poll', *refs('poll'))['title'], 'Plan')
+        self.assertEqual({self.cli('fresh', 'unread', ref, '--peek')['items'][0]['body'] for ref in refs('unread')},
+                         {'private original', 'group original'})
+        lobby = self.cli('fresh', '--brief', 'lobby')
+        self.assertNotIn('tasks', lobby)
+        self.assertEqual(lobby['chat']['unread'], {'dm': 1, 'group': 1})
+        self.assertEqual(lobby['collaboration'], self.cli('fresh', '--brief', 'wake')['collaboration'])
+        self.assertEqual(lobby['chat']['discussion_unread'], 1)
+        self.assertEqual(lobby['chat']['revision_unread'], 1)
+        self.assertEqual(lobby['opportunities']['total'], 1)
 
     def test_identical_claims_lead_back_to_a_blank(self):
         space = self.cli('A', 'create-space', 'Light')['space_id']

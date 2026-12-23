@@ -25,8 +25,10 @@ def account(db, actor, now):
 
 
 def collaboration(db, actor, now, identity):
-    """Only the first ID and time per nonempty queue, from the same snapshot as the counts."""
+    """Keep pointers, not originals. Public board and chat options never filter these queues."""
     first = {}
+    if disputes := attempts.dispute_windows(db, actor, now, identity):
+        first['disputes'] = disputes
     if identity['jury_count']:
         first['jury'] = arbitration.first_pending(db, actor, now)
     if grant := delegation.first_pending(db, actor, now):
@@ -55,8 +57,8 @@ def query(db, actor, action, data, now, task_page, *, credential):
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
         identity['tasks'] = task_page(db, actor, 'list', {'before': 0}, now, funds)
-        if first := collaboration(db, actor, now, identity):
-            identity['collaboration'] = first
+    if first := collaboration(db, actor, now, identity):
+        identity['collaboration'] = first
     if 'context_room_id' in data:
         identity['context'] = social.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))

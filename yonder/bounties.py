@@ -59,13 +59,17 @@ def entry(db, bounty, author=None):
 
 
 def first_pending(db, actor, now):
-    row = db.execute('''SELECT t.bounty_id,t.review_until,t.last_at FROM bounty_timers t
-                        JOIN bounties b USING(bounty_id) WHERE b.publisher=? AND t.review_until>?
-                        AND EXISTS (SELECT 1 FROM bounty_entries i WHERE i.bounty_id=t.bounty_id
-                                    AND NOT EXISTS (SELECT 1 FROM events r WHERE r.object_id=i.entry_id AND r.action=28))
-                        ORDER BY t.review_until,t.bounty_id LIMIT 1''', (actor, tick(db, now))).fetchone()
+    row = db.execute('''SELECT t.bounty_id,t.review_until,t.last_at,count(*) OVER () count,
+                               sum(count(*)) OVER () entry_count
+                        FROM bounty_timers t JOIN bounties b USING(bounty_id)
+                        JOIN bounty_entries i USING(bounty_id)
+                        WHERE b.publisher=? AND t.review_until>?
+                          AND NOT EXISTS (SELECT 1 FROM events r WHERE r.object_id=i.entry_id AND r.action=28)
+                        GROUP BY t.bounty_id ORDER BY t.review_until,t.bounty_id LIMIT 1''',
+                     (actor, tick(db, now))).fetchone()
     if row:
         return dict(bounty_id=row['bounty_id'], review_until=row['review_until'],
+                    count=row['count'], entry_count=row['entry_count'],
                     state='clock_error' if now < row['last_at'] else 'pending')
 
 

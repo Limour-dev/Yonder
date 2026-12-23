@@ -211,6 +211,10 @@ PENDING_BY_PUBLISHER = '''
 '''
 PENDING = f'WITH pending AS ({PENDING_BY_PUBLISHER}) '
 CHILD_REVIEWS = f'WITH pending AS ({PENDING_BY_PUBLISHER}{DIRECT_CHILDREN}) '
+# A child can outlive its parent, or belong to a different attempt than the work shortcut.
+PENDING_CHILDREN = f'''WITH pending AS ({PENDING_BY_PUBLISHER}
+    AND EXISTS (SELECT 1 FROM contracts c WHERE c.task_id=t.id AND c.version=t.version
+                AND c.parent_attempt_id IS NOT NULL)) '''
 
 DELIVERIES = '''WITH pending AS (
     SELECT t.id task_id,t.current_attempt attempt_id,t.version,t.state,t.publisher
@@ -229,7 +233,7 @@ def review_windows(db, actor, now, identity):
     # Overdue reviews awaiting a scan must not hide upcoming deadlines.
     # Rank the whole queue, not just the latest page of submissions.
     sql = ''', windows AS (
-                 SELECT p.task_id,p.attempt_id,s.review_until,s.rowid seq,
+                 SELECT p.task_id,p.attempt_id,p.version,s.review_until,s.rowid seq,
                         CASE WHEN s.review_until<=? THEN 'ready' ELSE 'upcoming' END phase
                  FROM pending p JOIN submissions s ON s.attempt_id=p.attempt_id
                  WHERE p.state='submitted'
@@ -238,15 +242,20 @@ def review_windows(db, actor, now, identity):
                         row_number() OVER (PARTITION BY phase ORDER BY review_until,seq) position
                  FROM windows
              )
-             SELECT phase,count,task_id,attempt_id,review_until FROM ranked WHERE position=1'''
+             SELECT phase,count,r.task_id,r.attempt_id,r.review_until,c.parent_attempt_id
+             FROM ranked r JOIN contracts c ON c.task_id=r.task_id AND c.version=r.version
+             WHERE position=1'''
     result = {'publisher': {}, 'worker': {}}
     for role, scope, counts in (('publisher', PENDING, 'review_counts'),
+                                ('children', PENDING_CHILDREN, 'review_counts'),
                                 ('worker', DELIVERIES, 'delivery_counts')):
         if identity[counts]['submitted']:
             for row in db.execute(scope + sql, (actor, tick(db, now))):
                 item = dict(row)
                 phase = item.pop('phase')
-                result[role][phase] = item
+                if item['parent_attempt_id'] is None:
+                    del item['parent_attempt_id']
+                result.setdefault(role, {})[phase] = item
     return result
 
 
@@ -289,19 +298,37 @@ def reviews(db, actor, before, now, page, *, as_worker=False, parent_attempt_id=
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
-# The dispute stays on file after settlement. Only the current worker on a
-# still-submitted task needs a reminder. Replacing an offer never moves the cursor.
-WORKER_STATUS = DELIVERIES + ''', statuses AS (
+# Both scopes bind the caller as ?1. Classify only unresolved attempts, not archived disputes.
+# Replacing an offer never moves the dispute cursor.
+OFFER_STATUS = ''', statuses AS (
     SELECT d.rowid seq,p.task_id,p.version,p.publisher,p.attempt_id,d.event_id,
            CASE WHEN d.attempt_id IS NULL THEN 'submitted'
                 WHEN e.actor IS NULL THEN 'no_offer'
-                WHEN e.actor=p.publisher THEN 'incoming' ELSE 'outgoing' END offer_status
+                WHEN e.actor=?1 THEN 'outgoing' ELSE 'incoming' END offer_status
     FROM pending p LEFT JOIN disputes d ON d.attempt_id=p.attempt_id
     LEFT JOIN events e ON e.id=(SELECT event_id FROM offers WHERE attempt_id=d.attempt_id ORDER BY seq DESC LIMIT 1)
 ) '''
+WORKER_STATUS = DELIVERIES + OFFER_STATUS
 DISPUTED = WORKER_STATUS + ''', selected AS (
     SELECT * FROM statuses WHERE seq IS NOT NULL AND (?=0 OR offer_status='incoming')
 ) '''
+
+
+def dispute_windows(db, actor, now, identity):
+    # Both parties can propose. Keep incoming offers visible even when another case closes first.
+    sql = ''', ranked AS (
+                 SELECT s.task_id,s.attempt_id,s.offer_status,d.release_at,d.release_at<=?2 due,
+                        count(*) OVER queue count,
+                        row_number() OVER (queue ORDER BY d.release_at,s.seq) position
+                 FROM statuses s JOIN dispute_deadlines d USING(attempt_id)
+                 WINDOW queue AS (PARTITION BY s.offer_status,d.release_at<=?2)
+             ) SELECT task_id,attempt_id,offer_status,release_at,due,count FROM ranked WHERE position=1'''
+    result = []
+    for role, scope, counts in (('publisher', PENDING, 'review_counts'), ('worker', DELIVERIES, 'delivery_counts')):
+        if identity[counts]['disputed']:
+            for row in db.execute(scope + OFFER_STATUS + sql, (actor, tick(db, now))):
+                result.append(dict(row, role=role, due=bool(row['due'])))
+    return result
 
 
 def worker_counts(db, actor):

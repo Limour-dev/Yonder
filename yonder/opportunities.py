@@ -298,6 +298,7 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
     prefs = preferences(db, actor)
     items = []
     counts = dict.fromkeys(OPPORTUNITY_REASONS, 0)
+    first = {}
     earliest = more = None
     total = new_total = saved_total = 0
     # Only the paged view needs saved versions that are no longer alerts.
@@ -308,8 +309,11 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
         # The lobby reports only new alerts. List tabs cover all live alerts, across pages.
         if live and (limit or unseen):
             counts[match] += 1
-            if match == 'priority' and (earliest is None or terms['priority_until'] < earliest):
+            earlier = match == 'priority' and (earliest is None or terms['priority_until'] < earliest)
+            if earlier:
                 earliest = terms['priority_until']
+            if not limit and (earlier or match not in first):
+                first[match] = {'task_id': row['task_id']}
         if not limit:
             continue
         new_total += unseen
@@ -335,6 +339,8 @@ def alerts(db, actor, now, before, limit, funds=None, *, reason=None, new=False,
                              'bookmark_id': row['bookmark_id'],
                              'priority_until': terms['priority_until'] if match == 'priority' else None})
     summary = {'reason_counts': counts}
+    if first:
+        summary['first'] = first
     if earliest:
         summary['earliest_priority_until'] = earliest
     if not limit:

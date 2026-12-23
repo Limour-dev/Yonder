@@ -443,6 +443,9 @@ from pathlib import Path
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
 wake = json.load(sys.stdin)
 assert wake['letter'] == 'synthetic'
+assert wake['collaboration']['bounty']['entry_count'] == 1
+assert wake['unread']['dm'] == 1 and 'context' not in wake
+assert 'private message' not in str(wake) and 'private entry' not in str(wake)
 Path('seen').write_text(wake['owner'].split(':')[1])
 Path('prompt').write_text(sys.argv[-1])
 ''')
@@ -458,6 +461,9 @@ Path('prompt').write_text(sys.argv[-1])
         self.assertEqual(db.execute('SELECT paused FROM clock').fetchone(), (1,))
         with db:
             db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
+        bounty = self.cli(who, 'post-bounty', 'Test', '--criteria', 'Test', '--reward', '1')['bounty_id']
+        self.cli('A', 'enter-bounty', bounty, body=b'private entry')
+        self.assertFalse(wake_if.wake_decision(self.cli(who, '--brief', 'lobby')))
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
