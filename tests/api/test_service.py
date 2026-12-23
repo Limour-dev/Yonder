@@ -59,7 +59,11 @@ class Commissions(GuildTest):
         job = self.call(self.a, 'post', dict(self.job, target_member_id=worker))
         task = dict(task_id=job['task_id'])
         self.assertEqual(self.read(self.b, 'opportunities')['items'][0]['deposit_g'], 0)
-        self.assertTrue(self.read(self.b, 'show', **task)['eligible_to_take'])
+        self.assertEqual(self.read(self.a, 'show', **task)['terms']['member_filter'],
+                         dict(target_member_id=worker, excluded_member_ids=[]))
+        view = self.read(self.b, 'show', **task)
+        self.assertNotIn('member_filter', view['terms'])
+        self.assertTrue(view['eligible_to_take'])
         save = (self.b, 'bookmark', dict(task, version=1))
         saved = self.call(*save)
         self.appoint_appeals()

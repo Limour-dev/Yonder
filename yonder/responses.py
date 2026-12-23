@@ -483,6 +483,7 @@ class DiscussionPost(PostIdentity, total=False):
     discussion_id: ID
     withdrawn: bool
     body: Text
+    body_preview: str
     paragraph: int | None
     reply_to_id: ID | None
     reply_to_author_id: ID | None
@@ -692,6 +693,11 @@ class Periods(WindowsRule):
     appeal_seconds: int
 
 
+class MemberFilter(Projection):
+    target_member_id: ID | None
+    excluded_member_ids: list[ID]
+
+
 class Terms(WindowsRule):
     communication: NotRequired[dict[str, Text]]
     tags: NotRequired[list[str]]
@@ -701,6 +707,7 @@ class Terms(WindowsRule):
     priority_declined_at: NotRequired[Time]
     eligibility_scope: NotRequired[Literal['task_only']]
     has_exclusions: NotRequired[bool]
+    member_filter: NotRequired[MemberFilter]
     official: NotRequired[awards.Official]
     sponsored_g: NotRequired[int]
     sponsorship_count: NotRequired[int]
@@ -735,6 +742,12 @@ class Change(Projection, total=False):
     attempt_id: ID | None
 
 
+class KeywordMatch(Projection):
+    keyword: str
+    field: Literal['title', 'criteria']
+    excerpt: NotRequired[str]
+
+
 class Task(Change, total=False):
     deadline_at: Time | None
     first_posted_at: Time
@@ -747,7 +760,7 @@ class Task(Change, total=False):
     bookmark_id: ID | None
     eligible: str
     can_cancel: bool
-    keyword_match: str
+    keyword_match: KeywordMatch
     reopened: bool
     title: str
     reward_g: int
@@ -1054,6 +1067,7 @@ class TaskReceipt(Receipt, Task, Transition, total=False):
     reserve_id: ID | None
     case_id: ID | None
     decision_id: ID | None
+    closing_event_id: ID
     offer_id: ID
     publisher_refund_g: int
     amount_g: int
