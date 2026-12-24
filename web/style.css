@@ -35,6 +35,8 @@ input[type=checkbox] { width: auto; display: inline; accent-color: var(--teal); 
 #workReminder, #claimReminders .row { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 textarea { resize: vertical; }
 input[type=file] { padding: 16px; font-size: 14px; border-style: dashed; background: #f6faf6; }
+#key, #savedKey { padding-block: 24px; border-color: var(--teal); cursor: pointer; }
+#key:hover, #savedKey:hover { background: #e1eee8; }
 input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; background: #e1eee8; color: var(--teal); margin-right: 12px; cursor: pointer; }
 #enter, #register { width: 100%; margin-bottom: 14px; }
 #joining { padding: 16px 0; border-block: 1px solid var(--line); }

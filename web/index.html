@@ -23,7 +23,7 @@
       <div class="box">
         <h2>用凭证登录</h2>
         <form id="login" autocomplete="off">
-          <label>登录凭证 · member.key<input type="file" required id="key"></label>
+          <label>将 member.key 拖入虚线框，或点击选择<input type="file" required id="key"></label>
           <label>文件口令 · 未加密则留空<input id="password" type="password" autocomplete="off"></label>
           <button id="enter">进入大厅 →</button>
         </form>
@@ -40,8 +40,8 @@
               <input type="file" id="invitation" aria-label="选择邀请文件">
             </details>
             <label>文件口令 · 可选，遗忘无法恢复<input id="newPassword" type="password" autocomplete="new-password"></label>
-            <p>先保存 member.key，再选回同一文件核对。核对前不使用邀请码。请离线备份，丢失后仅可凭预登记的恢复文件换钥，请勿分享。</p>
-            <label id="verifyKey" hidden>选择刚保存的登录凭证 · 只在本页核对<input id="savedKey" type="file"></label>
+            <p>先保存 member.key。文件只在本页核对，核对前不会使用邀请码。请离线备份，丢失后仅可凭预登记的恢复文件换钥，请勿分享。</p>
+            <label id="verifyKey" hidden>将刚保存的 member.key 拖入虚线框，或点击选择<input id="savedKey" type="file"></label>
             <button id="register">下载凭证，准备加入</button>
             <button type="button" id="redownload" class="quiet" hidden>重新下载同一凭证</button>
           </form>
