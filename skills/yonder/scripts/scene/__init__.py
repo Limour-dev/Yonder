@@ -140,7 +140,11 @@ def lines(action, r):
     elif action == 'show':
         yield from show(r)
     elif action == 'wait':
-        yield '等待结束 · 有变化' if r['events'] else '等待结束 · 正常超时，未发现变化'
+        if r['events']:
+            yield '等待结束 · 有变化'
+        else:
+            yield '等待结束 · 正常超时，本轮未发现匹配的变化'
+            yield '  若在等回信，超时不代表对方离线或任务阻塞。查 inbox 后按约续等。'
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
             yield '  新建位置：' + '、'.join(labels) + '。'

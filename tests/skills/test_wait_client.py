@@ -27,6 +27,14 @@ class Waiting(SerialClientCase):
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
 
+    def test_skill_guides_async_contact_through_a_quiet_poll(self):
+        sent = subprocess.check_output(self.skill('dm', self.C), input=b'Can you help?', cwd=self.root).decode()
+        self.assertRegex(sent, r'wait --room @\S+ --timeout 180')
+        quiet = subprocess.check_output(self.skill('wait', '--room', self.room, '--timeout', '0'), cwd=self.root).decode()
+        self.assertIn('正常超时', quiet)
+        self.assertIn('不代表对方离线', quiet)
+        self.assertIn('inbox', quiet)
+
     def test_wait_reads_backlog_in_whole_pages_and_never_marks_the_tail(self):
         batch = [dict(action='dm', member_id=self.B, body=f'{i}: ' + 'p' * 1000) for i in range(20)]
         sent = self.cli('C', 'batch', body=json.dumps(batch).encode())

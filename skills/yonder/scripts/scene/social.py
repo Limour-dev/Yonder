@@ -188,5 +188,6 @@ def chat_receipt(action, r):
         elif action == 'group':
             yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
         else:
+            yield f'首次异步求助，等回信用 wait --room {code} --timeout 180　续等看 help wait'
             yield f"若是私信，查直接答复目录 messages --replies-to {r['message_id']}"
             yield f'回看 messages {code}　回信箱 inbox'

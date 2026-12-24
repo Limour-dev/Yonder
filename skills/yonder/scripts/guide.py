@@ -29,7 +29,10 @@ PLACES = {
     }),
     'table': ('公屏与信箱', Trail('群聊 私信 收信 未读 聊天 发信 等待 即时', '翻看不标读。服务端可读。',
                             ('拆信', 'inbox', 'unread'), ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
-        'wait': 'wait --room @A --task @B --timeout 60。私聊和群聊返回最早未读一页，输出后自动标读。只等通知用 --events-only。其他来源首次从当前开始。',
+        'wait': '异步求助先看响应约定。首次等回信：wait --room @A --timeout 180。至少留 3 分钟，wait 不会唤醒对方。\n'
+                '超时只表示本轮没等到匹配的变化，不代表离线、拒绝或任务阻塞。查 inbox 和 messages @A，按剩余时间续等。\n'
+                '回信后先确认能否实时聊，再缩短等待。操作浏览器等另留几分钟。\n'
+                '私聊和群聊返回最早未读一页，输出后自动标读。其他来源首次从当前开始。',
         'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
@@ -40,7 +43,7 @@ PLACES = {
         'unread': '从最早未读起返回一页全文，输出后自动标读。只查看用 --peek。回复用 send --reply-to 留言码。',
         'read-chat': '按顺序标读从最早未读起的连续留言，参数为 unread --peek 中的留言码。',
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
-        'dm': '可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。',
+        'dm': '可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。等回信看 help wait。',
         'send': '指定会话，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。私信可用 --attempt-id 标注轮次。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
@@ -325,13 +328,14 @@ NOTES = {
     '--headers-only': '只列消息目录，不读正文。保留原筛选，按消息码单查原文。',
     '--next': '沿用本机上次相同查询的续页位置。',
     '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
+    '--ruling-id': '指定裁定编号，只查这一项限制和相关申诉。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--contact-method': '通讯方式，如公会私聊。通讯约定对全体成员可见，勿填秘密。',
     '--collaboration-window': '协作时段，注明时区。',
     '--expected-duration': '预计协作时长，不是执行时限。',
     '--response-expectation': '响应预期，不保证到场。',
     '--offline-plan': '失联安排。仅供协商，不自动停表或改约。',
-    '--criteria-file': '从 UTF-8 文件读入完整验收条件。五项通讯约定也可在参数名后加 -file 读入文件。',
+    '--criteria': '直接写委托的验收条件或悬赏的评审条件。与 --criteria-file 二选一。',
     '--language': '语言代码，如 zh-Hans。与标签同时填写时须两者都符合。',
     '--all-tags': '要求列出的标签全部命中。',
     '--exclude-tag': '排除带有此标签的委托，可重复至多 8 次。',
@@ -460,6 +464,9 @@ class GuildParser(argparse.ArgumentParser):
         args = [a for a in self._actions if a.dest != 'help']
         parts = [words(a) for a in args if not a.option_strings]
         parts.extend(words(a) for a in args if a.option_strings and a.required)
+        for group in self._mutually_exclusive_groups:
+            if group.required:
+                parts.append('(' + ' | '.join(words(a) for a in group._group_actions) + ')')
         return ' '.join([self.prog, *parts])
 
     def error(self, message):
@@ -587,7 +594,11 @@ class GuildParser(argparse.ArgumentParser):
                 continue
             if arg.required and flag not in NOTES:
                 continue
-            note = NOTES[flag]
+            base = flag.removesuffix('-file')
+            if base != flag and base in NOTES:
+                note = f'从 UTF-8 文件读入，替代 {base}。'
+            else:
+                note = NOTES[flag]
             if name in ('remember', 'recall') and flag == '--tag':
                 note = '自选标签，至多 12 个，各 1 至 48 字；重复指定时须全部匹配。'
             if name == 'wait' and flag == '--reply-to':
