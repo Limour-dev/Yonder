@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 
 def headers():
@@ -52,21 +53,42 @@ def probe(port):
         if (not isinstance(state, dict) or state.get('authenticated') is not True
                 or state.get('enabled') is not ('Authorization' in auth)):
             return 'web_unknown'
+    try:
+        return 'web_busy' if active_sessions(port, auth) else 'ready'
+    except ValueError:
+        return 'web_unknown'
+
+
+def active_sessions(port, auth):
     with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as web:
         web.request('GET', '/api/agent/running', headers=auth)
         response = web.getresponse()
         if response.status != 200:
-            return 'web_unknown'
+            raise ValueError('pi-web activity unavailable')
         state = response_body(response)
-        if not isinstance(state, dict) or state.get('success', True) is not True or state.get('error'):
-            return 'web_unknown'
-        busy = False
-        for field in ('runningSessionIds', 'awaitingInputSessionIds', 'subagentsActiveSessionIds'):
-            ids = state.get(field)
-            if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
-                return 'web_unknown'
-            busy |= bool(ids)
-        return 'web_busy' if busy else 'ready'
+    if not isinstance(state, dict) or state.get('success', True) is not True or state.get('error'):
+        raise ValueError('invalid pi-web activity')
+    active = set()
+    for field in ('runningSessionIds', 'awaitingInputSessionIds', 'subagentsActiveSessionIds'):
+        ids = state.get(field)
+        if not isinstance(ids, list) or not all(isinstance(i, str) and i.strip() for i in ids):
+            raise ValueError('invalid pi-web session list')
+        active.update(ids)
+    return active
+
+
+def wait_turn(port, auth, session_id):
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError('missing pi-web session ID')
+    # A new session may not be visible yet. Only its own active -> idle
+    # transition ends the turn. The resident supervises timeout and pause.
+    started = False
+    while True:
+        if session_id in active_sessions(port, auth):
+            started = True
+        elif started:
+            return
+        time.sleep(0.5)
 
 
 def deliver(port, message):
@@ -91,12 +113,15 @@ def deliver(port, message):
         if response.status in (401, 403, 404, 405):
             return False
         reply = response_body(response)
-        if isinstance(reply, dict):
-            if reply.get('accepted') is False and reply.get('success') is not True:
-                return False
-            if response.status == 200 and reply.get('success') is True and reply.get('accepted', True) is True:
-                return True
-        raise ValueError('uncertain pi-web delivery')
+        if not isinstance(reply, dict):
+            raise ValueError('invalid pi-web reply')
+        if reply.get('accepted') is False and reply.get('success') is not True:
+            return False
+        if (response.status != 200 or reply.get('success') is not True
+                or reply.get('accepted', True) is not True or reply.get('error')):
+            raise ValueError('uncertain pi-web delivery')
+    wait_turn(port, auth, reply.get('sessionId'))
+    return True
 
 
 if __name__ == '__main__':

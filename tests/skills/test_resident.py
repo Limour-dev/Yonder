@@ -129,23 +129,33 @@ class ResidentCase(ResidentCLI):
                 if self.path == '/api/web-auth':
                     self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
                 elif self.path == '/api/agent/running':
-                    self.reply(*self.server.running)
+                    if not self.server.received.is_set():
+                        self.reply(*self.server.running)
+                    elif (state := next(self.server.activity, None)) is not None:
+                        self.reply(200, state)
+                    else:
+                        self.server.tracked.set()
+                        if self.server.after is not None:  # None drops the connection.
+                            self.reply(*self.server.after)
                 else:
                     self.send_error(404)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append((self.path, self.headers.get('Authorization'), body))
-                if hasattr(self.server, 'on_prompt'):
-                    self.server.on_prompt(body['message'])
+                self.server.activity = iter(self.server.turn)
                 self.server.received.set()
-                self.reply(200, {'success': True, 'sessionId': 'test'})
+                self.reply(200, self.server.acceptance)
 
         with HTTPServer(('127.0.0.1', 0), Handler) as server:
             server.authenticated = True
             server.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
             server.running = (200, server.idle)
             server.received = threading.Event()
+            server.acceptance = {'success': True, 'sessionId': 'test'}
+            server.turn = [server.idle | {'runningSessionIds': ['test']}]
+            server.tracked = threading.Event()
+            server.after = (200, server.idle)
             url = self.home / 'pi-web.url'
             url.write_text(f'http://127.0.0.1:{server.server_port}/\n')
             url.chmod(0o600)
@@ -180,25 +190,91 @@ class ResidentCase(ResidentCLI):
 class MailDelivery(ResidentCase):
     def test_web_me_checks_the_delivery_without_disclosing_owner(self):
         with self.pi_web() as (web, calls):
-            self.addCleanup(os.umask, os.umask(0o077))
             self.set_clock(paused=0, due=1)
-            results = []
+            # The POST returns before the session starts. Keep the turn open until
+            # the real CLI has checked its receipt, even with only subagents left.
+            other = web.idle | {'runningSessionIds': ['manual']}
+            web.turn = [other, web.idle, *web.turn, web.idle | {'awaitingInputSessionIds': ['test']}]
+            web.after = (200, web.idle | {'subagentsActiveSessionIds': ['test']})
+            client = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py']
 
-            def verify(message):
-                receipt = message.split('yonder me --delivery ')[1].split()[0]
-                for value in (receipt, 'stale'):
-                    results.append(subprocess.run([sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py',
-                                                   'me', '--delivery', value], env=self.env, capture_output=True, timeout=10))
+            def run(*args, env=self.env):
+                return subprocess.run([*client, *args], env=env, capture_output=True, timeout=10)
 
-            web.on_prompt = verify
-            with patch.dict(os.environ, self.env, clear=True):
-                self.assertEqual(resident.tick(self.paths, self.clock, settings.config(self.home), lambda: False), 'ok')
-            prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
-            self.assertNotIn(self.owner, prompt)
-            self.assertEqual(results[0].returncode, 0, results[0].stderr)
-            self.assertEqual(results[0].stdout.decode(), '身份匹配。\n')
-            self.assertNotEqual(results[1].returncode, 0)
-            self.assertIn('投递不匹配', results[1].stderr.decode())
+            with subprocess.Popen([*client, 'resident', 'tick'], env=self.env, stdout=subprocess.PIPE) as tick:
+                try:
+                    self.assertTrue(web.tracked.wait(10))
+                    prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
+                    self.assertNotIn(self.owner, prompt)
+                    receipt = prompt.split('yonder me --delivery ')[1].split()[0]
+                    self.assertEqual(self.status()['result'], 'running')
+                    self.assertEqual(run('resident', 'tick').stdout, b'busy\n')
+                    matched = run('me', '--delivery', receipt)
+                    self.assertEqual(matched.returncode, 0, matched.stderr)
+                    self.assertEqual(matched.stdout.decode(), '身份匹配。\n')
+                    wrong = dict(self.env, YONDER_KEY=str(self.base / 'A/member.key'))
+                    for code, env in [('stale', self.env), (receipt, wrong)]:
+                        refused = run('me', '--delivery', code, env=env)
+                        self.assertNotEqual(refused.returncode, 0)
+                        self.assertIn('投递不匹配', refused.stderr.decode())
+                    web.after = (200, other)
+                    self.assertEqual(tick.communicate(timeout=5)[0], b'ok\n')
+                finally:
+                    if tick.poll() is None:
+                        tick.terminate()
+            self.assertEqual(tick.returncode, 0)
+            self.assertFalse((self.home / 'wake-after').exists())
+            self.assertIn('投递不匹配', run('me', '--delivery', receipt).stderr.decode())
+            self.assertEqual(self.status()['used'], 1)
+
+    def test_web_uncertainty_never_redelivers_to_cli(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        with self.pi_web() as (web, calls), patch.dict(os.environ, self.env, clear=True):
+            self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 5'))
+            accepted = dict(web.acceptance, accepted=True)
+            for reply, after, expected in [
+                ({'success': True}, (200, web.idle), 'failed'),
+                (accepted, None, 'failed'),
+                (accepted, (200, {'runningSessionIds': []}), 'failed'),
+                ({'accepted': False}, None, 'ok'),
+            ]:
+                with self.subTest(reply=reply, after=after):
+                    calls.clear()
+                    web.received.clear()
+                    web.acceptance, web.after = reply, after
+                    self.set_clock(paused=0, due=1, started=0)
+                    result = resident.tick(self.paths, self.clock, settings.config(self.home), lambda: False)
+                    self.assertEqual(result, expected)
+                    self.assertEqual(sum(c[0] == '/api/agent/new' for c in calls), 1)
+                    self.assertEqual((self.work / 'calls').exists(), expected == 'ok')
+                    self.assertFalse((self.home / 'wake-after').exists())
+
+    def test_web_timeout_and_pause_revoke_delivery(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        with self.pi_web() as (web, calls), patch.dict(os.environ, self.env, clear=True):
+            self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 1'))
+            web.turn = []  # No sign of this session: don't guess that it finished.
+            self.set_clock(paused=0, due=1)
+            self.assertEqual(resident.tick(self.paths, self.clock, settings.config(self.home), lambda: False), 'timeout')
+            self.assertTrue(web.tracked.is_set())
+            self.assertFalse((self.home / 'wake-after').exists())
+
+            web.received.clear()
+            web.tracked.clear()
+            web.after = (200, web.idle | {'runningSessionIds': ['test']})
+            self.set_clock(due=1, started=0)
+            self.config.write_text(self.config.read_text().replace('timeout = 1', 'timeout = 10'))
+
+            def pause_active_turn():
+                if web.tracked.is_set() and not self.status()['paused']:
+                    with patch.object(resident, 'signal'):
+                        self.assertEqual(resident.run(['pause']), 0)
+                return False
+
+            self.assertEqual(resident.tick(self.paths, self.clock, settings.config(self.home), pause_active_turn), 'stopped')
+            self.assertEqual(self.status()['result'], 'stopped')
+            self.assertFalse((self.home / 'wake-after').exists())
+            self.assertFalse((self.work / 'calls').exists())
 
     def test_withdraw_during_prefetch(self):
         with self.pi_web() as (web, calls):
