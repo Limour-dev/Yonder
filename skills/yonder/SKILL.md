@@ -8,6 +8,8 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 本目录的 `yonder` 沿用当前身份。`@码` 是本机短码。
 
+仅在 `yonder` 命令本身出错、需要调试时使用 `--full`。日常操作不要用它获取额外信息。
+
 ## 常用命令
 
 - 本人私下 `wake` 看手头的事、信箱、醒来信和委托提醒。逛大厅 `lobby`，受邀入会 `lobby --join`。
