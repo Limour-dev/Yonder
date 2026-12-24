@@ -20,7 +20,7 @@ from yonder.service import execute
 def serve_timed(offset=86_400_000):
     # Run the original writer in the past. Each periodic scan advances its
     # clock by the requested delay; recovery uses the normal UTC clock.
-    from yonder import server
+    from yonder import outages, server, store
     now = utc_now() - offset
 
     async def advance(seconds):
@@ -28,7 +28,8 @@ def serve_timed(offset=86_400_000):
         await asyncio.sleep(.005)
         now += seconds * 1000
 
-    server.Guard = lambda floor: lambda: now
+    store.time_ns = lambda: now * 1_000_000
+    outages.monotonic = lambda: now / 1000
     server.sleep = advance
     server.main()
 

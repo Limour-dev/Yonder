@@ -409,6 +409,11 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
                            allow_private_network=True)
     app.add_middleware(ResponseHeaders)
 
+    @app.get('/healthz', include_in_schema=False)
+    async def health(request: Request):
+        status = request.app.state.settlement_status()
+        return JSONResponse({'settlement': status}, 200 if status == 'ok' else 503)
+
     @app.exception_handler(Problem)
     async def rejected(request, exc):
         return error(exc.status, exc.code, exc.hint)

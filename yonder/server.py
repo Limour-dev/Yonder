@@ -11,7 +11,7 @@ import sys
 
 import uvicorn
 
-from . import ownership, rpc
+from . import outages, ownership, rpc
 from .endpoints import Endpoints
 from .common import PORT, encode
 from .domains import OPERATIONS
@@ -20,7 +20,6 @@ from .middleware import memory_budget
 from .guest_library import guest_query
 from .identity import fingerprint
 from .inspection import inspect_guild
-from .outages import Guard
 from .relay import Relays
 from .waiting import Waits
 from .sealed import node_private_key
@@ -48,6 +47,32 @@ class GuildServer:
         self.relays = Relays()
         self.worker = Writer(directory, waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
+        self.scanner = None
+        self.last_scan = None
+        self.app.state.settlement_status = self.settlement_status
+
+    def scanner_failure(self):
+        # Never forward exception text from a failed settlement to logs or clients.
+        error = None if self.scanner.cancelled() else self.scanner.exception()
+        if self.worker.clock.frozen or (isinstance(error, Problem) and error.code == 'clock_error'):
+            return Problem(*outages.CLOCK_ERROR)
+        if isinstance(error, sqlite3.Error):
+            return Problem('storage_error', 'settlement failed; check storage before restart', 503)
+        return Problem('scanner_stopped', 'settlement scanner stopped; inspect before restart', 503)
+
+    def settlement_status(self):
+        # Observation must not sample/reset the guard, or polls could hide a stalled writer.
+        if self.scanner is None:
+            return 'starting'
+        if self.scanner.done():
+            return self.scanner_failure().code
+        if self.worker.clock.frozen:
+            return 'clock_error'
+        if self.last_scan is None:
+            return 'storage_error'
+        if outages.monotonic() - self.last_scan > outages.MAX_GAP:
+            return 'scanner_stale'
+        return 'ok'
 
     async def guest_read(self, action, data):
         try:
@@ -60,6 +85,8 @@ class GuildServer:
         try:
             if not OPERATIONS[action].readable:
                 async with self.writer:
+                    if self.scanner is not None and self.scanner.done():
+                        raise self.scanner_failure()
                     return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
                 return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source)
@@ -76,9 +103,13 @@ class GuildServer:
             self.endpoints.streams.expire_channels()
             if self.relays.entries:
                 await self.worker.dispatch(self.relays.sweep)
+            started = outages.monotonic()
             if outage_start is None:
-                return await self.worker.run(expire_due)
-            return await self.worker.run(expire_due, outage_start=outage_start)
+                batch = await self.worker.run(expire_due)
+            else:
+                batch = await self.worker.run(expire_due, outage_start=outage_start)
+            self.last_scan = started
+            return batch
 
     async def scan_periodically(self, more):
         while True:
@@ -87,8 +118,27 @@ class GuildServer:
             try:
                 more = (await self.scan()).more
             except sqlite3.Error as err:
+                self.last_scan = None
+                code = getattr(err, 'sqlite_errorcode', 0) & 0xff  # primary SQLite result code
+                if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    raise
                 more = False
-                print('timer storage error:', getattr(err, 'sqlite_errorname', 'unknown'), file=sys.stderr)
+                print('timer storage busy; retrying', file=sys.stderr)
+
+    async def supervise(self, http, listener, more):
+        def stop_http(task):
+            # Even an unexpected normal return or cancellation must end service.
+            http.should_exit = True
+
+        self.scanner = asyncio.create_task(self.scan_periodically(more))
+        self.scanner.add_done_callback(stop_http)
+        try:
+            await http.serve(sockets=[listener])
+        finally:
+            stopping = self.scanner.cancel()
+            await asyncio.gather(self.scanner, return_exceptions=True)
+            if not (stopping and self.scanner.cancelled()):
+                raise self.scanner_failure()
 
     async def serve(self, bind, port, *, resume_timers=False, outage_start=None):
         with ownership.exclusive(self.directory):
@@ -96,8 +146,9 @@ class GuildServer:
 
     async def _serve(self, bind, port, resume_timers, outage_start):
         # Check the actual recovery directory before binding or running any settlement.
-        self.worker.clock = Guard(utc_now())
-        report = await asyncio.to_thread(inspect_guild, self.directory)
+        clock = outages.Guard(utc_now(), preparing=True)
+        report = await asyncio.to_thread(inspect_guild, self.directory, clock=clock)
+        clock()
         ownership.require_active(self.directory, report)
         timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'bounty_timers')
         if (any(report[key]['active_count'] for key in timers) or resume_timers or outage_start is not None) and not (
@@ -111,17 +162,14 @@ class GuildServer:
         with socket.socket() as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((bind, port))  # Fail before advancing timers if another process owns this address.
+            clock.start()
+            self.worker.clock = clock
             try:
                 batch = await self.scan(outage_start=outage_start)
                 listener.listen(config.backlog)
                 mode = 'encrypted RPC' if self.endpoints.receiver else 'HTTP'
                 print(f'Yonder ({mode}): http://{bind}:{listener.getsockname()[1]}', flush=True)
-                timers = asyncio.create_task(self.scan_periodically(batch.more))
-                try:
-                    await uvicorn.Server(config).serve(sockets=[listener])
-                finally:
-                    timers.cancel()
-                    await asyncio.gather(timers, return_exceptions=True)
+                await self.supervise(uvicorn.Server(config), listener, batch.more)
             finally:
                 await asyncio.to_thread(self.worker.shutdown)
 

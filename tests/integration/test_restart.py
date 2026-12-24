@@ -1,6 +1,5 @@
 """A restart must check the ledger and the node key before processing overdue funds."""
 
-from functools import partial
 import shutil
 import sys
 
@@ -15,9 +14,10 @@ def source_time():
 
 def serve_source():
     # Start in the past so the bounty is due when restarting with the real UTC clock.
-    server.Guard = lambda floor: source_time
-    server.execute = partial(server.execute, clock=source_time)
-    server.expire_due = partial(server.expire_due, clock=source_time)
+    from yonder import outages
+    from yonder.common import epoch_ms
+    store.time_ns = lambda: epoch_ms(source_time()) * 1_000_000
+    outages.monotonic = lambda: 0
     server.main()
 
 
@@ -35,6 +35,7 @@ class Restart(SerialClientCase):
     def test_single_writer(self):
         self.start_source()
         self.assert_serve_refused(self.guild, b'writer already running')
+        self.assertEqual(self.http('/healthz')[::2], (200, b'{"settlement":"ok"}'))
         self.stop()
         clone = self.root / 'clone'
         shutil.copytree(self.guild, clone)

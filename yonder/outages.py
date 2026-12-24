@@ -95,20 +95,36 @@ def project(db, result, as_of):
     return result
 
 
-class Guard:
-    """One serialized writer. A suspect sample latches the service closed until restart."""
+MAX_GAP = 10  # seconds between live writer samples
+CLOCK_ERROR = ('clock_error', 'settlement frozen; verify clock and outage before restart', 503)
 
-    def __init__(self, floor):
+
+class Guard:
+    """Check UTC throughout recovery; enforce the sampling cadence only once live."""
+
+    def __init__(self, floor, *, preparing=False):
         self.last = epoch_ms(floor)
         self.previous = monotonic()
+        self.origin = (self.last, self.previous) if preparing else None
         self.frozen = False
+
+    def start(self):
+        # Validate the entire handoff, never rebase on an unchecked wall clock.
+        self()
+        self.origin = None
 
     def __call__(self):
         wall, elapsed = epoch_ms(utc_now()), monotonic()
-        drift = (wall - self.last) / 1000 - (elapsed - self.previous)
-        if wall < self.last or abs(drift) > 0.5 or elapsed - self.previous > 10:
+        gap = elapsed - self.previous
+        drift = abs((wall - self.last) / 1000 - gap)
+        if self.origin is not None:
+            # Also check the whole preparation interval: checkpoints must not
+            # divide a large UTC adjustment into individually acceptable steps.
+            base, started = self.origin
+            drift = max(drift, abs((wall - base) / 1000 - (elapsed - started)))
+        if wall < self.last or gap < 0 or drift > 0.5 or (self.origin is None and gap > MAX_GAP):
             self.frozen = True
         if self.frozen:
-            raise Problem('clock_error', 'settlement frozen; verify clock and outage before restart', 503)
+            raise Problem(*CLOCK_ERROR)
         self.last, self.previous = wall, elapsed
         return wall
