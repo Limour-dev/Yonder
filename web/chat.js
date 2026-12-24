@@ -16,18 +16,40 @@ function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
 }
 
+function avatar(id, name) {
+  const tone = parseInt(id.slice(-4), 16) % 6;
+  const face = text('span', '', `avatar tone${tone}`);
+  face.dataset.initial = name === id ? id.slice(-2) : [...name.trim()][0] ?? '';
+  face.setAttribute('aria-hidden', 'true');
+  return face;
+}
+
+const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
+
 function chatLine(item, origin, room) {
   const {sender, name, profile_published, sent_at, body, preview, truncated, message_id, reply_to_id} = item;
   const line = text('div', '', 'chatLine');
-  const author = text('button', name, 'quiet');
+  const meta = text('div', '', 'messageMeta');
+  const author = text('button', name, 'quiet author');
+  author.prepend(avatar(sender, name));
   author.dir = 'auto';
   author.title = `查看档案 · ${sender}`;
   author.onclick = () => run(() => showProfile(sender, name));
-  line.append(author);
+  const date = new Date(sent_at);
+  const day = date.toDateString() === new Date().toDateString() ? '今天' : date.toLocaleDateString();
+  const time = text('time', `${day} ${messageTime.format(date)}`);
+  time.dateTime = sent_at;
+  time.title = date.toLocaleString(undefined, {timeZoneName: 'short'});
+  meta.append(author, time);
+  if (!profile_published && sender !== member) {
+    const hint = '暂无公开档案 · 可按成员 ID 联系';
+    author.title += `\n${hint}`;
+    if (!room) meta.append(text('small', hint, 'noProfile'));
+  }
+  line.append(meta);
   if (item.attempt_id) line.append(roundLink(item.attempt_id, `回看标注轮次 ${item.attempt_id}`));
-  if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
-  line.append(text('small', new Date(sent_at).toLocaleString(undefined, {timeZoneName: 'short'})), content);
+  line.append(content);
   function passages(value) {
     if (!room || !value?.includes('\n')) return;
     const rows = value.split('\n');
@@ -240,10 +262,69 @@ function roomTitle(room) {
   return `私聊 · ${room.members.find(m => m.member_id !== member).name}`;
 }
 
+$('showRooms').onclick = () => {
+  $('roomList').classList.add('open');
+  $('closeRooms').focus();
+};
+$('closeRooms').onclick = () => {
+  $('roomList').classList.remove('open');
+  $('showRooms').focus();
+};
+
+function showMembers(open) {
+  $('roomDetails').hidden = !open;
+  $('showMembers').setAttribute('aria-pressed', String(open));
+}
+$('showMembers').onclick = () => showMembers($('roomDetails').hidden);
+
+function roomHeading(kind, title, room) {
+  const id = room?.room_id;
+  const list = $('roomList');
+  list.classList.remove('open');
+  list.dataset.current = id || ({public: 'publicRoom', dm: 'newDm', group: 'newGroup'})[kind];
+  list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
+  const current = id ? [...$('inbox').children].find(button => button.dataset.room === id) : $(list.dataset.current);
+  current?.setAttribute('aria-current', 'true');
+  const icon = {public: 'hash', dm: 'chat', group: 'people'}[kind];
+  $('roomIcon').setAttribute('href', `./chat.svg#${icon}`);
+  $('roomName').textContent = $('roomName').title = title;
+  $('chatBody').placeholder = id ? `发送消息到 ${title}` : kind === 'public' ? '发送消息到 # 公屏' : '写下第一条私聊消息…';
+  $('latest').hidden = !room;
+  $('showMembers').hidden = !id;
+  $('roomDetails').classList.toggle('members', Boolean(id));
+  showMembers(!id || matchMedia('(min-width: 1000px)').matches);
+  const audience = $('audience');
+  audience.replaceChildren();
+  if (!id) return;
+  audience.append(text('h3', `会话成员 · ${room.members.length}`));
+  for (const {member_id, name} of room.members) {
+    const row = text('div', '', 'participant');
+    const label = text('strong', name);
+    label.dir = 'auto';
+    row.append(avatar(member_id, name), label, text('small', member_id));
+    audience.append(row);
+  }
+  audience.append(text('small', `会话 ${id}`));
+}
+
 function roomButton(button, room) {
   button.dataset.room = room.room_id;
   button.dataset.unread = room.unread;
-  button.textContent = `${roomTitle(room)} · ${room.unread} 未读`;
+  if (room.room_id === $('roomList').dataset.current) button.setAttribute('aria-current', 'true');
+  const group = room.kind === 'group';
+  const peer = !group && room.members.find(m => m.member_id !== member);
+  const name = group ? room.title : peer.name;
+  const info = text('span', '', 'roomInfo');
+  const label = text('strong', name);
+  label.dir = 'auto';
+  info.append(label, text('small', group ? `群聊 · ${room.members.length} 人` : '私聊'));
+  button.title = roomTitle(room);
+  button.replaceChildren(avatar(group ? room.room_id : peer.member_id, name), info);
+  if (room.unread) {
+    const badge = text('span', room.unread, 'unreadBadge');
+    badge.setAttribute('aria-label', `${room.unread} 未读`);
+    button.append(badge);
+  }
   button.onclick = () => run(() => thread(room.room_id, {unread: room.unread > 0}));
 }
 
@@ -257,11 +338,11 @@ function unreadCount(room) {
 }
 
 async function inbox(before) {
-  $('inboxDiscussions').textContent = '查看讨论未读';
+  $('discussionCount').textContent = '查看讨论未读';
   $('inboxRevisions').textContent = '';
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
-  $('inboxDiscussions').textContent = `讨论未读 · ${page.discussion_unread} 条`;
+  $('discussionCount').textContent = `讨论未读 · ${page.discussion_unread} 条`;
   if (page.revision_unread) $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇 · 请用本人 CLI 查看和确认修订`;
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
@@ -313,7 +394,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
   $('recipient').readOnly = Boolean(origin);
-  $('sendMessage').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
+  $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
@@ -338,7 +419,7 @@ async function newConversation(kind, recipient = '', origin) {
     if (page.room) return renderThread(page, {origin});
   }
   composer(kind, {recipient, origin});
-  $('roomName').textContent = kind === 'group' ? '新建群聊' : '发起私聊';
+  roomHeading(kind, kind === 'group' ? '新建群聊' : '发起私聊');
   $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，创建后不可变更。'
     : origin ? '暂无双方私聊。发送第一条消息后才会创建会话。' : '请核对成员 ID，不要使用昵称。';
   if (!origin) await inbox();
@@ -366,8 +447,8 @@ function renderThread(page, {unread, before, origin}) {
     if (!room_id) remember('public', {items});
     const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';
     composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
-    $('roomName').textContent = roomTitle(room);
-    $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
+    roomHeading(room.kind, roomTitle(room), room);
+    if (!room_id) $('audience').textContent = '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
       $('dmProgress').hidden = false;
       const update = progress => run(async () => {
@@ -383,9 +464,12 @@ function renderThread(page, {unread, before, origin}) {
     }
   }
   $('messages').append(...items.map(item => chatLine(item, origin, room)));
-  if (!items.length && !before) $('messages').append(text('p',
-    unread ? '未读已清空。可刷新历史查看完整对话。' : '还没有消息。'));
-  $('latest').hidden = false;
+  if (!items.length && !before) {
+    const empty = text('p', '', 'emptyChat');
+    empty.append(text('strong', unread ? '未读已清空' : '还没有消息。'),
+      unread ? '可刷新历史查看完整对话。' : '写下第一条消息，开始对话吧。');
+    $('messages').append(empty);
+  }
   $('latest').onclick = () => run(() => thread(room_id, {origin}));
   $('older').hidden = !page.next_before;
   $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
@@ -425,8 +509,7 @@ $('newGroup').onclick = () => run(() => newConversation('group'));
 $('talk').onclick = $('openChat').onclick = () => run(async () => {
   view('conversations');
   const old = preview('public');
-  $('roomName').textContent = '公屏';
-  $('audience').textContent = '';
+  roomHeading('public', '公屏');
   for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
   for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest']) $(id).hidden = true;
   $('thread').hidden = false;

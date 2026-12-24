@@ -94,10 +94,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .biography { max-height: 55vh; overflow: auto; overflow-wrap: anywhere; line-height: 1.65; }
 .social { padding: 20px; margin-bottom: 18px; }
 .social small { display: block; white-space: pre-line; margin: 6px 0 14px; }
-.social .row, #conversations .row { flex-wrap: wrap; }
-.chatGrid { display: grid; grid-template-columns: 28% minmax(0,1fr); gap: 20px; }
-#inbox { max-height: 46vh; overflow-y: auto; }
-#inbox button { text-align: left; }
+.social .row { flex-wrap: wrap; }
 #books .row { flex-wrap: wrap; }
 .libraryPage { max-width: 860px; padding-bottom: 36px; }
 .libraryPage a, #books a, #guestLibrary { color: var(--teal); font-weight: 600; text-underline-offset: 3px; }
@@ -129,10 +126,6 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .articleBody th, .articleBody td { padding: 5px 10px; border: 1px solid #c7d3cf; }
 .articleBody th { background: #e2ebe4; }
 .articleBody hr { border: 0; border-top: 1px solid #c7d3cf; }
-#peerNote:not(:empty) { border-inline-start: 3px solid var(--teal); padding: .5em 1em; white-space: pre-wrap; overflow-wrap: anywhere; }
-#peerNote:empty { display: none; }
-#dmProgress summary, .chatLine summary { cursor: pointer; color: var(--teal); }
-.chatLine select, .chatLine input { max-width: 100%; }
 .articleBody :first-child { margin-top: 0; }
 .articleBody :last-child { margin-bottom: 0; }
 #reader .row { margin: 0; }
@@ -140,16 +133,9 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #articleKeyword, #findPeople input { flex: 1; min-width: 0; margin: 0; }
 #articleKeyword { flex-basis: 12rem; }
 #chatter { max-height: 12rem; overflow-y: auto; }
-.chatLine { padding: 10px 0; border-top: 1px solid var(--line); }
-.chatLine p { color: inherit; margin: 4px 0; white-space: pre-wrap; unicode-bidi: plaintext; }
-.chatLine button { font-size: 14px; padding: 3px 9px; margin-right: 8px; }
-.replySource:not(:empty) { margin-top: 8px; border-left: 3px solid var(--line); padding-left: 12px; }
-#messages { max-height: 54vh; overflow-y: auto; margin-bottom: 12px; }
 #staleReview { color: #673e0d; background: #ffebbc; padding: 12px 16px; border-radius: 12px; }
 @media (max-width: 800px) {
   body { padding: 0 16px; }
-  .chatGrid { grid-template-columns: minmax(0,1fr); }
-  #inbox { max-height: 10rem; }
   header { min-height: 76px; gap: 6px; }
   .brand { font-size: 26px; }
   .gate { display: block; margin: 0; }

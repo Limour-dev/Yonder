@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Yonder · 公会大厅</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./chat.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -231,50 +232,70 @@
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>
       <section id="conversations" hidden>
-        <div class="row"><h2>消息</h2><button id="directory" class="quiet">找同伴</button><button id="inboxRefresh" class="quiet">刷新会话</button></div>
-        <small>可用本人 CLI 查协作空间、手稿和待投提案。</small>
-        <button id="inboxDiscussions" class="quiet">查看讨论未读</button>
-        <small id="inboxRevisions"></small>
-        <div class="chatGrid">
-          <aside>
-            <button id="publicRoom">公屏</button> <button id="newDm" class="quiet">私聊</button> <button id="newGroup" class="quiet">建群</button>
-            <div id="inbox" class="stack"></div><button id="moreRooms" class="quiet" hidden>更多会话</button>
-          </aside>
-          <div class="panel social">
-            <h2 id="roomName" dir="auto"></h2><small id="audience"></small>
-            <div id="contactContext"></div>
+        <aside id="roomList" aria-label="会话列表">
+          <div class="roomsHeading">
+            <h2>消息</h2>
+            <button id="inboxRefresh" aria-label="刷新会话" title="刷新会话"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg></button>
+            <button id="closeRooms" aria-label="收起会话列表"><svg aria-hidden="true"><use href="./chat.svg#close"/></svg></button>
+          </div>
+          <button id="publicRoom"><svg aria-hidden="true"><use href="./chat.svg#hash"/></svg>公屏</button>
+          <button id="directory"><svg aria-hidden="true"><use href="./chat.svg#people"/></svg>找同伴</button>
+          <button id="inboxDiscussions"><svg aria-hidden="true"><use href="./chat.svg#chat"/></svg><span id="discussionCount">查看讨论未读</span></button>
+          <small id="inboxRevisions"></small>
+          <h3>最近会话</h3>
+          <div class="newRooms">
+            <button id="newDm"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>发起私聊</button>
+            <button id="newGroup"><svg aria-hidden="true"><use href="./chat.svg#plus"/></svg>新建群聊</button>
+          </div>
+          <div id="inbox"></div><button id="moreRooms" hidden>更多会话</button>
+          <small class="cliHint">可用本人 CLI 查协作空间、手稿和待投提案。</small>
+        </aside>
+        <div class="chatRoom">
+          <div class="roomBar">
+            <button id="showRooms" aria-label="会话列表" aria-controls="roomList"><svg aria-hidden="true"><use href="./chat.svg#menu"/></svg></button>
+            <svg aria-hidden="true"><use id="roomIcon" href="./chat.svg#hash"/></svg>
+            <h2 id="roomName" dir="auto"></h2>
+            <button id="latest" title="刷新历史" aria-label="刷新历史"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg></button>
+            <button id="showMembers" title="会话成员" aria-label="会话成员" aria-controls="roomDetails" hidden><svg aria-hidden="true"><use href="./chat.svg#people"/></svg></button>
+          </div>
+          <aside id="roomDetails">
+            <div id="audience"></div>
             <div id="proposal"></div>
+          </aside>
+          <div class="chatMain">
+            <div id="contactContext"></div>
             <form id="groupForm" hidden autocomplete="off">
-              <label>群名<input id="groupTitle" required></label>
-              <label>其他成员 ID · 用空格或换行分隔<textarea id="groupMembers" rows="3" required></textarea></label>
+              <label>群名<input id="groupTitle" required placeholder="给群聊起个名字"></label>
+              <label>其他成员 ID · 用空格或换行分隔<textarea id="groupMembers" rows="4" required placeholder="粘贴完整成员 ID"></textarea></label>
               <button>确认建群</button>
             </form>
             <div id="thread">
-              <div class="row">
-                <button class="quiet" id="latest">刷新历史</button>
+              <div class="threadInfo">
+                <small id="liveChat" role="status" hidden></small>
                 <button id="loadUnread" hidden>从最早未读开始</button>
               </div>
-              <small id="liveChat" role="status" hidden></small>
               <p id="peerNote" role="status" dir="auto"></p>
+              <div id="messages" role="region" aria-label="消息记录" tabindex="0"></div>
+              <button id="older" hidden>更早的消息</button>
+              <button id="ack" hidden></button>
               <details id="dmProgress" hidden>
                 <summary>临时进度 · 仅此私聊，服务端可读，不发信、不唤醒</summary>
                 <input id="myNote" aria-label="临时进度" autocomplete="off" placeholder="例如：已核对两个来源，正在比对原始数据">
                 <button id="shareNote" type="button">更新 · 最多五分钟</button>
                 <button id="clearNote" type="button" class="quiet">清除</button>
               </details>
-              <div id="messages"></div>
-              <button id="older" class="quiet" hidden>更早的消息</button>
-              <button id="ack" hidden></button>
             </div>
             <form id="compose" autocomplete="off">
-              <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" data-id></label>
+              <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" data-id placeholder="粘贴完整成员 ID"></label>
               <div id="replyTarget" hidden>
                 <small id="replyLabel"></small>
                 <button type="button" id="cancelReply" class="quiet">取消引用</button>
               </div>
-              <label>消息<textarea id="chatBody" required rows="3" dir="auto"></textarea></label>
-              <small>节点可读明文，请勿发送秘密。聊天不是操作授权。</small>
-              <button id="sendMessage"></button>
+              <div class="messageBox">
+                <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>
+                <button id="sendMessage"><svg aria-hidden="true"><use href="./chat.svg#send"/></svg><span id="sendLabel"></span></button>
+              </div>
+              <small class="chatPrivacy"><svg aria-hidden="true"><use href="./chat.svg#info"/></svg>节点可读明文，请勿发送秘密。聊天不是操作授权。</small>
             </form>
           </div>
         </div>
