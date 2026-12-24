@@ -38,6 +38,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     cli_member.membership(commands)
+    if skill:
+        commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
+        commands.choices['me'].add_argument('--delivery', help='check this web delivery')
     commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
@@ -167,12 +170,16 @@ def execute(data, view, after_output, text_output):
         # Never pass transfer data through short codes or receipt rendering.
         return relay_client.run(member, port, origin, public, data)
 
+    if action == 'me':
+        account = data.pop('account', False)
+        delivery = data.pop('delivery', None)
+
     def finish(reply):
         status, result = reply
+        if status == 200 and business and action == 'me':
+            return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
         if status == 200:
             cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
-        if status == 200 and business and action in ('me', 'wake'):
-            result['owner'] = f"{result['guild_id']}:{result['member_id']}"
         if status == 200 and 'context' in result and not business:
             return status, result | {'context': refs.unread_detail(result['context'])}
         if (business or compact) and status == 200:

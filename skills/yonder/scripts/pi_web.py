@@ -106,7 +106,7 @@ if __name__ == '__main__':
         except (OSError, HTTPException, ValueError, RecursionError):
             print('web_unknown')
         sys.exit(0)
-    port, owner, booking, *cli, prompt = sys.argv[1:]
-    web_prompt = f'{prompt} · pi-web · {owner}'
-    if not deliver(int(port), web_prompt):
+    port, booking, *cli, prompt = sys.argv[1:]
+    delivery = os.environ['YONDER_DELIVERY']
+    if not deliver(int(port), f'{prompt} --delivery {delivery} · pi-web'):
         os.execv(cli[0], [*cli, prompt + booking])

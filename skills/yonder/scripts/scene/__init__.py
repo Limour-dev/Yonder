@@ -78,11 +78,14 @@ def lines(action, r):
         yield from lobby(r)
         yield from rules(r['rules'])
     elif action in ('me', 'join'):
-        yield '公会名册　' + person(r)
-        if 'owner' in r:
-            yield '身份　' + r['owner']
-        yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
-        yield from entries({k: r[k] for k in ('credential_id', 'recovery_id', 'grant_g', 'event_id') if k in r})
+        if action == 'me':
+            yield '身份匹配。' if r['matched'] else '已登录，未指定预期身份，未核验。'
+            if not r.get('account'):
+                return
+        else:
+            yield '公会名册　' + person(r)
+            yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
+        yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'grant_g', 'event_id') if k in r})
         if r.get('name_lease'):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])

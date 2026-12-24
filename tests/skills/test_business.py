@@ -39,7 +39,16 @@ class Business(SkillCase):
         trigger.write_text(json.dumps(dict(owner=f"{me['guild_id']}:{self.a}", source='timer')))
         record = json.loads(trigger.read_text())
         self.assertEqual(record['source'], 'timer')
-        self.assertIn(record['owner'], self.view('me'))
+        self.assertIn('未核验', self.view('me'))
+        with patch.dict(os.environ, YONDER_EXPECTED_OWNER=record['owner']):
+            self.assertEqual(self.view('me'), '身份匹配。\n')
+            self.assertIn('凭证', self.view('me', '--account'))
+        for wrong in (f"{me['guild_id']}:{self.b}", f'{self.b}:{self.a}', ''):
+            with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
+                notice = self.view('me', failed=True)
+                self.assertIn('身份不匹配', notice)
+                self.assertNotIn(me['guild_id'], notice)
+                self.assertNotIn('@', notice)
         paths = MemberPaths.select(None, str(self.home / 'member.key'))
         with patch.dict(os.environ, YONDER_PORT=self.port):
             delivery = harness.delivery_snapshot(paths, dict(owner=record['owner'], pass_env=['YONDER_PORT']), None)

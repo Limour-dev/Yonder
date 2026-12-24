@@ -1,5 +1,6 @@
 """Select private credentials and keep local state with the chosen member."""
 from dataclasses import dataclass
+import hashlib
 import os
 from pathlib import Path
 import shlex
@@ -32,6 +33,14 @@ def check_directory(directory):
         if stat.S_ISDIR(mode):
             raise StateConflict(f'{directory}: {stat.S_IMODE(mode):03o}, expected 700; chmod 700 {shlex.quote(str(directory))}; member.key: 600')
         raise StateConflict(f'{directory}: expected a private directory, not a file or link')
+
+
+def delivery_code(header, owner):
+    # Public for one round only. Do not publish the session token, the
+    # appointment file header itself or a stable identifier for the account.
+    # Scheduling can append a delay after the fixed-length request header.
+    prefix = header[:hashlib.sha256().digest_size + 1]
+    return hashlib.sha256(prefix + owner.encode()).hexdigest()[:16]
 
 
 def journal_key(home):

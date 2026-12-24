@@ -122,7 +122,7 @@ def journal(r):
     yield from review_notes(r)
     yield from collaboration(r)
     if (r.get('name_lease') or {}).get('reminder'):
-        yield f"昵称将于 {when(r['name_lease']['expires_at'])} 到期　me"
+        yield f"昵称将于 {when(r['name_lease']['expires_at'])} 到期　me --account"
 
 
 def extension_offer(item):

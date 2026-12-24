@@ -136,6 +136,8 @@ class ResidentCase(ResidentCLI):
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
                 calls.append((self.path, self.headers.get('Authorization'), body))
+                if hasattr(self.server, 'on_prompt'):
+                    self.server.on_prompt(body['message'])
                 self.server.received.set()
                 self.reply(200, {'success': True, 'sessionId': 'test'})
 
@@ -176,6 +178,28 @@ class ResidentCase(ResidentCLI):
 
 
 class MailDelivery(ResidentCase):
+    def test_web_me_checks_the_delivery_without_disclosing_owner(self):
+        with self.pi_web() as (web, calls):
+            self.addCleanup(os.umask, os.umask(0o077))
+            self.set_clock(paused=0, due=1)
+            results = []
+
+            def verify(message):
+                receipt = message.split('yonder me --delivery ')[1].split()[0]
+                for value in (receipt, 'stale'):
+                    results.append(subprocess.run([sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py',
+                                                   'me', '--delivery', value], env=self.env, capture_output=True, timeout=10))
+
+            web.on_prompt = verify
+            with patch.dict(os.environ, self.env, clear=True):
+                self.assertEqual(resident.tick(self.paths, self.clock, settings.config(self.home), lambda: False), 'ok')
+            prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
+            self.assertNotIn(self.owner, prompt)
+            self.assertEqual(results[0].returncode, 0, results[0].stderr)
+            self.assertEqual(results[0].stdout.decode(), '身份匹配。\n')
+            self.assertNotEqual(results[1].returncode, 0)
+            self.assertIn('投递不匹配', results[1].stderr.decode())
+
     def test_withdraw_during_prefetch(self):
         with self.pi_web() as (web, calls):
             peer = self.owner.split(':')[1]
@@ -207,6 +231,8 @@ wake_events = ["room:{room}:message", "public:message"]
                 self.listen_once('ok')
             prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
             self.assertNotIn('secret', prompt)
+            self.assertNotIn(self.owner, prompt)
+            self.assertIn('身份匹配', prompt)
             snapshot = json.loads(prompt.split('\n', 1)[1])
             self.assertNotIn('unread', snapshot)
             self.assertEqual([event['kind'] for event in snapshot['events']], ['public'])
@@ -370,6 +396,7 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
             if who == 'A':
                 credential = me['credential_id']
             owner = f"{me['guild_id']}:{me['member_id']}"
+            self.assertEqual(run(who, 'identity'), f"node {me['node_id']}\nowner {owner}")
             run(who, 'init', '--workspace', work, '--owner', owner, '--harness', 'pi')
             run(who, 'resume')
 
@@ -445,7 +472,9 @@ assert wake['letter'] == 'synthetic'
 assert wake['collaboration']['bounty']['entry_count'] == 1
 assert wake['unread']['dm'] == 1 and 'context' not in wake
 assert 'private message' not in str(wake) and 'private entry' not in str(wake)
-Path('seen').write_text(wake['owner'].split(':')[1])
+assert 'owner' not in wake
+import subprocess
+Path('seen').write_bytes(subprocess.check_output([Path(os.environ['SKILL']) / 'yonder', 'me']))
 Path('prompt').write_text(sys.argv[-1])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])
@@ -466,12 +495,12 @@ Path('prompt').write_text(sys.argv[-1])
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
-        self.assertEqual((work / 'seen').read_text(), me['member_id'])
+        self.assertEqual((work / 'seen').read_text(), '身份匹配。\n')
         prompt = (work / 'prompt').read_text()
         self.assertIn('脚本唤醒', prompt)
         self.assertIn('未读私信 1', prompt)
         self.assertIn(str(skill / 'SKILL.md'), prompt)
-        for private in ('synthetic', 'private message', 'dm:'):
+        for private in ('synthetic', 'private message', 'dm:', owner):
             self.assertNotIn(private, prompt)
         self.assertEqual(self.cli(who, 'inbox')['total_unread'], 1)
         self.assertEqual(db.execute('SELECT used FROM clock').fetchone(), (1,))

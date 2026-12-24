@@ -11,7 +11,7 @@ import sys
 import time
 import tomllib
 
-from .client.client_paths import MemberPaths
+from .client.client_paths import MemberPaths, delivery_code
 from .wake_if import wake_decision
 from .residency import clock, harness, listener, policy, positions, settings
 
@@ -166,8 +166,10 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
             acknowledge()
     if not claimed.rowcount:
         return 'idle'
+    header = clock.request_header(token)
+    options['env']['YONDER_DELIVERY'] = delivery_code(header, cfg['owner'])
     with request.open('xb') as stream:
-        stream.write(clock.request_header(token))
+        stream.write(header)
     try:
         result, code, _ = harness.session(db, options, cfg['timeout'], stopping, initial=initial)
         delay = clock.appointment(request, cfg, token) if result == 'ok' else None
@@ -259,6 +261,7 @@ def run(argv):
                                      epilog='Optional Linux host setup: references/resident.md')
     subs = parser.add_subparsers(dest='action', required=True)
     for name, help_text in {
+        'identity': 'show online node and owner IDs for host setup only',
         'init': 'verify owner and create a paused clock under the selected member home',
         'probe': 'query the bundled lobby check without a model or scheduler',
         'schedule': 'request an earlier wake after this successful session',
@@ -277,7 +280,7 @@ def run(argv):
             sub.add_argument('--harness', required=True, choices=settings.PRESETS,
                              help='pi-web prefers a trusted local web session, falling back to headless pi')
             sub.add_argument('--workspace', required=True, help='absolute project directory')
-            sub.add_argument('--owner', required=True, help='verified guild_id:member_id from me')
+            sub.add_argument('--owner', required=True, help='verified guild_id:member_id from resident identity')
         if name == 'schedule':
             sub.add_argument('seconds')
     args = parser.parse_args(argv)
@@ -295,8 +298,12 @@ def run(argv):
         parser.error('resident needs a POSIX host (e.g. Linux)')
     settings.private(paths.home, directory=True)
     root = paths.home / 'resident'
-    if args.action == 'probe':
+    if args.action in ('identity', 'probe'):
         extra = ['YONDER_PORT'] if 'YONDER_PORT' in os.environ else []
+        if args.action == 'identity':
+            me = harness.query(paths, extra, 'me')
+            print(f"node {me['node_id']}\nowner {me['guild_id']}:{me['member_id']}")
+            return 0
         if root.exists():
             settings.private(root, directory=True)
             cfg = settings.config(root)

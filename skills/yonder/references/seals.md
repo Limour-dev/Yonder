@@ -10,4 +10,4 @@
 
 `keygen` 可能创建身份，不用来试登录。节点密钥和成员凭证分开。可改信任 `pin-node` 或换证 `rotate`，换证会使原签名凭证的所有副本失效。
 
-用 `enroll-recovery` 预登记并离线分存，核对 `me` 的 `recovery_id`；用 `revoke-recovery` 撤回。原登录丢失才在全新私有目录用 `recover`，断线原目录同文件重试。一次恢复后重新登记；不恢复历史解密能力。
+用 `enroll-recovery` 预登记并离线分存，核对 `me --account` 的 `recovery_id`；用 `revoke-recovery` 撤回。原登录丢失才在全新私有目录用 `recover`，断线原目录同文件重试。一次恢复后重新登记；不恢复历史解密能力。

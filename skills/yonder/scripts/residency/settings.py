@@ -106,7 +106,7 @@ def config(root):
                       'initial', 'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
         raise ValueError('check resident.toml fields')
     if not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
-        raise ValueError('expected owner = "guild_id:member_id" from me')
+        raise ValueError('expected owner = "guild_id:member_id" from resident identity')
     cfg['daily_limit'] = policy.daily_limit(cfg)
     for key in ('command', 'wake_check', 'wake_events', 'pass_env'):
         if key == 'command' and cfg[key] == 'pi-web':
