@@ -129,6 +129,8 @@ def pages(commands):
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
         if action == 'people':
             page.add_argument('--skill', default=argparse.SUPPRESS, help='match one exact public skill tag')
+            page.add_argument('--skills', dest='tags_only', action='store_true', default=argparse.SUPPRESS,
+                              help='browse self-declared skills and counts, not certification or availability')
         if action in ('people', 'search', 'list'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'list':

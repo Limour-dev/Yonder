@@ -113,7 +113,7 @@ OPERATIONS = {
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming messages.'),
     'publish-profile': write(social, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
     'hide-profile': write(social, q.Empty, r.Publication, 'Remove your profile from discovery.'),
-    'people': read(social, q.People, r.Page[r.Profile], 'Search published profiles.'),
+    'people': read(social, q.People, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
     'profile': read(social, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True),
     'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
@@ -213,8 +213,8 @@ OPERATIONS = {
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
-    'wait': Operation(Access.WAIT, wait_sources, q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
-                      'Use baseline with timeout_seconds=0 for positions in input order. Otherwise include sources, public_after or discussion_after. Use start for an initial anchor. discussion_after requires latest_incoming. For delivery set latest_incoming and timeout_seconds=0; context requires all three IDs. On cursor_lost reload sources.', download=True),
+    'wait': Operation(Access.WAIT, wait_sources, q.Progress | q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
+                      'Signed only: progress replaces one ephemeral DM note for five minutes; null clears. For one room poll use progress_after=start or last revision to also return on a new note. recent_letter describes peer mail in this DM within five minutes, not presence. Use baseline with timeout_seconds=0 for positions in input order. Otherwise include sources, public_after or discussion_after. Use start for an initial anchor. discussion_after requires latest_incoming. For delivery set latest_incoming and timeout_seconds=0; context requires all three IDs. On cursor_lost reload originals. On source_changed review the new membership before taking another baseline.', download=True),
     'relay': Operation(Access.RELAY, relay, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

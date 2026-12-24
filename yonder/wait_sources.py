@@ -26,6 +26,8 @@ def interests(data, member):
     for source in data.get('sources', ()):
         if 'room_id' in source:
             keys.add((Source.ROOM, int(source['room_id'], 16)))
+            if 'progress_after' in data:
+                keys.add(('progress', int(source['room_id'], 16)))
             keys.add(personal(Source.BLOCKS))
             if source.get('incoming'):
                 keys.add(personal(Source.UNREAD))
@@ -84,7 +86,7 @@ def next_space_message(db, actor, source, incoming_for):
     space = spaces.current(db, actor, ref)
     # Even an empty history ('start') must not follow a member across an exit.
     if space['joined_version'] != source['joined_version']:
-        raise Problem(*LOST)
+        raise Problem('source_changed', 'space membership changed; review the current history before subscribing again', 409)
     position = (space['joined_version'], 0)
     if source['after'] != 'start':
         try:
@@ -150,8 +152,42 @@ def baseline(db, actor, source):
     return dict(version=task['version'], state=task['state'])
 
 
-def transient(call, relays):
+def desk(call, notes, room, result):
     db, actor, data, now = call.db, call.actor, call.data, call.now
+    posting = 'progress' in data
+    if social.membership(db, actor, room)['kind'] != 'dm':
+        if posting:
+            raise Problem('invalid_fields', 'choose a DM')
+        return
+    peer, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?', (room, actor)).fetchone()
+    sender = actor if posting else peer
+    last = db.execute('SELECT seq,sent_at FROM messages WHERE room_id=? AND sender=? ORDER BY seq DESC LIMIT 1',
+                      (room, sender)).fetchone()
+    seq = last[0] if last else 0
+    if posting:
+        if notes is None:
+            raise Problem('invalid_fields', 'use a signed wait request')
+        result.update(notes.replace((room, actor), data['progress'], now, seq))
+        return
+    if db.execute('SELECT 1 FROM chat_blocks WHERE (member_id=? AND sender=?) OR (member_id=? AND sender=?)',
+                  (actor, peer, peer, actor)).fetchone():
+        return
+    if last and last[1] > now - 300_000 and db.execute(
+            'SELECT 1 FROM letters WHERE room_id=? AND seq=?', (room, seq)).fetchone():
+        result['recent_letter'] = True
+    note = notes and notes.get((room, peer), now, seq)
+    if note and note['revision'] != data['progress_after']:
+        result['progress'] = note
+        if not result['events']:
+            result['status'] = 'progress'
+
+
+def transient(call, notes):
+    db, actor, data, now = call.db, call.actor, call.data, call.now
+    if 'progress' in data:
+        result = dict(member_id=actor, status='updated', events=[])
+        desk(call, notes, data['room_id'], result)
+        return result
     if 'baseline' in data:
         return dict(member_id=actor, status='baseline', events=[],
                     positions=[baseline(db, actor, source) for source in data['baseline']])
@@ -181,6 +217,11 @@ def transient(call, relays):
         elif event := task_change(db, actor, source):
             events.append(event)
     result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    if 'progress_after' in data:
+        sources = data.get('sources', [])
+        if len(sources) != 1 or 'room_id' not in sources[0]:
+            raise Problem('invalid_fields', 'choose one room for progress')
+        desk(call, notes, sources[0]['room_id'], result)
     if events and data.get('delivery'):
         result['chat'] = social.preview(db, actor, now, 0)
         if 'context_room_id' in data:

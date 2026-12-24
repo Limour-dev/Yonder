@@ -20,6 +20,7 @@ def receipt_fallback(action, result):
 def transport_error(action, connection, reason):
     hints = {'direct': 'check direct access, DNS and HTTPS_PROXY',
              'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
+             'gateway': 'gateway failure; retry later, do not reset',
              'tls': 'check the guild hostname, certificate and trusted CAs'}
     retry = '; retry same key/input' if action in WRITES else f'; retry {action} with the same arguments'
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}

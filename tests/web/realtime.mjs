@@ -48,14 +48,21 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     '--contact-method', '公会私聊', '--offline-plan-file', `${root}/plan`, '--retry', 'job']);
   const preview = skill(['show', task_id]);
   assert.match(preview, /留言后提交/);
-  assert.doesNotMatch(preview, /约定末尾/);
+  assert.match(preview, /约定末尾/); // show returns the complete communication agreement.
   const {room_id} = worker(['dm', member_id, '--retry', 'hello'], 'private-hello');
   const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, task_id, resident, python);
   let attempt;
+  const report = 'private-pong\n## Sources\n| rank | value |\n| --- | --- |\n| 1 | data |';
   try {
     await login('B');
     await click('#talk');
     await click('#inbox button');
+    worker(['progress', room_id], 'private-checking');
+    await until(async () => (await evaluate(`q('peerNote').textContent.includes('private-checking')`)).value);
+    await click('#dmProgress summary');
+    await evaluate(`q('myNote').value = 'private-waiting'`);
+    await click('#shareNote');
+    assert.equal(worker(['wait', '--room', room_id, '--timeout', '0']).progress.text, 'private-waiting');
     attempt = worker(['take', task_id, '--version', '1', '--retry', 'take']).attempt_id;
     assert.match(skill(['wait', '--events-only', '--room', room_id, '--timeout', '0']), /正常超时/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
@@ -64,8 +71,13 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     assert.match(notice, /message @/);
     assert.doesNotMatch(notice, /private-/);
     assert.equal(worker(['unread', room_id]).items[0].body, 'private-ping');
-    worker(['send', room_id, '--retry', 'reply'], 'private-pong');
+    worker(['send', room_id, '--retry', 'reply'], report);
     await until(async () => (await evaluate(`q('messages').textContent.includes('private-pong')`)).value);
+    await evaluate(`Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '排版阅读').click()`);
+    assert.equal((await evaluate(`q('messages').querySelector('td').textContent`)).value, '1');
+    await evaluate(`const section = q('messages').querySelector('select'); section.selectedIndex = 1; section.onchange();
+      Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '回复这些行').click()`);
+    assert.match((await evaluate(`q('replyLabel').textContent`)).value, /\[L2-5\]/);
     host.ready();
     assert.equal(host.status().used, 0);
     await evaluate(`q('logout').click()`);
@@ -89,7 +101,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   const outage = new Date().toISOString().replace('Z', '+00:00');
   await stop();
   await start('--resume-timers', '--outage-start', outage);
-  assert.deepEqual(cli(['unread', room_id]).items.map(m => m.body), ['private-hello', 'private-pong', 'private-offline']);
+  assert.deepEqual(cli(['unread', room_id]).items.map(m => m.body), ['private-hello', report, 'private-offline']);
   await login('B');
   await click('#claimReminders button');
   await check(`q('submittedAt').textContent.includes('${attempt}') && q('body').textContent === 'private-delivery'`);

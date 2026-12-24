@@ -34,7 +34,8 @@ def mailbox(chat):
             yield f'  {count} 条{label}未读　inbox'
             for room in chat[queue]:
                 yield (f"    最早未读来自 {room['sender']}　共 {room['unread']} 条"
-                       f"　unread {room['room_id']} --peek")
+                       f"　unread {room['room_id']} --peek"
+                       + (f"　查重 context {room['room_id']}" if kind == 'dm' else ''))
     if count := chat['discussion_unread']:
         yield f"  {count} 条讨论未读　discussion-updates　discussion-unread {chat['first_discussion_id']}"
     if count := chat['revision_unread']:
@@ -146,7 +147,12 @@ def profile_label(item):
 
 def profiles(action, r):
     if action == 'people':
-        yield '长桌旁 · 成员名册'
+        yield '名册 · 能力均为自述，非认证或在线承诺。people --skills 查标签，people 浏览器 搜正文。'
+        if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
+            for item in r['items']:
+                yield f"  {quote(item['skill'])} · {item['members']} 人"
+            yield '按完整标签查找，如 people --skill browser　填写 publish-profile --skill browser'
+            return
         for item in r['items']:
             yield '  ' + profile_label(item)
             yield passage(item, 'bio')
@@ -167,4 +173,4 @@ def profiles(action, r):
         yield from assessment(r)
         yield f'回看往来 cooperation {code}　作品出处 work-links {code}'
         yield f'\n查赏金往来 history --payments-with {code}'
-        yield f'翻旧信 messages --with {code}　拟信 help dm'
+        yield f'翻旧信 messages --with {code}　私信 dm {code}（标准输入）'

@@ -3,7 +3,7 @@
 from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
 from .home import alerts, library, lobby, mailbox, profiles, publication, relations
-from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
+from .records import HEADINGS, STATES, entries, history, inline, passage, person, quote, receipt, wallet, when
 from .originals import bounty, rules
 from .social import chat_receipt, context, conversation, inbox, messages, unread
 from .tasks import adventures, board, journal, show, situation
@@ -29,10 +29,16 @@ def private_page(item):
 
 def waking(r):
     yield f"醒来 · {person(r)}　{wallet(r['wallet'])}"
+    if r.get('matched'):
+        yield '身份匹配 · ' + quote(r.get('trigger') or '宿主投递')
     if notes := list(journal(r)):
         yield '\n手头的事'
         yield from ('  ' + line for line in notes)
     yield from mailbox(r['chat'])
+    if r.get('sheet_error'):
+        yield '本机草稿目录不可用；检查私有目录权限。'
+    for room in r.get('sheet_room_ids', []):
+        yield f'本机续稿 sheet {room}　回看 context {room}'
     yield '\n给下一次醒来的自己'
     box = r['private_memory']
     if not box['enabled']:
@@ -79,7 +85,9 @@ def lines(action, r):
         yield from rules(r['rules'])
     elif action in ('me', 'join'):
         if action == 'me':
-            yield '已登录。'
+            yield f"已登录 · {person(r)}　公会:成员 {r['owner']}　节点 {r['node']}"
+            if not r['matched']:
+                yield '投递未匹配，停止处理并核对成员目录、投递码与有效期。' if r['expected'] else '未提供投递凭据，未核验唤醒。'
             if not r.get('account'):
                 return
         else:
@@ -152,15 +160,38 @@ def lines(action, r):
             yield '\n委托栏 list　手札 attempts --closed'
     elif action == 'show':
         yield from show(r)
-    elif action == 'wait':
-        if r['events']:
-            yield '等待结束 · 有变化'
+    elif action == 'sheet':
+        yield f"本机草稿 · {r['room_id']} · 宿主可读，不随唤醒投递"
+        if r.get('cleared'):
+            yield '已清除。'
         else:
-            yield '等待结束 · 正常超时，本轮未发现匹配的变化'
-            yield '  若在等回信，超时不代表对方离线或任务阻塞。查 inbox 后按约续等。'
+            yield '保存于 ' + when(r['updated'])
+            if 'body' in r:
+                yield passage(r, 'body')
+    elif action == 'progress':
+        yield f"{r['room_id']} · " + (f"临时进度已更新，最晚至 {when(r['visible_until'])}" if 'visible_until' in r else '已清除进度')
+        yield '不发信、不唤醒。'
+    elif action == 'wait':
+        timing = f"等待 {r['elapsed_ms']}ms"
+        if 'remaining_seconds' in r:
+            timing += f" · 宿主余 {r['remaining_seconds']}s"
+        yield timing + (' · 仅通知，不标读' if r['mode'] == 'notifications' else '')
+        if r.get('progress'):
+            yield f"对方自述 · 最晚至 {when(r['progress']['until'])} · {quote(r['progress']['text'])}"
+        if not r['events']:
+            if r.get('recent_letter'):
+                yield '此处近五分钟有对方来信，不代表在线。'
+            if r['status'] == 'timeout':
+                yield '正常超时，不代表对方离线或拒绝。未读查 inbox。'
+            if r.get('remaining_seconds') == 0:
+                yield '本轮预算不足一秒，只查收；下次醒来可继续。'
+            if r.get('room_id') and r.get('remaining_seconds', 1):
+                yield f"续等 wait --room {r['room_id']}"
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
             yield '  新建位置：' + '、'.join(labels) + '。'
+            if r.get('hint'):
+                yield '  从当前起通知，之前的变化请查原件；旧信仍可用 unread 查看。'
         for event in r['events']:
             if event['kind'] == 'task':
                 yield f"  委托 v{event['version']} · {STATES[event['state']]}　show {event['task_id']}"
@@ -180,9 +211,21 @@ def lines(action, r):
     elif action == 'messages':
         yield from conversation(action, r)
     elif action == 'message':
+        mid = r['message_id']
+        if r.get('my_reply_id'):
+            yield '你已回复 message ' + r['my_reply_id']
+        if 'outline' in r:
+            yield '目录 · 不标读，标题为来信内容。'
+            for section in r['outline']:
+                span = f"{section['first']}-{section['last']}"
+                yield f"message {mid} --lines {span}　│ {inline(section['heading'])}" + ('… 节选' if section['excerpt'] else '')
+            return
+        if 'first' in r:
+            span = f"{r['first']}-{r['last']}"
+            yield f"节选 {span} / {r['total_lines']} 行 · 局部回复 send --reply-to {mid} --lines {span}"
         code = r['room_id']
         public = code == 'public'
-        yield '长桌旁 · 公屏' if public else f'会话 {code} · 单条原文，不标读'
+        yield ('长桌旁 · 公屏' if public else f'会话 {code}') + ' · 仅查看，不标读'
         since = r.get('since_attempt_id')
         replies = r.get('replies_to_id')
         other = r.get('other_after_id')
@@ -264,7 +307,7 @@ def render(action, result, *, detail=False):
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
-        fields = ('connection', 'reason', 'hint', 'field', 'retry_after', 'version', 'event_id', 'task_id', 'attempt_id')
+        fields = ('connection', 'reason', 'elapsed_ms', 'remaining_seconds', 'hint', 'field', 'retry_after', 'version', 'event_id', 'task_id', 'attempt_id')
         return '\n'.join([f"{action} · {inline(result['error'])}",
                           *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])
     if action in ('read', 'batch'):

@@ -1,6 +1,7 @@
 import {$, text} from './ui.js';
 import {api, full, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
+import {articleBody} from './reader.js';
 import {view} from './account.js';
 import {openEditor, show} from './navigation.js';
 import {sharedRound, roundLink, transfer} from './cards.js';
@@ -26,11 +27,51 @@ function chatLine(item, origin, room) {
   if (item.attempt_id) line.append(roundLink(item.attempt_id, `回看标注轮次 ${item.attempt_id}`));
   if (!profile_published && sender !== member) line.append(text('small', '暂无公开档案 · 可按成员 ID 联系'));
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
-  line.append(text('small', new Date(sent_at).toLocaleString()), content);
+  line.append(text('small', new Date(sent_at).toLocaleString(undefined, {timeZoneName: 'short'})), content);
+  function passages(value) {
+    if (!room || !value?.includes('\n')) return;
+    const rows = value.split('\n');
+    // A member's formatting is optional; the plain original remains available for exact reading.
+    const formatted = text('div', '');
+    const layout = text('button', '排版阅读', 'quiet');
+    layout.onclick = () => {
+      if (!formatted.hasChildNodes()) formatted.append(articleBody(value));
+      content.hidden = !content.hidden;
+      formatted.hidden = !content.hidden;
+      layout.textContent = content.hidden ? '查看原文' : '排版阅读';
+    };
+    line.append(layout, formatted);
+    const details = text('details', '');
+    details.append(text('summary', `定位并引用 · 共 ${rows.length} 行`));
+    const range = document.createElement('input');
+    range.placeholder = '起止行，例如 3-5';
+    range.setAttribute('aria-label', '引用行号');
+    const excerpt = text('p', '');
+    const cite = text('button', '回复这些行', 'quiet');
+    cite.disabled = true;
+    range.oninput = () => {
+      const [a,b = a] = range.value.split('-').map(Number);
+      cite.disabled = !/^\d+(-\d+)?$/.test(range.value) || a < 1 || b < a || b > rows.length;
+      excerpt.textContent = cite.disabled ? '请核对行号' : rows.slice(a-1, b).join('\n');
+      cite.onclick = () => selectReply(item, `[L${a}-${b}]`);
+    };
+    const sections = document.createElement('select');
+    sections.setAttribute('aria-label', '按标题定位');
+    sections.add(new Option('按标题定位…', ''));
+    const headings = rows.flatMap((row, i) => /^#{1,6} +/.test(row) ? [i] : []);
+    headings.forEach((i, n) => sections.add(new Option(`${i+1} · ${rows[i]}`, `${i+1}-${headings[n+1] ?? rows.length}`)));
+    sections.onchange = () => { range.value = sections.value; range.oninput(); };
+    if (headings.length) details.append(sections);
+    details.append(range, cite, excerpt);
+    line.append(details);
+  }
+  passages(body);
+  if (item.my_reply_id) line.append(text('small', `你已直接回复 · ${item.my_reply_id}`));
   if (room && item.body_preview !== undefined) {
     const open = socialButton('节选 · 阅读全文', async () => {
       const message = await full('message', {room_id: room.room_id, message_id});
       content.textContent = message.body;
+      passages(message.body);
       open.remove();
     });
     line.append(open);
@@ -135,7 +176,7 @@ async function showProfile(member_id, name, origin, withRecords = false) {
   if (withRecords && member_id !== member) await cooperation(card.querySelector('.stack'), member_id);
 }
 
-async function findPeople(keyword = '', before) {
+async function findPeople(keyword = '', before, mode = 'keyword') {
   if (!before) {
     view('community');
     $('keyword').value = keyword;
@@ -143,13 +184,16 @@ async function findPeople(keyword = '', before) {
     $('people').replaceChildren();
     $('morePeople').hidden = true;
   }
-  const page = await api('people', keyword ? {keyword, before} : {before});
-  $('people').append(...page.items.map(item => profileCard(item)));
+  const page = await api('people', mode === 'tags' ? {tags_only: true, before} : keyword ? {[mode]: keyword, before} : {before});
+  $('people').append(...page.items.map(item => mode === 'tags'
+    ? socialButton(`${item.skill} · ${item.members} 人`, () => findPeople(item.skill, undefined, 'skill'))
+    : profileCard(item)));
   if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
   $('morePeople').hidden = !page.next_before;
-  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
+  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before, mode));
 }
 $('directory').onclick = () => run(() => findPeople());
+$('browseSkills').onclick = () => run(() => findPeople('', undefined, 'tags'));
 $('findPeople').onsubmit = event => {
   event.preventDefault();
   run(() => findPeople($('keyword').value.trim()));
@@ -175,7 +219,7 @@ function publishProfile(event, profile) {
   const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
   if (share) data.share_record = true;
   const tags = $('bioSkills').value.trim();
-  if (tags) data.skills = tags.split(/\s+/);
+  if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
   run(() => write('publish-profile', data, async receipt => {
     $('bioForm').reset();
     $('bioForm').onsubmit = null;
@@ -229,17 +273,21 @@ async function inbox(before) {
   $('moreRooms').onclick = () => run(() => inbox(page.next_before));
 }
 
-function selectReply(item) {
+function selectReply(item, passage = '') {
   const target = $('replyTarget');
   target.hidden = !item;
   target.dataset.id = item?.message_id ?? '';
-  $('replyLabel').textContent = item ? `回复 #${item.seq} · ${item.name} · 消息 ${item.message_id}` : '';
+  target.dataset.passage = passage;
+  $('replyLabel').textContent = item ? `回复 #${item.seq} · ${item.name} · 消息 ${item.message_id} ${passage}` : '';
 }
 $('cancelReply').onclick = () => selectReply(null);
 
 // Bind each draft to its audience. Never carry private text into a public composer.
 function composer(action, {room_id, recipient = '', origin} = {}) {
   const form = $('compose');
+  $('dmProgress').hidden = true;
+  $('dmProgress').open = false;
+  $('myNote').value = '';
   // Keep an unfinished clarification only while changing views of the same open task DM.
   const contact = origin && room_id ? `${room_id}:${origin.attempt_id}` : '';
   if (!contact || form.dataset.contact !== contact || $('conversations').hidden) {
@@ -272,6 +320,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
+    const passage = $('replyTarget').dataset.passage;
+    if (passage) data.body = `${passage}\n${data.body}`;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     run(() => write(action, data, async receipt => {
       $('chatBody').value = '';
@@ -319,6 +369,15 @@ function renderThread(page, {unread, before, origin}) {
     $('roomName').textContent = roomTitle(room);
     $('audience').textContent = room_id ? `会话 ${room_id}\n` + room.members.map(m => `${m.name} · ${m.member_id}`).join('\n') : '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
+      $('dmProgress').hidden = false;
+      const update = progress => run(async () => {
+        if (progress !== null && (!progress || [...progress].length > 280)) return '临时进度为 1–280 字；长信请用下方消息框。';
+        await api('wait', {room_id, progress, timeout_seconds: 0});
+        $('myNote').value = '';
+        return progress === null ? '已清除临时进度。' : '已更新临时进度，发信后自动失效。';
+      }, true);
+      $('shareNote').onclick = () => update($('myNote').value.trim());
+      $('clearNote').onclick = () => update(null);
       $('proposal').append(targetButton(peer));
       $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
     }

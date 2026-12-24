@@ -20,7 +20,7 @@ def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connecti
 
 
 def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, on_commit=None,
-            relays=None, source=None):
+            relays=None, source=None, notes=None):
     """Execute a structurally validated request. Keep semantic checks before checkout."""
     op = OPERATIONS[action]
     if action in ('list', 'post'):
@@ -35,14 +35,17 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
     else:
         parsed = model.dump_python(data)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, relays=relays, source=source), write=_write,
+                         access=access, read=partial(_read, relays=relays, source=source, notes=notes), write=_write,
                          transient=op.access in (Access.RELAY, Access.WAIT), writing=op.access is Access.WRITE,
                          field=op.upload, on_commit=on_commit)
 
-def _read(call, relays, source):
+
+def _read(call, relays, source, notes):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     op = OPERATIONS[action]
-    if op.access in (Access.WAIT, Access.RELAY):
+    if op.access is Access.WAIT:
+        result = op.owner.transient(call, notes)
+    elif op.access is Access.RELAY:
         result = op.owner.transient(call, relays)
     else:
         result = query(db, actor, action, data, now, credential=call.credential)

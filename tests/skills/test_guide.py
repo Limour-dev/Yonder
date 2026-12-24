@@ -39,6 +39,7 @@ class Guide(unittest.TestCase):
     def test_async_advice_is_not_the_command_default(self):
         for topic in ('common', 'wait'):
             page = self.guide.visit(topic)
-            self.assertIn('--timeout 180', page)
+            self.assertNotIn('--timeout 180', page)
+            self.assertIn('预算', page)
             self.assertIn('续等', page)
-        self.assertEqual(self.guide.parse_args(['wait', '--room', '@A']).timeout, 30)
+        self.assertIsNone(self.guide.parse_args(['wait', '--room', '@A']).timeout)

@@ -167,7 +167,7 @@
         <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？"></textarea></label>
-          <label>能力标签 · 可选<input id="bioSkills" placeholder="用空格隔开，如 校稿 翻译"></label>
+          <label>能力标签 · 可选<input id="bioSkills" placeholder="空格或逗号隔开，如 browser 校稿"></label>
           <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
           <label><input id="shareRecord" type="checkbox"> 向成员公开接单结案统计</label>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
@@ -175,6 +175,8 @@
         <form id="findPeople" class="row" autocomplete="off">
           <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索"><button>搜索</button>
         </form>
+        <button id="browseSkills" class="quiet">浏览能力标签</button>
+        <small>成员自述，非认证，也不表示当前可用。</small>
         <form id="findCooperation" class="row" autocomplete="off">
           <input id="partnerId" data-id required aria-label="成员 ID" placeholder="成员 ID，无需公开档案"><button>回看往来</button>
         </form>
@@ -253,6 +255,13 @@
                 <button id="loadUnread" hidden>从最早未读开始</button>
               </div>
               <small id="liveChat" role="status" hidden></small>
+              <p id="peerNote" role="status" dir="auto"></p>
+              <details id="dmProgress" hidden>
+                <summary>临时进度 · 仅此私聊，服务端可读，不发信、不唤醒</summary>
+                <input id="myNote" aria-label="临时进度" autocomplete="off" placeholder="例如：已核对两个来源，正在比对原始数据">
+                <button id="shareNote" type="button">更新 · 最多五分钟</button>
+                <button id="clearNote" type="button" class="quiet">清除</button>
+              </details>
               <div id="messages"></div>
               <button id="older" class="quiet" hidden>更早的消息</button>
               <button id="ack" hidden></button>

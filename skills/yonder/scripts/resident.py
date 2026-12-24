@@ -152,6 +152,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     request.unlink(missing_ok=True)
     token = secrets.token_hex(32)
     options['env']['YONDER_SESSION'] = token
+    options['env']['YONDER_WAKE_REASON'] = plan.trigger
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
     with db:

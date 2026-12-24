@@ -1,6 +1,9 @@
 """Isolated CLI/Skill handoffs and process-local wait sessions."""
 from hashlib import sha256
 from contextlib import closing
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from threading import Thread
+import os
 from io import BytesIO
 import json
 import sqlite3
@@ -25,19 +28,88 @@ class Waiting(SerialClientCase):
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
-    def test_reset_recovers_one_raced_anchor_but_not_a_changed_owner(self):
+    def test_html_gateway_interruption_and_malformed_reply_never_mean_reset(self):
+        class Proxy(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers['Content-Length']))
+                if self.path.endswith('/challenge'):
+                    status, body = 200, json.dumps(dict(challenge='a' * 64)).encode()
+                else:
+                    status, body = self.server.failure
+                if not status:
+                    self.close_connection = True
+                    return
+                self.send_response(status)
+                self.send_header('Content-Type', 'text/html' if status == 504 else 'application/json')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        with HTTPServer(('127.0.0.1', 0), Proxy) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                for code, expected in ((504, 'gateway_error'), (0, 'network_error'), (200, 'invalid_wait_response')):
+                    server.failure = code, b'<html>private proxy page</html>'
+                    reply = self.client_command('--home', self.root / 'B', '--port', str(server.server_port),
+                                                'wait', '--room', self.room, '--timeout', '0')
+                    self.assertEqual(json.loads(reply.stderr)['error'], expected)
+                    self.assertNotIn(b'--reset', reply.stderr)
+                    self.assertNotIn(b'private proxy', reply.stderr)
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_cumulative_budget_and_gateway_safe_slices(self):
+        clock = [0.0]
+        polls = []
+        ids = {k: v for k, v in self.cli('B', 'me').items() if k in ('member_id', 'guild_id', 'node_id')}
+
+        def exchange(data, timeout):
+            polls.append(data['timeout_seconds'])
+            clock[0] += polls[-1]
+            return 200, dict(ids, status='timeout', events=[])
+
+        with patch.object(wait_client, 'monotonic', side_effect=lambda: clock[0]), patch.object(
+                WaitSession, '_exchange', side_effect=exchange), patch.dict(
+                os.environ, YONDER_WAIT_BUDGET='120', YONDER_WAIT_SCOPE='one'):
+            args = 'wait', '--room', self.room
+            first = self.cli('B', *args, '--timeout', '110')
+            self.assertEqual((polls, first['elapsed_ms'], first['remaining_seconds']), ([60, 50], 110000, 10))
+            self.assertEqual(self.cli('B', *args)['remaining_seconds'], 0)
+            self.assertEqual(self.cli('B', *args)['wait_seconds'], 0)
+            self.assertEqual(polls, [60, 50, 10, 0])
+
+    def test_real_lost_anchor_does_not_affect_unread_or_reset_itself(self):
+        args = 'wait', '--room', self.room, '--timeout', '0'
+        self.cli('B', *args, '--events-only')
+        with closing(sqlite3.connect(self.root / 'B/wait.sqlite3')) as db, db:
+            entry = json.loads(db.execute('SELECT position FROM cursors').fetchone()[0])
+            entry['cursor']['after'] = self.C
+            db.execute('UPDATE cursors SET position=?', (json.dumps(entry),))
+        self.cli('C', 'send', self.room, body=b'still pending')
+        for _ in range(2):
+            self.cli('B', *args, '--events-only', error='cursor_lost')
+        self.assertEqual(self.cli('B', *args)['events'][0]['mail']['items'][0]['body'], 'still pending')
+        self.cli('B', *args, '--reset')
+        self.assertFalse(self.cli('B', *args, '--events-only')['events'])
+
+    def test_raced_reset_never_rebases_again_or_accepts_another_owner(self):
         ids = dict(node_id='0000000000000001', guild_id='0000000000000002', member_id=self.B)
-        baseline = 200, dict(ids, positions=[dict(message_id=None)])
+        baseline = 200, dict(ids, status='baseline', events=[], positions=[dict(message_id=None)])
         timeout = 200, dict(ids, status='timeout', events=[])
         args = dict(room_ids=[self.room], public=False, space_ids=[], task_ids=[], reset=True, timeout=0)
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
                 WaitSession, 'poll', side_effect=[(409, dict(error='cursor_lost')), timeout]):
             status, _ = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
-            self.assertEqual((status, read.call_count), (200, 2))
+            self.assertEqual((status, read.call_count), (409, 1))
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
                 WaitSession, 'poll', return_value=(200, dict(timeout[1], member_id=self.C))):
             status, error = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
-            self.assertEqual((status, error['error'], read.call_count), (409, 'source_changed', 1))
+            self.assertEqual((status, error['error'], read.call_count), (409, 'identity_changed', 1))
 
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
@@ -221,8 +293,8 @@ class Waiting(SerialClientCase):
         group = self.cli('B', 'group', 'team', self.C, '--retry', 'group')['room_id']
         space = self.cli('B', 'create-space', 'team', '--retry', 'space')['space_id']
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
-        # Interrupt exactly when the first long poll would park. The four
-        # positions must already be durable, with nothing delivered yet.
+        # Only public and space need durable positions before parking. Mail
+        # already has a server queue, even in a mixed subscription.
         def interrupt(*_):
             self.assertFalse(sys.stdout.buffer.getvalue())
             raise KeyboardInterrupt
@@ -230,7 +302,7 @@ class Waiting(SerialClientCase):
         with patch.object(WaitSession, 'poll', interrupt), self.assertRaises(KeyboardInterrupt):
             self.client_command('--home', self.root / 'B', *args, '--timeout', '30')
         with closing(sqlite3.connect(self.root / 'B/wait.sqlite3')) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM cursors').fetchone()[0], 4)
+            self.assertEqual(db.execute('SELECT count(*) FROM cursors').fetchone()[0], 2)
         sent = [self.cli('C', 'send', self.room, '--retry', key, body=b'private')['message_id'] for key in ('one', 'two')]
         self.cli('C', 'chat', '--retry', 'chat', body=b'public')
         self.cli('C', 'send', group, '--retry', 'group', body=b'group')
@@ -240,7 +312,7 @@ class Waiting(SerialClientCase):
         self.assertEqual(item['body'].encode(), note)
         self.cli('B', *args, '--room', self.C, '--timeout', '0', error='not_found')
         result = self.cli('B', *args, '--timeout', '0')
-        self.assertEqual(len(result['initialized']), 4)
+        self.assertEqual(result['initialized'], ['public', {'space_id': space}])
         self.assertEqual([item['kind'] for item in result['events']], ['public', 'dm', 'group', 'space'])
         self.assertEqual(result['events'][1]['message_id'], sent[1])
         self.assertEqual(result['events'][1]['incoming_count'], 2)

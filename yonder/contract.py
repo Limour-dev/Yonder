@@ -490,6 +490,13 @@ class WaitPoll(WaitTargets):
     """Wait for a change. Zero seconds checks now; latest_incoming coalesces notifications."""
     timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
     latest_incoming: NotRequired[Flag]
+    progress_after: NotRequired[Literal['start'] | Digest]
+
+
+class Progress(RoomAnchor):
+    """Signed only. Replace your temporary note in one DM; null clears it."""
+    timeout_seconds: Immediate
+    progress: Annotated[str, Field(min_length=1, max_length=280, pattern=r'^[^\x00]+$')] | None
 
 
 class WaitDelivery(WaitTargets):
@@ -826,6 +833,7 @@ class PublishProfile(Empty):
 class People(Page, total=False):
     keyword: Text
     skill: Text
+    tags_only: Flag
 
 
 class Polls(Page, RoomAnchor):

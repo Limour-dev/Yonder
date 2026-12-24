@@ -139,7 +139,7 @@ def mail(result, me):
         remaining = context['room']['unread']
         budget = 12288
         for message in context['items']:
-            item = {k: message[k] for k in ('message_id', 'message_code', 'sender', 'reply_to_id', 'body')
+            item = {k: message[k] for k in ('message_id', 'message_code', 'sender', 'my_reply_id', 'reply_to_id', 'body')
                     if k in message}
             budget -= len(json.dumps(item, ensure_ascii=False).encode())
             if budget < 0:

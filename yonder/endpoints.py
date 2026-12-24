@@ -141,6 +141,9 @@ class Endpoints:
         elif source:
             return await self.outcome(handle, action, data, '', source=source)
         elif action == 'wait':
+            if 'progress' in data and (member.token or issue):
+                raise Problem('invalid_fields', 'sign a temporary note without a read session')
+
             def check_session():
                 if member.token and self.sessions.resolve(member.token) != handle:
                     raise Problem('invalid_token', 'sign a fresh read', 401)

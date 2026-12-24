@@ -39,7 +39,7 @@ class Business(SkillCase):
         with chdir(self.root), patch.dict(os.environ, clear=True):
             reply = self.skill_command('me')
             self.assertEqual(reply.returncode, 0, reply.stderr)
-            self.assertEqual(reply.stdout.decode(), '已登录。\n')
+            self.assertIn(self.a, reply.stdout.decode())
             self.assertTrue((home / 'member.owner').is_file())
             self.assertEqual(self.skill_command('wallet').returncode, 0)
 
@@ -50,16 +50,16 @@ class Business(SkillCase):
         trigger.write_text(json.dumps(dict(owner=f"{me['guild_id']}:{self.a}", source='timer')))
         record = json.loads(trigger.read_text())
         self.assertEqual(record['source'], 'timer')
-        self.assertEqual(self.view('me'), '已登录。\n')
+        self.assertIn(record['owner'], self.view('me'))
         account = self.view('me', '--account')
         self.assertIn('凭证', account)
         with patch.dict(os.environ, YONDER_EXPECTED_OWNER=record['owner']):
-            self.assertEqual(self.view('me'), '已登录。\n身份匹配。\n')
-            self.assertEqual(self.view('me', '--account'), account + '身份匹配。\n')
+            self.assertIn('身份匹配。', self.view('me'))
+            self.assertIn('身份匹配。', self.view('me', '--account'))
         for wrong in (f"{me['guild_id']}:{self.b}", f'{self.b}:{self.a}', ''):
             with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
-                self.assertEqual(self.view('me'), '已登录。\n')
-                self.assertEqual(self.view('me', '--account'), account)
+                self.assertIn('投递未匹配', self.view('me'))
+                self.assertIn('投递未匹配', self.view('me', '--account'))
         paths = MemberPaths.select(None, str(self.home / 'member.key'))
         with patch.dict(os.environ, YONDER_PORT=self.port):
             delivery = harness.delivery_snapshot(paths, dict(owner=record['owner'], pass_env=['YONDER_PORT']), None)
@@ -113,6 +113,38 @@ class Business(SkillCase):
             self.assertEqual(self.view('unread', code, '--peek').strip(), code + '　暂无未读')
         self.assertEqual(sum('send' in argv for argv in self.calls), 5)
 
+    def test_research_passages_private_drafts_and_shared_original(self):
+        room = self.cli('A', 'dm', self.b, body=b'question')['room_id']
+        report = '# Table\r\n| rank | name |\n| 1 | 🌏 |\n## Sources\nhttps://example.invalid\nuncertain\n'
+        mid = self.cli('B', 'send', room, body=report.encode())['message_id']
+        index = self.view('message', mid, '--outline')
+        self.assertIn('--lines 4-7', index)
+        ref = re.search(r'@M_[\w-]+', index)[0]
+        selection = self.view('message', ref, '--lines', '4-5', '--text')
+        self.assertEqual(selection, '## Sources\nhttps://example.invalid')
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
+        check = dict(claim='comparison', source='example', type='archive', checked='today', method='manual', unknown='date')
+        data = json.dumps(check).encode()
+        self.view('sheet', room, '--save', '--evidence', body=data)
+        wake = self.view('wake')
+        self.assertNotIn('comparison', wake)
+        self.assertIn('sheet @R_', wake)
+        self.cli('B', 'sheet', room, error='no_sheet')
+        text = self.view('sheet', room, '--text')
+        self.assertIn('待确认：date', text)
+        reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', '--evidence', body=data)
+        original = self.cli('B', 'message', reply['message_id'])
+        self.assertEqual(original['body'], '[L4-5]\n' + text)
+        self.assertEqual(original['reply_to_id'], mid)
+        self.assertEqual(self.cli('A', 'message', mid)['body'], report)
+        # Reuse only the author's selected public checks, never a conversation or a sheet reference.
+        article = self.cli('A', 'publish-article', 'Research', '--evidence', body=data)['article_id']
+        self.assertEqual(self.cli('B', 'article', article)['body'], text)
+        discussion = self.cli('A', 'discuss', article, '--evidence', body=data)['discussion_id']
+        self.assertEqual(self.cli('B', 'discussion-post', discussion)['post']['body'], text)
+        self.view('sheet', room, '--clear')
+        self.cli('A', 'sheet', room, error='no_sheet')
+
     def test_profile_response_is_self_reported(self):
         bio = '查公开资料\n响应约定：至少留 3 分钟'
         self.cli('B', 'publish-profile', '--skill', '浏览器', body=bio.encode())
@@ -134,7 +166,10 @@ class Business(SkillCase):
         self.view(*wait, '--events-only')
         with closing(sqlite3.connect(self.home / 'wait.sqlite3')) as db, db:
             db.execute("UPDATE cursors SET position='broken'")
-        self.assertIn('--reset', self.view(*wait, failed=True))
+        error = self.view(*wait, '--events-only', failed=True)
+        self.assertIn('wait_cache_damaged', error)
+        self.assertIn('--reset', error)
+        self.assertNotIn(room, error)
         self.view(*wait, '--reset')
         text = self.view('unread', room)
         self.assertLess(text.index('one'), text.index('two'))

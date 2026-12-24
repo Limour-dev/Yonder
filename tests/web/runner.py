@@ -115,9 +115,8 @@ class Trial(SkillCase):
             self.assertEqual(command[:4], [sys.executable, '-I', '-B', resident.settings.SKILL / 'scripts/run.py'])
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
-                result = self.skill_command(*command[4:])
-                result.check_returncode()
-                return result.stdout
+                self.assertEqual(command[4], 'resident-snapshot')
+                return json.dumps(resident.harness.snapshot_fields(command[5:])).encode()
 
         def listen(stream):
             # Return the initial positions immediately, then long-poll normally.

@@ -24,7 +24,7 @@ def retry_key(action, data, key):
     if action == 'revoke-invite':
         key = data['invite_id']
         if not valid_id(key):
-            raise InvalidRequest('invalid_text', 'use the full invite_id from invites, not the code')
+            raise InvalidRequest('invalid_text', 'use the reference from invites, not the secret invitation')
     if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         raise InvalidRequest('invalid_key', 'use 1..96 characters from A-Z a-z 0-9 _ . : -')
     return key

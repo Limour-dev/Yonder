@@ -9,7 +9,7 @@ import sys
 from tempfile import TemporaryFile
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
-               cli_writes, client_rpc, memory_client, relay_client, wait_client)
+               cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
 from .common import ORIGINAL_WRITES, BLOCK, WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
@@ -40,7 +40,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_member.membership(commands)
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
-        commands.choices['me'].add_argument('--delivery', help='show a hint if this web delivery matches')
+    commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
     commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
@@ -52,6 +52,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_member.economy(commands)
     cli_pages.pages(commands)
     cli_tasks.contracts(commands)
+    desk.commands(commands)
 
     # These writes derive their retry key from the request or a local file.
     automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
@@ -66,6 +67,13 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
     return parser
 
+
+def export_text(result, output):
+    raw = result['body'].encode()
+    if output.write(raw) != len(raw):
+        raise OSError('incomplete export')
+    output.flush()
+    return 200, {}
 
 def run(data, *, view='json', after_output=None, text_output=None):
     try:
@@ -176,8 +184,25 @@ def execute(data, view, after_output, text_output):
 
     def finish(reply):
         status, result = reply
+        if status == 200 and action == 'wake':
+            if 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
+                if not cli_credentials.wake_matches(home, result, None):
+                    return 403, dict(error='wake_owner_mismatch', hint='投递未匹配；停止处理并核对 me')
+                result['matched'] = True
+                result['trigger'] = os.getenv('YONDER_WAKE_REASON')
+            if business:
+                rooms = desk.bookmarks(home, refs.scope)
+                if rooms is None:
+                    result['sheet_error'] = True
+                elif rooms:
+                    result['sheet_room_ids'] = rooms
+        if status == 200 and action == 'inbox' and business:
+            wait_client.describe(home, refs.scope, result['items'])
         if status == 200 and business and action == 'me':
             return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
+        if status == 200 and action == 'me' and (delivery is not None or any(
+                k in os.environ for k in ('YONDER_DELIVERY', 'YONDER_EXPECTED_OWNER'))):
+            result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
             cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
         if status == 200 and 'context' in result and not business:
@@ -236,9 +261,47 @@ def execute(data, view, after_output, text_output):
         key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
+    if action == 'progress':
+        text = None if data.pop('clear') else read_input(sys.stdin.buffer).decode().strip()
+        if text is not None and not 1 <= len(text) <= 280:
+            return 400, dict(error='invalid_progress', hint='1–280 字临时便条；长信请用 send')
+        status, reply = send(member, 'wait', dict(data, progress=text, timeout_seconds=0), '')
+        if status == 200:
+            reply['room_id'] = data['room_id']
+        return finish((status, reply))
+    if action == 'sheet':
+        reply = desk.sheet(home, refs.scope, data, sys.stdin.buffer)
+        if text_output is not None and reply[0] == 200:
+            return export_text(reply[1], text_output)
+        return finish(reply)
+    lines = data.pop('lines', None)
+    if action == 'message':
+        outline = data.pop('outline', False)
+        if lines is not None or outline:
+            status, result = send(member, action, data, '')
+            if status != 200:
+                return status, result
+            desk.passage(result, lines, outline)
+            if text_output is not None:
+                return export_text(result, text_output)
+            return finish((status, result))
+    evidence = data.pop('evidence', False)
+    if action == 'publish-profile' and 'skills' in data:
+        tags = [tag for arg in data['skills'] for tag in arg.replace(',', ' ').replace('，', ' ').split()]
+        if not tags:
+            return 400, dict(error='invalid_fields', hint='--skill browser；多个用空格、逗号或重复 --skill')
+        data['skills'] = list(dict.fromkeys(tags))
     raw = None
     if cli_request.needs_input(action, data):
-        raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
+        if evidence:
+            raw = desk.evidence(read_input(sys.stdin.buffer))
+        else:
+            raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
+        if lines is not None:
+            if not data.get('reply_to_id') or not raw.strip():
+                return 400, dict(error='invalid_lines', hint='指定 --reply-to 和非空回复')
+            first, last = desk.bounds(lines)
+            raw = f'[L{first}-{last}]\n'.encode() + raw
     try:
         if action in ('post', 'post-bounty'):
             with TemporaryFile() as source:
@@ -283,19 +346,27 @@ def execute(data, view, after_output, text_output):
         session = wait_client.WaitSession(member, port, origin, public)
         callbacks = [] if after_output is None else after_output
         status, result = wait_client.wait(session, home, refs.scope, data, callbacks)
-        if status == 200 and wait_client.reads_rooms(data):
+        if status != 200:
+            return status, wait_client.recovery(result, data, refs)
+        if wait_client.reads_rooms(data):
             for event in result['events']:
                 if event['kind'] not in ('dm', 'group'):
                     continue
                 room = event['room_id']
-                if room not in data['room_ids']:
-                    raise ValueError('unexpected room')
-                code, page_data = send(member, 'unread', dict(room_id=room), '')
-                if code != 200:
-                    return code, page_data
-                cli_writes.mark_after_output(send, member, room, page_data, callbacks)
+                try:
+                    code, page_data = send(member, 'unread', dict(room_id=room), '')
+                    if code != 200:
+                        return code, page_data
+                    if any(page_data[k] != result[k] for k in ('node_id', 'guild_id')):
+                        return wait_client.LOST
+                    cli_writes.mark_after_output(send, member, room, page_data, callbacks)
+                except TransportError as err:
+                    return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
+                                   reason=err.reason, hint='原件未收全，未标读；原命令续等')
+                except (KeyError, TypeError, ValueError, RecursionError):
+                    return wait_client.INVALID
                 event['mail'] = dict(room=page_data['room'], items=page_data['items'], auto_read=True)
-        if status == 200 and after_output is None:
+        if after_output is None:
             for commit in callbacks:
                 commit()
         return finish((status, result))
@@ -323,7 +394,7 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
-    text = action == 'draft' and data.pop('text')
+    text = action in ('draft', 'message', 'sheet') and data.pop('text')
     after_output = []
     try:
         status, result = run(data, view=view,

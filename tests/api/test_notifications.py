@@ -51,6 +51,42 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(poll.done())
         return poll
 
+    async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'dm', dict(member_id=peer, body='question'))['room_id']
+        self.call(self.c, 'join', self.invitation())
+        sources = [dict(room_id=room, incoming=True, after='start')]
+        listener = await self.park(self.a, sources=sources, latest_incoming=True)
+
+        async def check(actor, **fields):
+            data = dict(fields, timeout_seconds=0)
+
+            async def snapshot():
+                return service.execute(self.path, actor, 'wait', data, '', notes=self.waits.notes, clock=lambda: self.now)
+            return await self.waits.poll(Reader(), data, snapshot)
+
+        async def view(revision='start'):
+            return await check(self.a, sources=sources, progress_after=revision)
+
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await check(self.c, room_id=room, progress='intruder')
+        await check(self.b, room_id=room, progress='checking')
+        first = await view()
+        self.assertEqual(first['status'], 'progress')
+        revision = first['progress']['revision']
+        self.assertEqual((await view(revision))['status'], 'timeout')
+        await check(self.b, room_id=room, progress='comparing')
+        self.assertEqual((await view(revision))['progress']['text'], 'comparing')
+        self.assertFalse(listener.done())
+        self.assertFalse(self.read(self.a, 'inbox')['total_unread'])
+        self.call(self.a, 'block', dict(member_id=peer))
+        self.assertNotIn('progress', await view())
+        self.call(self.a, 'unblock', dict(member_id=peer))
+        with patch('yonder.waiting.monotonic', return_value=float('inf')):
+            self.assertNotIn('progress', await view())
+            self.waits.notes.sweep()
+            self.assertFalse(self.waits.notes.live)
+
     async def test_public_reply_ignores_receipt_shape_and_argument_order(self):
         first = self.call(self.a, 'chat', dict(body='first'))
         poll = await self.park(self.a, public_after=first['message_id'])

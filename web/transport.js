@@ -49,7 +49,8 @@ export function memberSession({origin, sign}) {
   async function request(action, data, key, signal, upload) {
     const download = action.startsWith('download-') && Object.hasOwn(PATHS, action);
     if (!(key ? WRITE_ACTIONS : READ_ACTIONS).includes(action) && !(download && !key)) throw Error('无效操作');
-    if (!key && token && performance.now() < expires) {
+    const note = action === 'wait' && Object.hasOwn(data, 'progress');
+    if (!note && !key && token && performance.now() < expires) {
       const used = token;
       const response = await post(origin, action, data, `Bearer ${used}`, key, signal);
       if (download && response.ok) return original(response, signal);
@@ -61,7 +62,7 @@ export function memberSession({origin, sign}) {
     }
     // Parallel reads can sign independently, but only one asks for a new session.
     const start = performance.now();
-    const issue = !key && !download && !acquiring && (!token || start >= expires);
+    const issue = !note && !key && !download && !acquiring && (!token || start >= expires);
     if (issue) acquiring = true;
     try {
       const input = issue ? {...data, read_session: true} : data;

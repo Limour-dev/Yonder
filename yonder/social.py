@@ -140,7 +140,17 @@ def membership(db, actor, room, *, count_unread=False):
 def incoming(db, actor, room, now, limit):
     sql = MESSAGE_FIELDS + ''' FROM unread_mail m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                               WHERE m.room_id=? AND m.member_id=? AND m.seq>? ORDER BY m.seq LIMIT ?'''
-    return [message(row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
+    items = [message(row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
+    for item in items:
+        my_reply(db, actor, room['room_id'], item)
+    return items
+
+
+def my_reply(db, actor, room, item):
+    row = db.execute('''SELECT message_id FROM letters WHERE room_id=? AND sender=? AND reply_to_id=?
+                        ORDER BY seq DESC LIMIT 1''', (room, actor, item['message_id'])).fetchone()
+    if row:
+        item['my_reply_id'] = row[0]
 
 
 def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
@@ -178,6 +188,8 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
                                                      (now, room_id, actor)))
     include(quoted_messages(db, room_id, now, by_id.values()))
     items = sorted(by_id.values(), key=lambda item: item['seq'])
+    for mid in unread:
+        my_reply(db, actor, room_id, by_id[mid])
     originals.fill(db, items)
     peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
     return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
@@ -222,7 +234,7 @@ def directory(db, data, now):
     for row in db.execute(sql + ' ORDER BY p.seq DESC', params):
         item = profile_fields(row)
         tags = item.get('skills', [])
-        if 'skill' in data and data['skill'] not in tags:
+        if 'skill' in data and data['skill'].casefold() not in {tag.casefold() for tag in tags}:
             continue
         labels = [item['name'], *tags]
         by_label = any(needle in label.encode().lower() for label in labels if isinstance(label, str))
@@ -257,6 +269,16 @@ def query(db, actor, action, data, now, page):
             return profile
         return originals.detail(db, profile, ref='bio_id', field='bio')
     if action == 'people':
+        if data.get('tags_only'):
+            if 'keyword' in data or 'skill' in data:
+                raise Problem('invalid_fields', 'list tags without a profile filter')
+            tags = {}
+            for row in db.execute('SELECT skills FROM profiles'):
+                for tag in {s.casefold() for s in json.loads(row[0])}:
+                    tags[tag] = tags.get(tag, 0) + 1
+            start, size = data['before'], page_size(data)
+            items = [dict(skill=k, members=tags[k]) for k in sorted(tags)[start:start + size]]
+            return dict(items=items, next_before=start + size if start + size < len(tags) else None)
         return directory(db, data, now)
     before = data.get('before', 0)
     if action == 'inbox':
@@ -319,6 +341,7 @@ def query(db, actor, action, data, now, page):
         if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
+        my_reply(db, actor, room_id, item)
         return scope | {'room_id': room_id} | originals.detail(db, item)
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:

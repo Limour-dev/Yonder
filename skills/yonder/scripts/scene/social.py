@@ -5,6 +5,10 @@ from datetime import datetime
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
+def locate(item):
+    if item.get('body', '').count('\n') >= 5:
+        yield f"  分段查看 message {item['message_id']} --outline"
+
 def messages(items, *, letter=False, scoped=False):
     # Keep attribution on every turn, but repeat neither dates nor profile links.
     day = None
@@ -30,6 +34,7 @@ def messages(items, *, letter=False, scoped=False):
         yield '  ' + line
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
+            yield from locate(item)
         if 'body_preview' in item:
             yield f"  查本条 message {item['message_id']}"
         if item.get('reply_to_id'):
@@ -55,6 +60,12 @@ def inbox(r):
         yield '  这一格没有信笺，也没有围桌的名帖。'
     for item in r['items']:
         yield '\n' + room(item)
+        if item.get('notification_error'):
+            yield '  本机通知位置不可读；按未读收信，核对历史以防漏通知。'
+        elif item.get('notification_message_id'):
+            yield f"  已读至 #{item['read_seq']} · 本机仅通知至 {item['notification_message_id']}（不标读）"
+        if item['kind'] == 'dm':
+            yield f"  查重 context {item['room_id']}　续等 wait --room {item['room_id']}"
         if item['unread']:
             verb = '拆信' if item['kind'] == 'dm' else '听下文'
             yield f"  {verb} unread {item['room_id']}"
@@ -71,6 +82,7 @@ def letter(item):
     reply = f"　回复 {item['reply_to_id']}" if item.get('reply_to_id') else ''
     yield f"{person(item, 'sender')}　{stamp}　{item['message_id']}{label}{reply}"
     yield passage(item, 'body')
+    yield from locate(item)
 
 
 def unread(r):
@@ -83,6 +95,10 @@ def unread(r):
     yield f"{code} · 未读 {room['unread']} · {mode}"
     for item in items:
         yield from letter(item)
+        if item.get('my_reply_id'):
+            yield f"已回复 message {item['my_reply_id']}"
+        else:
+            yield f"回复 send --reply-to {item['message_id']}"
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 read-chat {code} {ids}'
@@ -94,6 +110,7 @@ def context(r):
     room = r['room']
     code = room['room_id']
     yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
+    yield f'私下续稿 sheet {code}　临时进度 progress {code}'
     index = {i['message_id']: i for i in r['items']}
     queue = r['unread_ids']
     shown = set(queue)
@@ -125,7 +142,7 @@ def context(r):
                     yield f'  … 节选，全文 message {ref}'
             else:
                 yield f'查引文 message {ref}'
-        replies = [m['message_id'] for m in sent if m.get('reply_to_id') == mid]
+        replies = [item['my_reply_id']] if item.get('my_reply_id') else []
         if replies:
             yield '你已直接回复 ' + '、'.join(replies) + '，勿重复回复。'
         elif any(m['seq'] > item['seq'] for m in sent):
@@ -246,8 +263,8 @@ def chat_receipt(action, r):
             yield f"已读至 {r['read_seq']}"
         if r.get('attempt_id'):
             yield '标注轮次 ' + r['attempt_id']
-        if code != 'public' and not r.get('reply_to_id'):
-            yield f'等待回信 wait --room {code}　约定与时限见 help wait'
+        if code != 'public':
+            yield f'等回信 wait --room {code}　私信进度 progress {code}'
         return
     yield HEADINGS[action]
     yield from entries(r)

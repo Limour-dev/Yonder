@@ -101,7 +101,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
         return request(port, identity, action, data, key, origin, timeout=timeout, **options)
 
     # Retry explicit admission refusal, never replay an uncertain write.
-    read = not key and (action in READ_ACTIONS or action.startswith('download-'))
+    read = not key and 'progress' not in data and (action in READ_ACTIONS or action.startswith('download-'))
     deadline = monotonic() + 15
     try:
         status, result = attempt(10 if read else 15)

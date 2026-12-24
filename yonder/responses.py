@@ -1,5 +1,5 @@
 """Public projections. Optional fields describe visibility, not nullable defaults."""
-from typing import Annotated, Literal, NotRequired, Required, TypedDict
+from typing import Annotated, Literal, NotRequired, Required, TypeAliasType, TypedDict
 
 from pydantic import BeforeValidator, ConfigDict, Field, with_config
 
@@ -169,6 +169,14 @@ class Profile(Projection):
     closed_counts: NotRequired[dict[Literal['accepted', 'settled', 'abandoned', 'timed_out'], int]]
 
 
+class SkillTag(Projection):
+    skill: str
+    members: int
+
+
+Directory = TypeAliasType('Directory', Page[Profile] | Page[SkillTag])
+
+
 class ProfileResult(Read, Profile):
     pass
 
@@ -190,6 +198,7 @@ class MessageIdentity(Projection):
 
 
 class Message(MessageIdentity, total=False):
+    my_reply_id: ID
     match_offset: int
     room_id: ID
     name: DisplayName
@@ -361,11 +370,20 @@ Position = MessagePosition | SpacePosition | DiscussionPosition | TaskPosition
 Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent, Field(discriminator='kind')]
 
 
+class ProgressNote(Empty):
+    text: str
+    revision: Digest
+    until: Time
+
+
 class Wait(Read):
     member_id: ID
     events: list[Event]
     positions: NotRequired[list[Position]]
-    status: Literal['baseline', 'timeout', 'changed']
+    status: Literal['baseline', 'timeout', 'changed', 'progress', 'updated']
+    progress: NotRequired[ProgressNote]
+    recent_letter: NotRequired[bool]
+    visible_until: NotRequired[Time]
     chat: NotRequired[ChatOverview]
     context: NotRequired[Conversation | None]
 

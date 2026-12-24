@@ -53,12 +53,23 @@ def listen(paths, db, cfg, stopping, *, tick):
                 if exc.connection == 'tls' and not exc.transient:
                     raise
                 status = 503
+                print(f'listener {exc.connection}: {exc.reason}; positions retained', file=sys.stderr, flush=True)
                 return None
-            except (KeyError, TypeError, IndexError, RecursionError, ValueError):
+            except (KeyError, TypeError, IndexError, RecursionError, ValueError) as exc:
                 if cancelled():
                     return None
-                raise ValueError('invalid listener state; recheck identity and originals before reset-events') from None
-            if status != 200 or cancelled():
+                if isinstance(exc, wait_client.Damaged):
+                    raise ValueError('damaged listener positions; verify me and originals before reset-events') from None
+                status = 502
+                print('invalid listener response; positions retained', file=sys.stderr, flush=True)
+                return None
+            if cancelled():
+                return None
+            if status == 409 and reply.get('error') in ('cursor_lost', 'source_changed'):
+                raise ValueError('listener source changed or cursor lost; review originals, then pause before reset-events')
+            if status == 409 and reply.get('error') == 'identity_changed':
+                raise ValueError('listener identity changed; verify node, guild and member, do not reset')
+            if status != 200:
                 return None
             if seconds and reply.get('initialized'):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
@@ -89,7 +100,7 @@ def listen(paths, db, cfg, stopping, *, tick):
                 retry = min(retry * 2, 60)
                 continue
             if status != 200:
-                raise ValueError('listener refused; recheck access and originals before reset-events')
+                raise ValueError(f'listener refused ({status}); verify me and source access; retain positions')
             retry = 1
             if not batch:
                 backoff = 2

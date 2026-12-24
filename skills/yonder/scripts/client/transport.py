@@ -58,6 +58,15 @@ class TransportError(ValueError):
         super().__init__(connection + ': ' + self.reason)
 
 
+def check_gateway(response):
+    # A proxy's HTML (including on challenge and encrypted routes) is never guild data.
+    if response.status in (502, 504) or (response.status >= 400 and
+                                         response.headers.get_content_type() != 'application/json'):
+        error = TransportError('gateway', HTTPException())
+        error.reason = f'HTTP {response.status}'
+        error.transient = response.status in (502, 503, 504)
+        raise error
+
 def _https_proxy(origin):
     proxies = getproxies_environment()
     proxy = proxies.get('https')
@@ -224,6 +233,7 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
         else:
             connection.request('POST', PATHS['challenge'], b'{}', headers)
             response = connection.getresponse()
+            check_gateway(response)
             if response.status != 200:
                 raise ValueError('challenge unavailable')
             raw = response.read(1024)
@@ -246,6 +256,7 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
             body, form = multipart(encode(data), source)
             connection.request('PUT', path, body, headers | form)
         response = connection.getresponse()
+        check_gateway(response)
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
         try:
@@ -280,6 +291,7 @@ def encrypted_request(origin, public, member, action, data, key, *, timeout=15, 
         with _connection(origin, timeout=remaining(deadline)) as connection:
             connection.request('PUT' if envelope is not None else 'POST', PATHS[path], body, headers)
             response = connection.getresponse()
+            check_gateway(response)
             if response.status != 200:
                 raise ValueError('invalid RPC response')
             original = response.headers.get(ORIGINAL_HEADER) == 'true'

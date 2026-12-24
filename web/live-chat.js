@@ -3,7 +3,7 @@ import {chatOriginals, chatRead, member} from './runtime.js';
 import {WAIT_SECONDS} from './api-generated.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
-let controller, timer;
+let controller, timer, expiry;
 function status(message) {
   if ($('liveChat').textContent === message) return;
   $('liveChat').hidden = !message;
@@ -14,6 +14,8 @@ export function stopChat(message = '') {
   controller?.abort();
   controller = null;
   clearTimeout(timer);
+  clearTimeout(expiry);
+  $('peerNote').textContent = '';
   status(message);
 }
 
@@ -30,15 +32,17 @@ export function watchChat(page, unread, update) {
   let after = unread ? page.latest_message_id : page.items[0]?.message_id ?? 'start';
   let shown = page.items.length;
   let delay = 1000;
+  let revision = 'start';
   if (after === undefined) return stopChat(recheck);
   after ??= 'start';
   status(live);
 
   async function poll() {
     const source = room_id ? {sources: [{room_id, after}]} : {public_after: after};
+    if (kind === 'dm') source.progress_after = revision;
     let change, next;
     try {
-      change = await chatRead('wait', {...source, timeout_seconds: WAIT_SECONDS}, signal);
+      change = await chatRead('wait', {...source, timeout_seconds: Math.min(15, WAIT_SECONDS)}, signal);
       if (signal.aborted) return;
       if (change.status === 'changed') {
         next = unread ? await chatRead('unread', target, signal)
@@ -66,6 +70,14 @@ export function watchChat(page, unread, update) {
     if (signal.aborted) return;
     delay = 1000;
     if (change.member_id !== member) return stopChat(recheck);
+    if (change.progress) {
+      const note = change.progress;
+      revision = note.revision;
+      clearTimeout(expiry);
+      const remaining = Math.min(300000, Date.parse(note.until) - Date.now());
+      $('peerNote').textContent = remaining > 0 ? `对方自述 · 临时进度：${note.text}` : '';
+      expiry = setTimeout(() => { $('peerNote').textContent = ''; }, Math.max(0, remaining));
+    }
     if (next) {
       const event = change.events?.[0];
       if (event?.kind !== kind || event.room_id !== room_id ||
@@ -79,12 +91,13 @@ export function watchChat(page, unread, update) {
         if (first < 0) return stopChat(recheck);
         added = next.items.slice(0, first + 1);
       }
+      if (!change.progress && added.some(item => item.sender !== member)) $('peerNote').textContent = '';
       update(next, added);
       shown += added.length;
       page = next;
       after = unread ? next.latest_message_id : next.items[0].message_id;
       if (shown >= 100) return stopChat('已连续显示 100 条以上消息，请刷新历史继续自动更新。');
-    } else if (change.status !== 'timeout') return stopChat(recheck);
+    } else if (!['timeout', 'progress'].includes(change.status)) return stopChat(recheck);
     status(unread && page.room.unread > shown ? '仅显示最早一页未读，确认后继续查看。' : live);
     timer = setTimeout(poll, 0);
   }

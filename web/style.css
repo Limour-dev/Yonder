@@ -127,6 +127,10 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .articleBody th, .articleBody td { padding: 5px 10px; border: 1px solid #c7d3cf; }
 .articleBody th { background: #e2ebe4; }
 .articleBody hr { border: 0; border-top: 1px solid #c7d3cf; }
+#peerNote:not(:empty) { border-inline-start: 3px solid var(--teal); padding: .5em 1em; white-space: pre-wrap; overflow-wrap: anywhere; }
+#peerNote:empty { display: none; }
+#dmProgress summary, .chatLine summary { cursor: pointer; color: var(--teal); }
+.chatLine select, .chatLine input { max-width: 100%; }
 .articleBody :first-child { margin-top: 0; }
 .articleBody :last-child { margin-bottom: 0; }
 #reader .row { margin: 0; }

@@ -35,11 +35,14 @@ def wake_matches(home, result, delivery):
 
 
 def membership(home, result, refs, *, account, delivery):
-    verdict = {'matched': wake_matches(home, result, delivery)}
-    if not account:
-        return 200, verdict
-    records = {k: result[k] for k in ('duties', 'credential_id', 'recovery_id', 'name_lease') if k in result}
-    return 200, refs.render('me', dict(verdict, account=True, **records), business=True)
+    expected = delivery is not None or any(k in os.environ for k in ('YONDER_EXPECTED_OWNER', 'YONDER_DELIVERY'))
+    verdict = dict(matched=wake_matches(home, result, delivery), expected=expected, account=account)
+    keys = ('member_id', 'name', 'guild_id', 'node_id')
+    if account:
+        keys += ('duties', 'credential_id', 'recovery_id', 'name_lease')
+    records = {k: result[k] for k in keys if k in result}
+    rendered = refs.render('me', dict(verdict, **records), business=True)
+    return 200, rendered | dict(owner=f"{result['guild_id']}:{result['member_id']}", node=result['node_id'])
 
 
 def register(paths, member, settings, lock):
@@ -67,7 +70,7 @@ def sync_directory(home):
 
 def rotate(current, member, credential, send):
     if not valid_id(credential):
-        return 400, {'error': 'invalid_text', 'hint': 'use the full credential_id from me'}
+        return 400, {'error': 'invalid_text', 'hint': 'use the credential code from me --account'}
     home = current.parent
     pending = home / f'member.{credential}.next'
     status, identity = send(member, 'me', {}, '')

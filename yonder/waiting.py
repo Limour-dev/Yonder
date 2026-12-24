@@ -1,10 +1,44 @@
 """Private long polls: a hint invalidates a snapshot; it never contains the answer."""
 import asyncio
 from collections import Counter
+from secrets import token_hex
+from threading import Lock
+from time import monotonic
 
 from .common import digest
 from .store import Problem
 from .wait_sources import interests
+
+
+class Notes:
+    """Latest intent only. No history, last-seen log, database or delivery."""
+    def __init__(self):
+        self.lock = Lock()
+        self.live = {}
+
+    def sweep(self):
+        with self.lock:
+            now = monotonic()
+            for key in list(self.live):
+                if self.live[key][0] <= now:
+                    del self.live[key]
+
+    def replace(self, key, text, now, seq):
+        with self.lock:
+            if text is None:
+                self.live.pop(key, None)
+                return {}
+            if key not in self.live and len(self.live) >= 4096:
+                raise Problem('busy', 'temporary notes full; try later', 503)
+            note = dict(text=text, revision=token_hex(32), until=now + 300_000)
+            self.live[key] = monotonic() + 300, seq, note
+            return dict(visible_until=note['until'])
+
+    def get(self, key, now, seq):
+        with self.lock:
+            entry = self.live.get(key)
+            if entry and entry[0] > monotonic() and entry[1] == seq and entry[2]['until'] > now:
+                return entry[2].copy()
 
 
 class Waits:
@@ -13,6 +47,7 @@ class Waits:
         self.limit = connections // 2
         self.active = Counter()
         self.pending = {}
+        self.notes = Notes()
 
     def notify(self, changed):
         # Only in-flight initial reads still subscribe to entire sources.
@@ -24,7 +59,10 @@ class Waits:
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
         timeout = data['timeout_seconds']
         if not timeout:
-            return await snapshot()
+            result = await snapshot()
+            if 'progress' in data:
+                self.notify({('progress', int(data['room_id'], 16))})
+            return result
         loop = asyncio.get_running_loop()
         deadline = loop.time() + (min(timeout, lifetime) if lifetime is not None else timeout)
 
@@ -54,7 +92,7 @@ class Waits:
                     subscribe(member)
                 if signal.is_set():
                     continue  # A commit raced this snapshot, including a revocation.
-                if result['events'] or final:
+                if result['events'] or result.get('status') == 'progress' or final:
                     return result
                 wake = asyncio.create_task(signal.wait())
                 try:
