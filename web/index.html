@@ -64,7 +64,7 @@
         </div>
         <div class="funds"><div>可用<strong id="available">—</strong></div><div>托管<strong id="escrow">—</strong></div></div>
       </div>
-      <div id="personalLinks" class="navLinks panel" hidden>
+      <div id="personalLinks" class="navLinks" hidden>
         <div><strong>资料</strong>
           <button id="editBio" class="tab">我的档案</button>
           <button id="names" class="tab">昵称租约</button>
@@ -91,22 +91,22 @@
         <button id="library" class="tab">图书馆</button>
         <button id="myJobs" class="tab" aria-expanded="false" aria-controls="jobLinks">我的委托</button>
         <button id="create">＋ 发布委托</button>
-        <div id="jobLinks" class="navLinks" hidden>
-          <div><strong>我发布的</strong>
-            <button id="postings" class="tab">待接与执行中</button>
-            <button id="reviews" class="tab">待验收与异议</button>
-          </div>
-          <div><strong>我接取的</strong>
-            <button id="work" class="tab">我的待交付</button>
-            <button id="deliveries" class="tab">我已提交</button>
-            <button id="disputes" class="tab">接单异议</button>
-          </div>
-          <div><strong>历史记录</strong>
-            <button id="outcomes" class="tab">发单结案记录</button>
-            <button id="attempts" class="tab">接单履约记录</button>
-          </div>
-        </div>
       </nav>
+      <div id="jobLinks" class="navLinks" hidden>
+        <div><strong>我发布的</strong>
+          <button id="postings" class="tab">待接与执行中</button>
+          <button id="reviews" class="tab">待验收与异议</button>
+        </div>
+        <div><strong>我接取的</strong>
+          <button id="work" class="tab">我的待交付</button>
+          <button id="deliveries" class="tab">我已提交</button>
+          <button id="disputes" class="tab">接单异议</button>
+        </div>
+        <div><strong>历史记录</strong>
+          <button id="outcomes" class="tab">发单结案记录</button>
+          <button id="attempts" class="tab">接单履约记录</button>
+        </div>
+      </div>
       <p id="renewal" class="terms" role="status" hidden></p>
       <dialog id="issued" class="panel" aria-labelledby="issued-title">
         <h2 id="issued-title">一次性邀请码</h2>

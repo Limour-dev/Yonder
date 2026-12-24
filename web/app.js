@@ -116,8 +116,17 @@ $('login').onsubmit = event => {
     button.textContent = '正在登录…';
     try {
       const value = await readFile('key');
-      // Paint the spinner before synchronous credential verification and signing.
-      if (!document.hidden) await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      // Give the spinner a chance to paint before signing, but don't depend on a frame.
+      if (!document.hidden) await new Promise(resolve => {
+        const frame = requestAnimationFrame(() => {
+          clearTimeout(timeout);
+          setTimeout(resolve, 0);
+        });
+        const timeout = setTimeout(() => {
+          cancelAnimationFrame(frame);
+          resolve();
+        }, 100);
+      });
       const origin = await openSession(value, $('password').value);
       await enter();
       displayGuild(origin);

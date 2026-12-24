@@ -91,9 +91,8 @@ nav button, #personal, .navLinks button { padding: 6px 10px; font-size: 14px; bo
 .tab, #personal { background: none; color: #c5c7d5; border: none; }
 #create { margin-inline: 6px; }
 .navLinks > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.navLinks { flex-basis: 100%; padding: 12px; border-block: 1px solid var(--line); background: var(--side); }
+.navLinks { grid-area: menu; padding: 12px; border-block: 1px solid var(--line); background: var(--side); }
 .navLinks strong { min-width: 6rem; padding-left: 10px; font-size: 14px; }
-#personalLinks { grid-area: menu; border-radius: 0; }
 #identity { margin: 6px 10px; }
 #identity small { display: block; }
 button[aria-expanded]::after { content: ' ▾'; }

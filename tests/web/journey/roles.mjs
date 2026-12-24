@@ -97,6 +97,8 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   const a = cli(['take', task.task_id, '--version', String(task.version), '--retry', 'first']);
   await click('#myJobs');
   await check(`visible('postings') && visible('reviews') && !visible('ledger')`);
+  await check(`q('jobLinks').getBoundingClientRect().top >= document.querySelector('nav').getBoundingClientRect().bottom &&
+    q('jobLinks').offsetWidth === document.body.clientWidth`);
   await click('#postings');
   await check(`!visible('jobLinks')`);
   await check(`q('listSummary').textContent.includes('进行中 1') && q('items').textContent.includes('${b.member_id}')`);
@@ -161,8 +163,12 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#register');
   await check(`q('message').textContent.includes('已撤回') && q('guild').hidden`);
   await upload('key', `${root}/wrong.key`);
+  await check(`!document.querySelector('main').inert && !q('enter').disabled`);
+  // Login must finish even if the browser has not resumed painting.
+  await evaluate(`const frame = window.requestAnimationFrame; window.requestAnimationFrame = () => 0`);
   await check(`(q('enter').click(), q('enter').disabled && q('enter').textContent.includes('正在登录'))`);
   await until(async () => (await evaluate(`!q('enter').disabled`)).value);
+  await evaluate(`window.requestAnimationFrame = frame`);
   await check(`q('message').textContent.includes('member.key') && q('enter').textContent.includes('进入大厅')`);
   await upload('key', key);
   await evaluate(`const lobbyRequests = [], fetchLogin = window.fetch;
