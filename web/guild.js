@@ -41,5 +41,5 @@ export const articlePath = id => LIBRARY + '?' + new URLSearchParams({article: i
 export const currentArticle = () => new URLSearchParams(location.search).get('article');
 
 export function libraryURL(path, origin) {
-  return path + '#api=' + encodeURIComponent(origin);
+  return path + '#api=' + origin.replace(/^https:\/\//, '');
 }

@@ -36,6 +36,30 @@ with open('calls', 'a') as out:
   };
 }
 
+test('Scrolling up prepends older messages without moving the current reading position', async t => {
+  const {cli, guild, login, click, evaluate, check} = await trial(t);
+  const {member_id} = cli(['join', 'Reader', `${guild}/root.invite`]);
+  await login('B');
+  await evaluate(`const fetchPage = window.fetch;
+    window.fetch = async (url, init) => {
+      if (!String(url).endsWith('/messages')) return fetchPage(url, init);
+      const {before} = JSON.parse(init.body);
+      const items = Array.from({length: 20}, (_, i) => {
+        const seq = (before ? 20 : 40) - i;
+        return {seq, message_id: String(seq), sender: '${member_id}', name: 'Reader',
+          sent_at: new Date().toISOString(), body: '消息 ' + seq};
+      });
+      return Response.json({room: {kind: 'public'}, items, next_before: before ? null : '21'});
+    };`);
+  await click('#talk');
+  await check(`q('messages').scrollTop > 0 && q('messages').lastElementChild.querySelector('p').textContent === '消息 40'`);
+  await evaluate(`const first = q('messages').querySelector('.chatLine');
+    q('messages').scrollTop = 0; const topBefore = first.getBoundingClientRect().top;`);
+  await until(async () => (await evaluate(`q('messages').querySelectorAll('.chatLine').length === 40`)).value);
+  await check(`q('older').hidden && Math.abs(first.getBoundingClientRect().top - topBefore) < 2 &&
+    [...q('messages').querySelectorAll('.chatLine > p')].every((p,i) => p.textContent === '消息 ' + (i+1))`);
+});
+
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, skillClient, resident, python, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);

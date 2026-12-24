@@ -1,5 +1,5 @@
 import {$, avatar, text} from './ui.js';
-import {api, full, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
+import {active, api, full, hold, member, notice, pending, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
@@ -370,8 +370,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   form.dataset.contact = contact;
   view('conversations');
   $('groupForm').reset();
-  $('messages').replaceChildren();
-  $('messages').scrollTop = 0;
+  messages.replaceChildren(older);
   $('proposal').replaceChildren();
   const context = $('contactContext');
   context.replaceChildren();
@@ -424,6 +423,24 @@ $('groupForm').onsubmit = event => {
   }));
 };
 
+const messages = $('messages'), older = $('older');
+let lastScroll = 0;
+function scrollToLatest() {
+  messages.scrollTop = messages.scrollHeight;
+  lastScroll = messages.scrollTop;
+}
+messages.addEventListener('scroll', () => {
+  const up = messages.scrollTop < lastScroll;
+  lastScroll = messages.scrollTop;
+  // Never supersede another foreground read or write just because the viewport moved.
+  if (up && lastScroll <= 40 && !older.hidden && !active && !pending && messages.clientHeight) older.click();
+});
+
+// History pages arrive newest first; keep the original order for polling and read receipts.
+function historyRows(items, origin, room) {
+  return items.map(item => chatLine(item, origin, room)).reverse();
+}
+
 async function thread(room_id, {unread = false, before, origin} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
@@ -455,16 +472,19 @@ function renderThread(page, {unread, before, origin}) {
       $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
     }
   }
-  $('messages').append(...items.map(item => chatLine(item, origin, room)));
+  const height = before ? messages.scrollHeight : 0;
+  older.hidden = !page.next_before;
+  older.onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
+  if (unread) messages.append(...items.map(item => chatLine(item, origin, room)));
+  else older.after(...historyRows(items, origin, room));
+  if (before) messages.scrollTop += messages.scrollHeight - height;
   if (!items.length && !before) {
     const empty = text('p', '', 'emptyChat');
     empty.append(text('strong', unread ? '未读已清空' : '还没有消息。'),
       unread ? '可刷新历史查看完整对话。' : '写下第一条消息，开始对话吧。');
-    $('messages').append(empty);
+    messages.append(empty);
   }
   $('latest').onclick = () => run(() => thread(room_id, {origin}));
-  $('older').hidden = !page.next_before;
-  $('older').onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
   $('loadUnread').hidden = !room_id;
   if (room_id) unreadCount(room);
   $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
@@ -482,19 +502,18 @@ function renderThread(page, {unread, before, origin}) {
     if (room_id) unreadCount(next.room);
     else remember('public', {items: next.items});
     if (!added.length) return;
-    const messages = $('messages');
+    const atBottom = messages.scrollHeight - messages.clientHeight - messages.scrollTop <= 4;
     messages.querySelector(':scope > p')?.remove();
-    const rows = added.map(item => chatLine(item, origin, next.room));
     if (unread) {
       if ($('ack').hidden) confirmPrefix(added);
       else if (!messages.querySelector(':scope > small')) messages.append(text('small', '以下新来信不在本次确认范围内'));
-      messages.append(...rows);
+      messages.append(...added.map(item => chatLine(item, origin, next.room)));
     } else {
-      const atTop = messages.scrollTop === 0;
-      messages.prepend(...rows);
-      if (atTop) messages.scrollTop = 0;
+      messages.append(...historyRows(added, origin, next.room));
     }
+    if (atBottom) scrollToLatest();
   });
+  if (!unread) scrollToLatest();
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
 $('newGroup').onclick = () => run(() => newConversation('group'));
@@ -505,7 +524,8 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
   for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest']) $(id).hidden = true;
   $('thread').hidden = false;
-  $('messages').replaceChildren(...(old?.items ?? []).map(item => chatLine(item)));
+  messages.replaceChildren(older, ...historyRows(old?.items ?? []));
+  scrollToLatest();
   await Promise.all([inbox(), thread(null)]);
 });
 $('publicRoom').onclick = () => run(() => thread(null));

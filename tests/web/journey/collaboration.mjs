@@ -49,9 +49,10 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await click('#messages .reply');
   await click('#cancelReply');
   await check(`!visible('replyTarget')`);
-  await click('#messages .reply');
+  await click('#messages > .chatLine:last-child .reply');
   await evaluate(`q('chatBody').value = '公屏响应'`);
   await click('#sendMessage');
+  await check(`q('messages').lastElementChild.textContent.includes('公屏响应')`);
   await click('#messages .original');
   await check(`q('messages').querySelector('.replySource').textContent.includes('<img src=x>') && !q('messages').querySelector('img')`);
   assert.equal(cli(['messages']).items[0].body, '公屏响应');

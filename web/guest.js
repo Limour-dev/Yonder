@@ -85,7 +85,8 @@ async function article() {
 
 async function openLibrary() {
   const selected = preferred();
-  origin = apiOrigin(new URLSearchParams(location.hash.slice(1)).get('api') ?? selected);
+  const api = new URLSearchParams(location.hash.slice(1)).get('api') ?? selected;
+  origin = apiOrigin(/^https?:\/\//i.test(api) ? api : `https://${api}`);
   $('libraryOrigin').textContent = origin;
   $('memberLogin').href = HOME + '?' + new URLSearchParams({login: currentArticle() ?? 'library'});
   for (const link of document.querySelectorAll('a[href="./guest.html"]')) link.href = linkTo(LIBRARY);

@@ -27,7 +27,7 @@ export function watchChat(page, unread, update) {
   const {signal} = controller;
   const {room_id, kind} = page.room;
   const target = room_id ? {room_id} : {};
-  const live = unread ? '自动更新最早未读 · 新来信不会加入已有的确认范围' : '自动更新本会话 · 最新消息在上方';
+  const live = unread ? '自动更新最早未读 · 新来信不会加入已有的确认范围' : '自动更新本会话 · 向上滚动查看历史';
   const recheck = '自动更新已暂停，请刷新历史并核对更早的消息。';
   let after = unread ? page.latest_message_id : page.items[0]?.message_id ?? 'start';
   let shown = page.items.length;

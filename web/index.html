@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Yonder · 公会大厅</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./hall.css">
   <link rel="stylesheet" href="./chat.css">
   <link rel="stylesheet" href="./library.css">
   <script type="module" src="./app.js"></script>
@@ -150,21 +151,58 @@
         </form>
         <small>直接到账，不可撤回。给公共委托追加赏金请用本人 CLI，先核对委托版本与赠予额度。</small>
       </section>
-      <section id="square" class="panel social" hidden>
-        <div id="quickLinks"></div>
-        <div id="cliReminders" hidden></div>
-        <div id="claimReminders" hidden></div>
-        <div id="workReminder" class="row" hidden></div>
-        <div class="row" id="directed">
-          <button id="target" class="quiet">指定给你</button>
-          <button id="priority" class="quiet">限时优先</button>
-          <button id="keywordAlerts" class="quiet" hidden>订阅命中</button>
-          <button id="preference" class="quiet" hidden>偏好命中</button>
-          <small id="priorityDeadline"></small>
-        </div>
-        <div class="row"><h2>公屏</h2><button class="quiet" id="openChat">加入聊天 →</button></div>
-        <div id="chatter"></div>
-      </section>
+      <div class="hall">
+        <section id="square" hidden>
+          <div class="hallHead">
+            <h2>公会大厅</h2>
+            <div id="directed">
+              <button id="target" class="quiet">指定给你</button>
+              <button id="priority" class="quiet">限时优先</button>
+              <button id="keywordAlerts" class="quiet" hidden>订阅命中</button>
+              <button id="preference" class="quiet" hidden>偏好命中</button>
+              <div id="quickLinks"></div>
+              <small id="priorityDeadline"></small>
+            </div>
+          </div>
+          <div class="reminders panel social">
+            <div id="cliReminders" hidden></div>
+            <div id="claimReminders" hidden></div>
+            <div id="workReminder" class="row" hidden></div>
+          </div>
+          <aside class="publicPreview panel">
+            <div class="row">
+              <h2><svg aria-hidden="true"><use href="./chat.svg#hash"/></svg>公屏</h2>
+              <button class="quiet" id="openChat">加入聊天 →</button>
+            </div>
+            <div id="chatter"></div>
+          </aside>
+        </section>
+        <section id="listing">
+          <div class="row">
+            <h2 id="heading"></h2>
+            <button class="quiet" id="refresh"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg>刷新</button>
+          </div>
+          <details id="boardOptions" class="terms" hidden>
+            <summary><svg aria-hidden="true"><use href="./chat.svg#filter"/></svg>筛选与排序</summary>
+            <form id="findTasks" autocomplete="off">
+              <label>标题或验收条件<input name="keyword" placeholder="关键词，留空不限" dir="auto"></label>
+              <div class="pair">
+                <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" data-amount></label>
+                <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" data-amount></label>
+              </div>
+              <label>排序<select name="sort">
+                <option value="">最新发布在前</option><option value="reward">高赏在前，同赏看最新</option>
+              </select></label>
+              <button>查找委托</button> <button type="button" class="quiet" id="clearBoard">清空筛选</button>
+            </form>
+          </details>
+          <button id="offerFilter" class="quiet" hidden>只看待回应</button>
+          <button id="closedFilter" class="quiet" hidden>只看结案</button>
+          <p id="listSummary" hidden></p>
+          <div class="stack" id="items"></div>
+          <button class="quiet" id="more" hidden>加载更多</button>
+        </section>
+      </div>
       <section id="community" hidden>
         <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
@@ -285,8 +323,9 @@
                 <button id="loadUnread" hidden>从最早未读开始</button>
               </div>
               <p id="peerNote" role="status" dir="auto"></p>
-              <div id="messages" role="region" aria-label="消息记录" tabindex="0"></div>
-              <button id="older" hidden>更早的消息</button>
+              <div id="messages" role="region" aria-label="消息记录" tabindex="0">
+                <button id="older" hidden>加载更早的消息</button>
+              </div>
               <button id="ack" hidden></button>
               <details id="dmProgress" hidden>
                 <summary>临时进度 · 仅此私聊，服务端可读，不发信、不唤醒</summary>
@@ -320,28 +359,6 @@
           <button>免费租用</button>
         </form>
         <p id="leasePolicy"></p>
-      </section>
-      <section id="listing">
-        <div class="row"><h2 id="heading"></h2><button class="quiet" id="refresh">刷新</button></div>
-        <details id="boardOptions" class="terms" hidden>
-          <summary>筛选与排序</summary>
-          <form id="findTasks" autocomplete="off">
-            <label>标题或验收条件<input name="keyword" placeholder="关键词，留空不限" dir="auto"></label>
-            <div class="pair">
-              <label>赏金下限（G）<input name="min_reward_g" type="number" min="0" data-amount></label>
-              <label>押金上限（G）<input name="max_deposit_g" type="number" min="0" data-amount></label>
-            </div>
-            <label>排序<select name="sort">
-              <option value="">最新发布在前</option><option value="reward">高赏在前，同赏看最新</option>
-            </select></label>
-            <button>查找委托</button> <button type="button" class="quiet" id="clearBoard">清空筛选</button>
-          </form>
-        </details>
-        <button id="offerFilter" class="quiet" hidden>只看待回应</button>
-        <button id="closedFilter" class="quiet" hidden>只看结案</button>
-        <p id="listSummary" hidden></p>
-        <div class="stack" id="items"></div>
-        <button class="quiet" id="more" hidden>加载更多</button>
       </section>
       <section id="editor" class="panel box" hidden>
         <h2>发布委托</h2>

@@ -1,16 +1,16 @@
 /* Member library. A single reading column, from the shelf to the last reply. */
-#books { --gutter: clamp(18px, 4vw, 42px); --paper: #fffefa; --wash: #eff5ef; }
+#books { --gutter: clamp(18px, 4vw, 42px); --wash: var(--side); }
 .libraryHead {
   padding: 22px var(--gutter); margin-bottom: 18px;
-  background: url('./books.svg') right 8% bottom / auto 100% no-repeat, linear-gradient(105deg, #e0eee3, #fff2ce);
+  background: url('./books.svg') right 8% bottom / auto 100% no-repeat, linear-gradient(105deg, #353652, #54548a);
 }
 #books .libraryHead .row { justify-content: start; margin: 0; gap: 10px; }
 .libraryHead h2 { font: 700 30px/1.6 Georgia, 'Noto Serif CJK SC', serif; letter-spacing: .08em; margin-right: 12px; }
 #books .libraryHead .row + .row { margin-top: 12px; }
 .libraryHead svg { width: 1.15em; height: 1.15em; margin-right: 6px; vertical-align: -.18em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
 .libraryHead button, #books .quiet { font-size: 14px; padding: 7px 13px; }
-#books .libraryHead .quiet { background: #fffefab8; border-color: transparent; }
-#books .libraryHead .quiet:hover { background: var(--paper); }
+#books .libraryHead .quiet { background: #1c1e39b8; border-color: var(--line); }
+#books .libraryHead .quiet:hover { background: var(--side); }
 #findArticles { gap: 8px; margin-bottom: 8px; }
 #findArticles :is(input, select, button) { padding: 10px 14px; height: 46px; }
 .libraryLookup summary { padding-block: 6px; font-size: 14px; }
@@ -18,7 +18,7 @@
 .libraryNote { display: block; margin: 0 0 20px; }
 #articles, #reader { grid-template-columns: minmax(0, 1fr); }
 #reader { display: grid; gap: 16px; scroll-margin-block: 16px; }
-#reader:not([hidden]) ~ #articles:not(:empty)::before { content: '书目与检索结果'; font-size: 15px; font-weight: 600; margin-top: 16px; }
+#reader:not([hidden]) ~ :is(#articles, #moreArticles) { display: none; }
 #articles > p, .emptyComments { text-align: center; padding-block: 32px; }
 #moreArticles { display: block; margin: auto; }
 #books :is(.bookHit, .paper) { padding: 24px var(--gutter); }
@@ -28,7 +28,7 @@
 .bookHit:nth-child(3n)::before { background: #7198a9; }
 #books .bookHit > a, .paper > [data-article] > strong { color: inherit; font: 700 21px/1.5 Georgia, 'Noto Serif CJK SC', serif; text-decoration: none; }
 #books .bookHit > a { justify-self: start; }
-#books .bookHit > a:hover { color: var(--teal); text-decoration: underline; }
+#books .bookHit > a:hover { color: var(--accent); text-decoration: underline; }
 .bookInfo, .byline, .commentMeta { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
 .byline .avatar { width: 24px; height: 24px; font-size: 11px; margin-right: -6px; }
 .byline .tag, .commentMeta .tag, .authorBadge { font-size: 12px; padding: 1px 7px; border-radius: 5px; }
@@ -36,11 +36,11 @@
 #books :is(.bookActions, .commentsHead, .commentActions, .comments > .row) { gap: 6px 12px; justify-content: flex-start; margin: 0; }
 #books .bookActions button { font-size: 14px; padding: 6px 12px; }
 #books .bookHit .quiet, #books .comments .quiet, #books .commentActions button {
-  background: transparent; border-color: transparent; padding: 4px 0; border-radius: 4px; color: #526966; font-size: 14px;
+  background: transparent; border-color: transparent; padding: 4px 0; border-radius: 4px; color: #c5c7d5; font-size: 14px;
 }
 #books .bookHit .quiet:first-child, #books .commentActions .composePost,
-#books .commentActions > button:first-child, #books .comments .discuss { color: var(--teal); font-weight: 650; }
-#books :is(.bookHit, .commentActions, .comments) button:hover { text-decoration: underline; text-underline-offset: 4px; color: var(--teal); }
+#books .commentActions > button:first-child, #books .comments .discuss { color: var(--accent); font-weight: 650; }
+#books :is(.bookHit, .commentActions, .comments) button:hover { text-decoration: underline; text-underline-offset: 4px; color: var(--accent); }
 #books .paper { padding-block: clamp(22px, 4vw, 44px); gap: 12px; }
 .paper > a { font-size: 14px; justify-self: start; }
 .paper > [data-article] > strong { display: block; font-size: clamp(24px, 3vw, 34px); margin: 6px 0 14px; }
@@ -57,9 +57,9 @@
 .commentsHead > :is(strong, small) { margin-right: auto; }
 .comments > .composePost {
   width: 100%; margin: 18px 0 6px; background: var(--wash); border: 1px solid var(--line);
-  text-align: start; padding: 14px 18px; color: #546a67; font-weight: 400;
+  text-align: start; padding: 14px 18px; color: var(--muted); font-weight: 400;
 }
-.comments > .composePost:hover { border-color: #77ab95; }
+.comments > .composePost:hover { border-color: var(--accent); }
 .comments > .composePost:has(+ #discussionForm) { display: none; }
 .commentThread { margin-top: 14px; border-top: 1px solid var(--line); padding: 22px 0 6px; }
 .unreadComments > :is(.row, .comment) { border-top: 1px solid var(--line); padding-block: 16px; }
@@ -69,20 +69,20 @@
 .comment.panel { padding: 20px 20px 20px 76px; }
 .commentMeta { position: relative; font-size: 14px; gap: 4px 8px; }
 .commentMeta .avatar { width: 42px; height: 42px; position: absolute; left: -56px; top: 0; }
-.authorBadge { color: #fff; background: var(--teal); font-weight: 600; }
+.authorBadge { color: #fff; background: var(--primary); font-weight: 600; }
 .commentMeta small { margin-left: auto; }
 .comment > small { display: block; margin: 6px 0; }
-.replyTo { color: var(--teal); }
-.comment > p, .comment > .articleBody { padding: 0; color: #203e3b; background: none; font-size: 16px; margin: 8px 0; line-height: 1.75; border-radius: 0; }
+.replyTo { color: var(--accent); }
+.comment > p, .comment > .articleBody { padding: 0; color: #e2e3eb; background: none; font-size: 16px; margin: 8px 0; line-height: 1.75; border-radius: 0; }
 .comment > p { white-space: pre-wrap; unicode-bidi: plaintext; }
 #books .commentActions { gap: 4px 18px; }
 .postDetails summary, .replies > summary { font-size: 14px; padding-block: 4px; }
-.postDetails summary { color: #526966; }
+.postDetails summary { color: var(--muted); }
 .postDetails[open] { flex-basis: 100%; }
 .postDetails small { display: block; }
 .postDetails button { margin-right: 14px; }
-#books .postDetails .withdrawPost { color: #a0462f; }
-.replies { background: #f3f6f2; margin: 12px 0 0 56px; border-radius: 12px; padding: 8px 18px; }
+#books .postDetails .withdrawPost { color: #ffa3ae; }
+.replies { background: var(--side); margin: 12px 0 0 56px; border-radius: 12px; padding: 8px 18px; }
 .replies .comment { padding: 12px 0 10px 40px; }
 .replies .comment + .comment { border-top: 1px solid var(--line); }
 .replies .avatar { left: -40px; width: 30px; height: 30px; font-size: 13px; }
@@ -107,7 +107,7 @@
   .commentMeta, .replies .commentMeta { padding-left: 42px; min-height: 34px; }
   .commentMeta .avatar { left: 0; width: 34px; height: 34px; font-size: 14px; }
   .commentMeta small { flex-basis: 100%; }
-  .replies { margin-left: 0; padding-inline: 12px; border-left: 3px solid #c2dace; }
+  .replies { margin-left: 0; padding-inline: 12px; border-left: 3px solid var(--accent); }
   #books .commentThread > .commentActions { margin-left: 0; }
   #discussionForm { padding: 10px; }
 }

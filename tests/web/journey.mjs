@@ -24,6 +24,7 @@ test('A verified member.key overrides the selection without changing the next jo
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const origin = (await evaluate(`q('siteOrigin').textContent`)).value;
   await click('#resetApi');
+  await check(`q('guestLibrary').hash === '#api=yonder.limour.top'`);
   await login('A');
   await check(`!q('guild').hidden && q('siteLabel').textContent === '${origin}'`);
   await open();
@@ -54,6 +55,7 @@ test('A long article is one Markdown document for both the author and a guest', 
   await click('#shareArticle');
   await click('#articleForm button[type=submit]');
   await click('#articles button');
+  await check(`visible('reader') && !visible('articles') && !visible('moreArticles')`);
   const complete = `document.querySelector('.articleBody code')?.textContent === '海🌏'.repeat(10000) + '<img>' &&
     document.querySelector('.articleBody strong')?.textContent === '尾声' && !document.querySelector('img')`;
   await check(complete);
