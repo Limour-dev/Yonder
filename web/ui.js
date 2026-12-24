@@ -34,6 +34,14 @@ function text(tag, value, className = '') {
   return node;
 }
 
+export function avatar(id, name = id) {
+  const tone = parseInt(id.slice(-4), 16) % 6;
+  const face = text('span', '', `avatar tone${tone}`);
+  face.dataset.initial = name === id ? id.slice(-2) : [...name.trim()][0] ?? '';
+  face.setAttribute('aria-hidden', 'true');
+  return face;
+}
+
 function accessLabel(mode, declinedAt) {
   return declinedAt ? '优先期已提前结束' : access[mode];
 }

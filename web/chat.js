@@ -1,4 +1,4 @@
-import {$, text} from './ui.js';
+import {$, avatar, text} from './ui.js';
 import {api, full, hold, member, notice, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
@@ -14,14 +14,6 @@ let totalUnread = 0;
 function showUnread(count) {
   totalUnread = count;
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
-}
-
-function avatar(id, name) {
-  const tone = parseInt(id.slice(-4), 16) % 6;
-  const face = text('span', '', `avatar tone${tone}`);
-  face.dataset.initial = name === id ? id.slice(-2) : [...name.trim()][0] ?? '';
-  face.setAttribute('aria-hidden', 'true');
-  return face;
 }
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});

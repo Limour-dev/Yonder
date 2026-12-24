@@ -1,12 +1,12 @@
 // Signed member catalogue, single-article reads and publication.
-import {$, text} from './ui.js';
+import {$, avatar, text} from './ui.js';
 import {active, api, finish, full, member, run, sessionOrigin, socialButton, write} from './runtime.js';
 import {parallel} from './originals.js';
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {ID_PATTERN} from './api-generated.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
-import {bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
+import {articleDiscussion, bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit, readDiscussion} from './discussions.js';
 import {disclosure, related} from './related.js';
 import {showProfile} from './navigation.js';
 
@@ -60,8 +60,9 @@ function removePost(id) {
 
 bindDiscussions({beginRead, show, readArticle, readParagraph, removeArticle, removePost, editArticle, pinpoint});
 
-function discussButton(id) {
-  const button = socialButton('查看讨论', () => listDiscussions(id));
+function discussButton(item) {
+  const button = socialButton(`讨论 · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复`, () => listDiscussions(item.article_id));
+  if (item.last_discussion_at) button.title = `最近讨论 ${new Date(item.last_discussion_at).toLocaleString()}`;
   button.classList.add('discuss');
   return button;
 }
@@ -91,8 +92,10 @@ function guestButton(item) {
 }
 
 function byline(item) {
-  const last = item.last_discussion_at ? ` · 最近讨论 ${new Date(item.last_discussion_at).toLocaleString()}` : '';
-  return text('small', `${scope(item)} · 作者 ${item.author} · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复${last}`, 'byline');
+  const line = text('div', '', 'byline');
+  line.append(avatar(item.author), text('small', item.author), text('small', new Date(item.published_at).toLocaleString()),
+    text('span', scope(item), 'tag'));
+  return line;
 }
 
 function memberLink(label, path, open) {
@@ -107,14 +110,14 @@ function memberLink(label, path, open) {
 }
 
 function articleHit(item) {
-  const card = text('article', '', 'panel entry');
+  const card = text('article', '', 'panel entry bookHit');
   card.dataset.article = item.article_id;
-  const actions = text('div', '', 'row');
-  actions.append(socialButton('阅读全文', () => readArticle(item.article_id)), discussButton(item.article_id));
+  const actions = text('div', '', 'row bookActions');
+  actions.append(socialButton('阅读全文', () => readArticle(item.article_id)), discussButton(item));
   const title = memberLink(item.title, articlePath(item.article_id), () => readArticle(item.article_id));
-  card.append(title, byline(item),
-    text('small', `${new Date(item.published_at).toLocaleString()} · ${citationLabels[item.cite_status]}`),
-    text('p', item.excerpt), actions);
+  const info = text('div', '', 'bookInfo');
+  info.append(byline(item), text('small', citationLabels[item.cite_status]));
+  card.append(title, info, text('p', item.excerpt), actions);
   if (item.matched_paragraph) pinpoint(card, actions, item.article_id, item.matched_paragraph);
   return card;
 }
@@ -248,15 +251,19 @@ async function readArticle(article_id) {
     removeArticle(article_id);
     return missingArticle;
   }
-  const card = text('article', '', 'panel entry');
+  const card = text('article', '', 'panel entry paper');
   document.title = `${item.title} · Yonder`;
   card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
-  card.append(articleContent(item), byline(item));
-  $('articles').querySelector(`[data-article="${article_id}"] .byline`)?.replaceWith(byline(item));
-  const actions = text('div', '', 'row');
+  const content = articleContent(item);
+  content.querySelector('small').replaceWith(byline(item), text('small', `文献 ${article_id}`));
+  card.append(content);
+  const hit = $('articles').querySelector(`.bookHit[data-article="${article_id}"]`);
+  hit?.querySelector('.byline').replaceWith(byline(item));
+  hit?.querySelector('.discuss').replaceWith(discussButton(item));
+  const actions = text('div', '', 'row bookActions');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
-  actions.append(cite, copyLink(libraryURL(path, sessionOrigin())), discussButton(article_id));
+  actions.append(cite, copyLink(libraryURL(path, sessionOrigin())));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
   const later = text('div', '', 'later');
   const follow = socialButton('查看后文', () => backlinks(article_id, later));
@@ -277,7 +284,7 @@ async function readArticle(article_id) {
   for (const link of item.citations) card.append(footnote(link));
   if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, null, true)));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
-  show(card);
+  show(card, articleDiscussion(item));
 }
 $('findArticle').onsubmit = event => {
   event.preventDefault();

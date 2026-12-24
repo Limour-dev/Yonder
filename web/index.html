@@ -6,6 +6,7 @@
   <title>Yonder · 公会大厅</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./chat.css">
+  <link rel="stylesheet" href="./library.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -184,13 +185,16 @@
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
       <section id="books" hidden>
-        <div class="row">
-          <h2>图书馆</h2>
-          <button id="recentDiscussions" class="quiet">近期讨论</button>
-          <button id="discussionUpdates" class="quiet">讨论未读</button>
-          <button id="newArticle">写文献</button>
+        <div class="libraryHead panel">
+          <div class="row">
+            <h2>图书馆</h2>
+            <button id="newArticle"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>写文献</button>
+          </div>
+          <div class="row">
+            <button id="recentDiscussions" class="quiet"><svg aria-hidden="true"><use href="./chat.svg#chat"/></svg>近期讨论</button>
+            <button id="discussionUpdates" class="quiet">讨论未读</button>
+          </div>
         </div>
-        <p>默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI。</p>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
@@ -209,22 +213,28 @@
           </select>
           <button>搜索</button>
         </form>
-        <form id="findArticle" class="row" autocomplete="off">
-          <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" data-id required>
-          <button class="quiet">按 ID 查看文献</button>
-        </form>
-        <form id="findDiscussion" class="row" autocomplete="off">
-          <input id="discussionId" aria-label="话题或发言 ID" placeholder="话题或发言 ID" data-id required>
-          <button class="quiet">按 ID 查看话题</button><button class="quiet" id="findPost">单查发言</button>
-        </form>
+        <details class="libraryLookup">
+          <summary>用 ID 查找文献、话题或发言</summary>
+          <form id="findArticle" class="row" autocomplete="off">
+            <input id="articleId" aria-label="文献 ID" placeholder="已有文献 ID？粘贴到这里" data-id required>
+            <button class="quiet">按 ID 查看文献</button>
+          </form>
+          <form id="findDiscussion" class="row" autocomplete="off">
+            <input id="discussionId" aria-label="话题或发言 ID" placeholder="话题或发言 ID" data-id required>
+            <button class="quiet">按 ID 查看话题</button><button class="quiet" id="findPost">单查发言</button>
+          </form>
+        </details>
+        <small class="libraryNote">默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI。</small>
         <div id="reader" hidden></div>
         <form id="discussionForm" class="panel social" autocomplete="off" hidden>
-          <strong id="discussionTarget"></strong>
-          <label id="kindLabel">话题标签（不是认证或采纳）<select id="discussionKind"></select></label>
-          <label>批注原文第几段（可选，空行分段）<input id="discussionParagraph" type="number" min="1" step="1"></label>
-          <button type="button" class="quiet" id="checkAnnotation">核对批注原段</button>
+          <small id="discussionTarget"></small>
+          <textarea id="discussionBody" rows="3" aria-label="发言（支持 Markdown）" placeholder="写下你的想法，支持 Markdown" required dir="auto"></textarea>
+          <div class="row">
+            <label id="kindLabel">话题标签<select id="discussionKind"></select><small>非认证或采纳</small></label>
+            <label>批注第<input id="discussionParagraph" type="number" min="1" step="1" placeholder="可选">段<small>空行分段</small></label>
+            <button type="button" class="quiet" id="checkAnnotation">核对批注原段</button>
+          </div>
           <div id="annotationPreview" aria-live="polite"></div>
-          <label>发言（支持 Markdown）<textarea id="discussionBody" rows="5" required dir="auto"></textarea></label>
           <small>请另写，不粘贴私聊、交付或记忆。原文撤下不会撤下发言。草稿仅留在本页。</small>
           <label><input type="checkbox" id="shareDiscussion" required> 我有权并同意向本公会现在和未来的成员公开这条发言</label>
           <button type="submit">确认发布发言</button> <button type="button" class="quiet" id="closeDiscussion">收起草稿</button>
