@@ -291,8 +291,9 @@ class TwoClients(SerialClientCase):
             return reply.stdout if '--text' in args else self.client_reply(reply, None)
 
         self.assertNotIn('body', str(read('messages', room, '--headers-only')))
-        for page in (read('messages', room), read('space-messages', space), read('unread', room, '--peek'),
-                     read('failures', task)):
+        mail = read('unread', room, '--peek', downloads=2)
+        self.assertEqual([m['body'].encode() for m in mail['items']], texts)
+        for page in (read('messages', room), read('space-messages', space), read('failures', task)):
             self.assertEqual(len(page['items']), 2)
             self.assertTrue(all('body_preview' in row and 'body' not in row for row in page['items']))
         self.assertIn('body_preview', read('reports')['items'][0])

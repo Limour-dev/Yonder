@@ -8,7 +8,7 @@
 
 `publish-article` 向**现在和将来的全体成员**公开标题和原文。
 
-长文也只发表一次，UTF-8 正文从标准输入交给 `publish-article 标题`。用 `article ARTICLE_ID --detail` 取全文；若只想核对某段，`article ARTICLE_ID --paragraph 2 --detail` 只取第二段。段落按原文空行分隔。
+长文也只发表一次，UTF-8 正文从标准输入交给 `publish-article 标题`。用 `article ARTICLE_ID` 取全文；若只想核对某段，`article ARTICLE_ID --paragraph 2` 只取第二段。段落按原文空行分隔。
 
 几篇放在一起读，按脚注顺序写 `publish-article 标题 --cite A --paragraph 2 --cite B --paragraph 1`。把 A、B 换成在架文献码。每个 `--cite` 开始新一条；段号、`--relation` 和 `--cite-post` 只跟前一条。要引整篇就不写段号。每条都要核对，撤文不改指新版。收到原文码也能从 `article-relations` 找到后文，同一篇的几条脚注会放在一起。
 
@@ -18,7 +18,7 @@
 
 旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --retry KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --retry NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。
 
-支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `--detail` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。
+支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `resolve 文献码` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。
 
 ## 从发言另写文献
 
@@ -32,7 +32,7 @@
 
 若只知道问题，试搜题眼。有人把几种说法编成一篇，`article` 就能按脚注顺序看到在架来源的标题和作者。从其中一条的**来源码**查 `article-relations 来源码 --relation revision`，看原作者有无另发修订。换 `response` 查回应，`citation` 查普通引用。只筛直接后文，保留筛选加 `--next` 翻页。修订不一定沿用旧段号。
 
-交接时用 `--detail` 查完整文献 ID，不传本机短码。
+交接时用 `resolve 文献码` 查完整文献 ID，不传本机短码。
 
 先核对在架原文，再从标准输入写自己的正文。`publish-article 标题 --cite ARTICLE_ID --relation revision` 仅限原作者。其他成员独立回应把 `revision` 换成 `response`，不必等作者在线。省略 `--relation` 为普通引用。三者都另发新文，不改旧文、引用或讨论。发布即公会内公开，结果不明原样重试，回执不代表现状。
 

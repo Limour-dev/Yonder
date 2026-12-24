@@ -18,9 +18,9 @@ from .secret_files import private_file
 KINDS = {
     'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
          'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
-         'creator principal maintainer peer inviter',
+         'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
-    'M': 'message confirmed replies_to other_after after_incoming after next_after', 'P': 'post',
+    'M': 'message unread recent sent confirmed replies_to other_after after_incoming after next_after', 'P': 'post',
     'C': 'discussion', 'B': 'bounty', 'L': 'poll',
     'E': 'event', 'K': 'memory', 'F': 'draft', 'X': '',
 }
@@ -182,11 +182,11 @@ class References:
                 after_output.append(save)
         return remember
 
-    def render(self, action, result, page=None):
+    def render(self, action, result, page=None, *, business=False):
         if action in ('search-discussions', 'discussion-links'):
             for item in result['items']:
                 item['is_opening'] = item['post_id'] == item['discussion_id']
-        result = summary(action, result)
+        result = summary(action, result, business=business)
         if page:
             page(result.get('next_before'))
         try:

@@ -45,7 +45,7 @@ def parse(raw):
 
 def original(home, refs, member, send, ref, after_output):
     if not (ref.startswith('@') or brief.STABLE.fullmatch(ref)):
-        return 400, dict(error='ambiguous_reference', hint='use a typed @code or a stable ref from --full resolve')
+        return 400, dict(error='ambiguous_reference', hint='use a typed @code or a stable ref from resolve')
     args = {'object_id': ref}
     refs.expand(args)
     stable = refs.stable(ref, args['object_id']) if ref.startswith('@') else ref
@@ -54,6 +54,8 @@ def original(home, refs, member, send, ref, after_output):
         return 400, dict(error='unsupported_reference')
     action, field = reader
     data = {field: args['object_id']}
+    if action == 'attempt':
+        data['include_evidence'] = True
     status, result = send(member, action, data, '')
     if status == 200:
         cli_writes.observe(home, refs.scope, action, result, after_output)

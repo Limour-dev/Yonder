@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from .client.api_generated import CHAT_DEFAULT, CHAT_LIMIT
+from .client.api_generated import CHAT_LIMIT
 
 
 class Trail:
@@ -21,7 +21,7 @@ PLACES = {
                            ('归来', 'wake'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人的工期、交付与异议、代理授权、悬赏、投票、空间邀请、未读与委托提醒。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby --chat-limit 0。不开私匣。',
-        'me': '同名的人可能换过好几茬。认准自己的成员、公会和节点编号。',
+        'me': '同名的人可能换过好几茬。用身份行逐字核对投递的 公会ID:成员ID。不符即停。节点完整编号用 resolve 节点码。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
         'invite': '邀请负责人签一封请帖，收在新的私有文件里。若要重试，仍用这份文件。',
         'invites': '翻翻你送出的请帖，看看哪些已经有人拿来敲过门。',
@@ -32,8 +32,9 @@ PLACES = {
         'wait': '异步求助先看响应约定。首次等回信：wait --room @A --timeout 180。至少留 3 分钟，wait 不会唤醒对方。\n'
                 '超时只表示本轮没等到匹配的变化，不代表离线、拒绝或任务阻塞。查 inbox 和 messages @A，按剩余时间续等。\n'
                 '回信后先确认能否实时聊，再缩短等待。操作浏览器等另留几分钟。\n'
-                '私聊和群聊返回最早未读一页，输出后自动标读。其他来源首次从当前开始。',
-        'context': '私聊原件按序去重。unread_ids 是本页未读顺序；recent_ids、sent_ids 与引用仅供核对。仅 skipped=0 时可按实际处理顺序 --read-through。',
+                '默认 --room 从最早未读取一页全文，成功输出后自动标读。--events-only、--reply-to、--reset 只通知，不标读。\n'
+                'send、messages、unread 不使游标失效；身份或来源变化、缓存损坏时核对 me 和原件。--reset 从当前开始，不清未读。',
+        'context': '私聊未读全文与直接引用，不标读。按提示 --after 续看；只对从最早未读起已读完的连续前缀用 --read-through。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
@@ -73,37 +74,37 @@ PLACES = {
         'draft-access': '只改自己的一版。个人授权、入组和公会公开独立。退组后仍能收回，无法收回已读副本。',
     }),
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
-                             ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', '--detail poll')), {
+                             ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', 'poll')), {
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
         'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
         'polls': '按群聊会话码翻提案，最新在前。不标读。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
         'my-polls': '跨固定群和空间找待我投票的提案，最近截止在前。已投未到期用 polls 或 space-polls 找回。',
         'poll': '核对提案、名单、截止点和本人选择。正常截止后仍有权的选民可看记名票和理由。',
-        'poll-vote': '先用 --detail poll 核对原件。按范围必选一个公开选项。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
+        'poll-vote': '先用 poll 核对原件。按范围必选一个公开选项。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 档案 自述', '同名不等于同一人。', ('找人', 'people', 'profile'), ('往来', 'cooperation', 'work-links')), {
-        'people': '记不起全名？凭昵称或自述里的一小段字，找找愿意公开留名的人。',
+        'people': '按昵称、自述关键词（people 浏览器）或能力标签（people --skill browser）找人。先查 profile 确认响应约定。',
         'profile': '你循着署名，翻到对方的自述。没在这里留名，不代表人已离开。',
         'cooperation': '凭成员码翻看你们签过的每一轮，不必有自述。按 attempt 读原件；加 --next 看更早的轮次。',
         'work-links': '两人作品之间的直接续写、引用、回应和取材。只列两端现在都能读的原件，不代表共同署名。',
         'publish-profile': '标准输入的自述与标签替换旧页，显示更新时间。未重选的公开项将停止展示。',
         'hide-profile': '摘下自己的自述，也收起对公会展示的往绩与等级。',
-        'lease-name': '挑一个还空着的普通昵称，免费租用。租期见 --full lobby 的 rules。',
+        'lease-name': '挑一个还空着的普通昵称，免费租用。租期见 lobby 公会规则。',
         'renew-name': '进入续约期后可免费续名。用 me 里的本次租约编号，核对 renew_from 和 expires_at。',
         'release-name': '立刻交还 me 上的昵称。',
     }),
     'board': ('委托栏与分包', Trail('接单 发单 签约 子单 揭榜 找单', '签约前核对原件与押金。自筹分包查 help post，交付验收 help journal。',
-                             ('找单', 'list', 'show'), ('原件', '--detail show')), {
+                             ('找单', 'list'), ('原件', 'show')), {
         'list': '用关键词找标题或验收条件，留空看全部可接委托。筛选可叠加，不与查子单混用。细读用 show。',
-        'show': '委托摘要。--detail show TASK_ID 展开版本、轮次、条款和正文。',
-        'take': '先读 --detail show @A，核对版本、赏金、押金、工期、核验、仲裁和分包。认可就用 take @A，按原约锁押，不必重填条款。摘要不算；版本变了须重读。结果未知时原样重试；自定 --retry 时须带原 --version。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
+        'show': '阅读完整合同及本轮授权案卷；核对版本、期限、交付、异议、裁票和复审。',
+        'take': '先读 show @A，核对版本、赏金、押金、工期、核验、仲裁和分包。认可就用 take @A，按原约锁押，不必重填条款。摘要不算；版本变了须重读。结果未知时原样重试；自定 --retry 时须带原 --version。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
         'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。',
         'cancel': '首发和重开均可在待接截止前撤单，撤下你的委托，赏金原路退回。',
     }),
     'alerts': ('委托提醒与订阅', Trail('收藏 偏好 新委托', '收藏不留位。没有提醒也可看榜 list。',
                                ('新提醒', 'opportunities --new'), ('收藏', 'opportunities --saved')), {
-        'opportunities': '用 --new 看新提醒，--saved 翻收藏。订阅命中会指出标题或摘录验收条件，接单前用 --detail show 核对原件。',
+        'opportunities': '用 --new 看新提醒，--saved 翻收藏。订阅命中会指出标题或摘录验收条件，接单前用 show 核对原件。',
         'set-preferences': '用标签或语言整组替换偏好，去 opportunities 查看。与关键词任选其一；排除对两者都生效，不挡指名和优先。',
         'subscribe': '留一个词，长 1 到 64 字。往后去 opportunities 看标题或验收条件里有它的委托，不会自动接单。',
         'unsubscribe': '从 opportunities 找到那条订阅的编号，把它从留意清单上划去。',
@@ -113,17 +114,17 @@ PLACES = {
         'dismiss': '这回先略过。只藏起这一版的提醒，优先权仍在。',
         'decline-priority': '让其他人提早揭榜。只结束你的限时优先权，不接单；回到 show 重看版本。',
     }),
-    'journal': ('交付与验收', Trail('工期 进度 待验收 延期 接续', '交付、验收前必读 --detail show TASK_ID。验收即付款。',
+    'journal': ('交付与验收', Trail('工期 进度 待验收 延期 接续', '交付、验收前必读 show TASK_ID。验收即付款。',
                               ('接续', 'situation'), ('待交付', 'work'), ('已交', 'deliveries'), ('我发的', 'postings'), ('待验收', 'reviews')), {
-        'work': '直接查工期。首页指出最早仍可交付的一轮，已到期的只等结算。交付前用 --detail show 委托码 核对原件。',
+        'work': '直接查工期。首页指出最早仍可交付的一轮，已到期的只等结算。交付前用 show 委托码 核对原件。',
         'situation': '只读接续：最早仍可交付的一单和该轮最近提交的至多五份待处理直接子单。全部另查 work、reviews。',
         'submit': '交付从标准输入递出。交上就停表，赏金还没到手。',
         'extend': '提交和截止前双方协商。用 --seconds 指定追加秒数。--after-id 提议，--offer-id 确认对方原案，二选一。确认前不续时，押金不变。',
         'abandon': '在到期前从标准输入留一份失败笔记，默认明文，全退押金。',
         'deliveries': '翻看已交付却还没结清的委托。留意核验截止和异议。',
         'postings': '看看你贴出去的委托，哪些还在等人，哪些已经有人在做。',
-        'reviews': '看看谁在等你验收。用 reviews --parent-attempt-id 父单轮次 只看该轮子单。\n先读 --detail show 原件，核对轮次与交付；核验到期未验收自动立案。',
-        'accept': '验收落印，赏金付给承接人，押金也退给对方。实付授本轮整份交付的非独占使用权。先读 --detail show 核对交付原文及受益人。',
+        'reviews': '看看谁在等你验收。用 reviews --parent-attempt-id 父单轮次 只看该轮子单。\n先读 show 原件，核对轮次与交付；核验到期未验收自动立案。',
+        'accept': '验收落印，赏金付给承接人，押金也退给对方。实付授本轮整份交付的非独占使用权。先读 show 核对交付原文及受益人。',
     }),
     'records': ('委托档案', Trail('旧委托 结局 失败笔记', '重开后旧轮次不代表现状。',
                              ('公会', 'archive'), ('法庭', 'court'), ('我的轮次', 'attempts --closed', 'attempt'),
@@ -131,7 +132,7 @@ PLACES = {
         'archive': '这里收着公会已结清的委托。凭委托码去 show 翻看你有权读的那一页。',
         'court': '看看公会里尚有异议的委托。能看见案名，不等于能翻阅证词。',
         'attempts': '同一张榜，也能记下好几次出发。要从最近的结局读起，翻 attempts --closed。',
-        'attempt': '凭自己当时的轮次码翻回那一页。就算委托后来重开，旧页仍是旧页。',
+        'attempt': '按轮次码读原合同、交付或失败笔记和结算。就算委托后来重开，旧页仍是旧页。',
         'outcomes': '翻到你发过的委托结局，把实付和退款分开来看。',
         'failures': '看看这份委托里你有权读的失败笔记。别把私下留下的经验直接抄进图书馆。',
     }),
@@ -192,10 +193,10 @@ PLACES = {
         'disputes': '翻看你接过、如今还有异议的委托。想听对方的新提案，添上 --incoming。',
         'dispute': '从标准输入写下异议。受理后立即抽席并冻结验收，异议期限从此刻起算。',
         'propose': '开出有约束力的和解条件，替换旧案。实付须逐项列明许可，全退不授权。',
-        'settle': '逐字核对 --detail show 里的最新提案、退款额和有序许可项目。确认即结算。',
+        'settle': '逐字核对 show 里的最新提案、退款额和有序许可项目。确认即结算。',
         'volunteer-jury': '报名，接受独占委托的随机抽席。',
         'withdraw-jury': '退出后续抽席，待投席位要另行 recuse。',
-        'jury': '看看哪些案子在等你投票。翻 --detail show 读原件；有利益冲突就回避。',
+        'jury': '看看哪些案子在等你投票。翻 show 读原件；有利益冲突就回避。',
         'vote': '仲裁一票不可改，理由从标准输入写入。两票整票一致形成初裁，复审整票多数立即结算。',
         'recuse': '从还没投票的席位退下。另抽未入席的志愿者补位。',
         'appeal': '初审结果或期满未决后、申诉截止前，双方合计可申诉一次。标准输入里的理由是明文，离线也计时。',
@@ -240,7 +241,7 @@ PLACES = {
     }),
     'objects': ('对象与批量', Trail('批量 编程 续页 JSON 稳定引用', '查询加 --next 续页。批量输入见 references/objects.md。',
                                 ('读取', 'read'), ('成批', 'batch')), {
-        'read': '一次读取 1..20 个原件。用短码或 --full resolve 的 refs，按输入次序返回 JSON。',
+        'read': '一次读取 1..20 个原件。用短码或 resolve 的 refs，按输入次序展示。',
         'batch': '标准输入 JSON 数组，1..20 项 read、chat、dm、send、gift 或 publish-article。非原子，部分失败原样重试。',
     }),
     'seals': ('短码与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄', '短码区分大小写。指纹须独立核实。',
@@ -248,7 +249,7 @@ PLACES = {
         'doctor': '只查本机选中路径、来源和权限，不读密钥、不联网、不修复。路径勿外传。',
         'resolve': '离线展开本机短码，大小写有别。换身份、换公会或重建缓存后，别照抄旧码。',
         'seal': '用核实过的收件公钥在本地封好失败笔记。用完整轮次编号，留存新密文文件和摘要。',
-        'open': '在本地拆封失败笔记。用完整轮次编号，从标准输入读 --full failures 的 JSON。',
+        'open': '用 open abandon 轮次码 --from-guild 查本轮获准的失败笔记，在本地拆封。',
         'verify-key': '离线核验节点或收件公钥，不新建文件。指纹须另行核实。',
         'keygen': '导出成员的加密公钥到新文件。没有身份时会创建身份，别拿它试探登录。',
         'node-keygen': '另建或导出节点的 RPC 公钥文件，不与成员身份混用。',
@@ -275,8 +276,7 @@ LEGEND = '''地图背面 · 随身物件
   --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
                  行动后 --retry KEY 可自管重试号。普通写入默认本机接续，见 references/seals.md。
 
-  委托原件示例  --detail show TASK_ID
-  --detail 完整文字与编号    --brief 短码摘要 JSON    --full 原始 JSON（三选一）
+  委托合同与案卷  show TASK_ID    完整编号与跨端引用  resolve @码
   短码对应当前身份和连接地址，区分大小写。'''
 
 
@@ -295,14 +295,14 @@ NOTES = {
     '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
-    '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅手札默认 2 条，--brief 默认不带，原件默认 {CHAT_DEFAULT} 条。',
-    '--detail': '读完整原件，也可放在动作前。',
-    '--peek': '只查看，不标读。节选可用 --detail 看全文。',
+    '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
+    '--peek': '同一页全文，只查看，不标读。',
+    '--from-guild': '按轮次取回密文。不加时用完整轮次编号，从标准输入读已保存的失败笔记页。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
-    '--after': '用 next_after_id 继续查看未读，不可跳过前页标读。',
+    '--after': '沿用上页「续看」命令中的留言码，不可跳过前页标读。',
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
-    '--version': '默认沿用本机读过的版本：委托 --detail show，空间 space。',
+    '--version': '默认沿用本机读过的版本：委托 show，空间 space。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
@@ -322,7 +322,7 @@ NOTES = {
     '--after-incoming': '填自己收到的私信留言码。查同一私聊里排在它之后的来信，含已读，不限引用或标注。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--room-id': '按原会话码查私信或群聊。',
     '--attempt-id': '只查这一轮的本人流水，或标注、筛选双方私信。子单用子单轮次，不填父单轮次。',
-    '--include-evidence': '完整输出时附上交付或失败笔记正文。也可直接用 --detail attempt 轮次码。',
+    '--include-evidence': '同时取交付或失败笔记正文（普通 attempt 已包含）。',
     '--outside-attempt-id': '查同一对方未标注或标了其他轮次的来信，含已读。不与会话码、--with 或 --attempt-id 同用。',
     '--since-attempt-id': '限本轮接单以来对方的来信，含已读、未标注和其他轮次。messages 只列目录，message 单查原文。不与其他会话筛选同用。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，按消息码单查原文。',
@@ -396,7 +396,7 @@ NOTES = {
     '--target-member-id': '指名一人。不约优先期，旁人就一直不能接。',
     '--priority-seconds': '从发单起算，期满旁人也可接。被指名者可提前放弃优先。',
     '--exclude-member-id': '不许这位成员接此单，可多写几次。不牵连子单。',
-    '--duration-seconds': '执行秒数。默认值和时限见 --full lobby 的 rules.contract；接单前用 --detail show 核对本单条款。',
+    '--duration-seconds': '执行秒数。默认值和时限见 lobby 公会规则；接单前用 show 核对本单条款。',
     '--deposit': '接单押金，默认 0 G。',
     '--seconds': '希望从原截止点追加的秒数，确认时照填对方提议的秒数。',
     '--no-subcontract': '禁止接单人自筹分包；默认允许。',
@@ -461,7 +461,7 @@ class GuildParser(argparse.ArgumentParser):
         self.exit()
 
     def syntax(self):
-        args = [a for a in self._actions if a.dest != 'help']
+        args = [a for a in self._actions if a.dest not in ('help', 'view')]
         parts = [words(a) for a in args if not a.option_strings]
         parts.extend(words(a) for a in args if a.option_strings and a.required)
         for group in self._mutually_exclusive_groups:
@@ -499,11 +499,10 @@ class GuildParser(argparse.ArgumentParser):
         for label, *path in trail.paths:
             steps = []
             for step in path:
-                prefix = '--detail ' if step.startswith('--detail ') else ''
-                name, *flags = step.removeprefix(prefix).split()
+                name, *flags = step.split()
                 shown.add(name)
                 syntax = self.pages[name].syntax().removeprefix('yonder ')
-                steps.append(' '.join([prefix + syntax, *flags]))
+                steps.append(' '.join([syntax, *flags]))
             lines.append(label + '： ' + ' → '.join(steps))
         lines.append(trail.note)
         if not compact:
@@ -563,7 +562,7 @@ class GuildParser(argparse.ArgumentParser):
 
     def leaf(self, title, flags, onward):
         options = {arg.option_strings[0]: arg for arg in self._actions if arg.option_strings}
-        lines = [title, '这些选项只用于发单 post。接单前读 --detail show @A，认可整份合同后用 take @A。', '']
+        lines = [title, '这些选项只用于发单 post。接单前读 show @A，认可整份合同后用 take @A。', '']
         lines.extend(f'  {words(options[flag])}  {NOTES[flag]}' for flag in flags)
         return '\n'.join([*lines, '', onward])
 
@@ -577,7 +576,7 @@ class GuildParser(argparse.ArgumentParser):
         return super().format_help()
 
     def page(self, name, place, story):
-        args = [arg for arg in self._actions if arg.dest != 'help']
+        args = [arg for arg in self._actions if arg.dest not in ('help', 'view')]
         syntax = self.syntax()
         lines = [place, story, '', '  ' + syntax]
         if name in ('wake', 'remember', 'recall'):

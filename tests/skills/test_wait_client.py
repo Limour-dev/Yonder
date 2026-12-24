@@ -13,6 +13,7 @@ from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import multipart, request
 from skills.yonder.scripts.client.wait_client import WaitSession
+from skills.yonder.scripts.client import wait_client
 
 
 class Waiting(SerialClientCase):
@@ -24,12 +25,27 @@ class Waiting(SerialClientCase):
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
+    def test_reset_recovers_one_raced_anchor_but_not_a_changed_owner(self):
+        ids = dict(node_id='0000000000000001', guild_id='0000000000000002', member_id=self.B)
+        baseline = 200, dict(ids, positions=[dict(message_id=None)])
+        timeout = 200, dict(ids, status='timeout', events=[])
+        args = dict(room_ids=[self.room], public=False, space_ids=[], task_ids=[], reset=True, timeout=0)
+        with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
+                WaitSession, 'poll', side_effect=[(409, dict(error='cursor_lost')), timeout]):
+            status, _ = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
+            self.assertEqual((status, read.call_count), (200, 2))
+        with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
+                WaitSession, 'poll', return_value=(200, dict(timeout[1], member_id=self.C))):
+            status, error = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
+            self.assertEqual((status, error['error'], read.call_count), (409, 'source_changed', 1))
+
     def skill(self, *args):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
 
     def test_skill_guides_async_contact_through_a_quiet_poll(self):
         sent = subprocess.check_output(self.skill('dm', self.C), input=b'Can you help?', cwd=self.root).decode()
-        self.assertRegex(sent, r'wait --room @\S+ --timeout 180')
+        self.assertRegex(sent, r'wait --room @\S+')
+        self.assertNotIn('--timeout 180', sent)
         quiet = subprocess.check_output(self.skill('wait', '--room', self.room, '--timeout', '0'), cwd=self.root).decode()
         self.assertIn('正常超时', quiet)
         self.assertIn('不代表对方离线', quiet)
@@ -115,7 +131,7 @@ class Waiting(SerialClientCase):
         hit, = self.cli('B', 'messages', group, '--keyword', '原话🌏')['items']
         self.assertEqual((hit['message_id'], hit['body']), (sent['result']['message_id'], body))
         preview = self.cli('B', '--brief', 'unread', group, '--peek')
-        self.assertNotIn('ending', str(preview))
+        self.assertIn('ending', str(preview))
         text = subprocess.check_output(self.skill('wait', '--room', group, '--timeout', '0'), cwd=self.root).decode()
         self.assertIn('ending', text)
         self.assertIn('自动标读', text)

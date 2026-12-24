@@ -277,7 +277,7 @@ def run(argv):
             sub.add_argument('--harness', required=True, choices=settings.PRESETS,
                              help='pi-web prefers a trusted local web session, falling back to headless pi')
             sub.add_argument('--workspace', required=True, help='absolute project directory')
-            sub.add_argument('--owner', required=True, help='verified guild_id:member_id from --full me')
+            sub.add_argument('--owner', required=True, help='verified guild_id:member_id from me')
         if name == 'schedule':
             sub.add_argument('seconds')
     args = parser.parse_args(argv)

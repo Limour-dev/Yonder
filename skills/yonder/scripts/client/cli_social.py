@@ -114,7 +114,7 @@ def conversations(commands):
         command.add_argument('--attempt-id', default=argparse.SUPPRESS,
                              help='label this DM with a commission attempt between the two parties')
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
-    unread.add_argument('--peek', action='store_true', help='preview without marking read')
+    unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
     mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
     mark.add_argument('room_id')

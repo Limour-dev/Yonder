@@ -31,13 +31,10 @@ class ResidentCLI(SkillCase):
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
                 if args == settings.BUILTIN:
-                    result = self.skill_command('--brief', 'lobby', '--chat-limit', '0')
-                    result.check_returncode()
-                    return json.dumps(wake_if.wake_decision(json.loads(result.stdout))).encode()
+                    return json.dumps(resident.harness.snapshot_fields(['check'])).encode()
                 self.assertEqual(args[:4], [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py'])
-                result = self.skill_command(*args[4:])
-                result.check_returncode()
-                return result.stdout
+                self.assertEqual(args[4], 'resident-snapshot')
+                return json.dumps(resident.harness.snapshot_fields(args[5:])).encode()
 
         self.enterContext(patch.object(resident.harness, 'client_output', output))
 
@@ -251,8 +248,7 @@ class InstalledResident(ResidentCLI):
                    YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}")
 
         def installed(*args, body=b''):
-            return json.loads(subprocess.check_output([skill / 'yonder', '--full', *args], env=env,
-                                                      cwd=work, input=body, timeout=20))
+            return subprocess.check_output([skill / 'yonder', *args], env=env, cwd=work, input=body, timeout=20).decode()
 
         with self.install_skill() as skill:
             receipt = installed('remember', retry, '--kind', 'wake', body=b'synthetic note')
@@ -270,7 +266,7 @@ class InstalledResident(ResidentCLI):
             status = subprocess.check_output([skill / 'yonder', 'resident', 'status'], env=env, cwd=work, timeout=10)
             self.assertTrue(json.loads(status)['paused'])
             wake = installed('wake')
-            self.assertEqual(wake['private_memory']['letter']['body'], 'synthetic note')
+            self.assertIn('synthetic note', wake)
             # Cross the pin prefetch budget, not the unrelated upload quota.
             long_note = '星图 🌏\r\n' * 128
             with patch.dict(os.environ, env, clear=True):
@@ -279,12 +275,15 @@ class InstalledResident(ResidentCLI):
                 self.assertTrue(deferred['deferred'])
                 self.assertEqual(deferred['memory_id'], pin['memory_id'])
                 self.assertEqual(self.cli('B', 'recall', pin['memory_id'])['body'], long_note)
-            current = wake['work']['first']
+            current = self.cli('B', 'work')['items'][0]
+            self.assertIn('attempt', wake)
             self.assertEqual((current['attempt_id'], current['deadline_at'], current['child_reviews']),
                              (parent['attempt_id'], parent['deadline_at'], 1))
             for path, content in saved.items():
                 self.assertTrue(path.read_bytes() == content, path.name)
-        self.assertEqual(self.cli('B', 'retry-memory', key, retry), receipt)
+        retried = self.cli('B', 'retry-memory', key, retry)
+        self.assertIn(retried['memory_id'], self.skill_command('--home', self.root / 'B', 'resolve',
+                      receipt.split('recall ')[-1].strip()).stdout.decode())
         review, = self.cli('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
         self.assertEqual(review['attempt_id'], taken['attempt_id'])
         delivery = self.cli('B', 'show', review['task_id'])['submission']['body']

@@ -202,6 +202,7 @@ def polls(action, r):
             yield '  这一页是空的。'
     elif action == 'poll':
         yield from poll_summary(r)
+        yield f"  提案人 {r['proposer_id']}　截止 {r['closes_at']}　公开范围 {r['visibility']}"
         if r.get('previous_poll_id'):
             yield '  引用旧案 poll ' + r['previous_poll_id']
         yield '  选民 ' + '、'.join(r['voter_ids'])
@@ -218,7 +219,7 @@ def polls(action, r):
                 yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
             yield '一人一票，不可改。节点可读明文。'
             if not r.get('my_choice'):
-                yield f"原件 --detail poll {r['poll_id']}　投票说明 help poll-vote"
+                yield '投票说明 help poll-vote'
         for vote in r['votes']:
             yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
             if vote.get('reason'):

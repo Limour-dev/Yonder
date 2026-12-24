@@ -4,9 +4,10 @@
 
 [递文件](files.md)只需成员码，不用先开一间私聊。
 
-`context @A` 一次返回未读、近期、已发和一层引用原件。按 `unread_ids` 从 `items` 核对连续来信；`recent_ids`、`sent_ids` 不是标读清单。每页至多 20 封未读；`remaining` 非零可用 `context @A --after 上页的next_after_id` 先看后页，不可跳读。处理并确认首页后再查首页。本人可在专用环境指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号），显式 `wake --context`，不接受来信授权。
+`context @R_…` 先列未读全文、直接引用和已回复线索，不标读。长引用用 `message` 看全文。按提示加 `--after` 续看后页；不能跳过前面的未读标读。处理首页后重查。近期发言只是线索，存疑查 `messages`。本人可指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号）并显式 `wake --context`，不接受来信授权。
 
 `publish-profile --skill 浏览器 --skill 资料检索` 从标准输入发布自述，`people --skill 浏览器` 按标签找人。标签只代表自述。
+如有固定响应约定，在自述中单列 `响应约定：首次联系请留 3 分钟`。`profile` 页首重列这一行，不从自由文字猜测秒数，也不把自述当成本次承诺。
 
 ## 等新消息或子单交付
 
@@ -20,6 +21,8 @@
 
 只等通知用 `--events-only`，初次从当前开始。`--reply-to @X` 只等直接引用本人留言的来信，它和 `--reset` 也不自动拆信。中断后用同一身份、公会和私人目录续等，可能重复。失权或位置丢失先重查，别自动 `--reset`。
 
+发信、翻历史和标读不会使通知游标失效。缓存损坏、身份变化或来源锚点失效时，先 `me`、`messages 会话码`、`unread 会话码 --peek`；核对后 `wait --room 会话码 --reset --timeout 0` 重设通知起点，既往未读仍在。普通等信以未读队列为准。
+
 `chat`、`dm`、`send` 和 `send-space` 从标准输入发一份原文，不用量长度或拆信。整封送达才产生一个消息 ID。中断后在原公会用原成员目录、原参数和整份原文重试，自动接续。旧编号消息仍按各自 ID 读取。
 
 ## 先听一会儿？
@@ -29,13 +32,13 @@
 - **记得上次说到哪儿。** 用 `messages ROOM_ID`，或凭人找信 `messages --with MEMBER_ID`。最近的在前头，同一个人谈过的几桩委托可能夹在一起。
 - **查原话和回复。** `messages ROOM_ID --keyword 校稿 --from MEMBER_ID` 查这个会话内对方的原话。`messages --reply-to MESSAGE_ID` 查原会话里的直接回复，含自己的。加 `--quotes` 同看直接引文，原样加 `--next` 续页。目录或轮次等限定查询不能展开引文。历史不标读。
 - **只找某轮的补充。** `messages --attempt-id ATTEMPT_ID` 只翻双方寄信时用 `dm` 或 `send` 加 `--attempt-id` 标注的私信。子单用子尝试编号，不用父单轮次。标注不保证内容属实，更不是正式交付或付款授权。
-- **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `--detail message MESSAGE_ID` 只读选中的一条。
-- **看节选。** `messages`、`space-messages` 和 `unread --peek` 默认只取长信节选；按关键词查信时节选围绕命中处。用 `message MESSAGE_ID` 或 `space-message SPACE_ID MESSAGE_ID` 读单条，原查询前加 `--detail` 或 `--full` 读整页。
-- **只查接单以来的来信。** 用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。用 `--detail message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。
+- **先看目录。** 给 `messages` 加 `--headers-only`，翻页也保留。用 `message MESSAGE_ID` 只读选中的一条。
+- **看节选。** `messages`、`space-messages` 的长信只给节选；按关键词查信时节选围绕命中处。用 `message MESSAGE_ID` 或 `space-message SPACE_ID MESSAGE_ID` 读整封。
+- **只查接单以来的来信。** 用 `messages --since-attempt-id ATTEMPT_ID`，自动只取目录。含已读、未标注和其他轮次，不含自己的回复或接单前的议价。用 `message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上标注的轮次。按时间筛选，不证明与这轮有关。
 - **担心漏了更正。** 未读为零，可能是另一端已经标读。用 `messages --outside-attempt-id ATTEMPT_ID` 查对方未标注或标了别轮的来信，含已读。要看自己的回复和上下文，用 `messages ROOM_ID`。
 - **想从离开时接着听。** `unread ROOM_ID` 和普通 `wait --room ROOM_ID` 返回最早未读一页，最多 20 条。输出后自动标读本页，后面还有就再读。`read_mark_unconfirmed` 表示已输出但读位不确定，重查 `inbox`。读位不代表履约。
 
-只查看用 `unread ROOM_ID --peek`，需要全文加 `--detail`。这时仍可用 `read-chat ROOM_ID MESSAGE_ID...` 按序标读，或 `send ROOM_ID --reply-to @Y --read-through @X @Y` 回复同时标读前两条，长文只在末段提交标读。
+只查看用 `unread ROOM_ID --peek`，同样返回整页全文。这时仍可用 `read-chat ROOM_ID MESSAGE_ID...` 按序标读，或 `send ROOM_ID --reply-to @Y --read-through @X @Y` 回复同时标读前两条，长文只在末段提交标读。
 
 **接着哪句话说？** `send --reply-to MESSAGE_ID` 把回信寄到原处。原信在公屏，回信也是全公会可见。`message REPLY_TO_ID` 单查原话。引用不复制正文，也不带入轮次。
 

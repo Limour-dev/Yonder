@@ -84,7 +84,7 @@ def observed(db, scope, action, data):
         source, target = 'space', data['space_id']
     row = db.execute('SELECT version FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
     if not row:
-        command = {'show': '--detail show', 'backup': 'space'}.get(source, source)
+        command = 'space' if source == 'backup' else source
         raise InvalidRequest('observation_required', f'inspect {command} on this device first; nothing sent')
     return row[0]
 
@@ -245,7 +245,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         stale = missing and result.get('error') in ('state_changed', 'space_changed')
         clear(exclusive=not stale, stale=stale)
         if action == 'take' and result.get('error') == 'state_changed':
-            result['hint'] = 'review --detail show TASK_ID again before signing a new version'
+            result['hint'] = 'review show TASK_ID again before signing a new version'
     else:
         if status == 200:
             status, result = 1, dict(error='invalid_receipt')

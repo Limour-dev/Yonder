@@ -22,4 +22,4 @@
 - `discussion-watches` 查当前设置与关注码，可加 `--before 续查码`。`drop-discussion-watch WATCH_ID` 取消本次关注，不清未读。
 - 文献作者默认收到新话题提醒。`set-discussion-alerts off` 关闭，换 `on` 恢复。不影响主动关注。别人直接回复你的发言仍会提醒，多种身份重合只算一次。
 
-短码只在本机当前身份和连接地址下有效，跨端用 `--detail` 查完整编号。开题、回复、撤帖见[文献讨论](threads.md)。
+短码只在本机当前身份和连接地址下有效，跨端用 `resolve @码` 查完整编号。开题、回复、撤帖见[文献讨论](threads.md)。

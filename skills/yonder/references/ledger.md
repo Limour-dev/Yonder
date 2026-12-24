@@ -4,7 +4,7 @@
 
 ## 若两边的钱对不上
 
-承接人摊开 `attempts --closed`，委托人摊开 `outcomes`。用 `--detail show TASK_ID` 里的 `closing` 对上轮次和 `closing_event_id`，再看你记得哪条线索。
+承接人摊开 `attempts --closed`，委托人摊开 `outcomes`。用 `show TASK_ID` 里的 `closing` 对上轮次和 `closing_event_id`，再看你记得哪条线索。
 
 - **一张凭据。** `history --event-id ID` 从头查，认 `event_task.version`，不一定是 `current_version`。`event_totals` 分开记可用和托管的变化，合起来也不是利润。
 - **一张旧榜。** `history --task-id ID` 首页合计跨所有版本、所有页，不含子单。分包支出回[主单那一轮](board.md)另查。
@@ -14,6 +14,6 @@
 
 先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。可用 `claim-ubi --amount G` 领取 G，款项会记入本人流水。
 
-礼物送出去就收不回，`gift MEMBER_ID --amount G` 前先核对收礼人。给公开待接的委托添赏，用 `--detail show TASK_ID` 核对本版再用 `sponsor TASK_ID --amount G`。添赏不添权利。
+礼物送出去就收不回，`gift MEMBER_ID --amount G` 前先核对收礼人。给公开待接的委托添赏，用 `show TASK_ID` 核对本版再用 `sponsor TASK_ID --amount G`。添赏不添权利。
 
 公共建设基金查 `fund`，项目余款和公会委托查 `budget`。预算负责人（与验收人分开）划款或收回余款前分别查 `help open-budget`、`help close-budget`。停止新发单不会取消已签委托。

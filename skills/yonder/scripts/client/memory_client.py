@@ -215,7 +215,7 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
     if owner is None:
         owner = f"{me['guild_id']}:{me['member_id']}"
     if owner != f"{me['guild_id']}:{me['member_id']}":
-        return 403, {'error': 'memory_owner_mismatch', 'hint': 'verify guild and member with --full me'}
+        return 403, {'error': 'memory_owner_mismatch', 'hint': 'verify guild and member with me'}
     if not path.is_absolute():
         return 400, {'error': 'memory_key_path', 'hint': 'use an absolute private key path'}
     try:

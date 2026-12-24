@@ -1,6 +1,6 @@
 # 固定群与空间投票
 
-`my-polls` 看待投，`my-polls --closed` 查已截止或终止，`polls ROOM_ID` 看本群提案。标读不会替你投票。用 `--detail poll POLL_ID` 核对原文、名单、规则和截止点。按 `help poll-vote` 投出记名票。只能投一次，正常截止后固定群向全群公开（`--share-with-group`），空间只向持续在组的原选民公开（`--share-with-space`）。节点一直可读明文。决议不代替签约或付款。
+`my-polls` 看待投，`my-polls --closed` 查已截止或终止，`polls ROOM_ID` 看本群提案。标读不会替你投票。用 `poll POLL_ID` 核对原文、名单、规则和截止点。按 `help poll-vote` 投出记名票。只能投一次，正常截止后固定群向全群公开（`--share-with-group`），空间只向持续在组的原选民公开（`--share-with-space`）。节点一直可读明文。决议不代替签约或付款。
 
 `space-polls SPACE_ID` 查本次入组后的提案。按 `help open-space-poll` 提案前核对版本和全体成员。可引用同群或同空间可见旧案另发，不转票。截止前任一选民退出即终止，不公开他人票；截止时或之后退出不改结果。新人和重入者不能追读或补投。
 

@@ -31,7 +31,7 @@ def messages(items, *, letter=False, scoped=False):
         if 'preview' in item or 'body' in item or 'body_preview' in item:
             yield passage(item, 'preview' if 'preview' in item else 'body')
         if 'body_preview' in item:
-            yield f"  查本条 message {item['message_id']} --detail"
+            yield f"  查本条 message {item['message_id']}"
         if item.get('reply_to_id'):
             if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
@@ -63,6 +63,83 @@ def inbox(r):
         if item['kind'] == 'group':
             yield '  查看提案 polls ' + item['room_id']
     yield '\n找人写信 people　长桌 messages　回大厅 lobby'
+
+
+def letter(item):
+    stamp = datetime.fromisoformat(item['sent_at']).strftime('%m-%d %H:%M UTC')
+    label = f"　轮次 {item['attempt_id']}" if item.get('attempt_id') else ''
+    reply = f"　回复 {item['reply_to_id']}" if item.get('reply_to_id') else ''
+    yield f"{person(item, 'sender')}　{stamp}　{item['message_id']}{label}{reply}"
+    yield passage(item, 'body')
+
+
+def unread(r):
+    room, items = r['room'], r['items']
+    code = room['room_id']
+    if not items:
+        yield f'{code}　暂无未读'
+        return
+    mode = '输出成功后自动标读本页' if r.get('auto_read') else '只查看，不标读'
+    yield f"{code} · 未读 {room['unread']} · {mode}"
+    for item in items:
+        yield from letter(item)
+    if not r.get('auto_read'):
+        ids = ' '.join(item['message_id'] for item in items)
+        yield f'读完标读 read-chat {code} {ids}'
+    if r.get('more') or room['unread'] > len(items):
+        yield f'后面还有未读。标读本页后续读 unread {code}'
+
+
+def context(r):
+    room = r['room']
+    code = room['room_id']
+    yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
+    index = {i['message_id']: i for i in r['items']}
+    queue = r['unread_ids']
+    shown = set(queue)
+    sent = [index[k] for k in r.get('sent_ids', ())]
+    if not queue and not room['unread']:
+        for mid in r.get('recent_ids', ())[:2]:
+            old = index[mid]
+            body = old['body']
+            yield from letter(old | {'body': body[:180]})
+            if len(body) > 180:
+                yield f'  … 节选，全文 message {mid}'
+        yield f'翻旧话 messages {code}'
+        return
+    if r.get('skipped'):
+        yield f"前面还有 {r['skipped']} 条未读，不能越过标读。回到 context {code}"
+    for mid in queue:
+        item = index[mid]
+        yield from letter(item)
+        ref = item.get('reply_to_id')
+        if ref and ref not in shown:
+            shown.add(ref)
+            if ref in index and 'body' in index[ref]:
+                source = index[ref]
+                who = '你' if source['sender'] == r.get('member_id') else person(source, 'sender')
+                yield f'引用 · {who}　{ref}'
+                body = source['body']
+                yield passage({'body': body[:180]}, 'body')
+                if len(body) > 180:
+                    yield f'  … 节选，全文 message {ref}'
+            else:
+                yield f'查引文 message {ref}'
+        replies = [m['message_id'] for m in sent if m.get('reply_to_id') == mid]
+        if replies:
+            yield '你已直接回复 ' + '、'.join(replies) + '，勿重复回复。'
+        elif any(m['seq'] > item['seq'] for m in sent):
+            yield f'此后你已发言。先核对 messages {code} --reply-to {mid}'
+        elif 'sent_ids' in r:
+            yield '此后你尚未发言。'
+    if r['remaining']:
+        yield f"另有未读 {r['remaining']} 条。续看 context {code} --after {r['next_after_id']}"
+    else:
+        yield '没有更多未读。'
+    if queue and not r.get('skipped'):
+        yield f"按序读完再标读 read-chat {code} {' '.join(queue)}"
+        if len(queue) == 1 and not any(m['seq'] > index[queue[0]]['seq'] for m in sent):
+            yield f'或回复并标读 send --reply-to {queue[0]} --read-through {queue[0]}'
 
 
 def conversation(action, r):
@@ -107,7 +184,6 @@ def conversation(action, r):
         return
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
-    pending = action == 'unread'
     items = r['items']
     yield '长桌旁 · 公屏' if public else room(place)
     if r.get('filtered'):
@@ -127,28 +203,23 @@ def conversation(action, r):
                 scope = f' --other-after {other}'
             elif after:
                 scope = f' --after-incoming {after}'
-            yield f"  单查首条 --detail message {items[0]['message_id']}{scope}"
+            yield f"  单查首条 message {items[0]['message_id']}{scope}"
         else:
             yield '  这页没有消息。'
         return
     if items:
-        if pending:
-            yield '  你依次展开来信。' if dm else '  你从上次停下的地方听起。'
-        else:
-            yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
+        yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
         yield from messages(items, letter=dm)
         if r.get('quotes'):
             yield '  直接引文 · 不计入匹配结果。'
             yield from messages(r['quotes'], letter=dm)
-    elif pending:
-        yield '  没有未拆的信。' if dm else '  桌边没有未读留言。'
     elif dm:
         yield '  这页信纸是空的。'
     else:
         yield '  长桌边，这一页无人落笔。' if public else '  这页还没有人留下话。'
     excerpt = any('body_preview' in item for item in items)
     if excerpt:
-        yield '  原查询前加 --detail 读全文，节选不能标读。'
+        yield '  用 message 留言码 读全文，节选不能标读。'
     if items:
         yield '  引用原话时加 --reply-to 留言码，不自动标注轮次。'
     if public:
@@ -157,18 +228,7 @@ def conversation(action, r):
     code = place['room_id']
     if attempt:
         yield '查看全部往来 messages ' + code
-    if pending and items:
-        if r.get('more') or place['unread'] > len(items):
-            yield '  后面还有未读。'
-        if r.get('auto_read'):
-            yield '  输出成功后自动标读本页。'
-        elif not excerpt:
-            ids = ' '.join(item['message_id'] for item in items)
-            yield f'读完标读 read-chat {code} {ids}'
-            yield f'或回复并标读 send {code} --read-through {ids} --retry KEY'
-    if pending:
-        yield '翻旧话 messages ' + code
-    elif place['unread']:
+    if place['unread']:
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
     yield f'{reply} send {code}　回信箱 inbox'
@@ -177,6 +237,18 @@ def conversation(action, r):
 
 
 def chat_receipt(action, r):
+    if action in ('dm', 'send'):
+        code = r['room_id']
+        yield f"已发送 {r['message_id']} → {code}"
+        if r.get('reply_to_id'):
+            yield '回复 ' + r['reply_to_id']
+        if 'read_seq' in r:
+            yield f"已读至 {r['read_seq']}"
+        if r.get('attempt_id'):
+            yield '标注轮次 ' + r['attempt_id']
+        if code != 'public' and not r.get('reply_to_id'):
+            yield f'等待回信 wait --room {code}　约定与时限见 help wait'
+        return
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
@@ -187,7 +259,3 @@ def chat_receipt(action, r):
             yield f'再看未读 unread {code}　回信箱 inbox'
         elif action == 'group':
             yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
-        else:
-            yield f'首次异步求助，等回信用 wait --room {code} --timeout 180　续等看 help wait'
-            yield f"若是私信，查直接答复目录 messages --replies-to {r['message_id']}"
-            yield f'回看 messages {code}　回信箱 inbox'

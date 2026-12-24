@@ -3,8 +3,18 @@ from .common import WRITES, encode
 
 
 def output(action, result, view, scene):
-    text = scene(action, result, detail=view == 'detail') if scene and action not in ('relay', 'read', 'batch') and view in ('scene', 'detail') else None
+    text = scene(action, result, detail=view == 'detail') if scene and action != 'relay' and view in ('scene', 'detail') else None
     return (text.encode() if text is not None else encode(result)) + b'\n'
+
+
+def receipt_fallback(action, result):
+    if action == 'batch' and 'items' in result:
+        return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
+    fields = ('event_id', 'message_id', 'room_id', 'attempt_id', 'task_id', 'version', 'state', 'read_seq',
+              'space_id', 'poll_id', 'article_id', 'entry_id', 'bounty_id', 'amount_g', 'reward_g', 'deposit_g', 'resumed', 'error')
+    keys = ' '.join(f'{k}={ascii(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
+    hint = '请核对回执，不要重复提交。' if action in WRITES else '未完整展示，请勿据此操作。'
+    return f'{action} · 排版失败。{hint} {keys}\n'.encode()
 
 
 def transport_error(action, connection, reason):
@@ -42,7 +52,7 @@ def omit_evidence(obj):
             omit_evidence(item)
 
 
-def summary(action, result):
+def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
     if action == 'wake':
         action = 'lobby'
@@ -63,7 +73,7 @@ def summary(action, result):
                 del result[key]
         if not result['chat']['public']:
             del result['chat']['public']
-    elif action == 'show':
+    elif action == 'show' and not business:
         # Discovery only. Never imply a preview is the full contract or a reviewed delivery.
         terms = result['terms']
         for key in ('abandon', 'cancellation', 'extension', 'acceptance', 'release', 'timer_stops'):

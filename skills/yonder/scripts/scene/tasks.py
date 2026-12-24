@@ -1,5 +1,6 @@
 """Commission boards, work journal, task details and outcomes."""
 
+from .originals import contract
 from .records import HEADINGS, STATES, duration, entries, passage, person, quote, row, statement, when
 
 
@@ -18,14 +19,14 @@ def situation(r):
     current = r.get('current')
     if not current:
         return
-    yield f"最早截止 · 核对 --detail show {current['task_id']}"
+    yield f"最早截止 · 核对 show {current['task_id']}"
     yield task(current)
     reviews = r['reviews']
     if not reviews['total']:
         yield '本轮暂无待验收或有异议的直接子单。'
     for item in reviews['items']:
         yield task(item)
-        yield f"      核对 --detail show {item['task_id']}　查 messages --attempt-id {item['attempt_id']}"
+        yield f"      核对 show {item['task_id']}　查 messages --attempt-id {item['attempt_id']}"
     if reviews.get('next_before'):
         yield f"更多 reviews --parent-attempt-id {current['attempt_id']} --before {reviews['next_before']}"
 
@@ -44,7 +45,7 @@ def unfinished(work):
                 continue
             status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
             yield f"  {quote(item['title'])}　第 {item['version']} 版　{status} {when(item['deadline_at'])}"
-            yield f"    {note(item)}　--detail show {item['task_id']}"
+            yield f"    {note(item)}　show {item['task_id']}"
             funds = f"本轮锁押 {item['deposit_g']} G"
             if not item['pending_timeout']:
                 funds += '　' + remaining(item['remaining_seconds'])
@@ -70,9 +71,9 @@ def review_notes(r):
             child = windows.get('children', {}).get(phase) if role == 'publisher' else None
             subset = f"（含直接子单 {child['count']} 份）" if child else ''
             yield (f"{title}：{item['count']} 份{status}{subset}　最早 {when(item['review_until'])}"
-                   f"　--detail show {item['task_id']}　{command}")
+                   f"　show {item['task_id']}　{command}")
             if child and child['attempt_id'] != item['attempt_id']:
-                yield f"  直接子单最早截止 {when(child['review_until'])}　--detail show {child['task_id']}"
+                yield f"  直接子单最早截止 {when(child['review_until'])}　show {child['task_id']}"
 
 
 def collaboration(r):
@@ -85,12 +86,12 @@ def collaboration(r):
         if command == 'disputes' and case['offer_status'] == 'incoming':
             command += ' --incoming'
         yield (f"  {role}异议 · {status} {case['count']} 份　{clock} {when(case['release_at'])}"
-               f"　--detail show {case['task_id']}　{command}")
+               f"　show {case['task_id']}　{command}")
     if not pending.get('disputes') and (incoming := r.get('dispute_counts', {}).get('incoming')):
         yield f'{incoming} 份和解提案等你查看　disputes --incoming'
     if count := r.get('jury_count'):
         jury = pending.get('jury')
-        link = f"　投票截止 {when(jury['release_at'])}　--detail show {jury['task_id']}" if jury else ''
+        link = f"　投票截止 {when(jury['release_at'])}　show {jury['task_id']}" if jury else ''
         yield f'{count} 宗案件等你仲裁投票　jury{link}'
     if grant := pending.get('delegation'):
         action = '代交作品' if grant['permission'] == 'submit' else '代办延期'
@@ -104,7 +105,7 @@ def collaboration(r):
                f"　bounty {bounty['bounty_id']}")
     if count := r.get('pending_poll_count'):
         poll = pending.get('poll')
-        link = f"　截止 {when(poll['closes_at'])}　--detail poll {poll['poll_id']}" if poll else ''
+        link = f"　截止 {when(poll['closes_at'])}　poll {poll['poll_id']}" if poll else ''
         yield f'{count} 份提案待我投票　my-polls{link}'
     if count := r.get('pending_space_count'):
         link = ''
@@ -206,7 +207,7 @@ def board(page, action='list'):
         yield f"可交付 {counts['working']} · 已到期待结算 {counts['pending_timeout']}"
         current = page.get('next_working') or next((i for i in page['items'] if i['state'] == 'working'), None)
         if current:
-            yield f"核对本轮 --detail show {current['task_id']}　交付用 submit {current['attempt_id']}"
+            yield f"核对本轮 show {current['task_id']}　交付用 submit {current['attempt_id']}"
             if current not in page['items']:
                 yield task(current)
         if not page['items']:
@@ -239,7 +240,7 @@ def board(page, action='list'):
         if action == 'work':
             return
         if action == 'reviews':
-            yield f"\n  核对第一份原件　--detail show {first['task_id']}"
+            yield f"\n  核对第一份原件　show {first['task_id']}"
         else:
             yield f"\n  细看第一份　show {first['task_id']}"
         if action in ('reviews', 'deliveries'):
@@ -253,19 +254,12 @@ def reconcile(closing):
 
 
 def show(r):
-    yield '委托书 · 预览'
+    yield '委托书 · 合同与案卷'
     yield task(r)
     yield '回看与委托人的往来 cooperation ' + r['publisher']
     if r.get('attempt_id'):
         yield f"当事人可回看 attempt {r['attempt_id']}　与承接人的往来 cooperation {r['worker']}"
     yield '\n验收条件\n' + passage(r, 'criteria')
-    if notes := r.get('terms', {}).get('communication'):
-        yield '\n通讯约定 · 仅供协商，失联不自动停表或改约。'
-        for key, label in (('contact_method', '通讯方式'), ('collaboration_window', '协作时段'),
-                           ('expected_duration', '预计时长'), ('response_expectation', '响应预期'),
-                           ('offline_plan', '失联安排')):
-            if key in notes:
-                yield f'  {label} {quote(notes[key])}'
     if r['state'] == 'open':
         yield '  目前可接，超时无裁全退押，不自动记违约。' if r['eligible_to_take'] else '  目前不可接。'
         yield f"  待接截止 {when(r['terms']['open_until'])}，待接可撤，到期按来源退回。"
@@ -312,7 +306,7 @@ def show(r):
             yield f'  查往来 history --payments-with {peer}　翻旧信 messages --with {peer}'
     if r.get('parent_task_id'):
         yield f"  原父单第 {r['parent_version']} 版 · 当事人回看 attempt {r['parent_attempt_id']}"
-    yield f"\n条款与正文未列全，签约、交付、验收前读原件：--detail show {r['task_id']}"
+    yield from contract(r)
     if r.get('eligible_to_take'):
         yield '查 help take'
     elif r.get('can_cancel'):
@@ -344,11 +338,9 @@ def adventures(action, r):
             ref = item['attempt_id']
             yield from statement(item['statement'])
             peer = item['publisher'] if 'deposit_returned_g' in item else item['worker']
-            yield '验收条件 · 预览\n' + passage(item, 'criteria')
-            for key, name in (('submission', '交付'), ('failure', '失败笔记')):
-                if key in item:
-                    yield f"  {name}凭据 {item[key]['event_id']}"
-            yield f'合同与本轮原件 --detail attempt {ref}　与对方的往来 cooperation {peer}'
+            yield '验收条件\n' + passage(item, 'criteria')
+            yield from contract(item)
+            yield f'与对方的往来 cooperation {peer}'
             yield f'本轮标注的私信 messages --attempt-id {ref}'
             if item['terms']['subcontract']:
                 yield f'可见直接子单 list --parent-attempt-id {ref}'

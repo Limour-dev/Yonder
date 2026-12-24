@@ -54,10 +54,10 @@ def contracts(commands):
     show = commands.add_parser('show', help='read contract and authorized delivery')
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read the signed round as worker or publisher, even after a retake')
-    attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
+    attempt.add_argument('attempt_id', help='attempt code or ID, e.g. parent_attempt_id from a child I posted')
     attempt.add_argument('--before', help='next_before from statement.children; totals cover all pages')
     attempt.add_argument('--include-evidence', action='store_true', default=argparse.SUPPRESS,
-                         help='include submission or failure note text in full output (also enabled by --detail)')
+                         help='include submission or failure note text (default in Skill)')
     jury_notice = ('Disputes and review expiry automatically draw volunteers. Pending jurors '
                    'can read plaintext delivery and objection. Check jury_ready in show: with fewer than three independent '
                    'volunteers, even completed work may go unpaid.')
@@ -83,7 +83,7 @@ def contracts(commands):
     post.add_argument('--exclude-member-id', dest='excluded_member_ids', action='append', default=argparse.SUPPRESS,
                       help='bar this member from taking this task, not its children (repeatable)')
     post.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                      help='execution seconds; see --full lobby for defaults and limits')
+                      help='execution seconds; see lobby for defaults and limits')
     post.add_argument('--fallback-seconds', type=int, default=argparse.SUPPRESS,
                       help='seconds per jury round; appeal once before the stated deadline, even without a panel; '
                            'uphold initial majority if review has none, else refund if no award or agreement')
@@ -92,7 +92,7 @@ def contracts(commands):
     post.add_argument('--no-subcontract', dest='allow_subcontract', action='store_false', default=argparse.SUPPRESS,
                       help='exclude independently funded children (allowed by default)')
     take = commands.add_parser('take', help='sign the reviewed contract version and lock its deposit',
-                               description='Read --detail show TASK_ID first. Check reward, deposit, execution, review, '
+                               description='Read show TASK_ID first. Check reward, deposit, execution, review, '
                                            'arbitration and subcontracting. Sign with take TASK_ID. On a version change, '
                                            'read again. For --retry supply the original --version. ' + jury_notice)
     decline = commands.add_parser('decline-priority', help='end my priority period early without taking the job')

@@ -16,12 +16,12 @@
 
 接单只签读过的版本，不重填条款。以委托码 `@A` 为例：
 
-1. `--detail show @A` 读原件。核对发布者、版本、验收条件、赏金、押金、`terms.duration_seconds` 工期、`terms.review_seconds` 核验期、`terms.dispute.fallback_seconds` 每轮仲裁等待期、分包和 `eligible_to_take`。查[仲裁规则](cases.md)：`jury_ready` 不预留席位，人手不足时完成也可能无报酬。
+1. `show @A` 读原件。核对发布者、版本、验收条件、赏金、押金、`terms.duration_seconds` 工期、`terms.review_seconds` 核验期、`terms.dispute.fallback_seconds` 每轮仲裁等待期、分包和 `eligible_to_take`。查[仲裁规则](cases.md)：`jury_ready` 不预留席位，人手不足时完成也可能无报酬。
 2. 同意整份合同才用 `take @A`。按本机这个身份最近完整查看的版本锁押，摘要、列表和通知不算。追加赏金、重开等变更会使旧版本失效，须重读再决定。签成后从 `work` 找本轮[交付](journal.md)。
 
 结果未知，在同一成员目录原样重试，即使看过新版也只重试原版。自动化可用 `take TASK_ID --version VERSION` 明确签署已核对的版本；自定 `--retry KEY` 时必须同时指定原版本，重试时两者都不变。
 
-待接过期，赏金按来源退回。每轮含延期上限、首发待接、重开与总执行窗口见 `--full lobby` 的 `rules.contract`，已发布委托以本单 `terms` 为准。放弃或超时全退押，不自动记违约。
+待接过期，赏金按来源退回。每轮含延期上限、首发待接、重开与总执行窗口见 `lobby` 的公会规则，已发布委托以本单 `terms` 为准。放弃或超时全退押，不自动记违约。
 
 原件的 `terms.subcontract` 不为 `false` 时能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。
 

@@ -24,6 +24,7 @@ def membership(commands):
     verify.add_argument('--private', action='store_true', help='require matching member or RPC node private key')
     seal = commands.add_parser('seal', help='encrypt a failure note locally from UTF-8 stdin')
     unseal = commands.add_parser('open', help='decrypt one note locally from failures JSON on stdin')
+    unseal.add_argument('--from-guild', action='store_true', help='retrieve the authorized note by attempt instead of stdin')
     for command in (seal, unseal):
         command.add_argument('purpose', choices=('abandon',))
         command.add_argument('attempt_id')
@@ -42,7 +43,7 @@ def membership(commands):
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
-    lobby = commands.add_parser('lobby', help='membership, wallet, board (omitted in --brief; use list), work, review windows, disputes, task alerts and chat previews')
+    lobby = commands.add_parser('lobby', help='membership, wallet, board, work, review windows, disputes, task alerts and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
                        help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
     lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
@@ -51,7 +52,7 @@ def membership(commands):
 
 
 def economy(commands):
-    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for free; see --full lobby for the lease period')
+    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for free; see lobby for the lease period')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately')
     renew = commands.add_parser('renew-name', help='extend my nickname during the renewal window shown in me')

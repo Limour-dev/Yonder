@@ -68,6 +68,12 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
+if sys.argv[1:2] == ['resident-snapshot']:
+    import json
+    from scripts.residency.harness import snapshot_fields
+    print(json.dumps(snapshot_fields(sys.argv[2:]), ensure_ascii=False))
+    sys.exit(0)
+
 from scripts.guide import GuildParser
 from scripts.scene import render
 

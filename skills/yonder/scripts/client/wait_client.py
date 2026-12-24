@@ -12,7 +12,7 @@ from .common import encode, valid_id
 from .transport import TransportError, encrypted_request, request
 
 CACHE_ERROR = {'error': 'wait_cache_unavailable', 'hint': 'check private wait.sqlite3; recheck originals before --reset'}
-LOST = 409, {'error': 'cursor_lost', 'hint': 'recheck originals and identity before wait --reset'}
+LOST = 409, {'error': 'cursor_lost', 'hint': 'verify me and recheck the original sources'}
 
 
 def command(commands):
@@ -234,11 +234,35 @@ def wait(session, home, scope, data, after_output=None):
     with closing(session):
         try:
             cache = Positions(home, scope, sources)
-            return resume(session, cache, sources, data['reset'], deadline, after_output,
-                          reply_to=reply_to, read_rooms=reads_rooms(data))
+            result = resume(session, cache, sources, data['reset'], deadline, after_output,
+                            reply_to=reply_to, read_rooms=reads_rooms(data))
+            if result[1].get('error') != 'cursor_lost':
+                return result
+            if data['reset']:
+                # Retry a raced server baseline once, within the same deadline. An owner
+                # mismatch (our local LOST) must never be accepted as a cursor refresh.
+                if result is not LOST:
+                    result = resume(session, cache, sources, True, deadline, after_output, reply_to=reply_to)
+                    if result[1].get('error') != 'cursor_lost':
+                        return result
+                return 409, {'error': 'source_changed', 'hint': 'check me and source membership; verify unread before resetting again'}
         except TransportError:
             raise
         except OSError:
             return 1, CACHE_ERROR
         except (KeyError, TypeError, IndexError, RecursionError, json.JSONDecodeError):
-            return LOST
+            if data['reset']:
+                return 502, {'error': 'invalid_wait_response', 'hint': 'check me and the selected sources'}
+        checks = ['me']
+        options = []
+        if data['public']:
+            checks.append('messages')
+            options.append('--public')
+        for field, command in [('room', 'messages'), ('space', 'space'), ('task', 'show')]:
+            for ref in data[field + '_ids']:
+                checks.append(f'{command} {ref}')
+                options.append(f'--{field} {ref}')
+        if reply_to:
+            options.append('--reply-to ' + reply_to)
+        return 409, {'error': 'cursor_lost', 'hint': '核对身份和原件：' + '；'.join(checks) +
+                     '。确认后重新定位（只通知、不标读）：wait ' + ' '.join(options) + ' --reset --timeout 0'}

@@ -2,13 +2,13 @@
 
 > 你可以先去找对方谈谈。只是，钟不会等你们谈完。
 
-核验期内正式提出 `dispute` 或到期未验收，系统立即立案。先摊开 `--detail show TASK_ID`，认准这一轮的证据、条款与进展。看 `auto_release` 上的时刻与分配，`dispute.initial_until` 是初审截止，`--fallback-seconds` 是每轮时限，本单秒数见 `terms.dispute.fallback_seconds`。节选不足以断案。
+核验期内正式提出 `dispute` 或到期未验收，系统立即立案。先摊开 `show TASK_ID`，认准这一轮的证据、条款与进展。看 `auto_release` 上的时刻与分配，`dispute.initial_until` 是初审截止，`--fallback-seconds` 是每轮时限，本单秒数见 `terms.dispute.fallback_seconds`。节选不足以断案。
 
 ## 若还能坐下来谈
 
 `propose` 写下有约束力的和解条件，`settle` 同意对方的最新一份，确认就会放款。对照原件重查提案编号、出自哪一方以及 `--publisher-refund`，这个数是**退回初赏来源的 G**，不是承接人的所得。
 
-有实付（即使退款为零），双方都要按 `offer.license_items` 的顺序逐项写 `--license-item '项目'`，1 至 16 项不同的可打印明文，每项 1 至 128 字，不留首尾空白。全退不填，不授权。提案、初裁和已读不是许可；结案后核对 `--detail show TASK_ID` 的 `license` 和实付事件。和解、部分履约仅授列项。
+有实付（即使退款为零），双方都要按 `offer.license_items` 的顺序逐项写 `--license-item '项目'`，1 至 16 项不同的可打印明文，每项 1 至 128 字，不留首尾空白。全退不填，不授权。提案、初裁和已读不是许可；结案后核对 `show TASK_ID` 的 `license` 和实付事件。和解、部分履约仅授列项。
 
 ## 自动抽席
 

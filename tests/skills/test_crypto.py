@@ -300,6 +300,7 @@ class PrivateBodies(SerialClientCase):
         self.assertFalse((a / 'mlkem768.key').exists())
         self.assertTrue(self.cli('A', 'verify-key', self.public, *pin, '--private')['private_checked'])
         opened = self.cli('A', 'open', 'abandon', attempt, body=view)
+        self.assertEqual(self.cli('A', 'open', 'abandon', attempt, '--from-guild'), opened)
         self.assertEqual(opened, proof | {'body': self.secret.decode()})
 
         # Re-encrypting the same text changes the request, even for the same recipient.

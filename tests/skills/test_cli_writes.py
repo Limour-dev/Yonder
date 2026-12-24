@@ -76,13 +76,15 @@ class Writes(SkillCase):
         with patch.object(client_rpc, 'send', return_value=(403, {'error': 'forbidden'})):
             self.assertEqual(self.invoke(*gift)[0], 403)
         script = SCRIPTS / 'run.py'
-        recovered = json.loads(subprocess.check_output([sys.executable, '-I', '-B', script, '--full', '--home',
-                                                        self.root / 'A', *gift], cwd=self.root, timeout=10))
-        self.assertTrue(recovered['resumed'])
+        receipt = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'A', *gift],
+                                          cwd=self.root, timeout=10).decode()
+        self.assertIn('接续', receipt)
+        event = re.search(r'@E_[\w-]+', receipt)[0]
+        recovered = self.cli('A', 'resolve', event)['ids'][0]
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1017)
         second = self.cli('A', *gift)
         self.assertNotIn('resumed', second)
-        self.assertNotEqual(second['event_id'], recovered['event_id'])
+        self.assertNotEqual(second['event_id'], recovered)
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 966)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1034)
 
@@ -146,15 +148,15 @@ class Writes(SkillCase):
                         '--no-subcontract')['task_id']
         code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
         self.assertEqual(self.cli('A', 'opportunities')['items'][0]['task_id'], task)
-        self.assertIn('预览', self.skill('A', 'show', code))
+        self.assertTrue(self.cli('A', '--brief', 'show', code)['preview'])
         callbacks = []
         self.assertEqual(self.invoke('show', code, after_output=callbacks)[0], 200)
         with patch.object(client_rpc, 'send') as send:
             self.cli('A', 'take', code, error='observation_required')
             send.assert_not_called()
-        detail = self.skill('A', '--detail', 'show', code)
-        for value in (task, 'x' * 300, 'duration_seconds', '500', 'review_seconds', '88', 'fallback_seconds',
-                      '79', 'subcontract', 'reward_g', 'deposit_g', 'jury_ready'):
+        detail = self.skill('A', 'show', code)
+        for value in (code, 'x' * 300, 'duration_seconds', '500', 'review_seconds', '88', 'fallback_seconds',
+                      '79', '分包 · 禁止', 'reward_g', 'deposit_g', 'jury_ready'):
             self.assertIn(value, detail)
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             self.assertIn('你接下了委托', self.skill('A', 'take', code))
@@ -170,12 +172,12 @@ class Writes(SkillCase):
         task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text',
                         '--duration-seconds', '500', '--no-subcontract')['task_id']
         code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
-        self.cli('A', '--detail', 'show', code)
+        self.cli('A', 'show', code)
         key = self.lose('take', code)
         attempt = self.cli('A', 'show', task)['attempt_id']
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 990)
         self.cli('A', 'abandon', attempt, body=b'cannot finish')
-        self.assertEqual(self.cli('A', '--detail', 'show', code)['version'], 2)
+        self.assertEqual(self.cli('A', 'show', code)['version'], 2)
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             receipt = self.cli('A', 'take', code)
             send.assert_called_once()
@@ -187,12 +189,12 @@ class Writes(SkillCase):
 
     def test_new_preview_cannot_authorize_a_sponsored_version(self):
         task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text')['task_id']
-        self.cli('A', '--detail', 'show', task)
+        self.cli('A', 'show', task)
         self.cli('B', 'sponsor', task, '--version', '1', '--amount', '5')
         self.assertEqual(self.cli('A', '--brief', 'show', task)['version'], 2)
         self.cli('A', 'take', task, error='state_changed')
         self.cli('A', 'take', task, error='observation_required')
-        self.assertEqual(self.cli('A', '--detail', 'show', task)['reward_g'], 35)
+        self.assertEqual(self.cli('A', 'show', task)['reward_g'], 35)
         self.assertEqual(self.cli('A', 'take', task)['version'], 2)
 
     def test_guard_pinned_across_disconnect_and_later_full_read(self):
@@ -271,7 +273,7 @@ class Writes(SkillCase):
         wake = self.skill('B', 'wake')
         for view in (wake, job):
             self.assertIn('Translation', view)
-            self.assertIn('--detail show ' + work['task_id'], view)
+            self.assertIn('show ' + work['task_id'], view)
             self.assertIn('提议延期 2 分钟，尚未生效', view)
             self.assertNotIn('new tide', view)
             self.assertNotIn('往哪走', view)

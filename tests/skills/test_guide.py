@@ -13,7 +13,20 @@ class Guide(unittest.TestCase):
     def test_every_command_and_topic_renders(self):
         for topic in (*self.guide.pages, *PLACES, 'common', 'gear', 'map', 'terms'):
             with self.subTest(topic=topic):
-                self.assertTrue(self.guide.visit(topic).strip())
+                page = self.guide.visit(topic)
+                self.assertTrue(page.strip())
+                self.assertNotRegex(page, r'--(?:full|detail|raw|verbose|json)\b')
+
+    def test_no_debug_in_workflows(self):
+        from pathlib import Path
+        skill = Path(__file__).resolve().parents[2] / 'skills/yonder'
+        for path in [skill / 'SKILL.md', *(skill / 'references').glob('*.md'), *(skill / 'scripts').rglob('*.py')]:
+            if path == skill / 'scripts/client/__main__.py':
+                text = path.read_text().split('def run(', 1)[1]
+                self.assertNotRegex(text, r'--(?:full|detail|raw|verbose|json)\b', path)
+                continue
+            text = path.read_text().partition('\n## Debug\n')[0]
+            self.assertNotRegex(text, r'--(?:full|detail|raw|verbose|json)\b', path)
 
     def test_posting_and_restriction_options(self):
         for action in ('post', 'post-bounty'):

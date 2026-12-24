@@ -88,14 +88,15 @@ class Objects(SkillCase):
         self.cli('A', 'batch', body=body)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
 
-    def test_skill_partial_json_and_strict_batch(self):
+    def test_skill_partial_receipts_and_strict_batch(self):
         data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='@unknown')]
         for skipped in (False, True):
             reply = self.skill_command('--home', self.home, 'batch', body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
-            first, second = json.loads(reply.stdout)['items']
-            self.assertEqual(first['result'].get('skipped', False), skipped)
-            self.assertEqual(second['result']['error'], 'unknown_reference')
+            text = reply.stdout.decode()
+            self.assertIn('@D_', text)
+            self.assertEqual('未重发' in text, skipped)
+            self.assertIn('unknown_reference', text)
         self.assertEqual(len(self.cli('A', 'search')['items']), 1)
         for bad in (b'[]', b'[{"action":"chat","body":"a","body":"b"}]', b'[{"action":"batch"}]',
                     b'[{"action":"chat","body":"send nothing"},{"action":"read","ref":"@a","home":"x"}]',

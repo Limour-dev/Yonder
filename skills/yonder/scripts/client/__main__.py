@@ -25,7 +25,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     output.add_argument('--brief', dest='view', action='store_const', const='brief',
                         help='short IDs and summary JSON')
     output.add_argument('--full', dest='view', action='store_const', const='full',
-                        help='original JSON and full IDs (ordinary CLI default)')
+                        help=argparse.SUPPRESS)
     parser.add_argument('--home',
                         help='private state (YONDER_HOME; defaults to KEY directory; looks for member.key in '
                              './.yonder then ~/.yonder)')
@@ -57,21 +57,22 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command.add_argument('--retry', dest='key',
                              help='explicit request ID instead of local recovery; reuse on retries only')
     for command in commands.choices.values():
-        command.add_argument('--detail', dest='view', action='store_const', const='detail', default=argparse.SUPPRESS)
-    output.add_argument('--detail', dest='view', action='store_const', const='detail',
-                        help='complete record with exact fields and full IDs')
+        command.add_argument('--detail', dest='view', action='store_const', const='detail',
+                             default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    output.add_argument('--detail', dest='view', action='store_const', const='detail', help=argparse.SUPPRESS)
     parser.usage = '%(prog)s [OPTIONS] COMMAND ...'
     return parser
 
 
-def run(data, *, compact=False, detail=False, after_output=None, text_output=None):
+def run(data, *, view='json', after_output=None, text_output=None):
     try:
-        return execute(data.copy(), compact, detail, after_output, text_output)
+        return execute(data.copy(), view, after_output, text_output)
     except cli_request.InvalidRequest as err:
         return 400, err.result
 
 
-def execute(data, compact, detail, after_output, text_output):
+def execute(data, view, after_output, text_output):
+    business, compact = view == 'scene', view == 'brief'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
                                key_arg if key_arg is not None else os.getenv('YONDER_KEY'),
@@ -84,7 +85,7 @@ def execute(data, compact, detail, after_output, text_output):
     url = data.pop('url', None)
     if action == 'memory-keygen':
         return memory_client.generate(data['secret'])
-    if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
+    if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open') and not data.pop('from_guild', False):
         return local(paths, action, data, sys.stdin.buffer)
     member = paths.load()
     if action == 'pin-node':
@@ -113,7 +114,18 @@ def execute(data, compact, detail, after_output, text_output):
         if action in ('read', 'batch'):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
-            return cli_objects.execute(home, refs, member, send, items, after_output)
+            status, result = cli_objects.execute(home, refs, member, send, items, after_output)
+            if business and status in (200, 207):
+                for entry in result['items']:
+                    if entry['status'] != 200:
+                        continue
+                    original = entry['result']
+                    name = entry['action']
+                    if name == 'read':
+                        name = cli_objects.READERS[original['ref'][0]][0]
+                    entry['command'] = name
+                    entry['result'] = refs.render(name, original, business=True)
+            return status, result
         codes = data.get('object_ids')
         try:
             if action == 'write-draft' and 'citations' in data:
@@ -129,14 +141,25 @@ def execute(data, compact, detail, after_output, text_output):
         except brief.NoNextPage:
             return 400, {'error': 'no_next_page', 'hint': 'start this query without --next'}
         except brief.WrongType:
-            return 400, {'error': 'wrong_reference_type'}
+            return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from inbox, messages, people or list'}
         except brief.UnknownReference:
-            return 400, {'error': 'unknown_reference', 'hint': 'refresh with the same identity and origin or use full IDs'}
+            return 400, {'error': 'unknown_reference', 'hint': 'check me and origin; refresh via inbox, messages, people or list; never copy IDs from body text'}
         except OSError:
             return 400, {'error': 'reference_cache_unavailable', 'hint': 'check private cache or use full IDs'}
         if action == 'resolve':
             ids = data['object_ids']
             return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
+
+    if action == 'open' and member:
+        from io import BytesIO
+        status, attempt = send(member, 'attempt', dict(attempt_id=data['attempt_id'], include_evidence=True), '')
+        if status != 200:
+            return status, attempt
+        note = attempt.get('failure')
+        if not note:
+            return 404, {'error': 'no_failure_note'}
+        page = {'items': [dict(note, attempt_id=attempt['attempt_id'])]}
+        return local(paths, action, data, BytesIO(encode(page)))
 
     if action == 'relay':
         if not member:
@@ -148,13 +171,15 @@ def execute(data, compact, detail, after_output, text_output):
         status, result = reply
         if status == 200:
             cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
-        if status == 200 and 'context' in result:
+        if status == 200 and business and action in ('me', 'wake'):
+            result['owner'] = f"{result['guild_id']}:{result['member_id']}"
+        if status == 200 and 'context' in result and not business:
             return status, result | {'context': refs.unread_detail(result['context'])}
-        if compact and status == 200:
-            return status, refs.render(action, result, page)
+        if (business or compact) and status == 200:
+            return status, refs.render(action, result, page, business=business)
         if page and status == 200:
             page(result.get('next_before'))
-        if detail and action == 'unread' and status == 200:
+        if view == 'detail' and action == 'unread' and status == 200:
             return status, refs.unread_detail(result)
         return reply
 
@@ -241,13 +266,10 @@ def execute(data, compact, detail, after_output, text_output):
         return finish((status, result))
     if action == 'unread':
         peek = data.pop('peek', False)
-        if compact and peek:
-            data['page_size'] = 5
-            data['preview'] = True
         status, result = send(member, action, data, key)
         if status == 200 and not peek:
             cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
-            if compact:
+            if compact or business:
                 result['auto_read'] = True
         return finish((status, result))
     if action == 'wait':
@@ -272,15 +294,17 @@ def execute(data, compact, detail, after_output, text_output):
         return finish((status, result))
     if action in WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
-    if detail and action == 'attempt':
+    if action == 'attempt' and view in ('scene', 'full', 'detail'):
         data['include_evidence'] = True
-    if compact and action in ('messages', 'space-messages', 'discussion', 'show', 'attempt',
-                              'failures', 'reports', 'restrictions'):
+    previews = ('messages', 'space-messages', 'discussion')
+    if compact:
+        previews += ('show', 'attempt', 'failures', 'reports', 'restrictions')
+    if (compact or business) and action in previews:
         if not data.get('headers_only') and not data.get('include_evidence'):
             data['preview'] = True
     if 'before' in data and data['before'] is None:
         del data['before']
-    if compact and (page or action in ('discussion-unread', 'situation')):
+    if (compact or business) and (page or action in ('discussion-unread', 'situation')):
         data['page_size'] = 5
     return finish(send(member, action, data, key))
 
@@ -289,17 +313,13 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
-    if action == 'attempt' and view == 'scene' and data.get('include_evidence'):
-        view = 'detail'
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action == 'draft' and data.pop('text')
     after_output = []
     try:
-        if view == 'full' and action == 'attempt':
-            data['include_evidence'] = True
-        status, result = run(data, compact=view in ('brief', 'scene'), detail=view == 'detail',
+        status, result = run(data, view=view,
                              after_output=after_output, text_output=sys.stdout.buffer if text else None)
     except StateConflict as err:
         status = 1
@@ -315,7 +335,15 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     if not (text and status == 200):
-        payload = cli_output.output(action, result, view, scene)
+        try:
+            payload = cli_output.output(action, result, view, scene)
+        except Exception:  # Presentation alone failed. Never repeat a write to reformat it.
+            payload = cli_output.receipt_fallback(action, result)
+            if action not in WRITES:
+                # No read mark, continuation or signature guard for undelivered originals.
+                after_output.clear()
+                status = 1
+                stream = sys.stderr
         if stream.buffer.write(payload) != len(payload):
             return 1
     if status in (200, 207) and after_output:

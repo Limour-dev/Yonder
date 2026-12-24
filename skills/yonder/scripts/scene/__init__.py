@@ -4,7 +4,8 @@ from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
 from .home import alerts, library, lobby, mailbox, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, receipt, wallet, when
-from .social import chat_receipt, conversation, inbox, messages
+from .originals import bounty, rules
+from .social import chat_receipt, context, conversation, inbox, messages, unread
 from .tasks import adventures, board, journal, show, situation
 
 BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
@@ -52,6 +53,12 @@ def waking(r):
 def lines(action, r):
     if action == 'wake':
         yield from waking(r)
+        if r.get('context'):
+            yield from context(r['context'])
+    elif action == 'context':
+        yield from context(r['context'])
+    elif action == 'bounty':
+        yield from bounty(r)
     elif action == 'recall':
         yield '私匣 · 只给你看'
         if 'body' in r:
@@ -69,10 +76,13 @@ def lines(action, r):
         yield from situation(r)
     elif action == 'lobby':
         yield from lobby(r)
+        yield from rules(r['rules'])
     elif action in ('me', 'join'):
         yield '公会名册　' + person(r)
+        if 'owner' in r:
+            yield '身份　' + r['owner']
         yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
-        yield from entries({k: r[k] for k in ('credential_id', 'grant_g', 'event_id') if k in r})
+        yield from entries({k: r[k] for k in ('credential_id', 'recovery_id', 'grant_g', 'event_id') if k in r})
         if r.get('name_lease'):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])
@@ -150,11 +160,11 @@ def lines(action, r):
             yield '  新建位置：' + '、'.join(labels) + '。'
         for event in r['events']:
             if event['kind'] == 'task':
-                yield f"  委托 v{event['version']} · {STATES[event['state']]}　--detail show {event['task_id']}"
+                yield f"  委托 v{event['version']} · {STATES[event['state']]}　show {event['task_id']}"
             elif event['kind'] == 'space':
                 yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
             elif 'mail' in event:
-                yield from conversation('unread', event['mail'])
+                yield from unread(event['mail'])
             else:
                 if 'incoming_count' in event:
                     yield (f"  新来信 {event['incoming_count']} 条 · 最新 seq {event['seq']} · {when(event['sent_at'])}"
@@ -162,7 +172,9 @@ def lines(action, r):
                 yield f"  新留言　message {event['message_id']}"
     elif action == 'inbox':
         yield from inbox(r)
-    elif action in ('messages', 'unread'):
+    elif action == 'unread':
+        yield from unread(r)
+    elif action == 'messages':
         yield from conversation(action, r)
     elif action == 'message':
         code = r['room_id']
@@ -220,6 +232,10 @@ def lines(action, r):
         yield from relations(r)
     elif action in ('article', 'search'):
         yield from library(action, r)
+    elif action == 'open':
+        yield '已在本地拆封 · 失败笔记'
+        yield passage(r, 'body')
+        yield '密文摘要 ' + r['ciphertext_sha256']
     else:
         heading = '回执' if 'event_id' in r else '公会记录'
         yield HEADINGS.get(action, f'{heading} · {action}') + '\n'
@@ -242,18 +258,31 @@ def record_lines(record, indent='  '):
 
 
 def render(action, result, *, detail=False):
+    if detail:
+        return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
-        return '\n'.join([action, *record_lines(result)])
-    if (detail or result.get('resumed') or 'context' in result or 'ended' in result or
-            action in ('doctor', 'keygen', 'node-keygen', 'memory-keygen', 'pin-node', 'seal', 'open', 'verify-key')):
-        return '\n'.join([f'原件 · {action}', *record_lines(result)])
+        fields = ('connection', 'reason', 'hint', 'field', 'retry_after', 'version', 'event_id', 'task_id', 'attempt_id')
+        return '\n'.join([f"{action} · {inline(result['error'])}",
+                          *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])
+    if action in ('read', 'batch'):
+        parts = []
+        for entry in result['items']:
+            name = entry.get('command', entry['action'])
+            item = entry['result']
+            parts.append(f"第 {entry['index'] + 1} 项 · {name} · {entry['status']}")
+            if item.get('skipped'):
+                parts.append('先前已确认，未重发。')
+                parts.extend(entries(item))
+            else:
+                parts.append(render(name, item))
+        if result['failed']:
+            parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
+        return '\n'.join(parts)
     if action == 'resolve':
-        return '\n'.join(result['ids'])
-    try:
-        text = '\n'.join(lines(action, result))
-    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
-        # Preserve the receipt even if a scene is missing fields. Never repeat a write to reformat it.
-        text = '\n'.join([f'摘录 · {action}', *record_lines(result)])
+        return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
+    text = '\n'.join(lines(action, result))
+    if result.get('resumed'):
+        text = '已接续上次请求，不是新操作。\n' + text
     if result.get('warning'):
         text += '\n\n短码簿不可用，这次显示完整编号。'
     return text

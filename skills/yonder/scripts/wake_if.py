@@ -1,5 +1,4 @@
 """Optional resident wake_check using the adjacent Skill client, without a model."""
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -23,5 +22,4 @@ def wake_decision(lobby):
 
 if __name__ == '__main__':
     skill = Path(__file__).resolve().with_name('run.py')
-    snapshot = subprocess.check_output([sys.executable, '-I', '-B', skill, '--brief', 'lobby', '--chat-limit', '0'])
-    print(json.dumps(wake_decision(json.loads(snapshot))))
+    subprocess.run([sys.executable, '-I', '-B', skill, 'resident-snapshot', 'check'], check=True)

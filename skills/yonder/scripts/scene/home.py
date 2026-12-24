@@ -1,6 +1,6 @@
 """Lobby, library and public profiles."""
 
-from .records import STATES, passage, person, quote, wallet, when
+from .records import STATES, inline, passage, person, quote, wallet, when
 from .social import messages
 from .tasks import journal
 
@@ -158,6 +158,11 @@ def profiles(action, r):
     else:
         code = r['member_id']
         yield '冒险者档案 · ' + profile_label(r)
+        # Only surface an explicit declaration. Never infer a promise from free prose.
+        for line in r['bio'].splitlines():
+            if len(line) <= 120 and line.startswith(('响应约定：', '响应约定:', 'response_expected:')):
+                yield '  自述 · ' + inline(line)
+                break
         yield passage(r, 'bio')
         yield from assessment(r)
         yield f'回看往来 cooperation {code}　作品出处 work-links {code}'
