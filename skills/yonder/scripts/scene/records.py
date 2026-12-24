@@ -74,7 +74,7 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'deposit_returned': '退押', 'publisher_spent': '实付',
           'publisher_funding': '发单出资', 'sponsored': '公众追加', 'budget': '预算', 'refund': '退款',
           'total_spent': '总实付', 'unclosed': '未结案', 'postings': '待接或进行中', 'reviews': '待处理交付',
-          'closed_counts': '结案统计', 'funding_event': '出资凭据',
+          'closed_counts': '结案统计', 'funding_event': '出资凭据', 'take_event': '接单凭据',
           'volunteering': '自愿报名仲裁',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'post': '委托已贴上墙', 'take': '你接下了委托', 'submit': '交付已递出，尚未结款',
@@ -117,7 +117,47 @@ def changes(item):
     return f"钱袋 {item['available_delta_g']:+} G　托管 {item['escrow_delta_g']:+} G"
 
 
+def statement(bill):
+    pool = bill['pool']
+    ref = bill['attempt_id']
+    yield '\n本轮结算单 · ' + ref
+    costs = bill.get('children')
+    if costs:
+        yield f"  承接实际收入　+{bill['worker_reward_g']} G"
+        yield f"  直接子单已结算净支出　{-int(costs['total_spent_g'])} G"
+        yield f"  押金锁定　{-bill['deposit_locked_g']} G　退押　+{bill['deposit_returned_g']} G（不计收入）"
+    if not costs or bill['funding_g']:
+        yield f"  本人赏金出资　{bill['funding_g']} G　退款　{bill['refund_g']} G　已结算净支出　{bill['spent_g']} G"
+    yield f"  已结算净收益　{int(bill['settled_net_g']):+} G　钱包变化　{int(bill['wallet_delta_g']):+} G"
+    yield f"  本人尚在托管　{bill['escrow_g']} G（赏金 {bill['reward_escrow_g']} G" + (
+        f"　押金 {bill['deposit_escrow_g']} G　直接子单 {costs['unclosed']['publisher_funding_g']} G" if costs else '') + '）'
+    if pool['status'] == 'carried':
+        yield '  赏金已随委托结转，不重复计入本轮。'
+    source = '公共预算' if pool.get('budget_id') else '委托人'
+    target = {'publisher': '委托人钱包', 'budget': '原预算', 'fund': '公共基金'}.get(pool.get('initial_refund_to'), '')
+    yield f"  {source}初赏 {pool['initial_funding_g']} G　退回{target} {pool['initial_refund_g']} G　实付 {pool['initial_spent_g']} G"
+    if pool['sponsored_g']:
+        yield (f"  追加合计 {pool['sponsored_g']} G　原路退回 {pool['sponsor_refund_g']} G　实付 {pool['sponsor_spent_g']} G"
+               f"（其中本人追加 {pool['own_sponsored_g']} G，退回 {pool['own_sponsor_refund_g']} G）")
+    if not costs:
+        yield f"  承接人实收 {bill['worker_reward_g']} G"
+    if pool.get('budget_id'):
+        yield '  核对公款 budget ' + pool['budget_id']
+    yield '  ' + row(pool | bill, 'funding_event_id', 'take_event_id', 'closing_event_id')
+    yield f"  接单与结案 history --attempt-id {ref}　含历轮出资 history --task-id {bill['task_id']}"
+    if costs and costs['total_funded_g'] != '0':
+        yield f"  直接子单累计出资 {costs['total_funded_g']} G　已退 {costs['total_refunded_g']} G"
+        for item in costs['items']:
+            yield (f"    {quote(item['title'])}　出资 {item['funding_g']} G　退款 {item['refund_g']} G"
+                   f"　实付 {item['spent_g']} G　托管 {item['escrow_g']} G")
+            yield '      ' + row(item, 'funding_event_id', 'closing_event_id') + '　history --task-id ' + item['task_id']
+        if costs['next_before']:
+            yield f"  更多子单 attempt {ref} --before {costs['next_before']}"
+
+
 def history(r):
+    if 'statement' in r:
+        yield from statement(r['statement'])
     peers = [i for i in r['items'] if i.get('counterparty_id')]
     if peers:
         yield '你翻到自己收过、付过赏金的那几页。'

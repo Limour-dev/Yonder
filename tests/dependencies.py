@@ -25,7 +25,7 @@ GROUPS = {
     'social': 'social',
     'cooperation': 'spaces manuscripts polls',
     'realtime': 'relay wait_sources',
-    'tasks': 'contracts board opportunities attempts task_state delegation transitions',
+    'tasks': 'contracts board opportunities attempts statements task_state delegation transitions',
     'cases': 'arbitration disputes cases jury_pool',
     'economy': 'economy income history fund bounties',
     'settlement': 'settlement',
@@ -83,7 +83,7 @@ PORTS = {
     'disputes': {'attempts': 'disputes', 'task_state': 'CONFLICT', 'transitions': 'checked_task require_plaintext',
                  'settlement': 'allocation complete'},
     'settlement': {'fund': 'refund_destination', 'opportunities': 'index_open', 'task_state': 'WEEK'},
-    'economy': {'jury_pool': 'judging_tree', 'settlement': 'next_open_version',
+    'economy': {'jury_pool': 'judging_tree', 'settlement': 'next_open_version', 'statements': 'for_history',
                 'task_state': 'CONFLICT check_open_time task_by_id'},
     # Audit compares actual projections to independent replay. No settlement decisions.
     'audit': {'moderation': 'DUTIES', 'fund': 'commitments', 'income': 'status'},

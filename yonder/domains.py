@@ -155,7 +155,7 @@ OPERATIONS = {
     'abandon': write(contracts, q.Submission, r.TaskReceipt, 'End your attempt with a private explanation.', upload='body'),
     'extend': write(contracts, q.ProposeExtension | q.ConfirmExtension, r.TaskReceipt, 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.'),
     'situation': read(attempts, q.Situation, r.Situation, 'Read current work and child reviews.'),
-    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the contract and evidence of a round as either signatory.', download=True),
+    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the signed round and personal statement. Paging selects direct child rows, never limits totals.', download=True),
     'attempts': read(attempts, q.Attempts, r.AttemptPage, 'List your attempts or only closed ones.'),
     'postings': read(attempts, q.Postings, r.AttemptPage, 'List your active postings.'),
     'reviews': read(attempts, q.Postings, r.AttemptPage, 'List pending reviews as publisher.'),

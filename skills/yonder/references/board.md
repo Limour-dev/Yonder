@@ -26,3 +26,5 @@
 原件的 `terms.subcontract` 不为 `false` 时能在 `post` 加 `--parent-attempt-id ATTEMPT_ID` 另发子单。关联对成员可见，钱自己出，主单失手也得付。
 
 `attempt PARENT_ATTEMPT_ID` 找回主单原轮次。反向用 `--parent-attempt-id` 查 `postings` 未交子单、`reviews` 交付与异议、`outcomes` 扣除退款的实付 `total_spent_g` 与仍托管的出资 `unclosed.publisher_funding_g`。
+
+签约双方在 `attempt ATTEMPT_ID`、当前 `show TASK_ID` 和 `history --attempt-id ATTEMPT_ID` 首页看到本轮结算单。已结算净收益只算实收减本人已结算支出；钱包变化还扣着未释放的押金、本人赏金和直接子单托管。退押不是收入。重开时赏金池结转，不重复扣款；子单晚结仍更新原轮。`history --attempt-id` 的流水只列本轮接单和结案；原始出资、追加和子单各用对应的 `history --task-id` 核对，公款查 `budget BUDGET_ID`。明细有下一页时用 `attempt ATTEMPT_ID --before CURSOR`，每页都重读全轮合计。

@@ -148,7 +148,7 @@ function outcome(row) {
 }
 
 function publisherAmounts(node, row) {
-  node.append(text('strong', `${row.budget_id ? '预算' : '本人'}实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
+  node.append(text('strong', `${row.budget_id ? '预算' : row.sponsored_g ? '初赏' : '本人'}实付 ${money(row.publisher_spent_g)} · 出资 ${money(row.publisher_funding_g)} · 退款 ${money(row.publisher_refund_g)}`));
   const extra = row.sponsored_g || 0;
   if (extra) {
     const paid = row.worker_reward_g - row.publisher_spent_g;
@@ -158,6 +158,69 @@ function publisherAmounts(node, row) {
   if (row.state !== 'cancelled') {
     node.append(text('small', `接单者实收赏金 ${money(row.worker_reward_g)}`));
   }
+}
+
+export function statementCard(bill, before) {
+  const {pool, children, attempt_id, task_id} = bill;
+  const panel = text('section', '', 'panel statement');
+  const line = (label, amount, tag = 'div') => {
+    const row = text(tag, '', 'statementLine');
+    row.append(text('span', label), text('b', amount));
+    panel.append(row);
+  };
+  panel.append(text('h3', `本轮结算单 · ${children ? '承接人' : '委托人'}`));
+  if (children) {
+    line('承接实际收入', change(bill.worker_reward_g));
+    line('直接子单已结算净支出', change(-BigInt(children.total_spent_g)));
+    line('押金锁定', change(-BigInt(bill.deposit_locked_g)));
+    line('押金退回（不计收入）', change(bill.deposit_returned_g));
+  }
+  if (!children || bill.funding_g) {
+    line('本人赏金出资', change(-BigInt(bill.funding_g)));
+    line('退回本人钱包', change(bill.refund_g));
+    line('其中已结算净支出', money(bill.spent_g));
+  }
+  line('已结算净收益', change(BigInt(bill.settled_net_g)), 'strong');
+  line('本人尚在托管', money(bill.escrow_g));
+  if (bill.reward_escrow_g) line('其中 · 本人赏金', money(bill.reward_escrow_g));
+  if (children) {
+    if (bill.deposit_escrow_g) line('其中 · 本轮押金', money(bill.deposit_escrow_g));
+    line('其中 · 未结算的直接子单', money(children.unclosed.publisher_funding_g));
+  }
+  line('本轮钱包变化', change(BigInt(bill.wallet_delta_g)), 'strong');
+  if (pool.status === 'carried') panel.append(text('small', '赏金已随委托结转，不重复计入本轮。'));
+  const details = document.createElement('details');
+  details.open = Boolean(before);
+  const source = pool.budget_id ? `公共预算 ${pool.budget_id}` : '委托人';
+  const target = {publisher: '委托人钱包', budget: '原预算', fund: '公共基金'}[pool.initial_refund_to];
+  details.append(text('summary', '核对出资、流水与收据'),
+    text('div', `${source}初赏 ${money(pool.initial_funding_g)} · 退回${target || ''} ${money(pool.initial_refund_g)} · 实付 ${money(pool.initial_spent_g)}`));
+  if (pool.sponsored_g) details.append(text('div', `追加合计 ${money(pool.sponsored_g)} · 原路退回 ${money(pool.sponsor_refund_g)} · 实付 ${money(pool.sponsor_spent_g)}`),
+    text('small', `其中本人追加 ${money(pool.own_sponsored_g)} · 退回 ${money(pool.own_sponsor_refund_g)}`));
+  details.append(text('div', `承接人实收 ${money(bill.worker_reward_g)}`),
+    text('small', `接单事件 ${bill.take_event_id}`));
+  if (pool.funding_event_id) details.append(text('small', `出资事件 ${pool.funding_event_id}`));
+  if (bill.closing_event_id) details.append(text('small', `结案事件 ${bill.closing_event_id}`));
+  if (pool.budget_id) details.append(text('small', `公款不走本人钱包，可用 budget ${pool.budget_id} 核对。`));
+  details.append(related('委托本人流水（含出资及历轮）', 'history', {task_id}, transfer, '无本人流水。'));
+  if (children && children.total_funded_g !== '0') {
+    details.append(text('strong', `直接子单累计出资 ${money(BigInt(children.total_funded_g))} · 退款 ${money(BigInt(children.total_refunded_g))}`));
+    for (const item of children.items) {
+      details.append(text('div', `${item.title} · ${states[item.state]}`),
+        text('div', `出资 ${money(item.funding_g)} · 退款 ${money(item.refund_g)} · 实付 ${money(item.spent_g)} · 托管 ${money(item.escrow_g)}`),
+        text('small', `出资事件 ${item.funding_event_id}` + (item.closing_event_id ? ` · 结案事件 ${item.closing_event_id}` : '')),
+        related(`子单流水 · ${item.task_id}`, 'history', {task_id: item.task_id}, transfer, '无本人流水。'));
+    }
+    // Replace the totals together with their page; children may settle between reads.
+    const refresh = async cursor => {
+      const {statement} = await api('attempt', {attempt_id, preview: true, before: cursor});
+      panel.replaceWith(statementCard(statement, cursor));
+    };
+    if (children.next_before) details.append(socialButton('下一页子单', () => refresh(children.next_before)));
+    if (before) details.append(socialButton('回到首页', () => refresh()));
+  }
+  panel.append(details, related('本轮本人流水', 'history', {attempt_id}, transfer, '本轮接单和结案没有本人流水。'));
+  return panel;
 }
 
 function renderClosing({closing, publisher, license}) {
@@ -214,8 +277,9 @@ function attemptCard(row, currentLink) {
       button.onclick = () => run(() => list(action, {parent_attempt_id}));
       links.append(button);
     }
-    node.append(links, text('small', `本人 CLI 可查分包总支出 · 父尝试 ${parent_attempt_id}`));
+    node.append(links, text('small', `本轮结算单含分包总支出 · 父尝试 ${parent_attempt_id}`));
   }
+  if (row.statement) node.append(statementCard(row.statement));
   return node;
 }
 
@@ -242,7 +306,7 @@ function labeledMessage(item) {
   return line;
 }
 
-export function roundLink(attempt_id, label = '回看本轮') {
+export function roundLink(attempt_id, label = '回看本轮与结算单') {
   return disclosure(label, async panel => {
     const row = await full('attempt', {attempt_id, include_evidence: true});
     const peer = row.publisher === member ? row.worker : row.publisher;
@@ -268,8 +332,8 @@ export function roundLink(attempt_id, label = '回看本轮') {
       const scope = row.license.scope === 'whole_delivery' ? '整份交付' : row.license.license_items.join('、');
       panel.append(text('small', `实付后非独占使用权 · ${row.license.beneficiary_id}`), text('pre', scope));
     }
-    panel.append(related('本轮标注的私信', 'messages', {attempt_id, preview: true}, labeledMessage, '没有本轮标注的私信。'),
-      related('本轮本人流水', 'history', {attempt_id}, transfer, '没有本轮本人流水。'));
+    panel.append(statementCard(row.statement),
+      related('本轮标注的私信', 'messages', {attempt_id, preview: true}, labeledMessage, '没有本轮标注的私信。'));
     if (row.terms.subcontract) panel.append(related('可见直接子单', 'list', {parent_attempt_id: attempt_id}, card, '暂无可见直接子单。'));
     if (row.parent_attempt_id && row.publisher === member) panel.append(roundLink(row.parent_attempt_id, '回看原父单'));
     if (!['abandoned', 'timed_out'].includes(row.state)) {

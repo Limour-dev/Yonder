@@ -55,6 +55,7 @@ def contracts(commands):
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read the signed round as worker or publisher, even after a retake')
     attempt.add_argument('attempt_id', help='full attempt ID, e.g. parent_attempt_id from a child I posted')
+    attempt.add_argument('--before', help='next_before from statement.children; totals cover all pages')
     attempt.add_argument('--include-evidence', action='store_true', default=argparse.SUPPRESS,
                          help='include submission or failure note text in full output (also enabled by --detail)')
     jury_notice = ('Disputes and review expiry automatically draw volunteers. Pending jurors '

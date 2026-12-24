@@ -37,6 +37,7 @@ test('Child review: check my original parent attempt in place after a retake', a
   const costs = () => cli(['outcomes', '--parent-attempt-id', first.attempt_id]);
   assert.equal(costs().unclosed.publisher_funding_g, 200);
   await check(`q('parentHistory').innerText.includes('分包总支出 · 父尝试 ${first.attempt_id}')`);
+  await check(`q('parentHistory').innerText.includes('本轮结算单') && q('parentHistory').innerText.includes('未结算的直接子单')`);
   await check(`q('taskId').textContent.includes('${take.attempt_id}') && q('body').innerText === 'child delivery' && !q('accept').hidden`);
   await click('#accept');
   await check(`q('parentHistory').hidden && !q('parentHistory').textContent`);
@@ -50,6 +51,8 @@ test('Child review: check my original parent attempt in place after a retake', a
   await check(`q('closing').innerText.includes('我的账户变动：可用 0 G · 托管 -200 G · 合计 -200 G')`);
   await click('#parentRecord');
   assert.equal(costs().total_spent_g, '200');
+  await check(`q('parentHistory').innerText.includes('已结算净收益') && q('parentHistory').innerText.includes('-200 G')`);
+  await check(`q('statement').innerText.includes('委托人') && q('statement').innerText.includes('本人赏金出资')`);
   await click('#parentHistory [data-children=outcomes]');
   await check(`q('heading').innerText.includes('${first.attempt_id}') && q('items').textContent.includes('${paid.closing_event_id}')`);
   await click('#work');

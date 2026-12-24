@@ -2,7 +2,7 @@
 
 import json
 
-from . import income, jury_pool
+from . import income, jury_pool, statements
 from .common import encode
 from .history import transfer_history
 from .settlement import next_open_version
@@ -17,7 +17,11 @@ def query(db, actor, action, data, now, page):
     if action == 'wallet':
         return wallet(db, actor)
     data.pop('page_size', None)
-    return transfer_history(db, actor, page, **data)
+    result = transfer_history(db, actor, page, **data)
+    if data.get('attempt_id') and not data['before']:
+        if summary := statements.for_history(db, actor, data['attempt_id'], now, page):
+            result['statement'] = summary
+    return result
 
 
 def sponsorship_open(db, actor, row, terms):

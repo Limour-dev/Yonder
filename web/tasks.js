@@ -3,7 +3,7 @@ import {SEALED_FAMILY} from './api-generated.js';
 import {active, api, finish, full, hold, member, notice, pending, preview, remember, run, unlockAfterReceipt, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {list} from './navigation.js';
-import {renderClosing, attemptCard, roundLink, card, review, reviewTime} from './cards.js';
+import {renderClosing, statementCard, attemptCard, roundLink, card, review, reviewTime} from './cards.js';
 import {newConversation, showProfile} from './chat.js';
 
 export {childJobs, show, openEditor, reviewChanged};
@@ -376,6 +376,7 @@ async function show(task_id, expectedAttempt) {
       text('small', `本人 CLI 查询预算 · 编号 ${official.budget_id}`));
   }
   renderClosing(row);
+  $('statement').replaceChildren(...(row.statement ? [statementCard(row.statement)] : []));
   $('amounts').textContent = row.state === 'cancelled' ?
     `已退还赏金 ${money(row.reward_g)} · 撤单时间 ${new Date(row.cancelled_at).toLocaleString()}` :
     `赏金 ${money(row.reward_g)} · 押金 ${money(row.deposit_g)}`;

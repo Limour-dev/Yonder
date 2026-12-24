@@ -163,12 +163,16 @@ def cooperation(db, actor, peer, before, now, page):
     return result
 
 
-def signed_attempt(db, actor, attempt_id, now):
+def lookup(db, actor, attempt_id, now):
     sql = PARTIES + 'a.id=? AND ? IN (t.publisher,a.worker)) ' + CLASSIFIED + DETAILS
     row = db.execute(sql, (attempt_id, actor, tick(db, now))).fetchone()
-    if not row:
+    return party_record(dict(row), actor) if row else None
+
+
+def signed_attempt(db, actor, attempt_id, now):
+    if not (row := lookup(db, actor, attempt_id, now)):
         raise Problem(*MISSING)
-    return party_record(dict(row), actor)
+    return row
 
 
 def history(db, actor, before, now, page, closed=False):
@@ -411,6 +415,21 @@ def child_escrow(db, actor, parent_attempt_id):
     return dict(db.execute(sql, (actor, parent_attempt_id)).fetchone())
 
 
+def child_totals(db, actor, parent_attempt_id):
+    # Paid or cancelled once per task, even across retakes. Turnover can exceed
+    # both SQLite SUM and browser safe integers as refunded G are reused.
+    sql = CHILD_OUTCOMES + '''SELECT f.amount_g,coalesce(r.amount_g,0)
+        FROM closed o JOIN transfers f ON f.kind=0 AND f.reference=o.task_id AND f.source=?1
+        LEFT JOIN transfers r ON r.kind=1 AND r.reference=o.task_id AND r.destination=?1'''
+    funded = refunded = 0
+    for cost, refund in db.execute(sql, (actor, parent_attempt_id)):
+        funded += cost
+        refunded += refund
+    pending = child_escrow(db, actor, parent_attempt_id)
+    return dict(total_funded_g=str(funded + pending['publisher_funding_g']), total_refunded_g=str(refunded),
+                total_spent_g=str(funded - refunded), unclosed=pending)
+
+
 # Prefer the payment cursor for a partial refund; a full refund has no payment.
 OUTCOME_ROWS = ''', batch AS (
                  SELECT coalesce(p.seq,r.seq) seq,o.task_id,o.version,o.attempt_id,o.state,
@@ -441,7 +460,7 @@ OUTCOME_ROWS = ''', batch AS (
              ORDER BY o.seq DESC'''
 
 
-def closing(db, actor, task, now):
+def closing(db, actor, task, signed):
     """Project only this party's figures from the same records as the history lists."""
     fields = ('state', 'closed_at', 'closing_event_id', 'worker_reward_g')
     if actor == task['publisher']:
@@ -450,7 +469,7 @@ def closing(db, actor, task, now):
         fields += ('funding_event_id', 'publisher_funding_g', 'publisher_refund_g',
                    'publisher_spent_g',)
     else:
-        record = signed_attempt(db, actor, task['attempt_id'], now)
+        record = signed
         fields += ('deposit_returned_g',)
     result = {key: record[key] for key in fields}
     refund = db.execute('''SELECT destination,amount_g FROM transfers
@@ -481,11 +500,5 @@ def outcomes(db, actor, before, page, *, parent_attempt_id=None):
         if extra := row.pop('extra_g'):
             row['sponsored_g'] = extra
     if parent_attempt_id is not None:
-        # Turnover can exceed SQLite SUM and browser safe integers as G are reused.
-        spent = '''SELECT f.amount_g-coalesce(r.amount_g,0)
-                   FROM closed o
-                   JOIN transfers f ON f.kind=0 AND f.reference=o.task_id AND f.source=?1
-                   LEFT JOIN transfers r ON r.kind=1 AND r.reference=o.task_id'''
-        result['total_spent_g'] = str(sum(row[0] for row in db.execute(scope + spent, params)))
-        result['unclosed'] = child_escrow(db, actor, parent_attempt_id)
+        result.update(child_totals(db, actor, parent_attempt_id))
     return result | {'total': sum(counts.values()), 'counts': counts}

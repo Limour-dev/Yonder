@@ -78,6 +78,10 @@ button[aria-expanded=true] { background: #dfece4; color: var(--teal); }
 .stack { display: grid; gap: 12px; margin: 16px 0; }
 .card, .entry { display: grid; text-align: start; padding: 20px; gap: 16px; align-items: center; }
 .entry { gap: 6px; }
+.statement { display: grid; gap: 6px; padding: 16px; text-align: start; }
+.statementLine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-variant-numeric: tabular-nums; }
+strong.statementLine { border-top: 1px solid currentColor; padding-top: 6px; }
+.statement details { overflow-wrap: anywhere; }
 .card { grid-template-columns: auto 1fr auto auto; color: inherit; font-weight: normal; }
 .card b { color: #99601a; }
 .card:hover { border-color: #77ab95; background: #fcfff9; }

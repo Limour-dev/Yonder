@@ -353,6 +353,10 @@ class Writes(SkillCase):
         self.assertIn('list --parent-attempt-id ' + ref, original)
         self.assertIn('history --attempt-id ' + ref, original)
         self.assertIn('messages --attempt-id ' + ref, original)
+        for command in (('attempt', ref), ('history', '--attempt-id', ref)):
+            statement = self.skill('fresh', *command)
+            for text in ('本轮结算单', '已结算净收益', '钱包变化', '本人尚在托管', 'Footnotes', 'history --task-id'):
+                self.assertIn(text, statement)
 
         def refs(command):
             return re.findall(r'(?<!\S)' + command + r' (@[\w-]+)', wake)

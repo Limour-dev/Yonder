@@ -1066,7 +1066,7 @@ class Situation(AccountRead, total=False):
     page_size: PageSize
 
 
-class Attempt(ReadOptions, AttemptId):
+class Attempt(Page, AttemptId):
     preview: NotRequired[Flag]
     include_evidence: NotRequired[Annotated[Flag, Field(description='Include submission or failure note text unless previewing')]]
 

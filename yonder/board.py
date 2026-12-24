@@ -3,7 +3,7 @@
 import json
 from random import Random
 
-from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals
+from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals, statements
 from .common import page_cursor
 from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
@@ -187,8 +187,8 @@ def contract_details(db, row):
     return terms
 
 
-def add_closing(db, actor, result, now):
-    closing = attempts.closing(db, actor, result, now)
+def add_closing(db, actor, result, signed):
+    closing = attempts.closing(db, actor, result, signed)
     result['closing'] = closing
     if closing['worker_reward_g']:
         receipt, = db.execute('SELECT result FROM events WHERE id=?', (closing['closing_event_id'],)).fetchone()
@@ -201,6 +201,7 @@ def query(db, actor, action, data, now, page, *, funds=None):
     if action in ('show', 'attempt'):
         if action == 'attempt':
             row = attempts.signed_attempt(db, actor, data['attempt_id'], now)
+            row['statement'] = statements.statement(db, actor, row, page, data['before'])
             row.update(db.execute('''SELECT publication_id,criteria_bytes,terms FROM contracts
                                      WHERE task_id=? AND version=?''', (row['task_id'], row['version'])).fetchone())
         else:
@@ -236,7 +237,7 @@ def query(db, actor, action, data, now, page, *, funds=None):
             if row['submitted_at'] is not None and row['closing_event_id']:
                 # A submitted attempt cannot reopen. Only then is the final
                 # settlement of the task necessarily this round's settlement.
-                add_closing(db, actor, result, now)
+                add_closing(db, actor, result, row)
             return result
         del result['cancellable']
         for role in ('publisher', 'worker'):
@@ -265,8 +266,12 @@ def query(db, actor, action, data, now, page, *, funds=None):
         if executing and (extension := next_extension(db, row, result['terms'])):
             result['next_extension'] = extension
         if actor in (row['publisher'], row['worker']):
+            signed = None
+            if row['attempt_id']:
+                signed = attempts.signed_attempt(db, actor, row['attempt_id'], now)
+                result['statement'] = statements.statement(db, actor, signed, page)
             if row['state'] in ('completed', 'cancelled'):
-                add_closing(db, actor, result, now)
+                add_closing(db, actor, result, signed)
             submission = db.execute('SELECT event_id,body_bytes,submitted_at,review_until FROM submissions WHERE attempt_id=?',
                                     (row['attempt_id'],)).fetchone()
             if submission:

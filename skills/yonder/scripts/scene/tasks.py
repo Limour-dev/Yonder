@@ -1,6 +1,6 @@
 """Commission boards, work journal, task details and outcomes."""
 
-from .records import HEADINGS, STATES, duration, entries, passage, person, quote, row, when
+from .records import HEADINGS, STATES, duration, entries, passage, person, quote, row, statement, when
 
 
 def note(item):
@@ -299,10 +299,13 @@ def show(r):
             if case['initial'].get('expired'):
                 yield '  初审期满未决，双方合计可申诉一次。'
             yield '  申诉截止　' + when(case['initial']['appeal_until'])
+    if 'statement' in r:
+        yield from statement(r['statement'])
     if r.get('closing'):
         closing = r['closing']
-        yield '\n  ' + row(closing, 'state', 'worker_reward_g', 'deposit_returned_g', 'publisher_spent_g',
-                           'publisher_refund_g', 'closing_event_id')
+        yield '  ' + row(closing, 'state', 'closing_event_id')
+        if 'statement' not in r:
+            yield '  ' + row(closing, 'worker_reward_g', 'publisher_spent_g', 'publisher_refund_g')
         yield '  ' + reconcile(closing)
         peer = r.get('worker') if 'publisher_spent_g' in closing else r.get('publisher')
         if peer:
@@ -333,25 +336,24 @@ def adventures(action, r):
     for item in items:
         yield '\n' + task(item)
         if action != 'attempt' and item.get('attempt_id'):
-            yield '      回看 attempt ' + item['attempt_id']
+            yield '      本轮结算单 · 回看 attempt ' + item['attempt_id']
         if action in ('cooperation', 'attempt'):
-            yield f"      承接人实收赏金 {item['worker_reward_g']} G　接单凭据 {item['take_event_id']}"
             if action == 'cooperation':
+                yield f"      承接人实收赏金 {item['worker_reward_g']} G　接单凭据 {item['take_event_id']}"
                 continue
             ref = item['attempt_id']
+            yield from statement(item['statement'])
             peer = item['publisher'] if 'deposit_returned_g' in item else item['worker']
             yield '验收条件 · 预览\n' + passage(item, 'criteria')
             for key, name in (('submission', '交付'), ('failure', '失败笔记')):
                 if key in item:
                     yield f"  {name}凭据 {item[key]['event_id']}"
             yield f'合同与本轮原件 --detail attempt {ref}　与对方的往来 cooperation {peer}'
-            yield f'本轮标注的私信 messages --attempt-id {ref}　本轮流水 history --attempt-id {ref}'
+            yield f'本轮标注的私信 messages --attempt-id {ref}'
             if item['terms']['subcontract']:
                 yield f'可见直接子单 list --parent-attempt-id {ref}'
             if item.get('parent_attempt_id') and 'deposit_returned_g' not in item:
                 yield '原父单 attempt ' + item['parent_attempt_id']
-            if 'closing' in item:
-                yield '  ' + row(item['closing'], 'publisher_spent_g', 'publisher_refund_g', 'deposit_returned_g')
             continue
         if item.get('closing_event_id'):
             if action == 'outcomes':

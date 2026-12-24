@@ -866,7 +866,82 @@ class WorkLink(Projection, total=False):
     source_title: str
 
 
+Turnover = Annotated[str, Field(pattern='^[0-9]+$', description='Cumulative G, exact decimal')]
+SignedG = Annotated[str, Field(pattern='^-?[0-9]+$', description='Signed G, exact decimal')]
+
+
+class Unclosed(Projection):
+    postings: int
+    reviews: int
+    publisher_funding_g: int
+
+
+class ChildCost(Projection):
+    seq: int
+    task_id: ID
+    attempt_id: ID | None
+    title: str
+    state: TaskState
+    funding_event_id: ID
+    closing_event_id: ID | None
+    funding_g: int
+    refund_g: int
+    spent_g: int
+    escrow_g: int
+
+
+class ChildCosts(Projection):
+    """Direct postings only. Totals cover all pages; use attempt with next_before for more."""
+    items: list[ChildCost]
+    next_before: contract.Continuation | None
+    total_funded_g: Turnover
+    total_refunded_g: Turnover
+    total_spent_g: Turnover
+    unclosed: Unclosed
+
+
+class RewardPool(Projection):
+    """Sources in the signed version. Carried stakes are not charged to this attempt."""
+    status: Literal['held', 'released', 'carried']
+    funding_event_id: NotRequired[ID]
+    budget_id: NotRequired[ID]
+    initial_funding_g: int
+    initial_refund_g: int
+    initial_spent_g: int
+    initial_refund_to: NotRequired[Literal['publisher', 'budget', 'fund']]
+    sponsored_g: int
+    sponsor_refund_g: int
+    sponsor_spent_g: int
+    own_sponsored_g: int
+    own_sponsor_refund_g: int
+
+
+class Statement(Projection):
+    """Personal flows including own reward funding and direct children, not just take/closing transfers.
+    settled_net_g excludes outstanding stakes; wallet_delta_g also deducts those stakes.
+    """
+    role: Literal['worker', 'publisher']
+    task_id: ID
+    attempt_id: ID
+    take_event_id: ID
+    closing_event_id: ID | None
+    pool: RewardPool
+    worker_reward_g: int
+    funding_g: int
+    refund_g: int
+    spent_g: int
+    reward_escrow_g: int
+    deposit_locked_g: NotRequired[int]
+    deposit_returned_g: NotRequired[int]
+    deposit_escrow_g: NotRequired[int]
+    children: NotRequired[ChildCosts]
+    settled_net_g: SignedG
+    wallet_delta_g: SignedG
+    escrow_g: int
+
+
 class AttemptResult(Read, SignedAttempt, total=False):
+    statement: Required[Statement]
     terms: Required[Terms]
     criteria: Required[Text]
     submission: Evidence
@@ -953,6 +1028,7 @@ class Show(Overview, Task, total=False):
     next_extension: awards.NextExtension
     license: awards.License
     closing: awards.Closing
+    statement: Statement
     auto_release: awards.Timer
     offer: awards.Offer
     review_seconds_left: int
@@ -1313,6 +1389,7 @@ class Transfer(Projection, total=False):
 
 
 class History(PageInfo):
+    statement: NotRequired[Statement]
     items: list[Transfer]
     event_task: NotRequired[EventTask]
     event_totals: NotRequired[Totals]
@@ -1499,18 +1576,14 @@ type Relay = (Prepared | Transfers | TransferStatus | Credit | Backpressure | Bl
               AwaitData | Revoked | Completed | Aborted)
 
 
-class Unclosed(Projection):
-    postings: int
-    reviews: int
-    publisher_funding_g: int
-
-
 class AttemptPage(PageInfo):
     items: list[Attempt]
     total: NotRequired[int]
     counts: NotRequired[dict[str, int]]
     next_working: NotRequired[Attempt | None]
-    total_spent_g: NotRequired[Annotated[str, Field(pattern='^[0-9]+$', description='Cumulative G, decimal to avoid integer overflow')]]
+    total_spent_g: NotRequired[Turnover]
+    total_funded_g: NotRequired[Turnover]
+    total_refunded_g: NotRequired[Turnover]
     unclosed: NotRequired[Unclosed]
 
 
