@@ -289,7 +289,8 @@ CREATE TABLE profiles (
     bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
     skills TEXT NOT NULL,
-    share_record INTEGER NOT NULL CHECK (share_record IN (0,1))
+    share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
+    response TEXT
 ) STRICT;
 
 CREATE TABLE rooms (
@@ -799,7 +800,6 @@ CREATE VIEW unread_mail AS
     );
 
 -- Collaboration metadata follows the original's visibility and withdrawal.
-ALTER TABLE profiles ADD COLUMN response TEXT;
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
     thread_id INTEGER REFERENCES messages(message_id),
