@@ -28,6 +28,41 @@ class Waiting(SerialClientCase):
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
+    def test_foreground_hint_is_released_even_on_interruption(self):
+        home = self.root / 'B'
+        (home / 'resident').mkdir(mode=0o700)
+        with self.assertRaises(InterruptedError), wait_client.foreground(home, self.room):
+            self.assertTrue(wait_client.active_reader(home, self.room))
+            self.assertFalse(wait_client.active_reader(self.root / 'C', self.room))
+            raise InterruptedError
+        self.assertFalse(wait_client.active_reader(home, self.room))
+
+    def test_follow_keeps_one_deadline_across_disconnect_and_progress(self):
+        self.cli('C', 'unread', self.room)
+        self.cli('C', 'progress', self.room, body=b'checking')
+        deadlines = []
+        poll = WaitSession.poll
+
+        def step(session, query, deadline):
+            deadlines.append(deadline)
+            if len(deadlines) == 1:
+                error = wait_client.TransportError('direct', OSError())
+                error.transient = True
+                raise error
+            if len(deadlines) == 3:
+                self.cli('C', 'send', self.room, body=b'done')
+            return poll(session, query, deadline)
+
+        with patch.object(WaitSession, 'poll', step), patch.dict(os.environ, YONDER_WAIT_SCOPE='test', YONDER_WAIT_BUDGET='10'):
+            result = self.cli('B', 'wait', '--room', self.room, '--until-message', '--format', 'json')
+            self.assertEqual(result['kind'], 'message')
+            self.assertEqual(result['progress_log'][0]['text'], 'checking')
+            self.assertEqual(result['cumulative_ms'] + result['remaining_ms'], 10000)
+            self.assertEqual(len(deadlines), 3)
+            self.assertEqual(len(set(deadlines)), 1)
+        with patch.dict(os.environ, YONDER_WAIT_SCOPE='test', YONDER_WAIT_BUDGET='0'):
+            self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--follow')['kind'], 'budget_exhausted')
+
     def test_html_gateway_interruption_and_malformed_reply_never_mean_reset(self):
         class Proxy(BaseHTTPRequestHandler):
             def log_message(self, *_):

@@ -1,4 +1,5 @@
 """A private working sheet and portable, plain-text passages. Never publish from a read."""
+import argparse
 from datetime import datetime, timezone
 import json
 import re
@@ -18,6 +19,7 @@ def commands(parsers):
     mode.add_argument('--text', action='store_true', help='export exact bytes privately for review')
     message = parsers.choices['message']
     view = message.add_mutually_exclusive_group()
+    view.add_argument('--items', default=argparse.SUPPRESS, help='Markdown item ordinals, e.g. 03,24,25,17')
     view.add_argument('--outline', action='store_true', help='locate Markdown sections without marking read')
     view.add_argument('--text', action='store_true', help='export privately; no read mark or permission to redistribute')
     for parser in (message, parsers.choices['send']):
@@ -26,9 +28,10 @@ def commands(parsers):
         parser.add_argument('--evidence', action='store_true', help='format JSON stdin as plain Markdown: claim, source, type, checked, method, unknown')
 
 
-def evidence(raw):
+def evidence(raw, save=None):
     """One or more self-reported checks, not trusted metadata or link previews."""
-    fields = dict(claim='结论', source='来源', type='类型', checked='核验时间', method='方法', unknown='待确认')
+    fields = dict(claim='结论', source='来源', type='类型', checked='核验时间', verification='核验方式', method='方法',
+                  scope='观察范围', unknown='待确认', supports='支持', refutes='反驳', supplements='补充')
     try:
         rows = json.loads(raw.decode(), object_pairs_hook=unique_fields)
         if isinstance(rows, dict):
@@ -46,10 +49,66 @@ def evidence(raw):
                 if key in row:
                     lines.append(f'- {label}：' + row[key].replace('\n', '\n  '))
             sections.append('\n'.join(lines))
+        if save is not None:
+            save['evidence'] = rows
         return '\n\n'.join(sections).encode()
     except (ValueError, RecursionError):
         raise InvalidRequest('invalid_evidence', 'JSON 对象或数组；claim 必填，可附 source/type/checked/method/unknown，均为非空文本') from None
 
+
+def investigation(raw, data):
+    labels = dict(goal='调查目标', sources='来源范围', requirements='交付要求', depth='调查深度',
+                  format='输出格式', follow_up='后续交流')
+    try:
+        obj = json.loads(raw.decode(), object_pairs_hook=unique_fields)
+        if not isinstance(obj, dict) or 'goal' not in obj or obj.keys() - labels.keys():
+            raise ValueError
+        sections = []
+        for key, title in labels.items():
+            if key not in obj:
+                continue
+            value = obj[key]
+            if key == 'requirements' and isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+                value = '\n'.join('- ' + v for v in value)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError
+            sections.append(f'## {title}\n{value}')
+        data['request'] = obj
+        return '\n\n'.join(sections).encode()
+    except (ValueError, RecursionError):
+        raise InvalidRequest('invalid_request', 'JSON 对象，goal 必填，见 help dm') from None
+
+
+def ordinals(value):
+    if re.fullmatch('[0-9]{1,19}(,[0-9]{1,19})*', value):
+        numbers = list(map(int, value.split(',')))
+        if min(numbers) and len(set(numbers)) == len(numbers):
+            return numbers
+    raise InvalidRequest('invalid_items', '条目从 1 开始，号码不重复，如 03,24,25,17')
+
+
+def indexed(result, selected):
+    parts = result['body'].split('\n')
+    outline = {'body': result['body']}
+    passage(outline, None, True)
+    result['sections'] = outline['outline']
+    lines = result.pop('item_lines')
+    numbers = ordinals(selected) if selected else range(1, len(lines) + 1)
+    if numbers and max(numbers) > len(lines):
+        raise InvalidRequest('invalid_items', f'原件共 {len(lines)} 项')
+    items = []
+    for number in numbers:
+        line = lines[number-1]
+        text = parts[line-1]
+        row = dict(id=f'{number:02}', line=line, text=text)
+        if '|' in text:
+            row['cells'] = [cell.strip() for cell in re.split(r'(?<!\\)\|', text.strip().strip('|'))]
+        row['links'] = re.findall(r'https?://[^\s|<>\])]+', text)
+        items.append(row)
+    if selected:
+        result['body'] = '\n'.join(row['text'] for row in items)
+        result['selection'] = True
+    result['items'] = items
 
 def bounds(value):
     if re.fullmatch('[1-9][0-9]{0,18}(-[1-9][0-9]{0,18})?', value):

@@ -28,6 +28,7 @@ def pages(commands):
                               ('space-polls', 'list proposals since joining a space, newest first'),
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
+                              ('records', 'mutually published collaboration summaries'),
                               ('cooperation', 'attempts I shared with a member, either role; no profile required'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
@@ -58,7 +59,7 @@ def pages(commands):
                             help='continue this exact query on this device')
         if action == 'restrictions':
             page.add_argument('--ruling-id', default=argparse.SUPPRESS, help='select one decision and its appeal')
-        if action in ('cooperation', 'work-links'):
+        if action in ('cooperation', 'work-links', 'records'):
             page.add_argument('member_id')
         if action in ('article-relations', 'discussion-links'):
             page.add_argument('article_id')
@@ -108,6 +109,7 @@ def pages(commands):
             page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,
                               help='list IDs, senders, times, labels and reply links without reading message bodies')
             target = page.add_mutually_exclusive_group()
+            target.add_argument('--thread', dest='thread_id', default=argparse.SUPPRESS, help='all replies in this thread')
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
             target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                 help='my existing DM with this member ID; does not mark read')

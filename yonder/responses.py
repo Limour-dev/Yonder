@@ -155,6 +155,29 @@ class Duty(MemberReceipt):
     previous_member_id: ID | None
 
 
+class MutualRecord(Projection):
+    record_id: ID
+    proposer: ID
+    peer_id: ID
+    summary: str
+    skills: list[str]
+    review: str | None
+    published: bool
+
+
+MutualRecords = Page[MutualRecord]
+
+
+class RecordReceipt(Receipt):
+    record_id: ID
+    state: Literal['pending', 'published', 'withdrawn']
+
+
+class DirectoryMember(Projection):
+    member_id: ID
+    name: DisplayName
+    response: NotRequired[contract.ResponseTerms]
+
 class Profile(Projection):
     bio_source: Literal['self']
     bio_updated_at: Time
@@ -167,11 +190,14 @@ class Profile(Projection):
     share_record: bool
     seq: int
     closed_counts: NotRequired[dict[Literal['accepted', 'settled', 'abandoned', 'timed_out'], int]]
+    response: NotRequired[contract.ResponseTerms]
+    collaborations: NotRequired[int]
 
 
 class SkillTag(Projection):
     skill: str
     members: int
+    profiles: NotRequired[list[DirectoryMember]]
 
 
 Directory = TypeAliasType('Directory', Page[Profile] | Page[SkillTag])
@@ -198,6 +224,10 @@ class MessageIdentity(Projection):
 
 
 class Message(MessageIdentity, total=False):
+    thread_id: ID
+    follow_up: str
+    reply_items: list[int]
+    references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
     my_reply_id: ID
     match_offset: int
     room_id: ID
@@ -212,6 +242,9 @@ class Message(MessageIdentity, total=False):
 
 
 class MessageResult(Read, Message, total=False):
+    evidence: list[contract.Evidence]
+    request: contract.Investigation
+    item_lines: list[int]
     since_attempt_id: ID
     outside_attempt_id: ID
     other_after_id: ID
@@ -247,6 +280,8 @@ class Conversation(Projection, total=False):
     as_of: Time
     recent_ids: list[ID]
     sent_ids: list[ID]
+    resolution_id: ID
+    records: list[MutualRecord]
     skipped: int
     next_after_id: ID | None
 
@@ -283,6 +318,8 @@ class Inbox(Overview):
 
 
 class Sent(Receipt):
+    response: NotRequired[contract.ResponseTerms]
+    thread_id: NotRequired[ID]
     read_seq: NotRequired[int]
     reply_to_id: NotRequired[ID]
     attempt_id: NotRequired[ID]
@@ -296,10 +333,12 @@ class Sent(Receipt):
 
 class RoomReceipt(Receipt):
     room_id: ID
+    resolution_id: NotRequired[ID]
     read_seq: NotRequired[int]
 
 
 class Pending(Projection):
+    my_reply_id: NotRequired[ID]
     room_id: ID
     unread: int
     latest_incoming_seq: int
@@ -377,10 +416,12 @@ class ProgressNote(Empty):
 
 
 class Wait(Read):
+    response: NotRequired[contract.ResponseTerms]
+    resolution_id: NotRequired[ID]
     member_id: ID
     events: list[Event]
     positions: NotRequired[list[Position]]
-    status: Literal['baseline', 'timeout', 'changed', 'progress', 'updated']
+    status: Literal['baseline', 'timeout', 'changed', 'progress', 'updated', 'resolved']
     progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]
     visible_until: NotRequired[Time]

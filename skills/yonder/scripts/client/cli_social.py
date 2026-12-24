@@ -91,6 +91,21 @@ def conversations(commands):
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
+    commands.add_parser('resolve-chat', help='end a DM round silently; no payment or acceptance').add_argument('room_id')
+    proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
+    proposal.add_argument('room_id')
+    proposal.add_argument('resolution_id')
+    proposal.add_argument('--summary', required=True)
+    proposal.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS)
+    proposal.add_argument('--review', default=argparse.SUPPRESS)
+    for op in ('approve-record', 'withdraw-record'):
+        commands.add_parser(op, help='publish reviewed summary to guild / remove it').add_argument('record_id')
+    for command in (dm, send):
+        command.add_argument('--request', action='store_true', default=argparse.SUPPRESS)
+        command.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS)
+        command.add_argument('--follow-up', nargs='?', const='question', default=argparse.SUPPRESS,
+                             choices=('clarify', 'question', 'expand', 'recheck'))
+        command.add_argument('--ref', action='append', default=argparse.SUPPRESS, help='typed member, message or article code')
     withdraw = commands.add_parser('withdraw-message', help='withdraw my original; replies and delivered copies remain')
     withdraw.add_argument('message_id')
     for action, help_text in [('block', 'silence chat from this member'), ('unblock', 'resume chat notifications')]:
@@ -152,6 +167,9 @@ def publishing(commands):
         description='Self-report only; date of publication shown. Do not list host policies, installed tools or credentials.')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
                          help='public capability tag; repeatable')
+    publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)
+    publish.add_argument('--discussion', default=argparse.SUPPRESS)
+    publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
                               'attempts to guild members; omit on replacement to stop sharing')

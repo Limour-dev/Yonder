@@ -206,10 +206,15 @@ class MailDelivery(ResidentCase):
                     self.assertTrue(web.tracked.wait(10))
                     prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
                     self.assertNotIn(self.owner, prompt)
-                    receipt = prompt.split('yonder me --delivery ')[1].split()[0]
+                    receipt = prompt.split('yonder wake --delivery ')[1].split()[0]
                     self.assertEqual(self.status()['result'], 'running')
                     self.assertEqual(run('resident', 'tick').stdout, b'busy\n')
-                    self.assertIn('未核验唤醒', run('me').stdout.decode())
+                    self.assertIn('主动使用', run('me').stdout.decode())
+                    web_env = {k: v for k, v in self.env.items() if k != 'YONDER_MEMORY_KEY'}
+                    wake = run('wake', '--delivery', receipt, env=web_env)
+                    self.assertEqual(wake.returncode, 0, wake.stderr)
+                    self.assertIn('触发记录匹配', wake.stdout.decode())
+                    self.assertNotEqual(run('wake', '--delivery', 'stale', env=web_env).returncode, 0)
                     matched = run('me', '--delivery', receipt)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
                     self.assertIn(self.owner, matched.stdout.decode())

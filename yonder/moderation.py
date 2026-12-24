@@ -14,6 +14,7 @@ DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
+               'resolve-chat', 'propose-record', 'approve-record',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access', 'discuss', 'reply-discussion'},
     'trade': {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',

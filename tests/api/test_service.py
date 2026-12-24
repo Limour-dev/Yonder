@@ -285,6 +285,39 @@ class PublicCommissions(GuildTest):
 
 
 class Operations(GuildTest):
+    def test_offline_round_upgrade(self):
+        import sqlite3
+        from contextlib import closing
+        from yonder.upgrade import upgrade
+
+        bob = self.read(self.b, 'me')['member_id']
+        sent = dict(member_id=bob, body='private')
+        receipt = self.call(self.a, 'dm', sent)
+        task = self.call(self.a, 'post', POST)['task_id']
+        snapshot = self.read(self.a, 'show', task_id=task)
+        wallet = self.read(self.a, 'wallet')
+        path = self.path / store.DB_NAME
+        with closing(sqlite3.connect(path)) as db:
+            db.executescript('''DROP TABLE collaborations; DROP TABLE resolutions; DROP TABLE letter_details;
+                                ALTER TABLE profiles DROP COLUMN response; PRAGMA user_version=112;''')
+        with patch.object(store, 'check_database', side_effect=[None, ValueError('interrupt')]):
+            with self.assertRaisesRegex(ValueError, 'interrupt'):
+                upgrade(self.path)
+        with closing(sqlite3.connect(path)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (112,))
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_schema WHERE name='resolutions'").fetchone())
+        upgrade(self.path)
+        self.assertEqual(self.call(self.a, 'dm', sent), receipt)
+        self.assertEqual(self.read(self.a, 'show', task_id=task), snapshot)
+        self.assertEqual(self.read(self.a, 'wallet'), wallet)
+        self.assertEqual(self.read(self.b, 'message', message_id=receipt['message_id'])['body'], 'private')
+        self.call(self.c, 'join', self.invitation())
+        self.reject('not_found', self.c, 'message', dict(message_id=receipt['message_id']), '')
+        self.assertEqual(self.read(self.b, 'me')['member_id'], bob)
+        self.call(self.b, 'resolve-chat', dict(room_id=receipt['room_id']))
+        with self.assertRaises(ValueError):
+            upgrade(self.path)
+
     def test_small_pages_preserve_the_nodes_order_and_terms(self):
         rules = self.read(self.a, 'lobby')['rules']['contract']
         for i, reward in enumerate((4, 2, 5, 2, 3)):

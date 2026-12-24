@@ -13,7 +13,7 @@ from .common import encode
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 112  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 113  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 1
 CONTRACT_RULES = 1
 

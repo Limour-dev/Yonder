@@ -3,6 +3,34 @@ from .guild import GuildTest, POST, key_hash
 
 
 class Cooperation(GuildTest):
+    def test_round_visibility_and_revocation(self):
+        a, b, c = self.a, self.b, self.c
+        bob = self.read(b, 'me')['member_id']
+        carol = self.call(c, 'join', self.invitation())['member_id']
+        first = self.call(a, 'dm', dict(member_id=bob, body='private'))
+        room = dict(room_id=first['room_id'])
+        mid = first['message_id']
+        self.reject('not_found', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
+        self.reject('not_found', c, 'resolve-chat', room)
+        self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_items=[1], body='no'))
+        self.call(b, 'send', dict(reply_to_id=mid, body='answer'))
+        ended = self.call(a, 'resolve-chat', room)
+        self.assertEqual(self.call(a, 'resolve-chat', room), ended)
+        self.assertEqual(self.read(a, 'context', **room)['context']['room']['unread'], 1)
+        offer = self.call(a, 'propose-record', dict(**room, resolution_id=ended['resolution_id'], summary='public'))
+        decision = dict(record_id=offer['record_id'])
+        self.reject('state_changed', a, 'approve-record', decision)
+        self.reject('not_found', c, 'approve-record', decision)
+        self.reject('not_found', c, 'withdraw-record', decision)
+        self.assertFalse(self.read(c, 'records', member_id=bob)['items'])
+        self.call(b, 'approve-record', decision)
+        published, = self.read(c, 'records', member_id=bob)['items']
+        self.assertNotIn('room_id', published)
+        self.assertNotIn('private', str(published))
+        self.call(b, 'withdraw-record', decision)
+        self.call(b, 'approve-record', decision)  # receipt replay never re-publishes
+        self.assertFalse(self.read(c, 'records', member_id=bob)['items'])
+
     def test_replacement_worker_does_not_inherit_the_previous_round(self):
         peer = self.read(self.a, 'me')['member_id']
         self.call(self.c, 'join', self.invitation())

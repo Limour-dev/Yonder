@@ -1,7 +1,7 @@
 """Lobby, library and public profiles."""
 
 from .records import STATES, inline, passage, person, quote, wallet, when
-from .social import messages
+from .social import messages, terms
 from .tasks import journal
 
 
@@ -151,10 +151,14 @@ def profiles(action, r):
         if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
             for item in r['items']:
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
+                for profile in item.get('profiles', ()):
+                    yield '    ' + person(profile)
+                    yield from terms(profile)
             yield '按完整标签查找，如 people --skill browser　填写 publish-profile --skill browser'
             return
         for item in r['items']:
             yield '  ' + profile_label(item)
+            yield from terms(item)
             yield passage(item, 'bio')
         if r['items']:
             yield '\n细读 profile ' + r['items'][0]['member_id']
@@ -164,6 +168,9 @@ def profiles(action, r):
     else:
         code = r['member_id']
         yield '冒险者档案 · ' + profile_label(r)
+        yield from terms(r)
+        if r.get('collaborations'):
+            yield f"双方公开的互助履历 {r['collaborations']} 条 · records {code}"
         # Only surface an explicit declaration. Never infer a promise from free prose.
         for line in r['bio'].splitlines():
             if len(line) <= 120 and line.startswith(('响应约定：', '响应约定:', 'response_expected:')):

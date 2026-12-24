@@ -1,6 +1,7 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
+from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
 from http.client import HTTPException
@@ -53,6 +54,10 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_pages.pages(commands)
     cli_tasks.contracts(commands)
     desk.commands(commands)
+    commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
+    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'progress', 'message', 'messages', 'context',
+                 'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
+        commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
     # These writes derive their retry key from the request or a local file.
     automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
@@ -75,14 +80,14 @@ def export_text(result, output):
     output.flush()
     return 200, {}
 
-def run(data, *, view='json', after_output=None, text_output=None):
+def run(data, *, view='json', after_output=None, text_output=None, resources=None):
     try:
-        return execute(data.copy(), view, after_output, text_output)
+        return execute(data.copy(), view, after_output, text_output, resources)
     except cli_request.InvalidRequest as err:
         return 400, err.result
 
 
-def execute(data, view, after_output, text_output):
+def execute(data, view, after_output, text_output, resources):
     business, compact = view == 'scene', view == 'brief'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
@@ -146,6 +151,14 @@ def execute(data, view, after_output, text_output):
                     refs.expand(link, action)
                     field = 'draft_sources' if 'draft_id' in link else 'citations'
                     data.setdefault(field, []).append(link)
+            for code in data.pop('ref', ()):
+                kind = code[1:2] if code.startswith('@') else code[:1]
+                field = {'M': 'message_id', 'U': 'member_id', 'D': 'article_id'}.get(kind)
+                if not field:
+                    raise brief.WrongType
+                ref = {field: code}
+                refs.expand(ref, action)
+                data.setdefault('references', []).append(ref)
             refs.expand(data, action)
             if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)
@@ -178,24 +191,24 @@ def execute(data, view, after_output, text_output):
         # Never pass transfer data through short codes or receipt rendering.
         return relay_client.run(member, port, origin, public, data)
 
-    if action == 'me':
+    if action in ('me', 'wake'):
         account = data.pop('account', False)
         delivery = data.pop('delivery', None)
 
     def finish(reply):
         status, result = reply
         if status == 200 and action == 'wake':
-            if 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
-                if not cli_credentials.wake_matches(home, result, None):
-                    return 403, dict(error='wake_owner_mismatch', hint='投递未匹配；停止处理并核对 me')
-                result['matched'] = True
-                result['trigger'] = os.getenv('YONDER_WAKE_REASON')
+            if delivery is not None or 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
+                if not cli_credentials.verify_trigger(home, result, delivery, member, send):
+                    return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
             if business:
                 rooms = desk.bookmarks(home, refs.scope)
                 if rooms is None:
                     result['sheet_error'] = True
                 elif rooms:
                     result['sheet_room_ids'] = rooms
+        if status == 200 and action in ('wake', 'dm') and (business or view == 'structured'):
+            result.update(wait_client.available(home, refs.scope))
         if status == 200 and action == 'inbox' and business:
             wait_client.describe(home, refs.scope, result['items'])
         if status == 200 and business and action == 'me':
@@ -205,6 +218,13 @@ def execute(data, view, after_output, text_output):
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
             cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
+        if status == 200 and view == 'structured':
+            if page:
+                page(result.get('next_before'))
+            try:
+                return status, refs.shorten(result, action)
+            except (OSError, ValueError):
+                return status, result | dict(warning='reference cache unavailable; using full IDs')
         if status == 200 and 'context' in result and not business:
             return status, result | {'context': refs.unread_detail(result['context'])}
         if (business or compact) and status == 200:
@@ -277,15 +297,27 @@ def execute(data, view, after_output, text_output):
     lines = data.pop('lines', None)
     if action == 'message':
         outline = data.pop('outline', False)
-        if lines is not None or outline:
+        selected = data.pop('items', None)
+        if selected is not None and (not selected or lines):
+            return 400, dict(error='invalid_items', hint='--items 03,24 without --lines')
+        if selected or view == 'structured':
+            data['index_items'] = True
+        if lines is not None or outline or data.get('index_items'):
             status, result = send(member, action, data, '')
             if status != 200:
                 return status, result
-            desk.passage(result, lines, outline)
+            if data.get('index_items'):
+                desk.indexed(result, selected)
+            if lines or outline:
+                desk.passage(result, lines, outline)
             if text_output is not None:
                 return export_text(result, text_output)
             return finish((status, result))
     evidence = data.pop('evidence', False)
+    if 'reply_items' in data:
+        data['reply_items'] = desk.ordinals(data['reply_items'])
+    if 'accepts_follow_up' in data:
+        data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
     if action == 'publish-profile' and 'skills' in data:
         tags = [tag for arg in data['skills'] for tag in arg.replace(',', ' ').replace('，', ' ').split()]
         if not tags:
@@ -293,8 +325,12 @@ def execute(data, view, after_output, text_output):
         data['skills'] = list(dict.fromkeys(tags))
     raw = None
     if cli_request.needs_input(action, data):
-        if evidence:
-            raw = desk.evidence(read_input(sys.stdin.buffer))
+        if data.pop('request', False):
+            if evidence:
+                return 400, dict(error='invalid_fields', hint='choose --request or --evidence')
+            raw = desk.investigation(read_input(sys.stdin.buffer), data)
+        elif evidence:
+            raw = desk.evidence(read_input(sys.stdin.buffer), data if action in ('dm', 'send') else None)
         else:
             raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
         if lines is not None:
@@ -343,6 +379,9 @@ def execute(data, view, after_output, text_output):
                 result['auto_read'] = True
         return finish((status, result))
     if action == 'wait':
+        if resources is not None and wait_client.reads_rooms(data):
+            for room in data['room_ids']:
+                resources.enter_context(wait_client.foreground(home, room))
         session = wait_client.WaitSession(member, port, origin, public)
         callbacks = [] if after_output is None else after_output
         status, result = wait_client.wait(session, home, refs.scope, data, callbacks)
@@ -388,16 +427,25 @@ def execute(data, view, after_output, text_output):
 
 
 def main(scene=None, parser_class=argparse.ArgumentParser):
+    with ExitStack() as resources:
+        return command(scene, parser_class, resources)
+
+
+def command(scene, parser_class, resources):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
+    if data.pop('output_format', None):
+        view = 'structured'
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action in ('draft', 'message', 'sheet') and data.pop('text')
+    if text and view == 'structured':
+        parser.error('choose --format json or --text')
     after_output = []
     try:
-        status, result = run(data, view=view,
+        status, result = run(data, view=view, resources=resources,
                              after_output=after_output, text_output=sys.stdout.buffer if text else None)
     except StateConflict as err:
         status = 1
@@ -411,6 +459,8 @@ def main(scene=None, parser_class=argparse.ArgumentParser):
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
+    if view == 'structured':
+        result = cli_output.structured(action, status, result)
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     if not (text and status == 200):
         try:

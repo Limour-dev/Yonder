@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from . import originals
+from . import correspondence, originals
 from .attempts import closed_counts, cooperation
 from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, uid
@@ -18,7 +18,9 @@ HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_t
              FROM letters m WHERE m.room_id=?'''
 # Select the page and its references before spending any reply space on originals.
 MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.attempt_id,m.reply_to_id,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes'''
+                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes,
+                           (SELECT header FROM letter_details WHERE message_id=m.message_id) header,
+                           (SELECT thread_id FROM letter_details WHERE message_id=m.message_id) thread_id'''
 MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                    WHERE m.room_id=?'''
 MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
@@ -29,7 +31,7 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
                    (SELECT count(*) FROM unread_mail m WHERE m.room_id=p.room_id AND m.member_id=p.member_id) unread
             {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
-                     p.share_record,'self' bio_source,e.created_at bio_updated_at
+                     p.response,p.share_record,'self' bio_source,e.created_at bio_updated_at
               FROM profiles p JOIN events e ON e.id=p.bio_id
               LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
@@ -42,6 +44,10 @@ def message(row):
     item = dict(row)
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
+    if header := item.pop('header', None):
+        item.update(json.loads(header))
+    if item.get('thread_id') is None:
+        item.pop('thread_id', None)
     for field in ('attempt_id', 'reply_to_id'):
         if item[field] is None:
             del item[field]
@@ -111,6 +117,7 @@ def preview(db, actor, now, limit):
         if len(pending) < 5:
             pending.append(dict(room_id=room, unread=count, latest_incoming_seq=last,
                                 message_id=message_id, sender=sender))
+            my_reply(db, actor, room, pending[-1])
     if counts['dm']:
         result['dm_event'] = digest.hexdigest()
     return result
@@ -194,7 +201,7 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
     peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
     return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
                 unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
-                recent_ids=recent, sent_ids=sent)
+                recent_ids=recent, sent_ids=sent, **correspondence.private(db, room_id))
 
 
 def find_dm(db, actor, peer):
@@ -215,9 +222,18 @@ def attempt_context(db, actor, attempt_id):
 
 
 
+def round_state(db, room, peer):
+    result = correspondence.current(db, room)
+    row = db.execute('SELECT response FROM profiles WHERE member_id=?', (peer,)).fetchone()
+    if row and row[0]:
+        result['response'] = json.loads(row[0])
+    return result
+
 def profile_fields(row):
     item = dict(row)
     item['share_record'] = bool(item['share_record'])
+    if terms := item.pop('response'):
+        item['response'] = json.loads(terms)
     if tags := json.loads(item.pop('skills')):
         item['skills'] = tags
     return item
@@ -249,6 +265,8 @@ def directory(db, data, now):
 
 
 def query(db, actor, action, data, now, page):
+    if action == 'records':
+        return correspondence.directory(db, data, page)
     if action == 'context':
         return dict(context=dm_context(db, actor, data['room_id'], now, after=data.get('after_id')))
     if action == 'cooperation':
@@ -262,6 +280,10 @@ def query(db, actor, action, data, now, page):
         if not row:
             raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
         profile = profile_fields(row)
+        count, = db.execute('SELECT count(*) FROM collaborations WHERE published AND (proposer=? OR peer_id=?)',
+                            (row['member_id'], row['member_id'])).fetchone()
+        if count:
+            profile['collaborations'] = count
         if profile['share_record']:
             profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
         if data.get('preview'):
@@ -273,11 +295,19 @@ def query(db, actor, action, data, now, page):
             if 'keyword' in data or 'skill' in data:
                 raise Problem('invalid_fields', 'list tags without a profile filter')
             tags = {}
-            for row in db.execute('SELECT skills FROM profiles'):
-                for tag in {s.casefold() for s in json.loads(row[0])}:
+            small = {}
+            for row in db.execute(PROFILES + ' ORDER BY p.seq DESC', (now,)):
+                profile = profile_fields(row)
+                member = {k: profile[k] for k in ('member_id', 'name', 'response') if k in profile}
+                for tag in {s.casefold() for s in profile.get('skills', ())}:
                     tags[tag] = tags.get(tag, 0) + 1
+                    if tags[tag] <= 3:
+                        small.setdefault(tag, []).append(member)
+                    else:
+                        small.pop(tag, None)
             start, size = data['before'], page_size(data)
-            items = [dict(skill=k, members=tags[k]) for k in sorted(tags)[start:start + size]]
+            items = [dict(skill=k, members=tags[k], **({'profiles': small[k]} if k in small else {}))
+                     for k in sorted(tags)[start:start + size]]
             return dict(items=items, next_before=start + size if start + size < len(tags) else None)
         return directory(db, data, now)
     before = data.get('before', 0)
@@ -342,7 +372,16 @@ def query(db, actor, action, data, now, page):
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
         my_reply(db, actor, room_id, item)
+        if data.get('index_items'):
+            item['item_lines'] = list(correspondence.item_lines(db, item['message_id']))
+        attachment = db.execute('SELECT attachment FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
+        if attachment:
+            item.update(json.loads(attachment[0]))
         return scope | {'room_id': room_id} | originals.detail(db, item)
+    if thread := data.get('thread_id'):
+        if any(k in data for k in ('room_id', 'member_id', 'reply_to_id')) or attempt or sent or received:
+            raise Problem('invalid_fields', 'thread selects its own conversation')
+        room_id = message_room(db, actor, thread)
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=not attempt)
@@ -379,6 +418,11 @@ def query(db, actor, action, data, now, page):
     elif attempt:
         sql += ' AND m.attempt_id=?'
         params.append(attempt)
+    if thread:
+        find_message(db, room_id, thread, now)
+        sql += ' AND (m.message_id=? OR m.message_id IN (SELECT message_id FROM letter_details WHERE thread_id=?))'
+        params.extend([correspondence.root(db, thread)] * 2)
+        scope['filtered'] = True
     if 'sender_id' in data:
         sql += ' AND m.sender=?'
         params.append(data['sender_id'])
@@ -438,12 +482,15 @@ def create_room(db, actor, others, title=None):
 
 
 def mutate(db, actor, action, data, event, now):
+    if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
+        return correspondence.mutate(db, actor, action, data, event)
     if action == 'withdraw-message':
         mid = data['message_id']
         message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
         if not message:
             raise Problem('not_found', 'choose a message you sent', 404)
         if db.execute('DELETE FROM originals WHERE event_id=?', (mid,)).rowcount:
+            db.execute('DELETE FROM letter_details WHERE message_id=?', (mid,))
             db.changed(Source.ROOM, message['room_id'])
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
@@ -469,6 +516,8 @@ def mutate(db, actor, action, data, event, now):
                       bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
                       share_record=excluded.share_record''',
                    (actor, event, size, json.dumps(data.get('skills', [])), record))
+        terms = {k: data[k] for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
+        db.execute('UPDATE profiles SET response=? WHERE member_id=?', (json.dumps(terms) if terms else None, actor))
         return actor, {'member_id': actor, 'published': True, 'share_record': record}
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
@@ -524,6 +573,9 @@ def mutate(db, actor, action, data, event, now):
     db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room_id)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
+    receipt.update(correspondence.annotate(db, room_id, event, data))
+    if action == 'dm':
+        receipt.update(round_state(db, room_id, data['member_id']))
     if 'message_ids' in data:
         receipt['read_seq'] = read_seq
     return room_id, receipt | {key: data[key] for key in ('attempt_id', 'reply_to_id') if key in data}

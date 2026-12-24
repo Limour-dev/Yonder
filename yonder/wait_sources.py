@@ -172,6 +172,14 @@ def desk(call, notes, room, result):
     if db.execute('SELECT 1 FROM chat_blocks WHERE (member_id=? AND sender=?) OR (member_id=? AND sender=?)',
                   (actor, peer, peer, actor)).fetchone():
         return
+    state = social.round_state(db, room, peer)
+    resolution = state.pop('resolution_id', None)
+    result.update(state)
+    if resolution and data.get('watch_resolution'):
+        result['resolution_id'] = resolution
+        if not result['events']:
+            result['status'] = 'resolved'
+        return
     if last and last[1] > now - 300_000 and db.execute(
             'SELECT 1 FROM letters WHERE room_id=? AND seq=?', (room, seq)).fetchone():
         result['recent_letter'] = True
@@ -217,6 +225,8 @@ def transient(call, notes):
         elif event := task_change(db, actor, source):
             events.append(event)
     result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    if data.get('watch_resolution') and 'progress_after' not in data:
+        raise Problem('invalid_fields', 'watch resolution with one room and progress_after')
     if 'progress_after' in data:
         sources = data.get('sources', [])
         if len(sources) != 1 or 'room_id' not in sources[0]:

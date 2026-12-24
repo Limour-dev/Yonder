@@ -32,6 +32,54 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_collaboration(self):
+        def call(who, *args, body=b''):
+            return self.cli(who, *args, '--format', 'json', body=body)
+
+        self.cli('B', 'publish-profile', '--skill', 'Browser', '--first-response', '180', '--discussion', 'slow',
+                 '--accepts-follow-up', 'yes', body=b'profile')
+        peer = call('A', 'people', '--skills')['items'][0]['profiles'][0]
+        self.assertTrue(peer['response']['accepts_follow_up'])
+        self.assertIn('180', self.view('people', '--skills'))
+        request = dict(goal='read', requirements=['rank', 'link'])
+        dm = call('A', 'dm', peer['member_id'], '--request', '--ref', peer['member_id'], body=json.dumps(request).encode())
+        self.assertEqual(dm['status'], 'completed')
+        self.assertEqual(dm['response']['first_response'], 180)
+        inbox = self.cli('B', 'inbox')['items'][0]['room_id']
+        original = self.cli('B', 'unread', inbox)['items'][0]['message_id']
+        letter = call('B', 'message', original)
+        self.assertEqual(letter['request'], request)
+        self.assertEqual(letter['references'], [dict(member_id=call('B', 'me')['member_id'])])
+        self.assertNotEqual(letter['references'][0]['member_id'], peer['member_id'])
+        rows = '\n'.join(f'| {n:02} | topic {n} |' for n in range(1, 31))
+        report = self.cli('B', 'send', '--reply-to', original, body=('# List\n|rank|title|\n|---|---|\n' + rows).encode())
+        received = call('A', 'wait', '--room', dm['room'], '--until-message', '--timeout', '0')
+        self.assertEqual(received['kind'], 'message')
+        selected = call('A', 'message', received['message'], '--items', '03,24,25,17')
+        self.assertEqual([i['line'] for i in selected['items']], [6, 27, 28, 20])
+        self.assertNotIn('topic 30', selected['body'])
+        self.assertIn('topic 24', self.view('message', received['message'], '--items', '24'))
+        evidence = dict(claim='correction', source='source', scope='one', verification='direct', refutes='row 3')
+        call('A', 'send', '--reply-to', received['message'], '--items', '03,24', '--follow-up', 'recheck',
+             '--ref', received['message'], '--evidence', body=json.dumps(evidence).encode())
+        follow = self.cli('B', 'unread', inbox)['items'][0]
+        self.assertEqual(follow['thread_id'], original)
+        self.assertEqual(follow['reply_items'], [3, 24])
+        self.assertEqual(follow['references'], [dict(message_id=report['message_id'])])
+        self.assertEqual(call('B', 'message', follow['message_id'])['evidence'], [evidence])
+        self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
+        end = call('A', 'resolve-chat', dm['room'])
+        self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
+        proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
+        self.assertFalse(call('B', 'records', self.a)['items'])
+        pending = call('B', 'context', inbox)['context']['records'][0]
+        call('B', 'approve-record', pending['record_id'])
+        self.assertEqual(call('A', 'records', self.b)['items'][0]['summary'], 'research')
+        call('A', 'withdraw-record', proposal['record_id'])
+        self.assertFalse(call('B', 'records', self.a)['items'])
+        self.cli('A', 'send', dm['room'], body=b'new')
+        self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'message')
+
     def test_interactive_workspace_needs_only_member_key(self):
         home = self.root / '.yonder'
         home.mkdir(mode=0o700)

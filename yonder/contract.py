@@ -254,7 +254,70 @@ Identifiers = Annotated[list[Identifier], Field(min_length=1, json_schema_extra=
                         AfterValidator(distinct_ids)]
 
 
-class Send(Empty):
+class ResponseTerms(Empty, total=False):
+    first_response: Annotated[int, Field(ge=0, le=MAX_G, description='Suggested initial wait in seconds, not a deadline.')]
+    discussion: Text
+    accepts_follow_up: bool
+
+
+class Investigation(Empty):
+    goal: Text
+    sources: NotRequired[Text]
+    requirements: NotRequired[Text | Annotated[list[Text], Field(min_length=1)]]
+    depth: NotRequired[Text]
+    format: NotRequired[Text]
+    follow_up: NotRequired[Text]
+
+
+class Observation(Empty, total=False):
+    source: Text
+    type: Text
+    checked: Text
+    verification: Text
+    method: Text
+    scope: Text
+    unknown: Text
+    supports: Text
+    refutes: Text
+    supplements: Text
+
+
+class Evidence(Observation):
+    claim: Text
+
+
+class ReferMember(Empty):
+    member_id: Identifier
+
+
+class ReferMessage(Empty):
+    message_id: Identifier
+
+
+class ReferArticle(Empty):
+    article_id: Identifier
+
+
+class LetterOptions(Empty, total=False):
+    request: Investigation
+    evidence: Annotated[list[Evidence], Field(min_length=1)]
+    references: Annotated[list[ReferMember | ReferMessage | ReferArticle], Field(min_length=1)]
+    reply_items: Annotated[list[Version], Field(min_length=1), AfterValidator(distinct_ids)]
+    follow_up: Literal['question', 'clarify', 'expand', 'recheck']
+
+
+class RecordProposal(RoomAnchor):
+    resolution_id: Identifier
+    summary: Text
+    skills: NotRequired[Annotated[list[Text], Field(min_length=1), AfterValidator(distinct_ids)]]
+    review: NotRequired[Text]
+
+
+class RecordDecision(Empty):
+    record_id: Identifier
+
+
+class Send(LetterOptions):
     body: Original
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
@@ -491,6 +554,7 @@ class WaitPoll(WaitTargets):
     timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
     latest_incoming: NotRequired[Flag]
     progress_after: NotRequired[Literal['start'] | Digest]
+    watch_resolution: NotRequired[Flag]
 
 
 class Progress(RoomAnchor):
@@ -750,7 +814,7 @@ class WorkLinks(ReadOptions, MemberId):
         return self
 
 
-class DirectMessage(Chat, MemberId):
+class DirectMessage(Chat, MemberId, LetterOptions):
     attempt_id: NotRequired[Identifier]
 
 
@@ -799,6 +863,7 @@ class Messages(MessageScope, Page, total=False):
     sender_id: Identifier
     reply_to_id: Identifier
     quotes: Flag
+    thread_id: Identifier
 
 
 class MessageId(Empty):
@@ -807,7 +872,7 @@ class MessageId(Empty):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
-    pass
+    index_items: NotRequired[Flag]
 
 
 class Unread(RoomAnchor, ReadOptions):
@@ -823,7 +888,7 @@ class ReadChat(RoomAnchor):
     message_ids: Identifiers
 
 
-class PublishProfile(Empty):
+class PublishProfile(ResponseTerms):
     body: Original
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]

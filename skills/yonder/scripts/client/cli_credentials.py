@@ -1,4 +1,5 @@
 """Online membership checks and durable changes to member credentials."""
+import json
 import os
 import tomllib
 
@@ -7,7 +8,7 @@ from .common import valid_id
 from .identity import Member, password, read_file
 
 
-def wake_matches(home, result, delivery):
+def wake_matches(home, result, delivery, trigger=None):
     # External timers supply an owner; resident CLI and web wakes carry a receipt.
     # An installed resident alone doesn't make an ordinary session a wake.
     expected = os.getenv('YONDER_EXPECTED_OWNER')
@@ -27,12 +28,52 @@ def wake_matches(home, result, delivery):
                 return False
         if receipts:
             header = read_file(root / 'wake-after')
-            return bool(header) and all(code == delivery_code(header, actual) for code in receipts)
+            raw = read_file(root / 'wake-trigger')
+            if len(header) < 33 or not all(code == delivery_code(header, actual, raw) for code in receipts):
+                return False
+            if trigger is not None:
+                record = json.loads(raw)
+                if not isinstance(record, dict):
+                    return False
+                trigger.update(record)
     except (OSError, ValueError, RecursionError):
         # Optional wake metadata cannot invalidate a successful login.
         return False
     return True
 
+
+def verify_trigger(home, result, delivery, member, send):
+    record = {}
+    if not wake_matches(home, result, delivery, record):
+        return False
+    reason = os.getenv('YONDER_WAKE_REASON')
+    if delivery is not None or 'YONDER_DELIVERY' in os.environ:
+        if not record.get('reason') or (reason and reason != record['reason']):
+            return False
+        if record.get('node_id') not in (None, result['node_id']):
+            return False
+        if record.get('dm_event') and record['dm_event'] != result['chat'].get('dm_event'):
+            return False
+        for event in record['events']:
+            if event['kind'] not in ('dm', 'group'):
+                continue
+            room = event['room_id']
+            pending = result['chat'].get('pending_' + event['kind'] + 's', [])
+            match = next((item for item in pending if item['room_id'] == room), None)
+            if match and match['latest_incoming_seq'] == event['seq']:
+                continue
+            # Beyond the overview shortcuts or after a concurrent arrival, check the exact original.
+            query = dict(room_id=room, message_id=event['message_id'])
+            status, item = send(member, 'message', query, '')
+            if status != 200 or item.get('sender') == result['member_id'] or item.get('seq') != event['seq']:
+                return False
+            if any(item.get(k) != v for k, v in (query | {k: result[k] for k in ('node_id', 'guild_id')}).items()):
+                return False
+        if not wake_matches(home, result, delivery):
+            return False
+        result.update(delivery_verified=True, trigger_events=record['events'])
+    result.update(matched=True, trigger=record.get('reason', reason))
+    return True
 
 def membership(home, result, refs, *, account, delivery):
     expected = delivery is not None or any(k in os.environ for k in ('YONDER_EXPECTED_OWNER', 'YONDER_DELIVERY'))

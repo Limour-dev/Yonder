@@ -1,5 +1,5 @@
 """Resumable CLI notifications. Keep session credentials out of local cursors and output."""
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 import json
 from math import ceil
 import os
@@ -29,6 +29,8 @@ def command(commands):
     for source in ('room', 'space', 'task'):
         parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                             metavar=source.upper() + '_ID', help='repeatable')
+    parser.add_argument('--until-message', '--follow', action='store_true', default=False,
+                        help='wait through progress in one room, up to the same deadline')
     parser.add_argument('--timeout', type=int, help='total seconds; default adaptive; 0 checks once')
     progress = commands.add_parser('progress', help='replace a five-minute DM note from stdin; no mail or wake')
     progress.add_argument('room_id')
@@ -200,6 +202,11 @@ def valid_poll(result, query):
                 not isinstance(note['until'], str) or not re.fullmatch('[0-9a-f]{64}', note['revision'])):
             return False
     expected = 'changed' if events else 'progress' if 'progress' in result else 'timeout'
+    if 'resolution_id' in result:
+        if not query.get('watch_resolution') or not valid_id(result['resolution_id']):
+            return False
+        if not events:
+            expected = 'resolved'
     if result['status'] != expected:
         return False
     seen = set()
@@ -310,6 +317,34 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     return status, result
 
 
+@contextmanager
+def foreground(home, room, *, probe=False):
+    """Same-home hint for the POSIX resident. Process exit releases it, even before read marks."""
+    if os.name != 'posix' or not valid_id(room) or not (home / 'resident').is_dir():
+        yield False
+        return
+    import fcntl
+    path = home / ('waiting-' + digest(room))
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CREAT, 0o600)
+    except OSError:
+        yield False  # Never suppress a wake if we cannot establish an active reader.
+        return
+    try:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if probe else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield probe
+        else:
+            yield False
+    finally:
+        os.close(fd)
+
+
+def active_reader(home, room):
+    with foreground(home, room, probe=True) as active:
+        return active
+
 def reads_rooms(data):
     return bool(data.get('room_ids')) and not any(data.get(k) for k in (
         'events_only', 'reply_to_id', 'reset'))
@@ -349,6 +384,8 @@ def wait(session, home, scope, data, after_output=None):
             sources[key] = {field: ref}
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
+    if data.get('until_message') and not (reads_rooms(data) and len(sources) == 1):
+        return 400, dict(error='invalid_fields', hint='--until-message requires a single ordinary --room wait')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -380,6 +417,7 @@ class Budget:
     def adjust(self, db, delta):
         db.execute('UPDATE spent SET ms=ms+? WHERE scope=? AND token=?', (delta, self.scope, self.token))
         spent, = db.execute('SELECT ms FROM spent WHERE scope=? AND token=?', (self.scope, self.token)).fetchone()
+        self.spent = spent
         self.remaining = max(0, self.limit - spent) // 1000
 
     def settle(self, elapsed):
@@ -387,6 +425,16 @@ class Budget:
             with private_database(self.path) as db:
                 self.adjust(db, elapsed - self.held)
 
+
+def available(home, scope):
+    if 'YONDER_WAIT_BUDGET' not in os.environ:
+        return {}
+    budget = Budget(home, scope)
+    try:
+        budget.reserve(0)
+        return dict(remaining_seconds=budget.remaining, cumulative_ms=budget.spent)
+    except (ValueError, OSError):
+        return dict(budget_error=True)
 
 class Turn:
     """Ordinary mail has no local cursor. Remember only whose room, pace and last shown progress."""
@@ -421,9 +469,33 @@ class Turn:
     def read(self, db):
         return db.execute('SELECT owner,revision,until,seconds FROM turns WHERE scope=? AND room=?', self.key).fetchone()
 
-    def receive(self, session, deadline, after_output):
+    def receive(self, session, deadline, after_output, follow=False, start=None):
         session.owner = self.owner
-        status, result = session.poll(self.query, deadline)
+        if 'progress_after' in self.query:
+            self.query['watch_resolution'] = True
+        notes = []
+        delay = .5
+        while True:
+            try:
+                status, result = session.poll(self.query, deadline)
+            except TransportError as exc:
+                if not follow or not exc.transient or monotonic() + delay >= deadline:
+                    raise
+                sleep(delay)
+                delay = min(4, delay * 2)
+                continue
+            if not follow or status != 200 or result.get('status') != 'progress':
+                break
+            now = monotonic()
+            note = result.pop('progress')
+            notes.append(dict(kind='progress', text=note['text'], elapsed_ms=ceil((now-start)*1000),
+                              remaining_ms=max(0, int((deadline-now)*1000))))
+            self.query['progress_after'] = note['revision']
+            if now >= deadline:
+                result['status'] = 'timeout'
+                break
+        if notes:
+            result = result | dict(progress_log=notes)
         if status != 200 or 'progress_after' not in self.query:
             return status, result
         revision = result.get('progress', {}).get('revision', self.query['progress_after'])
@@ -455,7 +527,9 @@ def timed_wait(session, home, scope, data, sources, after_output):
         scope += b':reply:' + data['reply_to_id'].encode()
     try:
         turn = Turn(home, scope, data['room_ids']) if direct else None
-        seconds = budget.reserve(requested if requested is not None else turn.seconds if turn else 30)
+        follow = data.get('until_message', False)
+        target = requested if requested is not None else 240 if follow else turn.seconds if turn else 30
+        seconds = budget.reserve(target)
     except ValueError:
         return 400, dict(error='invalid_wait_budget', hint='host: supply seconds and a unique YONDER_WAIT_SCOPE per session')
     except OSError:
@@ -465,7 +539,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
     with closing(session):
         try:
             if turn:
-                status, result = turn.receive(session, deadline, after_output)
+                status, result = turn.receive(session, deadline, after_output, follow, start)
             else:
                 tracked = [k for k, source in sources.items() if not reading or 'room_id' not in source]
                 cache = Positions(home, scope, tracked)
@@ -487,6 +561,15 @@ def timed_wait(session, home, scope, data, sources, after_output):
     receipt = dict(elapsed_ms=elapsed, wait_seconds=seconds)
     if budget.remaining is not None:
         receipt['remaining_seconds'] = budget.remaining
+        receipt.update(cumulative_ms=budget.spent, remaining_ms=max(0, budget.limit-budget.spent))
+    else:
+        receipt.update(cumulative_ms=elapsed, remaining_ms=None)
+    kind = result.get('status') if status == 200 else 'error'
+    if kind == 'timeout' and budget.remaining == 0 and target > 0:
+        kind = 'budget_exhausted'
+    if kind == 'changed':
+        kind = 'message' if 'message_id' in result['events'][0] else 'change'
+    receipt['kind'] = kind
     if status == 200:
         receipt['mode'] = 'unread' if reading else 'notifications'
         if direct and len(sources) == 1:

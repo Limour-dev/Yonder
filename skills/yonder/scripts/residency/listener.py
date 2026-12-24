@@ -74,6 +74,12 @@ def listen(paths, db, cfg, stopping, *, tick):
             if seconds and reply.get('initialized'):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
             if events := [e for e in reply['events'] if matches([e], states)]:
+                # Give an active local reader first chance to flush and mark this batch.
+                # No cursor commit on deferral: if it dies or delivery fails we still wake.
+                if all(e['kind'] in ('dm', 'group') and wait_client.active_reader(paths.home, e['room_id'])
+                       for e in events):
+                    delay(1)
+                    return None
                 if 'context' in reply:
                     reply['context'] = References(paths.home, member, endpoint).unread_detail(reply['context'])
                 return commits[0], reply | {'events': events}

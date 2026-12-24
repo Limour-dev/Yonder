@@ -116,6 +116,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         if current != decision:
             return current if current in ('web_busy', 'web_unknown') else 'idle'
     grant = options['env'].get('YONDER_WAKE_CONTEXT') if data is not None else None
+    snapshot = {}
     if refresh is not None:
         # The final poll delivers events and permitted mail from one snapshot.
         delivery = {} if data is not None else None
@@ -168,14 +169,22 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     if not claimed.rowcount:
         return 'idle'
     header = clock.request_header(token)
-    options['env']['YONDER_DELIVERY'] = delivery_code(header, cfg['owner'])
-    with request.open('xb') as stream:
-        stream.write(header)
+    # Bind only verified routing metadata, never preloaded letters or memory, to this one delivery.
+    trigger = json.dumps(dict(reason=plan.trigger, events=snapshot.get('events', []),
+                              dm_event=snapshot.get('chat', {}).get('dm_event'), node_id=snapshot.get('node_id'))).encode()
+    options['env']['YONDER_DELIVERY'] = delivery_code(header, cfg['owner'], trigger)
+    record = root / 'wake-trigger'
+    record.unlink(missing_ok=True)
     try:
+        with record.open('xb') as stream:
+            stream.write(trigger)
+        with request.open('xb') as stream:
+            stream.write(header)
         result, code, _ = harness.session(db, options, cfg['timeout'], stopping, initial=initial)
         delay = clock.appointment(request, cfg, token) if result == 'ok' else None
     finally:
         request.unlink(missing_ok=True)
+        record.unlink(missing_ok=True)
     end = int(time.time())
     due, early = policy.next_due(charge.due, end, delay)
     with db:
@@ -249,6 +258,7 @@ def dispatch(args, paths, db, stopping):
             return listener.listen(paths, db, settings.config(root), stopping, tick=tick)
         if action == 'recover':
             (root / 'wake-after').unlink(missing_ok=True)
+            (root / 'wake-trigger').unlink(missing_ok=True)
             with db:
                 db.execute('UPDATE clock SET result=5, paused=1 WHERE result IN (1,2,3)')
             return 0

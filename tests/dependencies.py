@@ -22,7 +22,7 @@ GROUPS = {
     'membership': 'members names moderation',
     'library': 'library discussion_inbox guest_library',
     'memory': 'memory',
-    'social': 'social',
+    'social': 'social correspondence',
     'cooperation': 'spaces manuscripts polls',
     'realtime': 'relay wait_sources',
     'tasks': 'contracts board opportunities attempts statements task_state delegation transitions',
@@ -32,7 +32,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation projection contract awards responses sessions',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
-    'lifecycle': 'genesis ownership inspection',
+    'lifecycle': 'genesis ownership inspection upgrade',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
@@ -67,7 +67,7 @@ PORTS = {
         'social': 'preview dm_context',
     },
     'relay': {'moderation': 'enforce'},
-    'wait_sources': {'social': 'membership preview dm_context', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
+    'wait_sources': {'social': 'membership preview dm_context round_state', 'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
     'polls': {'social': 'membership'},
     'social': {'attempts': 'closed_counts cooperation'},
     'board': {'names': 'display', 'arbitration': 'describe details', 'disputes': 'dispute_details',

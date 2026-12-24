@@ -136,7 +136,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 94), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 98), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -797,3 +797,33 @@ CREATE VIEW unread_mail AS
     WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     );
+
+-- Collaboration metadata follows the original's visibility and withdrawal.
+ALTER TABLE profiles ADD COLUMN response TEXT;
+CREATE TABLE letter_details (
+    message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
+    thread_id INTEGER REFERENCES messages(message_id),
+    header TEXT NOT NULL,
+    attachment TEXT NOT NULL
+) STRICT;
+CREATE INDEX letter_threads ON letter_details(thread_id);
+CREATE TABLE resolutions (
+    resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    room_id INTEGER NOT NULL,
+    seq INTEGER NOT NULL,
+    FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq),
+    UNIQUE(room_id,seq)
+) STRICT;
+CREATE TABLE collaborations (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    resolution_id INTEGER NOT NULL UNIQUE REFERENCES resolutions(resolution_id),
+    proposer INTEGER NOT NULL REFERENCES members(id),
+    peer_id INTEGER NOT NULL REFERENCES members(id),
+    summary TEXT NOT NULL,
+    skills TEXT NOT NULL,
+    review TEXT,
+    published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0,1))
+) STRICT;
+CREATE INDEX collaborations_by_author ON collaborations(proposer, published, seq);
+CREATE INDEX collaborations_by_peer ON collaborations(peer_id, published, seq);

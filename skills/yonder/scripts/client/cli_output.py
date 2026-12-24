@@ -2,6 +2,41 @@
 from .common import WRITES, encode
 
 
+def structured(action, status, result):
+    """Business vocabulary is independent of diagnostic and transport output."""
+    out = result.copy()
+    if action == 'wait':
+        if status != 200:
+            out['kind'] = 'error'
+        if result.get('room_id'):
+            out['room'] = result['room_id']
+            for note in out.get('progress_log', ()):
+                note['room'] = out['room']
+        if result.get('progress'):
+            out['text'] = result['progress']['text']
+        if result.get('events') and len(result['events']) == 1:
+            event = result['events'][0]
+            if 'room_id' in event:
+                out['room'] = event['room_id']
+            if 'message_id' in event:
+                out['message'] = event['message_id']
+    elif action == 'message' and status == 200:
+        out.update(id=result['message_id'], room=result['room_id'], reply_to=result.get('reply_to_id'))
+        out.setdefault('evidence', [])
+        out.setdefault('sections', result.get('outline', []))
+        out.setdefault('references', [])
+    elif action in ('me', 'wake') and status == 200:
+        out['mode'] = 'wake' if 'matched' in result else 'active'
+        out['authenticated'] = True
+    elif action in WRITES or action == 'progress':
+        uncertain = status == 1 or status >= 500
+        out.update(status='completed' if status == 200 else 'uncertain' if uncertain else 'rejected',
+                   resumed=result.get('resumed', False), durable=action != 'progress')
+        for key in ('message', 'room', 'space'):
+            if key + '_id' in result:
+                out[key] = result[key + '_id']
+    return out
+
 def output(action, result, view, scene):
     text = scene(action, result, detail=view == 'detail') if scene and action != 'relay' and view in ('scene', 'detail') else None
     return (text.encode() if text is not None else encode(result)) + b'\n'
