@@ -79,7 +79,7 @@ def lines(action, r):
         yield from rules(r['rules'])
     elif action in ('me', 'join'):
         if action == 'me':
-            yield '身份匹配。' if r['matched'] else '已登录，未指定预期身份，未核验。'
+            yield '已登录。'
             if not r.get('account'):
                 return
         else:
@@ -288,4 +288,6 @@ def render(action, result, *, detail=False):
         text = '已接续上次请求，不是新操作。\n' + text
     if result.get('warning'):
         text += '\n\n短码簿不可用，这次显示完整编号。'
+    if action == 'me' and result.get('matched'):
+        text += '\n身份匹配。'
     return text

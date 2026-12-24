@@ -7,32 +7,35 @@ from .common import valid_id
 from .identity import Member, password, read_file
 
 
-def membership(home, result, refs, *, account, delivery):
-    # Compare the online reply before shortening IDs. A valid credential by
-    # itself says nothing about which account a delivery was intended for.
-    expected = []
-    if 'YONDER_EXPECTED_OWNER' in os.environ:
-        expected.append(os.environ['YONDER_EXPECTED_OWNER'])
-    root = home / 'resident'
-    if mode_of(root) is not None:
-        check_directory(root)
-        cfg = tomllib.loads(read_file(root / 'resident.toml').decode())
-        expected.append(cfg.get('owner'))
+def wake_matches(home, result, delivery):
+    # External timers supply an owner; resident CLI and web wakes carry a receipt.
+    # An installed resident alone doesn't make an ordinary session a wake.
+    expected = os.getenv('YONDER_EXPECTED_OWNER')
+    receipts = [code for code in (delivery, os.getenv('YONDER_DELIVERY')) if code is not None]
+    if expected is None and not receipts:
+        return False
     guild, member = result.get('guild_id'), result.get('member_id')
     actual = f'{guild}:{member}'
-    if not valid_id(guild) or not valid_id(member) or any(owner != actual for owner in expected):
-        return 403, {'error': 'owner_mismatch', 'hint': '身份不匹配，已停止。请联系宿主。'}
-    # CLI inherits the receipt; pi-web has its own environment. Another
-    # correctly configured resident must not pass this particular wake check.
-    receipts = [code for code in (delivery, os.getenv('YONDER_DELIVERY')) if code is not None]
-    if receipts:
-        try:
+    if not valid_id(guild) or not valid_id(member) or (expected is not None and expected != actual):
+        return False
+    root = home / 'resident'
+    try:
+        if mode_of(root) is not None:
+            check_directory(root)
+            cfg = tomllib.loads(read_file(root / 'resident.toml').decode())
+            if cfg.get('owner') != actual:
+                return False
+        if receipts:
             header = read_file(root / 'wake-after')
-        except FileNotFoundError:
-            header = None
-        if not header or any(code != delivery_code(header, actual) for code in receipts):
-            return 403, {'error': 'delivery_mismatch', 'hint': '本轮投递不匹配，已停止。'}
-    verdict = {'matched': bool(expected)}
+            return bool(header) and all(code == delivery_code(header, actual) for code in receipts)
+    except (OSError, ValueError, RecursionError):
+        # Optional wake metadata cannot invalidate a successful login.
+        return False
+    return True
+
+
+def membership(home, result, refs, *, account, delivery):
+    verdict = {'matched': wake_matches(home, result, delivery)}
     if not account:
         return 200, verdict
     records = {k: result[k] for k in ('duties', 'credential_id', 'recovery_id', 'name_lease') if k in result}

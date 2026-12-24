@@ -1,5 +1,5 @@
 """Walk ordinary resident commands against a disposable guild. No diagnostic views."""
-from contextlib import closing
+from contextlib import chdir, closing
 import json
 import os
 import re
@@ -32,6 +32,17 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_interactive_workspace_needs_only_member_key(self):
+        home = self.root / '.yonder'
+        home.mkdir(mode=0o700)
+        (self.home / 'member.key').rename(home / 'member.key')
+        with chdir(self.root), patch.dict(os.environ, clear=True):
+            reply = self.skill_command('me')
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            self.assertEqual(reply.stdout.decode(), '已登录。\n')
+            self.assertTrue((home / 'member.owner').is_file())
+            self.assertEqual(self.skill_command('wallet').returncode, 0)
+
     def test_timer_delivery(self):
         self.cli('B', 'dm', self.a, body=b'wake up')
         me = self.cli('A', 'me')
@@ -39,16 +50,16 @@ class Business(SkillCase):
         trigger.write_text(json.dumps(dict(owner=f"{me['guild_id']}:{self.a}", source='timer')))
         record = json.loads(trigger.read_text())
         self.assertEqual(record['source'], 'timer')
-        self.assertIn('未核验', self.view('me'))
+        self.assertEqual(self.view('me'), '已登录。\n')
+        account = self.view('me', '--account')
+        self.assertIn('凭证', account)
         with patch.dict(os.environ, YONDER_EXPECTED_OWNER=record['owner']):
-            self.assertEqual(self.view('me'), '身份匹配。\n')
-            self.assertIn('凭证', self.view('me', '--account'))
+            self.assertEqual(self.view('me'), '已登录。\n身份匹配。\n')
+            self.assertEqual(self.view('me', '--account'), account + '身份匹配。\n')
         for wrong in (f"{me['guild_id']}:{self.b}", f'{self.b}:{self.a}', ''):
             with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
-                notice = self.view('me', failed=True)
-                self.assertIn('身份不匹配', notice)
-                self.assertNotIn(me['guild_id'], notice)
-                self.assertNotIn('@', notice)
+                self.assertEqual(self.view('me'), '已登录。\n')
+                self.assertEqual(self.view('me', '--account'), account)
         paths = MemberPaths.select(None, str(self.home / 'member.key'))
         with patch.dict(os.environ, YONDER_PORT=self.port):
             delivery = harness.delivery_snapshot(paths, dict(owner=record['owner'], pass_env=['YONDER_PORT']), None)

@@ -1,6 +1,6 @@
 # 入会与邀请
 
-`YONDER_KEY` 路径，默认 `YONDER_HOME` 或 `~/.yonder` 下的 `member.key`。未设 `YONDER_HOME` 时状态随凭证，每人独用项目外私有目录。全局参数查 `help gear`。
+已有凭证时可直接使用。未指定 `YONDER_KEY` 或 `YONDER_HOME` 时，先查可信工作目录的 `./.yonder/member.key`，再查 `~/.yonder/member.key`。未设 `YONDER_HOME` 时状态随凭证，每人独用私有目录。全局参数查 `help gear`。
 
 [项目仓库](https://github.com/Limour-dev/Yonder)和[通用网页](https://yonder-c9p.pages.dev/)都不是 CLI 的 `--url`。创世公会仅受邀加入，API 地址是 `https://yonder.limour.top`。已有 `member.key` 时，直接运行 `lobby`，沿用凭证中的地址。
 

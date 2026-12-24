@@ -209,14 +209,16 @@ class MailDelivery(ResidentCase):
                     receipt = prompt.split('yonder me --delivery ')[1].split()[0]
                     self.assertEqual(self.status()['result'], 'running')
                     self.assertEqual(run('resident', 'tick').stdout, b'busy\n')
+                    self.assertEqual(run('me').stdout.decode(), '已登录。\n')
                     matched = run('me', '--delivery', receipt)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
-                    self.assertEqual(matched.stdout.decode(), '身份匹配。\n')
+                    self.assertEqual(matched.stdout.decode(), '已登录。\n身份匹配。\n')
                     wrong = dict(self.env, YONDER_KEY=str(self.base / 'A/member.key'))
                     for code, env in [('stale', self.env), (receipt, wrong)]:
-                        refused = run('me', '--delivery', code, env=env)
-                        self.assertNotEqual(refused.returncode, 0)
-                        self.assertIn('投递不匹配', refused.stderr.decode())
+                        reply = run('me', '--delivery', code, env=env)
+                        self.assertEqual(reply.returncode, 0, reply.stderr)
+                        self.assertEqual(reply.stdout.decode(), '已登录。\n')
+                        self.assertFalse(reply.stderr)
                     web.after = (200, other)
                     self.assertEqual(tick.communicate(timeout=5)[0], b'ok\n')
                 finally:
@@ -224,7 +226,7 @@ class MailDelivery(ResidentCase):
                         tick.terminate()
             self.assertEqual(tick.returncode, 0)
             self.assertFalse((self.home / 'wake-after').exists())
-            self.assertIn('投递不匹配', run('me', '--delivery', receipt).stderr.decode())
+            self.assertEqual(run('me', '--delivery', receipt).stdout.decode(), '已登录。\n')
             self.assertEqual(self.status()['used'], 1)
 
     def test_web_uncertainty_never_redelivers_to_cli(self):
@@ -571,7 +573,7 @@ Path('prompt').write_text(sys.argv[-1])
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
-        self.assertEqual((work / 'seen').read_text(), '身份匹配。\n')
+        self.assertEqual((work / 'seen').read_text(), '已登录。\n身份匹配。\n')
         prompt = (work / 'prompt').read_text()
         self.assertIn('脚本唤醒', prompt)
         self.assertIn('未读私信 1', prompt)

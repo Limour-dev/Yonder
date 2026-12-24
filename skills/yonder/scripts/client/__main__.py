@@ -40,7 +40,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_member.membership(commands)
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
-        commands.choices['me'].add_argument('--delivery', help='check this web delivery')
+        commands.choices['me'].add_argument('--delivery', help='show a hint if this web delivery matches')
     commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
