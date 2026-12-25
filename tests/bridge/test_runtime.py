@@ -30,6 +30,11 @@ class Letters(unittest.TestCase):
             result = protocol.reply(json.dumps(ADD | {'arguments': args}), calculator)
             self.assertEqual(result['error'], 'result_too_large')
 
+    def test_missing_letter_refreshes_inbox_but_bad_credentials_stop(self):
+        for op in ('send', 'download-unread'):
+            self.assertTrue(runtime.Rejected(op, 404, {'error': 'not_found'}).retry)
+            self.assertFalse(runtime.Rejected(op, 401, {'error': 'unauthorized'}).retry)
+
     def test_continuation_and_retry(self):
         client = Mock()
         inbox = {'items': [{'kind': 'group', 'unread': 1}], 'next_before': 'p1.ab'}

@@ -5,7 +5,6 @@ from functools import partial
 import json
 import os
 from pathlib import Path
-import sqlite3
 import subprocess
 import sys
 from unittest.mock import patch
@@ -35,7 +34,7 @@ def crash_writer():
     wal = directory / (store.DB_NAME + '-wal')
     app = server.GuildServer(directory)
 
-    class CrashWriter(sqlite3.Connection):
+    class CrashWriter(store.Connection):
         def commit(db):
             if not hasattr(db, 'first_size'):
                 # Keep the first receipt exclusively in the WAL. Force dirty pages
@@ -66,7 +65,7 @@ def crash_writer():
             await app.outcome(*second)
         raise AssertionError('writer returned instead of exiting at commit')
 
-    with (patch.object(sqlite3, 'connect', partial(sqlite3.connect, factory=CrashWriter)),
+    with (patch.object(store, 'Connection', CrashWriter),
           patch.object(server, 'execute', partial(service.execute, clock=lambda: NOW)),
           patch.object(server, 'expire_due', partial(transitions.expire_due, clock=lambda: DUE))):
         asyncio.run(exercise())

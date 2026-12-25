@@ -90,6 +90,7 @@ class GuildServer:
                     return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
                 return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source,
+                                               connection=self.worker.reader() if OPERATIONS[action].reads_mail else None,
                                                notes=self.endpoints.waits.notes if not source else None)
         except Problem:
             raise

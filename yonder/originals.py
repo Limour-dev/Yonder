@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
-from . import parameters
+from . import mailbox, parameters
 from .common import encode
 from .store import Problem, connect
 
@@ -28,6 +28,7 @@ class Source:
     event: int
     start: int
     size: int
+    mailbox: str | None = None
 
     @property
     def name(self):
@@ -37,7 +38,10 @@ class Source:
         # One short read per block: slow receivers cannot pin a WAL snapshot.
         offset = self.start + position
         with connect(directory, readonly=True) as db:
-            row = db.execute('SELECT content FROM originals WHERE event_id=? AND offset=?',
+            if self.mailbox:
+                db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
+            schema = 'live' if self.mailbox else 'main'
+            row = db.execute(f'SELECT content FROM {schema}.originals WHERE event_id=? AND offset=?',
                              (self.event, offset - offset % BLOCK)).fetchone()
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
@@ -58,6 +62,8 @@ def project(db, result, wanted=None):
         if isinstance(value, Source):
             if wanted == value.name:
                 selected = value
+                if db.mailbox and db.execute('SELECT 1 FROM live.messages WHERE message_id=?', (value.event,)).fetchone():
+                    selected = Source(value.event, value.start, value.size, db.mailbox)
             if wanted is None and value.size <= remaining:
                 remaining -= value.size
                 return portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
@@ -158,7 +164,9 @@ def save(db, event, body, *, prefix=b''):
         raw += source.read(BLOCK - len(raw))
         if not raw:
             break
-        db.execute('INSERT INTO originals VALUES (?,?,?)', (event, size, raw))
+        if db.temporary and size + len(raw) > mailbox.MAX_BYTES:
+            raise Problem(*mailbox.FULL)
+        db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,?,?)', (event, size, raw))
         size += len(raw)
     return size
 

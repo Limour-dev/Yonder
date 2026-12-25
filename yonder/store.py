@@ -64,12 +64,16 @@ def guard_publications(db):
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 
+class Connection(sqlite3.Connection):
+    mailbox = None  # Only the node's live connections attach a temporary mailbox.
+
+
 @contextmanager
 def connect(directory: Path, *, readonly=False):
     path = directory / DB_NAME
     mode = 'ro' if readonly else 'rw'
     uri = path.resolve().as_uri() + '?mode=' + mode
-    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
+    with closing(sqlite3.connect(uri, uri=True, isolation_level=None, factory=Connection)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')

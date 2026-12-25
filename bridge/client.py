@@ -26,6 +26,10 @@ class Rejected(Exception):
     def __init__(self, operation, status, error):
         super().__init__(f'{operation}: HTTP {status} {error.get("error", "unexpected response")}')
         self.retry = status >= 500 or status == 429 or error.get('recovery') in ('retry', 'refresh', 'unavailable')
+        # A temporary letter may disappear between listing, downloading and replying.
+        # The serve loop polls the inbox afresh rather than retrying a stale ID.
+        if operation in ('send', 'download-unread') and status == 404 and error.get('error') == 'not_found':
+            self.retry = True
 
 
 class Client:

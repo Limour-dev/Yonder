@@ -20,9 +20,15 @@ class Transaction:
         self._db = db
         self._on_commit = on_commit
         self._changes = set()
+        self.mailbox = db.mailbox
+        self.temporary = False
         self.execute = db.execute
         self.executemany = db.executemany
         self.execute('BEGIN IMMEDIATE')
+
+    @property
+    def schema(self):
+        return 'live' if self.temporary else 'main'
 
     def changed(self, source: Source, ref: int | None):
         # Never retain a body, receipt or request data across the thread boundary.

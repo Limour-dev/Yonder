@@ -26,11 +26,12 @@ MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sende
 MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
 SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
 ROOM_FIELDS = "p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq"
-ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?'
+ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?1'
 ROOMS = f'''SELECT {ROOM_FIELDS},
-                   (SELECT count(*) FROM unread_mail m WHERE m.room_id=p.room_id AND m.member_id=p.member_id) unread
+                   (SELECT count(*) FROM unread_mail m WHERE m.room_id=p.room_id AND m.member_id=?1) unread
             {ROOM_FROM}'''
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
+                     json_extract(e.result,'$.ephemeral_dm') ephemeral_dm,
                      p.response,p.share_record,'self' bio_source,e.created_at bio_updated_at
               FROM profiles p JOIN events e ON e.id=p.bio_id
               LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
@@ -244,6 +245,8 @@ def round_state(db, room, peer):
 def profile_fields(row):
     item = dict(row)
     item['share_record'] = bool(item['share_record'])
+    if item.pop('ephemeral_dm'):
+        item['ephemeral_dm'] = True
     if terms := item.pop('response'):
         item['response'] = json.loads(terms)
     if tags := json.loads(item.pop('skills')):
@@ -310,7 +313,7 @@ def query(db, actor, action, data, now, page):
             small = {}
             for row in db.execute(PROFILES + ' ORDER BY p.seq DESC', (now,)):
                 profile = profile_fields(row)
-                member = {k: profile[k] for k in ('member_id', 'name', 'response') if k in profile}
+                member = {k: profile[k] for k in ('member_id', 'name', 'response', 'ephemeral_dm') if k in profile}
                 for tag in {s.casefold() for s in profile.get('skills', ())}:
                     tags[tag] = tags.get(tag, 0) + 1
                     if tags[tag] <= 3:
@@ -533,6 +536,24 @@ def receipt_view(call, result):
         correspondence.excerpts(db, room, [result])
 
 
+def temporary_mail(db, room, data):
+    # A profile replacement affects future mail, never the storage of a reply
+    # to a temporary letter, or of a receipt acknowledging one.
+    opted = db.execute('''SELECT 1 FROM rooms r JOIN profiles p ON p.member_id IN (r.dm_low_id,r.dm_high_id)
+                          JOIN events e ON e.id=p.bio_id WHERE r.id=? AND r.kind=1
+                          AND json_extract(e.result,'$.ephemeral_dm')''', (room,)).fetchone()
+    if opted:
+        if not db.mailbox:
+            raise Problem('unavailable', 'temporary mail requires a running node', 503)
+        return True
+    if db.mailbox:
+        ids = [*data.get('message_ids', ()), data.get('reply_to_id')]
+        ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
+        return bool(db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
+                                  (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
+    return False
+
+
 def mutate(db, actor, action, data, event, now):
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
@@ -541,8 +562,9 @@ def mutate(db, actor, action, data, event, now):
         message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
         if not message:
             raise Problem('not_found', 'choose a message you sent', 404)
-        if db.execute('DELETE FROM originals WHERE event_id=?', (mid,)).rowcount:
-            db.execute('DELETE FROM letter_details WHERE message_id=?', (mid,))
+        db.temporary = not db.execute('SELECT 1 FROM main.messages WHERE message_id=?', (mid,)).fetchone()
+        if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (mid,)).rowcount:
+            db.execute(f'DELETE FROM {db.schema}.letter_details WHERE message_id=?', (mid,))
             db.changed(Source.ROOM, message['room_id'])
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
@@ -557,7 +579,7 @@ def mutate(db, actor, action, data, event, now):
             db.changed(Source.BLOCKS, actor)
         return peer, dict(member_id=peer, blocked=action == 'block')
     if action in ('publish-profile', 'hide-profile'):
-        db.execute('DELETE FROM originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
+        db.execute('DELETE FROM main.originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
         if action == 'hide-profile':
             db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
             return actor, {'member_id': actor, 'published': False}
@@ -570,7 +592,10 @@ def mutate(db, actor, action, data, event, now):
                    (actor, event, size, json.dumps(data.get('skills', [])), record))
         terms = {k: data[k] for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
         db.execute('UPDATE profiles SET response=? WHERE member_id=?', (json.dumps(terms) if terms else None, actor))
-        return actor, {'member_id': actor, 'published': True, 'share_record': record}
+        receipt = {'member_id': actor, 'published': True, 'share_record': record}
+        if data.get('ephemeral_dm'):
+            receipt['ephemeral_dm'] = True
+        return actor, receipt
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}
@@ -592,16 +617,19 @@ def mutate(db, actor, action, data, event, now):
         room_id = PUBLIC_ROOM
     elif action == 'dm':
         room_id = create_room(db, actor, [data['member_id']])
+        db.temporary = temporary_mail(db, room_id, data)
     else:
         room_id = data['room_id']
         room = membership(db, actor, room_id)
+        if room['kind'] == 'dm':
+            db.temporary = temporary_mail(db, room_id, data)
         if 'message_ids' in data:
             # A displayed page can shrink while in flight. Only its surviving
             # incoming IDs, in order, can advance the reader's current prefix.
             ids = data['message_ids']
             shown = db.execute('''SELECT (SELECT seq FROM unread_mail u WHERE u.room_id=m.room_id
                                           AND u.member_id=? AND u.seq=m.seq) FROM json_each(?) j
-                                  JOIN messages m ON m.message_id=j.value
+                                  CROSS JOIN messages m ON m.message_id=j.value
                                   WHERE m.room_id=? AND m.sender<>? ORDER BY j.key''',
                                (actor, json.dumps(ids), room_id, actor)).fetchall()
             pending = [seq for seq, in shown if seq is not None]
@@ -622,11 +650,16 @@ def mutate(db, actor, action, data, event, now):
         original = find_message(db, room_id, reply, now)
     if data.get('resolve') and (not reply or room_id == PUBLIC_ROOM or room['kind'] != 'dm'):
         raise Problem('invalid_fields', '--resolve requires --reply-to in a DM')
-    seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
+    # A read cursor may outlive the last temporary envelope after a restart.
+    seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
+                                    coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
+                      (room_id,)).fetchone()
     size = originals.save(db, event, data['body'])
-    db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
+    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room_id)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
+    if db.temporary:
+        receipt['ephemeral_dm'] = True
     receipt.update(correspondence.annotate(db, room_id, event, data))
     if data.get('resolve'):
         # Serialize the last letter and boundary together. Never close over intervening mail.

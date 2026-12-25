@@ -28,7 +28,7 @@ def directory(db, data, page):
 
 def current(db, room):
     row = db.execute('''SELECT resolution_id FROM resolutions WHERE room_id=? AND
-                        seq=(SELECT max(seq) FROM messages WHERE room_id=?)''', (room, room)).fetchone()
+                        seq=(SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1)''', (room, room)).fetchone()
     return dict(resolution_id=row[0]) if row else {}
 
 
@@ -70,14 +70,17 @@ def mutate(db, actor, action, data, event):
         raise Problem('not_found', 'round unavailable', 404)
     if action == 'resolve-chat':
         if not (state := current(db, room)):
-            db.execute('INSERT INTO resolutions SELECT ?,?,max(seq) FROM messages WHERE room_id=?', (event, room, room))
+            last = db.execute('SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
+            if not last or not db.execute('SELECT 1 FROM main.messages WHERE room_id=? AND seq=?', (room, last[0])).fetchone():
+                raise Problem('invalid_fields', 'only permanent letters can close a round')
+            db.execute('INSERT INTO resolutions VALUES (?,?,?)', (event, room, last[0]))
             db.changed(Source.ROOM, room)
             state = dict(resolution_id=event)
         return room, dict(room_id=room, **state)
 
     # Both parties must have contributed to this exact round. No excerpts or IDs of letters leave it.
     resolution = data['resolution_id']
-    eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN letters m USING(room_id)
+    eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN main.letters m USING(room_id)
                              WHERE r.room_id=? AND r.resolution_id=? AND m.attempt_id IS NULL AND m.seq<=r.seq
                              AND m.seq>coalesce((SELECT max(seq) FROM resolutions
                                                 WHERE room_id=r.room_id AND seq<r.seq),0)''', (room, resolution))
@@ -140,11 +143,11 @@ def round_view(db, room, result):
                                                 AND seq<r.seq),0),r.seq FROM resolutions r
                                WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
     scope = (room, start, end)
-    result['message_count'], = db.execute('SELECT count(*) FROM letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
-    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM letters m
+    result['message_count'], = db.execute('SELECT count(*) FROM main.letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
+    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM main.letters m
                          LEFT JOIN letter_details d USING(message_id)
                          WHERE m.room_id=? AND m.seq>? AND m.seq<=?
-                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM letters WHERE message_id=d.thread_id))
+                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM main.letters WHERE message_id=d.thread_id))
                          GROUP BY root ORDER BY max(m.seq) DESC LIMIT 6''', scope).fetchall()
     result['thread_ids'] = [mid for mid, in roots[:5]]
     if len(roots) > 5:
@@ -192,7 +195,7 @@ def annotate(db, room, event, data):
             raise Problem('not_found', 'check reference visibility in this conversation', 404)
     if reply or header or attachment:
         thread = root(db, reply) if reply else None
-        db.execute('INSERT INTO letter_details VALUES (?,?,?,?)',
+        db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)',
                    (event, thread, json.dumps(header), json.dumps(attachment)))
         if thread:
             return dict(thread_id=thread)

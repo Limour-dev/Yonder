@@ -135,12 +135,13 @@ function returnTaskButton({task_id, attempt_id}) {
   return back;
 }
 
-function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}, origin) {
+function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at, ephemeral_dm}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (bio_updated_at) {
     card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
     if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));
+    if (ephemeral_dm) card.append(text('small', '临时私信 · 往来信件仅存节点内存，请自行留存。'));
     if (bio_preview) {
       const open = text('button', '展开档案', 'quiet');
       open.onclick = () => run(async () => {
@@ -219,6 +220,7 @@ $('editBio').onclick = () => run(async () => {
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = profile?.bio ?? '';
   $('shareRecord').checked = Boolean(profile?.share_record);
+  $('ephemeralDm').checked = Boolean(profile?.ephemeral_dm);
   $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();
@@ -232,6 +234,7 @@ function publishProfile(event, profile) {
   const value = $('bio').value;
   const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
   if (share) data.share_record = true;
+  if ($('ephemeralDm').checked) data.ephemeral_dm = true;
   const tags = $('bioSkills').value.trim();
   if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
   run(() => write('publish-profile', data, async receipt => {
@@ -399,6 +402,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
       $('chatBody').value = '';
       selectReply(null);
       await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
+      if (receipt.ephemeral_dm) return '临时私信 · 节点重启或容量不足时会消失，请自行留存。';
     }));
   };
 }

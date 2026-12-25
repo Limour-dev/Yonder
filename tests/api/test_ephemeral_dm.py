@@ -1,0 +1,97 @@
+"""Live inbox semantics without per-letter rows in the guild database."""
+import unittest
+from unittest.mock import patch
+
+from yonder import mailbox, service
+from yonder.store import Problem, connect
+from yonder.writer import Writer
+
+from .guild import GuildTest
+
+
+class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        super().setUp()
+        self.peer = self.read(self.b, 'me')['member_id']
+        self.writer = Writer(self.path, lambda changes: None)
+        self.writer.clock = lambda: self.now
+        self.addCleanup(self.writer.shutdown)
+
+    async def write(self, actor, action, key='test', **data):
+        return await self.writer.run(service.invoke, actor, action, data, key)
+
+    def live(self, actor, action, source=None, **data):
+        return service.invoke(self.path, actor, action, data, clock=lambda: self.now,
+                              connection=self.writer.reader(), source=source)
+
+    def counts(self):
+        with connect(self.path, readonly=True) as db:
+            self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
+            return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
+                         for table in ('messages', 'originals', 'letter_details', 'events'))
+
+    async def test_live_only_both_directions_and_restart(self):
+        old = await self.write(self.a, 'dm', 'old', member_id=self.peer, body='keep')
+        room = old['room_id']
+        await self.write(self.b, 'publish-profile', body='station', ephemeral_dm=True)
+        self.assertTrue(self.live(self.a, 'profile', member_id=self.peer)['ephemeral_dm'])
+        before = self.counts()
+        sent = await self.write(self.a, 'send', room_id=room, body='question')
+        mid = sent['message_id']
+        reply = dict(body='result', reply_to_id=mid, message_ids=[old['message_id'], mid])
+        with self.assertRaisesRegex(Problem, 'unread_changed'):
+            await self.write(self.b, 'send', **(reply | dict(message_ids=[mid])))
+        answer = await self.write(self.b, 'send', **reply)
+        self.assertTrue(answer['ephemeral_dm'])
+        self.assertEqual(answer, await self.write(self.b, 'send', **reply))
+        with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
+            await self.write(self.b, 'send', **(reply | dict(body='changed')))
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
+        self.assertEqual(self.live(self.a, 'lobby')['chat']['unread']['dm'], 1)
+        items = self.live(self.a, 'context', room_id=room)['context']['items']
+        self.assertEqual([v['body'] for v in items], ['keep', 'question', 'result'])
+        await self.write(self.a, 'read-chat', room_id=room, message_ids=[answer['message_id']])
+        self.assertEqual(self.counts(), before)
+        await self.writer.dispatch(self.writer.discard)
+        page = self.live(self.a, 'messages', room_id=room)
+        self.assertEqual([item['body'] for item in page['items']], ['keep'])
+        again = await self.write(self.b, 'send', 'again', room_id=room, body='new')
+        self.assertTrue(again['ephemeral_dm'])
+        self.assertEqual(self.live(self.a, 'unread', room_id=room)['items'][0]['body'], 'new')
+        self.assertEqual(self.counts(), before)
+
+    async def test_download_eviction_and_opt_out(self):
+        await self.write(self.b, 'publish-profile', body='station', ephemeral_dm=True)
+        body = '字' * 30000
+        first = await self.write(self.a, 'dm', member_id=self.peer, body=body)
+        room = first['room_id']
+        spec = self.live(self.b, 'unread', room_id=room)['items'][0]['body']
+        source = self.live(self.b, 'unread', source=spec['source'], room_id=room)
+        raw = b''
+        while len(raw) < spec['size']:
+            raw += source.read(self.path, len(raw))
+        self.assertEqual(raw.decode(), body)
+        with patch.object(mailbox, 'MAX_RECEIPTS', 1):
+            last = await self.write(self.a, 'dm', 'last', member_id=self.peer, body='last')
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'message', message_id=first['message_id'])
+        with self.assertRaisesRegex(Problem, 'invalid_fields'):
+            await self.write(self.a, 'resolve-chat', room_id=room)
+        await self.write(self.b, 'hide-profile')
+        reply = await self.write(self.b, 'send', reply_to_id=last['message_id'], body='answer')
+        self.assertTrue(reply['ephemeral_dm'])
+        await self.write(self.b, 'withdraw-message', message_id=reply['message_id'])
+        self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
+        await self.write(self.a, 'send', room_id=room, body='permanent')
+        self.assertEqual([m['body'] for m in self.read(self.b, 'messages', room_id=room)['items']], ['permanent'])
+
+    async def test_other_audiences_stay_permanent(self):
+        await self.write(self.a, 'publish-profile', body='station', ephemeral_dm=True)
+        await self.write(self.a, 'dm', member_id=self.peer, body='temporary')
+        group = await self.write(self.b, 'group', member_ids=[self.read(self.a, 'me')['member_id']], title='group')
+        await self.write(self.a, 'send', room_id=group['room_id'], body='group')
+        await self.write(self.a, 'chat', body='public')
+        self.assertEqual(self.read(self.b, 'messages')['items'][0]['body'], 'public')
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 2)

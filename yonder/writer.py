@@ -7,6 +7,7 @@ from contextvars import copy_context
 from functools import partial
 import sqlite3
 
+from . import mailbox
 from .store import connect
 
 
@@ -18,6 +19,7 @@ class Writer:
         self.stack = ExitStack()
         self.db = None
         self.clock = None
+        self.mailbox = None
 
     async def run(self, fn, *args, **options):
         if self.clock is not None:
@@ -41,6 +43,7 @@ class Writer:
         try:
             if self.db is None:
                 self.db = self.stack.enter_context(connect(self.directory))
+                self.mailbox = mailbox.start(self.db)
             try:
                 yield self.db
             finally:
@@ -52,7 +55,15 @@ class Writer:
             self.discard()
             raise
 
+    @contextmanager
+    def reader(self):
+        with connect(self.directory, readonly=True) as db:
+            if uri := self.mailbox:
+                mailbox.attach(db, uri)
+            yield db
+
     def discard(self):
+        self.mailbox = None
         self.db = None
         self.stack.close()
 

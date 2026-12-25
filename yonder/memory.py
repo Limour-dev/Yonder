@@ -80,7 +80,7 @@ def mutate(db, actor, action, data, event, now):
                              (actor, previous or mid)).fetchone()
         if not removed:
             raise Problem(*MISSING)
-        db.execute('DELETE FROM originals WHERE event_id=?', (removed[0],))
+        db.execute('DELETE FROM main.originals WHERE event_id=?', (removed[0],))
         if action == 'forget-memory':
             return mid, dict(memory_id=mid, forgotten=True)
     source = data['ciphertext']

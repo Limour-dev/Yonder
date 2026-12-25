@@ -406,7 +406,7 @@ def mutate(db, actor, action, data, event, now):
                                 WHERE post_id=? AND author=? AND withdrawn_id IS NULL''', (event, post, actor))
         if not changed.rowcount:
             raise Problem('not_found', 'choose one of your visible discussion posts', 404)
-        db.execute('DELETE FROM originals WHERE event_id=?', (post,))
+        db.execute('DELETE FROM main.originals WHERE event_id=?', (post,))
         # Deliveries are indexed by reader, not by post. Invalidate discussion snapshots only.
         db.changed(Source.DISCUSSION, None)
         return post, dict(post_id=post, withdrawn=True)
@@ -436,7 +436,7 @@ def mutate(db, actor, action, data, event, now):
         deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, actor))
         if not deleted.rowcount:
             raise Problem(*MISSING)
-        db.execute('DELETE FROM originals WHERE event_id=?', (article,))
+        db.execute('DELETE FROM main.originals WHERE event_id=?', (article,))
         return article, {'article_id': article, 'published': False}
 
     return publish_article(db, actor, data, event, now)

@@ -33,6 +33,10 @@ class Operation:
     def readable(self):
         return self.access in (Access.READ, Access.WAIT)
 
+    @property
+    def reads_mail(self):
+        return self.owner in (social, dashboard, wait_sources)
+
     def metadata(self, action):
         return q.upload_input(action, self.input, self.upload)
 

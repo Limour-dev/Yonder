@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from . import originals
+from . import mailbox, originals
 from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
@@ -34,6 +34,9 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
             db = Transaction(db, on_commit)
         else:
             db.execute('BEGIN')
+            if db.mailbox:
+                # Pin the rollback-journal snapshot before the main WAL snapshot.
+                db.execute('SELECT 1 FROM live.receipts LIMIT 1').fetchone()
         now = epoch_ms(clock())
         actor, credential, registered = access.authenticate(db, fingerprint, action, data, now)
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
@@ -63,6 +66,9 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     scope = (call.actor, ACTION[call.action], call.key)
     prior = db.execute('''SELECT request_hash,result FROM events
                           WHERE actor=? AND action=? AND request_key=?''', scope).fetchone()
+    if not prior and db.mailbox:
+        prior = db.execute('''SELECT request_hash,result FROM live.receipts
+                              WHERE actor=? AND action=? AND request_key=?''', scope).fetchone()
     if prior:
         if prior['request_hash'] != request_hash:
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
@@ -76,9 +82,12 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     event = uid(db)
     obj, receipt = write(call, event)
     result = origin | receipt | {'event_id': event, 'at': now}
-    db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-               (event, call.actor, call.credential, ACTION[call.action], call.key, request_hash, obj, now,
-                encode(result).decode()))
+    if db.temporary:
+        mailbox.record(db, event, scope, request_hash, encode(result))
+    else:
+        db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+                   (event, call.actor, call.credential, ACTION[call.action], call.key, request_hash, obj, now,
+                    encode(result).decode()))
     # Live, access-dependent display fields never become part of the durable receipt.
     if receipt_view:
         receipt_view(call, result)
