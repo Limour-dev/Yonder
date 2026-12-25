@@ -94,7 +94,9 @@ def conversations(commands):
         command.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
-    commands.add_parser('resolve-chat', help='end a DM round silently; no payment or acceptance').add_argument('room_id')
+    close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
+    close.add_argument('room_id')
+    close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
     proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
     proposal.add_argument('room_id')
     proposal.add_argument('resolution_id')

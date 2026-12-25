@@ -65,8 +65,6 @@ def query(db, actor, action, data, now, page):
         return originals.detail(db, profile, ref='bio_id', field='bio')
     if action == 'people':
         if data.get('tags_only'):
-            if 'keyword' in data or 'skill' in data:
-                raise Problem('invalid_fields', 'list tags without a profile filter')
             tags = {}
             small = {}
             for row in db.execute(PROFILES + ' ORDER BY p.seq DESC', (now,)):
@@ -78,21 +76,29 @@ def query(db, actor, action, data, now, page):
                         small.setdefault(tag, []).append(member)
                     else:
                         small.pop(tag, None)
-            start, size = data['before'], page_size(data)
+            after, size = data['before'], page_size(data)
+            keys = sorted(k for k in tags if not after or k > after)
             items = [dict(skill=k, members=tags[k], **({'profiles': small[k]} if k in small else {}))
-                     for k in sorted(tags)[start:start + size]]
-            return dict(items=items, next_before=start + size if start + size < len(tags) else None)
+                     for k in keys[:size]]
+            return dict(items=items, next_before=keys[size - 1] if len(keys) > size else None)
         return directory(db, data, now)
 
 
 def mutate(db, actor, action, data, event, now):
-    db.execute('DELETE FROM main.originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
+    previous = db.execute('SELECT * FROM profiles WHERE member_id=?', (actor,)).fetchone()
+    record = data.get('share_record', False)
+    terms = data.get('response') or None
+    if previous:
+        if (action == 'publish-profile' and previous['share_record'] == record
+                and json.loads(previous['skills']) == data.get('skills', [])
+                and (json.loads(previous['response']) if previous['response'] else None) == terms
+                and originals.matches(db, previous['bio_id'], data['body'])):
+            return actor, dict(member_id=actor, published=True, share_record=record, unchanged=True)
+        db.execute('DELETE FROM main.originals WHERE event_id=?', (previous['bio_id'],))
     if action == 'hide-profile':
         db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
         return actor, {'member_id': actor, 'published': False}
     size = originals.save(db, event, data['body'])
-    record = data.get('share_record', False)
-    terms = {k: data[k] for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
     db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record,response)
                   VALUES (?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
                   bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,

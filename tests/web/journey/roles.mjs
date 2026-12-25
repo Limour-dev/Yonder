@@ -117,7 +117,7 @@ export async function tradeRoles({open, upload, click, check, evaluate, download
   await click('#accept');
   await check(`q('available').textContent === '500 G' && q('escrow').textContent === '0 G' && q('state').innerText === '已结算'`);
   assert.equal(cli(['wallet']).available_g, 1500);
-  assert.equal(cli(['me']).has_accepted_task, true);
+  assert.equal(cli(['lobby']).has_accepted_task, true);
   await check(`${navigation} && visible('detail') && !visible('ledger') && !visible('reviews') && visible('myJobs')`);
   await click('#reviews');
   await check(`q('reviews').textContent === '待验收与异议' && q('items').textContent.includes('暂无待验收')`);

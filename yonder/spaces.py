@@ -201,12 +201,12 @@ def discussion(db, space, data, page):
     if 'message_id' in data:
         position = locate(db, space, data['message_id'])
         row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return originals.detail(db, dict(row))
+        return originals.detail(db, dict(row), space=True)
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])
     result = page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
-    originals.fill(db, result['items'], preview=data.get('preview'))
+    originals.fill(db, result['items'], preview=data.get('preview'), space=True)
     return result
 
 

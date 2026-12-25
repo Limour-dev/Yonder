@@ -215,15 +215,14 @@ def conversation(action, r):
     place = r.get('room')
     outside = r.get('outside_attempt_id')
     since = r.get('since_attempt_id')
-    replies = r.get('replies_to_id')
-    other = r.get('other_after_id')
-    after = r.get('after_incoming_id')
-    if replies:
-        yield f'私信 · 对方直接引用 {replies} 的答复，不含未引用的补充，也不是付款授权。'
-        yield f'  查发信后的其他来信目录 messages --other-after {replies}'
-    elif other:
-        yield f'私信 · 发出 {other} 后的其他来信，不含直接答复，不一定与追问有关。'
-        yield f'  查直接答复目录 messages --replies-to {other}'
+    after = r.get('after_message_id')
+    relation = r.get('relation')
+    if relation == 'direct':
+        yield f'私信 · 对方直接引用 {after} 的答复，不含未引用的补充，也不是付款授权。'
+        yield f'  查发信后的其他来信目录 messages --other-after {after}'
+    elif relation == 'other':
+        yield f'私信 · 发出 {after} 后的其他来信，不含直接答复，不一定与追问有关。'
+        yield f'  查直接答复目录 messages --replies-to {after}'
     elif after:
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
     attempt = since or outside or r.get('attempt_id')
@@ -261,17 +260,14 @@ def conversation(action, r):
             return
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, scoped=since or replies or other or after)
+        yield from messages(items, letter=dm, scoped=since or after)
         if items:
             scope = ''
             if since:
                 scope = f' --since-attempt-id {since}'
-            elif replies:
-                scope = f' --replies-to {replies}'
-            elif other:
-                scope = f' --other-after {other}'
             elif after:
-                scope = f' --after-incoming {after}'
+                option = {'direct': '--replies-to', 'other': '--other-after', 'later': '--after-incoming'}[relation]
+                scope = f' {option} {after}'
             yield f"  单查首条 message {items[0]['message_id']}{scope}"
         else:
             yield '  这页没有消息。'

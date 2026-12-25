@@ -74,7 +74,7 @@ def measure_lobby(directory, db, handle, member, pending):
     # Time the two components in isolation, then full service calls with fresh connections.
     return {'reviews_ms': measure(attempts.review_counts, db, member, check=lambda r: r == counts),
             'identity_ms': measure(names.identity, db, member, utc_now(), check=identity_ok),
-            'me_ms': measure(invoke, directory, handle, 'me', {},
+            'me_ms': measure(invoke, directory, handle, 'me', {'with_queues': True},
                              check=lambda r: r['name'] == f'{member:016x}' and r['name_lease'] is None and r['review_counts'] == counts),
             'list_ms': measure(invoke, directory, handle, 'list', {}, check=first_page)}
 
@@ -608,7 +608,7 @@ async def visit_lobby(read, handle, mode):
         result = await read(handle, 'lobby', {})
         elapsed = time.monotonic() - start
         return result, result['tasks'], result['wallet'], elapsed, elapsed
-    me = await read(handle, 'me', {})
+    me = await read(handle, 'me', {'with_queues': True})
 
     async def first_page():
         page = await read(handle, 'list', {})

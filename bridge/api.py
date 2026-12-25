@@ -2,13 +2,10 @@
 SCHEME = 'Yonder1'
 DOMAIN = 'yonder:request:v1'
 WAIT_SECONDS = 2147483647
-PROFILE_TERMS = ('accepts_follow_up', 'discussion', 'first_response')
 PATHS = {
     'challenge': '/v1/challenge',
     'join': '/v1/join',
     'me': '/v1/me',
-    'profile': '/v1/profile',
-    'download-profile': '/v1/profile/original',
     'publish-profile': '/v1/publish-profile',
     'pending-mail': '/v1/pending-mail',
     'set-dm-retention': '/v1/set-dm-retention',

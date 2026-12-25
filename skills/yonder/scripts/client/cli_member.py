@@ -43,6 +43,7 @@ def membership(commands):
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
+    commands.add_parser('attention', help='count unread DMs, opportunities, reviews and jury duties')
     lobby = commands.add_parser('lobby', help='membership, wallet, board, work, review windows, disputes, task alerts and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
                        help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')

@@ -9,13 +9,18 @@ from .store import wallet
 BOARD_PREVIEW = 20
 
 
-def account(db, actor, now):
-    """Safe for nested headers and the lobby: credentials are exclusive to me."""
+def identity(db, actor, now):
     row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                         FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                      (actor,)).fetchone()
     return dict(row) | names.identity(db, actor, now) | {
         'duties': {role: moderation.officer(db, role) for role in moderation.DUTIES},
+    }
+
+
+def account(db, actor, now):
+    """Identity and personal queues, never credentials."""
+    return identity(db, actor, now) | {
         'has_accepted_task': attempts.has_accepted_task(db, actor),
         'jury_count': arbitration.pending_count(db, actor, now),
         'pending_poll_count': polls.pending_count(db, actor, now),
@@ -44,28 +49,37 @@ def collaboration(db, actor, now, identity):
 
 
 def query(db, actor, action, data, now, page):
-    identity = account(db, actor, now)
+    if action == 'attention':
+        mail = inbox.dm_summary(db, actor)
+        return dict(member_id=actor, dm_unread=mail.count, dm_state=mail.state,
+                    opportunities=opportunities.alerts(db, actor, now, before=0, limit=0)['total'],
+                    submitted=attempts.review_counts(db, actor)['submitted'],
+                    jury_count=arbitration.pending_count(db, actor, now))
     if action == 'me':
-        identity['credential_id'] = page.credential
-        identity['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
+        info = account(db, actor, now) if data.get('with_queues') else identity(db, actor, now)
+        info['credential_id'] = page.credential
+        info['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()
         if recovery:
-            identity['recovery_id'] = recovery[0]
-        return identity
+            info['recovery_id'] = recovery[0]
+        return info
+    info = account(db, actor, now)
     funds = wallet(db, actor)
     if not data.get('skip_tasks'):
-        identity['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
+        info['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        identity['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
-    if first := collaboration(db, actor, now, identity):
-        identity['collaboration'] = first
+        info['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
+    if first := collaboration(db, actor, now, info):
+        info['collaboration'] = first
     if 'context_room_id' in data:
-        identity['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
+        info['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))
-    return identity | {'wallet': funds,
-                       'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
-                       'work': opportunities.work_summary(db, actor, now),
-                       'review_windows': attempts.review_windows(db, actor, now, identity),
-                       'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW))}
+    return info | {
+        'wallet': funds,
+        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
+        'work': opportunities.work_summary(db, actor, now),
+        'review_windows': attempts.review_windows(db, actor, now, info),
+        'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW)),
+    }

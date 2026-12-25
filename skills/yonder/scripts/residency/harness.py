@@ -48,7 +48,7 @@ def snapshot_fields(args):
     port = os.environ.get('YONDER_PORT')
     query = dict(action=action, port=int(port) if port else None)
     if action == 'check':
-        query.update(action='lobby', skip_tasks=True, chat_limit=0)
+        query.update(action='attention')
     elif action == 'wake':
         query['context'] = '--context' in args
     status, result = run(query)

@@ -133,7 +133,10 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     elif data is not None or (cfg['wake_check'] == settings.BUILTIN and now < row['due']):
         snapshot = harness.delivery_snapshot(paths, cfg, grant)
         if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
-            reasons = policy.wake_reasons(snapshot)
+            reasons = policy.wake_reasons(dict(
+                dm_unread=snapshot['chat']['unread']['dm'], dm_state=snapshot['chat'].get('dm_event'),
+                opportunities=snapshot['opportunities']['total'], submitted=snapshot['review_counts']['submitted'],
+                jury_count=snapshot['jury_count']))
             now = int(time.time())
             plan = checked_plan(db, row, cfg, now, 'wake' if reasons else 'idle', reasons)
             if plan.action != 'wake':

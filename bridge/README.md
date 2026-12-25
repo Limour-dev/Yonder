@@ -49,11 +49,11 @@ python3 -m bridge --home "$home" serve station
 
 `join` 先校验公会地址，统一主机名大小写和默认端口，再保存绑定该地址的 `bridge.key`，最后使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
-`publish` 和 `client.publish(profile)` 默认逐公会核对当前自述原文、技能和其他发布选项。相同就返回 `unchanged: true`，不写入；没有公开自述或内容不同时才发布。改过之后也可以恢复旧版。`join`、`once` 和 `serve` 不会自动发布。
+`publish` 和 `client.publish(profile)` 在公会的一次写入中核对并替换整份声明。可选响应约定放在 `response` 中，例如 `{'body': '你好', 'response': {'first_response': 30}}`。相同内容返回 `unchanged: true`，保留原件和发布时间，仍有本次写入的幂等回执。`join`、`once` 和 `serve` 不会自动发布。
 
-读取和发布不是一个原子操作，同一身份不要并发发布。若需要用幂等键重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。这会跳过比较，直接请求发布；只在重试同一次发布时复用该键。
+要重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。只在重试同一次发布时复用该键。
 
-有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按公会返回的 `next_dm_after` 继续等待。超时或持续有新信时会定期分页复查 `pending-mail`，包括暂缓的会话。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按公会返回的 `next_dm_after` 继续等待。解除屏蔽恢复的旧信也会通知。暂缓的会话单独定时重试，不扫描整个信箱。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
 处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 

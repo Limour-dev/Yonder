@@ -269,7 +269,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
 
     query = {'latest_incoming': True} if latest_incoming else {}
     if delivery is not None:
-        query.update(delivery, delivery=True)
+        query.update(delivery, include_chat=True)
     for k, source in sources.items():
         if read_rooms and 'room_id' in source:
             query.setdefault('sources', []).append(source | dict(incoming=True, after='start'))

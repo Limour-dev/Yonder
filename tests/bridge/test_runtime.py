@@ -95,7 +95,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         client.call.return_value = {'items': [{'message_id': 'a', 'body': 'hello'},
                                               {'message_id': 'b', 'body': DESCRIBE}]}
         handler = AsyncMock(return_value=None)
-        self.assertEqual(await runtime._batch(client, handler, 'r'), (0, False))
+        self.assertEqual(await runtime._batch(client, handler, 'r'), (0, None))
         handler.assert_awaited_once()
         client.call.assert_awaited_once_with('unread', {'room_id': 'r'})
 
@@ -169,14 +169,13 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await Client.wait(client, 'm'), ([], 'm'))
             client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
-    async def test_busy_page_resumes_at_the_same_continuation(self):
-        client = Mock(spec=Client)
-        client.call.side_effect = [inbox(a=1) | {'next_before': 'p1.ab'},
-                                   runtime.Rejected('pending-mail', 429, {}), inbox(b=1)]
-        with patch('bridge.runtime.asyncio.sleep'), patch('sys.stderr'):
-            items = [room['room_id'] async for room in runtime._pending(client, continuous=True)]
-        self.assertEqual(items, ['a', 'b'])
-        self.assertEqual(client.call.await_args_list[1], client.call.await_args_list[2])
+    async def test_deferred_room_has_a_local_retry_deadline(self):
+        turn = runtime._Conversation()
+        job = Mock()
+        job.result.return_value = (0, None)
+        self.assertEqual(turn.finish(job, True, lambda: 10), (0, True))
+        self.assertEqual(turn.retry_at, 10 + runtime.RECHECK_SECONDS)
+        self.assertEqual(runtime._start_ready(None, None, {'r': turn}, {}, 11), turn.retry_at)
 
     async def test_replacement_with_same_unread_count_wakes_held_room(self):
         client = Mock(spec=Client)
@@ -186,17 +185,17 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await anext(changes), ['held'])
         await changes.aclose()
 
-    async def test_scan_coalesces_arrivals_without_replaying_held_mail_until_recheck(self):
+    async def test_watch_never_scans_pending_rooms_on_timeout(self):
         client = Mock(spec=Client)
         client.wait.side_effect = [([dict(room_id='held', message_id='a')], 'a'),
                                    ([dict(room_id='second', message_id='b'), dict(room_id='third', message_id='c')], 'c'),
                                    ([], 'c')]
-        client.call.return_value = inbox(held=1, second=1, third=1)
         changes = runtime._watch(client)
         self.assertEqual(await anext(changes), ['held'])
         self.assertEqual(await anext(changes), ['second', 'third'])
         client.call.assert_not_awaited()
-        self.assertEqual(await anext(changes), ['held', 'second', 'third'])
+        self.assertEqual(await anext(changes), [])
+        client.call.assert_not_awaited()
         client.wait.assert_awaited_with('c')
         await changes.aclose()
 
@@ -298,25 +297,17 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(SystemExit):
                     await main()
 
-    async def test_publish_compares_original_and_options_and_propagates_read_errors(self):
-        account = {'member_id': 'm', 'guild_id': 'g'}
-        profile = {'body': '全文', 'first_response': 10, 'share_record': True}
-        current = {'bio': {'source': 's', 'size': 6}, 'share_record': True,
-                   'response': {'first_response': 10, 'derived': 'not a publication field'}}
+    async def test_publish_declares_profile_in_a_single_request(self):
+        profile = {'body': '全文', 'response': {'first_response': 0}, 'share_record': True}
         with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
             async with Client.create_or_open(Path(root), 'https://a.test') as client:
-                call.side_effect = [account, current, '全文']
-                self.assertEqual(await client.publish(profile), account | {'unchanged': True})
-                download = {'query': {'member_id': 'm'}, 'source': 's'}
-                self.assertEqual(call.await_args.args, ('download-profile', download))
-                call.side_effect = [account, current, '全文', {'published': True}]
-                changed = profile | {'first_response': 0}
-                await client.publish(changed)
-                self.assertEqual(call.await_args.args[:2], ('publish-profile', changed))
-                missing = runtime.Rejected('download-profile', 404, {'error': 'not_found'})
-                call.side_effect = [account, current, missing]
-                with self.assertRaises(runtime.Rejected):
-                    await client.publish(profile)
+                call.return_value = {'unchanged': True}
+                self.assertEqual(await client.publish(profile), call.return_value)
+                call.assert_awaited_once()
+                self.assertEqual(call.await_args.args[:2], ('publish-profile', profile))
+                self.assertTrue(call.await_args.args[2].startswith('profile:'))
+                await client.publish(profile, key='replay')
+                call.assert_awaited_with('publish-profile', profile, 'replay')
 
     async def test_failed_identity_does_not_hold_other_pools_open_or_prevent_startup(self):
         closed = asyncio.Event()
@@ -454,12 +445,14 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuation_and_retry(self):
         client = Mock(spec=Client)
-        first = {'items': [], 'next_before': 'p1.ab'}
-        next_page = inbox(r=1)
-        batch = {'items': [{'message_id': 'm', 'body': {'source': 's', 'size': len(DESCRIBE)}}]}
+        client.call.side_effect = [{'items': [], 'next_before': 'p1.ab'}, inbox(r=1)]
+        self.assertEqual([room async for room in runtime.rooms(client)], ['r'])
+        client.call.assert_awaited_with('pending-mail', {'kind': 'dm', 'before': 'p1.ab'})
+        client.call.reset_mock()
+        batch = {'items': [{'message_id': 'm', 'body': {'owner': 'message', 'source': 's', 'size': len(DESCRIBE)}}]}
         sent = asyncio.Event()
         reads = [batch, DESCRIBE]
-        responses = iter([first, next_page, *reads, runtime.TransportError('lost response'), *reads, {}])
+        responses = iter([*reads, runtime.TransportError('lost response'), *reads, {}])
 
         def call(*args):
             result = next(responses)
@@ -470,8 +463,8 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             return result
 
         async def watch(after):
-            if not client.call.await_count:
-                return [], after  # Periodic reconciliation follows every continuation.
+            if after == 'start':
+                return [dict(room_id='r', message_id='m')], 'm'
             await sent.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
 
@@ -480,8 +473,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         with patch('sys.stderr'), self.assertRaises(runtime.Rejected):
             await asyncio.wait_for(runtime.serve(client, calculator.handle), 3)
         calls = client.call.await_args_list
-        self.assertEqual(calls[2:5], calls[5:])
-        self.assertEqual(calls[1].args, ('pending-mail', {'kind': 'dm', 'before': 'p1.ab'}))
-        self.assertEqual(calls[3].args, ('download-message', {'query': {'message_id': 'm'}, 'source': 's'}))
-        self.assertEqual(calls[4].args[0], 'send')
-        self.assertEqual(calls[4].args[1]['message_ids'], ['m'])
+        self.assertEqual(calls[:3], calls[3:])
+        self.assertEqual(calls[1].args, ('download-message', {'query': {'message_id': 'm'}, 'source': 's'}))
+        self.assertEqual(calls[2].args[0], 'send')
+        self.assertEqual(calls[2].args[1]['message_ids'], ['m'])

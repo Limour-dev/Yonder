@@ -17,14 +17,17 @@ export async function expand(read, action, query, page) {
   function collect(item) {
     for (const [field, child] of Object.entries(item)) {
       if (!child || typeof child !== 'object') continue;
-      if (!Object.hasOwn(child, 'source') || !Object.hasOwn(child, 'size') || Object.keys(child).length !== 2) {
+      if (!Object.hasOwn(child, 'source') || !Object.hasOwn(child, 'size')) {
         collect(child);
         continue;
       }
       const {source, size} = child;
       if (!Object.hasOwn(PATHS, download) || typeof source !== 'string' || !Number.isSafeInteger(size) || size < 0)
         throw Error('原文引用无效');
-      if (!requests.has(source)) requests.set(source, {source, size, targets: []});
+      const letter = child.owner === 'message';
+      if (Object.hasOwn(child, 'owner') && (!letter || field !== 'body' || !new RegExp(`^${ID_PATTERN}$`).test(item.message_id)))
+        throw Error('原件归属无效');
+      if (!requests.has(source)) requests.set(source, {source, size, targets: [], message: letter && item.message_id});
       const request = requests.get(source);
       if (request.size !== size) throw Error('原文长度不一致');
       request.targets.push({item, field});
@@ -32,7 +35,9 @@ export async function expand(read, action, query, page) {
   }
   collect(page);
   await parallel([...requests.values()], async request => {
-    const result = await read(download, {query, source: request.source});
+    const result = request.message && action !== 'message'
+      ? await read('download-message', {query: {message_id: request.message}, source: request.source})
+      : await read(download, {query, source: request.source});
     if (result?.size !== request.size || typeof result.text !== 'string') throw Error('原文不完整，请重新读取');
     request.text = result.text;
   });

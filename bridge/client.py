@@ -8,30 +8,24 @@ from urllib.parse import urlsplit
 import httpx
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from .api import DOMAIN, PATHS, PROFILE_TERMS, SCHEME, WAIT_SECONDS
+from .api import DOMAIN, PATHS, SCHEME, WAIT_SECONDS
 
 
 def encode(value):
     return json.dumps(value, sort_keys=True, allow_nan=False, separators=(',', ':'), ensure_ascii=False).encode()
 
 
-async def original(client, operation, query, value):
+async def original(client, message):
+    value = message['body']
     if isinstance(value, str):
         return value
-    body = await client.call('download-' + operation, {'query': query, 'source': value['source']})
+    if not isinstance(value, dict) or value.get('owner') != 'message':
+        raise TransportError('invalid letter reference')
+    query = {'message_id': message['message_id']}
+    body = await client.call('download-message', {'query': query, 'source': value['source']})
     if len(body.encode()) != value['size']:
         raise TransportError('incomplete original')
     return body
-
-
-def publication(profile, body):
-    """Project only fields accepted on publication, not derived profile data."""
-    terms = profile.get('response', {})
-    result = {name: terms[name] for name in PROFILE_TERMS if name in terms}
-    for name in ('skills', 'share_record'):
-        if profile.get(name):
-            result[name] = profile[name]
-    return dict(result, body=body)
 
 
 def normalize_origin(origin):
@@ -69,9 +63,6 @@ class Rejected(Exception):
         if self.status == 401:
             return 'authenticate'
         if self.recovery is not None:
-            # Only the profile reader treats an invisible profile as absent.
-            if self.operation == 'profile' and self.code == 'not_found' and self.status == 404:
-                return 'missing'
             return self.recovery
         # Intermediaries can reject a request before it reaches the guild.
         if self.status >= 500 or self.status in (408, 429):
@@ -126,25 +117,8 @@ class Client:
         return await self.call('set-dm-retention', {'dm_retention': mode}, key)
 
     async def publish(self, profile, *, key=None):
-        """Sync against this guild, or replay an explicit publication by key."""
-        if key is None:
-            account = await self.call('me', {})
-            published = await self._published_profile(account['member_id'])
-            if published is not None and encode(published) == encode(profile):
-                return {'guild_id': account['guild_id'], 'member_id': account['member_id'], 'unchanged': True}
-            key = 'profile:' + token_hex(16)
-        return await self.call('publish-profile', profile, key)
-
-    async def _published_profile(self, member_id):
-        query = {'member_id': member_id}
-        try:
-            current = await self.call('profile', query)
-        except Rejected as error:
-            if error.reason == 'missing':
-                return None
-            raise
-        body = await original(self, 'profile', query, current['bio'])
-        return publication(current, body)
+        """Declare the whole profile; comparison and replacement share a transaction."""
+        return await self.call('publish-profile', profile, 'profile:' + token_hex(16) if key is None else key)
 
     async def dm(self, member_id, body, *, key, **fields):
         return await self.call('dm', dict(member_id=member_id, body=body, **fields), key)

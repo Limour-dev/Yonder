@@ -125,7 +125,7 @@ def generate(api):
     wait = fields('wait', response=True)
     # Select the long poll by its public inputs, not the schema name or union order.
     poll, = [m['properties'] for m in variants('wait')
-             if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
+             if 'sources' in m['properties'] and 'include_chat' not in m.get('required', [])]
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
                      WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),

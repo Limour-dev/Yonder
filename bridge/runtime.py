@@ -81,37 +81,21 @@ class Letter:
         return await self._confirm('send', data, 'reply:' + self.message_id)
 
 
-async def _pending(client, *, continuous=False):
+async def rooms(client):
     query = {'kind': 'dm'}
-    delay = 0
     while True:
-        try:
-            page = await client.call('pending-mail', query)
-        except (Rejected, TransportError) as error:
-            if not continuous:
-                raise
-            # Keep the continuation: starting from page one can starve a large queue.
-            delay = _backoff(error, delay)
-            await asyncio.sleep(delay)
-            continue
-        delay = 0
+        page = await client.call('pending-mail', query)
         for room in page['items']:
             if room['kind'] == 'dm':
-                yield room
+                yield room['room_id']
         if page['next_before'] is None:
             return
         query = {'kind': 'dm', 'before': page['next_before']}
 
 
-async def rooms(client):
-    async for room in _pending(client):
-        yield room['room_id']
-
-
 async def _letters(client, room_id, page):
     for message in page['items']:
-        body = await original(client, 'message', {'message_id': message['message_id']}, message['body'])
-        yield Letter(client, room_id, message, body)
+        yield Letter(client, room_id, message, await original(client, message))
 
 
 async def letters(client, room_id):
@@ -146,13 +130,13 @@ async def _batch(client, handle, room_id):
     try:
         async for letter in _letters(client, room_id, page):
             if not await _deliver(letter, handle):
-                return count, False
+                return count, None
             count += 1
     except Rejected as error:
         if _recovery(error) != 'hold':
             raise
         print(f'{room_id}: {error.operation} rejected (HTTP {error.status})', file=sys.stderr)
-        return count, False
+        return count, None
     return count, bool(count and page.get('more'))
 
 
@@ -177,19 +161,12 @@ def _backoff(error, previous):
 
 
 async def _watch(client):
-    # Delivery notifications identify rooms, not read positions. Periodic
-    # reconciliation also covers deferred letters and newly unblocked peers.
-    clock = asyncio.get_running_loop().time
-    deadline = clock() + RECHECK_SECONDS
+    # Delivery positions include restored mail. Deferred handlers own their retry timer.
     after, delay = 'start', 0
     while True:
         try:
             events, after = await client.wait(after)
-            if not events or clock() >= deadline:
-                changed = [r['room_id'] async for r in _pending(client, continuous=True)]
-                deadline = clock() + RECHECK_SECONDS
-            else:
-                changed = [event['room_id'] for event in events]
+            changed = [event['room_id'] for event in events]
         except (Rejected, TransportError) as error:
             delay = _backoff(error, delay)
             await asyncio.sleep(delay)
@@ -244,6 +221,9 @@ class _Conversation:
             self.retry_at = clock() + self.delay
             return 0, True
         self.delay = self.retry_at = 0
+        if continuous and more is None and not self.notified:
+            self.retry_at = clock() + RECHECK_SECONDS
+            return count, True
         return count, continuous and (more or self.notified)
 
 
@@ -283,7 +263,10 @@ async def _dispatch(client, handle, *, continuous):
             done, _ = await asyncio.wait(jobs, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
             if watch in done:
                 for room in watch.result():
-                    queue.setdefault(room, _Conversation()).notified = True
+                    turn = queue.setdefault(room, _Conversation())
+                    turn.notified = True
+                    if not turn.delay:
+                        turn.retry_at = 0
                 watch = asyncio.create_task(anext(changes))
             for room, job in list(active.items()):
                 if job not in done:

@@ -112,6 +112,54 @@ def address(db, room, data):
     db.bind_mail('live' if live else 'main')
 
 
+def store(db, room, seq, event, actor, size, now, attempt, reply):
+    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)',
+               (room, seq, event, actor, size, now, attempt, reply))
+    db.changed(Source.ROOM, room)
+
+
+def withdraw(db, room, message):
+    inherit(db, message)
+    if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (message,)).rowcount:
+        db.execute(f'DELETE FROM {db.schema}.letter_details WHERE message_id=?', (message,))
+        db.changed(Source.ROOM, room)
+        for reader, in db.execute('''SELECT p.member_id FROM participants p JOIN rooms r ON r.id=p.room_id
+                                     WHERE r.kind=1 AND p.room_id=? AND p.member_id<>(
+                                         SELECT sender FROM messages WHERE message_id=?)''', (room, message)):
+            db.changed(Source.UNREAD, reader)
+
+
+def annotate(db, event, thread, header):
+    db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)', (event, thread, json.dumps(header), '{}'))
+
+
+def close(db, event, room, last):
+    # A combined send + close already inherited the original's lifetime.
+    if last['message_id'] != event:
+        inherit(db, last['message_id'])
+    db.execute(f'''INSERT INTO {db.schema}.resolutions(resolution_id,room_id,seq,after_seq)
+                   SELECT ?,?,?,coalesce(max(seq),0) FROM resolutions WHERE room_id=? AND seq<?''',
+               (event, room, last['seq'], room, last['seq']))
+    db.changed(Source.ROOM, room)
+
+
+def propose(db, event, actor, peer, data):
+    inherit(db, data['resolution_id'])
+    return db.execute(f'''INSERT INTO {db.schema}.collaborations
+                           (seq,record_id,resolution_id,proposer,peer_id,summary,skills,review)
+                           VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(resolution_id) DO NOTHING''',
+                      (event, event, data['resolution_id'], actor, peer, data['summary'],
+                       json.dumps(data.get('skills', [])), data.get('review'))).rowcount
+
+
+def decide(db, record, publish):
+    inherit(db, record)
+    if publish:
+        db.execute(f'UPDATE {db.schema}.collaborations SET published=1 WHERE record_id=?', (record,))
+    else:
+        db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (record,))
+
+
 def start(db):
     uri = f'file:/yonder-{secrets.token_hex(16)}?vfs=memdb'
     attach(db, uri, initialize=True)
@@ -127,9 +175,11 @@ def attach(db, uri, *, initialize=False):
 
 
 def evict(db, through):
-    rooms = db.execute('SELECT DISTINCT room_id FROM live.messages WHERE message_id<=?', (through,))
-    for room, in rooms:
+    rooms = db.execute('''SELECT DISTINCT m.room_id,p.member_id FROM live.messages m
+                          JOIN participants p USING(room_id) WHERE m.message_id<=? AND p.member_id<>m.sender''', (through,))
+    for room, reader in rooms:
         db.changed(Source.ROOM, room)
+        db.changed(Source.UNREAD, reader)
     db.execute('DELETE FROM live.receipts WHERE id<=?', (through,))
 
 

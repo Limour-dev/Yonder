@@ -32,7 +32,7 @@ def references(value):
             yield from references(child)
     elif isinstance(value, dict):
         for field, child in value.items():
-            if isinstance(child, dict) and child.keys() == {'source', 'size'}:
+            if isinstance(child, dict) and child.keys() - {'owner'} == {'source', 'size'}:
                 yield value, field, child
             else:
                 yield from references(child)
@@ -40,7 +40,7 @@ def references(value):
 
 def download(route, action, data, spec, **options):
     operation = 'download-' + action
-    if (operation not in PATHS or not isinstance(spec, dict) or spec.keys() != {'source', 'size'}
+    if (operation not in PATHS or not isinstance(spec, dict) or spec.keys() - {'owner'} != {'source', 'size'}
             or type(spec['size']) is not int or spec['size'] < 0 or not isinstance(spec['source'], str)):
         raise ValueError('invalid original reference')
     query = {k: v for k, v in data.items() if k != 'read_session'}
@@ -84,13 +84,16 @@ def complete(route, action, data, status, result):
     for item, field, spec in references(result):
         # A list position isn't a letter identity. Recheck visibility of this exact
         # original, even if another device has already advanced the unread queue.
-        if action in ('messages', 'unread', 'context', 'lobby', 'wait') and field == 'body' and 'message_id' in item:
+        owner = spec.get('owner')
+        if owner is None or owner == action:
+            code, raw = download(route, action, data, spec)
+        elif owner == 'message' and field == 'body':
             code, raw = download(route, 'message', dict(message_id=item['message_id']), spec)
-        elif action == 'space-messages' and field == 'body':
+        elif owner == 'space-message' and field == 'body':
             query = dict(space_id=data['space_id'], message_id=item['message_id'])
             code, raw = download(route, 'space-message', query, spec)
         else:
-            code, raw = download(route, action, data, spec)
+            raise ValueError('invalid original owner')
         if code != 200:
             return code, raw
         if not isinstance(raw, bytes) or len(raw) != spec['size']:

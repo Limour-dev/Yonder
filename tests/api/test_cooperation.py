@@ -67,6 +67,40 @@ class Cooperation(GuildTest):
         self.assertEqual(self.call(self.b, 'dm', args), answer)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
 
+    def test_profile_is_a_declaration_and_tag_pages_follow_the_last_key(self):
+        account = self.read(self.a, 'me')
+        self.assertNotIn('review_counts', account)
+        self.assertIn('review_counts', self.read(self.a, 'me', with_queues=True))
+        who = dict(member_id=account['member_id'])
+        profile = dict(body='原文' * 16000, skills=['B', 'C'], response={'first_response': 0, 'accepts_follow_up': False})
+        self.call(self.a, 'publish-profile', profile)
+        before = self.read(self.b, 'profile', **who)
+        same = self.call(self.a, 'publish-profile', profile, 'sync')
+        self.assertTrue(same['unchanged'])
+        self.assertEqual(before, self.read(self.b, 'profile', **who))
+        first = self.read(self.b, 'people', tags_only=True, page_size=1)
+        self.assertEqual(first['items'][0]['skill'], 'b')
+        self.call(self.a, 'publish-profile', profile | dict(skills=['A', 'B', 'C']), 'changed')
+        self.assertEqual(self.call(self.a, 'publish-profile', profile, 'sync'), same)
+        self.assertEqual(self.read(self.b, 'profile', **who)['skills'], ['A', 'B', 'C'])
+        last = self.read(self.b, 'people', tags_only=True, before=first['next_before'])
+        self.assertEqual([tag['skill'] for tag in last['items']], ['c'])
+        self.assertIsNone(last['next_before'])
+
+    def test_incoming_relations_recheck_direction_on_both_page_and_letter(self):
+        bob = self.read(self.b, 'me')['member_id']
+        start = self.call(self.a, 'dm', dict(member_id=bob, body='question'))
+        reply = self.call(self.b, 'send', dict(reply_to_id=start['message_id'], body='answer'))
+        later = self.call(self.b, 'send', dict(room_id=start['room_id'], body='more'), 'more')
+        for relation, anchor, expected in [('direct', start, reply), ('other', start, later), ('later', reply, later)]:
+            scope = dict(relation=relation, after_message_id=anchor['message_id'])
+            item, = self.read(self.a, 'messages', **scope)['items']
+            self.assertEqual(item['message_id'], expected['message_id'])
+            self.assertNotIn('body', item)
+            args = dict(scope, message_id=item['message_id'])
+            self.assertEqual(self.read(self.a, 'message', **args)['relation'], relation)
+            self.reject('not_found', self.b, 'message', args)
+
     def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):
         a, b = self.a, self.b
         first = self.call(a, 'dm', dict(member_id=self.read(b, 'me')['member_id'], body='one'))
@@ -80,12 +114,13 @@ class Cooperation(GuildTest):
         self.assertEqual(ended['message_count'], 4)
         self.assertEqual(set(ended['thread_ids']), {first['message_id'], second['message_id']})
         self.assertEqual(self.read(a, 'context', **room)['context']['resolution_id'], ended['resolution_id'])
-        self.call(a, 'send', dict(**room, body='new'), 'new')
+        new = self.call(a, 'send', dict(**room, body='new'), 'new')
+        self.reject('state_changed', b, 'resolve-chat', dict(**room, message_id=ended['message_id']), 'stale')
         self.assertEqual(self.call(b, 'send', args, 'close'), ended)
         view = self.read(b, 'context', **room)['context']
         self.assertNotIn('resolution_id', view)
         self.assertEqual(len(view['unread_ids']), 3)
-        self.assertEqual(self.call(b, 'resolve-chat', room)['message_count'], 1)
+        self.assertEqual(self.call(b, 'resolve-chat', dict(**room, message_id=new['message_id']))['message_count'], 1)
         public = self.call(a, 'chat', dict(body='public'))['message_id']
         self.reject('invalid_fields', b, 'send', dict(args, reply_to_id=public), 'public')
         self.assertEqual(len(self.read(b, 'messages')['items']), 1)
@@ -98,12 +133,13 @@ class Cooperation(GuildTest):
         room = dict(room_id=first['room_id'])
         mid = first['message_id']
         self.reject('invalid_reference', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
-        self.reject('not_found', c, 'resolve-chat', room)
+        self.reject('not_found', c, 'resolve-chat', dict(**room, message_id=mid))
         for first, last in [(1, 2), (2, 1), (0, 1)]:
             self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_lines=[dict(first=first, last=last)], body='no'))
-        self.call(b, 'send', dict(reply_to_id=mid, body='answer'))
-        ended = self.call(a, 'resolve-chat', room)
-        self.assertEqual(self.call(a, 'resolve-chat', room), ended)
+        answer = self.call(b, 'send', dict(reply_to_id=mid, body='answer'))
+        close = dict(**room, message_id=answer['message_id'])
+        ended = self.call(a, 'resolve-chat', close)
+        self.assertEqual(self.call(a, 'resolve-chat', close), ended)
         self.assertEqual(self.read(a, 'context', **room)['context']['room']['unread'], 1)
         offer = self.call(a, 'propose-record', dict(**room, resolution_id=ended['resolution_id'], summary='public'))
         decision = dict(record_id=offer['record_id'])

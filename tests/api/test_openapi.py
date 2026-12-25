@@ -132,7 +132,7 @@ class Contract(unittest.TestCase):
         wait = request_model('wait')
         baseline = dict(timeout_seconds=0, baseline=['public'])
         poll = dict(timeout_seconds=1, public_after='start')
-        delivery = dict(timeout_seconds=0, latest_incoming=True, delivery=True, discussion_after=ref)
+        delivery = dict(timeout_seconds=0, latest_incoming=True, include_chat=True, discussion_after=ref)
         for data in (baseline, poll, delivery, delivery | context):
             self.assertEqual(wait.validate_python(data), data)
         for data in (baseline | poll, baseline | {'timeout_seconds': 1}, poll | context,
@@ -271,7 +271,7 @@ class Contract(unittest.TestCase):
             fields = schema['properties']
             if 'sources' in fields:
                 self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
-            if 'baseline' in fields or 'delivery' in fields:
+            if 'baseline' in fields or 'include_chat' in fields:
                 self.assertEqual(fields['timeout_seconds']['maximum'], 0)
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']

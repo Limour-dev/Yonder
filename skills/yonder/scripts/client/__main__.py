@@ -295,6 +295,10 @@ def execute(data, view, after_output, text_output, resources):
             return export_text(reply[1], text_output)
         return finish(reply)
     lines = data.pop('lines', None)
+    if action in ('message', 'messages'):
+        for field, relation in (('replies_to_id', 'direct'), ('other_after_id', 'other'), ('after_incoming_id', 'later')):
+            if field in data:
+                data.update(after_message_id=data.pop(field), relation=relation)
     if action == 'message':
         outline = data.pop('outline', False)
         selected = data.pop('items', None)
@@ -314,7 +318,7 @@ def execute(data, view, after_output, text_output, resources):
             return finish((status, result))
     evidence = data.pop('evidence', False)
     if 'reply_items' in data:
-        anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
+        anchor = data.get('reply_to_id') or data.get('thread_id') or (data.get('after_message_id') if data.get('relation') == 'direct' else None)
         if not anchor or lines is not None:
             return 400, dict(error='invalid_items', hint='指定一封原信，--items 与 --lines 二选一')
         numbers = desk.ordinals(data.pop('reply_items'))
@@ -324,6 +328,10 @@ def execute(data, view, after_output, text_output, resources):
         data['reply_lines'] = desk.item_ranges(original['body'], numbers)
     if 'accepts_follow_up' in data:
         data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
+    if action == 'publish-profile':
+        terms = {k: data.pop(k) for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
+        if terms:
+            data['response'] = terms
     if action == 'publish-profile' and 'skills' in data:
         tags = [tag for arg in data['skills'] for tag in arg.replace(',', ' ').replace('，', ' ').split()]
         if not tags:

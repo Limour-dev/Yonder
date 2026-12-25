@@ -72,7 +72,7 @@ class Business(SkillCase):
         self.assertNotIn('topic 30', selected['body'])
         self.assertIn('topic 24', self.view('message', received['message'], '--items', '24'))
         evidence = dict(claim='correction', source='source', scope='one', verification='direct', refutes='row 3')
-        call('A', 'send', '--reply-to', received['message'], '--items', '03,24', '--follow-up', 'recheck',
+        sent = call('A', 'send', '--reply-to', received['message'], '--items', '03,24', '--follow-up', 'recheck',
              '--ref', received['message'], '--evidence', body=json.dumps(evidence).encode())
         follow = self.cli('B', 'unread', inbox)['items'][0]
         self.assertEqual(follow['thread_id'], original)
@@ -82,7 +82,7 @@ class Business(SkillCase):
         self.assertNotIn('evidence', detail)
         self.assertIn('结论：correction', detail['body'])
         self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
-        end = call('A', 'resolve-chat', dm['room'])
+        end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
         self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])

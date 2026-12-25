@@ -82,7 +82,7 @@ class Contract(unittest.TestCase):
         variants.reverse()
         for variant in variants:
             model = models[variant['$ref'].split('/')[-1]]
-            if 'sources' in model['properties'] and 'delivery' not in model['required']:
+            if 'sources' in model['properties'] and 'include_chat' not in model['required']:
                 model['properties']['timeout_seconds']['maximum'] = 17
         document.write_text(json.dumps(api))
         result = subprocess.run([*command, '--check'], cwd=root, capture_output=True)

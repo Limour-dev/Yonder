@@ -28,7 +28,7 @@ minimum = 300
 timeout = 0
 # Omit for 86400 // minimum + 30 starts per UTC day (318 at 300 seconds).
 # daily_limit = 318
-# Optional bundled lobby check or trusted argv array, run from resident/ without a model.
+# Optional bundled attention check or trusted argv array, run from resident/ without a model.
 # Print false, {{"wake":true,"reason":"public reason"}} or {{"wake":true,"reasons":{{"key":"public reason"}}}}.
 # wake_check = "builtin"
 # check_timeout = 15

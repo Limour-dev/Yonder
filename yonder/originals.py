@@ -1,5 +1,5 @@
 """One immutable UTF-8 original per event. Wire and storage boundaries are independent."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from codecs import getincrementaldecoder, utf_8_decode
 from hashlib import sha256
 from io import BytesIO
@@ -29,6 +29,7 @@ class Source:
     start: int
     size: int
     mailbox: str | None = None
+    owner: str | None = None
 
     @property
     def name(self):
@@ -63,11 +64,14 @@ def project(db, result, wanted=None):
             if wanted == value.name:
                 selected = value
                 if db.mailbox and db.execute('SELECT 1 FROM live.messages WHERE message_id=?', (value.event,)).fetchone():
-                    selected = Source(value.event, value.start, value.size, db.mailbox)
+                    selected = replace(value, mailbox=db.mailbox)
             if wanted is None and value.size <= remaining:
                 remaining -= value.size
                 return portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
-            return dict(source=value.name, size=value.size)
+            ref = dict(source=value.name, size=value.size)
+            if value.owner:
+                ref['owner'] = value.owner
+            return ref
         if isinstance(value, dict):
             return {k: visit(v) for k, v in value.items()}
         if isinstance(value, list):
@@ -155,6 +159,18 @@ def save_terms(db, event, criteria, notes):
     prefix = ''.join(notes[k] for k in sorted(notes)).encode()
     total = save(db, event, criteria, prefix=prefix)
     return total - len(prefix), {k: len(v.encode()) for k, v in notes.items()}
+
+
+def matches(db, event, body):
+    source = BytesIO(body.encode()) if isinstance(body, str) else body
+    try:
+        for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+            if source.read(len(raw)) != raw:
+                return False
+        return not source.read(1)
+    finally:
+        source.seek(0)
+
 
 def save(db, event, body, *, prefix=b''):
     source = BytesIO(body.encode()) if isinstance(body, str) else body
@@ -262,16 +278,17 @@ def prefix(db, event, size, field):
     return {field + '_preview': text + '…'} if clipped else {field: text}
 
 
-def fill(db, items, *, ref='message_id', field='body', preview=False):
+def fill(db, items, *, ref='message_id', field='body', preview=False, space=False):
     for item in items:
         if preview:
             item.update(prefix(db, item[ref], item.pop('body_bytes'), field))
         else:
-            detail(db, item, ref=ref, field=field)
+            detail(db, item, ref=ref, field=field, space=space)
 
 
-def detail(db, item, *, ref='message_id', field='body', start=0):
-    item[field] = Source(item[ref], start, item.pop('body_bytes'))
+def detail(db, item, *, ref='message_id', field='body', start=0, space=False):
+    owner = ('space-message' if space else 'message') if ref == 'message_id' else None
+    item[field] = Source(item[ref], start, item.pop('body_bytes'), owner=owner)
     return item
 
 

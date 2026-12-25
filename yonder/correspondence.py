@@ -3,7 +3,6 @@ import json
 
 from . import mailbox, originals
 from .store import Problem
-from .transaction import Source
 
 
 RECORD = '''SELECT c.seq,c.record_id,c.proposer,c.peer_id,c.summary,c.skills,c.review,c.published
@@ -51,13 +50,12 @@ def mutate(db, actor, action, data, event):
         row = db.execute('SELECT proposer,peer_id,published FROM collaborations WHERE record_id=?', (key,)).fetchone()
         if not row or actor not in row[:2]:
             raise Problem('not_found', 'check your proposal ID', 404)
-        mailbox.inherit(db, key)
         if action == 'withdraw-record':
-            db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (key,))
+            mailbox.decide(db, key, publish=False)
             return key, dict(record_id=key, state='withdrawn')
         if row[1] != actor or row[2] or blocked(db, actor, row[0]):
             raise Problem('state_changed', 'only the other participant can approve a pending proposal', 409)
-        db.execute(f'UPDATE {db.schema}.collaborations SET published=1 WHERE record_id=?', (key,))
+        mailbox.decide(db, key, publish=True)
         return key, dict(record_id=key, state='published')
 
     room = data['room_id']
@@ -72,14 +70,12 @@ def mutate(db, actor, action, data, event):
         last = db.execute('SELECT seq,message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
         if not last:
             raise Problem('not_found', 'round unavailable', 404)
-        if last['message_id'] != event:  # Atomic reply + close already bound this write.
-            mailbox.inherit(db, last['message_id'])
-        if not (state := current(db, room)):
-            # Freeze both edges. Losing an earlier temporary close cannot enlarge this round.
-            db.execute(f'''INSERT INTO {db.schema}.resolutions(resolution_id,room_id,seq,after_seq)
-                           SELECT ?,?,?,coalesce(max(seq),0) FROM resolutions WHERE room_id=? AND seq<?''',
-                       (event, room, last[0], room, last[0]))
-            db.changed(Source.ROOM, room)
+        if last['message_id'] != data['message_id']:
+            raise Problem('state_changed', 'review the latest letter before closing this round', 409)
+        if state := current(db, room):
+            mailbox.inherit(db, state['resolution_id'])
+        else:
+            mailbox.close(db, event, room, last)
             state = dict(resolution_id=event)
         return room, dict(room_id=room, **state)
 
@@ -90,13 +86,7 @@ def mutate(db, actor, action, data, event):
                             AND m.seq>r.after_seq''', (room, resolution))
     if eligible.fetchone()[0] != 2:
         raise Problem('invalid_fields', 'choose a completed two-way DM round without commission labels')
-    mailbox.inherit(db, resolution)
-    # Event IDs give both stores one increasing directory cursor, even after eviction.
-    created = db.execute(f'''INSERT INTO {db.schema}.collaborations
-                             (seq,record_id,resolution_id,proposer,peer_id,summary,skills,review)
-                             VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(resolution_id) DO NOTHING''',
-                         (event, event, resolution, actor, peer, data['summary'], json.dumps(data.get('skills', [])), data.get('review')))
-    if not created.rowcount:
+    if not mailbox.propose(db, event, actor, peer, data):
         raise Problem('state_changed', 'check existing proposal or record', 409)
     return event, dict(record_id=event, state='pending')
 
@@ -172,8 +162,7 @@ def annotate(db, room, event, data):
             raise Problem('invalid_reference', 'check reference visibility in this conversation')
     if reply or header:
         thread = root(db, reply) if reply else None
-        db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)',
-                   (event, thread, json.dumps(header), '{}'))
+        mailbox.annotate(db, event, thread, header)
         if thread:
             return dict(thread_id=thread)
     return {}

@@ -122,7 +122,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'message', message_id=first['message_id'])
-        closed = await self.write(self.a, 'resolve-chat', room_id=room)
+        closed = await self.write(self.a, 'resolve-chat', room_id=room, message_id=last['message_id'])
         self.assertEqual(closed['message_count'], 1)
         await self.write(self.b, 'hide-profile')
         self.assertEqual(self.read(self.b, 'me')['dm_retention'], 'temporary')
@@ -144,11 +144,11 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         item, = self.live(self.a, 'unread', **room)['items']
         self.assertEqual(item['retention'], 'temporary')
         self.assertEqual(item['expires_at'], end['expires_at'])
-        await self.write(self.b, 'send', 'later', **room, body='one-sided new round')
-        before = await self.write(self.b, 'resolve-chat', **room)
+        later = await self.write(self.b, 'send', 'later', **room, body='one-sided new round')
+        before = await self.write(self.b, 'resolve-chat', **room, message_id=later['message_id'])
         self.assertEqual(before['message_count'], 1)
         await self.writer.dispatch(self.writer.discard)
-        self.assertEqual(await self.write(self.b, 'resolve-chat', **room), before)
+        self.assertEqual(await self.write(self.b, 'resolve-chat', **room, message_id=later['message_id']), before)
         with self.assertRaisesRegex(Problem, 'invalid_fields'):
             await self.write(self.b, 'propose-record', **room, resolution_id=before['resolution_id'], summary='not joint')
 
@@ -156,6 +156,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         sent = await self.write(self.a, 'dm', member_id=self.peer, body='a' * 70000)
         room, mid = sent['room_id'], sent['message_id']
         spec = self.live(self.b, 'unread', room_id=room)['items'][0]['body']
+        self.assertEqual(spec['owner'], 'message')
         await self.write(self.b, 'read-chat', room_id=room, message_ids=[mid])
         self.assertFalse(self.live(self.b, 'unread', room_id=room)['items'])
         source = self.live(self.b, 'message', source=spec['source'], message_id=mid)
@@ -175,8 +176,13 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         proposal = await self.write(self.a, 'propose-record', room_id=room, resolution_id=second['resolution_id'], summary='joint')
         await self.write(self.b, 'approve-record', record_id=proposal['record_id'])
         self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'][0]['summary'], 'joint')
+        state = self.live(self.b, 'attention')['dm_state']
+        self.assertEqual(self.live(self.b, 'wait', dm_state=state, timeout_seconds=0)['status'], 'timeout')
         self.now = '2030-01-03T04:00:00.000+00:00'
         await self.writer.run(expire_due)
+        change = self.live(self.b, 'wait', dm_state=state, timeout_seconds=0, include_chat=True, latest_incoming=True)
+        self.assertEqual(change['status'], 'changed')
+        self.assertEqual(change['chat']['unread']['dm'], 0)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
         self.assertEqual(self.live(self.a, 'unread', room_id=room)['items'][0]['body'], 'second')
         self.now = '2030-01-03T05:00:00.000+00:00'

@@ -58,7 +58,7 @@ function view(id, listing) {
 }
 
 async function refreshAccount() {
-  const [me, funds] = await Promise.all([api('me'), api('wallet')]);
+  const [me, funds] = await Promise.all([api('me', {with_queues: true}), api('wallet')]);
   renderAccount(me, funds);
 }
 

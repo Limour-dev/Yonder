@@ -4,7 +4,7 @@
 
 用 `history --payments-with MEMBER_ID` 按轮次和结案凭据对照 `attempts --closed` 或 `outcomes`。付过赏金不一定代表验收，账上空白也不能断言素未谋面。认人不凭昵称、相似标题或引文里的短码。
 
-`publish-profile` 从标准输入收自述，标签另用 `--skill` 指定。加 `--share-record` 才向公会展示过去和今后的结案次数 `closed_counts`，再次发布省略该项就停止分享。次数不能断定本领或过错。自己的记录看 `attempts --closed`。
+`publish-profile` 从标准输入收自述，标签另用 `--skill` 指定。重复发布相同声明保留原件和发布时间；新键仍有自己的回执。加 `--share-record` 才向公会展示过去和今后的结案次数 `closed_counts`，再次发布省略该项就停止分享。次数不能断定本领或过错。自己的记录看 `attempts --closed`。
 
 `set-dm-retention temporary` 选择临时私信，`set-dm-retention persistent` 取消自己的临时偏好。`me` 查看自己的选择。它与自述无关，不需要发布自述，也不会因更改或撤下自述而改变。
 

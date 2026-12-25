@@ -35,15 +35,17 @@ def query(db, actor, action, data, now, page):
     before = data.get('before', 0)
     room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
-                                        'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
+                                        'after_message_id', 'relation', 'headers_only') if key in data}
     if 'quotes' in data:
         scope['quotes'] = []
     cited = data.get('cited_message_id')
     article = data.get('cited_article_id')
     selected = data.get('reply_lines')
-    anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
+    after = data.get('after_message_id')
+    relation = data.get('relation')
+    anchor = data.get('reply_to_id') or data.get('thread_id') or (after if relation == 'direct' else None)
     if selected and not anchor:
-        raise Problem('invalid_fields', 'reply_lines requires reply_to_id, thread_id or replies_to_id')
+        raise Problem('invalid_fields', 'reply_lines requires a direct reply target or thread')
     if cited and article:
         raise Problem('invalid_fields', 'choose one citation target')
     if cited or article or any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
@@ -51,27 +53,25 @@ def query(db, actor, action, data, now, page):
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
     attempt = since or outside or scope.get('attempt_id')
-    replies = scope.get('replies_to_id')
-    sent = replies or scope.get('other_after_id')
-    received = scope.get('after_incoming_id')
-    if action == 'messages' and (since or sent or received):
+    if action == 'messages' and (since or after):
         scope['headers_only'] = True
     # Apply the same incoming-mail boundary to headers and individual reads.
     where, args = '', ()
-    if sent or received:
+    if after:
+        sent = relation != 'later'
         # Check both membership and direction before exposing whether the anchor exists.
         original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM messages m JOIN rooms r ON r.id=m.room_id
                                  JOIN participants p ON p.room_id=m.room_id AND p.member_id=?
-                                 WHERE m.message_id=? AND r.kind=1 ''', (actor, sent or received)).fetchone()
-        if not original or (original['sender'] == actor) != bool(sent):
+                                 WHERE m.message_id=? AND r.kind=1 ''', (actor, after)).fetchone()
+        if not original or (original['sender'] == actor) != sent:
             direction = 'sent' if sent else 'received'
             raise Problem('not_found', f'check the ID of a DM you {direction}', 404)
         room_id = original['room_id']
         where, args = ' AND m.seq>? AND m.sender!=?', (original['seq'], actor)
         if sent:
             # IS NOT includes unthreaded mail (NULL).
-            where += ' AND m.reply_to_id=?' if replies else ' AND m.reply_to_id IS NOT ?'
-            args += (sent,)
+            where += ' AND m.reply_to_id=?' if relation == 'direct' else ' AND m.reply_to_id IS NOT ?'
+            args += (after,)
     elif attempt or 'member_id' in data:
         if attempt:
             peer, taken_at = attempt_context(db, actor, attempt)
@@ -100,7 +100,7 @@ def query(db, actor, action, data, now, page):
             item.update(json.loads(attachment[0]))
         return scope | {'room_id': room_id} | originals.detail(db, item)
     if thread := data.get('thread_id'):
-        if any(k in data for k in ('room_id', 'member_id', 'reply_to_id')) or attempt or sent or received:
+        if any(k in data for k in ('room_id', 'member_id', 'reply_to_id')) or attempt or after:
             raise Problem('invalid_fields', 'thread selects its own conversation')
         room_id = message_room(db, actor, thread)
     room = {'kind': 'public'}
@@ -232,10 +232,7 @@ def mutate(db, actor, action, data, event, now):
         message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
         if not message:
             raise Problem('not_found', 'choose a message you sent', 404)
-        mailbox.inherit(db, mid)
-        if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (mid,)).rowcount:
-            db.execute(f'DELETE FROM {db.schema}.letter_details WHERE message_id=?', (mid,))
-            db.changed(Source.ROOM, message['room_id'])
+        mailbox.withdraw(db, message['room_id'], mid)
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
         peer = data['member_id']
@@ -276,8 +273,7 @@ def mutate(db, actor, action, data, event, now):
                                     coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
                       (room_id,)).fetchone()
     size = originals.save(db, event, data['body'])
-    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
-    db.changed(Source.ROOM, room_id)
+    mailbox.store(db, room_id, seq, event, actor, size, now, attempt, reply)
     if peer is not None:
         db.changed(Source.UNREAD, peer)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
@@ -289,7 +285,7 @@ def mutate(db, actor, action, data, event, now):
                       (room_id, original['seq'], actor)).fetchone():
             receipt['newer_mail'] = True
         else:
-            _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id), event)
+            _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)
             receipt.update(state)
     if action == 'dm':
         receipt.update(round_state(db, room_id, data['member_id']))

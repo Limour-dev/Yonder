@@ -16,7 +16,7 @@ cooperation work-links
 records resolve-chat propose-record approve-record withdraw-record
 court delegations deliveries discussion discussion-links discussion-post discussion-unread discussion-updates
 discussion-watches discussions disputes draft draft-grants drafts failures fund history inbox invites jury
-list lobby me memory message messages my-polls opportunities outcomes people poll polls postings profile
+attention list lobby me memory message messages my-polls opportunities outcomes people poll polls postings profile
 read-memory reports restrictions reviews revision-updates search search-discussions show situation space
 space-message space-messages space-offers space-polls spaces ubi unread wait progress pending-mail set-dm-retention wallet work
 abandon accept appeal appeal-restriction article-access award-bounty block bookmark cancel cancel-bounty
@@ -129,7 +129,7 @@ def generate(api, rpc):
         raise ValueError('inconsistent relay key header')
     # Only the polling alternative may park; baseline and delivery return immediately.
     poll, = [m['properties'] for m in models('wait')
-             if 'sources' in m['properties'] and 'delivery' not in m.get('required', [])]
+             if 'sources' in m['properties'] and 'include_chat' not in m.get('required', [])]
 
     def multipart(document, op, types):
         form = op['requestBody']['content'].get('multipart/form-data', {})

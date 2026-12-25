@@ -86,6 +86,8 @@ def lines(action, r):
             yield f"  扫描中有 {r['unreadable']} 页无法解密，不参与匹配。"
     elif action == 'remember':
         yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+    elif action == 'attention':
+        yield f"未读私信 {r['dm_unread']} · 新委托提醒 {r['opportunities']} · 待验收 {r['submitted']} · 待仲裁 {r['jury_count']}"
     elif action == 'situation':
         yield from situation(r)
     elif action == 'lobby':
@@ -267,18 +269,16 @@ def lines(action, r):
         public = code == 'public'
         yield ('长桌旁 · 公屏' if public else f'会话 {code}') + ' · 仅查看，不标读'
         since = r.get('since_attempt_id')
-        replies = r.get('replies_to_id')
-        other = r.get('other_after_id')
-        after = r.get('after_incoming_id')
-        if replies:
-            yield f'对方直接引用 {replies} 的答复，不是付款授权。'
-        elif other:
-            yield f'发出 {other} 后的其他来信，不是直接答复，不一定与追问有关。'
+        after = r.get('after_message_id')
+        if r.get('relation') == 'direct':
+            yield f'对方直接引用 {after} 的答复，不是付款授权。'
+        elif r.get('relation') == 'other':
+            yield f'发出 {after} 后的其他来信，不是直接答复，不一定与追问有关。'
         elif after:
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
         if since:
             yield f'轮次 {since} 自接单起的来信，不一定与本轮有关。'
-        incoming = since or replies or other or after
+        incoming = since or after
         yield from messages([r], scoped=incoming)
         if incoming:
             yield f"查后续来信目录 messages --after-incoming {r['message_id']}"

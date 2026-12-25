@@ -34,3 +34,26 @@ def sequential(value):
 Cursor = Annotated[Token, AfterValidator(sequential), PlainSerializer(position)]
 SortedCursor = Annotated[Token, PlainSerializer(position)]
 Continuation = Annotated[Token, BeforeValidator(token)]
+
+
+def tag_token(tag):
+    return 't1.' + base64.urlsafe_b64encode(tag.encode()).rstrip(b'=').decode('ascii')
+
+
+def tag_position(value):
+    tag = base64.urlsafe_b64decode(value[3:] + '===').decode()
+    if not tag or tag_token(tag) != value:
+        raise ValueError('invalid tag cursor')
+    return tag
+
+
+TagToken = Annotated[str, Field(pattern=r'^t1\.[A-Za-z0-9_-]+$')]
+
+
+def tag_cursor(value):
+    tag_position(value)
+    return value
+
+
+TagCursor = Annotated[TagToken, AfterValidator(tag_cursor), PlainSerializer(tag_position)]
+TagContinuation = Annotated[TagToken, BeforeValidator(tag_token)]

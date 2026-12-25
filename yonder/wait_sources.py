@@ -1,7 +1,5 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-import json
-
 from . import inbox, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
@@ -20,7 +18,7 @@ def interests(data, member):
         return kind if member is None else (kind, member)
 
     keys = {personal(Source.CREDENTIAL)}
-    if 'dm_after' in data:
+    if 'dm_after' in data or 'dm_state' in data:
         keys.add(personal(Source.UNREAD))
         keys.add(personal(Source.BLOCKS))
     if 'public_after' in data:
@@ -220,14 +218,9 @@ def transient(call, notes):
         # neither a reply filter nor a busy room can consume the wildcard's page.
         explicit = [s['room_id'] for s in data.get('sources', ()) if 'room_id' in s]
         after = data['dm_after']
-        rows = db.execute('''SELECT m.room_id,max(m.message_id) AS latest FROM unread_mail m
-                             JOIN rooms r ON r.id=m.room_id
-                             WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
-                             AND m.room_id NOT IN (SELECT value FROM json_each(?))
-                             GROUP BY m.room_id ORDER BY latest LIMIT ?''',
-                          (actor, 0 if after == 'start' else after, json.dumps(explicit), QUERY_PAGE_SIZE))
-        for room, after in rows:
-            events.append(dict(kind='dm', room_id=room, message_id=after))
+        position = 0 if after == 'start' else after
+        for room, latest, after in inbox.deliveries(db, actor, position, explicit, QUERY_PAGE_SIZE):
+            events.append(dict(kind='dm', room_id=room, message_id=latest))
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
@@ -252,15 +245,14 @@ def transient(call, notes):
     result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
     if 'dm_after' in data:
         result['next_dm_after'] = after
-    if data.get('watch_resolution') and 'progress_after' not in data:
-        raise Problem('invalid_fields', 'watch resolution with one room and progress_after')
     if 'progress_after' in data:
-        sources = data.get('sources', [])
-        if len(sources) != 1 or 'room_id' not in sources[0]:
-            raise Problem('invalid_fields', 'choose one room for progress')
+        sources = data['sources']
         desk(call, notes, sources[0]['room_id'], result)
-    if events and data.get('delivery'):
-        result['chat'] = inbox.preview(db, actor, now, 0)
-        if 'context_room_id' in data:
-            result['context'] = inbox.dm_context(db, actor, data['context_room_id'], now, prefetch=True)
+    if 'dm_state' in data:
+        state = inbox.dm_summary(db, actor).state
+        result['dm_state'] = state
+        if data['dm_state'] != state:
+            result['status'] = 'changed'
+    if result['status'] == 'changed' and data.get('include_chat'):
+        result.update(inbox.snapshot(db, actor, now, data))
     return result

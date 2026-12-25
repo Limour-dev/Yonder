@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from . import correspondence, originals
+from .codes import ACTION
 from .parameters import page_size
 from .rooms import (MESSAGES, MESSAGE_FIELDS, ROOMS, find_message, membership, message, my_reply, quoted_messages, roster)
 from .store import PUBLIC_ROOM, Problem
@@ -15,6 +16,50 @@ DM_UNREAD_WINDOW = 20
 PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
                     min(m.message_id) first_message_id, max(m.message_id) latest_message_id
              FROM unread_mail m JOIN rooms r ON r.id=m.room_id WHERE m.member_id=?'''
+
+
+def deliveries(db, actor, after, exclude, limit):
+    # Unmuting makes old mail deliverable at the unblock event, not its original ID.
+    # Each event belongs to exactly one DM, so LIMIT cannot split a cursor tie.
+    return db.execute('''WITH restored AS (
+        SELECT object_id AS sender,max(id) AS resumed FROM events
+        WHERE actor=? AND action=? AND id>? GROUP BY object_id
+    ) SELECT m.room_id,max(m.message_id) AS latest,
+             max(max(m.message_id,coalesce(r.resumed,0))) AS position
+      FROM unread_mail m JOIN rooms c ON c.id=m.room_id LEFT JOIN restored r USING(sender)
+      WHERE m.member_id=? AND c.kind=1 AND (m.message_id>? OR r.resumed IS NOT NULL)
+        AND m.room_id NOT IN (SELECT value FROM json_each(?))
+      GROUP BY m.room_id ORDER BY position LIMIT ?''',
+                      (actor, ACTION['unblock'], after, actor, after, json.dumps(exclude), limit))
+
+
+class UnreadDMs:
+    """One identity for the ordered set of pending DM windows, not the visible shortcuts."""
+    def __init__(self):
+        self.count = 0
+        self.digest = hashlib.sha256()
+
+    def add(self, room, count, first, last):
+        self.count += count
+        self.digest.update(f'{room}:{first}:{last}:{count};'.encode())
+
+    @property
+    def state(self):
+        return self.digest.hexdigest()
+
+
+def dm_summary(db, actor):
+    summary = UnreadDMs()
+    for room, _, count, first, last in db.execute(PENDING + ' AND r.kind=1 GROUP BY m.room_id ORDER BY m.room_id', (actor,)):
+        summary.add(room, count, first, last)
+    return summary
+
+
+def snapshot(db, actor, now, data):
+    result = dict(chat=preview(db, actor, now, 0))
+    if 'context_room_id' in data:
+        result['context'] = dm_context(db, actor, data['context_room_id'], now, prefetch=True)
+    return result
 
 
 def preview(db, actor, now, limit):
@@ -32,8 +77,7 @@ def preview(db, actor, now, limit):
     if result['revision_unread']:
         result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM revision_notices WHERE member_id=?',
                                                   (actor,)).fetchone()
-    # Keep the reminder key over ALL unread DMs, even beyond the visible shortcuts.
-    digest = hashlib.sha256()
+    dms = UnreadDMs()
     rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
                            SELECT p.kind,p.room_id,p.unread,p.latest_message_id,m.message_id,m.sender,m.sent_at,m.reply_to_id,
                                   (SELECT json_array_length(header,'$.reply_lines') FROM letter_details
@@ -42,8 +86,7 @@ def preview(db, actor, now, limit):
                            ORDER BY p.room_id''', (actor,))
     for kind, room, count, last, message_id, sender, sent_at, reply, cited in rooms:
         if kind == 'dm':
-            digest.update(f'{room}:{last};'.encode())
-            counts['dm'] += count
+            dms.add(room, count, message_id, last)
             pending = result.setdefault('pending_dms', [])
         else:
             counts['group'] += count
@@ -61,8 +104,9 @@ def preview(db, actor, now, limit):
                     WHERE u.member_id=? AND u.room_id=? AND NOT EXISTS (
                         SELECT 1 FROM letters m WHERE m.room_id=u.room_id AND m.reply_to_id=u.message_id
                         AND m.sender=u.member_id)''', (actor, room)).fetchone()
-    if counts['dm']:
-        result['dm_event'] = digest.hexdigest()
+    counts['dm'] = dms.count
+    if dms.count:
+        result['dm_event'] = dms.state
     return result
 
 

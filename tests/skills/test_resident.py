@@ -528,7 +528,7 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         env.pop('YONDER_HOME', None)
         client = [sys.executable, '-I', '-B', skill / 'scripts/run.py']
 
-        # Installing a project-local lookalike must not redirect the bundled lobby check.
+        # Installing a project-local lookalike must not redirect the bundled attention check.
         decoy = work / '.agents/skills/yonder/scripts'
         decoy.mkdir(parents=True)
         (decoy / 'run.py').write_text('raise SystemExit(1)')
@@ -573,12 +573,13 @@ Path('prompt').write_text(sys.argv[-1])
             db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
         bounty = self.cli(who, 'post-bounty', 'Test', '--criteria', 'Test', '--reward', '1')['bounty_id']
         self.cli('A', 'enter-bounty', bounty, body=b'private entry')
-        self.assertFalse(policy.wake_reasons(self.cli(who, 'lobby')))
+        self.assertFalse(policy.wake_reasons(self.cli(who, 'attention')))
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
-        lobby = self.cli(who, 'lobby')
-        event = lobby['chat'].pop('dm_event')
+        summary = self.cli(who, 'attention')
+        event = summary.pop('dm_state')
+        self.assertEqual(event, self.cli(who, 'lobby')['chat']['dm_event'])
         with self.assertRaisesRegex(ValueError, 'DM digest'):
-            policy.wake_reasons(lobby)
+            policy.wake_reasons(summary)
         output = subprocess.check_output([*client, 'resident', 'probe'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(json.loads(output), {'wake': True, 'reasons': {'dm:' + event: '未读私信 1'}})
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
@@ -595,8 +596,7 @@ Path('prompt').write_text(sys.argv[-1])
 
         # Verify suppression against the real tick's saved reminders, without starting more sessions.
         def pending(delay):
-            lobby = self.cli(who, 'lobby', '--chat-limit', '0')
-            reasons = policy.wake_reasons(lobby)
+            reasons = policy.wake_reasons(self.cli(who, 'attention'))
             return resident.clock.pending_reasons(db, reasons, delay, int(time.time()))[0]
 
         self.cli(who, 'rotate', '--credential-id', self.cli(who, 'me')['credential_id'])

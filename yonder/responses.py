@@ -12,9 +12,10 @@ DisplayName = Annotated[str, BeforeValidator(lambda v: f'{v:016x}' if type(v) is
 
 
 class Original(Empty):
-    """Repeat the visible query with this opaque source using download-<operationId>."""
+    """Repeat the visible query, or read the exact letter at the enclosing message ID."""
     source: Digest
     size: Annotated[int, Field(ge=0, description='UTF-8 bytes')]
+    owner: NotRequired[Literal['message', 'space-message']]
 
 
 Text = str | Original
@@ -74,11 +75,14 @@ class DisputeCounts(Projection):
     no_offer: int
 
 
-class Account(Name):
+class Identity(Name):
     member_id: ID
     invited_by: ID | None
     joined_at: Time
     duties: Duties
+
+
+class Account(Identity):
     review_counts: ReviewCounts
     delivery_counts: ReviewCounts
     has_accepted_task: bool
@@ -107,10 +111,26 @@ class Page[T](PageInfo):
     items: list[T]
 
 
-class Me(Read, Account):
+class Attention(Read):
+    member_id: ID
+    dm_unread: int
+    dm_state: Digest
+    opportunities: int
+    submitted: int
+    jury_count: int
+
+
+class Me(Read, Identity):
     dm_retention: contract.Retention
     credential_id: ID
     recovery_id: NotRequired[ID | None]
+
+
+class MeWithQueues(Me, Account):
+    pass
+
+
+SelfProfile = TypeAliasType('SelfProfile', MeWithQueues | Me)
 
 
 class Balance(Read, Wallet):
@@ -201,7 +221,12 @@ class SkillTag(Projection):
     profiles: NotRequired[list[DirectoryMember]]
 
 
-Directory = TypeAliasType('Directory', Page[Profile] | Page[SkillTag])
+class TagPage(Read):
+    items: list[SkillTag]
+    next_before: contract.TagContinuation | None
+
+
+Directory = TypeAliasType('Directory', Page[Profile] | TagPage)
 
 
 class ProfileResult(Read, Profile):
@@ -211,6 +236,7 @@ class ProfileResult(Read, Profile):
 class Publication(MemberReceipt, total=False):
     published: bool
     share_record: bool
+    unchanged: bool
 
 
 class Block(MemberReceipt):
@@ -255,10 +281,9 @@ class MessageResult(Read, Message, total=False):
     request: dict[str, str | list[str]]
     since_attempt_id: ID
     outside_attempt_id: ID
-    other_after_id: ID
-    after_incoming_id: ID
-    replies_to_id: ID
     taken_at: Time
+    after_message_id: ID
+    relation: contract.MailRelation
     space_id: ID
 
 
@@ -300,9 +325,8 @@ class Messages(Overview, total=False):
     attempt_id: ID
     since_attempt_id: ID
     outside_attempt_id: ID
-    other_after_id: ID
-    after_incoming_id: ID
-    replies_to_id: ID
+    after_message_id: ID
+    relation: contract.MailRelation
     filtered: bool
     headers_only: bool
     taken_at: Time
@@ -479,6 +503,7 @@ class Wait(Read):
     events: list[Event]
     positions: NotRequired[list[Position]]
     next_dm_after: NotRequired[Literal['start'] | ID]
+    dm_state: NotRequired[Digest]
     status: Literal['baseline', 'timeout', 'changed', 'progress', 'resolved']
     progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]

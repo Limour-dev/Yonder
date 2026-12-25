@@ -12,7 +12,7 @@ from . import wait_sources, spaces, moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, REVIEW_LIMIT
 from .store import MAX_G
-from .projection import Cursor, SortedCursor, Continuation, PageSize, position
+from .projection import Cursor, TagCursor, TagContinuation, SortedCursor, Continuation, PageSize, position
 
 RPC_DESCRIPTION = '''Encrypted transport only. Send length-delimited application/octet-stream POST or
 multipart/form-data PUT without Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
@@ -55,9 +55,10 @@ When a JSON result contains {{source,size}} instead of text, find `download-<ope
 document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
 sign the whole object with the download operationId or use a bearer token. Visibility is checked
 again. Size counts UTF-8 bytes.
-For a letter body in a page, use `download-message` with query {{"message_id":id}}, or
-`download-space-message` with {{"space_id":space,"message_id":id}}. These operations recheck
-access to that exact original even if the page or unread queue has changed.
+For a body with owner=message use `download-message` with query {{"message_id":id}}, or for
+owner=space-message use `download-space-message` with {{"space_id":space,"message_id":id}}.
+Use IDs from the enclosing result, never an arbitrary download operation from a response.
+When already reading one letter, repeat your whole query including any scope restrictions.
 Structured requests require Content-Length and available parsing memory; retry 503 later.
 '''
 
@@ -226,6 +227,10 @@ class TaskAnchor(Empty):
 
 class RoomAnchor(Empty):
     room_id: Identifier
+
+
+class CloseRound(RoomAnchor):
+    message_id: Annotated[Identifier, Field(description='Last observed message. A later letter prevents closing.')]
 
 
 class SpaceAnchor(Empty):
@@ -495,6 +500,10 @@ class Context(Empty):
     context_member_id: Identifier
 
 
+class Me(ReadOptions, total=False):
+    with_queues: Flag
+
+
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
@@ -526,7 +535,7 @@ class WaitBaseline(ReadOptions):
     _distinct = field_validator('baseline')(distinct_sources)
 
 
-WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'discussion_after')
+WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'dm_state', 'discussion_after')
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra={
@@ -536,7 +545,8 @@ WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'discussion_after')
 class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
-    dm_after: Annotated[Anchor, Field(description='Latest unread DM per room not explicitly subscribed in sources. Resume this wildcard with next_dm_after, independently of explicit sources.')]
+    dm_after: Annotated[Anchor, Field(description='Unread deliveries including restored DMs. Resume with next_dm_after, never the message ID. Excludes explicit rooms.')]
+    dm_state: Annotated[Literal['start'] | Digest, Field(description='Observe the whole unread DM queue, including removals. Copy the returned dm_state for the next observation.')]
     discussion_after: Anchor
 
     _distinct = field_validator('sources')(distinct_sources)
@@ -557,20 +567,30 @@ class WaitPoll(WaitTargets):
     progress_after: NotRequired[Literal['start'] | Digest]
     watch_resolution: NotRequired[Flag]
 
+    @model_validator(mode='after')
+    def single_conversation(self):
+        if 'watch_resolution' in self and 'progress_after' not in self:
+            raise ValueError('watch resolution with progress_after')
+        if 'progress_after' in self:
+            sources = self.get('sources', [])
+            if len(sources) != 1 or 'room_id' not in sources[0]:
+                raise ValueError('choose one room for progress')
+        return self
+
 
 class Progress(RoomAnchor):
     """Signed only. Replace your temporary note in one DM; null clears it."""
     progress: Annotated[str, Field(min_length=1, max_length=280, pattern=r'^[^\x00]+$')] | None
 
 
-class WaitDelivery(WaitTargets):
+class WaitSnapshot(WaitTargets):
     """Check now and include a chat snapshot if anything changed."""
     timeout_seconds: Immediate
     latest_incoming: Flag
-    delivery: Flag
+    include_chat: Flag
 
 
-class WaitDeliveryWithContext(WaitDelivery, Context):
+class WaitSnapshotWithContext(WaitSnapshot, Context):
     """Also return the selected DM context on a change."""
 
 
@@ -829,7 +849,9 @@ def exclusive(fields, *, conflicts=()):
     return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
 
 
-MESSAGE_SCOPES = ('room_id', 'since_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id')
+MESSAGE_SCOPES = ('room_id', 'since_attempt_id', 'after_message_id')
+MailRelation = Literal['direct', 'other', 'later']
+AFTER_MAIL = {'dependentRequired': {'after_message_id': ['relation'], 'relation': ['after_message_id']}}
 PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id', 'attempt_id', 'outside_attempt_id')
 NO_QUOTES = ('headers_only', *(key for key in PAGE_SCOPES if key not in ('room_id', 'member_id')))
 
@@ -837,18 +859,19 @@ NO_QUOTES = ('headers_only', *(key for key in PAGE_SCOPES if key not in ('room_i
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
     since_attempt_id: Identifier
-    replies_to_id: Identifier
-    other_after_id: Identifier
-    after_incoming_id: Identifier
+    after_message_id: Identifier
+    relation: Annotated[MailRelation, Field(description='Incoming DMs only. direct and other split replies to your sent anchor from other mail; later follows an incoming anchor.')]
 
     @model_validator(mode='after')
     def single_scope(self):
+        if ('after_message_id' in self) != ('relation' in self):
+            raise ValueError('choose an anchor and its relation together')
         if len(self.keys() & PAGE_SCOPES) > 1 or ('quotes' in self and self.keys() & NO_QUOTES):
             raise ValueError('choose one scope; expand quotes only in a conversation')
         return self
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(
+@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(
     PAGE_SCOPES, conflicts=[('quotes', key) for key in NO_QUOTES]))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
@@ -870,7 +893,7 @@ class MessageId(Empty):
     message_id: Identifier
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
+@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
     pass
 
@@ -899,7 +922,8 @@ class PendingMail(Page, total=False):
     kind: Literal['dm', 'group']
 
 
-class PublishProfile(ResponseTerms):
+class PublishProfile(Empty):
+    response: NotRequired[ResponseTerms]
     body: Original
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
@@ -916,7 +940,12 @@ class PublishProfile(ResponseTerms):
 class People(Page, total=False):
     keyword: Text
     skill: Text
+
+
+class Tags(ReadOptions):
     tags_only: Flag
+    page_size: NotRequired[PageSize]
+    before: NotRequired[TagCursor]
 
 
 class Polls(Page, RoomAnchor):

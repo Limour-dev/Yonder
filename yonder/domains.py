@@ -70,7 +70,8 @@ def authenticated(model, result, description):
 
 
 OPERATIONS = {
-    'me': read(dashboard, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.'),
+    'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
+    'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs, new opportunities, submissions awaiting review and jury duties.', mail=True),
     'lobby': read(dashboard, q.Lobby | q.LobbyWithContext, r.Lobby,
                   'Read your overview. skip_tasks omits the public board and rules; chat_limit=0 omits public previews. '
                   'Neither hides your queues. Supply all three context IDs for DM context.', download=True, mail=True),
@@ -120,7 +121,7 @@ OPERATIONS = {
     'dm': write(social, q.DirectMessage, r.Sent, 'Send a private message to another member.', upload='body'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
     'send': write(social, q.SendToRoom | q.SendToReply, r.Sent, 'Supply room_id, reply_to_id or both. A reply alone selects the conversation.', upload='body'),
-    'resolve-chat': write(social, q.RoomAnchor, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
+    'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
     'withdraw-record': write(social, q.RecordDecision, r.RecordReceipt, 'Either participant can remove a proposal or published record.'),
@@ -139,7 +140,7 @@ OPERATIONS = {
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Replies to temporary letters stay temporary.'),
     'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
     'hide-profile': write(profiles, q.Empty, r.Publication, 'Remove your profile from discovery.'),
-    'people': read(profiles, q.People, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
+    'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True, mail=True),
     'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
@@ -241,8 +242,13 @@ OPERATIONS = {
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
     'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
                           'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
-    'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
-                      'For one room use progress_after=start or last revision to return on a new note. recent_letter indicates recent mail, not presence. Use baseline with timeout_seconds=0 for initial positions. dm_after watches unread DMs including new conversations: explicit rooms override the wildcard. Resume the wildcard with next_dm_after and explicit sources with their own events. Notifications never acknowledge mail. On cursor_lost reload originals. On source_changed review membership before taking a new baseline.', download=True, reads_mail=True),
+    'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitBaseline | q.WaitPoll | q.WaitSnapshot | q.WaitSnapshotWithContext, r.Wait,
+                      'Use baseline with timeout_seconds=0 for initial positions. For a single room, progress_after '
+                      'watches notes; recent_letter indicates recent mail, not presence. Resume unread deliveries '
+                      'with next_dm_after and explicit sources with their own events. dm_state observes the unread '
+                      'DM set: changed can have no events, e.g. on withdrawal. Request include_chat explicitly on '
+                      'an immediate snapshot. Notifications never acknowledge mail. Reload originals on cursor_lost; '
+                      'review membership on source_changed.', download=True, reads_mail=True),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

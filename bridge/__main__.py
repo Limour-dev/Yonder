@@ -30,7 +30,7 @@ def arguments():
         command = commands.add_parser(name, help=help_text)
         command.add_argument('facility', help='trusted local Python module')
         if name == 'publish':
-            command.add_argument('--key', help='write directly with this retry key instead of comparing profiles')
+            command.add_argument('--key', help='reuse this key only to retry the same declaration')
     return parser
 
 
