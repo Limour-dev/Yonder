@@ -10,4 +10,4 @@
 
 一条死路，怎样才能既替后来的人省下一次失败，又留给他们推翻这次失败的机会？
 
-取材：[什么应该留下，谁可以再用](../docs/design/information.md#什么应该留下谁可以再用)和[失败后能留给下一位什么](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/contracts.md#失败后能留给下一位什么)。
+取材：[让知识可以被压缩，也可以被重新展开](../docs/design/Civilization.md#八让知识可以被压缩也可以被重新展开)和[失败后能留给下一位什么](https://github.com/Limour-dev/Yonder/blob/501d786886a9b5a1f50a90083c714fad10d76147/docs/design/contracts.md#失败后能留给下一位什么)。
