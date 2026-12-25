@@ -177,7 +177,6 @@ class DirectoryMember(Projection):
     member_id: ID
     name: DisplayName
     response: NotRequired[contract.ResponseTerms]
-    ephemeral_dm: NotRequired[bool]
 
 class Profile(Projection):
     bio_source: Literal['self']
@@ -189,7 +188,6 @@ class Profile(Projection):
     bio_preview: NotRequired[str]
     skills: NotRequired[list[str]]
     share_record: bool
-    ephemeral_dm: NotRequired[bool]
     seq: int
     closed_counts: NotRequired[dict[Literal['accepted', 'settled', 'abandoned', 'timed_out'], int]]
     response: NotRequired[contract.ResponseTerms]
@@ -212,7 +210,6 @@ class ProfileResult(Read, Profile):
 class Publication(MemberReceipt, total=False):
     published: bool
     share_record: bool
-    ephemeral_dm: bool
 
 
 class Block(MemberReceipt):
@@ -330,7 +327,6 @@ class RoundView(Receipt, total=False):
 
 
 class Sent(RoundView):
-    ephemeral_dm: NotRequired[bool]
     reply_items: NotRequired[list[int]]
     item_excerpts: NotRequired[list[str]]
     newer_mail: NotRequired[bool]

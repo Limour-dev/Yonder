@@ -42,10 +42,6 @@ Signed reads may include read_session=true; use the returned bearer token only f
 `expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
 On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
-If either published profile sets `ephemeral_dm`, new private letters and their write receipts live in
-bounded node memory only. Replies to temporary letters stay temporary. Restart or eviction can remove
-unread letters and idempotency keys; retrying after that may send again. Only permanent letters count
-for collaboration records and can close rounds.
 For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext is
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
@@ -902,10 +898,6 @@ class PublishProfile(ResponseTerms):
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
     share_record: NotRequired[Flag]
-    ephemeral_dm: NotRequired[Annotated[Flag, Field(description=(
-        'While published, keep new DMs in both directions and their receipts only in bounded node memory. '
-        'Either participant can opt in. Mail, including unread mail, can expire on eviction or restart. '
-        'Room membership and read cursors persist. Existing history, groups and public messages are unchanged.'))]]
 
 
 class People(Page, total=False):

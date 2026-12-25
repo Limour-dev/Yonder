@@ -52,12 +52,13 @@ def mutate(db, actor, action, data, event):
         row = db.execute('SELECT proposer,peer_id,published FROM collaborations WHERE record_id=?', (key,)).fetchone()
         if not row or actor not in row[:2]:
             raise Problem('not_found', 'check your proposal ID', 404)
+        db.temporary = not db.execute('SELECT 1 FROM main.collaborations WHERE record_id=?', (key,)).fetchone()
         if action == 'withdraw-record':
-            db.execute('DELETE FROM collaborations WHERE record_id=?', (key,))
+            db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (key,))
             return key, dict(record_id=key, state='withdrawn')
         if row[1] != actor or row[2] or blocked(db, actor, row[0]):
             raise Problem('state_changed', 'only the other participant can approve a pending proposal', 409)
-        db.execute('UPDATE collaborations SET published=1 WHERE record_id=?', (key,))
+        db.execute(f'UPDATE {db.schema}.collaborations SET published=1 WHERE record_id=?', (key,))
         return key, dict(record_id=key, state='published')
 
     room = data['room_id']
@@ -69,26 +70,30 @@ def mutate(db, actor, action, data, event):
     if blocked(db, actor, peer):
         raise Problem('not_found', 'round unavailable', 404)
     if action == 'resolve-chat':
+        last = db.execute('SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
+        if not last:
+            raise Problem('not_found', 'round unavailable', 404)
+        db.temporary = not db.execute('SELECT 1 FROM main.messages WHERE room_id=? AND seq=?', (room, last[0])).fetchone()
         if not (state := current(db, room)):
-            last = db.execute('SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
-            if not last or not db.execute('SELECT 1 FROM main.messages WHERE room_id=? AND seq=?', (room, last[0])).fetchone():
-                raise Problem('invalid_fields', 'only permanent letters can close a round')
-            db.execute('INSERT INTO resolutions VALUES (?,?,?)', (event, room, last[0]))
+            db.execute(f'INSERT INTO {db.schema}.resolutions VALUES (?,?,?)', (event, room, last[0]))
             db.changed(Source.ROOM, room)
             state = dict(resolution_id=event)
         return room, dict(room_id=room, **state)
 
     # Both parties must have contributed to this exact round. No excerpts or IDs of letters leave it.
     resolution = data['resolution_id']
-    eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN main.letters m USING(room_id)
+    eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN letters m USING(room_id)
                              WHERE r.room_id=? AND r.resolution_id=? AND m.attempt_id IS NULL AND m.seq<=r.seq
                              AND m.seq>coalesce((SELECT max(seq) FROM resolutions
                                                 WHERE room_id=r.room_id AND seq<r.seq),0)''', (room, resolution))
     if eligible.fetchone()[0] != 2:
         raise Problem('invalid_fields', 'choose a completed two-way DM round without commission labels')
-    created = db.execute('''INSERT INTO collaborations(record_id,resolution_id,proposer,peer_id,summary,skills,review)
-                            VALUES (?,?,?,?,?,?,?) ON CONFLICT(resolution_id) DO NOTHING''',
-                         (event, resolution, actor, peer, data['summary'], json.dumps(data.get('skills', [])), data.get('review')))
+    db.temporary = not db.execute('SELECT 1 FROM main.resolutions WHERE resolution_id=?', (resolution,)).fetchone()
+    # Event IDs give both stores one increasing directory cursor, even after eviction.
+    created = db.execute(f'''INSERT INTO {db.schema}.collaborations
+                             (seq,record_id,resolution_id,proposer,peer_id,summary,skills,review)
+                             VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(resolution_id) DO NOTHING''',
+                         (event, event, resolution, actor, peer, data['summary'], json.dumps(data.get('skills', [])), data.get('review')))
     if not created.rowcount:
         raise Problem('state_changed', 'check existing proposal or record', 409)
     return event, dict(record_id=event, state='pending')
@@ -139,15 +144,18 @@ def excerpts(db, room, items):
 
 def round_view(db, room, result):
     # Use the recorded boundary even when replaying a receipt during a later round.
-    start, end = db.execute('''SELECT coalesce((SELECT max(seq) FROM resolutions WHERE room_id=r.room_id
-                                                AND seq<r.seq),0),r.seq FROM resolutions r
-                               WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
-    scope = (room, start, end)
-    result['message_count'], = db.execute('SELECT count(*) FROM main.letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
-    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM main.letters m
+    boundary = db.execute('''SELECT coalesce((SELECT max(seq) FROM resolutions WHERE room_id=r.room_id
+                                               AND seq<r.seq),0),r.seq FROM resolutions r
+                              WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
+    if not boundary:  # The cached last letter expired before this retry receipt.
+        result.update(message_count=0, thread_ids=[])
+        return
+    scope = (room, *boundary)
+    result['message_count'], = db.execute('SELECT count(*) FROM letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
+    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM letters m
                          LEFT JOIN letter_details d USING(message_id)
                          WHERE m.room_id=? AND m.seq>? AND m.seq<=?
-                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM main.letters WHERE message_id=d.thread_id))
+                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM letters WHERE message_id=d.thread_id))
                          GROUP BY root ORDER BY max(m.seq) DESC LIMIT 6''', scope).fetchall()
     result['thread_ids'] = [mid for mid, in roots[:5]]
     if len(roots) > 5:

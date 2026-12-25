@@ -31,11 +31,10 @@ class Calculator(ClientCase):
         self.bridge('publish')
         station, = self.cli('A', 'people', '--skill', 'calculator')['items']
         self.assertEqual(station['member_id'], member)
-        self.assertTrue(station['ephemeral_dm'])
+        self.assertIn('ephemeral-dm', station['skills'])
         self.cli('A', 'dm', member, body=b'hello')
         describe = self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())
-        self.assertTrue(invoke['ephemeral_dm'])
         self.assertEqual(self.bridge('once'), {'processed': 3})
         self.assertEqual(self.bridge('once'), {'processed': 0})
         manifest, result = self.cli('A', 'unread', invoke['room_id'])['items']

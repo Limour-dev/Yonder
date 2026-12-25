@@ -326,8 +326,6 @@ def chat_receipt(action, r):
     if action in ('dm', 'send'):
         code = r['room_id']
         yield f"已发送 {r['message_id']} → {code}"
-        if r.get('ephemeral_dm'):
-            yield '临时私信 · 节点重启或容量不足时会消失，请自行留存。'
         yield from terms(r)
         if 'remaining_seconds' in r:
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"

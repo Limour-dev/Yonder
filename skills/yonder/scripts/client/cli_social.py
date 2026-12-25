@@ -173,8 +173,6 @@ def publishing(commands):
     publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)
     publish.add_argument('--discussion', default=argparse.SUPPRESS)
     publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
-    publish.add_argument('--ephemeral-dm', action='store_true', default=argparse.SUPPRESS,
-                         help='keep new private letters in both directions only in bounded node memory while published')
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='show all past and future counts of accepted, settled, abandoned and timed-out '
                               'attempts to guild members; omit on replacement to stop sharing')

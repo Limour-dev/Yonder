@@ -148,8 +148,6 @@ def profile_label(item):
     label = person(item)
     updated = when(item['bio_updated_at']) if item.get('bio_updated_at') else '时间未知'
     label += f'　成员自述 · 更新于 {updated}，非认证或本次承诺'
-    if item.get('ephemeral_dm'):
-        label += '　临时私信 · 仅存节点内存'
     if item.get('skills'):
         label += '　能力：' + '、'.join(item['skills'])
     return label
@@ -166,8 +164,6 @@ def profiles(action, r):
             return
         for item in r['items']:
             tags = ' · '.join(map(inline, item.get('skills', ())))
-            if item.get('ephemeral_dm'):
-                tags += ' · 临时私信'
             yield f"  {person(item)}　{tags}　{response(item, compact=True) or '未设置响应约定'}"
             yield passage(item, 'bio')
         if r['items']:

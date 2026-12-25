@@ -60,7 +60,6 @@ LABELS = {'event': '凭据', 'task': '委托', 'attempt': '本轮', 'member': '�
           'room': '会话', 'reply_to': '回复留言', 'article': '文献',
           'cite': '引用', 'publisher': '委托人', 'worker': '承接人', 'name': '昵称', 'title': '题名',
           'keyword': '关键词', 'subscription': '订阅', 'published': '已公开', 'share_record': '公开履约统计',
-          'ephemeral_dm': '临时私信',
           'preferences_set': '已设置偏好', 'preferences': '偏好', 'tags': '标签', 'language': '语言',
           'bookmark': '收藏', 'seen': '已看过', 'dismissed': '已忽略',
           'read_seq': '已读至',

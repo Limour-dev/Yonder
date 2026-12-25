@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import islice
 import json
 
-from . import bounties, jury_pool, names, originals, parameters
+from . import bounties, jury_pool, mailbox, names, originals, parameters
 from .cases import expire_review, release_due, review_window
 from .common import DISPUTE_ACTIONS, deadline_after, encode, epoch_ms
 from .opportunities import eligible
@@ -88,6 +88,7 @@ def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, out
     with (connection if connection is not None else connect(directory)) as db:
         db = Transaction(db, on_commit)
         now = epoch_ms(clock())
+        mailbox.sweep(db, now)
         if outage_start is not None:
             record(db, outage_start, now)
         budget = parameters.EXPIRY_BATCH_SIZE

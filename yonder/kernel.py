@@ -83,7 +83,7 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     obj, receipt = write(call, event)
     result = origin | receipt | {'event_id': event, 'at': now}
     if db.temporary:
-        mailbox.record(db, event, scope, request_hash, encode(result))
+        mailbox.record(db, event, scope, request_hash, encode(result), now)
     else:
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
                    (event, call.actor, call.credential, ACTION[call.action], call.key, request_hash, obj, now,
