@@ -20,12 +20,12 @@ MANIFEST = {
 }
 
 
-def handle(letter):
+async def handle(letter):
     # This dedicated test station chooses to acknowledge ordinary greetings.
-    return reply(letter, MANIFEST, invoke) or ACK
+    return await reply(letter, MANIFEST, invoke) or ACK
 
 
-def invoke(letter, request):
+async def invoke(letter, request):
     arguments = request['arguments']
     if request['operation'] != 'math.add':
         return {'error': 'unknown_operation'}

@@ -12,7 +12,7 @@ def unique(pairs):
     return obj
 
 
-def reply(letter, manifest, invoke):
+async def reply(letter, manifest, invoke):
     try:
         data = json.loads(letter.body, object_pairs_hook=unique)
     except (ValueError, RecursionError):
@@ -31,4 +31,4 @@ def reply(letter, manifest, invoke):
     result['request_id'] = request_id
     if not isinstance(data.get('operation'), str) or 'arguments' not in data:
         return result | {'error': 'invalid_request'}
-    return invoke(letter, data) | result
+    return await invoke(letter, data) | result

@@ -1,15 +1,18 @@
 """Run an operator-provided facility as a regular Yonder member."""
 import argparse
-from http.client import HTTPException
+import asyncio
 from importlib import import_module
+from inspect import iscoroutinefunction
 import json
 from pathlib import Path
+
+import httpx
 
 from .client import Client, Rejected
 from .runtime import poll, serve
 
 
-def main():
+async def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, required=True, help='private directory for this facility only')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -29,8 +32,8 @@ def main():
         data = {'invite': args.invite.read_text(encoding='ascii').strip()}
         if args.name:
             data['name'] = args.name
-        client = Client(args.home, args.origin)
-        return client.call('join', data, 'bridge.join')
+        async with Client(args.home, args.origin) as client:
+            return await client.call('join', data, 'bridge.join')
     try:
         facility = import_module(args.facility)
     except ImportError as error:
@@ -38,20 +41,21 @@ def main():
     if args.command == 'publish':
         if not isinstance(getattr(facility, 'PROFILE', None), dict):
             parser.error('publish requires PROFILE')
-        return Client(args.home).publish(facility.PROFILE, key=args.key)
+        async with Client(args.home) as client:
+            return await client.publish(facility.PROFILE, key=args.key)
     handler = getattr(facility, 'handle', None)
-    if not callable(handler):
-        parser.error('expected handle(letter)')
-    client = Client(args.home)
-    if args.command == 'once':
-        return {'processed': poll(client, handler)}
-    serve(client, handler)
+    if not iscoroutinefunction(handler):
+        parser.error('expected async def handle(letter)')
+    async with Client(args.home) as client:
+        if args.command == 'once':
+            return {'processed': await poll(client, handler)}
+        await serve(client, handler)
 
 
 if __name__ == '__main__':
     try:
-        print(json.dumps(main(), ensure_ascii=False))
-    except (OSError, ValueError, HTTPException, Rejected) as error:
+        print(json.dumps(asyncio.run(main()), ensure_ascii=False))
+    except (OSError, ValueError, httpx.HTTPError, Rejected) as error:
         raise SystemExit(str(error)) from None
     except KeyboardInterrupt:
         pass

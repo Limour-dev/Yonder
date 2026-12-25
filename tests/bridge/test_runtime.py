@@ -1,9 +1,11 @@
 """Letter protocol and delivery tests without a running guild."""
+import asyncio
 import json
 import sys
 import unittest
-from threading import Event
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
+
+import httpx
 
 from bridge import protocol, runtime
 from bridge.client import Client
@@ -15,44 +17,52 @@ ADD = {'protocol': 'facility/1', 'action': 'invoke', 'request_id': '加法',
        'operation': 'math.add', 'arguments': {'a': 37, 'b': -5}}
 
 
-def reply(body):
+async def reply(body):
     letter = runtime.Letter(Mock(), 'r', {'sender': 's', 'message_id': 'm'}, body)
-    return protocol.reply(letter, calculator.MANIFEST, calculator.invoke)
+    return await protocol.reply(letter, calculator.MANIFEST, calculator.invoke)
 
 
-class Letters(unittest.TestCase):
-    def test_only_explicit_requests(self):
+class Letters(unittest.IsolatedAsyncioTestCase):
+    async def test_only_explicit_requests(self):
         for body in ('Please add 3 and 4.', '> ' + DESCRIBE, '[]', DESCRIBE + '!',
                      DESCRIBE.replace('describe', 'result'), DESCRIBE.replace('facility/1', 'other'),
                      json.dumps(ADD).replace('"a":', '"a":1,"a":')):
-            self.assertIsNone(reply(body))
+            self.assertIsNone(await reply(body))
         for change, error in [({'operation': 'shell'}, 'unknown_operation'),
                               ({'arguments': {'a': True, 'b': 1}}, 'invalid_arguments'),
                               ({'operation': None}, 'invalid_request')]:
-            result = reply(json.dumps(ADD | change))
+            result = await reply(json.dumps(ADD | change))
             self.assertEqual((result['request_id'], result['error']), ('加法', error))
 
-    def test_extensions_and_context(self):
+    async def test_extensions_and_context(self):
         data = ADD | {'trace': 'trace-id'}
         letter = runtime.Letter(Mock(), 'r', {'sender': 's', 'message_id': 'm'}, json.dumps(data))
-        invoke = Mock(return_value={'output': 32})
-        self.assertEqual(protocol.reply(letter, {}, invoke)['output'], 32)
-        invoke.assert_called_once_with(letter, data)
+        invoke = AsyncMock(return_value={'output': 32})
+        result = await protocol.reply(letter, {}, invoke)
+        self.assertEqual(result['output'], 32)
+        invoke.assert_awaited_once_with(letter, data)
         self.assertEqual((letter.sender, letter.message_id), ('s', 'm'))
-        self.assertEqual(reply(json.dumps(json.loads(DESCRIBE) | {'locale': 'zh'}))['action'], 'manifest')
+        description = await reply(json.dumps(json.loads(DESCRIBE) | {'locale': 'zh'}))
+        self.assertEqual(description['action'], 'manifest')
 
-    def test_preserve_unhandled_prefix(self):
-        client = Mock()
+    async def test_carry_past_decimal_budget(self):
+        if limit := sys.get_int_max_str_digits():
+            args = {'a': 10 ** limit - 1, 'b': 1}
+            result = await reply(json.dumps(ADD | {'arguments': args}))
+            self.assertEqual(result['error'], 'result_too_large')
+
+    async def test_preserve_unhandled_prefix(self):
+        client = Mock(spec=Client)
         client.call.return_value = {'items': [{'message_id': 'a', 'body': 'hello'},
                                               {'message_id': 'b', 'body': DESCRIBE}]}
-        handler = Mock(return_value=None)
-        self.assertEqual(runtime.process(client, handler, 'r'), 0)
-        handler.assert_called_once()
-        client.call.assert_called_once_with('unread', {'room_id': 'r'})
+        handler = AsyncMock(return_value=None)
+        self.assertEqual(await runtime.process(client, handler, 'r'), 0)
+        handler.assert_awaited_once()
+        client.call.assert_awaited_once_with('unread', {'room_id': 'r'})
 
-    def test_slow_and_failed_handlers_do_not_block_another_room(self):
-        client = Mock()
-        waiting, answered = Event(), Event()
+    async def test_slow_and_failed_handlers_do_not_block_another_room(self):
+        client = Mock(spec=Client)
+        waiting, answered = asyncio.Event(), asyncio.Event()
 
         def call(op, data, *args):
             if op == 'inbox':
@@ -63,38 +73,37 @@ class Letters(unittest.TestCase):
             self.assertEqual((op, data['reply_to_id'], data['body']), ('send', 'fast', 'ok'))
             answered.set()
 
-        def handle(letter):
+        async def handle(letter):
             if letter.room_id == 'slow':
                 waiting.set()
-                if answered.wait(3):
-                    raise ValueError('private contents')
-                return 'timed out'
-            waiting.wait(3)
+                await answered.wait()
+                raise ValueError('private contents')
+            await waiting.wait()
             return 'ok'
 
         client.call.side_effect = call
-        with unittest.mock.patch('sys.stderr') as log:
-            self.assertEqual(runtime.poll(client, handle), 1)
+        with patch('sys.stderr') as log:
+            self.assertEqual(await asyncio.wait_for(runtime.poll(client, handle), 3), 1)
         self.assertIn('ValueError', str(log.write.call_args_list))
         self.assertNotIn('private contents', str(log.write.call_args_list))
 
-    def test_wait_respects_published_limit(self):
-        client = Mock()
+    async def test_wait_respects_published_limit(self):
+        client = Mock(spec=Client)
         client.call.return_value = {'events': []}
-        with unittest.mock.patch('bridge.client.WAIT_SECONDS', 17):
-            self.assertEqual(Client.wait(client, 'm'), [])
-            client.call.assert_called_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
+        with patch('bridge.client.WAIT_SECONDS', 17):
+            self.assertEqual(await Client.wait(client, 'm'), [])
+            client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
-    def test_serve_waits_and_drains_pages_in_order(self):
-        client = Mock()
+    async def test_serve_waits_and_drains_pages_in_order(self):
+        client = Mock(spec=Client)
         sent = []
-        finished = Event()
+        finished = asyncio.Event()
 
-        def watch(after):
+        async def watch(after):
             if after == 'start':
                 return [{'message_id': 'b'}]
             self.assertEqual(after, 'b')
-            self.assertTrue(finished.wait(3))
+            await finished.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
 
         def call(op, data, *args):
@@ -111,31 +120,74 @@ class Letters(unittest.TestCase):
         client.wait.side_effect = watch
         client.call.side_effect = call
         with self.assertRaises(runtime.Rejected):
-            runtime.serve(client, lambda letter: runtime.ACK)
+            await asyncio.wait_for(runtime.serve(client, AsyncMock(return_value=runtime.ACK)), 3)
         self.assertEqual(sent, ['a', 'b'])
 
-    def test_carry_past_decimal_budget(self):
-        if limit := sys.get_int_max_str_digits():
-            args = {'a': 10 ** limit - 1, 'b': 1}
-            result = reply(json.dumps(ADD | {'arguments': args}))
-            self.assertEqual(result['error'], 'result_too_large')
+    async def test_serve_queues_new_notice_and_cancels_inflight_work(self):
+        client = Mock(spec=Client)
+        started, rescanned, second = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        stopped = set()
+        sent = []
+
+        async def watch(after):
+            if after == 'start':
+                return [{'message_id': 'a'}]
+            if after == 'a':
+                await started.wait()
+                return [{'message_id': 'b'}]
+            rescanned.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.add('watch')
+
+        def call(op, data, *args):
+            if op == 'inbox':
+                return {'items': [{'kind': 'dm', 'room_id': 'r', 'unread': 1}], 'next_before': None}
+            if op == 'unread':
+                mid = 'b' if sent else 'a'
+                return {'items': [{'message_id': mid, 'body': mid}]}
+            sent.extend(data['message_ids'])
+
+        async def handle(letter):
+            if letter.message_id == 'a':
+                started.set()
+                await rescanned.wait()
+                return runtime.ACK
+            second.set()
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.add('handler')
+
+        client.wait.side_effect = watch
+        client.call.side_effect = call
+        task = asyncio.create_task(runtime.serve(client, handle))
+        try:
+            await asyncio.wait_for(second.wait(), 3)
+        finally:
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+        self.assertEqual(stopped, {'watch', 'handler'})
+        self.assertEqual(sent, ['a'])
 
     def test_missing_letter_refreshes_inbox_but_bad_credentials_stop(self):
         for op in ('send', 'download-unread'):
             self.assertTrue(runtime.Rejected(op, 404, {'error': 'not_found'}).retry)
             self.assertFalse(runtime.Rejected(op, 401, {'error': 'unauthorized'}).retry)
 
-    def test_continuation_and_retry(self):
-        client = Mock()
+    async def test_continuation_and_retry(self):
+        client = Mock(spec=Client)
         inbox = {'items': [{'kind': 'group', 'unread': 1}], 'next_before': 'p1.ab'}
         next_page = {'items': [{'kind': 'dm', 'room_id': 'r', 'unread': 1}], 'next_before': None}
         batch = {'items': [{'message_id': 'm', 'body': {'source': 's', 'size': len(DESCRIBE)}}]}
         reads = [inbox, next_page, batch, DESCRIBE]
-        client.call.side_effect = [*reads, TimeoutError(), *reads, {}]
-        with self.assertRaises(TimeoutError):
-            runtime.poll(client, calculator.handle)
-        self.assertEqual(runtime.poll(client, calculator.handle), 1)
-        calls = client.call.call_args_list
+        client.call.side_effect = [*reads, httpx.ReadTimeout('lost response'), *reads, {}]
+        with patch('asyncio.sleep') as sleep, patch('sys.stderr'):
+            self.assertEqual(await runtime.retry(runtime.poll, client, calculator.handle), 1)
+            sleep.assert_awaited_once_with(1)
+        calls = client.call.await_args_list
         self.assertEqual(calls[:5], calls[5:])
         self.assertEqual(calls[1].args, ('inbox', {'before': 'p1.ab'}))
         self.assertEqual(calls[3].args, ('download-unread', {'query': {'room_id': 'r'}, 'source': 's'}))
