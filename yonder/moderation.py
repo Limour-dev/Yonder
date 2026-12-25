@@ -143,4 +143,5 @@ def query(db, actor, action, data, now, page):
                 receipt = json.loads(row.pop(key))
                 row[key + '_id'] = receipt['event_id']
                 row[key + '_bytes'] = receipt['body_bytes']
+    originals.evidence(db, rows, action, data)
     return rows | {'reviewer': reviewer}

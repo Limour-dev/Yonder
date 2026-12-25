@@ -11,14 +11,14 @@ from .store import utc_now
 from .common import epoch_ms
 from cryptography.exceptions import InvalidTag
 
-from . import access, codes, originals, rpc
+from . import access, codes, mailbox, originals, rpc
 from .channels import Channels
 from .domains import OPERATIONS
 from .identity import KEY_CHANGES, verify_request
 from .limits import Buckets, client_address
 from .parameters import STREAM_CHUNK_BYTES
 from .sessions import ReadSessions
-from .store import Problem, connect
+from .store import Problem
 
 
 @dataclass(frozen=True)
@@ -28,15 +28,14 @@ class Member:
     token: str | None = None
 
 
-def preflight(directory, member, action, data):
-    with connect(directory, readonly=True) as db:
-        db.execute('BEGIN')
+def preflight(reader, member, action, data):
+    with reader() as db:
+        mailbox.snapshot(db)
         now = epoch_ms(utc_now())
         actor, credential, registered = access.authenticate(db, access.fingerprint(member.handle), action, data, now)
         call = Call(db, actor, credential, registered, {}, now, action, data, member.key)
         access.authorize(call)
-        if not db.execute('SELECT 1 FROM events WHERE actor=? AND action=? AND request_key=?',
-                          (actor, codes.ACTION[action], member.key)).fetchone():
+        if mailbox.receipt(db, (actor, codes.ACTION[action], member.key)) is None:
             access.check_write(call)
         # Retention can change until the transaction commits. Only an immutable
         # non-DM audience is safe to spool on disk. A live reply may have no main row.
@@ -62,7 +61,8 @@ async def signature(auth, nonce, action, data, key):
 
 
 class Endpoints:
-    def __init__(self, waits, receiver, *, https_proxy, outcome, directory, guest_read):
+    def __init__(self, waits, receiver, *, https_proxy, outcome, directory, guest_read, reader):
+        self.reader = reader
         self.outcome = outcome
         self.directory = directory
         self.guest_read = guest_read
@@ -88,7 +88,7 @@ class Endpoints:
     async def upload(self, action, request, data, member, stream, decryptor=None):
         field = OPERATIONS[action].upload
         digest = data[field]
-        actor, private = await asyncio.to_thread(preflight, self.directory, member, action, data)
+        actor, private = await asyncio.to_thread(preflight, self.reader, member, action, data)
         # One worker and several buffers per stream. Keep workers available for
         # authentication and reads, and leave slots for other members.
         slots = max(2, min(32, (os.process_cpu_count() or 1) + 4) // 2)

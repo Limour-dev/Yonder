@@ -328,9 +328,9 @@ def execute(data, view, after_output, text_output, resources):
         if data.pop('request', False):
             if evidence:
                 return 400, dict(error='invalid_fields', hint='choose --request or --evidence')
-            raw = desk.investigation(read_input(sys.stdin.buffer), data)
+            raw = desk.investigation(read_input(sys.stdin.buffer))
         elif evidence:
-            raw = desk.evidence(read_input(sys.stdin.buffer), data if action in ('dm', 'send') else None)
+            raw = desk.evidence(read_input(sys.stdin.buffer))
         else:
             raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
         if lines is not None:

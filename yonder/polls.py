@@ -5,7 +5,7 @@ import re
 from . import originals, spaces
 from .codes import CHOICE, RULE
 from .common import deadline_after, epoch_ms, iso_time
-from .social import membership
+from .rooms import membership
 from .store import Problem
 
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)

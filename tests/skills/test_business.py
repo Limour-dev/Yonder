@@ -59,7 +59,8 @@ class Business(SkillCase):
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         original = self.cli('B', 'unread', inbox)['items'][0]['message_id']
         letter = call('B', 'message', original)
-        self.assertEqual(letter['request'], request)
+        self.assertNotIn('request', letter)
+        self.assertIn('## 调查目标\nread', letter['body'])
         self.assertEqual(letter['references'], [dict(member_id=call('B', 'me')['member_id'])])
         self.assertNotEqual(letter['references'][0]['member_id'], peer['member_id'])
         rows = '\n'.join(f'| {n:02} | topic {n} |' for n in range(1, 31))
@@ -77,7 +78,9 @@ class Business(SkillCase):
         self.assertEqual(follow['thread_id'], original)
         self.assertEqual(follow['reply_items'], [3, 24])
         self.assertEqual(follow['references'], [dict(message_id=report['message_id'])])
-        self.assertEqual(call('B', 'message', follow['message_id'])['evidence'], [evidence])
+        detail = call('B', 'message', follow['message_id'])
+        self.assertNotIn('evidence', detail)
+        self.assertIn('结论：correction', detail['body'])
         self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
         end = call('A', 'resolve-chat', dm['room'])
         self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')

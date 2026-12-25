@@ -3,7 +3,7 @@
 import json
 from functools import partial
 
-from . import opportunities
+from . import opportunities, originals
 from .opportunities import open_clock_ok
 from .outages import tick
 from .store import PUBLIC_FUND, Problem
@@ -97,13 +97,15 @@ def query(db, actor, action, data, now, page):
         return outcomes(db, actor, before, page, parent_attempt_id=parent)
     if action == 'failures':
         # Filter by the historical worker, never by the task's current assignee.
-        return page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body_bytes,
+        rows = page(db, '''SELECT a.version seq,a.version,a.id attempt_id,a.worker,n.body_bytes,
                                   n.event_id,e.created_at
                            FROM tasks t JOIN attempts a ON a.task_id=t.id
                            JOIN failure_notes n ON n.attempt_id=a.id JOIN events e ON e.id=n.event_id
                            WHERE t.id=? AND (t.publisher=? OR a.worker=?)
                              AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
                     (data['task_id'], actor, actor, before, before))
+        originals.evidence(db, rows, action, data)
+        return rows
     raise AssertionError('missing attempt query')
 
 

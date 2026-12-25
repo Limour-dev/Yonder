@@ -28,7 +28,7 @@ def commands(parsers):
         parser.add_argument('--evidence', action='store_true', help='format JSON stdin as plain Markdown: claim, source, type, checked, method, unknown')
 
 
-def evidence(raw, save=None):
+def evidence(raw):
     """One or more self-reported checks, not trusted metadata or link previews."""
     fields = dict(claim='结论', source='来源', type='类型', scope='观察范围', supports='能够确认',
                   refutes='能够反驳', supplements='补充', unknown='尚不能确认', checked='核验时间',
@@ -50,14 +50,12 @@ def evidence(raw, save=None):
                 if key in row:
                     lines.append(f'- {label}：' + row[key].replace('\n', '\n  '))
             sections.append('\n'.join(lines))
-        if save is not None:
-            save['evidence'] = rows
         return '\n\n'.join(sections).encode()
     except (ValueError, RecursionError):
         raise InvalidRequest('invalid_evidence', 'JSON 对象或数组；claim 必填，可附 source/checked/method/supports/refutes/unknown，均为非空文本') from None
 
 
-def investigation(raw, data):
+def investigation(raw):
     labels = dict(note=None, goal='调查目标', sources='来源范围', requirements='交付要求', depth='调查深度',
                   format='输出格式', follow_up='后续交流')
     try:
@@ -76,7 +74,6 @@ def investigation(raw, data):
             if not isinstance(value, str) or not value.strip() or '\x00' in value:
                 raise ValueError
             sections.append(value if key == 'note' else f'## {title}\n{value}')
-        data['request'] = obj
         return '\n\n'.join(sections).encode()
     except (ValueError, RecursionError):
         raise InvalidRequest('invalid_request', '--request 的标准输入只能是一个 JSON 对象，不可混入正文。'

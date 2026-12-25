@@ -195,7 +195,8 @@ def add_closing(db, actor, result, signed):
         result['license'] = json.loads(receipt)['license']
 
 
-def query(db, actor, action, data, now, page, *, funds=None):
+def query(db, actor, action, data, now, page):
+    funds = page.funds
     if action in ('list', 'archive', 'court'):
         return task_page(db, actor, action, data, now, funds)
     if action in ('show', 'attempt'):
@@ -238,6 +239,7 @@ def query(db, actor, action, data, now, page, *, funds=None):
                 # A submitted attempt cannot reopen. Only then is the final
                 # settlement of the task necessarily this round's settlement.
                 add_closing(db, actor, result, row)
+            originals.evidence(db, result, action, data)
             return result
         del result['cancellable']
         for role in ('publisher', 'worker'):
@@ -281,5 +283,6 @@ def query(db, actor, action, data, now, page, *, funds=None):
             result.update(disputes.dispute_details(db, row, result['terms']['dispute'], now))
         if row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
+        originals.evidence(db, result, action, data)
         return result
     raise AssertionError('missing board query')

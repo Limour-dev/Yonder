@@ -80,7 +80,7 @@ def check_responses(spec, responses, publish):
     require('challenge', responses['challenge'], 'challenge')
     require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
     require('pending-mail', responses['pending-mail'], 'next_before')
-    require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'first_message_id', 'latest_message_id', 'unread')
+    require('pending-mail', items('pending-mail'), 'room_id', 'kind')
     require('unread', responses['unread'], 'more')
     message = items('unread')
     require('unread', message, 'sender', 'message_id', 'reply_to_id')
@@ -88,7 +88,7 @@ def check_responses(spec, responses, publish):
     require('wait', responses['wait'], 'events')
     events = responses['wait']['events']['items']
     dm = events['discriminator']['mapping']['dm']
-    require('wait', resolve(spec, {'$ref': dm})['properties'], 'message_id')
+    require('wait', resolve(spec, {'$ref': dm})['properties'], 'room_id', 'message_id')
     profile = responses['profile']
     require('profile', profile, 'skills', 'share_record', 'response')
     original('profile', profile, 'bio')

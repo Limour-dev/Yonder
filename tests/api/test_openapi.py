@@ -384,7 +384,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
         async def snapshot(handle, action, data, key):
             return {'member_id': handle, 'events': []}
 
-        endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, directory=None)
+        endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, reader=None, directory=None)
         app = create_app(endpoints)
         token = endpoints.sessions.issue('member')['access_token']
 

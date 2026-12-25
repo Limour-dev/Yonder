@@ -30,9 +30,9 @@ def validate(action, data, key):
         LabelFilter(data)  # Reject conflicting filters before storage.
 
 
-def query(db, actor, action, data, now, page, *, funds=None):
+def query(db, actor, action, data, now, page):
     if action == 'opportunities':
-        return alerts(db, actor, now, data['before'], page_size(data), funds,
+        return alerts(db, actor, now, data['before'], page_size(data), page.funds,
                       reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     return work(db, actor, data['before'], now, page)
 

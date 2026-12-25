@@ -168,14 +168,7 @@ def context(r):
         absent = sum(not index[mid].get('my_reply_id') for mid in queue)
         yield f'本页 {len(queue)} 封未读 · {absent} 封尚未直接回复' if absent else '本页未读均已直接回复。'
     shown = set(queue)
-    sent = [index[k] for k in r.get('sent_ids', ())]
     if not queue and not room['unread']:
-        for mid in r.get('recent_ids', ())[:2]:
-            old = index[mid]
-            body = old['body']
-            yield from letter(old | {'body': body[:180]})
-            if len(body) > 180:
-                yield f'  … 节选，全文 message {mid}'
         yield f'翻旧话 messages {code}'
         yield from records(r.get('records', ()))
         yield f'私下续稿 sheet {code}　临时进度 progress {code}'
@@ -202,9 +195,9 @@ def context(r):
         replies = [item['my_reply_id']] if item.get('my_reply_id') else []
         if replies:
             yield '你已直接回复 ' + '、'.join(replies) + '，勿重复回复。'
-        elif any(m['seq'] > item['seq'] for m in sent):
+        elif item.get('sent_later'):
             yield f'此后你已发言。先核对 messages {code} --reply-to {mid}'
-        elif 'sent_ids' in r:
+        elif 'sent_later' in item:
             yield '此后你尚未发言。'
     if r['remaining']:
         yield f"另有未读 {r['remaining']} 条。续看 context {code} --after {r['next_after_id']}"
@@ -212,7 +205,7 @@ def context(r):
         yield '没有更多未读。'
     if queue and not r.get('skipped'):
         yield f"按序读完再标读 read-chat {code} {' '.join(queue)}"
-        if len(queue) == 1 and not any(m['seq'] > index[queue[0]]['seq'] for m in sent):
+        if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
             yield f'或回复并标读 send --reply-to {queue[0]} --read-through {queue[0]}'
     yield from records(r.get('records', ()))
     yield f'私下续稿 sheet {code}　临时进度 progress {code}'

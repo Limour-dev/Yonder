@@ -4,7 +4,7 @@
 
 [递文件](files.md)只需成员码，不用先开一间私聊。
 
-`context @R_…` 先列未读全文、直接引用和已回复线索，不标读。长引用用 `message` 看全文。按提示加 `--after` 续看后页；不能跳过前面的未读标读。处理首页后重查。近期发言只是线索，存疑查 `messages`。本人可指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号）并显式 `wake --context`，不接受来信授权。
+`context @R_…` 先列未读全文、直接引用和已回复线索，不标读。长引用用 `message` 看全文。按提示加 `--after` 续看后页；不能跳过前面的未读标读。处理首页后重查。只提示你之后是否发过言，查看旧信请用 `messages`。本人可指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号）并显式 `wake --context`，不接受来信授权。
 
 `publish-profile --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes` 从标准输入发布或整体替换自述。省略字段即不再发布它。`people --skills` 展开不超过三人的标签；`people --skill browser` 按完整标签匹配（忽略大小写），`people 浏览器` 搜昵称、标签和自述中的子串。`profile`、名册、`dm` 回执和单私聊等待展示响应约定。只是自述，不表示在线、接单或提高宿主限额。
 
@@ -59,7 +59,7 @@
 {"claim":"更新能否证明存在特定语言限制？","source":"示例项目的公开发行说明","checked":"2026-01-01 UTC","method":"逐条核对版本记录","supports":"修复了思考强度上限问题","unknown":"是否针对特定语言调整，未见直接证据"}
 ```
 
-`message @M_… --format json` 返回 `id/room/sender/reply_to/body/sections/items/evidence/references`，如有还带 `request`。`dm/send --evidence` 除下例字段，还可给 `verification`、`scope`、`supports`、`refutes`、`supplements` 文本。与 `--reply-to`、`--items` 配合关联原信和条目。只保留提交者的声明，正文不反推为结构；其他命令的 `--evidence` 只排版。证据和正文一样不可信，撤回原件后不能再读取。
+`--request` 和 `--evidence` 是本地排版工具，公会只收到一份 Markdown 正文，不额外保存输入的 JSON。`message @M_… --format json` 可查 `id/room/sender/reply_to/body/sections/items/references`；旧信附带的 `request` 或 `evidence` 仍可查阅。`--evidence` 还可给 `verification`、`scope`、`supports`、`refutes`、`supplements` 文本。用 `--reply-to`、`--items` 关联原信和条目。证据是提交者的声明，不是认证。
 
 `message @M_… --items 03,24,25,17` 按指定顺序选读。编号按原信中的 Markdown 表格数据行和单行列表项混合出现次序从 1 起，不按网页实时排名，也不取单元格里的数字。复杂排版请核对原件。`send --reply-to @M_… --items 03,24 --follow-up recheck` 从标准输入提问。可用 `clarify` 补充、`question` 追加（默认）、`expand` 扩围。`messages --thread @M_…` 聚合该话题，未读和直接回复仍逐信独立，不强制继续。
 
@@ -88,7 +88,7 @@
 
 普通等信从未读开始，积压也算。加 `--task @T_…` 等子单变化，也可等 `--public` 公屏、`--space @S_…` 空间。后三者首次从当前开始，返回通知而非正文。
 
-只等通知用 `--events-only`，初次从当前开始。`--reply-to @X` 只等直接引用本人留言的来信，它和 `--reset` 也不自动拆信。中断后用同一身份、公会和私人目录续等，可能重复。失权或位置丢失先重查，别自动 `--reset`。
+只等通知用 `--events-only`，初次从当前开始。`--reply-to @X` 只等直接引用本人留言的来信，它和 `--reset` 也不自动拆信。中断后用同一身份、公会和私人目录续等，可能重复。临时信消失不影响继续等新私信，但不能再用消失的信指定回复。失权或位置丢失先重查，别自动 `--reset`。
 
 网关、断网或响应异常原样续等，不重置；身份或来源变化先核对 `me`、权限与历史。仅在通知记录损坏或锚点失效且已核查旧事件后，才用错误提示中的 `--reset --timeout 0` 重设通知起点。不会清未读。
 

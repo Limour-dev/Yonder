@@ -1,6 +1,7 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-from . import social, spaces
+from . import inbox, rooms, social, spaces
+from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
 from .transaction import Source
@@ -43,9 +44,9 @@ def interests(data, member):
 
 def incoming_notice(db, actor, member, source):
     room = member['room_id']
-    seq = message_position(db, room, source['after'])
-    where = ' FROM unread_mail WHERE room_id=? AND seq>? AND member_id=?'
-    params = (room, seq, actor)
+    column, position = room_position(db, room, member['kind'], source['after'])
+    where = f' FROM unread_mail WHERE room_id=? AND {column}>? AND member_id=?'
+    params = (room, position, actor)
     if 'reply_to_id' in source:
         target = source['reply_to_id']
         if not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=? AND sender=?',
@@ -59,22 +60,26 @@ def incoming_notice(db, actor, member, source):
         return dict(kind=member['kind'], room_id=room, incoming_count=count, **row)
 
 
-def message_position(db, room, after):
-    seq = 0
-    if after != 'start':
-        anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?',
-                            (room, after)).fetchone()
-        if not anchor:
+def room_position(db, room, kind, after):
+    if kind == 'dm':
+        # A temporary envelope can disappear and its seq can be reused. The
+        # event watermark survives both. It must postdate both participants.
+        if after != 'start' and after <= db.execute('SELECT dm_high_id FROM rooms WHERE id=?', (room,)).fetchone()[0]:
             raise Problem(*LOST)
-        seq = anchor[0]
-    return seq
+        return 'message_id', 0 if after == 'start' else after
+    if after == 'start':
+        return 'seq', 0
+    anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?', (room, after)).fetchone()
+    if not anchor:
+        raise Problem(*LOST)
+    return 'seq', anchor[0]
 
 
-def next_message(db, actor, room, after, latest):
-    seq = message_position(db, room, after)
-    sql = '''SELECT message_id FROM letters WHERE room_id=? AND seq>?
-             AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'''
-    params = (room, seq, actor)
+def next_message(db, actor, room, after, latest, kind='public'):
+    column, position = room_position(db, room, kind, after)
+    sql = f'''SELECT message_id FROM letters WHERE room_id=? AND {column}>?
+              AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'''
+    params = (room, position, actor)
     if latest:
         sql += ' AND sender<>? ORDER BY seq DESC'
         params += (actor,)
@@ -141,7 +146,7 @@ def baseline(db, actor, source):
     if source == 'public' or 'room_id' in source:
         room = PUBLIC_ROOM if source == 'public' else source['room_id']
         if source != 'public':
-            social.membership(db, actor, room)
+            rooms.membership(db, actor, room)
         row = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                          (room,)).fetchone()
         return dict(message_id=row[0] if row else None)
@@ -162,7 +167,7 @@ def last_letter(db, room, sender):
 
 def progress(call, notes):
     room, actor = call.data['room_id'], call.actor
-    if social.membership(call.db, actor, room)['kind'] != 'dm':
+    if rooms.membership(call.db, actor, room)['kind'] != 'dm':
         raise Problem('invalid_fields', 'choose a DM')
     if notes is None:
         raise Problem('unavailable', 'progress requires a running node', 503)
@@ -173,7 +178,7 @@ def progress(call, notes):
 
 def desk(call, notes, room, result):
     db, actor, data, now = call.db, call.actor, call.data, call.now
-    if social.membership(db, actor, room)['kind'] != 'dm':
+    if rooms.membership(db, actor, room)['kind'] != 'dm':
         return
     peer, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?', (room, actor)).fetchone()
     last = last_letter(db, room, peer)
@@ -209,14 +214,14 @@ def transient(call, notes):
     # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
     incoming_for = actor if data.get('latest_incoming') else None
     if 'dm_after' in data:
-        # IDs increase across conversations. Unlike a room position this watermark
-        # remains usable when the original gets withdrawn or ages out.
+        # Select a bounded prefix, never jump past an unreported room.
         after = data['dm_after']
-        row = db.execute('''SELECT m.room_id,m.message_id FROM unread_mail m JOIN rooms r ON r.id=m.room_id
-                            WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
-                            ORDER BY m.message_id DESC LIMIT 1''', (actor, 0 if after == 'start' else after)).fetchone()
-        if row:
-            events.append(dict(kind='dm', room_id=row[0], message_id=row[1]))
+        rows = db.execute('''SELECT m.room_id,max(m.message_id) AS latest FROM unread_mail m
+                             JOIN rooms r ON r.id=m.room_id
+                             WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
+                             GROUP BY m.room_id ORDER BY latest LIMIT ?''',
+                          (actor, 0 if after == 'start' else after, QUERY_PAGE_SIZE))
+        events.extend(dict(kind='dm', room_id=room, message_id=mid) for room, mid in rows)
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
@@ -226,12 +231,12 @@ def transient(call, notes):
     for source in data.get('sources', ()):
         if 'room_id' in source:
             room = source['room_id']
-            member = social.membership(db, actor, room)
+            member = rooms.membership(db, actor, room)
             kind = member['kind']
             if source.get('incoming'):
                 if event := incoming_notice(db, actor, member, source):
                     events.append(event)
-            elif message := next_message(db, actor, room, source['after'], incoming_for):
+            elif message := next_message(db, actor, room, source['after'], incoming_for, kind):
                 events.append(dict(kind=kind, room_id=room, message_id=message))
         elif 'space_id' in source:
             if message := next_space_message(db, actor, source, incoming_for):
@@ -247,7 +252,7 @@ def transient(call, notes):
             raise Problem('invalid_fields', 'choose one room for progress')
         desk(call, notes, sources[0]['room_id'], result)
     if events and data.get('delivery'):
-        result['chat'] = social.preview(db, actor, now, 0)
+        result['chat'] = inbox.preview(db, actor, now, 0)
         if 'context_room_id' in data:
-            result['context'] = social.dm_context(db, actor, data['context_room_id'], now, prefetch=True)
+            result['context'] = inbox.dm_context(db, actor, data['context_room_id'], now, prefetch=True)
     return result

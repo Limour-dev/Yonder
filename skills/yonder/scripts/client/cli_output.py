@@ -22,7 +22,6 @@ def structured(action, status, result):
                 out['message'] = event['message_id']
     elif action == 'message' and status == 200:
         out.update(id=result['message_id'], room=result['room_id'], reply_to=result.get('reply_to_id'))
-        out.setdefault('evidence', [])
         out.setdefault('sections', result.get('outline', []))
         out.setdefault('references', [])
     elif action in ('me', 'wake') and status == 200:

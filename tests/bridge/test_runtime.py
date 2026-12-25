@@ -180,10 +180,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_replacement_with_same_unread_count_wakes_held_room(self):
         client = Mock(spec=Client)
-        client.wait.side_effect = [[{'message_id': '1'}], [{'message_id': '2'}]]
-        new = inbox(held=1)
-        new['items'][0].update(first_message_id='2', latest_message_id='2')
-        client.call.side_effect = [inbox(held=1), new]
+        client.wait.side_effect = [[dict(room_id='held', message_id=m)] for m in '12']
         changes = runtime._watch(client)
         self.assertEqual(await anext(changes), ['held'])
         self.assertEqual(await anext(changes), ['held'])
@@ -191,13 +188,15 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_scan_coalesces_arrivals_without_replaying_held_mail_until_recheck(self):
         client = Mock(spec=Client)
-        client.wait.side_effect = [[{'message_id': 'a'}], [{'message_id': 'c'}], []]
-        changed = inbox(held=1, second=1, third=1)
-        client.call.side_effect = [inbox(held=1), changed, changed]
+        client.wait.side_effect = [[dict(room_id='held', message_id='a')],
+                                   [dict(room_id='second', message_id='b'), dict(room_id='third', message_id='c')], []]
+        client.call.return_value = inbox(held=1, second=1, third=1)
         changes = runtime._watch(client)
         self.assertEqual(await anext(changes), ['held'])
         self.assertEqual(await anext(changes), ['second', 'third'])
+        client.call.assert_not_awaited()
         self.assertEqual(await anext(changes), ['held', 'second', 'third'])
+        client.wait.assert_awaited_with('c')
         await changes.aclose()
 
     async def test_pages_rotate_and_backoff_releases_the_only_slot(self):
@@ -207,7 +206,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [{'message_id': 'latest'}]
+                return [dict(room_id=r, message_id=m) for r, m in zip(('hot', 'offline', 'other'), 'abc')]
             await asyncio.Future()
 
         def call(op, data, *args):
@@ -252,7 +251,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [{'message_id': 'b'}]
+                return [{'room_id': 'r', 'message_id': 'b'}]
             self.assertEqual(after, 'b')
             await finished.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
@@ -396,10 +395,10 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [{'message_id': 'a'}]
+                return [{'room_id': 'r', 'message_id': 'a'}]
             if after == 'a':
                 await started.wait()
-                return [{'message_id': 'b'}]
+                return [{'room_id': 'r', 'message_id': 'b'}]
             rescanned.set()
             try:
                 await asyncio.Future()
@@ -448,6 +447,9 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         for op in ('send', 'download-unread'):
             self.assertEqual(runtime._recovery(runtime.Rejected(op, 404, {'error': 'not_found'})), 'retry')
             self.assertEqual(runtime._recovery(runtime.Rejected(op, 401, {'error': 'unauthorized'})), 'stop')
+        for recovery, expected in [('correct_input', 'hold'), ('denied', 'hold'), ('refresh', 'retry')]:
+            refused = runtime.Rejected('send', 404, dict(error='not_found', recovery=recovery))
+            self.assertEqual(runtime._recovery(refused), expected)
 
     async def test_continuation_and_retry(self):
         client = Mock(spec=Client)
@@ -467,8 +469,8 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             return result
 
         async def watch(after):
-            if after == 'start':
-                return [{'message_id': 'm'}]
+            if not client.call.await_count:
+                return []  # Periodic reconciliation follows every continuation.
             await sent.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
 

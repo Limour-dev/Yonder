@@ -66,6 +66,22 @@ CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
 '''
 
 
+def receipt(db, scope):
+    """One idempotency namespace, regardless of how the original arrived."""
+    where = ' WHERE actor=? AND action=? AND request_key=?'
+    prior = db.execute('SELECT request_hash,result FROM events' + where, scope).fetchone()
+    if prior is None and db.mailbox:
+        prior = db.execute('SELECT request_hash,result FROM live.receipts' + where, scope).fetchone()
+    return prior
+
+
+def snapshot(db):
+    db.execute('BEGIN')
+    if db.mailbox:
+        # Pin the rollback-journal snapshot before the main WAL snapshot.
+        db.execute('SELECT 1 FROM live.receipts LIMIT 1').fetchone()
+
+
 def inherit(db, event):
     """All mail objects use their creation event's globally unique ID."""
     live = db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone()
@@ -116,10 +132,15 @@ def sweep(db, now):
             evict(db, row[0])
 
 
-def record(db, event, scope, digest, result, now):
+def record(db, event, scope, digest, result, now, credential, obj):
+    """A replay must have exactly the lifetime of its original operation."""
+    if db.schema == 'main':
+        actor, action, key = scope
+        db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+                   (event, actor, credential, action, key, digest, obj, now, result))
+        return
     db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?)',
-               (event, *scope, digest, result.decode(), now + DAY_MS))
-    # Charge occupied SQLite pages, including indexes. Free pages are reusable.
+               (event, *scope, digest, result, now + DAY_MS))
     # If the new envelope alone cannot fit, rollback restores every eviction.
     page_size, = db.execute('PRAGMA live.page_size').fetchone()
     while True:

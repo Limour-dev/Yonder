@@ -203,7 +203,7 @@ class TaskSource(Empty):
 
 class RoomSource(Empty):
     room_id: Identifier
-    after: Anchor
+    after: Annotated[Anchor, Field(description='DM message watermark (survives expiry); in groups, an existing message in this room.')]
 
 
 class IncomingSource(RoomSource):
@@ -260,33 +260,6 @@ class ResponseTerms(Empty, total=False):
     accepts_follow_up: bool
 
 
-class Investigation(Empty):
-    goal: Text
-    note: NotRequired[Text]
-    sources: NotRequired[Text]
-    requirements: NotRequired[Text | Annotated[list[Text], Field(min_length=1)]]
-    depth: NotRequired[Text]
-    format: NotRequired[Text]
-    follow_up: NotRequired[Text]
-
-
-class Observation(Empty, total=False):
-    source: Text
-    type: Text
-    checked: Text
-    verification: Text
-    method: Text
-    scope: Text
-    unknown: Text
-    supports: Text
-    refutes: Text
-    supplements: Text
-
-
-class Evidence(Observation):
-    claim: Text
-
-
 class ReferMember(Empty):
     member_id: Identifier
 
@@ -300,8 +273,6 @@ class ReferArticle(Empty):
 
 
 class LetterOptions(Empty, total=False):
-    request: Investigation
-    evidence: Annotated[list[Evidence], Field(min_length=1)]
     references: Annotated[list[ReferMember | ReferMessage | ReferArticle], Field(min_length=1)]
     reply_items: Annotated[list[Version], Field(min_length=1), AfterValidator(distinct_ids)]
     follow_up: Literal['question', 'clarify', 'expand', 'recheck']
@@ -538,7 +509,7 @@ WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'discussion_after')
 class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
-    dm_after: Annotated[Anchor, Field(description='Newest visible unread DM across all conversations after this message ID, or start. The anchor need not still exist.')]
+    dm_after: Annotated[Anchor, Field(description='One latest unread DM per changed room, in increasing message ID order, in bounded batches. Resume after the last such ID; the envelope may expire.')]
     discussion_after: Anchor
 
     _distinct = field_validator('sources')(distinct_sources)
@@ -909,6 +880,13 @@ class PublishProfile(ResponseTerms):
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
     share_record: NotRequired[Flag]
+
+    @field_validator('skills')
+    def check_tags(cls, tags):
+        # A label must never silently stand in for a storage guarantee.
+        if any(tag.casefold() == 'ephemeral-dm' for tag in tags):
+            raise ValueError('choose temporary retention with set-dm-retention')
+        return tags
 
 
 class People(Page, total=False):

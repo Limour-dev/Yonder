@@ -31,6 +31,23 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_upload_admission_and_replay_use_the_same_mailbox(self):
+        from yonder.endpoints import Member, preflight
+        self.call(self.c, 'join', self.invitation())
+        self.appoint_appeals()
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        data = dict(member_id=self.read(self.a, 'me')['member_id'], body='original')
+        sent = await self.write(self.b, 'dm', **data)
+        report = self.call(self.c, 'report', dict(member_id=self.peer, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='reason'))
+        with patch('yonder.endpoints.utc_now', return_value=self.now):
+            preflight(self.writer.reader, Member(self.b, 'test'), 'dm', data)
+            with self.assertRaisesRegex(Problem, 'restricted'):
+                preflight(self.writer.reader, Member(self.b, 'new'), 'dm', data)
+        self.assertEqual(await self.write(self.b, 'dm', **data), sent)
+        with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
+            await self.write(self.b, 'dm', **(data | {'body': 'different'}))
+
     async def test_pending_mail_identity_survives_position_reuse(self):
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
         first = await self.write(self.a, 'dm', member_id=self.peer, body='old')
@@ -44,6 +61,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.b, 'pending-mail', kind='dm')['items'], [dict(
             room_id=first['room_id'], kind='dm', unread=1, first_message_id=second['message_id'],
             latest_message_id=second['message_id'])])
+        for source in ({}, {'incoming': True}):
+            resumed = self.live(self.b, 'wait', timeout_seconds=0, sources=[dict(
+                room_id=first['room_id'], after=first['message_id'], **source)])
+            self.assertEqual(resumed['events'][0]['message_id'], second['message_id'])
         await self.write(self.b, 'read-chat', room_id=first['room_id'], message_ids=[second['message_id']])
         self.assertEqual(self.live(self.b, 'pending-mail')['items'], [])
 
@@ -65,7 +86,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
         self.assertEqual(self.live(self.a, 'lobby')['chat']['unread']['dm'], 1)
         items = self.live(self.a, 'context', room_id=room)['context']['items']
-        self.assertEqual([v['body'] for v in items], ['keep', 'question', 'result'])
+        self.assertEqual([v['body'] for v in items], ['question', 'result'])
         await self.write(self.a, 'read-chat', room_id=room, message_ids=[answer['message_id']])
         self.assertEqual(self.counts(), before)
         await self.writer.dispatch(self.writer.discard)

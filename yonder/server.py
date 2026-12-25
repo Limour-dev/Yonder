@@ -37,14 +37,14 @@ class GuildServer:
     def __init__(self, directory, receiver=None, *, https_proxy=None):
         self.connections = connection_budget(memory_budget())
         waits = Waits(self.connections)
+        self.worker = Writer(directory, waits.notify)
         self.endpoints = Endpoints(waits, receiver, https_proxy=https_proxy, outcome=self.outcome,
-                                   directory=directory, guest_read=self.guest_read)
+                                   reader=self.worker.reader, directory=directory, guest_read=self.guest_read)
         from .api import create_app
         self.app = create_app(self.endpoints, encrypted=receiver is not None)
         self.directory = directory
         self.writer = asyncio.Lock()
         self.relays = Relays()
-        self.worker = Writer(directory, waits.notify)
         self.readers = asyncio.Semaphore(READ_SLOTS)
         self.scanner = None
         self.last_scan = None

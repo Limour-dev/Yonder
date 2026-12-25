@@ -1,8 +1,9 @@
 """Authenticated operations. The caller supplies neither actor nor clock."""
 
+from dataclasses import dataclass
 from functools import partial
 
-from . import access, board, dashboard, kernel, originals
+from . import access, dashboard, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
 from .parameters import page_size
@@ -40,19 +41,14 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
 
 
 def _read(call, relays, source, notes):
-    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    op = OPERATIONS[action]
+    op = OPERATIONS[call.action]
     if op.access in (Access.WAIT, Access.SIGNAL):
         result = op.handler(call, notes)
     elif op.access is Access.RELAY:
         result = op.handler(call, relays)
-    elif op.overview:
-        result = op.handler(db, actor, action, data, now, board.task_page, credential=call.credential)
     else:
-        result = query(op, db, actor, action, data, now)
-    if op.evidence:
-        originals.evidence(db, result, action, data)
-    return originals.project(db, result, source)
+        result = query(op.handler, call)
+    return originals.project(call.db, result, source)
 
 
 def page(db, sql, params, *, cursor='seq', limit):
@@ -61,17 +57,21 @@ def page(db, sql, params, *, cursor='seq', limit):
     return {'items': rows[:limit], 'next_before': more}
 
 
-def query(op, db, actor, action, data, now):
-    data.setdefault('before', 0)
-    fetch = partial(page, limit=page_size(data))
-    # Reuse the same wallet for eligibility and the optional account header.
-    funds = None
-    if data.get('with_account'):
-        data = data.copy()
-        del data['with_account']
-        funds = wallet(db, actor)
-    options = {'funds': funds} if op.funds else {}
-    result = op.handler(db, actor, action, data, now, fetch, **options)
+@dataclass(frozen=True)
+class ReadContext:
+    limit: int
+    credential: int
+    funds: dict | None
+
+    def __call__(self, db, sql, params, *, cursor='seq', limit=None):
+        return page(db, sql, params, cursor=cursor, limit=self.limit if limit is None else limit)
+
+
+def query(handler, call):
+    data = {'before': 0, **call.data}
+    funds = wallet(call.db, call.actor) if data.pop('with_account', False) else None
+    context = ReadContext(page_size(data), call.credential, funds)
+    result = handler(call.db, call.actor, call.action, data, call.now, context)
     if funds is not None:
-        return result | {'account': dashboard.account(db, actor, now), 'wallet': funds}
+        return result | {'account': dashboard.account(call.db, call.actor, call.now), 'wallet': funds}
     return result

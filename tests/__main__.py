@@ -52,7 +52,7 @@ DOMAINS = {
     'skill': {f'{SCRIPTS}/run.py', f'{SCRIPTS}/client/__main__.py'},
     'cli': {f'{SCRIPTS}/client/__main__.py'},
     'library': server_modules('library'),
-    'social': {'yonder/social.py', 'yonder/spaces.py'},
+    'social': {*server_modules('social'), 'yonder/spaces.py'},
     'memory': {'yonder/memory.py', f'{SCRIPTS}/client/memory_client.py'},
     'identity': {'yonder/identity.py', 'yonder/dashboard.py', *server_modules('membership')},
     'contracts': server_modules('tasks', 'cases'),

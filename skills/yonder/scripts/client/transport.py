@@ -225,14 +225,14 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
     headers = {'Content-Type': 'application/json'}
     if origin is not None:
         headers.update(site_headers(origin))
-    with _connection(origin, port, timeout) as connection:
+    with _connection(origin, port, timeout) as connection, ExitStack() as responses:
         if bearer is not None:
             if origin is None or action not in ('wait', 'end-session') or key:
                 raise ValueError('expected an HTTPS wait session')
             headers[AUTH_HEADER] = 'Bearer ' + bearer
         else:
             connection.request('POST', PATHS['challenge'], b'{}', headers)
-            response = connection.getresponse()
+            response = responses.enter_context(closing(connection.getresponse()))
             check_gateway(response)
             if response.status != 200:
                 raise ValueError('challenge unavailable')
@@ -255,7 +255,7 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
         else:
             body, form = multipart(encode(data), source)
             connection.request('PUT', path, body, headers | form)
-        response = connection.getresponse()
+        response = responses.enter_context(closing(connection.getresponse()))
         check_gateway(response)
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
@@ -288,9 +288,9 @@ def encrypted_request(origin, public, member, action, data, key, *, timeout=15, 
         headers = {'Content-Type': 'application/octet-stream'}
         if envelope is not None:
             body, headers = multipart(envelope, body, encrypted=True)
-        with _connection(origin, timeout=remaining(deadline)) as connection:
+        with _connection(origin, timeout=remaining(deadline)) as connection, ExitStack() as responses:
             connection.request('PUT' if envelope is not None else 'POST', PATHS[path], body, headers)
-            response = connection.getresponse()
+            response = responses.enter_context(closing(connection.getresponse()))
             check_gateway(response)
             if response.status != 200:
                 raise ValueError('invalid RPC response')

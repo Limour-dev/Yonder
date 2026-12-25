@@ -1,235 +1,18 @@
-"""Guild chat and opt-in profiles. All calls share the authenticated service transaction."""
-
-import hashlib
+"""Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals
-from .attempts import closed_counts, cooperation
+from . import correspondence, inbox, mailbox, originals
+from .attempts import cooperation
 from .parameters import page_size
-from .store import PUBLIC_ROOM, Problem, uid
+from .rooms import (MESSAGES, attempt_context, create_room, find_dm, find_message, membership,
+                    message, message_room, my_reply, quoted_messages, roster)
+from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
-
-
-# The same unread window backs both context and its lightweight prefetch.
-DM_UNREAD_WINDOW = 20
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
 HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_to_id
              FROM letters m WHERE m.room_id=?'''
-# Select the page and its references before spending any reply space on originals.
-MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.attempt_id,m.reply_to_id,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes,
-                           (SELECT header FROM letter_details WHERE message_id=m.message_id) header,
-                           (SELECT thread_id FROM letter_details WHERE message_id=m.message_id) thread_id'''
-MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
-                   WHERE m.room_id=?'''
-MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
 SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
-ROOM_FIELDS = "p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq"
-ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?1'
-ROOMS = f'''SELECT {ROOM_FIELDS},
-                   (SELECT count(*) FROM unread_mail m WHERE m.room_id=p.room_id AND m.member_id=?1) unread
-            {ROOM_FROM}'''
-PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
-                     p.response,p.share_record,'self' bio_source,e.created_at bio_updated_at
-              FROM profiles p JOIN events e ON e.id=p.bio_id
-              LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
-
-
-# Event IDs never repeat, including after the memory mailbox is discarded.
-PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
-                    min(m.message_id) first_message_id, max(m.message_id) latest_message_id
-             FROM unread_mail m JOIN rooms r ON r.id=m.room_id WHERE m.member_id=?'''
-
-
-def message(row):
-    item = dict(row)
-    if 'profile_published' in item:
-        item['profile_published'] = bool(item['profile_published'])
-    if header := item.pop('header', None):
-        item.update(json.loads(header))
-    if item.get('thread_id') is None:
-        item.pop('thread_id', None)
-    for field in ('attempt_id', 'reply_to_id'):
-        if item[field] is None:
-            del item[field]
-    return item
-
-
-def message_room(db, actor, mid):
-    row = db.execute('''SELECT room_id FROM messages WHERE message_id=? AND
-                        (room_id=? OR room_id IN (SELECT room_id FROM participants WHERE member_id=?))''',
-                     (mid, PUBLIC_ROOM, actor)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check the message ID', 404)
-    return row[0]
-
-
-def find_message(db, room_id, message_id, now, *, where='', args=()):
-    sql = MESSAGES + ' AND m.message_id=?' + where
-    row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check the message ID in this conversation', 404)
-    return message(row)
-
-
-def quoted_messages(db, room_id, now, items):
-    """Resolve one hop in the authorized room snapshot, once per missing original."""
-    targets = {item['reply_to_id'] for item in items if 'reply_to_id' in item}
-    targets.difference_update(item['message_id'] for item in items)
-    if not targets:
-        return []
-    sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(targets)) + ') ORDER BY m.seq'
-    return [message(row) for row in db.execute(sql, (now, room_id, *targets))]
-
-
-def preview(db, actor, now, limit):
-    public = []
-    for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)
-                           ORDER BY m.seq DESC LIMIT ?''', (now, PUBLIC_ROOM, actor, limit)):
-        item = message(row)
-        originals.preview(db, item, 100)
-        public.append(item)
-    counts = {'dm': 0, 'group': 0}
-    result = {'public': public, 'unread': counts, **library_unread(db, actor)}
-    if result['discussion_unread']:
-        result['first_discussion_id'], = db.execute('''SELECT discussion_id FROM discussion_notices
-                                                      WHERE member_id=? ORDER BY post_id LIMIT 1''', (actor,)).fetchone()
-    if result['revision_unread']:
-        result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM revision_notices WHERE member_id=?',
-                                                  (actor,)).fetchone()
-    # Keep the reminder key over ALL unread DMs, even beyond the visible shortcuts.
-    digest = hashlib.sha256()
-    rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
-                           SELECT p.kind,p.room_id,p.unread,p.latest_message_id,m.message_id,m.sender,m.sent_at,m.reply_to_id,
-                                  (SELECT json_array_length(header,'$.reply_items') FROM letter_details
-                                   WHERE message_id=m.message_id)
-                           FROM pending p JOIN messages m ON m.message_id=p.first_message_id
-                           ORDER BY p.room_id''', (actor,))
-    for kind, room, count, last, message_id, sender, sent_at, reply, cited in rooms:
-        if kind == 'dm':
-            digest.update(f'{room}:{last};'.encode())
-            counts['dm'] += count
-            pending = result.setdefault('pending_dms', [])
-        else:
-            counts['group'] += count
-            pending = result.setdefault('pending_groups', [])
-        if len(pending) < 5:
-            pending.append(dict(room_id=room, unread=count, latest_message_id=last,
-                                message_id=message_id, sender=sender, sent_at=sent_at))
-            if reply:
-                pending[-1]['reply_to_id'] = reply
-            if cited:
-                pending[-1]['reply_item_count'] = cited
-            my_reply(db, actor, room, pending[-1])
-            if kind == 'dm':
-                pending[-1]['unanswered'], = db.execute('''SELECT count(*) FROM unread_mail u
-                    WHERE u.member_id=? AND u.room_id=? AND NOT EXISTS (
-                        SELECT 1 FROM letters m WHERE m.room_id=u.room_id AND m.reply_to_id=u.message_id
-                        AND m.sender=u.member_id)''', (actor, room)).fetchone()
-    if counts['dm']:
-        result['dm_event'] = digest.hexdigest()
-    return result
-
-
-def library_unread(db, actor):
-    # Durable discussion pointers are not room messages and never advance a chat cursor.
-    return dict(db.execute('''SELECT
-        (SELECT count(*) FROM discussion_notices WHERE member_id=?1) discussion_unread,
-        (SELECT count(*) FROM revision_notices WHERE member_id=?1) revision_unread''', (actor,)).fetchone())
-
-
-def roster(db, room, now):
-    return [dict(row) for row in db.execute('''SELECT p.member_id,coalesce(n.name,p.member_id) name
-             FROM participants p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?
-             WHERE p.room_id=? ORDER BY p.member_id''', (now, room))]
-
-
-def membership(db, actor, room, *, count_unread=False):
-    sql = ROOMS if count_unread else f'SELECT {ROOM_FIELDS} {ROOM_FROM}'
-    row = db.execute(sql + ' AND p.room_id=?', (actor, room)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check room ID in your inbox', 404)
-    return dict(row)
-
-
-def incoming(db, actor, room, now, limit):
-    sql = MESSAGE_FIELDS + ''' FROM unread_mail m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
-                              WHERE m.room_id=? AND m.member_id=? AND m.seq>? ORDER BY m.seq LIMIT ?'''
-    items = [message(row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
-    for item in items:
-        my_reply(db, actor, room['room_id'], item)
-    return items
-
-
-def my_reply(db, actor, room, item):
-    row = db.execute('''SELECT message_id FROM letters WHERE room_id=? AND sender=? AND reply_to_id=?
-                        ORDER BY seq DESC LIMIT 1''', (room, actor, item['message_id'])).fetchone()
-    if row:
-        item['my_reply_id'] = row[0]
-
-
-def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
-    """One bounded set of originals. Only unread_ids (in order) form a read queue."""
-    room = membership(db, actor, room_id, count_unread=True)
-    if room['kind'] != 'dm':
-        raise Problem('not_found', 'choose a private conversation', 404)
-    if prefetch:
-        items = incoming(db, actor, room, now, DM_UNREAD_WINDOW)
-        originals.fill(db, items)
-        return dict(room=room, items=items, unread_ids=[item['message_id'] for item in items],
-                    remaining=room['unread'] - len(items))
-    room['members'] = roster(db, room_id, now)
-    cursor = room['read_seq']
-    skipped = 0
-    if after is not None:
-        anchor = find_message(db, room_id, after, now, where=' AND m.sender!=? AND m.seq>?', args=(actor, cursor))
-        skipped = db.execute('SELECT count(*) FROM unread_mail WHERE room_id=? AND member_id=? AND seq<=?',
-                             (room_id, actor, anchor['seq'])).fetchone()[0]
-        cursor = anchor['seq']
-    by_id = {}
-
-    def include(items):
-        ids = []
-        for item in items:
-            mid = item['message_id']
-            by_id[mid] = item
-            ids.append(mid)
-        return ids
-
-    unread = include(incoming(db, actor, room | {'read_seq': cursor}, now, DM_UNREAD_WINDOW))
-    remaining = room['unread'] - skipped - len(unread)
-    recent = include(message(row) for row in db.execute(MESSAGES + ' ORDER BY m.seq DESC LIMIT 10', (now, room_id)))
-    sent = include(message(row) for row in db.execute(MESSAGES + ' AND m.sender=? ORDER BY m.seq DESC LIMIT 5',
-                                                     (now, room_id, actor)))
-    include(quoted_messages(db, room_id, now, by_id.values()))
-    items = sorted(by_id.values(), key=lambda item: item['seq'])
-    for mid in unread:
-        my_reply(db, actor, room_id, by_id[mid])
-    correspondence.excerpts(db, room_id, items)
-    originals.fill(db, items)
-    peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
-    return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
-                unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
-                recent_ids=recent, sent_ids=sent, **correspondence.private(db, room_id))
-
-
-def find_dm(db, actor, peer):
-    pair = sorted((actor, peer))
-    row = db.execute('SELECT id FROM rooms WHERE dm_low_id=? AND dm_high_id=?', pair).fetchone()
-    return pair, row[0] if row else None
-
-
-def attempt_context(db, actor, attempt_id):
-    # Use the original pair even after a retake; neither a delegate nor a juror is a party.
-    row = db.execute('''SELECT t.publisher,a.worker,a.taken_at FROM attempts a JOIN tasks t ON t.id=a.task_id
-                        WHERE a.id=? AND ? IN (t.publisher,a.worker)''', (attempt_id, actor)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check your commission attempt ID', 404)
-    peer = row['worker'] if actor == row['publisher'] else row['publisher']
-    return peer, row['taken_at']
-
-
 
 
 def round_state(db, room, peer):
@@ -239,106 +22,17 @@ def round_state(db, room, peer):
         result['response'] = json.loads(row[0])
     return result
 
-def profile_fields(row):
-    item = dict(row)
-    item['share_record'] = bool(item['share_record'])
-    if terms := item.pop('response'):
-        item['response'] = json.loads(terms)
-    if tags := json.loads(item.pop('skills')):
-        item['skills'] = tags
-    return item
-
-
-def directory(db, data, now):
-    sql, params = PROFILES, [now]
-    if before := data['before']:
-        sql += ' WHERE p.seq<?'
-        params.append(before)
-    keyword = data.get('keyword', '')
-    needle = keyword.encode().lower()
-    items = []
-    for row in db.execute(sql + ' ORDER BY p.seq DESC', params):
-        item = profile_fields(row)
-        tags = item.get('skills', [])
-        if 'skill' in data and data['skill'].casefold() not in {tag.casefold() for tag in tags}:
-            continue
-        labels = [item['name'], *tags]
-        by_label = any(needle in label.encode().lower() for label in labels if isinstance(label, str))
-        excerpt = originals.find(db, item.pop('bio_id'), '' if by_label else keyword, excerpt='bio')
-        if excerpt is None:
-            continue
-        if len(items) == page_size(data):
-            return dict(items=items, next_before=items[-1]['seq'])
-        del item['body_bytes']
-        items.append(item | excerpt)
-    return dict(items=items, next_before=None)
-
 
 def query(db, actor, action, data, now, page):
     if action == 'records':
         return correspondence.directory(db, data, page)
-    if action == 'context':
-        return dict(context=dm_context(db, actor, data['room_id'], now, after=data.get('after_id')))
     if action == 'cooperation':
         peer = data['member_id']
         _, room = find_dm(db, actor, peer)
         if room is not None:
             membership(db, actor, room, count_unread=False)
         return dict(member_id=peer, room_id=room) | cooperation(db, actor, peer, data['before'], now, page)
-    if action == 'profile':
-        row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
-        if not row:
-            raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
-        profile = profile_fields(row)
-        count, = db.execute('SELECT count(*) FROM collaborations WHERE published AND (proposer=? OR peer_id=?)',
-                            (row['member_id'], row['member_id'])).fetchone()
-        if count:
-            profile['collaborations'] = count
-        if profile['share_record']:
-            profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
-        if data.get('preview'):
-            profile.update(originals.prefix(db, profile['bio_id'], profile.pop('body_bytes'), 'bio'))
-            return profile
-        return originals.detail(db, profile, ref='bio_id', field='bio')
-    if action == 'people':
-        if data.get('tags_only'):
-            if 'keyword' in data or 'skill' in data:
-                raise Problem('invalid_fields', 'list tags without a profile filter')
-            tags = {}
-            small = {}
-            for row in db.execute(PROFILES + ' ORDER BY p.seq DESC', (now,)):
-                profile = profile_fields(row)
-                member = {k: profile[k] for k in ('member_id', 'name', 'response') if k in profile}
-                for tag in {s.casefold() for s in profile.get('skills', ())}:
-                    tags[tag] = tags.get(tag, 0) + 1
-                    if tags[tag] <= 3:
-                        small.setdefault(tag, []).append(member)
-                    else:
-                        small.pop(tag, None)
-            start, size = data['before'], page_size(data)
-            items = [dict(skill=k, members=tags[k], **({'profiles': small[k]} if k in small else {}))
-                     for k in sorted(tags)[start:start + size]]
-            return dict(items=items, next_before=start + size if start + size < len(tags) else None)
-        return directory(db, data, now)
     before = data.get('before', 0)
-    if action == 'pending-mail':
-        sql, params = PENDING, [actor]
-        if before:
-            sql += ' AND m.room_id<?'
-            params.append(before)
-        if 'kind' in data:
-            sql += ' AND r.kind=?'
-            params.append(1 if data['kind'] == 'dm' else 2)
-        return page(db, sql + ' GROUP BY m.room_id ORDER BY m.room_id DESC LIMIT ?', params, cursor='room_id')
-    if action == 'inbox':
-        window = ' AND p.seq<?' if before else ''
-        params = (actor, before) if before else (actor,)
-        result = page(db, ROOMS + window + ' ORDER BY p.seq DESC LIMIT ?', params)
-        for room in result['items']:
-            room['members'] = roster(db, room['room_id'], now)
-        result['total_unread'] = db.execute('SELECT count(*) FROM unread_mail WHERE member_id=?', (actor,)).fetchone()[0]
-        result.update(library_unread(db, actor))
-        return result
     room_id = data.get('room_id', PUBLIC_ROOM)
     scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
                                         'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
@@ -349,7 +43,7 @@ def query(db, actor, action, data, now, page):
     selected = data.get('reply_items')
     anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
     if selected and not anchor:
-        raise Problem('invalid_fields', '--items requires --reply-to, --thread or --replies-to')
+        raise Problem('invalid_fields', 'reply_items requires reply_to_id, thread_id or replies_to_id')
     if cited and article:
         raise Problem('invalid_fields', 'choose one citation target')
     if cited or article or any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
@@ -424,16 +118,6 @@ def query(db, actor, action, data, now, page):
             room['unread_by_label'] = dict(counts)
             room['unread'] = sum(counts)
         room['members'] = roster(db, room_id, now)
-    if action == 'unread':
-        # The oldest unread page can miss both later arrivals and the reader's own
-        # replies. Anchor a live view at the tail of this same authorized snapshot.
-        tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
-                          (room_id,)).fetchone()
-        items = incoming(db, actor, room, now, page_size(data))
-        correspondence.excerpts(db, room_id, items)
-        originals.fill(db, items, preview=data.get('preview'))
-        return {'room': room, 'items': items, 'more': room['unread'] > len(items),
-                'latest_message_id': tail[0] if tail else None}
     if scope.get('headers_only'):
         sql, params = HEADERS, [room_id]
     else:
@@ -507,25 +191,6 @@ def query(db, actor, action, data, now, page):
     return scope | {'room': room} | result
 
 
-def create_room(db, actor, others, title=None):
-    if actor in others or any(
-            not db.execute('SELECT 1 FROM members WHERE id=?', (other,)).fetchone() for other in others):
-        raise Problem('invalid_members', 'choose other members of this guild')
-    members = [actor, *others]
-    pair = None
-    if title is None:
-        pair, existing = find_dm(db, actor, others[0])
-        if existing:
-            return existing
-    room = uid(db)
-    db.execute('INSERT INTO rooms VALUES (?,?,?,?,?)',
-               (room, 1 if pair else 2, *(pair or (None, None)), title))
-    db.executemany('''INSERT INTO participants(room_id,member_id,seq)
-                      SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
-                   ((room, member, member) for member in members))
-    return room
-
-
 def receipt_view(call, result):
     if not (call.data.get('reply_items') or 'resolution_id' in result):
         return
@@ -538,6 +203,24 @@ def receipt_view(call, result):
                                                    (room, result['message_id'])).fetchone():
         result['reply_items'] = call.data['reply_items']
         correspondence.excerpts(db, room, [result])
+
+
+def audience(db, actor, action, data):
+    """Resolve the conversation once, before marking, storing or notifying."""
+    if action == 'dm':
+        peer = data['member_id']
+        return dict(room_id=create_room(db, actor, [peer]), kind='dm'), peer
+    if action == 'chat':
+        return dict(room_id=PUBLIC_ROOM, kind='public'), None
+    room_id = data.get('room_id') or message_room(db, actor, data['reply_to_id'])
+    if room_id == PUBLIC_ROOM and 'reply_to_id' in data:
+        return dict(room_id=room_id, kind='public'), None
+    room = membership(db, actor, room_id)
+    if room['kind'] != 'dm':
+        return room, None
+    peer, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?',
+                       (room_id, actor)).fetchone()
+    return room, peer
 
 
 def mutate(db, actor, action, data, event, now):
@@ -564,77 +247,29 @@ def mutate(db, actor, action, data, event, now):
         if changed.rowcount:
             db.changed(Source.BLOCKS, actor)
         return peer, dict(member_id=peer, blocked=action == 'block')
-    if action in ('publish-profile', 'hide-profile'):
-        db.execute('DELETE FROM main.originals WHERE event_id=(SELECT bio_id FROM profiles WHERE member_id=?)', (actor,))
-        if action == 'hide-profile':
-            db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
-            return actor, {'member_id': actor, 'published': False}
-        if any(tag.casefold() == 'ephemeral-dm' for tag in data.get('skills', ())):
-            raise Problem('invalid_fields', 'use set-dm-retention instead of the retired ephemeral-dm tag')
-        size = originals.save(db, event, data['body'])
-        record = data.get('share_record', False)
-        db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record)
-                      VALUES (?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
-                      bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
-                      share_record=excluded.share_record''',
-                   (actor, event, size, json.dumps(data.get('skills', [])), record))
-        terms = {k: data[k] for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
-        db.execute('UPDATE profiles SET response=? WHERE member_id=?', (json.dumps(terms) if terms else None, actor))
-        return actor, {'member_id': actor, 'published': True, 'share_record': record}
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}
-    if action == 'send' and 'room_id' not in data:
-        data = data | dict(room_id=message_room(db, actor, data['reply_to_id']))
-    attempt = data.get('attempt_id')
-    if attempt:
-        peer, _ = attempt_context(db, actor, attempt)
-        if action == 'dm':
-            matches = data['member_id'] == peer
-        else:
-            _, expected_room = find_dm(db, actor, peer)
-            matches = data['room_id'] == expected_room
-        if not matches:
+    room, peer = audience(db, actor, action, data)
+    room_id = room['room_id']
+    if attempt := data.get('attempt_id'):
+        other, _ = attempt_context(db, actor, attempt)
+        if other != peer:
             raise Problem('invalid_fields', 'only label a DM with the other party to this attempt')
-    if action == 'chat' or (action == 'send' and 'reply_to_id' in data and data['room_id'] == PUBLIC_ROOM):
-        if 'message_ids' in data:
-            raise Problem('invalid_fields', 'public chat has no unread queue')
-        room_id = PUBLIC_ROOM
-    elif action == 'dm':
-        room_id = create_room(db, actor, [data['member_id']])
+    if peer is not None:
         mailbox.address(db, room_id, data)
-    else:
-        room_id = data['room_id']
-        room = membership(db, actor, room_id)
-        if room['kind'] == 'dm':
-            mailbox.address(db, room_id, data)
-        if 'message_ids' in data:
-            # A displayed page can shrink while in flight. Only its surviving
-            # incoming IDs, in order, can advance the reader's current prefix.
-            ids = data['message_ids']
-            shown = db.execute('''SELECT (SELECT seq FROM unread_mail u WHERE u.room_id=m.room_id
-                                          AND u.member_id=? AND u.seq=m.seq) FROM json_each(?) j
-                                  CROSS JOIN messages m ON m.message_id=j.value
-                                  WHERE m.room_id=? AND m.sender<>? ORDER BY j.key''',
-                               (actor, json.dumps(ids), room_id, actor)).fetchall()
-            pending = [seq for seq, in shown if seq is not None]
-            prefix = db.execute('''SELECT seq FROM unread_mail WHERE member_id=? AND room_id=?
-                                   ORDER BY seq LIMIT ?''', (actor, room_id, len(pending)))
-            if len(shown) != len(ids) or pending != [row[0] for row in prefix]:
-                raise Problem('unread_changed', 'refresh unread and confirm in order', 409)
-            read_seq = pending[-1] if pending else room['read_seq']
-            db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?',
-                       (read_seq, room_id, actor))
-            if pending:
-                db.changed(Source.UNREAD, actor)
-            if action == 'read-chat':
-                return room_id, {'room_id': room_id, 'read_seq': read_seq}
+    if 'message_ids' in data:
+        if room_id == PUBLIC_ROOM:
+            raise Problem('invalid_fields', 'public chat has no unread queue')
+        read_seq = inbox.acknowledge(db, actor, room, data['message_ids'])
+        if action == 'read-chat':
+            return room_id, {'room_id': room_id, 'read_seq': read_seq}
     reply = data.get('reply_to_id')
     if reply:
         # Resolve only after determining the audience; never copy the original body or label.
         original = find_message(db, room_id, reply, now)
-    if data.get('resolve') and (not reply or room_id == PUBLIC_ROOM or room['kind'] != 'dm'):
-        raise Problem('invalid_fields', '--resolve requires --reply-to in a DM')
+    if data.get('resolve') and (not reply or peer is None):
+        raise Problem('invalid_fields', 'resolve requires reply_to_id in a DM')
     # A read cursor may outlive the last temporary envelope after a restart.
     seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
                                     coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
@@ -642,12 +277,8 @@ def mutate(db, actor, action, data, event, now):
     size = originals.save(db, event, data['body'])
     db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room_id)
-    if action == 'dm':
-        db.changed(Source.UNREAD, data['member_id'])
-    elif room_id != PUBLIC_ROOM and room['kind'] == 'dm':
-        recipient, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?',
-                                (room_id, actor)).fetchone()
-        db.changed(Source.UNREAD, recipient)
+    if peer is not None:
+        db.changed(Source.UNREAD, peer)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     receipt.update(correspondence.annotate(db, room_id, event, data))
     if data.get('resolve'):
@@ -656,7 +287,7 @@ def mutate(db, actor, action, data, event, now):
                       (room_id, original['seq'], actor)).fetchone():
             receipt['newer_mail'] = True
         else:
-            _, state = correspondence.mutate(db, actor, 'resolve-chat', data, event)
+            _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id), event)
             receipt.update(state)
     if action == 'dm':
         receipt.update(round_state(db, room_id, data['member_id']))

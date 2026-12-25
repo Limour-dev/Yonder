@@ -183,9 +183,6 @@ def root(db, message):
 
 def annotate(db, room, event, data):
     header = {k: data[k] for k in ('reply_items', 'follow_up', 'references') if k in data}
-    attachment = {k: data[k] for k in ('evidence', 'request') if k in data}
-    if 'evidence' in attachment:
-        header['evidence_count'] = len(attachment['evidence'])
     reply = data.get('reply_to_id')
     if not reply and ('reply_items' in header or 'follow_up' in header):
         raise Problem('invalid_fields', 'select a message to reply to')
@@ -201,11 +198,11 @@ def annotate(db, room, event, data):
         else:
             visible = db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, ref['message_id']))
         if not visible.fetchone():
-            raise Problem('not_found', 'check reference visibility in this conversation', 404)
-    if reply or header or attachment:
+            raise Problem('invalid_reference', 'check reference visibility in this conversation')
+    if reply or header:
         thread = root(db, reply) if reply else None
         db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)',
-                   (event, thread, json.dumps(header), json.dumps(attachment)))
+                   (event, thread, json.dumps(header), '{}'))
         if thread:
             return dict(thread_id=thread)
     return {}

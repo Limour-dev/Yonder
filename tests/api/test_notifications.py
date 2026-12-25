@@ -64,6 +64,21 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next'), 'second')
         self.assertEqual((await asyncio.wait_for(poll, 3))['events'][0]['message_id'], int(second['message_id'], 16))
 
+    async def test_dm_batches_resume_without_skipping_quiet_rooms(self):
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')['member_id']
+        self.call(self.a, 'dm', dict(member_id=peer, body='old'))
+        quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
+        busy = self.call(self.a, 'dm', dict(member_id=peer, body='new'), 'again')
+        with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
+            after = 'start'
+            for letter in (quiet, busy):
+                event, = self.read(self.b, 'wait', timeout_seconds=0, dm_after=after)['events']
+                after = event['message_id']
+                self.assertEqual(after, letter['message_id'])
+            self.assertFalse(self.read(self.b, 'wait', timeout_seconds=0, dm_after=after)['events'])
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 3)
+
     async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'dm', dict(member_id=peer, body='question'))['room_id']

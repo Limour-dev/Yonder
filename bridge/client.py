@@ -63,15 +63,19 @@ class Rejected(Exception):
 
     @property
     def reason(self):
-        if self.status == 401 or self.recovery == 'authenticate':
+        if self.status == 401:
             return 'authenticate'
-        if self.status >= 500 or self.status in (408, 429) or self.recovery in ('retry', 'refresh', 'unavailable'):
-            return 'transient'
+        if self.recovery is not None:
+            # Only the profile reader treats an invisible profile as absent.
+            if self.operation == 'profile' and self.code == 'not_found' and self.status == 404:
+                return 'missing'
+            return self.recovery
+        # Intermediaries can reject a request before it reaches the guild.
+        if self.status >= 500 or self.status in (408, 429):
+            return 'retry'
         if self.status == 404 and self.code == 'not_found':
             return 'missing'
-        if self.status in (400, 409, 413, 422) or self.recovery in ('correct_input', 'key_conflict'):
-            return 'invalid'
-        return 'unknown'
+        return 'correct_input' if self.status in (400, 409, 413, 422) else 'unknown'
 
 
 class Client:

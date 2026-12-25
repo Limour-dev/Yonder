@@ -158,13 +158,12 @@ async def _batch(client, handle, room_id):
 
 def _recovery(error):
     """Recover a failed guild request at the narrowest applicable boundary."""
-    if isinstance(error, TransportError) or error.reason == 'transient':
+    if isinstance(error, TransportError) or error.reason in ('retry', 'unavailable'):
         return 'retry'
     if error.operation in ('send', 'download-unread', 'read-chat', 'message'):
-        # An ephemeral letter may have disappeared. Re-read the queue, not the stale ID.
-        if error.reason == 'missing':
-            return 'retry'
-        if error.reason == 'invalid':
+        if error.reason in ('refresh', 'missing'):
+            return 'retry'  # Discard the page, never replay the stale target.
+        if error.reason in ('correct_input', 'key_conflict', 'denied'):
             return 'hold'
     return 'stop'
 
@@ -178,33 +177,28 @@ def _backoff(error, previous):
 
 
 async def _watch(client):
-    # dm_after reports only the newest arrival across all rooms. Compare the
-    # index, not message bodies, and periodically revisit unchanged held mail.
+    # Delivery notifications identify rooms, not read positions. Periodic
+    # reconciliation also covers deferred letters and newly unblocked peers.
     clock = asyncio.get_running_loop().time
-    after, previous, deadline = 'start', {}, 0
-    next_wait = 0
-    delay = 0
+    deadline = clock() + RECHECK_SECONDS
+    after, delay = 'start', 0
     while True:
         try:
-            # Let the guild coalesce bursts before obtaining the next cursor.
-            if (pause := next_wait - clock()) > 0:
-                await asyncio.sleep(pause)
             events = await client.wait(after)
-            next_wait = clock() + SCAN_INTERVAL
-            current = {r['room_id']: (r['first_message_id'], r['latest_message_id'], r['unread'])
-                       async for r in _pending(client, continuous=True)}
+            if events:
+                after = events[-1]['message_id']
+            if not events or clock() >= deadline:
+                changed = [r['room_id'] async for r in _pending(client, continuous=True)]
+                deadline = clock() + RECHECK_SECONDS
+            else:
+                changed = [event['room_id'] for event in events]
         except (Rejected, TransportError) as error:
             delay = _backoff(error, delay)
             await asyncio.sleep(delay)
             continue
         delay = 0
-        if events:
-            after = events[0]['message_id']
-        if not events or clock() >= deadline:
-            previous = {}
-            deadline = clock() + RECHECK_SECONDS
-        yield [room for room in current if current[room] != previous.get(room)]
-        previous = current
+        yield changed
+        await asyncio.sleep(SCAN_INTERVAL)
 
 
 async def poll(client, handle):

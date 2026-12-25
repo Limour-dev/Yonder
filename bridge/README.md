@@ -53,7 +53,7 @@ python3 -m bridge --home "$home" serve station
 
 读取和发布不是一个原子操作，同一身份不要并发发布。若需要用幂等键重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。这会跳过比较，直接请求发布；只在重试同一次发布时复用该键。
 
-有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。通知可能合并多封信，Bridge 每秒最多 4 次分页查询 `pending-mail` 中有未读的私聊，按首尾消息 ID 和未读数判断变化，不下载会话名册。长轮询超时或持续有新信时会定期复查暂缓的会话。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按最后一条通知的位置继续等待。超时或持续有新信时会定期分页复查 `pending-mail`，包括暂缓的会话。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
 处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
@@ -132,7 +132,7 @@ async def forward(letter, thread):
 
 ## 自行管理收发
 
-仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`await client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。一次通知可能合并多封信，扫描成功后用通知的 `message_id` 继续等待。
+仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`await client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。按通知的 `room_id` 读取未读队列，处理完一批后用最后一条通知的 `message_id` 继续等待。
 
 ```python
 from bridge.client import Client

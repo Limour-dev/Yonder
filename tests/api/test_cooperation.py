@@ -3,6 +3,25 @@ from .guild import GuildTest, POST, key_hash
 
 
 class Cooperation(GuildTest):
+    def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
+        from yonder.store import connect
+        peer = self.read(self.b, 'me')['member_id']
+        sent = self.call(self.a, 'dm', dict(member_id=peer, body='question'))
+        mid, room = sent['message_id'], sent['room_id']
+        with connect(self.path) as db:
+            db.execute('INSERT INTO letter_details VALUES (?,NULL,?,?)',
+                       (int(mid, 16), '{}', '{"request":{"goal":"old"},"evidence":[{"claim":"old"}]}'))
+        old = self.read(self.b, 'message', message_id=mid)
+        self.assertEqual(old['request'], {'goal': 'old'})
+        self.assertEqual(old['evidence'], [{'claim': 'old'}])
+        self.call(self.b, 'send', dict(room_id=room, body='x' * 100000))
+        item, = self.read(self.b, 'context', room_id=room)['context']['items']
+        self.assertTrue(item['sent_later'])
+        self.assertEqual(item['body'], 'question')
+        self.reject('invalid_fields', self.a, 'dm', dict(member_id=peer, body='new', request={'goal': 'other'}))
+        self.call(self.a, 'withdraw-message', dict(message_id=mid))
+        self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
+
     def test_live_item_quotes_and_reverse_history(self):
         a, b, c = self.a, self.b, self.c
         self.call(c, 'join', self.invitation())
@@ -62,7 +81,7 @@ class Cooperation(GuildTest):
         first = self.call(a, 'dm', dict(member_id=bob, body='private'))
         room = dict(room_id=first['room_id'])
         mid = first['message_id']
-        self.reject('not_found', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
+        self.reject('invalid_reference', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
         self.reject('not_found', c, 'resolve-chat', room)
         self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_items=[1], body='no'))
         self.call(b, 'send', dict(reply_to_id=mid, body='answer'))

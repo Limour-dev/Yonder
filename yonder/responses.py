@@ -232,6 +232,7 @@ class Message(MessageIdentity, total=False):
     evidence_count: int
     references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
     my_reply_id: ID
+    sent_later: bool
     match_offset: int
     room_id: ID
     name: DisplayName
@@ -245,8 +246,9 @@ class Message(MessageIdentity, total=False):
 
 
 class MessageResult(Read, Message, total=False):
-    evidence: list[contract.Evidence]
-    request: contract.Investigation
+    # Preserve the authors' original annotations on existing letters.
+    evidence: list[dict[str, str]]
+    request: dict[str, str | list[str]]
     item_lines: list[int]
     since_attempt_id: ID
     outside_attempt_id: ID
@@ -281,8 +283,6 @@ class Conversation(Projection, total=False):
     peer_id: ID
     member_id: ID
     as_of: Time
-    recent_ids: list[ID]
-    sent_ids: list[ID]
     resolution_id: ID
     records: list[MutualRecord]
     skipped: int

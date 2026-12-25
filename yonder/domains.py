@@ -9,7 +9,7 @@ from pydantic import Field
 
 from . import (attempts, board, bounties, contracts, dashboard, delegation, disputes, economy,
                fund, library, manuscripts, members, memory, moderation, names, opportunities,
-               polls, relay, social, spaces, wait_sources)
+               inbox, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 
 
@@ -33,9 +33,6 @@ class Operation:
     reads_mail: bool = False
     validate: Callable | None = None
     receipt_view: Callable | None = None
-    evidence: bool = False
-    funds: bool = False
-    overview: bool = False
 
     @property
     def readable(self):
@@ -51,9 +48,9 @@ class Operation:
         return q.RelayKey if self.access is Access.RELAY else q.WriteKey
 
 
-def read(owner, model, result, description, *, download=False, mail=False, evidence=False, funds=False, validate=None):
+def read(owner, model, result, description, *, download=False, mail=False, validate=None):
     return Operation(Access.READ, owner.query, model, result, description, download=download, reads_mail=mail,
-                     evidence=evidence, funds=funds, validate=validate or getattr(owner, 'validate', None))
+                     validate=validate or getattr(owner, 'validate', None))
 
 
 def mutation(handler):
@@ -73,10 +70,10 @@ def authenticated(model, result, description):
 
 
 OPERATIONS = {
-    'me': Operation(Access.READ, dashboard.query, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.', overview=True),
-    'lobby': Operation(Access.READ, dashboard.query, q.Lobby | q.LobbyWithContext, r.Lobby,
+    'me': read(dashboard, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.'),
+    'lobby': read(dashboard, q.Lobby | q.LobbyWithContext, r.Lobby,
                   'Read your overview. skip_tasks omits the public board and rules; chat_limit=0 omits public previews. '
-                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True, reads_mail=True, overview=True),
+                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True, mail=True),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': authenticated(q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
@@ -128,22 +125,22 @@ OPERATIONS = {
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
     'withdraw-record': write(social, q.RecordDecision, r.RecordReceipt, 'Either participant can remove a proposal or published record.'),
     'records': read(social, q.Cooperation, r.MutualRecords, 'Published mutual collaborations of one member.', mail=True),
-    'pending-mail': read(social, q.PendingMail, r.Page[r.PendingRoom], 'Page through unread conversations only. Compare message IDs, not sequence numbers or counts.', mail=True),
-    'inbox': read(social, q.Page, r.Inbox, 'List conversations and unread totals.', mail=True),
+    'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Page through unread conversations only. Compare message IDs, not sequence numbers or counts.', mail=True),
+    'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.', mail=True),
     'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True, mail=True),
     'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True, mail=True),
-    'unread': read(social, q.Unread, r.Messages, 'Read incoming messages without acknowledging them.', download=True, mail=True),
-    'context': read(social, q.Conversation, r.Context, 'Read private conversation context.', download=True, mail=True),
+    'unread': read(inbox, q.Unread, r.Messages, 'Read incoming messages without acknowledging them.', download=True, mail=True),
+    'context': read(inbox, q.Conversation, r.Context, 'Read one unread DM page, direct quotes and reply status. Use messages for history.', download=True, mail=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Block direct contact.'),
     'unblock': write(social, q.MemberId, r.Block, 'Allow direct contact again.'),
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming messages.'),
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Replies to temporary letters stay temporary.'),
-    'publish-profile': write(social, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
-    'hide-profile': write(social, q.Empty, r.Publication, 'Remove your profile from discovery.'),
-    'people': read(social, q.People, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
-    'profile': read(social, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True, mail=True),
+    'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
+    'hide-profile': write(profiles, q.Empty, r.Publication, 'Remove your profile from discovery.'),
+    'people': read(profiles, q.People, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
+    'profile': read(profiles, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True, mail=True),
     'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
@@ -171,10 +168,10 @@ OPERATIONS = {
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
     'draft-access': write(manuscripts, q.SpaceOnly | q.ShareDraft | q.SetSpaceAccess | q.GrantRead | q.GrantContinuation | q.RevokeAccess, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
 
-    'list': read(board, q.TaskList, r.Board, 'List available tasks. Use parent_attempt_id alone with paging and read options for children. Sample only on a first page.', funds=True, validate=opportunities.validate),
-    'archive': read(board, q.AccountPage, r.Board, 'Browse closed tasks.', funds=True),
-    'court': read(board, q.AccountPage, r.Board, 'Browse disputed tasks.', funds=True),
-    'show': read(board, q.Show, r.Show, 'Read the contract and visible evidence. Omit preview and read the complete originals before signing.', download=True, funds=True, evidence=True),
+    'list': read(board, q.TaskList, r.Board, 'List available tasks. Use parent_attempt_id alone with paging and read options for children. Sample only on a first page.', validate=opportunities.validate),
+    'archive': read(board, q.AccountPage, r.Board, 'Browse closed tasks.'),
+    'court': read(board, q.AccountPage, r.Board, 'Browse disputed tasks.'),
+    'show': read(board, q.Show, r.Show, 'Read the contract and visible evidence. Omit preview and read the complete originals before signing.', download=True),
     'post': write(contracts, q.Post, r.TaskReceipt, 'Fund a task. Use priority_seconds only with target_member_id. Choose at most one of budget_id and parent_attempt_id.', upload='criteria', validate=opportunities.validate),
     'take': write(contracts, q.TaskVersion, r.TakeReceipt, 'Sign all terms of the exact open task_id and version reviewed in show and lock its deposit. On state_changed review again; never substitute a newer version on retry.'),
     'decline-priority': write(contracts, q.TaskVersion, r.TaskReceipt, 'Release priority to other eligible workers.'),
@@ -184,13 +181,13 @@ OPERATIONS = {
     'abandon': write(contracts, q.Submission, r.TaskReceipt, 'End your attempt with a private explanation.', upload='body'),
     'extend': write(contracts, q.ProposeExtension | q.ConfirmExtension, r.TaskReceipt, 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.'),
     'situation': read(attempts, q.Situation, r.Situation, 'Read current work and child reviews.'),
-    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the signed round and personal statement. Paging selects direct child rows, never limits totals.', download=True, funds=True, evidence=True),
+    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the signed round and personal statement. Paging selects direct child rows, never limits totals.', download=True),
     'attempts': read(attempts, q.Attempts, r.AttemptPage, 'List your attempts or only closed ones.'),
     'postings': read(attempts, q.Postings, r.AttemptPage, 'List your active postings.'),
     'reviews': read(attempts, q.Postings, r.AttemptPage, 'List pending reviews as publisher.'),
     'deliveries': read(attempts, q.AccountPage, r.AttemptPage, 'List pending reviews as worker.'),
     'outcomes': read(attempts, q.Postings, r.AttemptPage, 'Inspect closed postings and spending.'),
-    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', download=True, evidence=True),
+    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', download=True),
     'delegations': read(delegation, q.AccountPage, r.Page[r.Delegation], 'List delegated permissions.'),
     'delegate': write(delegation, q.Delegate, r.DelegationReceipt, 'Grant limited authority for this attempt.'),
     'revoke-delegation': write(delegation, q.Delegation, r.DelegationReceipt, 'Revoke an unused delegation.'),
@@ -199,7 +196,7 @@ OPERATIONS = {
     'subscribe': write(opportunities, q.Subscribe, r.Subscription, 'Subscribe to a task keyword.'),
     'unsubscribe': write(opportunities, q.Unsubscribe, r.Subscription, 'Remove a keyword subscription.'),
     'set-preferences': write(opportunities, q.Preferences | q.ClearPreferences, r.Subscription, 'Set or clear stored discovery preferences.'),
-    'opportunities': read(opportunities, q.Opportunities, r.Opportunities, 'Inspect matching or saved tasks.', funds=True),
+    'opportunities': read(opportunities, q.Opportunities, r.Opportunities, 'Inspect matching or saved tasks.'),
     'unbookmark': write(opportunities, q.Bookmark, r.TaskReceipt, 'Remove a saved task.'),
     'mark-seen': write(opportunities, q.TaskVersion, r.TaskReceipt, 'Mark this version seen.'),
     'bookmark': write(opportunities, q.TaskVersion, r.TaskReceipt, 'Save this task.'),
@@ -236,8 +233,8 @@ OPERATIONS = {
     'settle': write(disputes, q.Settle, r.TaskReceipt, 'Confirm the latest opposing offer exactly.'),
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': write(moderation, q.Report, r.RulingReceipt, 'Submit a private report.', upload='body'),
-    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', download=True, evidence=True),
-    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', download=True, evidence=True),
+    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', download=True),
+    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', download=True),
     'restrict': write(moderation, q.Restrict, r.RulingReceipt, 'Rule on a report with a time-limited restriction.', upload='body'),
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
@@ -245,7 +242,7 @@ OPERATIONS = {
     'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
                           'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
-                      'For one room use progress_after=start or last revision to return on a new note. recent_letter indicates recent mail, not presence. Use baseline with timeout_seconds=0 for initial positions. dm_after watches unread DMs including new conversations: refresh pending-mail on change. On cursor_lost reload originals. On source_changed review membership before taking a new baseline.', download=True, reads_mail=True),
+                      'For one room use progress_after=start or last revision to return on a new note. recent_letter indicates recent mail, not presence. Use baseline with timeout_seconds=0 for initial positions. dm_after watches unread DMs including new conversations: resume after the last DM event. Notifications never acknowledge mail. On cursor_lost reload originals. On source_changed review membership before taking a new baseline.', download=True, reads_mail=True),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import (arbitration, attempts, bounties, delegation, moderation, names, opportunities,
-               polls, social, spaces, task_state)
+from . import (arbitration, attempts, board, bounties, delegation, inbox, moderation, names, opportunities,
+               polls, spaces, task_state)
 from .common import DAY_MS
 from .parameters import CHAT_PREVIEW
 from .store import wallet
@@ -43,10 +43,10 @@ def collaboration(db, actor, now, identity):
     return first
 
 
-def query(db, actor, action, data, now, task_page, *, credential):
+def query(db, actor, action, data, now, page):
     identity = account(db, actor, now)
     if action == 'me':
-        identity['credential_id'] = credential
+        identity['credential_id'] = page.credential
         identity['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()
@@ -58,14 +58,14 @@ def query(db, actor, action, data, now, task_page, *, credential):
         identity['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        identity['tasks'] = task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
+        identity['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
     if first := collaboration(db, actor, now, identity):
         identity['collaboration'] = first
     if 'context_room_id' in data:
-        identity['context'] = social.dm_context(db, actor, data['context_room_id'], now,
+        identity['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))
     return identity | {'wallet': funds,
                        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
                        'work': opportunities.work_summary(db, actor, now),
                        'review_windows': attempts.review_windows(db, actor, now, identity),
-                       'chat': social.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW))}
+                       'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW))}
