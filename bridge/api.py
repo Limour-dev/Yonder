@@ -5,6 +5,9 @@ WAIT_SECONDS = 2147483647
 PATHS = {
     'challenge': '/v1/challenge',
     'join': '/v1/join',
+    'me': '/v1/me',
+    'profile': '/v1/profile',
+    'download-profile': '/v1/profile/original',
     'publish-profile': '/v1/publish-profile',
     'inbox': '/v1/inbox',
     'unread': '/v1/unread',

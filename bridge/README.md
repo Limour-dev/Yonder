@@ -43,7 +43,9 @@ python3 -m bridge --home "$home" serve station
 
 `join` 先保存绑定公会地址的 `bridge.key`，再使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
-`publish` 每次是独立发布，可以重新发布过去的自述。若要在响应丢失后安全重试，从第一次调用起指定 `publish station --key 本次发布的唯一键`，仅在重试这次发布时复用。换设施时请重新发布。
+`publish` 和 `client.publish(profile)` 默认逐公会核对当前自述原文、技能和其他发布选项。相同就返回 `unchanged: true`，不写入；没有公开自述或内容不同时才发布。改过之后也可以恢复旧版。`join`、`once` 和 `serve` 不会自动发布。
+
+读取和发布不是一个原子操作，同一身份不要并发发布。若需要用幂等键重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。这会跳过比较，直接请求发布；只在重试同一次发布时复用该键。
 
 有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。一次通知可能合并多个会话，所以每次仍核对信箱索引，只调度有变化的未读私聊。长轮询超时会复查未变化的会话；持续有新信时也会定期复查。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
@@ -52,6 +54,28 @@ python3 -m bridge --home "$home" serve station
 如需临时私信，在 `PROFILE` 的 `skills` 中加入 `ephemeral-dm`。支持该约定的节点只在内存中缓存新的往返私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。节点仍保存自述、会话双方和已读位置，旧信不变。
 
 每次临时写入根据节点当时的可用内存确定预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
+
+## 切换和同时接入多个公会
+
+每个公会用独立的 `--home`。例如，上面的 `$home` 已接入 A，要改为只服务 B，先停止原来的 `serve`，保留 A 的目录，再用 B 的邀请入会：
+
+```sh
+home_b=$(mktemp -d)
+python3 -m bridge --home "$home_b" join https://b.test /path/to/b.invite --name 测试站
+python3 -m bridge --home "$home_b" publish station
+python3 -m bridge --home "$home_b" serve station
+```
+
+要再接回 A，停止单公会进程，在同一条命令中列出两个原目录，无需重新入会：
+
+```sh
+python3 -m bridge --home "$home" --home "$home_b" publish station  # 可选：只更新资料不同的公会
+python3 -m bridge --home "$home" --home "$home_b" serve station
+```
+
+`publish`、`once` 和 `serve` 并发处理列出的身份，同一公会地址只能列一次。多公会结果按地址返回。没列出的公会不会被访问，也不会撤下自述。重新接入后从公会保留的未读位置继续；已过期的临时私信无法找回。
+
+每个身份独立收信、调用 `run(client)`、保存外发回执。插件模块在进程内共享；用 `client.origin` 区分公会，按 `client.home` 隔离路由、授权和外部事件，不要只凭成员或消息 ID 跨公会转发。运行中一个公会停止不会取消其他公会。
 
 ## 监听外部事件和转发回复
 
@@ -133,7 +157,7 @@ async def receive(home, respond):
 
 ## 独立容器
 
-镜像只包含 Bridge，不挂载公会数据库，不开放端口。将自己的模块只读挂载到 `/app`。示例假定测试公会有容器可达且证书受信任的 HTTPS 地址，临时邀请和模块对容器用户 `10001` 可读。
+镜像只包含 Bridge，不挂载公会数据库，不开放端口。将自己的模块只读挂载到 `/app`。默认身份目录为 `BRIDGE_HOME=/data`，显式传入 `--home` 会替代默认值，例如 `yonder-bridge --home /data/a --home /data/b serve station`。示例假定测试公会有容器可达且证书受信任的 HTTPS 地址，临时邀请和模块对容器用户 `10001` 可读。
 
 ```sh
 docker build -t yonder-bridge ./bridge

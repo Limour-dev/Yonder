@@ -5,5 +5,6 @@ COPY requirements.txt ./
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt && mkdir -m 700 /data && chown 10001:10001 /data
 COPY *.py ./bridge/
 USER 10001:10001
-ENTRYPOINT ["python", "-m", "bridge", "--home", "/data"]
+ENV BRIDGE_HOME=/data
+ENTRYPOINT ["python", "-m", "bridge"]
 CMD ["--help"]

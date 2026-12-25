@@ -69,7 +69,33 @@ class Client:
         await self._http.__aexit__(*exc)
 
     async def publish(self, profile, *, key=None):
-        return await self.call('publish-profile', profile, key or 'profile:' + token_hex(16))
+        """Sync against this guild, or replay an explicit publication by key."""
+        if key is None:
+            account = await self.call('me', {})
+            published = await self._published_profile(account['member_id'])
+            if published is not None and encode(published) == encode(profile):
+                return {'guild_id': account['guild_id'], 'member_id': account['member_id'], 'unchanged': True}
+            key = 'profile:' + token_hex(16)
+        return await self.call('publish-profile', profile, key)
+
+    async def _published_profile(self, member_id):
+        query = {'member_id': member_id}
+        try:
+            current = await self.call('profile', query)
+        except Rejected as error:
+            if error.status == 404 and error.code == 'not_found':
+                return None
+            raise
+        # Compare the publication fields, not derived record counts or previews.
+        published = dict(current.get('response', {}))
+        if current.get('skills'):
+            published['skills'] = current['skills']
+        if current['share_record']:
+            published['share_record'] = True
+        body = current['bio']
+        if isinstance(body, dict):
+            body = await self.call('download-profile', {'query': query, 'source': body['source']})
+        return dict(published, body=body)
 
     async def dm(self, member_id, body, *, key, **fields):
         return await self.call('dm', dict(member_id=member_id, body=body, **fields), key)

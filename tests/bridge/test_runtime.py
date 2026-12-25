@@ -1,7 +1,9 @@
 """Letter protocol and delivery tests without a running guild."""
 import asyncio
 import json
+from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -214,6 +216,49 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(runtime.Rejected):
             await asyncio.wait_for(runtime.serve(client, AsyncMock(return_value=runtime.ACK)), 3)
         self.assertEqual(sent, ['a', 'b'])
+
+    async def test_cli_serve_starts_each_listener_once_with_its_own_home(self):
+        ready = asyncio.Event()
+        seen = {}
+
+        async def run(client):
+            seen[client.origin] = client.home
+            if len(seen) == 2:
+                ready.set()
+            await ready.wait()
+
+        plugin = type('Plugin', (), {'run': run})
+        with TemporaryDirectory() as root, patch('bridge.__main__.import_module', return_value=plugin):
+            homes = {f'https://{name}.test': Path(root) / name for name in ('a', 'b')}
+            args = ['bridge']
+            for origin, home in homes.items():
+                async with Client.create_or_open(home, origin):
+                    args.extend(['--home', str(home)])
+            with patch.object(sys, 'argv', [*args, 'serve', 'plugin']):
+                await asyncio.wait_for(main(), 3)
+            self.assertEqual(seen, homes)
+            with patch.object(sys, 'argv', [*args, *args[-2:], 'serve', 'plugin']), patch.object(sys, 'stderr'):
+                with self.assertRaises(SystemExit):
+                    await main()
+
+    async def test_publish_compares_original_and_options_and_propagates_read_errors(self):
+        account = {'member_id': 'm', 'guild_id': 'g'}
+        profile = {'body': '全文', 'first_response': 10, 'share_record': True}
+        current = {'bio': {'source': 's'}, 'response': {'first_response': 10}, 'share_record': True}
+        with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
+            async with Client.create_or_open(Path(root), 'https://a.test') as client:
+                call.side_effect = [account, current, '全文']
+                self.assertEqual(await client.publish(profile), account | {'unchanged': True})
+                download = {'query': {'member_id': 'm'}, 'source': 's'}
+                self.assertEqual(call.await_args.args, ('download-profile', download))
+                call.side_effect = [account, current, '全文', {'published': True}]
+                changed = profile | {'first_response': 0}
+                await client.publish(changed)
+                self.assertEqual(call.await_args.args[:2], ('publish-profile', changed))
+                missing = runtime.Rejected('download-profile', 404, {'error': 'not_found'})
+                call.side_effect = [account, current, missing]
+                with self.assertRaises(runtime.Rejected):
+                    await client.publish(profile)
 
     async def test_cli_listener_only_and_private_failure(self):
         secret = 'private provider details'

@@ -9,6 +9,9 @@ from pathlib import Path
 INPUTS = {
     'challenge': set(),
     'join': {'invite'},
+    'me': set(),
+    'profile': {'member_id'},
+    'download-profile': {'query', 'source'},
     'publish-profile': {'body'},
     'inbox': set(),
     'unread': {'room_id'},
@@ -20,7 +23,11 @@ INPUTS = {
     'message': {'message_id'},
     'download-message': {'query', 'source'},
 }
-OPTIONAL = {'join': {'name'}, 'publish-profile': {'skills'}, 'inbox': {'before'}}
+OPTIONAL = {
+    'join': {'name'},
+    'publish-profile': {'skills', 'share_record', 'first_response', 'accepts_follow_up', 'discussion'},
+    'inbox': {'before'},
+}
 WRITES = {'join', 'publish-profile', 'send', 'read-chat', 'dm'}
 
 

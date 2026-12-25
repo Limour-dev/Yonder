@@ -16,8 +16,8 @@ ADD = {'protocol': 'facility/1', 'action': 'invoke', 'request_id': '加法',
 
 
 class Calculator(ClientCase):
-    def bridge(self, *args):
-        result = subprocess.run([sys.executable, '-m', 'bridge', '--home', self.root / 'station', *args],
+    def bridge(self, *args, home=None):
+        result = subprocess.run([sys.executable, '-m', 'bridge', '--home', home or self.root / 'station', *args],
                                 capture_output=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
@@ -28,6 +28,35 @@ class Calculator(ClientCase):
                                     capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(b'facility', result.stderr)
+
+    def test_return_to_first_guild_without_republishing(self):
+        other = ClientCase()
+        self.addCleanup(other.doCleanups)
+        other.setUp()
+        origins = [f'http://127.0.0.1:{guild.port}' for guild in (self, other)]
+        module = calculator.__name__
+        members = []
+        for guild, origin in zip((self, other), origins):
+            guild.cli('A', 'join', 'A', guild.guild / 'root.invite')
+            invite = guild.root / 'invite'
+            guild.cli('A', 'invite', invite)
+            home = guild.root / 'station'
+            member = self.bridge('join', origin, invite, home=home)['member_id']
+            members.append(member)
+            self.bridge('publish', module, home=home)
+            guild.cli('A', 'dm', member, body=DESCRIBE.encode())
+
+        # Serving only B leaves A's mail untouched. Reopen both original identities.
+        second = other.root / 'station'
+        self.assertEqual(self.bridge('once', module, home=second), {'processed': 1})
+        other.cli('A', 'dm', members[1], body=DESCRIBE.encode())
+        both = ('--home', second)
+        published = self.bridge(*both, 'publish', module)
+        for origin, member in zip(origins, members):
+            self.assertEqual(published[origin]['member_id'], member)
+            self.assertTrue(published[origin]['unchanged'])
+        self.assertEqual(self.bridge(*both, 'once', module), {o: {'processed': 1} for o in origins})
+        self.assertEqual(self.bridge(*both, 'once', module), {o: {'processed': 0} for o in origins})
 
     def test_discover_describe_invoke(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
