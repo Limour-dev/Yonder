@@ -22,7 +22,7 @@ MANIFEST = {
 
 async def handle(letter):
     # This dedicated test station chooses to acknowledge ordinary greetings.
-    return await reply(letter, MANIFEST, invoke) or ACK
+    return await reply(letter, MANIFEST, invoke, unhandled=ACK)
 
 
 async def invoke(letter, request):

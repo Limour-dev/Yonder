@@ -37,7 +37,7 @@ class Calculator(ClientCase):
         member = self.bridge(*join)['member_id']
         self.assertEqual(self.bridge(*join)['member_id'], member)
         with self.assertRaises(ValueError):
-            Client(self.root / 'station', 'https://different.invalid')
+            Client.create_or_open(self.root / 'station', 'https://different.invalid')
         asyncio.run(self.exchange(member))
 
     async def exchange(self, member):

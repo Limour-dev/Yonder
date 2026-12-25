@@ -11,9 +11,9 @@ async def run(client):
 
 
 async def handle(letter):
-    home = letter.client.home
+    home = letter.home
     route = json.loads((home / 'route').read_text())
-    if letter.sender != route['member'] or letter.message.get('reply_to_id') != route['message_id']:
+    if letter.sender != route['member'] or letter.reply_to_id != route['message_id']:
         return 'denied'
 
     async def send():

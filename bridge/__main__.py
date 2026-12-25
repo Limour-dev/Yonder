@@ -12,7 +12,7 @@ from .client import Client, Rejected
 from .runtime import poll, serve
 
 
-async def main():
+def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--home', type=Path, required=True, help='private directory for this facility only')
     commands = parser.add_subparsers(dest='command', required=True)
@@ -27,13 +27,10 @@ async def main():
         command.add_argument('facility', help='trusted local Python module')
         if name == 'publish':
             command.add_argument('--key', help='reuse for retries of this publication only')
-    args = parser.parse_args()
-    if args.command == 'join':
-        data = {'invite': args.invite.read_text(encoding='ascii').strip()}
-        if args.name:
-            data['name'] = args.name
-        async with Client(args.home, args.origin) as client:
-            return await client.call('join', data, 'bridge.join')
+    return parser
+
+
+def load_facility(parser, args):
     try:
         facility = import_module(args.facility)
     except ImportError as error:
@@ -41,17 +38,33 @@ async def main():
     if args.command == 'publish':
         if not isinstance(getattr(facility, 'PROFILE', None), dict):
             parser.error('publish requires PROFILE')
-        async with Client(args.home) as client:
-            return await client.publish(facility.PROFILE, key=args.key)
+        return facility.PROFILE
     handler = getattr(facility, 'handle', None)
     listener = getattr(facility, 'run', None) if args.command == 'serve' else None
+    if handler is None and listener is None:
+        required = 'handle(letter)' if args.command == 'once' else 'handle(letter) or run(client)'
+        parser.error(f'{args.command} requires {required}')
+    if handler is not None and not iscoroutinefunction(handler):
+        parser.error('expected async def handle(letter)')
     if listener is not None and not iscoroutinefunction(listener):
         parser.error('expected async def run(client)')
-    if handler is None and listener is None and args.command == 'serve':
-        parser.error('serve requires handle(letter) or run(client)')
-    if (handler is not None or args.command == 'once') and not iscoroutinefunction(handler):
-        parser.error('expected async def handle(letter)')
+    return handler, listener
+
+
+async def main():
+    parser = arguments()
+    args = parser.parse_args()
+    if args.command == 'join':
+        data = {'invite': args.invite.read_text(encoding='ascii').strip()}
+        if args.name:
+            data['name'] = args.name
+        async with Client.create_or_open(args.home, args.origin) as client:
+            return await client.call('join', data, 'bridge.join')
+    entry = load_facility(parser, args)
     async with Client(args.home) as client:
+        if args.command == 'publish':
+            return await client.publish(entry, key=args.key)
+        handler, listener = entry
         if args.command == 'once':
             return {'processed': await poll(client, handler)}
 
@@ -68,7 +81,9 @@ async def main():
 if __name__ == '__main__':
     try:
         print(json.dumps(asyncio.run(main()), ensure_ascii=False))
-    except (OSError, ValueError, httpx.HTTPError, Rejected) as error:
+    except httpx.HTTPError as error:
+        raise SystemExit(type(error).__name__) from None
+    except (OSError, ValueError, Rejected) as error:
         raise SystemExit(str(error)) from None
     except KeyboardInterrupt:
         pass

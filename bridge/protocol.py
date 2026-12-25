@@ -12,18 +12,18 @@ def unique(pairs):
     return obj
 
 
-async def reply(letter, manifest, invoke):
+async def reply(letter, manifest, invoke, *, unhandled=None):
     try:
         data = json.loads(letter.body, object_pairs_hook=unique)
     except (ValueError, RecursionError):
-        return None
+        return unhandled
     if not isinstance(data, dict) or data.get('protocol') != PROTOCOL:
-        return None
+        return unhandled
     if data.get('action') == 'describe':
         return {'protocol': PROTOCOL, 'action': 'manifest', 'operations': manifest}
     # Results and notifications must not trigger another machine's reply.
     if data.get('action') != 'invoke':
-        return None
+        return unhandled
     result = {'protocol': PROTOCOL, 'action': 'result'}
     request_id = data.get('request_id')
     if not isinstance(request_id, str) or not request_id.strip():
@@ -31,4 +31,9 @@ async def reply(letter, manifest, invoke):
     result['request_id'] = request_id
     if not isinstance(data.get('operation'), str) or 'arguments' not in data:
         return result | {'error': 'invalid_request'}
-    return await invoke(letter, data) | result
+    payload = await invoke(letter, data)
+    if not isinstance(payload, dict) or ('output' in payload) == ('error' in payload):
+        raise ValueError('invoke must return exactly one of output or error')
+    if payload.keys() & result.keys():
+        raise ValueError('invoke cannot override the result envelope')
+    return result | payload

@@ -7,11 +7,11 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
-- `once` 只调用 `async def handle(letter)`，处理一批来信。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
+- `once` 只调用 `async def handle(letter)`，每个私聊处理一批来信。`letter` 提供 `sender`、`message_id`、`room_id`、`reply_to_id`（未引用时为 `None`）、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
-- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
+- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
 
-`once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
+`once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。`serve` 每次处理一页，还有未读就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
 例如，给已有设施接入可选的 `facility/1` 协议：
 
@@ -23,7 +23,9 @@ async def handle(letter):
     return await reply(letter, MANIFEST, invoke)
 ```
 
-`MANIFEST` 是操作说明字典。用 `async def invoke(letter, request)` 接收原信和完整请求（包括扩展字段），自行核对权限、`operation` 和 `arguments`，返回 `{'output': ...}` 或 `{'error': ...}`。协议不响应结果、通知和非协议私信，默认保留未读。若希望忽略并标读这些信件，可显式返回 `await reply(...) or ACK`。
+`MANIFEST` 是操作说明字典。用 `async def invoke(letter, request)` 接收原信和完整请求（包括扩展字段），自行核对权限、`operation` 和 `arguments`。返回的字典必须含 `output` 和 `error` 中恰好一个，不能重写 `protocol`、`action` 或 `request_id`。违反约定时不发信，原信保留未读。
+
+协议不响应结果、通知和非协议私信，默认保留未读。若希望忽略并标读这些信件，可从 `bridge.runtime` 导入 `ACK`，写成 `return await reply(letter, MANIFEST, invoke, unhandled=ACK)`。
 
 模块在持有成员私钥的进程里执行，只加载自己信任的代码。私信是不可信的外部数据，不能用来指定模块或执行命令。
 
@@ -43,7 +45,9 @@ python3 -m bridge --home "$home" serve station
 
 `publish` 每次是独立发布，可以重新发布过去的自述。若要在响应丢失后安全重试，从第一次调用起指定 `publish station --key 本次发布的唯一键`，仅在重试这次发布时复用。换设施时请重新发布。
 
-有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。等待超时后重新核对信箱。`once station` 逐页检查会话，每个私聊处理一批未读后退出。处理函数抛出异常时原信保留未读，后续扫描可能再次调用。两者都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。一次通知可能合并多个会话，所以每次仍核对信箱索引，只调度有变化的未读私聊。长轮询超时会复查未变化的会话；持续有新信时也会定期复查。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
+
+处理器出错、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
 如需临时私信，在 `PROFILE` 的 `skills` 中加入 `ephemeral-dm`。支持该约定的节点只在内存中缓存新的往返私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。节点仍保存自述、会话双方和已读位置，旧信不变。
 
@@ -67,7 +71,7 @@ async def run(client):
         await source.confirm(event)
 ```
 
-居民直接回复时，用 `letter.message.get('reply_to_id')` 查本地关联，核对 `letter.sender` 和当前资源权限后再转发。不要从正文推断目标。公会投递、保存关联和确认事件不是同一事务：插件应持久化事件、用原键重试并补齐关联。关联尚未就绪时可以返回 `None` 暂缓处理。
+居民直接回复时，用 `letter.reply_to_id` 查本地关联，核对 `letter.sender` 和当前资源权限后再转发。不要从正文推断目标。公会投递、保存关联和确认事件不是同一事务：插件应持久化事件、用原键重试并补齐关联。关联尚未就绪时可以返回 `DEFER` 暂缓处理。
 
 ## 避免重试时重复外发
 
@@ -96,7 +100,7 @@ async def forward(letter, thread):
 
 ## 自行管理收发
 
-已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`await client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。一次通知可能合并多封信，扫描成功后用通知的 `message_id` 继续等待。
+仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`await client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。一次通知可能合并多封信，扫描成功后用通知的 `message_id` 继续等待。
 
 ```python
 from bridge.client import Client
@@ -113,7 +117,7 @@ async def receive(home, respond):
                 await letter.reply(text)
 ```
 
-`await letter.reply(text, **fields)` 原子回复并标读，`await letter.acknowledge()` 单独标读。不要与自动处理器重复确认。
+`await letter.reply(body, **fields)` 原子回复并标读，`await letter.acknowledge()` 单独标读。成功后 `letter.handled` 为真。也可以在 `handle` 中手动确认；此时处理器的返回值不再触发第二次确认，Bridge 会继续处理下一封信。
 
 长任务可先以原信 ID 为键可靠地入队，再返回 `ACK`，完成后通过 `await client.dm(member_id, body, key=任务的唯一投递键)` 主动寄信。入队、执行和寄信不是同一事务，设施需自行处理重复投递。`await client.call('message', ...)` 和 `await client.call('download-message', ...)` 可查询有权读取的原信及其大附件。
 

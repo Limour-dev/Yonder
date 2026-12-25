@@ -24,36 +24,39 @@ def validate_origin(origin):
 
 class Rejected(Exception):
     def __init__(self, operation, status, error):
-        super().__init__(f'{operation}: HTTP {status} {error.get("error", "unexpected response")}')
-        self.retry = status >= 500 or status == 429 or error.get('recovery') in ('retry', 'refresh', 'unavailable')
-        # A temporary letter may disappear between listing, downloading and replying.
-        # The serve loop polls the inbox afresh rather than retrying a stale ID.
-        if operation in ('send', 'download-unread') and status == 404 and error.get('error') == 'not_found':
-            self.retry = True
+        self.operation = operation
+        self.status = status
+        self.code = error.get('error', 'unexpected response')
+        self.recovery = error.get('recovery')
+        super().__init__(f'{operation}: HTTP {status} {self.code}')
 
 
 class Client:
-    def __init__(self, home, origin=None):
-        self.home = home
-        path = home / 'bridge.key'
-        if origin is not None:
-            validate_origin(origin)
-            home.mkdir(parents=True, mode=0o700, exist_ok=True)
-            try:
-                fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            except FileExistsError:
-                pass  # A lost join response must not generate another identity.
-            else:
-                with os.fdopen(fd, 'wb') as file:
-                    file.write(encode({'origin': origin, 'seed': os.urandom(32).hex()}))
-                    file.flush()
-                    os.fsync(fd)
-        saved = json.loads(path.read_bytes())
-        self.origin = saved['origin']
-        if origin is not None and origin != self.origin:
+    @classmethod
+    def create_or_open(cls, home, origin):
+        """Persist the identity before joining. A lost response must reuse the same key."""
+        validate_origin(origin)
+        home.mkdir(parents=True, mode=0o700, exist_ok=True)
+        try:
+            fd = os.open(home / 'bridge.key', os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, 'wb') as file:
+                file.write(encode({'origin': origin, 'seed': os.urandom(32).hex()}))
+                file.flush()
+                os.fsync(fd)
+        client = cls(home)
+        if client.origin != origin:
             raise ValueError('identity bound to another origin')
+        return client
+
+    def __init__(self, home):
+        self.home = home
+        identity = json.loads((home / 'bridge.key').read_bytes())
+        self.origin = identity['origin']
         validate_origin(self.origin)
-        self.signer = MLDSA65PrivateKey.from_seed_bytes(bytes.fromhex(saved['seed']))
+        self.signer = MLDSA65PrivateKey.from_seed_bytes(bytes.fromhex(identity['seed']))
         self.public = b64encode(self.signer.public_key().public_bytes_raw()).decode()
         self._http = httpx.AsyncClient(base_url=self.origin, follow_redirects=False, trust_env=False,
                                        headers={'Content-Type': 'application/json', 'Origin': self.origin})

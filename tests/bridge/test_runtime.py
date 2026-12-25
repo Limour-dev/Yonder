@@ -23,6 +23,11 @@ async def reply(body):
     return await protocol.reply(letter, calculator.MANIFEST, calculator.invoke)
 
 
+def inbox(**positions):
+    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'seq': seq, 'read_seq': 0}
+                      for room, seq in positions.items()], 'next_before': None}
+
+
 class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_only_explicit_requests(self):
         for body in ('Please add 3 and 4.', '> ' + DESCRIBE, '[]', DESCRIBE + '!',
@@ -46,6 +51,36 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         description = await reply(json.dumps(json.loads(DESCRIBE) | {'locale': 'zh'}))
         self.assertEqual(description['action'], 'manifest')
 
+    async def test_protocol_owns_the_envelope_and_unhandled_policy(self):
+        letter = runtime.Letter(Mock(), 'r', {'message_id': 'm'}, json.dumps(ADD))
+        for invalid in (None, {}, {'output': 1, 'error': 'oops'}, {'error': 'oops', 'request_id': 'spoof'}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                await protocol.reply(letter, {}, AsyncMock(return_value=invalid), unhandled=runtime.ACK)
+        letter.body = 'hello'
+        self.assertIs(await protocol.reply(letter, {}, AsyncMock(), unhandled=runtime.ACK), runtime.ACK)
+
+    async def test_manual_confirmation_advances_once_and_defer_holds_the_prefix(self):
+        client = Mock(spec=Client)
+        page = {'items': [{'message_id': mid, 'body': mid} for mid in 'abcd'], 'more': True}
+        client.call.side_effect = [inbox(r=4), page, {'sent': True}, {'read': True}]
+        seen = []
+
+        async def handle(letter):
+            seen.append(letter)
+            if letter.body == 'a':
+                await letter.reply({'ok': True})
+            elif letter.body == 'b':
+                return await letter.acknowledge()
+            else:
+                return runtime.DEFER
+
+        self.assertEqual(await runtime.poll(client, handle), 2)
+        self.assertEqual([letter.body for letter in seen], list('abc'))
+        self.assertEqual([letter.handled for letter in seen], [True, True, False])
+        with self.assertRaises(ValueError):
+            await seen[0].acknowledge()
+        self.assertEqual([c.args[0] for c in client.call.await_args_list], ['inbox', 'unread', 'send', 'read-chat'])
+
     async def test_carry_past_decimal_budget(self):
         if limit := sys.get_int_max_str_digits():
             args = {'a': 10 ** limit - 1, 'b': 1}
@@ -57,7 +92,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         client.call.return_value = {'items': [{'message_id': 'a', 'body': 'hello'},
                                               {'message_id': 'b', 'body': DESCRIBE}]}
         handler = AsyncMock(return_value=None)
-        self.assertEqual(await runtime.process(client, handler, 'r'), 0)
+        self.assertEqual(await runtime._batch(client, handler, 'r'), (0, False))
         handler.assert_awaited_once()
         client.call.assert_awaited_once_with('unread', {'room_id': 'r'})
 
@@ -95,6 +130,62 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await Client.wait(client, 'm'), [])
             client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
+    async def test_scan_coalesces_arrivals_without_replaying_held_mail_until_recheck(self):
+        client = Mock(spec=Client)
+        client.wait.side_effect = [[{'message_id': 'a'}], [{'message_id': 'c'}], []]
+        changed = inbox(held=1, second=1, third=1)
+        client.call.side_effect = [inbox(held=1), changed, changed]
+        changes = runtime._watch(client)
+        self.assertEqual(await anext(changes), ['held'])
+        self.assertEqual(await anext(changes), ['second', 'third'])
+        self.assertEqual(await anext(changes), ['held', 'second', 'third'])
+        await changes.aclose()
+
+    async def test_pages_rotate_and_backoff_releases_the_only_slot(self):
+        client = Mock(spec=Client)
+        turns = []
+        finished = asyncio.Event()
+
+        async def watch(after):
+            if after == 'start':
+                return [{'message_id': 'latest'}]
+            await asyncio.Future()
+
+        def call(op, data, *args):
+            if op == 'inbox':
+                return inbox(hot=2, offline=1, other=1)
+            if op == 'unread':
+                room = data['room_id']
+                turns.append(room)
+                if room == 'offline':
+                    raise httpx.ConnectTimeout('private')
+                return {'items': [{'message_id': str(len(turns)), 'body': room}], 'more': len(turns) == 1}
+            if len(turns) == 4:
+                finished.set()
+
+        async def run(shared):
+            await finished.wait()
+
+        client.wait.side_effect = watch
+        client.call.side_effect = call
+        with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr') as log:
+            await asyncio.wait_for(runtime.serve(client, AsyncMock(return_value=runtime.ACK), run=run), 3)
+        self.assertEqual(turns, ['hot', 'offline', 'other', 'hot'])
+        self.assertNotIn('private', str(log.write.call_args_list))
+
+    async def test_bad_reply_holds_one_room_but_auth_failure_stops_service(self):
+        client = Mock(spec=Client)
+        batch = {'items': [{'message_id': mid, 'body': mid} for mid in 'ab']}
+        bad = runtime.Rejected('send', 400, {'error': 'invalid_fields', 'recovery': 'correct_input'})
+        client.call.side_effect = [inbox(bad=2, good=1), batch, bad, {'items': [{'message_id': 'c', 'body': 'c'}]}, {}]
+        handle = AsyncMock(return_value='ok')
+        with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr'):
+            self.assertEqual(await runtime.poll(client, handle), 1)
+        self.assertEqual([c.args[0].body for c in handle.await_args_list], ['a', 'c'])
+        client.call.side_effect = [inbox(bad=2), batch, runtime.Rejected('send', 401, {'error': 'unauthorized'})]
+        with self.assertRaises(runtime.Rejected):
+            await runtime.poll(client, handle)
+
     async def test_serve_waits_and_drains_pages_in_order(self):
         client = Mock(spec=Client)
         sent = []
@@ -109,7 +200,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         def call(op, data, *args):
             if op == 'inbox':
-                return {'items': [{'kind': 'dm', 'room_id': 'r', 'unread': 2}], 'next_before': None}
+                return inbox(r=2)
             if op == 'unread':
                 mid = 'b' if sent else 'a'
                 return {'items': [{'message_id': mid, 'body': mid}], 'more': mid == 'a'}
@@ -182,7 +273,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         def call(op, data, *args):
             if op == 'inbox':
-                return {'items': [{'kind': 'dm', 'room_id': 'r', 'unread': 1}], 'next_before': None}
+                return inbox(r=2 if started.is_set() else 1)
             if op == 'unread':
                 mid = 'b' if sent else 'a'
                 return {'items': [{'message_id': mid, 'body': mid}]}
@@ -220,21 +311,38 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     def test_missing_letter_refreshes_inbox_but_bad_credentials_stop(self):
         for op in ('send', 'download-unread'):
-            self.assertTrue(runtime.Rejected(op, 404, {'error': 'not_found'}).retry)
-            self.assertFalse(runtime.Rejected(op, 401, {'error': 'unauthorized'}).retry)
+            self.assertEqual(runtime._recovery(runtime.Rejected(op, 404, {'error': 'not_found'})), 'retry')
+            self.assertEqual(runtime._recovery(runtime.Rejected(op, 401, {'error': 'unauthorized'})), 'stop')
 
     async def test_continuation_and_retry(self):
         client = Mock(spec=Client)
-        inbox = {'items': [{'kind': 'group', 'unread': 1}], 'next_before': 'p1.ab'}
-        next_page = {'items': [{'kind': 'dm', 'room_id': 'r', 'unread': 1}], 'next_before': None}
+        first = {'items': [{'kind': 'group', 'unread': 1}], 'next_before': 'p1.ab'}
+        next_page = inbox(r=1)
         batch = {'items': [{'message_id': 'm', 'body': {'source': 's', 'size': len(DESCRIBE)}}]}
-        reads = [inbox, next_page, batch, DESCRIBE]
-        client.call.side_effect = [*reads, httpx.ReadTimeout('lost response'), *reads, {}]
-        with patch('asyncio.sleep') as sleep, patch('sys.stderr'):
-            self.assertEqual(await runtime.retry(runtime.poll, client, calculator.handle), 1)
-            sleep.assert_awaited_once_with(1)
+        sent = asyncio.Event()
+        reads = [batch, DESCRIBE]
+        responses = iter([first, next_page, *reads, httpx.ReadTimeout('lost response'), *reads, {}])
+
+        def call(*args):
+            result = next(responses)
+            if isinstance(result, Exception):
+                raise result
+            if result == {}:
+                sent.set()
+            return result
+
+        async def watch(after):
+            if after == 'start':
+                return [{'message_id': 'm'}]
+            await sent.wait()
+            raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
+
+        client.wait.side_effect = watch
+        client.call.side_effect = call
+        with patch('sys.stderr'), self.assertRaises(runtime.Rejected):
+            await asyncio.wait_for(runtime.serve(client, calculator.handle), 3)
         calls = client.call.await_args_list
-        self.assertEqual(calls[:5], calls[5:])
+        self.assertEqual(calls[2:5], calls[5:])
         self.assertEqual(calls[1].args, ('inbox', {'before': 'p1.ab'}))
         self.assertEqual(calls[3].args, ('download-unread', {'query': {'room_id': 'r'}, 'source': 's'}))
         self.assertEqual(calls[4].args[0], 'send')
