@@ -21,9 +21,7 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
 
 def message(db, row):
     item = dict(row)
-    expiry = db.mailbox and db.execute('SELECT expires_at FROM live.receipts WHERE id=?',
-                                       (item['message_id'],)).fetchone()
-    item.update(mailbox.retention(expiry[0] if expiry else None))
+    item.update(mailbox.lifetime(db, item['message_id']))
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
     if header := item.pop('header', None):
@@ -47,7 +45,7 @@ def create_room(db, actor, others, title=None):
         if existing:
             return existing
     room = uid(db)
-    db.execute('INSERT INTO rooms VALUES (?,?,?,?,?)',
+    db.execute('INSERT INTO rooms(id,kind,dm_low_id,dm_high_id,title) VALUES (?,?,?,?,?)',
                (room, 1 if pair else 2, *(pair or (None, None)), title))
     db.executemany('''INSERT INTO participants(room_id,member_id,seq)
                       SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
@@ -60,8 +58,13 @@ def message_room(db, actor, mid):
                         (room_id=? OR room_id IN (SELECT room_id FROM participants WHERE member_id=?))''',
                      (mid, PUBLIC_ROOM, actor)).fetchone()
     if not row:
-        raise Problem('not_found', 'check the message ID', 404)
+        raise Problem('not_found', 'check the message ID', 404, recovery='refresh')
     return row[0]
+
+
+def dm_peer(db, room, actor):
+    peer, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?', (room, actor)).fetchone()
+    return peer
 
 
 def find_dm(db, actor, peer):
@@ -84,7 +87,7 @@ def find_message(db, room_id, message_id, now, *, where='', args=()):
     sql = MESSAGES + ' AND m.message_id=?' + where
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
     if not row:
-        raise Problem('not_found', 'check the message ID in this conversation', 404)
+        raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
     return message(db, row)
 
 

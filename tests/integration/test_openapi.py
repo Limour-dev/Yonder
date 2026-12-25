@@ -147,6 +147,15 @@ class Published(SerialClientCase):
         self.assertEqual(lobby(auth, invalid), (400, 'invalid_fields'))
         self.assertEqual(lobby(auth, invalid), (401, 'unauthorized'))
 
+    def test_missing_original_refreshes_instead_of_denied(self):
+        self.cli('A', 'join', 'member', self.guild / 'root.invite')
+        letter = self.cli('A', 'chat', body=b'original')
+        query = dict(message_id=letter['message_id'])
+        self.cli('A', 'withdraw-message', letter['message_id'])
+        headers = {'Content-Type': 'application/json', 'Authorization': self.proof('A', 'message', query)}
+        status, _, raw = self.http('/v1/message', headers=headers, data=json.dumps(query).encode())
+        self.assertEqual((status, json.loads(raw)['recovery']), (404, 'refresh'))
+
     def test_docs_and_signed_body_boundary(self):
         self.assertEqual(self.http('/docs')[0], 200)
         status, headers, body = self.http('/openapi.json')

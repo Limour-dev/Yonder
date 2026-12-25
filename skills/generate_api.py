@@ -71,9 +71,10 @@ def generate(api, rpc):
         if name in fixed:
             if security != fixed[name]:
                 raise ValueError(f'unsupported authentication for {name}')
-        elif security == [proof]:
+        elif op.get('x-yonder-access') == 'write' and security == [proof]:
             writes.append(name)
-        elif security in ([proof, session], [session, proof]):
+        elif (op.get('x-yonder-access') == ('wait' if name == 'wait' else 'read') and
+              security in ([proof, session], [session, proof])):
             reads.append(name)
         else:
             raise ValueError(f'unsupported authentication for {name}')
@@ -127,9 +128,7 @@ def generate(api, rpc):
     relay = required_header(ops['relay'])
     if relay['name'] != key_header or relay['schema']['const'] != spec['relay_key']:
         raise ValueError('inconsistent relay key header')
-    # Only the polling alternative may park; baseline and delivery return immediately.
-    poll, = [m['properties'] for m in models('wait')
-             if 'sources' in m['properties'] and 'include_chat' not in m.get('required', [])]
+    wait_seconds = max(resolve(m['properties']['timeout_seconds'])['maximum'] for m in models('wait'))
 
     def multipart(document, op, types):
         form = op['requestBody']['content'].get('multipart/form-data', {})
@@ -164,13 +163,13 @@ def generate(api, rpc):
     identifier = field('wait', 'node_id', response=True)
     roles = {key for model in api['components']['schemas'].values()
              for key, prop in model.get('properties', {}).items() if not key.endswith(('_id', '_ids'))
-             if any(option.get('pattern') == identifier['pattern'] for option in prop.get('anyOf', [prop]))}
+             if any(option.get('x-yonder-id') for option in prop.get('anyOf', [prop]))}
     wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header,
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
             'ID_PATTERN': pattern(identifier),
             'CHALLENGE_PATTERN': field('challenge', 'challenge', response=True)['pattern'],
-            'WAIT_SECONDS': int(resolve(poll['timeout_seconds'])['maximum']),
+            'WAIT_SECONDS': int(wait_seconds),
             'TOKEN_PATTERN': field('wait', 'access_token', response=True)['pattern'],
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
             'PAGE_LIMIT': int(field('messages', 'page_size')['maximum']),

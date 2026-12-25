@@ -134,7 +134,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         snapshot = harness.delivery_snapshot(paths, cfg, grant)
         if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
             reasons = policy.wake_reasons(dict(
-                dm_unread=snapshot['chat']['unread']['dm'], dm_state=snapshot['chat'].get('dm_event'),
+                dm_unread=snapshot['chat']['unread']['dm'], dm_state=snapshot['chat'].get('dm_state'),
                 opportunities=snapshot['opportunities']['total'], submitted=snapshot['review_counts']['submitted'],
                 jury_count=snapshot['jury_count']))
             now = int(time.time())
@@ -173,7 +173,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     header = clock.request_header(token)
     # Bind only verified routing metadata, never preloaded letters or memory, to this one delivery.
     trigger = json.dumps(dict(reason=plan.trigger, events=snapshot.get('events', []),
-                              dm_event=snapshot.get('chat', {}).get('dm_event'), node_id=snapshot.get('node_id'))).encode()
+                              dm_state=snapshot.get('chat', {}).get('dm_state'), node_id=snapshot.get('node_id'))).encode()
     options['env']['YONDER_DELIVERY'] = delivery_code(header, cfg['owner'], trigger)
     record = root / 'wake-trigger'
     record.unlink(missing_ok=True)

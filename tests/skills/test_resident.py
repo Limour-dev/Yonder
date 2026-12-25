@@ -577,7 +577,7 @@ Path('prompt').write_text(sys.argv[-1])
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         summary = self.cli(who, 'attention')
         event = summary.pop('dm_state')
-        self.assertEqual(event, self.cli(who, 'lobby')['chat']['dm_event'])
+        self.assertEqual(event, self.cli(who, 'lobby')['chat']['dm_state'])
         with self.assertRaisesRegex(ValueError, 'DM digest'):
             policy.wake_reasons(summary)
         output = subprocess.check_output([*client, 'resident', 'probe'], cwd=self.root, env=env, timeout=15)

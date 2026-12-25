@@ -30,7 +30,9 @@ def structured(action, status, result):
     elif action in WRITES or action == 'progress':
         uncertain = status == 1 or status >= 500
         out.update(status='completed' if status == 200 else 'uncertain' if uncertain else 'rejected',
-                   resumed=result.get('resumed', False), durable=action != 'progress' and result.get('retention') != 'temporary')
+                   resumed=result.get('resumed', False))
+        if status == 200:
+            out['durable'] = action != 'progress' and result.get('retention') != 'temporary'
         for key in ('message', 'room', 'space'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']

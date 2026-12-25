@@ -64,26 +64,40 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next'), 'second')
         self.assertEqual((await asyncio.wait_for(poll, 3))['events'][0]['message_id'], int(second['message_id'], 16))
 
-    async def test_restored_delivery_has_its_own_position_and_removal_changes_state(self):
+    async def test_block_does_not_invalidate_a_displayed_read_prefix(self):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.read(self.b, 'me')['member_id']
-        self.call(self.c, 'join', self.invitation())
         self.call(self.b, 'block', dict(member_id=alice))
-        hidden = self.call(self.a, 'dm', dict(member_id=bob, body='older'))
-        visible = self.call(self.c, 'dm', dict(member_id=bob, body='newer'))
+        self.reject('dm_blocked', self.a, 'dm', dict(member_id=bob, body='no'))
+        self.assertFalse(self.read(self.b, 'inbox')['items'])
+        self.call(self.b, 'unblock', dict(member_id=alice))
+        m = self.call(self.a, 'dm', dict(member_id=bob, body='yes'))
+        self.call(self.b, 'block', dict(member_id=alice), 'again')
+        data = dict(room_id=m['room_id'], message_ids=[m['message_id']])
+        self.assertEqual(self.call(self.b, 'read-chat', data)['read_seq'], m['seq'])
+        self.call(self.b, 'unblock', dict(member_id=alice), 'again')
+        self.assertFalse(self.read(self.b, 'inbox')['total_unread'])
+
+    async def test_block_refuses_both_directions_without_replaying_mail(self):
+        alice = self.read(self.a, 'me')['member_id']
+        bob = self.read(self.b, 'me')['member_id']
+        old = self.call(self.a, 'dm', dict(member_id=bob, body='older'))
+        self.call(self.a, 'dm', dict(member_id=bob, body='second'), 'second')
         first = self.read(self.b, 'wait', dm_after='start', timeout_seconds=0)
-        self.assertEqual([e['message_id'] for e in first['events']], [visible['message_id']])
-        poll = await self.park(self.b, dm_after=first['next_dm_after'])
-        await self.writer.run(service.invoke, self.b, 'unblock', dict(member_id=alice), 'restore')
-        result = await asyncio.wait_for(poll, 3)
-        self.assertEqual([e['message_id'] for e in result['events']], [int(hidden['message_id'], 16)])
-        after = f"{result['next_dm_after']:016x}"
-        self.assertGreater(after, first['next_dm_after'])
-        self.assertFalse(self.read(self.b, 'wait', dm_after=after, timeout_seconds=0)['events'])
+        self.call(self.b, 'block', dict(member_id=alice))
+        room = dict(room_id=old['room_id'])
+        for actor, peer in ((self.a, bob), (self.b, alice)):
+            self.reject('dm_blocked', actor, 'dm', dict(member_id=peer, body='no'), 'blocked')
+            self.reject('dm_blocked', actor, 'send', dict(**room, body='no'))
+        self.reject('dm_blocked', self.b, 'send', dict(reply_to_id=old['message_id'], body='no',
+                                                       message_ids=[old['message_id']]))
+        self.assertEqual(self.read(self.b, 'unread', **room)['room']['unread'], 2)
+        self.call(self.b, 'unblock', dict(member_id=alice))
+        self.assertFalse(self.read(self.b, 'wait', dm_after=first['next_dm_after'], timeout_seconds=0)['events'])
         summary = self.read(self.b, 'attention')
         self.assertEqual(summary['dm_unread'], 2)
         poll = await self.park(self.b, dm_state=summary['dm_state'])
-        await self.writer.run(service.invoke, self.a, 'withdraw-message', dict(message_id=hidden['message_id']), 'gone')
+        await self.writer.run(service.invoke, self.a, 'withdraw-message', dict(message_id=old['message_id']), 'gone')
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual((result['status'], result['events']), ('changed', []))
         self.assertEqual(result['dm_state'], self.read(self.b, 'attention')['dm_state'])
@@ -158,6 +172,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.read(self.a, 'inbox')['total_unread'])
         self.call(self.a, 'block', dict(member_id=peer))
         self.assertNotIn('progress', await view())
+        with self.assertRaisesRegex(Problem, 'dm_blocked'):
+            await check(self.b, room_id=room, progress='not delivered')
         self.call(self.a, 'unblock', dict(member_id=peer))
         with patch('yonder.waiting.monotonic', return_value=float('inf')):
             self.assertNotIn('progress', await view())

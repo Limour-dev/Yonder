@@ -1,0 +1,43 @@
+"""Offline only: python3 -m tools.upgrade_mail PATH_TO_STOPPED_GUILD"""
+import argparse
+from contextlib import closing
+from pathlib import Path
+import sqlite3
+
+from yonder import inspection, ownership, store
+
+
+def upgrade(directory):
+    uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
+    with ownership.exclusive(directory), closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        db.execute('PRAGMA synchronous=FULL')
+        db.execute('BEGIN IMMEDIATE')
+        if store.SCHEMA_VERSION != 116 or db.execute('PRAGMA user_version').fetchone()[0] != 115:
+            raise ValueError('expected schema 115 and target 116')
+        node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+        ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
+        store.check_rules(db)
+        issued = inspection.check_snapshot(db)
+        db.execute('ALTER TABLE rooms ADD COLUMN round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0)')
+        # Do not silently deliver messages hidden under the old policy or mark them read.
+        if db.execute('''SELECT 1 FROM participants p JOIN rooms r ON r.id=p.room_id JOIN letters m USING(room_id)
+                         JOIN chat_blocks b ON b.member_id=p.member_id AND b.sender=m.sender
+                         WHERE r.kind=1 AND m.seq>p.read_seq LIMIT 1''').fetchone():
+            raise ValueError('unresolved muted DMs; no changes made; review before upgrading')
+        db.execute('DROP VIEW unread_mail')
+        db.execute('''CREATE VIEW unread_mail AS
+                      SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id) JOIN rooms r ON r.id=p.room_id
+                      WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND (r.kind=1 OR NOT EXISTS (
+                          SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender))''')
+        db.execute('PRAGMA user_version=116')
+        if inspection.check_snapshot(db) != issued:
+            raise ValueError('ledger changed')
+        db.commit()
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('directory', type=Path)
+    upgrade(parser.parse_args().directory)

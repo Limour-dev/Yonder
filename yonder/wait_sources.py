@@ -1,6 +1,6 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-from . import inbox, rooms, social, spaces
+from . import correspondence, inbox, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
 from .task_state import TASK_STATES, visible_task
@@ -20,7 +20,6 @@ def interests(data, member):
     keys = {personal(Source.CREDENTIAL)}
     if 'dm_after' in data or 'dm_state' in data:
         keys.add(personal(Source.UNREAD))
-        keys.add(personal(Source.BLOCKS))
     if 'public_after' in data:
         keys.add((Source.ROOM, PUBLIC_ROOM))
         keys.add(personal(Source.BLOCKS))
@@ -77,9 +76,11 @@ def room_position(db, room, kind, after):
 
 def next_message(db, actor, room, after, latest, kind='public'):
     column, position = room_position(db, room, kind, after)
-    sql = f'''SELECT message_id FROM letters WHERE room_id=? AND {column}>?
-              AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'''
-    params = (room, position, actor)
+    sql = f'SELECT message_id FROM letters WHERE room_id=? AND {column}>?'
+    params = (room, position)
+    if kind != 'dm':
+        sql += ' AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'
+        params += (actor,)
     if latest:
         sql += ' AND sender<>? ORDER BY seq DESC'
         params += (actor,)
@@ -171,6 +172,9 @@ def progress(call, notes):
         raise Problem('invalid_fields', 'choose a DM')
     if notes is None:
         raise Problem('unavailable', 'progress requires a running node', 503)
+    if call.data['progress'] is not None:
+        peer = rooms.dm_peer(call.db, room, actor)
+        correspondence.require_open(call.db, actor, peer)
     last = last_letter(call.db, room, actor)
     note = notes.replace((room, actor), call.data['progress'], call.now, last[0] if last else None)
     return dict(member_id=actor, status='updated', **note)
@@ -180,35 +184,28 @@ def desk(call, notes, room, result):
     db, actor, data, now = call.db, call.actor, call.data, call.now
     if rooms.membership(db, actor, room)['kind'] != 'dm':
         return
-    peer, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?', (room, actor)).fetchone()
-    last = last_letter(db, room, peer)
-    anchor = last[0] if last else None
-    if db.execute('SELECT 1 FROM chat_blocks WHERE (member_id=? AND sender=?) OR (member_id=? AND sender=?)',
-                  (actor, peer, peer, actor)).fetchone():
+    peer = rooms.dm_peer(db, room, actor)
+    if correspondence.blocked(db, actor, peer):
         return
     state = social.round_state(db, room, peer)
     resolution = state.pop('resolution_id', None)
     result.update(state)
     if resolution and data.get('watch_resolution'):
         result['resolution_id'] = resolution
-        if not result['events']:
-            result['status'] = 'resolved'
         return
+    if 'progress_after' not in data:
+        return
+    last = last_letter(db, room, peer)
+    anchor = last[0] if last else None
     if last and last[1] > now - 300_000 and db.execute(
             'SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, anchor)).fetchone():
         result['recent_letter'] = True
     note = notes and notes.get((room, peer), now, anchor)
     if note and note['revision'] != data['progress_after']:
         result['progress'] = note
-        if not result['events']:
-            result['status'] = 'progress'
 
 
-def transient(call, notes):
-    db, actor, data, now = call.db, call.actor, call.data, call.now
-    if 'baseline' in data:
-        return dict(member_id=actor, status='baseline', events=[],
-                    positions=[baseline(db, actor, source) for source in data['baseline']])
+def notifications(db, actor, data):
     # All-or-nothing: a hit never short-circuits the other access and cursor checks.
     events = []
     # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
@@ -219,8 +216,8 @@ def transient(call, notes):
         explicit = [s['room_id'] for s in data.get('sources', ()) if 'room_id' in s]
         after = data['dm_after']
         position = 0 if after == 'start' else after
-        for room, latest, after in inbox.deliveries(db, actor, position, explicit, QUERY_PAGE_SIZE):
-            events.append(dict(kind='dm', room_id=room, message_id=latest))
+        for room, after in inbox.deliveries(db, actor, position, explicit, QUERY_PAGE_SIZE):
+            events.append(dict(kind='dm', room_id=room, message_id=after))
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
@@ -242,17 +239,30 @@ def transient(call, notes):
                 events.append(dict(kind='space', space_id=source['space_id'], message_id=message))
         elif event := task_change(db, actor, source):
             events.append(event)
-    result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    result = dict(member_id=actor, events=events)
     if 'dm_after' in data:
         result['next_dm_after'] = after
-    if 'progress_after' in data:
-        sources = data['sources']
-        desk(call, notes, sources[0]['room_id'], result)
     if 'dm_state' in data:
-        state = inbox.dm_summary(db, actor).state
-        result['dm_state'] = state
-        if data['dm_state'] != state:
-            result['status'] = 'changed'
-    if result['status'] == 'changed' and data.get('include_chat'):
-        result.update(inbox.snapshot(db, actor, now, data))
+        result['dm_state'] = inbox.dm_summary(db, actor).state
+    return result
+
+
+def transient(call, notes):
+    db, actor, data = call.db, call.actor, call.data
+    if 'baseline' in data:
+        return dict(member_id=actor, status='baseline', events=[],
+                    positions=[baseline(db, actor, source) for source in data['baseline']])
+    result = notifications(db, actor, data)
+    if 'progress_after' in data or data.get('watch_resolution'):
+        desk(call, notes, data['sources'][0]['room_id'], result)
+    if result['events'] or result.get('dm_state') != data.get('dm_state'):
+        result['status'] = 'changed'
+        if data.get('include_chat'):
+            result.update(inbox.snapshot(db, actor, call.now, data))
+    elif 'resolution_id' in result:
+        result['status'] = 'resolved'
+    elif 'progress' in result:
+        result['status'] = 'progress'
+    else:
+        result['status'] = 'timeout'
     return result

@@ -177,6 +177,8 @@ class Duty(MemberReceipt):
 
 
 class MutualRecord(Projection):
+    retention: contract.Retention
+    expires_at: NotRequired[Time]
     record_id: ID
     proposer: ID
     peer_id: ID
@@ -190,6 +192,8 @@ MutualRecords = Page[MutualRecord]
 
 
 class RecordReceipt(Receipt):
+    retention: contract.Retention
+    expires_at: NotRequired[Time]
     record_id: ID
     state: Literal['pending', 'published', 'withdrawn']
 
@@ -312,7 +316,7 @@ class Conversation(Projection, total=False):
     member_id: ID
     as_of: Time
     resolution_id: ID
-    records: list[MutualRecord]
+    pending_records: int
     skipped: int
     next_after_id: ID | None
 
@@ -366,6 +370,8 @@ class Inbox(Overview):
 
 
 class RoundView(Receipt, total=False):
+    retention: NotRequired[contract.Retention]
+    expires_at: NotRequired[Time]
     resolution_id: ID
     message_count: int
     thread_ids: list[ID]
@@ -373,8 +379,6 @@ class RoundView(Receipt, total=False):
 
 
 class Sent(RoundView):
-    retention: NotRequired[contract.Retention]
-    expires_at: NotRequired[Time]
     reply_lines: NotRequired[contract.LineRanges]
     item_excerpts: NotRequired[list[str]]
     newer_mail: NotRequired[bool]
@@ -424,7 +428,7 @@ class Pending(Projection):
 class ChatOverview(Projection):
     public: list[Message]
     unread: dict[Literal['dm', 'group'], int]
-    dm_event: NotRequired[Digest]
+    dm_state: Digest
     pending_dms: NotRequired[list[Pending]]
     pending_groups: NotRequired[list[Pending]]
     discussion_unread: int

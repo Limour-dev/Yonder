@@ -161,7 +161,7 @@ def _backoff(error, previous):
 
 
 async def _watch(client):
-    # Delivery positions include restored mail. Deferred handlers own their retry timer.
+    # Deferred handlers own their retry timer.
     after, delay = 'start', 0
     while True:
         try:

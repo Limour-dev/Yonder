@@ -61,8 +61,6 @@ CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
     SELECT p.member_id,m.* FROM main.participants p JOIN live.messages m USING(room_id)
     WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND EXISTS (
         SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
-    ) AND NOT EXISTS (
-        SELECT 1 FROM main.chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     );
 '''
 
@@ -113,6 +111,9 @@ def address(db, room, data):
 
 
 def store(db, room, seq, event, actor, size, now, attempt, reply):
+    if db.schema == 'live':
+        # A later temporary letter can disappear. Never resurrect the old closed round.
+        retire(db, room, 'resolutions')
     db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)',
                (room, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room)
@@ -133,13 +134,27 @@ def annotate(db, event, thread, header):
     db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)', (event, thread, json.dumps(header), '{}'))
 
 
+def lifetime(db, event):
+    expiry = db.mailbox and db.execute('SELECT expires_at FROM live.receipts WHERE id=?', (event,)).fetchone()
+    return retention(expiry[0] if expiry else None)
+
+
+def retire(db, room, table):
+    """Remember only a boundary among permanent letters, never a temporary ID or count."""
+    db.execute(f'''UPDATE rooms SET round_floor=(SELECT max(seq) FROM main.{table} WHERE room_id=?1)
+                   WHERE id=?1 AND EXISTS (SELECT 1 FROM main.{table} WHERE room_id=?1 AND seq>round_floor)''',
+               (room,))
+
+
 def close(db, event, room, last):
     # A combined send + close already inherited the original's lifetime.
     if last['message_id'] != event:
         inherit(db, last['message_id'])
     db.execute(f'''INSERT INTO {db.schema}.resolutions(resolution_id,room_id,seq,after_seq)
-                   SELECT ?,?,?,coalesce(max(seq),0) FROM resolutions WHERE room_id=? AND seq<?''',
-               (event, room, last['seq'], room, last['seq']))
+                   SELECT ?,?,?,max(round_floor,coalesce((SELECT max(seq) FROM resolutions WHERE room_id=id),0))
+                   FROM rooms WHERE id=?''', (event, room, last['seq'], room))
+    if db.schema == 'live':
+        retire(db, room, 'messages')
     db.changed(Source.ROOM, room)
 
 

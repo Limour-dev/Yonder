@@ -272,7 +272,7 @@ class Waiting(SerialClientCase):
         sender = self.cli('A', 'me')['member_id']
         self.cli('B', 'block', sender)
         self.cli('A', 'send', group, body=b'tide')
-        self.cli('A', 'dm', self.B, body=b'private')
+        self.cli('A', 'dm', self.B, body=b'private', error='dm_blocked')
         self.assertEqual(self.cli('B', *wait)['status'], 'timeout')
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
         self.assertEqual(self.cli('C', 'unread', group)['items'][0]['body'], 'tide')
@@ -280,6 +280,8 @@ class Waiting(SerialClientCase):
         event, = self.cli('B', *wait)['events']
         self.assertEqual([m['body'] for m in event['mail']['items']], ['light'])
         self.cli('B', 'unblock', sender)
+        self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+        self.cli('A', 'dm', self.B, body=b'new')
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 1, 'group': 0})
 
     def test_incomplete_reply_retries_after_restart_and_marks_only_on_commit(self):

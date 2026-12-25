@@ -143,6 +143,8 @@ class Cooperation(GuildTest):
         self.assertEqual(self.read(a, 'context', **room)['context']['room']['unread'], 1)
         offer = self.call(a, 'propose-record', dict(**room, resolution_id=ended['resolution_id'], summary='public'))
         decision = dict(record_id=offer['record_id'])
+        self.assertFalse(self.read(c, 'records', member_id=bob, pending=True)['items'])
+        self.assertEqual(self.read(a, 'records', member_id=bob, pending=True)['items'][0]['record_id'], offer['record_id'])
         self.reject('state_changed', a, 'approve-record', decision)
         self.reject('not_found', c, 'approve-record', decision)
         self.reject('not_found', c, 'withdraw-record', decision)

@@ -42,6 +42,17 @@ class Business(SkillCase):
         self.assertEqual(item['latest_message_id'], sent['message_id'])
         self.assertFalse(self.cli('B', 'pending-mail', '--kind', 'group')['items'])
 
+    def test_temporary_round_receipts(self):
+        self.cli('B', 'set-dm-retention', 'temporary')
+        sent = self.cli('A', 'dm', self.b, body=b'question')
+        last = self.cli('B', 'send', sent['room_id'], body=b'answer')
+        end = self.cli('A', 'resolve-chat', sent['room_id'], '--through', last['message_id'], '--format', 'json')
+        offer = self.cli('A', 'propose-record', sent['room_id'], end['resolution_id'], '--summary', 'demo', '--format', 'json')
+        item, = self.cli('B', 'records', self.a, '--pending')['items']
+        decision = self.cli('B', 'approve-record', item['record_id'], '--format', 'json')
+        for receipt in (end, offer, decision):
+            self.assertFalse(receipt['durable'])
+
     def test_collaboration(self):
         def call(who, *args, body=b''):
             return self.cli(who, *args, '--format', 'json', body=body)
@@ -86,7 +97,8 @@ class Business(SkillCase):
         self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])
-        pending = call('B', 'context', inbox)['context']['records'][0]
+        self.assertEqual(call('B', 'context', inbox)['context']['pending_records'], 1)
+        pending, = call('B', 'records', self.a, '--pending')['items']
         call('B', 'approve-record', pending['record_id'])
         self.assertEqual(call('A', 'records', self.b)['items'][0]['summary'], 'research')
         call('A', 'withdraw-record', proposal['record_id'])

@@ -52,7 +52,7 @@ def verify_trigger(home, result, delivery, member, send):
             return False
         if record.get('node_id') not in (None, result['node_id']):
             return False
-        if record.get('dm_event') and record['dm_event'] != result['chat'].get('dm_event'):
+        if record.get('dm_state') and record['dm_state'] != result['chat'].get('dm_state'):
             return False
         for event in record['events']:
             if event['kind'] not in ('dm', 'group'):

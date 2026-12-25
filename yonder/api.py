@@ -265,7 +265,8 @@ def register(action, op):
     elif op.access is Access.WAIT:
         failures.update(errors({409: 'Position lost. Obtain a new baseline.'}))
 
-    @members.post(path, name=action, tags=[tag], response_model=op.result, description=op.description, responses=failures)
+    @members.post(path, name=action, tags=[tag], response_model=op.result, description=op.description, responses=failures,
+                  openapi_extra={'x-yonder-access': op.access.name.lower()})
     async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
         return await endpoints.member_post(action, request, data, member)
 
@@ -422,7 +423,7 @@ def create_app(endpoints=None, *, encrypted=False) -> FastAPI:
 
     @app.exception_handler(Problem)
     async def rejected(request, exc):
-        return error(exc.status, exc.code, exc.hint)
+        return JSONResponse(contract.error_payload(exc), exc.status)
 
     @app.exception_handler(ClientDisconnect)
     @app.exception_handler(ConnectionError)

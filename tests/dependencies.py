@@ -69,7 +69,8 @@ PORTS = {
         'inbox': 'preview dm_context dm_summary',
     },
     'relay': {'moderation': 'enforce'},
-    'wait_sources': {'rooms': 'membership', 'inbox': 'deliveries dm_summary snapshot', 'social': 'round_state',
+    'wait_sources': {'rooms': 'membership dm_peer', 'inbox': 'deliveries dm_summary snapshot',
+                     'social': 'round_state', 'correspondence': 'blocked require_open',
                      'spaces': 'current locate', 'task_state': 'TASK_STATES visible_task'},
     'polls': {'rooms': 'membership'},
     'social': {'attempts': 'cooperation'},
@@ -179,7 +180,7 @@ def imports(module, source, *, modules=None):
 
 def callers(root):
     """Reverse imports by repository path, keeping distributions separate."""
-    tests = sources(root, 'tests')
+    tests = sources(root, 'tests') | sources(root, 'tools')
     edges = {}
     for skill in (False, True):
         prefix = SCRIPTS.replace('/', '.') + '.' if skill else ''

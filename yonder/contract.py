@@ -99,7 +99,9 @@ class Error(BaseModel, strict=True, extra='forbid'):
 
 
 def error_payload(exc):
-    if exc.code == 'idempotency_conflict':
+    if exc.recovery:
+        recovery = exc.recovery
+    elif exc.code == 'idempotency_conflict':
         recovery = 'key_conflict'
     elif exc.code in ('gone', 'stream_rejected') and exc.status in (409, 410):
         recovery = 'reopen'
@@ -122,7 +124,7 @@ def positive_id(value):
 
 
 WireID = Annotated[str, Field(pattern='^' + common.ID.pattern + '$',
-                              json_schema_extra={'not': {'const': '0000000000000000'}}), AfterValidator(positive_id)]
+                              json_schema_extra={'x-yonder-id': True, 'not': {'const': '0000000000000000'}}), AfterValidator(positive_id)]
 Identifier = Annotated[WireID, PlainSerializer(lambda value: int(value, 16), return_type=int)]
 PublishedID = Annotated[WireID, BeforeValidator(lambda v: common.hex_id(v) if type(v) is int else v)]
 Timestamp = Annotated[str, BeforeValidator(lambda v: common.iso_time(v) if type(v) is int else v),
@@ -545,7 +547,7 @@ WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'dm_state', 'discussion_a
 class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
-    dm_after: Annotated[Anchor, Field(description='Unread deliveries including restored DMs. Resume with next_dm_after, never the message ID. Excludes explicit rooms.')]
+    dm_after: Annotated[Anchor, Field(description='New unread DMs excluding explicit rooms. Resume with next_dm_after.')]
     dm_state: Annotated[Literal['start'] | Digest, Field(description='Observe the whole unread DM queue, including removals. Copy the returned dm_state for the next observation.')]
     discussion_after: Anchor
 
@@ -569,12 +571,10 @@ class WaitPoll(WaitTargets):
 
     @model_validator(mode='after')
     def single_conversation(self):
-        if 'watch_resolution' in self and 'progress_after' not in self:
-            raise ValueError('watch resolution with progress_after')
-        if 'progress_after' in self:
+        if 'progress_after' in self or 'watch_resolution' in self:
             sources = self.get('sources', [])
             if len(sources) != 1 or 'room_id' not in sources[0]:
-                raise ValueError('choose one room for progress')
+                raise ValueError('choose one room for conversation updates')
         return self
 
 
@@ -814,6 +814,10 @@ class MemberId(Empty):
     member_id: Identifier
 
 
+class Records(Page, MemberId, total=False):
+    pending: Flag
+
+
 class Cooperation(Page, MemberId):
     pass
 
@@ -872,7 +876,8 @@ class MessageScope(ReadOptions, total=False):
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(
-    PAGE_SCOPES, conflicts=[('quotes', key) for key in NO_QUOTES]))
+    (*PAGE_SCOPES, 'thread_id'), conflicts=[('thread_id', 'reply_to_id'), ('cited_message_id', 'cited_article_id'),
+                                            *(('quotes', key) for key in NO_QUOTES)]))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
     attempt_id: Identifier
@@ -887,6 +892,16 @@ class Messages(MessageScope, Page, total=False):
     reply_lines: LineRanges
     cited_message_id: Identifier
     cited_article_id: Identifier
+
+    @model_validator(mode='after')
+    def filters(self):
+        if 'thread_id' in self and self.keys() & (*PAGE_SCOPES, 'reply_to_id'):
+            raise ValueError('thread selects its own conversation')
+        if 'reply_lines' in self and not (self.keys() & {'reply_to_id', 'thread_id'} or self.get('relation') == 'direct'):
+            raise ValueError('reply_lines requires a direct reply target or thread')
+        if 'cited_message_id' in self and 'cited_article_id' in self:
+            raise ValueError('choose one citation target')
+        return self
 
 
 class MessageId(Empty):

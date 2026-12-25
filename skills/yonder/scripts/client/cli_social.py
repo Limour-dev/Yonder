@@ -114,7 +114,8 @@ def conversations(commands):
         command.add_argument('--ref', action='append', default=argparse.SUPPRESS, help='typed member, message or article code')
     withdraw = commands.add_parser('withdraw-message', help='withdraw my original; replies and delivered copies remain')
     withdraw.add_argument('message_id')
-    for action, help_text in [('block', 'silence chat from this member'), ('unblock', 'resume chat notifications')]:
+    for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
+                              ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
     for command in (chat, dm, send, send_space):
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

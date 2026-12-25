@@ -63,7 +63,7 @@ def snapshot_fields(args):
                      'review_windows', 'jury_count', 'pending_poll_count', 'pending_space_count', 'collaboration', 'context'))
     fields = {k: result[k] for k in keys if k in result}
     if 'chat' in result:
-        fields['chat'] = {k: result['chat'][k] for k in ('unread', 'dm_event', 'discussion_unread', 'revision_unread',
+        fields['chat'] = {k: result['chat'][k] for k in ('unread', 'dm_state', 'discussion_unread', 'revision_unread',
                           'first_discussion_id', 'first_revision_id') if k in result['chat']}
     return fields
 

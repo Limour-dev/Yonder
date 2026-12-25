@@ -82,7 +82,7 @@ def project(db, result, wanted=None):
     if wanted is None:
         return page
     if selected is None:
-        raise Problem('not_found', 'original unavailable', 404)
+        raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     return selected
 
 def stream_digest(data, field, size, blocks, expected=None):

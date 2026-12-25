@@ -9,39 +9,50 @@ RECORD = '''SELECT c.seq,c.record_id,c.proposer,c.peer_id,c.summary,c.skills,c.r
             FROM collaborations c'''
 
 
-def record(row):
+def record(db, row):
     item = dict(row)
+    item.update(mailbox.lifetime(db, item['record_id']))
     del item['seq']
     item.update(published=bool(item['published']), skills=json.loads(item['skills']))
     return item
 
 
-def directory(db, data, page):
+def directory(db, actor, data, page):
     member = data['member_id']
-    result = page(db, RECORD + ''' WHERE published AND (proposer=? OR peer_id=?) AND (?=0 OR seq<?)
-                                  ORDER BY seq DESC LIMIT ?''', (member, member, data['before'], data['before']))
-    result['items'] = [record(row) for row in result['items']]
+    if data.get('pending'):
+        where = 'NOT published AND ((proposer=? AND peer_id=?) OR (proposer=? AND peer_id=?))'
+        params = actor, member, member, actor
+    else:
+        where = 'published AND (proposer=? OR peer_id=?)'
+        params = member, member
+    result = page(db, RECORD + f' WHERE {where} AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?',
+                  (*params, data['before'], data['before']))
+    result['items'] = [record(db, row) for row in result['items']]
     return result
 
 
 def current(db, room):
-    row = db.execute('''SELECT resolution_id FROM resolutions WHERE room_id=? AND
-                        seq=(SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1)''', (room, room)).fetchone()
+    row = db.execute('''SELECT resolution_id FROM resolutions JOIN rooms ON id=room_id
+                        WHERE room_id=? AND seq>round_floor AND
+                        seq=(SELECT max(seq) FROM messages WHERE room_id=?)''', (room, room)).fetchone()
     return dict(resolution_id=row[0]) if row else {}
 
 
 def private(db, room):
     result = current(db, room)
-    pending = db.execute(RECORD + ''' JOIN resolutions r USING(resolution_id)
-                                     WHERE r.room_id=? AND NOT published ORDER BY c.seq DESC''', (room,))
-    if records := [record(row) for row in pending]:
-        result['records'] = records
+    result['pending_records'], = db.execute('''SELECT count(*) FROM collaborations JOIN resolutions USING(resolution_id)
+                                              WHERE room_id=? AND NOT published''', (room,)).fetchone()
     return result
 
 
 def blocked(db, actor, peer):
     return db.execute('SELECT 1 FROM chat_blocks WHERE (member_id=? AND sender=?) OR (member_id=? AND sender=?)',
                       (actor, peer, peer, actor)).fetchone()
+
+
+def require_open(db, actor, peer):
+    if blocked(db, actor, peer):
+        raise Problem('dm_blocked', 'private messaging unavailable between these members', 403)
 
 
 def mutate(db, actor, action, data, event):
@@ -64,10 +75,10 @@ def mutate(db, actor, action, data, event):
     if not row:
         raise Problem('not_found', 'choose your DM', 404)
     peer = row[1] if row[0] == actor else row[0]
-    if blocked(db, actor, peer):
-        raise Problem('not_found', 'round unavailable', 404)
+    require_open(db, actor, peer)
     if action == 'resolve-chat':
-        last = db.execute('SELECT seq,message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
+        last = db.execute('''SELECT seq,message_id FROM messages JOIN rooms ON id=room_id
+                             WHERE room_id=? AND seq>round_floor ORDER BY seq DESC LIMIT 1''', (room,)).fetchone()
         if not last:
             raise Problem('not_found', 'round unavailable', 404)
         if last['message_id'] != data['message_id']:

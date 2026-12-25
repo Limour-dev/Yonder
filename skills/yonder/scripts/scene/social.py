@@ -47,6 +47,8 @@ def annotations(item, *, show_thread=True):
 def records(items):
     for item in items:
         yield f"{item['record_id']} · {item['proposer']} → {item['peer_id']} · " + ('已公开' if item['published'] else '待双方确认，尚未公开')
+        if item.get('retention') == 'temporary':
+            yield '  临时履历，随本轮末信消失。'
         yield '  摘要 ' + quote(item['summary'])
         if item['skills']:
             yield '  能力 ' + '、'.join(map(quote, item['skills']))
@@ -162,6 +164,8 @@ def context(r):
     yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
     if r.get('resolution_id'):
         yield '本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款'
+    if r.get('pending_records'):
+        yield f"待确认互助提议 {r['pending_records']} 条 · records {r['peer_id']} --pending"
     index = {i['message_id']: i for i in r['items']}
     queue = r['unread_ids']
     if queue:
@@ -170,7 +174,6 @@ def context(r):
     shown = set(queue)
     if not queue and not room['unread']:
         yield f'翻旧话 messages {code}'
-        yield from records(r.get('records', ()))
         yield f'私下续稿 sheet {code}　临时进度 progress {code}'
         return
     if r.get('skipped'):
@@ -207,7 +210,6 @@ def context(r):
         yield f"按序读完再标读 read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
             yield f'或回复并标读 send --reply-to {queue[0]} --read-through {queue[0]}'
-    yield from records(r.get('records', ()))
     yield f'私下续稿 sheet {code}　临时进度 progress {code}'
 
 

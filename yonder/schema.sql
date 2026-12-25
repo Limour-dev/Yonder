@@ -300,6 +300,7 @@ CREATE TABLE rooms (
     dm_low_id INTEGER REFERENCES members(id),
     dm_high_id INTEGER REFERENCES members(id),
     title TEXT,
+    round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0),
     CHECK ((kind=0) = (id=3)),
     UNIQUE(dm_low_id,dm_high_id),
     CHECK ((kind=1) = (dm_low_id IS NOT NULL)),
@@ -795,10 +796,10 @@ CREATE TABLE chat_blocks (
     PRIMARY KEY (member_id,sender)
 ) STRICT, WITHOUT ROWID;
 CREATE VIEW unread_mail AS
-    SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id)
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+    SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id) JOIN rooms r ON r.id=p.room_id
+    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND (r.kind=1 OR NOT EXISTS (
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
-    );
+    ));
 
 -- Collaboration metadata follows the original's visibility and withdrawal.
 CREATE TABLE letter_details (

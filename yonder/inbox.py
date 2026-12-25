@@ -3,7 +3,6 @@ import hashlib
 import json
 
 from . import correspondence, originals
-from .codes import ACTION
 from .parameters import page_size
 from .rooms import (MESSAGES, MESSAGE_FIELDS, ROOMS, find_message, membership, message, my_reply, quoted_messages, roster)
 from .store import PUBLIC_ROOM, Problem
@@ -19,18 +18,12 @@ PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
 
 
 def deliveries(db, actor, after, exclude, limit):
-    # Unmuting makes old mail deliverable at the unblock event, not its original ID.
-    # Each event belongs to exactly one DM, so LIMIT cannot split a cursor tie.
-    return db.execute('''WITH restored AS (
-        SELECT object_id AS sender,max(id) AS resumed FROM events
-        WHERE actor=? AND action=? AND id>? GROUP BY object_id
-    ) SELECT m.room_id,max(m.message_id) AS latest,
-             max(max(m.message_id,coalesce(r.resumed,0))) AS position
-      FROM unread_mail m JOIN rooms c ON c.id=m.room_id LEFT JOIN restored r USING(sender)
-      WHERE m.member_id=? AND c.kind=1 AND (m.message_id>? OR r.resumed IS NOT NULL)
-        AND m.room_id NOT IN (SELECT value FROM json_each(?))
-      GROUP BY m.room_id ORDER BY position LIMIT ?''',
-                      (actor, ACTION['unblock'], after, actor, after, json.dumps(exclude), limit))
+    return db.execute('''SELECT m.room_id,max(m.message_id) latest
+                         FROM unread_mail m JOIN rooms r ON r.id=m.room_id
+                         WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
+                           AND m.room_id NOT IN (SELECT value FROM json_each(?))
+                         GROUP BY m.room_id ORDER BY latest LIMIT ?''',
+                      (actor, after, json.dumps(exclude), limit))
 
 
 class UnreadDMs:
@@ -105,8 +98,7 @@ def preview(db, actor, now, limit):
                         SELECT 1 FROM letters m WHERE m.room_id=u.room_id AND m.reply_to_id=u.message_id
                         AND m.sender=u.member_id)''', (actor, room)).fetchone()
     counts['dm'] = dms.count
-    if dms.count:
-        result['dm_event'] = dms.state
+    result['dm_state'] = dms.state
     return result
 
 

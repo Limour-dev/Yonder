@@ -186,11 +186,15 @@ def lines(action, r):
     elif action == 'resolve-chat':
         yield from resolved(r)
         yield '未改变已读位置。'
+        if r.get('retention') == 'temporary':
+            yield '临时轮次，随末信消失。'
     elif action == 'records':
-        yield '互助履历 · 仅列双方同意公开的记录'
+        yield '互助履历'
         yield from records(r['items'])
     elif action in ('propose-record', 'approve-record', 'withdraw-record'):
         yield r['record_id'] + ' · ' + {'pending': '待对方确认，尚未公开', 'published': '已向公会公开', 'withdrawn': '已撤回'}[r['state']]
+        if r.get('retention') == 'temporary' and r['state'] != 'withdrawn':
+            yield '临时履历，随本轮末信消失。'
     elif action == 'wait':
         yield from terms(r)
         for note in r.get('progress_log', ()):
@@ -287,8 +291,8 @@ def lines(action, r):
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):
-        yield (f"已屏蔽 {r['member_id']} 的来信提醒。恢复用 unblock {r['member_id']}" if r['blocked']
-               else f"重新接收 {r['member_id']} 的来信提醒。")
+        yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 unblock {r['member_id']}" if r['blocked']
+               else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):
         yield from spaces(action, r)

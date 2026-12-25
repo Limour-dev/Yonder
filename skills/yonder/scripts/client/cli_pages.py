@@ -71,6 +71,9 @@ def pages(commands):
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':
             page.add_argument('--ruling-id', default=argparse.SUPPRESS, help='select one decision and its appeal')
+        if action == 'records':
+            page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
+                              help='only pending proposals between you and this member')
         if action in ('cooperation', 'work-links', 'records'):
             page.add_argument('member_id')
         if action in ('article-relations', 'discussion-links'):

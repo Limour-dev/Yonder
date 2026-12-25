@@ -13,7 +13,7 @@ from .common import encode
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 115  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 116  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 1
 CONTRACT_RULES = 1
 
@@ -100,7 +100,8 @@ FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
 
 
 class Problem(Exception):
-    def __init__(self, code, hint, status=400):
+    def __init__(self, code, hint, status=400, *, recovery=None):
+        self.recovery = recovery
         super().__init__(code)
         self.code, self.hint, self.status = code, hint, status
 
