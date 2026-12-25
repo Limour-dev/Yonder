@@ -2,7 +2,7 @@
 
 from functools import partial
 
-from . import access, board, dashboard, kernel, members, opportunities, originals
+from . import access, board, dashboard, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
 from .parameters import page_size
@@ -23,10 +23,8 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
             relays=None, source=None, notes=None):
     """Execute a structurally validated request. Keep semantic checks before checkout."""
     op = OPERATIONS[action]
-    if action in ('list', 'post'):
-        opportunities.validate(action, data, key)
-    if check := getattr(op.owner, 'validate', None):
-        check(action, data, key)
+    if op.validate:
+        op.validate(action, data, key)
     upload = data.get(op.upload)
     model = adapter(domain_model(action))
     if isinstance(upload, originals.Upload):
@@ -35,31 +33,26 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
     else:
         parsed = model.dump_python(data)
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, relays=relays, source=source, notes=notes), write=_write,
-                         transient=op.access in (Access.RELAY, Access.WAIT), writing=op.access is Access.WRITE,
-                         receipt_view=getattr(op.owner, 'receipt_view', None),
+                         access=access, read=partial(_read, relays=relays, source=source, notes=notes), write=op.handler,
+                         transient=op.access in (Access.RELAY, Access.WAIT, Access.SIGNAL), writing=op.access is Access.WRITE,
+                         receipt_view=op.receipt_view,
                          field=op.upload, on_commit=on_commit)
 
 
 def _read(call, relays, source, notes):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     op = OPERATIONS[action]
-    if op.access is Access.WAIT:
-        result = op.owner.transient(call, notes)
+    if op.access in (Access.WAIT, Access.SIGNAL):
+        result = op.handler(call, notes)
     elif op.access is Access.RELAY:
-        result = op.owner.transient(call, relays)
+        result = op.handler(call, relays)
+    elif op.overview:
+        result = op.handler(db, actor, action, data, now, board.task_page, credential=call.credential)
     else:
-        result = query(db, actor, action, data, now, credential=call.credential)
-    if action in ('show', 'attempt', 'failures', 'reports', 'restrictions'):
+        result = query(op, db, actor, action, data, now)
+    if op.evidence:
         originals.evidence(db, result, action, data)
     return originals.project(db, result, source)
-
-
-def _write(call, event):
-    domain = OPERATIONS[call.action].owner
-    if domain is members:
-        return members.mutate_authenticated(call, event)
-    return domain.mutate(call.db, call.actor, call.action, call.data, event, call.now)
 
 
 def page(db, sql, params, *, cursor='seq', limit):
@@ -68,11 +61,7 @@ def page(db, sql, params, *, cursor='seq', limit):
     return {'items': rows[:limit], 'next_before': more}
 
 
-def query(db, actor, action, data, now, *, credential):
-    domain = OPERATIONS[action].owner
-    if domain is dashboard:
-        return dashboard.query(db, actor, action, data, now, board.task_page, credential=credential)
-
+def query(op, db, actor, action, data, now):
     data.setdefault('before', 0)
     fetch = partial(page, limit=page_size(data))
     # Reuse the same wallet for eligibility and the optional account header.
@@ -81,10 +70,8 @@ def query(db, actor, action, data, now, *, credential):
         data = data.copy()
         del data['with_account']
         funds = wallet(db, actor)
-    if domain in (board, opportunities):
-        result = domain.query(db, actor, action, data, now, fetch, funds=funds)
-    else:
-        result = domain.query(db, actor, action, data, now, fetch)
+    options = {'funds': funds} if op.funds else {}
+    result = op.handler(db, actor, action, data, now, fetch, **options)
     if funds is not None:
         return result | {'account': dashboard.account(db, actor, now), 'wallet': funds}
     return result

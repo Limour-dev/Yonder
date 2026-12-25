@@ -48,8 +48,8 @@ export function memberSession({origin, sign}) {
   let token, expires = 0, acquiring = false;
   async function request(action, data, key, signal, upload) {
     const download = action.startsWith('download-') && Object.hasOwn(PATHS, action);
-    if (!(key ? WRITE_ACTIONS : READ_ACTIONS).includes(action) && !(download && !key)) throw Error('无效操作');
-    const note = action === 'wait' && Object.hasOwn(data, 'progress');
+    const note = action === 'progress' && !key;
+    if (!note && !(key ? WRITE_ACTIONS : READ_ACTIONS).includes(action) && !(download && !key)) throw Error('无效操作');
     if (!note && !key && token && performance.now() < expires) {
       const used = token;
       const response = await post(origin, action, data, `Bearer ${used}`, key, signal);

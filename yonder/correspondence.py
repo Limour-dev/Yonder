@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import originals
+from . import mailbox, originals
 from .store import Problem
 from .transaction import Source
 
@@ -52,7 +52,7 @@ def mutate(db, actor, action, data, event):
         row = db.execute('SELECT proposer,peer_id,published FROM collaborations WHERE record_id=?', (key,)).fetchone()
         if not row or actor not in row[:2]:
             raise Problem('not_found', 'check your proposal ID', 404)
-        db.temporary = not db.execute('SELECT 1 FROM main.collaborations WHERE record_id=?', (key,)).fetchone()
+        mailbox.inherit(db, key)
         if action == 'withdraw-record':
             db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (key,))
             return key, dict(record_id=key, state='withdrawn')
@@ -70,10 +70,11 @@ def mutate(db, actor, action, data, event):
     if blocked(db, actor, peer):
         raise Problem('not_found', 'round unavailable', 404)
     if action == 'resolve-chat':
-        last = db.execute('SELECT seq FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
+        last = db.execute('SELECT seq,message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1', (room,)).fetchone()
         if not last:
             raise Problem('not_found', 'round unavailable', 404)
-        db.temporary = not db.execute('SELECT 1 FROM main.messages WHERE room_id=? AND seq=?', (room, last[0])).fetchone()
+        if last['message_id'] != event:  # Atomic reply + close already bound this write.
+            mailbox.inherit(db, last['message_id'])
         if not (state := current(db, room)):
             db.execute(f'INSERT INTO {db.schema}.resolutions VALUES (?,?,?)', (event, room, last[0]))
             db.changed(Source.ROOM, room)
@@ -88,7 +89,7 @@ def mutate(db, actor, action, data, event):
                                                 WHERE room_id=r.room_id AND seq<r.seq),0)''', (room, resolution))
     if eligible.fetchone()[0] != 2:
         raise Problem('invalid_fields', 'choose a completed two-way DM round without commission labels')
-    db.temporary = not db.execute('SELECT 1 FROM main.resolutions WHERE resolution_id=?', (resolution,)).fetchone()
+    mailbox.inherit(db, resolution)
     # Event IDs give both stores one increasing directory cursor, even after eviction.
     created = db.execute(f'''INSERT INTO {db.schema}.collaborations
                              (seq,record_id,resolution_id,proposer,peer_id,summary,skills,review)

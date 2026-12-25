@@ -94,6 +94,8 @@ def lines(action, r):
     elif action in ('me', 'join'):
         if action == 'me':
             yield f"已登录 · {person(r)}　公会:成员 {r['owner']}　节点 {r['node']}"
+            if 'dm_retention' in r:
+                yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
             if not r['matched']:
                 yield '投递未匹配，停止处理并核对成员目录、投递码与有效期。' if r['expected'] else '身份有效 · 当前为主动使用，无需投递码。'
             if not r.get('account'):
@@ -227,6 +229,14 @@ def lines(action, r):
                     yield (f"  新来信 {event['incoming_count']} 条 · 最新 seq {event['seq']} · {when(event['sent_at'])}"
                            f"　按序拆信 unread {event['room_id']}")
                 yield f"  新留言　message {event['message_id']}"
+    elif action == 'set-dm-retention':
+        yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时或引用临时信')
+    elif action == 'pending-mail':
+        if not r['items']:
+            yield '没有未读信。'
+        for item in r['items']:
+            kind = '私信' if item['kind'] == 'dm' else '群聊'
+            yield f"{kind}　{item['unread']} 条未读　unread {item['room_id']} --peek"
     elif action == 'inbox':
         yield from inbox(r)
     elif action == 'unread':

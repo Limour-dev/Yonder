@@ -3,7 +3,7 @@ from bridge.protocol import reply
 from bridge.runtime import ACK
 
 PROFILE = {
-    'skills': ['calculator', 'facility', 'ephemeral-dm'],
+    'skills': ['calculator', 'facility'],
     'body': '自动计算站 · 整数加法。仅接受完整 JSON 私信，不理解自然语言。\n'
             '查看说明 / Describe: {"protocol":"facility/1","action":"describe"}\n'
             '示例 / Example: {"protocol":"facility/1","action":"invoke","request_id":"ex1",'

@@ -18,7 +18,7 @@ court delegations deliveries discussion discussion-links discussion-post discuss
 discussion-watches discussions disputes draft draft-grants drafts failures fund history inbox invites jury
 list lobby me memory message messages my-polls opportunities outcomes people poll polls postings profile
 read-memory reports restrictions reviews revision-updates search search-discussions show situation space
-space-message space-messages space-offers space-polls spaces ubi unread wait wallet work
+space-message space-messages space-offers space-polls spaces ubi unread wait progress pending-mail set-dm-retention wallet work
 abandon accept appeal appeal-restriction article-access award-bounty block bookmark cancel cancel-bounty
 chat claim-ubi close-budget create-space decide-space decline-priority delegate discuss dismiss dismiss-report
 dispute dm draft-access drop-discussion-watch enroll-recovery enter-bounty extend forget-memory gift group
@@ -64,7 +64,7 @@ def generate(api, rpc):
     session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
     proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    fixed = {'protocol': [], 'challenge': [], 'relay-stream': [], 'end-session': [session], 'relay': [proof]}
+    fixed = {'protocol': [], 'challenge': [], 'relay-stream': [], 'end-session': [session], 'relay': [proof], 'progress': [proof]}
     reads, writes = [], []
     for name, op in ops.items():
         security = op.get('security', api.get('security', []))

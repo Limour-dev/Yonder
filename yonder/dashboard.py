@@ -47,6 +47,7 @@ def query(db, actor, action, data, now, task_page, *, credential):
     identity = account(db, actor, now)
     if action == 'me':
         identity['credential_id'] = credential
+        identity['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()
         if recovery:

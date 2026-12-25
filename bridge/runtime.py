@@ -81,20 +81,30 @@ class Letter:
         return await self._confirm('send', data, 'reply:' + self.message_id)
 
 
-async def _inbox(client):
-    query = {}
+async def _pending(client, *, continuous=False):
+    query = {'kind': 'dm'}
+    delay = 0
     while True:
-        page = await client.call('inbox', query)
+        try:
+            page = await client.call('pending-mail', query)
+        except (Rejected, TransportError) as error:
+            if not continuous:
+                raise
+            # Keep the continuation: starting from page one can starve a large queue.
+            delay = _backoff(error, delay)
+            await asyncio.sleep(delay)
+            continue
+        delay = 0
         for room in page['items']:
-            if room['kind'] == 'dm' and room['unread']:
+            if room['kind'] == 'dm':
                 yield room
         if page['next_before'] is None:
             return
-        query = {'before': page['next_before']}
+        query = {'kind': 'dm', 'before': page['next_before']}
 
 
 async def rooms(client):
-    async for room in _inbox(client):
+    async for room in _pending(client):
         yield room['room_id']
 
 
@@ -181,7 +191,8 @@ async def _watch(client):
                 await asyncio.sleep(pause)
             events = await client.wait(after)
             next_wait = clock() + SCAN_INTERVAL
-            current = {r['room_id']: (r['seq'], r['read_seq'], r['unread']) async for r in _inbox(client)}
+            current = {r['room_id']: (r['first_message_id'], r['latest_message_id'], r['unread'])
+                       async for r in _pending(client, continuous=True)}
         except (Rejected, TransportError) as error:
             delay = _backoff(error, delay)
             await asyncio.sleep(delay)

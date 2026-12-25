@@ -219,6 +219,12 @@ async def relay(request: Request, endpoints: Node, auth: Proof, key: RelayKey) -
     return await verify(request, endpoints, auth, await request.json(), key)
 
 
+async def signal(request: Request, endpoints: Node, auth: Proof) -> Member:
+    if 'Idempotency-Key' in request.headers:
+        raise Problem('invalid_key', 'omit the key for temporary signals')
+    return await verify(request, endpoints, auth, await request.json())
+
+
 async def read(request: Request, endpoints: Node, auth: Proof, session: Session) -> Member:
     if 'Idempotency-Key' in request.headers:
         raise Problem('invalid_key', 'omit the key on reads')
@@ -247,8 +253,8 @@ async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: 
 
 def register(action, op):
     model = op.input
-    authorize = {Access.READ: read, Access.WAIT: read, Access.WRITE: signed, Access.RELAY: relay}[op.access]
-    tag = op.owner.__name__.split('.')[-1]
+    authorize = {Access.READ: read, Access.WAIT: read, Access.WRITE: signed, Access.RELAY: relay, Access.SIGNAL: signal}[op.access]
+    tag = op.handler.__module__.split('.')[-1]
     path = '/' + action
 
     failures = INVISIBLE.copy()

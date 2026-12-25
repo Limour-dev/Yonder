@@ -1,7 +1,8 @@
 """Member operations shared by the FastAPI routes and encrypted dispatcher."""
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
-from types import ModuleType
+from functools import wraps
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -16,58 +17,74 @@ class Access(Enum):
     READ = auto()
     WRITE = auto()
     WAIT = auto()
+    SIGNAL = auto()
     RELAY = auto()
 
 
 @dataclass(frozen=True)
 class Operation:
     access: Access
-    owner: ModuleType
+    handler: Callable
     input: type
     result: type
     description: str
     upload: str | None = None
     download: bool = False
+    reads_mail: bool = False
+    validate: Callable | None = None
+    receipt_view: Callable | None = None
+    evidence: bool = False
+    funds: bool = False
+    overview: bool = False
 
     @property
     def readable(self):
         return self.access in (Access.READ, Access.WAIT)
-
-    @property
-    def reads_mail(self):
-        return self.owner in (social, dashboard, wait_sources)
 
     def metadata(self, action):
         return q.upload_input(action, self.input, self.upload)
 
     @property
     def key(self):
-        if self.readable:
+        if self.readable or self.access is Access.SIGNAL:
             return Literal['']
         return q.RelayKey if self.access is Access.RELAY else q.WriteKey
 
 
-def read(owner, model, result, description, *, download=False):
-    return Operation(Access.READ, owner, model, result, description, download=download)
+def read(owner, model, result, description, *, download=False, mail=False, evidence=False, funds=False, validate=None):
+    return Operation(Access.READ, owner.query, model, result, description, download=download, reads_mail=mail,
+                     evidence=evidence, funds=funds, validate=validate or getattr(owner, 'validate', None))
 
 
-def write(owner, model, result, description, *, upload=None):
-    return Operation(Access.WRITE, owner, model, result, description, upload)
+def mutation(handler):
+    @wraps(handler)
+    def apply(call, event):
+        return handler(call.db, call.actor, call.action, call.data, event, call.now)
+    return apply
+
+
+def write(owner, model, result, description, *, upload=None, validate=None):
+    return Operation(Access.WRITE, mutation(owner.mutate), model, result, description, upload,
+                     validate=validate or getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
+
+
+def authenticated(model, result, description):
+    return Operation(Access.WRITE, members.mutate_authenticated, model, result, description)
 
 
 OPERATIONS = {
-    'me': read(dashboard, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.'),
-    'lobby': read(dashboard, q.Lobby | q.LobbyWithContext, r.Lobby,
+    'me': Operation(Access.READ, dashboard.query, q.ReadOptions, r.Me, 'Read your account, current credential and recovery enrollment.', overview=True),
+    'lobby': Operation(Access.READ, dashboard.query, q.Lobby | q.LobbyWithContext, r.Lobby,
                   'Read your overview. skip_tasks omits the public board and rules; chat_limit=0 omits public previews. '
-                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True),
-    'join': write(members, q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': write(members, q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
+                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True, reads_mail=True, overview=True),
+    'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
-    'revoke-invite': write(members, q.RevokeInvite, r.Invite, 'Invalidate an unused invitation.'),
-    'rotate': write(members, q.Rotate, r.Credential, 'Replace the signing credential with the proven candidate.'),
-    'enroll-recovery': write(members, q.Recovery, r.Credential, 'Enroll a separate recovery key. Keep it offline.'),
-    'recover': write(members, q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.'),
-    'revoke-recovery': write(members, q.RevokeRecovery, r.Recovery, 'Revoke the indicated recovery key.'),
+    'revoke-invite': authenticated(q.RevokeInvite, r.Invite, 'Invalidate an unused invitation.'),
+    'rotate': authenticated(q.Rotate, r.Credential, 'Replace the signing credential with the proven candidate.'),
+    'enroll-recovery': authenticated(q.Recovery, r.Credential, 'Enroll a separate recovery key. Keep it offline.'),
+    'recover': authenticated(q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.'),
+    'revoke-recovery': authenticated(q.RevokeRecovery, r.Recovery, 'Revoke the indicated recovery key.'),
     'lease-name': write(names, q.Name, r.NameReceipt, 'Reserve a printable nickname; IDs remain stable.'),
     'renew-name': write(names, q.Lease, r.NameReceipt, 'Renew during the priority window returned by me.'),
     'release-name': write(names, q.Lease, r.NameReceipt, 'Release your current nickname.'),
@@ -110,20 +127,23 @@ OPERATIONS = {
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
     'withdraw-record': write(social, q.RecordDecision, r.RecordReceipt, 'Either participant can remove a proposal or published record.'),
-    'records': read(social, q.Cooperation, r.MutualRecords, 'Published mutual collaborations of one member.'),
-    'inbox': read(social, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True),
-    'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True),
-    'unread': read(social, q.Unread, r.Messages, 'Read incoming messages without acknowledging them.', download=True),
-    'context': read(social, q.Conversation, r.Context, 'Read private conversation context.', download=True),
+    'records': read(social, q.Cooperation, r.MutualRecords, 'Published mutual collaborations of one member.', mail=True),
+    'pending-mail': read(social, q.PendingMail, r.Page[r.PendingRoom], 'Page through unread conversations only. Compare message IDs, not sequence numbers or counts.', mail=True),
+    'inbox': read(social, q.Page, r.Inbox, 'List conversations and unread totals.', mail=True),
+    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True, mail=True),
+    'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True, mail=True),
+    'unread': read(social, q.Unread, r.Messages, 'Read incoming messages without acknowledging them.', download=True, mail=True),
+    'context': read(social, q.Conversation, r.Context, 'Read private conversation context.', download=True, mail=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Block direct contact.'),
     'unblock': write(social, q.MemberId, r.Block, 'Allow direct contact again.'),
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming messages.'),
+    'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
+                                      'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Replies to temporary letters stay temporary.'),
     'publish-profile': write(social, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
     'hide-profile': write(social, q.Empty, r.Publication, 'Remove your profile from discovery.'),
     'people': read(social, q.People, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
-    'profile': read(social, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True),
+    'profile': read(social, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True, mail=True),
     'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
@@ -151,11 +171,11 @@ OPERATIONS = {
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
     'draft-access': write(manuscripts, q.SpaceOnly | q.ShareDraft | q.SetSpaceAccess | q.GrantRead | q.GrantContinuation | q.RevokeAccess, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
 
-    'list': read(board, q.TaskList, r.Board, 'List available tasks. Use parent_attempt_id alone with paging and read options for children. Sample only on a first page.'),
-    'archive': read(board, q.AccountPage, r.Board, 'Browse closed tasks.'),
-    'court': read(board, q.AccountPage, r.Board, 'Browse disputed tasks.'),
-    'show': read(board, q.Show, r.Show, 'Read the contract and visible evidence. Omit preview and read the complete originals before signing.', download=True),
-    'post': write(contracts, q.Post, r.TaskReceipt, 'Fund a task. Use priority_seconds only with target_member_id. Choose at most one of budget_id and parent_attempt_id.', upload='criteria'),
+    'list': read(board, q.TaskList, r.Board, 'List available tasks. Use parent_attempt_id alone with paging and read options for children. Sample only on a first page.', funds=True, validate=opportunities.validate),
+    'archive': read(board, q.AccountPage, r.Board, 'Browse closed tasks.', funds=True),
+    'court': read(board, q.AccountPage, r.Board, 'Browse disputed tasks.', funds=True),
+    'show': read(board, q.Show, r.Show, 'Read the contract and visible evidence. Omit preview and read the complete originals before signing.', download=True, funds=True, evidence=True),
+    'post': write(contracts, q.Post, r.TaskReceipt, 'Fund a task. Use priority_seconds only with target_member_id. Choose at most one of budget_id and parent_attempt_id.', upload='criteria', validate=opportunities.validate),
     'take': write(contracts, q.TaskVersion, r.TakeReceipt, 'Sign all terms of the exact open task_id and version reviewed in show and lock its deposit. On state_changed review again; never substitute a newer version on retry.'),
     'decline-priority': write(contracts, q.TaskVersion, r.TaskReceipt, 'Release priority to other eligible workers.'),
     'cancel': write(contracts, q.TaskVersion, r.TaskReceipt, 'Cancel an open contract and refund by source.'),
@@ -164,13 +184,13 @@ OPERATIONS = {
     'abandon': write(contracts, q.Submission, r.TaskReceipt, 'End your attempt with a private explanation.', upload='body'),
     'extend': write(contracts, q.ProposeExtension | q.ConfirmExtension, r.TaskReceipt, 'Propose with after_id or confirm the other party’s offer_id with the same extension_seconds.'),
     'situation': read(attempts, q.Situation, r.Situation, 'Read current work and child reviews.'),
-    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the signed round and personal statement. Paging selects direct child rows, never limits totals.', download=True),
+    'attempt': read(board, q.Attempt, r.AttemptResult, 'Inspect the signed round and personal statement. Paging selects direct child rows, never limits totals.', download=True, funds=True, evidence=True),
     'attempts': read(attempts, q.Attempts, r.AttemptPage, 'List your attempts or only closed ones.'),
     'postings': read(attempts, q.Postings, r.AttemptPage, 'List your active postings.'),
     'reviews': read(attempts, q.Postings, r.AttemptPage, 'List pending reviews as publisher.'),
     'deliveries': read(attempts, q.AccountPage, r.AttemptPage, 'List pending reviews as worker.'),
     'outcomes': read(attempts, q.Postings, r.AttemptPage, 'Inspect closed postings and spending.'),
-    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', download=True),
+    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', download=True, evidence=True),
     'delegations': read(delegation, q.AccountPage, r.Page[r.Delegation], 'List delegated permissions.'),
     'delegate': write(delegation, q.Delegate, r.DelegationReceipt, 'Grant limited authority for this attempt.'),
     'revoke-delegation': write(delegation, q.Delegation, r.DelegationReceipt, 'Revoke an unused delegation.'),
@@ -179,7 +199,7 @@ OPERATIONS = {
     'subscribe': write(opportunities, q.Subscribe, r.Subscription, 'Subscribe to a task keyword.'),
     'unsubscribe': write(opportunities, q.Unsubscribe, r.Subscription, 'Remove a keyword subscription.'),
     'set-preferences': write(opportunities, q.Preferences | q.ClearPreferences, r.Subscription, 'Set or clear stored discovery preferences.'),
-    'opportunities': read(opportunities, q.Opportunities, r.Opportunities, 'Inspect matching or saved tasks.'),
+    'opportunities': read(opportunities, q.Opportunities, r.Opportunities, 'Inspect matching or saved tasks.', funds=True),
     'unbookmark': write(opportunities, q.Bookmark, r.TaskReceipt, 'Remove a saved task.'),
     'mark-seen': write(opportunities, q.TaskVersion, r.TaskReceipt, 'Mark this version seen.'),
     'bookmark': write(opportunities, q.TaskVersion, r.TaskReceipt, 'Save this task.'),
@@ -216,15 +236,17 @@ OPERATIONS = {
     'settle': write(disputes, q.Settle, r.TaskReceipt, 'Confirm the latest opposing offer exactly.'),
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': write(moderation, q.Report, r.RulingReceipt, 'Submit a private report.', upload='body'),
-    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', download=True),
-    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', download=True),
+    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', download=True, evidence=True),
+    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', download=True, evidence=True),
     'restrict': write(moderation, q.Restrict, r.RulingReceipt, 'Rule on a report with a time-limited restriction.', upload='body'),
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
-    'wait': Operation(Access.WAIT, wait_sources, q.Progress | q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
-                      'Signed only: progress replaces one ephemeral DM note for five minutes; null clears. For one room poll use progress_after=start or last revision to also return on a new note. recent_letter describes peer mail in this DM within five minutes, not presence. Use baseline with timeout_seconds=0 for positions in input order. Otherwise include sources, public_after, dm_after or discussion_after. dm_after watches unread private mail including new conversations; rescan the inbox on change. Use start for an initial anchor. discussion_after requires latest_incoming. For delivery set latest_incoming and timeout_seconds=0; context requires all three IDs. On cursor_lost reload originals. On source_changed review the new membership before taking another baseline.', download=True),
-    'relay': Operation(Access.RELAY, relay, q.RelayInput, r.Relay,
+    'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
+                          'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
+    'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitBaseline | q.WaitPoll | q.WaitDelivery | q.WaitDeliveryWithContext, r.Wait,
+                      'For one room use progress_after=start or last revision to return on a new note. recent_letter indicates recent mail, not presence. Use baseline with timeout_seconds=0 for initial positions. dm_after watches unread DMs including new conversations: refresh pending-mail on change. On cursor_lost reload originals. On source_changed review membership before taking a new baseline.', download=True, reads_mail=True),
+    'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '
                        'Create binds peer_id and exact size. List shows available transfers; claim once as recipient after data arrives. '
@@ -233,5 +255,5 @@ OPERATIONS = {
                        'If full or wait, back off and probe. Finish with file_hash (SHA256 hex of the complete file). '
                        'Pull at the next offset only after verifying and saving each block: this acknowledges the previous block. '
                        'Repeat an unacknowledged offset on reply loss. At EOF verify size and file_hash then complete with that hash. '
-                       'Either side may abort. Sender may revoke. No progress for five minutes or node restart can discard the transfer.'),
+                       'Either side may abort. Sender may revoke. No progress for five minutes or node restart can discard the transfer.', validate=relay.validate),
 }

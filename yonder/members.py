@@ -16,6 +16,9 @@ def query(db, actor, action, data, now, page):
 
 def mutate_authenticated(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    if action == 'set-dm-retention':
+        db.execute('UPDATE members SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
+        return actor, data
     if action == 'join':
         grant = call.guild['grant_g']
         transfer(db, event, 'grant', actor, ISSUANCE, actor, grant)

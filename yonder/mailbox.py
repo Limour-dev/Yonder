@@ -4,6 +4,7 @@ The same transaction covers the permanent room/cursor and the temporary mail.
 Only service connections see the merged views. Backups and offline inspection
 see main alone. Never substitute a file if the memory VFS is unavailable.
 """
+import json
 import secrets
 
 from .common import DAY_MS
@@ -63,6 +64,25 @@ CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
         SELECT 1 FROM main.chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     );
 '''
+
+
+def inherit(db, event):
+    """All mail objects use their creation event's globally unique ID."""
+    live = db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone()
+    db.bind_mail('live' if live else 'main')
+
+
+def address(db, room, data):
+    opted = db.execute('''SELECT 1 FROM rooms r JOIN members m ON m.id IN (r.dm_low_id,r.dm_high_id)
+                          WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
+    if opted and not db.mailbox:
+        raise Problem('unavailable', 'temporary mail requires a running node', 503)
+    ids = [*data.get('message_ids', ()), data.get('reply_to_id')]
+    ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
+    # A reply, reference or confirmation never promotes temporary mail to disk.
+    live = opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
+                                      (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
+    db.bind_mail('live' if live else 'main')
 
 
 def start(db):

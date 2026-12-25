@@ -1,11 +1,13 @@
 """Exercise the actual writer, including commits without a successful response."""
 
 import asyncio
+from dataclasses import replace
 import threading
 import unittest
 from unittest.mock import patch
 
-from yonder import service, social
+from yonder import service
+from yonder.domains import OPERATIONS
 from yonder.store import PUBLIC_ROOM, Problem
 from yonder.transaction import Source
 from yonder.transitions import expire_due
@@ -70,6 +72,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         listener = await self.park(self.a, sources=sources, latest_incoming=True)
 
         async def check(actor, **fields):
+            if 'progress' in fields:
+                return service.execute(self.path, actor, 'progress', fields, '', notes=self.waits.notes, clock=lambda: self.now)
             data = dict(fields, timeout_seconds=0)
 
             async def snapshot():
@@ -101,13 +105,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_public_reply_ignores_receipt_shape_and_argument_order(self):
         first = self.call(self.a, 'chat', dict(body='first'))
         poll = await self.park(self.a, public_after=first['message_id'])
-        mutate = social.mutate
+        op = OPERATIONS['send']
 
         def different_receipt(*args):
-            room, receipt = mutate(*args)
+            room, receipt = op.handler(*args)
             return room, dict(reply=receipt['message_id'], task_id=999, post_id=123)
 
-        with patch.object(social, 'mutate', different_receipt):
+        with patch.dict(OPERATIONS, send=replace(op, handler=different_receipt)):
             receipt = await self.writer.run(service.execute, action='send', key_hash=self.b, key='reply',
                                             data=dict(reply_to_id=first['message_id'], body='reply'))
         result = await asyncio.wait_for(poll, 3)
@@ -156,16 +160,16 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_cancellation_between_mutation_and_commit(self):
         poll = await self.park(self.b, public_after='start')
         mutated, resume = threading.Event(), threading.Event()
-        mutate = social.mutate
+        op = OPERATIONS['chat']
 
         def paused(*args):
-            result = mutate(*args)
+            result = op.handler(*args)
             mutated.set()
             if not resume.wait(5):
                 raise TimeoutError
             return result
 
-        with patch.object(social, 'mutate', paused):
+        with patch.dict(OPERATIONS, chat=replace(op, handler=paused)):
             write = asyncio.create_task(self.writer.run(service.invoke, self.a, 'chat', dict(body='hello'), 'hello'))
             try:
                 self.assertTrue(await asyncio.to_thread(mutated.wait, 3))

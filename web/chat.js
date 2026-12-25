@@ -462,7 +462,7 @@ function renderThread(page, {unread, before, origin}) {
       $('dmProgress').hidden = false;
       const update = progress => run(async () => {
         if (progress !== null && (!progress || [...progress].length > 280)) return '临时进度为 1–280 字；长信请用下方消息框。';
-        await api('wait', {room_id, progress, timeout_seconds: 0});
+        await api('progress', {room_id, progress});
         $('myNote').value = '';
         return progress === null ? '已清除临时进度。' : '已更新临时进度，发信后自动失效。';
       }, true);

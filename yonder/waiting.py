@@ -23,7 +23,7 @@ class Notes:
                 if self.live[key][0] <= now:
                     del self.live[key]
 
-    def replace(self, key, text, now, seq):
+    def replace(self, key, text, now, anchor):
         with self.lock:
             if text is None:
                 self.live.pop(key, None)
@@ -31,13 +31,13 @@ class Notes:
             if key not in self.live and len(self.live) >= 4096:
                 raise Problem('busy', 'temporary notes full; try later', 503)
             note = dict(text=text, revision=token_hex(32), until=now + 300_000)
-            self.live[key] = monotonic() + 300, seq, note
+            self.live[key] = monotonic() + 300, anchor, note
             return dict(visible_until=note['until'])
 
-    def get(self, key, now, seq):
+    def get(self, key, now, anchor):
         with self.lock:
             entry = self.live.get(key)
-            if entry and entry[0] > monotonic() and entry[1] == seq and entry[2]['until'] > now:
+            if entry and entry[0] > monotonic() and entry[1] == anchor and entry[2]['until'] > now:
                 return entry[2].copy()
 
 
@@ -59,10 +59,7 @@ class Waits:
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
         timeout = data['timeout_seconds']
         if not timeout:
-            result = await snapshot()
-            if 'progress' in data:
-                self.notify({('progress', int(data['room_id'], 16))})
-            return result
+            return await snapshot()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + (min(timeout, lifetime) if lifetime is not None else timeout)
 

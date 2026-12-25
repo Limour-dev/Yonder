@@ -562,7 +562,6 @@ class WaitPoll(WaitTargets):
 
 class Progress(RoomAnchor):
     """Signed only. Replace your temporary note in one DM; null clears it."""
-    timeout_seconds: Immediate
     progress: Annotated[str, Field(min_length=1, max_length=280, pattern=r'^[^\x00]+$')] | None
 
 
@@ -892,6 +891,17 @@ class Conversation(RoomAnchor, ReadOptions):
 
 class ReadChat(RoomAnchor):
     message_ids: Identifiers
+
+
+Retention = Literal['persistent', 'temporary']
+
+
+class DMRetention(Empty):
+    dm_retention: Retention
+
+
+class PendingMail(Page, total=False):
+    kind: Literal['dm', 'group']
 
 
 class PublishProfile(ResponseTerms):

@@ -232,6 +232,26 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((status, result['recovery']), (401, 'authenticate'))
             self.assertFalse(endpoints.waits.pending)
 
+    async def test_private_uploads_never_spool_plaintext(self):
+        from unittest.mock import patch
+        from yonder.secret_files import invite_code
+        code = invite_code()
+        self.assertEqual((await self.post('invite', dict(invite_hash=sha256(code.encode()).hexdigest()), 'invite-dm'))[0], 200)
+        with patch.object(self, 'key', mldsa.MLDSA65PrivateKey.generate()):
+            _, peer = await self.post('join', dict(invite=code), 'join-dm')
+            self.assertEqual((await self.post('set-dm-retention', dict(dm_retention='temporary'), 'opt'))[0], 200)
+        body = b'x' * 70000
+        digest = sha256(body).hexdigest()
+        with patch('yonder.endpoints.TemporaryFile', side_effect=AssertionError('DM on disk')):
+            status, sent = await self.put('dm', dict(member_id=peer['member_id'], body=digest), 'ram', body)
+            self.assertEqual(status, 200)
+            status, _ = await self.put('send', dict(reply_to_id=sent['message_id'], body=digest), 'ram-reply', body)
+            self.assertEqual(status, 200)
+        note = dict(room_id=sent['room_id'], progress='reading')
+        self.assertEqual((await self.post('progress', note))[0], 200)
+        self.assertEqual((await self.post('wait', note | dict(timeout_seconds=0)))[0], 400)
+        self.assertEqual((await self.post('progress', note, 'key'))[0], 400)
+
     async def test_storage_refusal_releases_upload_and_allows_retry(self):
         from unittest.mock import patch
         data = dict(body=sha256(b'original').hexdigest())

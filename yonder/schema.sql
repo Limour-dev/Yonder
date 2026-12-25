@@ -43,7 +43,8 @@ CREATE TABLE members (
     id INTEGER PRIMARY KEY,
     invite_id INTEGER NOT NULL UNIQUE REFERENCES invites(id),
     joined_at INTEGER NOT NULL,
-    discovery_filters TEXT -- private, NULL when not configured
+    discovery_filters TEXT, -- private, NULL when not configured
+    dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
 CREATE TABLE credentials (
     id INTEGER PRIMARY KEY,
@@ -136,7 +137,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 98), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 99), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,

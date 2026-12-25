@@ -108,6 +108,7 @@ class Page[T](PageInfo):
 
 
 class Me(Read, Account):
+    dm_retention: contract.Retention
     credential_id: ID
     recovery_id: NotRequired[ID | None]
 
@@ -348,11 +349,23 @@ class RoomReceipt(RoundView):
     read_seq: NotRequired[int]
 
 
+class RetentionReceipt(Receipt):
+    dm_retention: contract.Retention
+
+
+class PendingRoom(Projection):
+    kind: Literal['dm', 'group']
+    room_id: ID
+    unread: int
+    first_message_id: ID
+    latest_message_id: ID
+
+
 class Pending(Projection):
     my_reply_id: NotRequired[ID]
     room_id: ID
     unread: int
-    latest_incoming_seq: int
+    latest_message_id: ID
     message_id: ID
     sender: ID
     sent_at: NotRequired[Time]
@@ -430,16 +443,21 @@ class ProgressNote(Empty):
     until: Time
 
 
+class ProgressUpdate(Origin):
+    member_id: ID
+    status: Literal['updated']
+    visible_until: NotRequired[Time]
+
+
 class Wait(Read):
     response: NotRequired[contract.ResponseTerms]
     resolution_id: NotRequired[ID]
     member_id: ID
     events: list[Event]
     positions: NotRequired[list[Position]]
-    status: Literal['baseline', 'timeout', 'changed', 'progress', 'updated', 'resolved']
+    status: Literal['baseline', 'timeout', 'changed', 'progress', 'resolved']
     progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]
-    visible_until: NotRequired[Time]
     chat: NotRequired[ChatOverview]
     context: NotRequired[Conversation | None]
 

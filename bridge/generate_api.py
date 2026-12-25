@@ -13,7 +13,8 @@ INPUTS = {
     'profile': {'member_id'},
     'download-profile': {'query', 'source'},
     'publish-profile': {'body'},
-    'inbox': set(),
+    'pending-mail': {'kind'},
+    'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
     'download-unread': {'query', 'source'},
     'send': {'reply_to_id', 'message_ids', 'body'},
@@ -26,9 +27,9 @@ INPUTS = {
 OPTIONAL = {
     'join': {'name'},
     'publish-profile': {'skills', 'share_record', 'first_response', 'accepts_follow_up', 'discussion'},
-    'inbox': {'before'},
+    'pending-mail': {'before'},
 }
-WRITES = {'join', 'publish-profile', 'send', 'read-chat', 'dm'}
+WRITES = {'join', 'publish-profile', 'set-dm-retention', 'send', 'read-chat', 'dm'}
 
 
 def resolve(spec, schema):
@@ -77,9 +78,9 @@ def check_responses(spec, responses, publish):
             raise ValueError(f'unsupported original for {name}')
 
     require('challenge', responses['challenge'], 'challenge')
-    require('me', responses['me'], 'member_id', 'guild_id')
-    require('inbox', responses['inbox'], 'next_before')
-    require('inbox', items('inbox'), 'room_id', 'kind', 'seq', 'read_seq', 'unread')
+    require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
+    require('pending-mail', responses['pending-mail'], 'next_before')
+    require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'first_message_id', 'latest_message_id', 'unread')
     require('unread', responses['unread'], 'more')
     message = items('unread')
     require('unread', message, 'sender', 'message_id', 'reply_to_id')

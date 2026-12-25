@@ -26,6 +26,7 @@ def pages(commands):
                               ('court', 'guild tasks in dispute'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
+                              ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
@@ -66,6 +67,8 @@ def pages(commands):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action == 'pending-mail':
+            page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':
             page.add_argument('--ruling-id', default=argparse.SUPPRESS, help='select one decision and its appeal')
         if action in ('cooperation', 'work-links', 'records'):

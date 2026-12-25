@@ -74,6 +74,7 @@ class Calculator(ClientCase):
             await self.check_exchange(client, member)
 
     async def check_exchange(self, client, member):
+        self.bridge('set-dm-retention', 'temporary')
         self.bridge('publish', calculator.__name__)
         alternate = {'body': 'alternate', 'skills': ['alternate']}
         published = await client.publish(alternate, key='alternate')
@@ -82,7 +83,7 @@ class Calculator(ClientCase):
         self.bridge('publish', calculator.__name__)
         station, = self.cli('A', 'people', '--skill', 'calculator')['items']
         self.assertEqual(station['member_id'], member)
-        self.assertIn('ephemeral-dm', station['skills'])
+        self.assertEqual((await client.call('me', {}))['dm_retention'], 'temporary')
         self.cli('A', 'dm', member, body=b'hello')
         describe = self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())

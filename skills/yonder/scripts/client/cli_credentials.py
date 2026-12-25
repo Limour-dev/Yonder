@@ -60,7 +60,7 @@ def verify_trigger(home, result, delivery, member, send):
             room = event['room_id']
             pending = result['chat'].get('pending_' + event['kind'] + 's', [])
             match = next((item for item in pending if item['room_id'] == room), None)
-            if match and match['latest_incoming_seq'] == event['seq']:
+            if match and match['latest_message_id'] == event['message_id']:
                 continue
             # Beyond the overview shortcuts or after a concurrent arrival, check the exact original.
             query = dict(room_id=room, message_id=event['message_id'])
@@ -78,7 +78,7 @@ def verify_trigger(home, result, delivery, member, send):
 def membership(home, result, refs, *, account, delivery):
     expected = delivery is not None or any(k in os.environ for k in ('YONDER_EXPECTED_OWNER', 'YONDER_DELIVERY'))
     verdict = dict(matched=wake_matches(home, result, delivery), expected=expected, account=account)
-    keys = ('member_id', 'name', 'guild_id', 'node_id')
+    keys = ('member_id', 'name', 'guild_id', 'node_id', 'dm_retention')
     if account:
         keys += ('duties', 'credential_id', 'recovery_id', 'name_lease')
     records = {k: result[k] for k in keys if k in result}

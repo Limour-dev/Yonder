@@ -22,7 +22,7 @@ class Transaction:
         self._on_commit = on_commit
         self._changes = set()
         self.mailbox = db.mailbox
-        self.temporary = False
+        self._schema = None
         self.execute = db.execute
         self.executemany = db.executemany
         self.execute('BEGIN IMMEDIATE')
@@ -35,7 +35,13 @@ class Transaction:
 
     @property
     def schema(self):
-        return 'live' if self.temporary else 'main'
+        return self._schema or 'main'
+
+    def bind_mail(self, schema):
+        """A letter, its annotations and receipt must never change stores mid-write."""
+        if self._schema is not None and schema != self._schema:
+            raise RuntimeError('inconsistent mail storage')
+        self._schema = schema
 
     def changed(self, source: Source, ref: int | None):
         # Never retain a body, receipt or request data across the thread boundary.

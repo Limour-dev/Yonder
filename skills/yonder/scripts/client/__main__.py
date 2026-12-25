@@ -285,7 +285,7 @@ def execute(data, view, after_output, text_output, resources):
         text = None if data.pop('clear') else read_input(sys.stdin.buffer).decode().strip()
         if text is not None and not 1 <= len(text) <= 280:
             return 400, dict(error='invalid_progress', hint='1–280 字临时便条；长信请用 send')
-        status, reply = send(member, 'wait', dict(data, progress=text, timeout_seconds=0), '')
+        status, reply = send(member, 'progress', dict(data, progress=text), '')
         if status == 200:
             reply['room_id'] = data['room_id']
         return finish((status, reply))

@@ -15,7 +15,7 @@ decline-priority delegations deliveries discuss discussion discussion-post discu
 discussions dispute disputes dm extend gift group hide-profile history inbox invite invites join lease-name list
 lobby mark-discussion me message messages opportunities outcomes people post postings profile publish-article
 publish-profile read-chat release-name renew-name reply-discussion report reports restrictions reviews
-revoke-delegation revoke-invite search search-discussions send settle show submit take ubi unread wait wallet
+revoke-delegation revoke-invite search search-discussions send settle show submit take ubi unread wait progress wallet
 withdraw-article withdraw-discussion-post work
 '''.split())
 
@@ -68,7 +68,7 @@ def generate(api):
     session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
     proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    fixed = {'protocol': [], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
+    fixed = {'protocol': [], 'progress': [proof], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
     reads, writes, keys = [], [], set()
     for name, op in ops.items():
         security = op.get('security', api.get('security', []))

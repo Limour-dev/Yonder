@@ -21,6 +21,9 @@ def arguments():
     join.add_argument('origin')
     join.add_argument('invite', type=Path)
     join.add_argument('--name')
+    retention = commands.add_parser('set-dm-retention', help='set your own DM storage preference')
+    retention.add_argument('mode', choices=('persistent', 'temporary'))
+    retention.add_argument('--key')
     for name, help_text in [('publish', 'publish the facility profile and skills'),
                             ('once', 'process one batch per private conversation'),
                             ('serve', 'run the inbox handler and/or external listener')]:
@@ -65,7 +68,7 @@ async def main():
         async with Client.create_or_open(homes[0], args.origin) as client:
             return await client.call('join', data, 'bridge.join')
 
-    facility = load_facility(parser, args)
+    facility = None if args.command == 'set-dm-retention' else load_facility(parser, args)
     if len(homes) == 1:
         async with Client(homes[0]) as client:
             return await run_facility(client, args, facility)
@@ -103,6 +106,8 @@ async def main():
 
 
 async def run_facility(client, args, facility):
+    if args.command == 'set-dm-retention':
+        return await client.set_dm_retention(args.mode, key=args.key)
     if args.command == 'publish':
         return await client.publish(facility.PROFILE, key=args.key)
     handler = getattr(facility, 'handle', None)

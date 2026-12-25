@@ -29,7 +29,7 @@ def authenticate(db, key_hash, action, data, now):
 
 def authorize(call):
     """These checks precede reads and even a matching receipt."""
-    if call.action == 'wait' and call.data.get('progress') is not None:
+    if call.action == 'progress' and call.data.get('progress') is not None:
         moderation.enforce(call.db, call.actor, 'send', call.now)
     if 'context_room_id' in call.data and (call.data['context_member_id'] != call.actor or
                                            call.data['context_guild_id'] != call.guild['guild_id']):

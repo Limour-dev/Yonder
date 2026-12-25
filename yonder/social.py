@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from . import correspondence, originals
+from . import correspondence, mailbox, originals
 from .attempts import closed_counts, cooperation
 from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, uid
@@ -36,8 +36,10 @@ PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_i
               LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?'''
 
 
-
-
+# Event IDs never repeat, including after the memory mailbox is discarded.
+PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
+                    min(m.message_id) first_message_id, max(m.message_id) latest_message_id
+             FROM unread_mail m JOIN rooms r ON r.id=m.room_id WHERE m.member_id=?'''
 
 
 def message(row):
@@ -98,18 +100,14 @@ def preview(db, actor, now, limit):
                                                   (actor,)).fetchone()
     # Keep the reminder key over ALL unread DMs, even beyond the visible shortcuts.
     digest = hashlib.sha256()
-    rooms = db.execute('''WITH pending AS (
-                              SELECT room_id,count(*) n,min(seq) first,max(seq) last
-                              FROM unread_mail WHERE member_id=? GROUP BY room_id
-                          )
-                          SELECT r.kind,p.room_id,p.n,p.last,m.message_id,m.sender,m.sent_at,m.reply_to_id,
-                                 (SELECT json_array_length(header,'$.reply_items') FROM letter_details
-                                  WHERE message_id=m.message_id)
-                          FROM pending p JOIN rooms r ON r.id=p.room_id
-                          JOIN messages m ON m.room_id=p.room_id AND m.seq=p.first
-                          ORDER BY p.room_id''', (actor,))
+    rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
+                           SELECT p.kind,p.room_id,p.unread,p.latest_message_id,m.message_id,m.sender,m.sent_at,m.reply_to_id,
+                                  (SELECT json_array_length(header,'$.reply_items') FROM letter_details
+                                   WHERE message_id=m.message_id)
+                           FROM pending p JOIN messages m ON m.message_id=p.first_message_id
+                           ORDER BY p.room_id''', (actor,))
     for kind, room, count, last, message_id, sender, sent_at, reply, cited in rooms:
-        if kind == 1:
+        if kind == 'dm':
             digest.update(f'{room}:{last};'.encode())
             counts['dm'] += count
             pending = result.setdefault('pending_dms', [])
@@ -117,14 +115,14 @@ def preview(db, actor, now, limit):
             counts['group'] += count
             pending = result.setdefault('pending_groups', [])
         if len(pending) < 5:
-            pending.append(dict(room_id=room, unread=count, latest_incoming_seq=last,
+            pending.append(dict(room_id=room, unread=count, latest_message_id=last,
                                 message_id=message_id, sender=sender, sent_at=sent_at))
             if reply:
                 pending[-1]['reply_to_id'] = reply
             if cited:
                 pending[-1]['reply_item_count'] = cited
             my_reply(db, actor, room, pending[-1])
-            if kind == 1:
+            if kind == 'dm':
                 pending[-1]['unanswered'], = db.execute('''SELECT count(*) FROM unread_mail u
                     WHERE u.member_id=? AND u.room_id=? AND NOT EXISTS (
                         SELECT 1 FROM letters m WHERE m.room_id=u.room_id AND m.reply_to_id=u.message_id
@@ -323,6 +321,15 @@ def query(db, actor, action, data, now, page):
             return dict(items=items, next_before=start + size if start + size < len(tags) else None)
         return directory(db, data, now)
     before = data.get('before', 0)
+    if action == 'pending-mail':
+        sql, params = PENDING, [actor]
+        if before:
+            sql += ' AND m.room_id<?'
+            params.append(before)
+        if 'kind' in data:
+            sql += ' AND r.kind=?'
+            params.append(1 if data['kind'] == 'dm' else 2)
+        return page(db, sql + ' GROUP BY m.room_id ORDER BY m.room_id DESC LIMIT ?', params, cursor='room_id')
     if action == 'inbox':
         window = ' AND p.seq<?' if before else ''
         params = (actor, before) if before else (actor,)
@@ -533,24 +540,6 @@ def receipt_view(call, result):
         correspondence.excerpts(db, room, [result])
 
 
-def temporary_mail(db, room, data):
-    # A profile replacement affects future mail, never the storage of a reply
-    # to a temporary letter, or of a receipt acknowledging one.
-    opted = db.execute('''SELECT 1 FROM rooms r JOIN profiles p ON p.member_id IN (r.dm_low_id,r.dm_high_id)
-                          JOIN json_each(p.skills) tag WHERE r.id=? AND r.kind=1
-                          AND tag.value='ephemeral-dm' COLLATE NOCASE''', (room,)).fetchone()
-    if opted:
-        if not db.mailbox:
-            raise Problem('unavailable', 'temporary mail requires a running node', 503)
-        return True
-    if db.mailbox:
-        ids = [*data.get('message_ids', ()), data.get('reply_to_id')]
-        ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
-        return bool(db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
-                                  (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
-    return False
-
-
 def mutate(db, actor, action, data, event, now):
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
@@ -559,7 +548,7 @@ def mutate(db, actor, action, data, event, now):
         message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
         if not message:
             raise Problem('not_found', 'choose a message you sent', 404)
-        db.temporary = not db.execute('SELECT 1 FROM main.messages WHERE message_id=?', (mid,)).fetchone()
+        mailbox.inherit(db, mid)
         if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (mid,)).rowcount:
             db.execute(f'DELETE FROM {db.schema}.letter_details WHERE message_id=?', (mid,))
             db.changed(Source.ROOM, message['room_id'])
@@ -580,6 +569,8 @@ def mutate(db, actor, action, data, event, now):
         if action == 'hide-profile':
             db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
             return actor, {'member_id': actor, 'published': False}
+        if any(tag.casefold() == 'ephemeral-dm' for tag in data.get('skills', ())):
+            raise Problem('invalid_fields', 'use set-dm-retention instead of the retired ephemeral-dm tag')
         size = originals.save(db, event, data['body'])
         record = data.get('share_record', False)
         db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record)
@@ -611,12 +602,12 @@ def mutate(db, actor, action, data, event, now):
         room_id = PUBLIC_ROOM
     elif action == 'dm':
         room_id = create_room(db, actor, [data['member_id']])
-        db.temporary = temporary_mail(db, room_id, data)
+        mailbox.address(db, room_id, data)
     else:
         room_id = data['room_id']
         room = membership(db, actor, room_id)
         if room['kind'] == 'dm':
-            db.temporary = temporary_mail(db, room_id, data)
+            mailbox.address(db, room_id, data)
         if 'message_ids' in data:
             # A displayed page can shrink while in flight. Only its surviving
             # incoming IDs, in order, can advance the reader's current prefix.

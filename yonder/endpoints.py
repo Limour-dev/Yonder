@@ -3,6 +3,7 @@ import asyncio
 from dataclasses import dataclass
 import shutil
 import os
+from io import BytesIO
 from tempfile import TemporaryFile
 from collections import Counter
 from .kernel import Call
@@ -37,7 +38,19 @@ def preflight(directory, member, action, data):
         if not db.execute('SELECT 1 FROM events WHERE actor=? AND action=? AND request_key=?',
                           (actor, codes.ACTION[action], member.key)).fetchone():
             access.check_write(call)
-        return actor
+        # Retention can change until the transaction commits. Only an immutable
+        # non-DM audience is safe to spool on disk. A live reply may have no main row.
+        private = action == 'dm'
+        if action == 'send':
+            if 'room_id' in data:
+                room = int(data['room_id'], 16)
+                known = db.execute('SELECT kind FROM rooms WHERE id=?', (room,)).fetchone()
+            else:
+                mid = int(data['reply_to_id'], 16)
+                known = db.execute('SELECT r.kind FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.message_id=?',
+                                   (mid,)).fetchone()
+            private = not known or known[0] == 1
+        return actor, private
 
 
 async def signature(auth, nonce, action, data, key):
@@ -75,7 +88,7 @@ class Endpoints:
     async def upload(self, action, request, data, member, stream, decryptor=None):
         field = OPERATIONS[action].upload
         digest = data[field]
-        actor = await asyncio.to_thread(preflight, self.directory, member, action, data)
+        actor, private = await asyncio.to_thread(preflight, self.directory, member, action, data)
         # One worker and several buffers per stream. Keep workers available for
         # authentication and reads, and leave slots for other members.
         slots = max(2, min(32, (os.process_cpu_count() or 1) + 4) // 2)
@@ -85,12 +98,16 @@ class Endpoints:
         self.uploads[actor] += 1
         cost = size = 0
         try:
-            with TemporaryFile(dir=self.directory) as file:
+            with (BytesIO() if private else TemporaryFile(dir=self.directory)) as file:
                 paragraphs = 0
                 async for block in stream:
                     if decryptor is not None:
                         block = decryptor.update(block)
                     size += len(block)
+                    if private:
+                        request.state.claim(len(block))
+                        file.write(block)
+                        continue
                     if action in ('publish-article', 'write-draft'):
                         paragraphs += block.count(b'\n') + block.count(b'\r')
                     # Existing temp bytes are already charged to free disk. Allow
@@ -140,9 +157,11 @@ class Endpoints:
             raise Problem('rate_limited', 'retry later', 429)
         elif source:
             return await self.outcome(handle, action, data, '', source=source)
+        elif action == 'progress':
+            result = await self.outcome(handle, action, data, member.key)
+            self.waits.notify({('progress', int(data['room_id'], 16))})
+            return result
         elif action == 'wait':
-            if 'progress' in data and (member.token or issue):
-                raise Problem('invalid_fields', 'sign a temporary note without a read session')
 
             def check_session():
                 if member.token and self.sessions.resolve(member.token) != handle:

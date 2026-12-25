@@ -113,6 +113,11 @@ class Client:
     async def __aexit__(self, *exc):
         await self._http.__aexit__(*exc)
 
+    async def set_dm_retention(self, mode, *, key=None):
+        if key is None:
+            key = 'retention:' + token_hex(16)
+        return await self.call('set-dm-retention', {'dm_retention': mode}, key)
+
     async def publish(self, profile, *, key=None):
         """Sync against this guild, or replay an explicit publication by key."""
         if key is None:

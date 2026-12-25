@@ -14,7 +14,7 @@ import uvicorn
 from . import outages, ownership, rpc
 from .endpoints import Endpoints
 from .common import PORT, encode
-from .domains import OPERATIONS
+from .domains import OPERATIONS, Access
 from .limits import connection_budget, memory_budget
 from .guest_library import guest_query
 from .identity import fingerprint
@@ -82,7 +82,7 @@ class GuildServer:
 
     async def outcome(self, handle, action, data, key, *, source=None):
         try:
-            if not OPERATIONS[action].readable:
+            if OPERATIONS[action].access in (Access.WRITE, Access.RELAY):
                 async with self.writer:
                     if self.scanner is not None and self.scanner.done():
                         raise self.scanner_failure()

@@ -31,10 +31,26 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_pending_mail_identity_survives_position_reuse(self):
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        first = await self.write(self.a, 'dm', member_id=self.peer, body='old')
+        previous = self.live(self.b, 'lobby')['chat']['dm_event']
+        await self.writer.dispatch(self.writer.discard)
+        second = await self.write(self.a, 'dm', 'again', member_id=self.peer, body='new')
+        self.assertEqual(first['seq'], second['seq'])
+        chat = self.live(self.b, 'lobby')['chat']
+        self.assertNotEqual(previous, chat['dm_event'])
+        self.assertEqual(chat['pending_dms'][0]['latest_message_id'], second['message_id'])
+        self.assertEqual(self.live(self.b, 'pending-mail', kind='dm')['items'], [dict(
+            room_id=first['room_id'], kind='dm', unread=1, first_message_id=second['message_id'],
+            latest_message_id=second['message_id'])])
+        await self.write(self.b, 'read-chat', room_id=first['room_id'], message_ids=[second['message_id']])
+        self.assertEqual(self.live(self.b, 'pending-mail')['items'], [])
+
     async def test_live_only_both_directions_and_restart(self):
         old = await self.write(self.a, 'dm', 'old', member_id=self.peer, body='keep')
         room = old['room_id']
-        await self.write(self.b, 'publish-profile', body='station', skills=['ephemeral-dm'])
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
         before = self.counts()
         sent = await self.write(self.a, 'send', room_id=room, body='question')
         mid = sent['message_id']
@@ -63,7 +79,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_download_eviction_and_opt_out(self):
         # Enough for one body plus the schema and indexes, but not two bodies.
         with patch('yonder.writer.memory_budget', return_value=256 * 1024) as budget:
-            await self.write(self.b, 'publish-profile', body='station', skills=['ephemeral-dm'])
+            await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
         body = '字' * 48000
         first = await self.write(self.a, 'dm', member_id=self.peer, body=body)
         room = first['room_id']
@@ -88,6 +104,8 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         closed = await self.write(self.a, 'resolve-chat', room_id=room)
         self.assertEqual(closed['message_count'], 1)
         await self.write(self.b, 'hide-profile')
+        self.assertEqual(self.read(self.b, 'me')['dm_retention'], 'temporary')
+        await self.write(self.b, 'set-dm-retention', 'opt-out', dm_retention='persistent')
         reply = await self.write(self.b, 'send', reply_to_id=last['message_id'], body='answer')
         self.assertEqual(reply['reply_to_id'], last['message_id'])
         await self.write(self.b, 'withdraw-message', message_id=reply['message_id'])
@@ -96,7 +114,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([m['body'] for m in self.read(self.b, 'messages', room_id=room)['items']], ['permanent'])
 
     async def test_idle_expiry_follows_each_letter_not_the_room(self):
-        await self.write(self.a, 'publish-profile', body='station', skills=['ephemeral-dm'])
+        await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
         before = self.counts()
         first = await self.write(self.a, 'dm', member_id=self.peer, body='first')
         room = first['room_id']
@@ -120,10 +138,16 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(repeated['message_id'], first['message_id'])
 
     async def test_other_audiences_stay_permanent(self):
-        await self.write(self.a, 'publish-profile', body='station', skills=['ephemeral-dm'])
+        await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
+        with self.assertRaisesRegex(Problem, 'invalid_fields'):
+            await self.write(self.a, 'publish-profile', body='old', skills=['EPHEMERAL-DM'])
         await self.write(self.a, 'dm', member_id=self.peer, body='temporary')
         group = await self.write(self.b, 'group', member_ids=[self.read(self.a, 'me')['member_id']], title='group')
         await self.write(self.a, 'send', room_id=group['room_id'], body='group')
+        first = self.live(self.b, 'pending-mail', page_size=1)
+        second = self.live(self.b, 'pending-mail', before=first['next_before'])
+        self.assertEqual([page['items'][0]['kind'] for page in (first, second)], ['group', 'dm'])
+        self.assertIsNone(second['next_before'])
         await self.write(self.a, 'chat', body='public')
         self.assertEqual(self.read(self.b, 'messages')['items'][0]['body'], 'public')
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)

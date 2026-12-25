@@ -32,7 +32,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation projection contract awards responses sessions',
     'audit': 'audit audit_checks audit_disputes audit_eligibility audit_execution audit_restrictions',
-    'lifecycle': 'genesis ownership inspection',
+    'lifecycle': 'genesis ownership inspection upgrade_mail',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
@@ -51,8 +51,9 @@ LOWER = {
 PORTS = {
     'contract': {'wait_sources': 'TASK_STATES', 'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
-    'service': {'members': 'mutate_authenticated', 'dashboard': 'account query',
-                'board': 'task_page', 'opportunities': 'validate'},
+    'service': {'dashboard': 'account', 'board': 'task_page'},
+    'domains': {'members': 'mutate_authenticated', 'dashboard': 'query', 'opportunities': 'validate',
+                'wait_sources': 'progress transient', 'relay': 'transient validate'},
     'endpoints': {'kernel': 'Call'},
     'waiting': {'wait_sources': 'interests'},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},

@@ -32,6 +32,16 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_private_mail_without_a_profile(self):
+        peer = self.cli('B', 'me')['member_id']
+        self.cli('B', 'set-dm-retention', 'temporary')
+        self.assertEqual(self.cli('B', 'me')['dm_retention'], 'temporary')
+        sent = self.cli('A', 'dm', peer, body=b'letter')
+        item, = self.cli('B', 'pending-mail', '--kind', 'dm')['items']
+        self.assertEqual(item['room_id'], sent['room_id'])
+        self.assertEqual(item['latest_message_id'], sent['message_id'])
+        self.assertFalse(self.cli('B', 'pending-mail', '--kind', 'group')['items'])
+
     def test_collaboration(self):
         def call(who, *args, body=b''):
             return self.cli(who, *args, '--format', 'json', body=body)

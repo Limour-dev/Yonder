@@ -26,7 +26,7 @@ async def reply(body):
 
 
 def inbox(**positions):
-    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'seq': seq, 'read_seq': 0}
+    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'first_message_id': '1', 'latest_message_id': str(seq)}
                       for room, seq in positions.items()], 'next_before': None}
 
 
@@ -82,7 +82,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([letter.handled for letter in seen], [True, True, False])
         with self.assertRaises(ValueError):
             await seen[0].acknowledge()
-        self.assertEqual([c.args[0] for c in client.call.await_args_list], ['inbox', 'unread', 'send', 'read-chat'])
+        self.assertEqual([c.args[0] for c in client.call.await_args_list], ['pending-mail', 'unread', 'send', 'read-chat'])
 
     async def test_carry_past_decimal_budget(self):
         if limit := sys.get_int_max_str_digits():
@@ -104,7 +104,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         waiting, answered = asyncio.Event(), asyncio.Event()
 
         def call(op, data, *args):
-            if op == 'inbox':
+            if op == 'pending-mail':
                 return {'items': [{'kind': 'dm', 'room_id': r, 'unread': 1} for r in ('slow', 'fast')],
                         'next_before': None}
             if op == 'unread':
@@ -169,6 +169,26 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await Client.wait(client, 'm'), [])
             client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
+    async def test_busy_page_resumes_at_the_same_continuation(self):
+        client = Mock(spec=Client)
+        client.call.side_effect = [inbox(a=1) | {'next_before': 'p1.ab'},
+                                   runtime.Rejected('pending-mail', 429, {}), inbox(b=1)]
+        with patch('bridge.runtime.asyncio.sleep'), patch('sys.stderr'):
+            items = [room['room_id'] async for room in runtime._pending(client, continuous=True)]
+        self.assertEqual(items, ['a', 'b'])
+        self.assertEqual(client.call.await_args_list[1], client.call.await_args_list[2])
+
+    async def test_replacement_with_same_unread_count_wakes_held_room(self):
+        client = Mock(spec=Client)
+        client.wait.side_effect = [[{'message_id': '1'}], [{'message_id': '2'}]]
+        new = inbox(held=1)
+        new['items'][0].update(first_message_id='2', latest_message_id='2')
+        client.call.side_effect = [inbox(held=1), new]
+        changes = runtime._watch(client)
+        self.assertEqual(await anext(changes), ['held'])
+        self.assertEqual(await anext(changes), ['held'])
+        await changes.aclose()
+
     async def test_scan_coalesces_arrivals_without_replaying_held_mail_until_recheck(self):
         client = Mock(spec=Client)
         client.wait.side_effect = [[{'message_id': 'a'}], [{'message_id': 'c'}], []]
@@ -191,7 +211,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             await asyncio.Future()
 
         def call(op, data, *args):
-            if op == 'inbox':
+            if op == 'pending-mail':
                 return inbox(hot=2, offline=1, other=1)
             if op == 'unread':
                 room = data['room_id']
@@ -238,7 +258,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
 
         def call(op, data, *args):
-            if op == 'inbox':
+            if op == 'pending-mail':
                 return inbox(r=2)
             if op == 'unread':
                 mid = 'b' if sent else 'a'
@@ -387,7 +407,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 stopped.add('watch')
 
         def call(op, data, *args):
-            if op == 'inbox':
+            if op == 'pending-mail':
                 return inbox(r=2 if started.is_set() else 1)
             if op == 'unread':
                 mid = 'b' if sent else 'a'
@@ -431,7 +451,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuation_and_retry(self):
         client = Mock(spec=Client)
-        first = {'items': [{'kind': 'group', 'unread': 1}], 'next_before': 'p1.ab'}
+        first = {'items': [], 'next_before': 'p1.ab'}
         next_page = inbox(r=1)
         batch = {'items': [{'message_id': 'm', 'body': {'source': 's', 'size': len(DESCRIBE)}}]}
         sent = asyncio.Event()
@@ -458,7 +478,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(runtime.serve(client, calculator.handle), 3)
         calls = client.call.await_args_list
         self.assertEqual(calls[2:5], calls[5:])
-        self.assertEqual(calls[1].args, ('inbox', {'before': 'p1.ab'}))
+        self.assertEqual(calls[1].args, ('pending-mail', {'kind': 'dm', 'before': 'p1.ab'}))
         self.assertEqual(calls[3].args, ('download-unread', {'query': {'room_id': 'r'}, 'source': 's'}))
         self.assertEqual(calls[4].args[0], 'send')
         self.assertEqual(calls[4].args[1]['message_ids'], ['m'])

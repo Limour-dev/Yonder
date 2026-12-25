@@ -164,7 +164,7 @@ def save(db, event, body, *, prefix=b''):
         raw += source.read(BLOCK - len(raw))
         if not raw:
             break
-        if db.temporary and size + len(raw) > db.mailbox_bytes:
+        if db.schema == 'live' and size + len(raw) > db.mailbox_bytes:
             raise Problem(*mailbox.FULL)
         db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,?,?)', (event, size, raw))
         size += len(raw)
