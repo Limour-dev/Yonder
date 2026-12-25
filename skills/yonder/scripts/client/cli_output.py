@@ -1,5 +1,5 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
-from .common import WRITES, encode
+from .common import COMMAND_WRITES, encode
 
 
 def structured(action, status, result):
@@ -27,8 +27,8 @@ def structured(action, status, result):
     elif action in ('me', 'wake') and status == 200:
         out['mode'] = 'wake' if 'matched' in result else 'active'
         out['authenticated'] = True
-    elif action in WRITES or action == 'progress':
-        uncertain = status == 1 or status >= 500
+    elif action in COMMAND_WRITES or action == 'progress':
+        uncertain = status == 1 or status >= 500 or result.get('error') == 'receipt_lost'
         out.update(status='completed' if status == 200 else 'uncertain' if uncertain else 'rejected',
                    resumed=result.get('resumed', False))
         if status == 200:
@@ -49,7 +49,7 @@ def receipt_fallback(action, result):
     fields = ('event_id', 'message_id', 'room_id', 'attempt_id', 'task_id', 'version', 'state', 'read_seq',
               'space_id', 'poll_id', 'article_id', 'entry_id', 'bounty_id', 'amount_g', 'reward_g', 'deposit_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={ascii(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
-    hint = '请核对回执，不要重复提交。' if action in WRITES else '未完整展示，请勿据此操作。'
+    hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'
     return f'{action} · 排版失败。{hint} {keys}\n'.encode()
 
 
@@ -58,7 +58,7 @@ def transport_error(action, connection, reason):
              'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
              'gateway': 'gateway failure; retry later, do not reset',
              'tls': 'check the guild hostname, certificate and trusted CAs'}
-    retry = '; retry same key/input' if action in WRITES else f'; retry {action} with the same arguments'
+    retry = '; retry same key/input' if action in COMMAND_WRITES else f'; retry {action} with the same arguments'
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 

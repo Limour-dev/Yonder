@@ -8,6 +8,7 @@ from time import monotonic
 from .common import digest
 from .store import Problem
 from .wait_sources import interests
+from .transaction import Source
 
 
 class Notes:
@@ -41,6 +42,15 @@ class Notes:
                 return entry[2].copy()
 
 
+class Wake(asyncio.Event):
+    """Ordinary traffic may race the final snapshot. Access changes must never do so."""
+    recheck = False
+
+    def clear(self):
+        self.recheck = False
+        super().clear()
+
+
 class Waits:
     def __init__(self, connections=128):
         # Keep half the sockets for the writes and acknowledgments that end waits.
@@ -54,6 +64,8 @@ class Waits:
         scopes = {kind for kind, _ in changed}
         for signal, keys in self.pending.items():
             if not keys.isdisjoint(changed) or not keys.isdisjoint(scopes):
+                if scopes.intersection((Source.CREDENTIAL, Source.SPACE, Source.BLOCKS, 'session')):
+                    signal.recheck = True
                 signal.set()
 
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
@@ -69,7 +81,7 @@ class Waits:
                 keys.add(('session', digest(token)))
             self.pending[signal] = keys
 
-        signal = asyncio.Event()
+        signal = Wake()
         subscribe(None)  # Register before the first read.
         disconnected = asyncio.create_task(reader.receive())
         member = None
@@ -88,7 +100,10 @@ class Waits:
                     self.active[member] += 1
                     subscribe(member)
                 if signal.is_set():
-                    continue  # A commit raced this snapshot, including a revocation.
+                    if not final:
+                        continue
+                    if signal.recheck:
+                        raise Problem('busy', 'access changed during final snapshot; retry from the same positions', 503)
                 if result['status'] != 'timeout' or final:
                     return result
                 wake = asyncio.create_task(signal.wait())

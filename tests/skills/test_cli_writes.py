@@ -42,6 +42,8 @@ class Writes(SkillCase):
         sent = []
 
         def disconnect(*request):
+            if request[-3] == 'mail-window':
+                return original(*request)
             sent.append(request[-1])
             if not before:
                 status, reply = original(*request)

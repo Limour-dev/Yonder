@@ -26,7 +26,7 @@ async def reply(body):
 
 
 def inbox(**positions):
-    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'first_message_id': '1', 'latest_message_id': 'z'}
+    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'first_message_id': '1', 'last_unread_id': 'z'}
                       for room, seq in positions.items()], 'next_before': None}
 
 
@@ -66,8 +66,11 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as root:
             async with Client.create_or_open(Path(root), 'https://station.test') as client:
                 letter = runtime.Letter(client, '1' * 16, {'message_id': '2' * 16}, 'hello')
-                for receipt in ({}, [], {'event_id': '0' * 16}, {'event_id': 'bad'}):
-                    responses = [httpx.Response(200, json={'challenge': 'a' * 64}), httpx.Response(200, json=receipt)]
+                receipts = ({}, [], {'event_id': '0' * 16}, {'event_id': 'bad'})
+                for i, receipt in enumerate(receipts):
+                    challenge = httpx.Response(200, json={'challenge': 'a' * 64})
+                    responses = [] if i else [challenge, httpx.Response(200, json={'mail_epoch': 'b' * 64})]
+                    responses.extend([challenge, httpx.Response(200, json=receipt)])
                     with patch.object(client._http, 'post', side_effect=responses), self.assertRaises(runtime.TransportError):
                         await letter.reply('ok')
                     self.assertFalse(letter.handled)
@@ -103,14 +106,16 @@ class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_once_skips_deferred_page_but_stops_at_initial_tail(self):
         client = Mock(spec=Client)
         first = {'items': [dict(message_id='a', body='later')], 'next_after_id': 'a'}
-        last = {'items': [dict(message_id=m, body='now') for m in ('b', 'c')]}
+        last = {'items': [dict(message_id='b', body='now')], 'next_after_id': None}
         pending = inbox(r=2)
-        pending['items'][0]['latest_message_id'] = 'b'
+        pending['items'][0]['last_unread_id'] = 'b'
         client.call.side_effect = [pending, first, last, {}]
         handle = AsyncMock(side_effect=[runtime.DEFER, runtime.ACK])
         self.assertEqual(await runtime.poll(client, handle), 1)
         self.assertEqual([c.args[0].message_id for c in handle.await_args_list], ['a', 'b'])
-        self.assertEqual(client.call.await_args_list[2].args, ('unread', {'room_id': 'r', 'after_id': 'a'}))
+        bounded = {'room_id': 'r', 'through_id': 'b'}
+        self.assertEqual(client.call.await_args_list[1].args, ('unread', bounded))
+        self.assertEqual(client.call.await_args_list[2].args, ('unread', dict(bounded, after_id='a')))
 
     async def test_deferred_letter_does_not_block_later_mail(self):
         client = Mock(spec=Client)
@@ -191,7 +196,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             source = {'kind': 'dms', 'after': 'm'}
             client.call.assert_awaited_once_with('wait', {'sources': [source], 'timeout_seconds': 17})
         items = [dict(kind='dm', room_id='room', message_id='letter')]
-        client.call.return_value = dict(status='changed', events=[dict(kind='dms', items=items, after='cursor')])
+        client.call.return_value = dict(status='changed', events=[dict(kind='dms', items=items, position=dict(after='cursor'))])
         self.assertEqual(await Client.wait(client, 'm'), (items, 'cursor'))
 
     async def test_deferred_room_has_a_local_retry_deadline(self):

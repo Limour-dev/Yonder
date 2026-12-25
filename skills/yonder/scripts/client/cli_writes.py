@@ -185,6 +185,32 @@ def spool_sealed(source, first, stream, data):
     data['body'] = expected
 
 
+def delivery_window(path, key, window):
+    # Follow the member, not a particular listener port or signing credential.
+    guild, member = window['guild_id'], window['member_id']
+    epoch = window['mail_epoch']
+    if (not valid_id(guild) or not valid_id(member) or not isinstance(epoch, str)
+            or len(epoch) != 64 or not all(c in '0123456789abcdef' for c in epoch)):
+        raise ValueError('invalid mail window')
+    intent = hashlib.sha256(encode([guild, member, key])).digest()
+    with private_database(path) as db:
+        db.execute('CREATE TABLE IF NOT EXISTS windows (intent BLOB PRIMARY KEY, epoch TEXT NOT NULL)')
+        db.execute('INSERT OR IGNORE INTO windows VALUES (?,?)', (intent, epoch))
+        return db.execute('SELECT epoch FROM windows WHERE intent=?', (intent,)).fetchone()[0]
+
+
+def dispatch(path, send, member, action, data, key, source=None):
+    if action == 'chat':
+        action, data = 'send', dict(data, public=True)
+    elif action in ('dm', 'send'):
+        # Automatic, explicit and batch keys all pin the epoch before the first write.
+        status, window = send(member, 'mail-window', {}, '')
+        if status != 200:
+            return status, window
+        action, data = 'send', dict(data, mail_epoch=delivery_window(path, key, window))
+    return deliver(send, member, action, data, key, source)
+
+
 def deliver(send, member, action, data, key, source=None):
     field = original_field(action)
     if source is None:
@@ -199,13 +225,13 @@ def deliver(send, member, action, data, key, source=None):
 
 
 def submit(home, scope, send, member, action, data, key, after_output, source=None):
+    path = home / 'writes.sqlite3'
     missing = 'version' in data and data['version'] is None
     if key is not None:
         if missing:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
-        return deliver(send, member, action, data, key, source)
+        return dispatch(path, send, member, action, data, key, source)
 
-    path = home / 'writes.sqlite3'
     # A literal message that looks like a digest must not reuse an upload's pending key.
     # Index the command *before* resolving an omitted version. Only a fresh reservation
     # may consult a later observation; a retry reuses both the guard and the token.
@@ -225,7 +251,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
                            (index(scope, 'show', payload['task_id']), payload['version']))
 
     try:
-        status, result = deliver(send, member, action, payload, token, source)
+        status, result = dispatch(path, send, member, action, payload, token, source)
     except InvalidRequest:
         clear(exclusive=True)
         raise
@@ -239,6 +265,8 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
             after_output.append(clear)
         if resumed:
             result['resumed'] = True
+    elif result.get('error') == 'receipt_lost':
+        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要自动换键补发。')
     elif result.get('recovery') == 'key_conflict':
         # Never turn a conflicting key into a second independent write.
         return status, result

@@ -1,6 +1,6 @@
 """Build CLI requests from expanded arguments and bounded input. No transport or local state."""
 
-from .common import (ORIGINAL_WRITES, REQUEST_KEY, WRITES,
+from .common import (ORIGINAL_WRITES, REQUEST_KEY, COMMAND_WRITES,
                      parse_invite, valid_id)
 
 
@@ -25,7 +25,7 @@ def retry_key(action, data, key):
         key = data['invite_id']
         if not valid_id(key):
             raise InvalidRequest('invalid_text', 'use the reference from invites, not the secret invitation')
-    if action in WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
+    if action in COMMAND_WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         raise InvalidRequest('invalid_key', 'use 1..96 characters from A-Z a-z 0-9 _ . : -')
     return key
 

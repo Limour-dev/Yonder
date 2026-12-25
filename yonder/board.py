@@ -186,7 +186,8 @@ def query(call):
                 # A submitted attempt cannot reopen. Only then is the final
                 # settlement of the task necessarily this round's settlement.
                 add_closing(db, actor, result, row)
-            originals.evidence(db, result, action, data)
+            if data.get('include_evidence') and not data.get('preview'):
+                include_evidence(result)
             return result
         del result['cancellable']
         for role in ('publisher', 'worker'):
@@ -225,6 +226,18 @@ def query(call):
             result.update(disputes.dispute_details(db, row, result['terms']['dispute'], now))
         if row['state'] in ('disputed', 'completed'):
             result.update(arbitration.details(db, result, actor, now))
-        originals.evidence(db, result, action, data)
+        if not data.get('preview'):
+            include_evidence(result)
         return result
     raise AssertionError('missing board query')
+
+
+def include_evidence(result):
+    """Attach only originals disclosed by this view, including both rounds of ballots."""
+    court = result.get('arbitration', {})
+    if 'appeal_bytes' in court:
+        court['appeal_body'] = originals.Source(court['case_id'], 0, court.pop('appeal_bytes'))
+    for row in (result.get('submission'), result.get('failure'), result.get('dispute'),
+                *court.get('ballots', ()), *court.get('initial', {}).get('ballots', ())):
+        if row and (size := row.pop('body_bytes', None)):
+            row['body'] = originals.Source(row['event_id'], 0, size)

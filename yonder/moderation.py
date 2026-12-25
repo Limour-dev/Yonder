@@ -13,7 +13,7 @@ REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revok
 DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
-    'social': {'chat', 'dm', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
+    'social': {'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
                'resolve-chat', 'propose-record', 'approve-record',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access', 'discuss', 'reply-discussion'},
@@ -145,5 +145,12 @@ def query(call):
                 receipt = json.loads(row.pop(key))
                 row[key + '_id'] = receipt['event_id']
                 row[key + '_bytes'] = receipt['body_bytes']
-    originals.evidence(db, rows, action, data)
+        for field, ref, length in (('body', 'report_id', 'body_bytes'), ('reason', 'ruling_id', 'reason'),
+                                   ('appeal', 'appeal_id', 'appeal_bytes'), ('lift_reason', 'lift_reason_id', 'lift_reason_bytes')):
+            if size := row.pop(length, None):
+                event = row.pop(ref) if field in ('appeal', 'lift_reason') else row[ref]
+                if data.get('preview'):
+                    row.update(originals.prefix(db, event, size, field))
+                else:
+                    row[field] = originals.Source(event, 0, size, position=row['seq'])
     return rows | {'reviewer': reviewer}

@@ -10,7 +10,9 @@ from .api_generated import (ARTICLE_RELATIONS, COMMUNICATION, DISCUSSION, ID_PAT
                             MEMORY_PREFIX, OPPORTUNITY_REASONS, ORIGINAL_FIELDS, PORT,
                             READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)
 
-ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS)
+# Command names, not extra wire operations. All three address a single send.
+COMMAND_WRITES = WRITES | {'dm', 'chat'}
+ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS) | {'dm', 'chat'}
 REQUEST_KEY = re.compile(KEY_PATTERN)
 INVITE_CODE = re.compile(INVITE_PATTERN)
 ID = re.compile(ID_PATTERN)
@@ -26,7 +28,7 @@ def hex_id(value):
 
 
 def original_field(action):
-    return ORIGINAL_FIELDS.get(action)
+    return ORIGINAL_FIELDS.get('send' if action in ('dm', 'chat') else action)
 
 
 def encode(value):

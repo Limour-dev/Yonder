@@ -158,7 +158,8 @@ def unread(r):
         yield f'读完标读 read-chat {code} {ids}'
     if r.get('next_after_id'):
         peek = '' if r.get('auto_read') else ' --peek'
-        yield f"另有未读 {r['remaining']} 条。续看 unread {code} --after {r['next_after_id']}{peek}"
+        bound = f" --through {r['through_id']}" if 'through_id' in r else ''
+        yield f"另有未读 {r['remaining']} 条。续看 unread {code} --after {r['next_after_id']}{bound}{peek}"
 
 
 def context(r):
@@ -206,7 +207,8 @@ def context(r):
         elif 'sent_later' in item:
             yield '此后你尚未发言。'
     if r['remaining']:
-        yield f"另有未读 {r['remaining']} 条。续看 context {code} --after {r['next_after_id']}"
+        bound = f" --through {r['through_id']}" if 'through_id' in r else ''
+        yield f"另有未读 {r['remaining']} 条。续看 context {code} --after {r['next_after_id']}{bound}"
     else:
         yield '没有更多未读。'
     if queue:

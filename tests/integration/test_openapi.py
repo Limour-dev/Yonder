@@ -101,7 +101,7 @@ class Contract(unittest.TestCase):
         rejected(b'unsupported authentication for wait')
         wait['security'] = security
         # A missing key on just one operation must not be masked by all the other writes.
-        name = 'send' if target.name == 'api.py' else 'chat'
+        name = 'send'
         write = api['paths']['/v1/' + name]['post']
         params = write.pop('parameters')
         rejected(f'header for {name}'.encode())
@@ -117,9 +117,9 @@ class Contract(unittest.TestCase):
         self.assertIn('new_content', target.read_text())
         if 'rpc.json' in command:
             self.assertIn('/alternate-stream', target.read_text())
-        upload = api['paths']['/v1/chat']['put']
+        upload = api['paths']['/v1/send']['put']
         upload['security'] = []
-        rejected(b'unsupported upload for chat')
+        rejected(b'unsupported upload for send')
         upload['security'] = write['security']
         form = upload['requestBody']['content']['multipart/form-data']
         form['encoding']['metadata']['contentType'] = 'text/plain'

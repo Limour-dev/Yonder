@@ -51,8 +51,8 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             request_model('list').validate_python({'before': 0})
         model = request_model('send')
-        raw = dict(body='000000000000000a', room_id='000000000000000a')
-        self.assertEqual(model.dump_python(model.validate_python(raw)), dict(body=raw['body'], room_id=10))
+        raw = dict(body='000000000000000a', room_id='000000000000000a', mail_epoch='b' * 64)
+        self.assertEqual(model.dump_python(model.validate_python(raw)), dict(raw, room_id=10))
 
     def test_signed_alternatives(self):
         identifier = '0000000000000001'
@@ -64,14 +64,14 @@ class Contract(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 access.validate_python(dict(article_id=identifier, **change))
         send = request_model('send')
-        for target in ({'room_id': identifier}, {'reply_to_id': identifier},
+        for target in ({'room_id': identifier}, {'reply_to_id': identifier}, {'member_id': identifier},
                        {'room_id': identifier, 'reply_to_id': identifier}):
-            data = dict(body='text', **target)
+            data = dict(body='text', mail_epoch='a' * 64, **target)
             self.assertEqual(send.validate_python(data), data)
         with self.assertRaises(ValidationError):
             send.validate_python({'body': 'text'})
         with self.assertRaises(ValidationError):
-            send.validate_python(dict(room_id=identifier, body='text', message_ids=[identifier, identifier]))
+            send.validate_python(dict(mail_epoch='a' * 64, room_id=identifier, body='text', message_ids=[identifier, identifier]))
 
     def test_roster_and_ballot_alternatives(self):
         ref = '0000000000000001'
@@ -156,6 +156,9 @@ class Contract(unittest.TestCase):
         data = dict(node_id=ref, guild_id=ref, member_id=ref, currency='G', policy='test', status='changed')
         events = [dict(kind='public', message_id=ref), dict(kind='discussion', post_id=ref),
                   dict(kind='dm', room_id=ref, message_id=ref), dict(kind='space', space_id=ref, message_id=ref)]
+        for event in events:
+            event['position'] = dict(after=ref)
+        events[-1]['position']['joined_version'] = 1
         self.assertEqual(reply.validate_python(dict(data, events=events))['events'], events)
         with self.assertRaises(ValidationError):
             reply.validate_python(dict(data, events=[dict(kind='discussion', message_id=ref)]))

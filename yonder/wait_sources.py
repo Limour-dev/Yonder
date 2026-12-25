@@ -28,9 +28,9 @@ def interests(data, member):
         elif kind == 'discussion':
             keys.add(personal(Source.DISCUSSION))
             keys.add((Source.DISCUSSION, None))  # Post withdrawal across inboxes.
-        elif kind in ('room', 'unread'):
+        elif kind in ('room', 'unread', 'progress', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
-            if 'progress_after' in data:
+            if kind == 'progress':
                 keys.add(('progress', int(source['room_id'], 16)))
             keys.add(personal(Source.BLOCKS))
         elif kind == 'space':
@@ -103,7 +103,8 @@ def task_change(db, actor, source):
             raise Problem(*LOST)
     elif version < source['version']:
         raise Problem(*LOST)
-    return dict(kind='task', task_id=task, version=version, state=state)
+    position = dict(version=version, state=state)
+    return dict(kind='task', task_id=task, position=position, **position)
 
 
 def discussion_notice(db, actor, after):
@@ -158,8 +159,9 @@ def progress(call, notes):
     return dict(member_id=actor, status='updated', **note)
 
 
-def desk(call, notes, room, result):
-    db, actor, data, now = call.db, call.actor, call.data, call.now
+def conversation(call, source, notes, hints):
+    db, actor, now = call.db, call.actor, call.now
+    room, kind = source['room_id'], source['kind']
     if rooms.membership(db, actor, room)['kind'] != 'dm':
         return
     peer = rooms.dm_peer(db, room, actor)
@@ -167,20 +169,20 @@ def desk(call, notes, room, result):
         return
     state = social.round_state(db, room, peer)
     resolution = state.pop('resolution_id', None)
-    result.update(state)
-    if resolution and data.get('watch_resolution'):
-        result['resolution_id'] = resolution
-        return
-    if 'progress_after' not in data:
+    if kind == 'resolution':
+        if resolution and resolution != source['after']:
+            return dict(kind=kind, room_id=room, resolution_id=resolution, position=dict(after=resolution))
         return
     last = last_letter(db, room, peer)
     anchor = last[0] if last else None
     if last and last[1] > now - 300_000 and db.execute(
             'SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, anchor)).fetchone():
-        result['recent_letter'] = True
+        state['recent_letter'] = True
+    if state:
+        hints.append(dict(room_id=room, **state))
     note = notes and notes.get((room, peer), now, anchor)
-    if note and note['revision'] != data['progress_after']:
-        result['progress'] = note
+    if not resolution and note and note['revision'] != source['after']:
+        return dict(kind=kind, room_id=room, note=note, position=dict(after=note['revision']))
 
 
 def notice(call, source):
@@ -192,25 +194,26 @@ def notice(call, source):
     if kind == 'dm_state':
         state = inbox.dm_summary(db, actor).state
         if state != source['state']:
-            return dict(kind=kind, state=state)
+            return dict(kind=kind, position=dict(state=state))
         return None
 
     after = source['after']
     if kind == 'dms':
         # Exclude explicit rooms before LIMIT, independent of subscription order.
-        explicit = [s['room_id'] for s in call.data['sources'] if 'room_id' in s]
+        explicit = [s['room_id'] for s in call.data['sources'] if s['kind'] in ('room', 'unread')]
         items, cursor = inbox.deliveries(db, actor, 0 if after == 'start' else after, explicit, QUERY_PAGE_SIZE)
         if items:
-            return dict(kind=kind, items=items, after=cursor)
+            return dict(kind=kind, items=items, position=dict(after=cursor))
     elif kind == 'discussion':
         if post := discussion_notice(db, actor, after):
-            return dict(kind=kind, post_id=post)
+            return dict(kind=kind, post_id=post, position=dict(after=post))
     elif kind == 'space':
         if message := next_space_message(db, actor, source):
-            return dict(kind=kind, space_id=source['space_id'], message_id=message)
+            return dict(kind=kind, space_id=source['space_id'], message_id=message,
+                        position=dict(after=message, joined_version=source['joined_version']))
     elif kind == 'public':
         if message := next_message(db, actor, PUBLIC_ROOM, after, source.get('latest_incoming')):
-            return dict(kind=kind, message_id=message)
+            return dict(kind=kind, message_id=message, position=dict(after=message))
     else:
         room = source['room_id']
         member = rooms.membership(db, actor, room)
@@ -218,13 +221,23 @@ def notice(call, source):
             position = room_watermark(db, room, member['kind'], after)
             return inbox.notice(db, actor, member, position, source.get('reply_to_id'))
         if message := next_message(db, actor, room, after, source.get('latest_incoming'), member['kind']):
-            return dict(kind=member['kind'], room_id=room, message_id=message)
+            return dict(kind=member['kind'], room_id=room, message_id=message, position=dict(after=message))
 
 
-def changes(call):
+def changes(call, notes=None):
     # A hit must never short-circuit the other access and cursor checks.
-    events = [event for source in call.data['sources'] if (event := notice(call, source))]
-    return dict(member_id=call.actor, events=events, status='changed' if events else 'timeout')
+    events, hints = [], []
+    for source in call.data['sources']:
+        if source['kind'] in ('progress', 'resolution'):
+            event = conversation(call, source, notes, hints)
+        else:
+            event = notice(call, source)
+        if event:
+            events.append(event)
+    result = dict(member_id=call.actor, events=events, status='changed' if events else 'timeout')
+    if hints:
+        result['room_hints'] = hints
+    return result
 
 
 def query(call):
@@ -238,12 +251,4 @@ def query(call):
 
 
 def transient(call, notes):
-    result = changes(call)
-    if 'progress_after' in call.data or call.data.get('watch_resolution'):
-        desk(call, notes, call.data['sources'][0]['room_id'], result)
-        if result['status'] == 'timeout':
-            if 'resolution_id' in result:
-                result['status'] = 'resolved'
-            elif 'progress' in result:
-                result['status'] = 'progress'
-    return result
+    return changes(call, notes)

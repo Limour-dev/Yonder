@@ -1,4 +1,8 @@
 """A dedicated signing identity bound to one JSON API origin. No redirects."""
+import asyncio
+from contextlib import closing
+from hashlib import sha256
+import sqlite3
 from base64 import b64encode
 import json
 import os
@@ -76,6 +80,19 @@ class Rejected(Exception):
         return 'correct_input' if self.status in (400, 409, 413, 422) else 'unknown'
 
 
+def delivery_window(path, key, epoch=None):
+    """First writer wins. Preserve only a key digest and its original delivery fence."""
+    path.touch(mode=0o600, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute('CREATE TABLE IF NOT EXISTS windows (intent BLOB PRIMARY KEY, epoch TEXT NOT NULL)')
+        if epoch is not None:
+            if not isinstance(epoch, str) or not re.fullmatch('[0-9a-f]{64}', epoch):
+                raise TransportError('invalid mail window')
+            db.execute('INSERT OR IGNORE INTO windows VALUES (?,?)', (key, epoch))
+        row = db.execute('SELECT epoch FROM windows WHERE intent=?', (key,)).fetchone()
+        return row[0] if row else None
+
+
 class Client:
     @classmethod
     def create_or_open(cls, home, origin):
@@ -125,7 +142,7 @@ class Client:
         return await self.call('publish-profile', profile, 'profile:' + token_hex(16) if key is None else key)
 
     async def dm(self, member_id, body, *, key, **fields):
-        return await self.call('dm', dict(member_id=member_id, body=body, **fields), key)
+        return await self.call('send', dict(member_id=member_id, body=body, **fields), key)
 
     async def wait(self, after='start', timeout=30):
         source = {'kind': 'dms', 'after': after}
@@ -135,9 +152,19 @@ class Client:
         batch, = result['events']
         if batch['kind'] != 'dms' or not batch['items'] or any(item['kind'] != 'dm' for item in batch['items']):
             raise TransportError('invalid DM batch')
-        return batch['items'], batch['after']
+        return batch['items'], batch['position']['after']
 
     async def call(self, operation, data, key=''):
+        if operation == 'send' and not data.get('public'):
+            path = self.home / 'deliveries.sqlite3'
+            intent = sha256(encode([self.origin, self.public, key])).digest()
+            epoch = await asyncio.to_thread(delivery_window, path, intent)
+            if epoch is None:
+                window = await self.call('mail-window', {})
+                if 'mail_epoch' not in window:
+                    raise TransportError('missing mail window')
+                epoch = await asyncio.to_thread(delivery_window, path, intent, window['mail_epoch'])
+            data = dict(data, mail_epoch=epoch)
         headers = {}
         if operation != 'challenge':
             nonce = (await self.call('challenge', {}))['challenge']

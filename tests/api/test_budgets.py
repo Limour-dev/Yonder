@@ -21,8 +21,8 @@ class Budgets(GuildTest):
         me = self.read(self.b, 'me')
         for i in range(5):
             self.call(self.a, 'post', self.job, str(i))
-            self.call(self.a, 'chat', dict(body='public'), str(i))
-            sent = self.call(self.a, 'dm', dict(member_id=me['member_id'], body='private'), str(i))
+            self.call(self.a, 'send', dict(public=True, body='public'), str(i))
+            sent = self.call(self.a, 'send', dict(member_id=me['member_id'], body='private'), f'dm:{i}')
         room = sent['room_id']
         with patch.object(parameters, 'QUERY_PAGE_SIZE', 2):
             for action, data in [('list', {}), ('messages', {}), ('unread', dict(room_id=room))]:
@@ -59,7 +59,7 @@ class Budgets(GuildTest):
         raw = text.encode()
         with patch.object(parameters, 'STREAM_CHUNK_BYTES', 5):
             upload = originals.Upload(BytesIO(raw), len(raw), digest(text))
-            receipt = self.call(self.a, 'chat', dict(body=upload))
+            receipt = self.call(self.a, 'send', dict(public=True, body=upload))
             data = dict(message_id=receipt['message_id'])
             self.assertEqual(self.read(self.b, 'message', **data)['body'], text)
             with patch.object(originals, 'INLINE_BYTES', 1):
@@ -109,7 +109,7 @@ class Budgets(GuildTest):
                 if delay:
                     raise asyncio.CancelledError
                 # A normal write can commit before the next timer transaction.
-                await app.outcome(self.b, 'chat', dict(body='still here'), str(len(batches)))
+                await app.outcome(self.b, 'send', dict(public=True, body='still here'), str(len(batches)))
 
             try:
                 with patch.object(app, 'scan', record), patch.object(server, 'sleep', pause):

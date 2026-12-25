@@ -105,7 +105,7 @@ def query(call):
                            WHERE t.id=? AND (t.publisher=? OR a.worker=?)
                              AND (?=0 OR a.version<?) ORDER BY a.version DESC LIMIT ?''',
                     (data['task_id'], actor, actor, before, before))
-        originals.evidence(db, rows, action, data)
+        originals.fill(db, rows['items'], ref='event_id', cursor='seq', preview=data.get('preview'))
         return rows
     raise AssertionError('missing attempt query')
 

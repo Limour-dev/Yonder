@@ -29,7 +29,6 @@ class Operation:
     description: str
     upload: str | None = None
     download: bool = False
-    reads_mail: bool = False
     validate: Callable | None = None
     receipt_view: Callable | None = None
     paged_originals: bool = False
@@ -60,8 +59,8 @@ class Operation:
         return q.RelayKey if self.access is Access.RELAY else q.WriteKey
 
 
-def read(owner, model, result, description, *, download=False, mail=False, validate=None, paged=False):
-    return Operation(Access.READ, owner.query, model, result, description, download=download or paged, reads_mail=mail,
+def read(owner, model, result, description, *, download=False, validate=None, paged=False):
+    return Operation(Access.READ, owner.query, model, result, description, download=download or paged,
                      validate=validate or getattr(owner, 'validate', None), paged_originals=paged)
 
 
@@ -76,11 +75,11 @@ def authenticated(model, result, description):
 
 OPERATIONS = {
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
-    'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs, new opportunities, submissions awaiting review and jury duties.', mail=True),
+    'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs, new opportunities, submissions awaiting review and jury duties.'),
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
-                 'Your work, queues and inbox. Supply all three context IDs to open a DM.', download=True, mail=True),
+                 'Your work, queues and inbox. Supply all three context IDs to open a DM.', download=True),
     'lobby': read(dashboard, q.Lobby, r.Lobby,
-                  'Explore the board, rules and chat alongside your queues. Set task_limit or chat_limit to zero to omit that preview.', mail=True),
+                  'Explore the board, rules and chat alongside your queues. Set task_limit or chat_limit to zero to omit that preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': authenticated(q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
@@ -123,21 +122,22 @@ OPERATIONS = {
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use memory_id as key.'),
-    'chat': write(social, q.Letter, r.Sent, 'Post to the guild conversation.', upload='body'),
-    'dm': write(social, q.DirectMessage, r.Sent, 'Send a private message to another member.', upload='body'),
+    'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
-    'send': write(social, q.SendToRoom | q.SendToReply, r.Sent, 'Supply room_id, reply_to_id or both. A reply alone selects the conversation.', upload='body'),
+    'send': write(social, q.PublicLetter | q.DirectMessage | q.SendToRoom | q.SendToReply, r.Sent,
+                  'Address by public=true, member_id, room_id or reply_to_id. An explicit target constrains replies. '
+                  'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.', upload='body'),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
     'withdraw-record': write(social, q.RecordDecision, r.RecordReceipt, 'Either participant can remove a proposal or published record.'),
-    'records': read(social, q.Records, r.MutualRecords, 'Published collaborations of a member, or pending proposals between you and that member.', mail=True),
-    'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Page through unread conversations only. Compare message IDs, not sequence numbers or counts.', mail=True),
-    'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.', mail=True),
-    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True, mail=True),
-    'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True, mail=True),
-    'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True, mail=True),
-    'context': read(inbox, q.Conversation, r.Context, 'Read one unread DM page, direct quotes and reply status. Use messages for history.', download=True, mail=True),
+    'records': read(social, q.Records, r.MutualRecords, 'Published collaborations of a member, or pending proposals between you and that member.'),
+    'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
+    'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
+    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True),
+    'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True),
+    'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
+    'context': read(inbox, q.Conversation, r.Context, 'Read one unread DM page, direct quotes and reply status. Use messages for history.', download=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
@@ -147,7 +147,7 @@ OPERATIONS = {
     'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
     'hide-profile': write(profiles, q.Empty, r.Publication, 'Remove your profile from discovery.'),
     'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
-    'profile': read(profiles, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True, mail=True),
+    'profile': read(profiles, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True),
     'cooperation': read(social, q.Cooperation, r.Cooperation, 'Your attempts with this member in either role, and your existing private conversation.'),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
@@ -247,18 +247,18 @@ OPERATIONS = {
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
     'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
-                          'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
+                          'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.'),
     'positions': read(wait_sources, q.Positions, r.Positions,
-                      'Capture current cursors in request order. Merge each into its wait or snapshot source.', mail=True),
+                      'Capture current cursors in request order. Merge each into its wait or snapshot source.'),
     'snapshot': read(wait_sources, q.Snapshot | q.SnapshotWithContext, r.Snapshot,
                      'Check subscriptions now. Include the inbox and optional context from the same snapshot on change.',
-                     download=True, mail=True),
+                     download=True),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
                       'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '
-                      'and an existing room message in groups. For a single room, progress_after '
-                      'watches notes; recent_letter indicates recent mail, not presence. Reload on cursor_lost; '
-                      'review membership on source_changed.', reads_mail=True),
+                      'and an existing room message in groups. Merge each event.position into its source. '
+                      'Subscribe to progress and resolution separately; recent_letter is not presence. Reload on cursor_lost; '
+                      'review membership on source_changed.'),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

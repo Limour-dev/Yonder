@@ -315,6 +315,7 @@ class Conversation(Projection, total=False):
     pending_records: int
     skipped: int
     next_after_id: ID | None
+    through_id: ID
 
 
 class Context(Read):
@@ -345,14 +346,20 @@ class Incoming(Message):
     retention: contract.Retention
 
 
+class MailWindow(Read):
+    member_id: ID
+    mail_epoch: Digest
+
+
 class Unread(Read):
     room: Room
     items: list[Incoming]
-    latest_message_id: ID | None
+    room_tail_id: ID | None
     more: bool
     skipped: int
     remaining: int
     next_after_id: ID | None
+    through_id: NotRequired[ID]
 
 
 class SpaceMessages(PageInfo):
@@ -408,14 +415,14 @@ class PendingRoom(Projection):
     room_id: ID
     unread: int
     first_message_id: ID
-    latest_message_id: ID
+    last_unread_id: ID
 
 
 class Pending(Projection):
     my_reply_id: NotRequired[ID]
     room_id: ID
     unread: int
-    latest_message_id: ID
+    last_unread_id: ID
     message_id: ID
     sender: ID
     sent_at: NotRequired[Time]
@@ -450,11 +457,13 @@ class TaskPosition(Empty):
 
 
 class PublicEvent(Empty):
+    position: MessagePosition
     kind: Literal['public']
     message_id: ID
 
 
 class RoomEvent(Empty):
+    position: MessagePosition
     kind: Literal['dm', 'group']
     room_id: ID
     message_id: ID
@@ -464,17 +473,20 @@ class RoomEvent(Empty):
 
 
 class SpaceEvent(Empty):
+    position: SpacePosition
     kind: Literal['space']
     space_id: ID
     message_id: ID
 
 
 class DiscussionEvent(Empty):
+    position: MessagePosition
     kind: Literal['discussion']
     post_id: ID
 
 
 class TaskEvent(TaskPosition):
+    position: TaskPosition
     kind: Literal['task']
     task_id: ID
 
@@ -490,13 +502,17 @@ class DMDelivery(Empty):
 
 class DMBatch(Empty):
     kind: Literal['dms']
-    after: ID
+    position: MessagePosition
     items: Annotated[list[DMDelivery], Field(min_length=1)]
+
+
+class DMStatePosition(Empty):
+    state: Digest
 
 
 class DMStateEvent(Empty):
     kind: Literal['dm_state']
-    state: Digest
+    position: DMStatePosition
 
 
 Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent | DMBatch | DMStateEvent,
@@ -520,21 +536,42 @@ class Positions(Read):
     positions: list[Position]
 
 
-class Changes(Read):
-    member_id: ID
-    events: list[Event]
+class NotePosition(Empty):
+    after: Digest
 
 
-class Wait(Changes):
-    status: Literal['timeout', 'changed', 'progress', 'resolved']
+class ProgressEvent(Empty):
+    kind: Literal['progress']
+    room_id: ID
+    position: NotePosition
+    note: ProgressNote
+
+
+class ResolutionEvent(Empty):
+    kind: Literal['resolution']
+    room_id: ID
+    position: MessagePosition
+    resolution_id: ID
+
+
+class RoomHint(Empty):
+    room_id: ID
     response: NotRequired[contract.ResponseTerms]
-    resolution_id: NotRequired[ID]
-    progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]
 
 
-class Snapshot(Changes):
+class Changes(Read):
+    member_id: ID
     status: Literal['timeout', 'changed']
+
+
+class Wait(Changes):
+    events: list[Annotated[Event | ProgressEvent | ResolutionEvent, Field(discriminator='kind')]]
+    room_hints: NotRequired[list[RoomHint]]
+
+
+class Snapshot(Changes):
+    events: list[Event]
     chat: NotRequired[ChatOverview]
     context: NotRequired[Conversation]
 

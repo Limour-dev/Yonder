@@ -80,6 +80,8 @@ def _record(call, origin, access, write, request_hash, receipt_view):
         return project(db, receipt, receipt['at'])
 
     access.check_write(call)
+    if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(db, call.actor):
+        raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
     event = uid(db)
     obj, receipt = write(call, event)
     result = origin | receipt | {'event_id': event, 'at': now}

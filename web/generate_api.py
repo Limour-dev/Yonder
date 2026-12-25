@@ -9,10 +9,10 @@ OUTPUT = Path(__file__).with_name('api-generated.js')
 # The browser opts into features independently of the node's release cycle.
 SUPPORTED = set('''
 challenge end-session guest-article guest-catalogue protocol
-abandon accept appeal article article-access article-relations attempt attempts cancel chat claim-ubi
+abandon accept appeal article article-access article-relations attempt attempts cancel claim-ubi
 cooperation draft drafts work-links
 decline-priority delegations deliveries desk discuss discussion discussion-post discussion-unread discussion-updates
-discussions dispute disputes dm extend gift group hide-profile history inbox invite invites join lease-name list
+discussions dispute disputes mail-window extend gift group hide-profile history inbox invite invites join lease-name list
 lobby mark-discussion me message messages opportunities outcomes people post postings profile publish-article
 publish-profile read-chat release-name renew-name reply-discussion report reports restrictions reviews
 revoke-delegation revoke-invite search search-discussions send settle show submit take ubi unread wait progress wallet

@@ -43,6 +43,14 @@ Signed reads may include read_session=true; use the returned bearer token only f
 `expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
 On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
+For send, use public=true or address a member, room or reply. Before first dispatch of a non-public
+address, obtain mail_epoch from mail-window. Persist it with the key and keep both unchanged across
+retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
+if the epoch changed. If it cannot be recovered, 409 receipt_lost refuses a stale delivery. This
+does not establish whether an earlier attempt succeeded. Never silently refresh this epoch.
+For wait and snapshot merge each event.position into the corresponding source. Notification
+positions never acknowledge mail. In unread/context use after_id (exclusive) and through_id
+(inclusive) for a bounded page. room_tail_id anchors the whole visible conversation, not the unread queue.
 For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext is
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
@@ -250,7 +258,7 @@ class DiscussionSource(Empty):
 
 
 class DMSource(Empty):
-    """Page new unread DMs outside explicit rooms. Resume with the batch's after, not a room's message_id."""
+    """New unread DMs outside explicit timelines. Resume with position, not any item's ID."""
     kind: Literal['dms']
     after: Anchor
 
@@ -365,7 +373,12 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
+class PublicLetter(Letter):
+    public: Flag
+
+
 class Send(Letter):
+    mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
     resolve: NotRequired[Annotated[Flag, Field(description='Close after this DM reply unless newer incoming mail intervened.')]]
@@ -562,6 +575,8 @@ def distinct_sources(sources):
     for source in sources:
         if isinstance(source, str):
             identity = source
+        elif source.get('kind') in ('progress', 'resolution'):
+            identity = source['kind'], source['room_id']
         else:
             identity = next(((k, source[k]) for k in ('task_id', 'room_id', 'space_id') if k in source), source.get('kind'))
         if identity in seen:
@@ -584,19 +599,25 @@ class WaitTargets(ReadOptions):
     _distinct = field_validator('sources')(distinct_sources)
 
 
-class WaitPoll(WaitTargets):
-    """Wait for changes. Only a single room can also report conversation updates."""
-    timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
-    progress_after: NotRequired[Literal['start'] | Digest]
-    watch_resolution: NotRequired[Flag]
+class ProgressSource(RoomAnchor):
+    kind: Literal['progress']
+    after: Literal['start'] | Digest
 
-    @model_validator(mode='after')
-    def single_conversation(self):
-        if 'progress_after' in self or 'watch_resolution' in self:
-            sources = self['sources']
-            if len(sources) != 1 or 'room_id' not in sources[0]:
-                raise ValueError('choose one room for conversation updates')
-        return self
+
+class ResolutionSource(RoomAnchor):
+    kind: Literal['resolution']
+    after: Anchor
+
+
+PollSource = Annotated[WaitSource | ProgressSource | ResolutionSource, Field(discriminator='kind')]
+
+
+class WaitPoll(ReadOptions):
+    """Copy event.position over the same source to continue. Progress and closure never consume letters."""
+    sources: Annotated[list[PollSource], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
+    timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
+
+    _distinct = field_validator('sources')(distinct_sources)
 
 
 class Progress(RoomAnchor):
@@ -933,6 +954,7 @@ class Message(MessageId, MessageScope):
 
 class Conversation(RoomAnchor, ReadOptions):
     after_id: NotRequired[Annotated[Identifier, Field(description='Exclusive incoming message watermark; remains valid after removal.')]]
+    through_id: NotRequired[Annotated[Identifier, Field(description='Inclusive upper watermark. Copy last_unread_id from pending-mail to exclude later arrivals.')]]
 
 
 class Unread(Conversation):

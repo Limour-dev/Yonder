@@ -395,11 +395,15 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     const passage = $('replyTarget').dataset.passage;
     if (passage) data.body = `${passage}\n${data.body}`;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
-    run(() => write(action, data, async receipt => {
-      $('chatBody').value = '';
-      selectReply(null);
-      await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
-    }));
+    if (action === 'chat') data.public = true;
+    run(async () => {
+      if (!data.public) data.mail_epoch = (await api('mail-window', {})).mail_epoch;
+      return write('send', data, async receipt => {
+        $('chatBody').value = '';
+        selectReply(null);
+        await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
+      });
+    });
   };
 }
 

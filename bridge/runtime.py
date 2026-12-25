@@ -99,8 +99,10 @@ async def rooms(client):
         yield room['room_id']
 
 
-async def _page(client, room_id, after):
+async def _page(client, room_id, after, through=None):
     query = {'room_id': room_id}
+    if through:
+        query['through_id'] = through
     if after:
         query['after_id'] = after
     return await client.call('unread', query)
@@ -135,12 +137,10 @@ async def _deliver(letter, handle):
 
 
 async def _batch(client, handle, room_id, after=None, through=None):
-    page = await _page(client, room_id, after)
+    page = await _page(client, room_id, after, through)
     count = 0
     deferred = False
     for message in page['items']:
-        if through and message['message_id'] > through:
-            return count, None, deferred
         try:
             letter = Letter(client, room_id, message, await original(client, message))
             outcome = await _deliver(letter, handle)
@@ -244,7 +244,7 @@ class _Conversation:
         self.delay = self.retry_at = 0
         self.deferred |= deferred
         if not continuous:
-            return count, bool(self.after and self.after < self.through)
+            return count, bool(self.after)
         if self.after:
             return count, True  # Continue even if every letter on this page was deferred.
         if self.deferred and not self.notified:
@@ -279,7 +279,7 @@ async def _dispatch(client, handle, *, continuous):
         changes = _watch(client)
         watch = asyncio.create_task(anext(changes))
     else:
-        queue = {room['room_id']: _Conversation(through=room['latest_message_id']) async for room in _pending(client)}
+        queue = {room['room_id']: _Conversation(through=room['last_unread_id']) async for room in _pending(client)}
     try:
         while watch or queue:
             deadline = _start_ready(client, handle, queue, active, clock())

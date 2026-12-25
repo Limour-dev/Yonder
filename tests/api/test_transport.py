@@ -70,8 +70,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         assert status == 200
 
     async def test_page_budget_preserves_cross_page_quotes(self):
-        _, first = await self.post('chat', dict(body='source'), 'quote-original')
-        _, second = await self.post('chat', dict(body='reply', reply_to_id=first['message_id']), 'quote-reply')
+        _, first = await self.post('send', dict(public=True, body='source'), 'quote-original')
+        _, second = await self.post('send', dict(public=True, body='reply', reply_to_id=first['message_id']), 'quote-reply')
         query = dict(page_size=1, quotes=True)
         status, top = await self.post('messages', query)
         self.assertEqual(status, 200)
@@ -118,14 +118,14 @@ class Transport(unittest.IsolatedAsyncioTestCase):
     async def test_encrypted_stream_is_one_authenticated_original(self):
         headers = {'content-type': 'application/octet-stream'}
         raw = ('中文🌊' * 10000).encode()
-        data = dict(body=sha256(raw).hexdigest())
+        data = dict(public=True, body=sha256(raw).hexdigest())
         for corrupt in (True, False):
             _, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
-            proof = self.proof(nonce.hex(), 'upload-chat', data, 'upload')
+            proof = self.proof(nonce.hex(), 'upload-send', data, 'upload')
             info = rpc.UPLOAD + nonce
             key, iv, reply = os.urandom(32), os.urandom(12), os.urandom(32)
             encrypted = AESGCM(key).encrypt(iv, raw, info)
-            payload = reply + key + iv + encrypted[-16:] + encode([proof, 'upload-chat', data, 'upload'])
+            payload = reply + key + iv + encrypted[-16:] + encode([proof, 'upload-send', data, 'upload'])
             frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), info)
             body = encrypted[:-16]
             payload = multipart(frame, body[:-1] if corrupt else body, True)
@@ -174,22 +174,22 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         huge = {'content-length': str(1 << 60)}
         status, _ = await exchange(self.plain.app, '/v1/join', b'', huge, receive=forbidden)
         self.assertEqual(status, 503)
-        data = dict(body=sha256(b'original').hexdigest())
+        data = dict(public=True, body=sha256(b'original').hexdigest())
         headers = MULTIPART | {'idempotency-key': 'test'}
-        status, _ = await exchange(self.plain.app, '/v1/chat', b'a', headers, method='PUT', receive=forbidden)
+        status, _ = await exchange(self.plain.app, '/v1/send', b'a', headers, method='PUT', receive=forbidden)
         self.assertEqual(status, 401)
-        status, _ = await self.put('chat', data, 'test', b'wrong')
+        status, _ = await self.put('send', data, 'test', b'wrong')
         self.assertEqual(status, 400)
         calls = iter([dict(type='http.request', body=b'orig', more_body=True), dict(type='http.disconnect')])
 
         async def disconnected():
             return next(calls)
 
-        status, _ = await self.put('chat', data, 'test', b'original', receive=disconnected)
+        status, _ = await self.put('send', data, 'test', b'original', receive=disconnected)
         self.assertEqual(status, 400)
         self.assertFalse(self.plain.endpoints.uploads)
         self.assertEqual(self.plain.endpoints.reserved, 0)
-        self.assertEqual((await self.post('chat', dict(body='retry'), 'test'))[0], 200)
+        self.assertEqual((await self.post('send', dict(public=True, body='retry'), 'test'))[0], 200)
 
     async def test_wait_rechecks_membership_after_exit(self):
         status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
@@ -222,10 +222,10 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             waiting = asyncio.create_task(exchange(self.plain.app, '/v1/wait', encode(data), headers))
             while not endpoints.waits.active:
                 await asyncio.sleep(0.01)
-            _, receipt = await self.post('chat', {'body': 'notice'}, 'notice')
+            _, receipt = await self.post('send', {'public': True, 'body': 'notice'}, 'notice')
             status, result = await waiting
             self.assertEqual(status, 200)
-            self.assertEqual(result['events'], [{'kind': 'public', 'message_id': receipt['message_id']}])
+            self.assertEqual(result['events'], [{'kind': 'public', 'position': {'after': receipt['message_id']}, 'message_id': receipt['message_id']}])
             source['after'] = receipt['message_id']
             owner, _ = endpoints.sessions.entries[digest(token)]
             endpoints.sessions.entries[digest(token)] = owner, monotonic() + 0.15
@@ -244,9 +244,11 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         body = b'x' * 70000
         digest = sha256(body).hexdigest()
         with patch('yonder.endpoints.TemporaryFile', side_effect=AssertionError('DM on disk')):
-            status, sent = await self.put('dm', dict(member_id=peer['member_id'], body=digest), 'ram', body)
+            _, window = await self.post('mail-window', {})
+            data = dict(member_id=peer['member_id'], body=digest, mail_epoch=window['mail_epoch'])
+            status, sent = await self.put('send', data, 'ram', body)
             self.assertEqual(status, 200)
-            status, _ = await self.put('send', dict(reply_to_id=sent['message_id'], body=digest), 'ram-reply', body)
+            status, _ = await self.put('send', dict(reply_to_id=sent['message_id'], body=digest, mail_epoch=window['mail_epoch']), 'ram-reply', body)
             self.assertEqual(status, 200)
         note = dict(room_id=sent['room_id'], progress='reading')
         self.assertEqual((await self.post('progress', note))[0], 200)
@@ -255,14 +257,14 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_storage_refusal_releases_upload_and_allows_retry(self):
         from unittest.mock import patch
-        data = dict(body=sha256(b'original').hexdigest())
+        data = dict(public=True, body=sha256(b'original').hexdigest())
         with patch('yonder.endpoints.shutil.disk_usage') as usage:
             usage.return_value.free = 0
-            status, result = await self.put('chat', data, 'storage', b'original')
+            status, result = await self.put('send', data, 'storage', b'original')
             self.assertEqual((status, result['recovery']), (503, 'unavailable'))
         self.assertFalse(self.plain.endpoints.uploads)
         self.assertEqual(self.plain.endpoints.reserved, 0)
-        self.assertEqual((await self.put('chat', data, 'storage', b'original'))[0], 200)
+        self.assertEqual((await self.put('send', data, 'storage', b'original'))[0], 200)
 
     async def test_large_structured_reply_and_read_only_session(self):
         title = '天' * 720000
@@ -280,7 +282,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, article['body']), (200, 'text'))
 
     async def test_multipart_proof_precedes_validation_and_original(self):
-        headers = await self.headers('upload-chat', {'body': 'a' * 64}, 'signed-upload')
+        headers = await self.headers('upload-send', {'body': 'a' * 64}, 'signed-upload')
         for metadata, expected in [(b'{"body":"tampered"}', (401, 'unauthorized')),
                                    (b'{"body":"first","body":"second"}', (400, 'invalid_json'))]:
             body = multipart(metadata, b'original')
@@ -290,7 +292,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             async def metadata_only():
                 return next(blocks)
 
-            status, reply = await exchange(self.plain.app, '/v1/chat', body, headers | MULTIPART,
+            status, reply = await exchange(self.plain.app, '/v1/send', body, headers | MULTIPART,
                                            method='PUT', receive=metadata_only)
             self.assertEqual((status, reply['error']), expected)
 
@@ -328,12 +330,12 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private', str(result))
 
     async def test_rpc_and_json_share_receipts_validation_and_conflicts(self):
-        data = dict(body='message' * 20000)
-        receipt = await self.post('chat', data, 'both')
+        data = dict(public=True, body='message' * 20000)
+        receipt = await self.post('send', data, 'both')
         self.assertEqual(receipt[0], 200)
-        self.assertEqual(await self.encrypted_call('chat', data, 'both'), receipt)
+        self.assertEqual(await self.encrypted_call('send', data, 'both'), receipt)
         for operation in (self.post, self.encrypted_call):
-            status, result = await operation('chat', dict(body='different'), 'both')
+            status, result = await operation('send', dict(public=True, body='different'), 'both')
             self.assertEqual((status, result['error']), (409, 'idempotency_conflict'))
             self.assertEqual(result['recovery'], 'key_conflict')
             self.assertEqual((await operation('lobby', {'chat_limit': True}))[0], 400)

@@ -39,7 +39,10 @@ class Business(SkillCase):
         sent = self.cli('A', 'dm', peer, body=b'letter')
         item, = self.cli('B', 'pending-mail', '--kind', 'dm')['items']
         self.assertEqual(item['room_id'], sent['room_id'])
-        self.assertEqual(item['latest_message_id'], sent['message_id'])
+        self.assertEqual(item['last_unread_id'], sent['message_id'])
+        self.cli('A', 'dm', peer, body=b'later')
+        page = self.cli('B', 'unread', item['room_id'], '--through', item['last_unread_id'], '--peek')
+        self.assertEqual([m['message_id'] for m in page['items']], [sent['message_id']])
         self.assertFalse(self.cli('B', 'pending-mail', '--kind', 'group')['items'])
 
     def test_temporary_round_receipts(self):

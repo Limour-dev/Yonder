@@ -109,7 +109,7 @@ export async function subcontract({open, upload, click, check, evaluate, root, c
   await evaluate(`q('chatBody').value = '请补充出处';
     const sendQuestion = window.fetch;
     window.fetch = async (...args) => {
-      if (new URL(args[0]).pathname === '/v1/challenge') return sendQuestion(...args);
+      if (new URL(args[0]).pathname !== '/v1/send') return sendQuestion(...args);
       await sendQuestion(...args);
       window.fetch = sendQuestion;
       throw Error('lost DM receipt');

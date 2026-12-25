@@ -12,7 +12,7 @@ from tempfile import TemporaryFile
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from .client_paths import MemberPaths, StateConflict
-from .common import ORIGINAL_WRITES, BLOCK, WRITES, digest, encode
+from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -61,7 +61,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
 
     # These writes derive their retry key from the request or a local file.
     automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
-    for action in (WRITES & commands.choices.keys()) - automatic:
+    for action in (COMMAND_WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
                              help='explicit request ID instead of local recovery; reuse on retries only')
@@ -427,7 +427,7 @@ def execute(data, view, after_output, text_output, resources):
             for commit in callbacks:
                 commit()
         return finish((status, result))
-    if action in WRITES:
+    if action in COMMAND_WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
     if action == 'attempt' and view in ('scene', 'full', 'detail'):
         data['include_evidence'] = True
@@ -485,7 +485,7 @@ def command(scene, parser_class, resources):
             payload = cli_output.output(action, result, view, scene)
         except Exception:  # Presentation alone failed. Never repeat a write to reformat it.
             payload = cli_output.receipt_fallback(action, result)
-            if action not in WRITES:
+            if action not in COMMAND_WRITES:
                 # No read mark, continuation or signature guard for undelivered originals.
                 after_output.clear()
                 status = 1

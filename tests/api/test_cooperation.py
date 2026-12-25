@@ -26,7 +26,7 @@ class Cooperation(GuildTest):
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
         from yonder.store import connect
         peer = self.read(self.b, 'me')['member_id']
-        sent = self.call(self.a, 'dm', dict(member_id=peer, body='question'))
+        sent = self.call(self.a, 'send', dict(member_id=peer, body='question'))
         mid, room = sent['message_id'], sent['room_id']
         with connect(self.path) as db:
             db.execute('INSERT INTO letter_details VALUES (?,NULL,?)', (int(mid, 16), '{"annotation":"old"}'))
@@ -35,14 +35,14 @@ class Cooperation(GuildTest):
         item, = self.read(self.b, 'context', room_id=room)['context']['items']
         self.assertTrue(item['sent_later'])
         self.assertEqual(item['body'], 'question')
-        self.reject('invalid_fields', self.a, 'dm', dict(member_id=peer, body='new', request={'goal': 'other'}))
+        self.reject('invalid_fields', self.a, 'send', dict(member_id=peer, body='new', request={'goal': 'other'}))
         self.call(self.a, 'withdraw-message', dict(message_id=mid))
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
 
     def test_live_item_quotes_and_reverse_history(self):
         a, b, c = self.a, self.b, self.c
         self.call(c, 'join', self.invitation())
-        report = self.call(a, 'dm', dict(member_id=self.read(b, 'me')['member_id'],
+        report = self.call(a, 'send', dict(member_id=self.read(b, 'me')['member_id'],
                                         body='- first\n```\n- ignore\n```\n|rank|name|\n|--|--|\n|8|private title|'))
         mid = report['message_id']
         room = dict(room_id=report['room_id'])
@@ -72,15 +72,15 @@ class Cooperation(GuildTest):
     def test_private_address_supports_reply_acknowledgment_and_close(self):
         target = self.read(self.b, 'me')['member_id']
         author = self.read(self.a, 'me')['member_id']
-        question = self.call(self.a, 'dm', dict(member_id=target, body='plain\ntext'))
+        question = self.call(self.a, 'send', dict(member_id=target, body='plain\ntext'))
         mid = question['message_id']
         args = dict(member_id=author, body='answer', reply_to_id=mid, message_ids=[mid], resolve=True,
                     reply_lines=[dict(first=2, last=2)])
-        answer = self.call(self.b, 'dm', args)
+        answer = self.call(self.b, 'send', args)
         self.assertEqual(answer['read_seq'], question['seq'])
         self.assertEqual(answer['item_excerpts'], ['text'])
         self.assertEqual(answer['resolution_id'], answer['message_id'])
-        self.assertEqual(self.call(self.b, 'dm', args), answer)
+        self.assertEqual(self.call(self.b, 'send', args), answer)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
 
     def test_profile_is_a_declaration_and_tag_pages_follow_the_last_key(self):
@@ -105,7 +105,7 @@ class Cooperation(GuildTest):
 
     def test_incoming_relations_recheck_direction_on_both_page_and_letter(self):
         bob = self.read(self.b, 'me')['member_id']
-        start = self.call(self.a, 'dm', dict(member_id=bob, body='question'))
+        start = self.call(self.a, 'send', dict(member_id=bob, body='question'))
         reply = self.call(self.b, 'send', dict(reply_to_id=start['message_id'], body='answer'))
         later = self.call(self.b, 'send', dict(room_id=start['room_id'], body='more'), 'more')
         for relation, anchor, expected in [('direct', start, reply), ('other', start, later), ('later', reply, later)]:
@@ -119,9 +119,9 @@ class Cooperation(GuildTest):
 
     def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):
         a, b = self.a, self.b
-        first = self.call(a, 'dm', dict(member_id=self.read(b, 'me')['member_id'], body='one'))
+        first = self.call(a, 'send', dict(member_id=self.read(b, 'me')['member_id'], body='one'))
         room = dict(room_id=first['room_id'])
-        second = self.call(a, 'send', dict(**room, body='two'))
+        second = self.call(a, 'send', dict(**room, body='two'), 'two')
         args = dict(reply_to_id=first['message_id'], resolve=True, body='ok')
         self.assertTrue(self.call(b, 'send', args)['newer_mail'])
         self.assertNotIn('resolution_id', self.read(a, 'context', **room)['context'])
@@ -137,7 +137,7 @@ class Cooperation(GuildTest):
         self.assertNotIn('resolution_id', view)
         self.assertEqual(len(view['unread_ids']), 3)
         self.assertEqual(self.call(b, 'resolve-chat', dict(**room, message_id=new['message_id']))['message_count'], 1)
-        public = self.call(a, 'chat', dict(body='public'))['message_id']
+        public = self.call(a, 'send', dict(public=True, body='public'), 'public')['message_id']
         self.reject('invalid_fields', b, 'send', dict(args, reply_to_id=public), 'public')
         self.assertEqual(len(self.read(b, 'messages')['items']), 1)
 
@@ -145,10 +145,10 @@ class Cooperation(GuildTest):
         a, b, c = self.a, self.b, self.c
         bob = self.read(b, 'me')['member_id']
         carol = self.call(c, 'join', self.invitation())['member_id']
-        first = self.call(a, 'dm', dict(member_id=bob, body='private'))
+        first = self.call(a, 'send', dict(member_id=bob, body='private'))
         room = dict(room_id=first['room_id'])
         mid = first['message_id']
-        self.reject('invalid_reference', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
+        self.reject('invalid_reference', a, 'send', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
         self.reject('not_found', c, 'resolve-chat', dict(**room, message_id=mid))
         for first, last in [(1, 2), (2, 1), (0, 1)]:
             self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_lines=[dict(first=first, last=last)], body='no'))
@@ -200,8 +200,8 @@ class Cooperation(GuildTest):
         self.call(outsider, 'join', self.invitation())
         task = self.call(self.a, 'post', dict(POST, target_member_id=bob))['task_id']
         old = self.call(self.b, 'take', dict(task_id=task, version=1))['attempt_id']
-        room = self.call(self.a, 'dm', dict(member_id=bob, attempt_id=old, body='first'))['room_id']
-        self.call(self.b, 'dm', dict(member_id=alice, body='unrelated'))
+        room = self.call(self.a, 'send', dict(member_id=bob, attempt_id=old, body='first'))['room_id']
+        self.call(self.b, 'send', dict(member_id=alice, body='unrelated'))
         child = self.call(self.b, 'post', dict(POST, parent_attempt_id=old))['task_id']
         sub = self.call(self.c, 'take', dict(task_id=child, version=1))['attempt_id']
         self.call(self.c, 'submit', dict(attempt_id=sub, body='proof'))

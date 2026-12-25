@@ -144,7 +144,7 @@ async function request(action, data, key, upload) {
     // Authentication can fail before receipt lookup. A stale take, however,
     // was checked under the writer lock *after* looking up this exact intent.
     const staleTake = action === 'take' && response.status === 409 && result.error === 'state_changed';
-    if (key && (staleTake || (!pending?.uncertain && response.status >= 400 && response.status < 500))) pending = null;
+    if (key && (staleTake || result.error === 'receipt_lost' || (!pending?.uncertain && response.status >= 400 && response.status < 500))) pending = null;
     if (response.status === 401) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();

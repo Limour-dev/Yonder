@@ -60,7 +60,7 @@ def verify_trigger(home, result, delivery, member, send):
             room = event['room_id']
             pending = result['chat'].get('pending_' + event['kind'] + 's', [])
             match = next((item for item in pending if item['room_id'] == room), None)
-            if match and match['latest_message_id'] == event['message_id']:
+            if match and match['last_unread_id'] == event['message_id']:
                 continue
             # Beyond the overview shortcuts or after a concurrent arrival, check the exact original.
             query = dict(room_id=room, message_id=event['message_id'])

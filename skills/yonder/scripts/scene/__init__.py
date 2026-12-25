@@ -247,7 +247,7 @@ def lines(action, r):
             yield '没有未读信。'
         for item in r['items']:
             kind = '私信' if item['kind'] == 'dm' else '群聊'
-            yield f"{kind}　{item['unread']} 条未读　unread {item['room_id']} --peek"
+            yield f"{kind}　{item['unread']} 条未读　unread {item['room_id']} --peek --through {item['last_unread_id']}"
     elif action == 'inbox':
         yield from inbox(r)
     elif action == 'unread':
@@ -372,13 +372,16 @@ def render(action, result, *, detail=False):
             else:
                 parts.append(render(name, item))
         if result['failed']:
-            parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
+            if any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
+                parts.append('有信件的原回执无法核实，请先与对方核对，不要自动补发。')
+            else:
+                parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
         return '\n'.join(parts)
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
     if result.get('resumed'):
-        text = '已接续上次请求，不是新操作。\n' + text
+        text = '已接续上次请求，使用原操作号取得回执。\n' + text
     if result.get('warning'):
         text += '\n\n短码簿不可用，这次显示完整编号。'
     if action == 'me' and result.get('matched'):

@@ -147,17 +147,6 @@ def identity(result):
     return ids
 
 
-def event_cursor(event, previous):
-    kind = event['kind']
-    if kind == 'task':
-        return dict(version=event['version'], state=event['state'])
-    if kind == 'discussion':
-        return dict(after=event['post_id'])
-    if kind == 'space':
-        return dict(after=event['message_id'], joined_version=previous['joined_version'])
-    return dict(after=event['message_id'])
-
-
 def check_cursor(source, cursor):
     def positive(value):
         return type(value) is int and value > 0
@@ -211,6 +200,8 @@ def source_key(item):
     kind = item['kind']
     if kind in ('public', 'discussion'):
         return kind
+    if kind in ('progress', 'resolution'):
+        return kind + ':' + item['room_id']
     field = {'dm': 'room_id', 'group': 'room_id', 'unread': 'room_id', 'task': 'task_id', 'space': 'space_id'}[kind]
     return field + ':' + item[field]
 
@@ -219,18 +210,7 @@ def valid_poll(result, query):
     events = result['events']
     if not isinstance(events, list) or 'error' in result:
         return False
-    if 'progress' in result:
-        note = result['progress']
-        if ('progress_after' not in query or not isinstance(note['text'], str) or
-                not isinstance(note['until'], str) or not re.fullmatch('[0-9a-f]{64}', note['revision'])):
-            return False
-    expected = 'changed' if events else 'progress' if 'progress' in result else 'timeout'
-    if 'resolution_id' in result:
-        if not query.get('watch_resolution') or not valid_id(result['resolution_id']):
-            return False
-        if not events:
-            expected = 'resolved'
-    if result['status'] != expected:
+    if result['status'] != ('changed' if events else 'timeout'):
         return False
     pending = {source_key(s): s for s in query['sources']}
     for event in events:
@@ -242,8 +222,25 @@ def valid_poll(result, query):
                     type(event['incoming_count']) is not int or event['incoming_count'] < 1 or
                     not isinstance(event['sent_at'], str)):
                 return False
-        cursor = event_cursor(event, source)
+        cursor = event['position']
+        if event['kind'] == 'progress':
+            note = event['note']
+            if (not isinstance(note['text'], str) or not isinstance(note['until'], str) or
+                    not re.fullmatch('[0-9a-f]{64}', note['revision']) or cursor != dict(after=note['revision'])):
+                return False
+            continue
+        if event['kind'] == 'resolution' and cursor != dict(after=event['resolution_id']):
+            return False
         check_cursor(source, cursor)
+        if 'space_id' in source and cursor['joined_version'] != source['joined_version']:
+            return False
+        if event['kind'] == 'task':
+            if (event['version'], event['state']) != (cursor['version'], cursor['state']):
+                return False
+        elif event['kind'] != 'resolution':
+            field = 'post_id' if event['kind'] == 'discussion' else 'message_id'
+            if not valid_id(event[field]):
+                return False
         if cursor.get('after') == 'start':
             return False
     return True
@@ -305,7 +302,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         if read_rooms and event['kind'] in ('dm', 'group'):
             continue
         key = source_key(event)
-        updates[key] = dict(owner=owner, cursor=event_cursor(event, saved[key]['cursor']))
+        updates[key] = dict(owner=owner, cursor=event['position'])
     if updates:
         if after_output is None:
             cache.save(updates)
@@ -439,6 +436,7 @@ class Turn:
         self.query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in rooms])
         self.owner = None
         self.seconds = 60
+        self.progress = None
         if len(rooms) != 1:
             return
         self.path = home / 'turns.sqlite3'
@@ -448,7 +446,8 @@ class Turn:
                 scope BLOB, room TEXT, owner BLOB, revision TEXT, until INTEGER, seconds INTEGER,
                 PRIMARY KEY(scope,room))''')
             self.previous = self.read(db)
-        self.query['progress_after'] = 'start'
+        self.progress = dict(kind='progress', room_id=rooms[0], after='start')
+        self.query['sources'].extend([self.progress, dict(kind='resolution', room_id=rooms[0], after='start')])
         if self.previous:
             raw, revision, until, seconds = self.previous
             try:
@@ -459,22 +458,41 @@ class Turn:
                     raise ValueError
             except (ValueError, TypeError, RecursionError):
                 raise OSError('invalid local turn') from None
-            self.query['progress_after'] = revision
+            self.progress['after'] = revision
             if until > time():
                 self.seconds = seconds
 
     def read(self, db):
         return db.execute('SELECT owner,revision,until,seconds FROM turns WHERE scope=? AND room=?', self.key).fetchone()
 
+    def present_conversation(self, result):
+        """Group a single conversation for display, leaving mail for the read/ack stage."""
+        for hint in result.pop('room_hints', []):
+            if hint['room_id'] != self.progress['room_id']:
+                raise ValueError('wrong room hint')
+            result.update({k: hint[k] for k in ('recent_letter', 'response') if k in hint})
+        mail = []
+        for event in result['events']:
+            if event['kind'] == 'progress':
+                self.progress.update(event['position'])
+                result['progress'] = event['note']
+            elif event['kind'] == 'resolution':
+                result['resolution_id'] = event['resolution_id']
+            else:
+                mail.append(event)
+        result['events'] = mail
+        if not mail:
+            result['status'] = 'resolved' if 'resolution_id' in result else 'progress' if 'progress' in result else 'timeout'
+
     def receive(self, session, deadline, after_output, follow=False, start=None):
         session.owner = self.owner
-        if 'progress_after' in self.query:
-            self.query['watch_resolution'] = True
         notes = []
         delay = .5
         while True:
             try:
                 status, result = session.poll(self.query, deadline)
+                if status == 200 and self.progress:
+                    self.present_conversation(result)
             except TransportError as exc:
                 if not follow or not exc.transient or monotonic() + delay >= deadline:
                     raise
@@ -487,15 +505,14 @@ class Turn:
             note = result.pop('progress')
             notes.append(dict(kind='progress', text=note['text'], elapsed_ms=ceil((now-start)*1000),
                               remaining_ms=max(0, int((deadline-now)*1000))))
-            self.query['progress_after'] = note['revision']
             if now >= deadline:
                 result['status'] = 'timeout'
                 break
         if notes:
             result = result | dict(progress_log=notes)
-        if status != 200 or 'progress_after' not in self.query:
+        if status != 200 or not self.progress:
             return status, result
-        revision = result.get('progress', {}).get('revision', self.query['progress_after'])
+        revision = self.progress['after']
         owner = encode(identity(result))
         # Never infer deadlines from another member's prose.
         until, seconds = self.previous[2:] if self.previous else (0, 60)

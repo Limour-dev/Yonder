@@ -5,7 +5,7 @@ from dataclasses import replace
 from . import access, dashboard, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
-from .store import Problem, utc_now, wallet
+from .store import utc_now, wallet
 from .validation import domain_model, validate
 
 
@@ -32,13 +32,7 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
     else:
         parsed = model.dump_python(data)
     if source and op.paged_originals:
-        # A keyset row is stable even when new arrivals push it off the page.
-        # Keep all scope/visibility filters; project still matches the exact original.
-        pos, sep, _ = source.partition('.')
-        if not sep or not pos.isdigit() or not 0 < int(pos) < (1 << 63) - 1:
-            raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
-        parsed['before'] = min(parsed.get('before') or (1 << 63) - 1, int(pos) + 1)
-        parsed['page_size'] = 1
+        parsed = originals.locate(parsed, source)
 
     def read(call):
         if op.access is Access.READ:

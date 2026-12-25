@@ -215,12 +215,12 @@ def receipt_view(call, result):
         correspondence.excerpts(db, room, [result])
 
 
-def audience(db, actor, action, data):
+def audience(db, actor, data):
     """Resolve the conversation once, before marking, storing or notifying."""
-    if action == 'dm':
+    if 'member_id' in data:
         peer = data['member_id']
         return membership(db, actor, create_room(db, actor, [peer])), peer
-    if action == 'chat':
+    if data.get('public'):
         return dict(room_id=PUBLIC_ROOM, kind='public'), None
     room_id = data.get('room_id') or message_room(db, actor, data['reply_to_id'])
     if room_id == PUBLIC_ROOM and 'reply_to_id' in data:
@@ -256,7 +256,7 @@ def mutate(call, event):
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}
-    room, peer = audience(db, actor, action, data)
+    room, peer = audience(db, actor, data)
     room_id = room['room_id']
     if attempt := data.get('attempt_id'):
         other, _ = attempt_context(db, actor, attempt)
@@ -297,8 +297,8 @@ def mutate(call, event):
         else:
             _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)
             receipt.update(state)
-    if action == 'dm':
-        receipt.update(round_state(db, room_id, data['member_id']))
+    if peer is not None:
+        receipt.update(round_state(db, room_id, peer))
     if 'message_ids' in data:
         receipt['read_seq'] = read_seq
     return room_id, receipt | {key: data[key] for key in ('attempt_id', 'reply_to_id') if key in data}

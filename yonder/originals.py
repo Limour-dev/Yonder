@@ -50,6 +50,15 @@ class Source:
         raise Problem('storage_error', 'incomplete original', 503)
 
 
+def locate(query, source):
+    """Revisit the original row without widening visibility or paging past its boundary."""
+    pos, sep, _ = source.partition('.')
+    ceiling = (1 << 63) - 1
+    if not sep or not pos.isdigit() or not 0 < int(pos) < ceiling:
+        raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
+    return dict(query, before=min(query.get('before') or ceiling, int(pos) + 1), page_size=1)
+
+
 def project(db, result, wanted=None):
     """Only resolve sources left visible after the domain and page selection."""
     selected = None
@@ -289,42 +298,6 @@ def detail(db, item, *, ref='message_id', field='body', start=0, space=False, po
 def named(item, fields):
     for field, (event, start, end) in fields.items():
         item[field] = Source(event, start, end - start)
-
-
-def evidence_fields(page, action):
-    # Enumerate only what the domain has disclosed in this snapshot.
-    if action in ('show', 'attempt'):
-        court = page.get('arbitration', {})
-        if 'appeal_bytes' in court:
-            yield court, 'appeal_body', court['case_id'], court.pop('appeal_bytes')
-        rows = [page.get('submission'), page.get('failure'), page.get('dispute'), *court.get('ballots', ()),
-                *court.get('initial', {}).get('ballots', ())]
-        for row in rows:
-            if row and (size := row.pop('body_bytes', None)):
-                yield row, 'body', row['event_id'], size
-    else:
-        for row in page['items']:
-            if 'body_bytes' in row:
-                ref = 'event_id' if action == 'failures' else 'report_id'
-                yield row, 'body', row[ref], row.pop('body_bytes')
-            if row.get('reason'):
-                yield row, 'reason', row['ruling_id'], row.pop('reason')
-            for name in ('appeal', 'lift_reason'):
-                if name + '_bytes' in row:
-                    yield row, name, row.pop(name + '_id'), row.pop(name + '_bytes')
-
-
-def evidence(db, page, action, data):
-    metadata = (action == 'attempt' and not data.get('include_evidence') or
-                action in ('show', 'attempt') and data.get('preview'))
-    for row, field, event, size in evidence_fields(page, action):
-        if metadata:
-            row[field + '_bytes'] = size
-        elif data.get('preview'):
-            row.update(prefix(db, event, size, field))
-        else:
-            position = row['seq'] if action in ('failures', 'reports', 'restrictions') else None
-            row[field] = Source(event, 0, size, position=position)
 
 
 def matching_page(rows, match, cursor='seq', *, limit=None):

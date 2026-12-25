@@ -41,12 +41,12 @@ class Identity(SerialClientCase):
         self.cli('B', 'join', 'B', invite)  # still unused
 
     def test_signatures_bind_all_fields_and_are_one_use(self):
-        def send(auth, action='chat', body='text', key='id'):
+        def send(auth, action='send', body='text', key='id'):
             headers = {'Authorization': auth, 'Idempotency-Key': key, 'Content-Type': 'application/json'}
-            return self.http('/v1/' + action, headers=headers, data=client.encode({'body': body}))[0]
+            return self.http('/v1/' + action, headers=headers, data=client.encode({'public': True, 'body': body}))[0]
 
         def proof():
-            return self.proof('A', 'chat', {'body': 'text'}, 'id')
+            return self.proof('A', 'send', {'public': True, 'body': 'text'}, 'id')
 
         self.assertEqual(send(self.member.handle), 401)  # A public fingerprint is not proof.
         self.assertEqual(send(proof(), body='changed'), 401)
@@ -78,7 +78,7 @@ class Identity(SerialClientCase):
         status, _, raw = self.http('/openapi.json')
         self.assertEqual(status, 200)
         operations = [item['post'] for item in json.loads(raw)['paths'].values()]
-        proof, = next(op['security'] for op in operations if op['operationId'] == 'chat')
+        proof, = next(op['security'] for op in operations if op['operationId'] == 'send')
         session, = next(op['security'] for op in operations if op['operationId'] == 'end-session')
         writes = {op['operationId'] for op in operations if op.get('security') == [proof]}
         reads = {op['operationId'] for op in operations if op.get('security') in ([proof, session], [session, proof])}

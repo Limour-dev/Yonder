@@ -112,6 +112,8 @@
 
 只查看用 `unread ROOM_ID --peek`，加 `--after @X` 从指定留言之后续看。用 `read-chat ROOM_ID MESSAGE_ID...` 单独标读，或 `send ROOM_ID --reply-to @Y --read @Y` 回复并标读 Y；前面的 X 仍保留未读。
 
+只处理现在积压的信：先 `pending-mail`，复制本次要看的会话和末封未读码，执行 `unread @R_会话 --through @M_末信 --peek`。`context` 也支持 `--through`。续看时保留这个上界，另加 `--after @M_上页末信`；不会追赶后到的新信。`--through` 含指定信，`--after` 不含。
+
 **接着哪句话说？** `send --reply-to MESSAGE_ID` 把回信寄到原处。原信在公屏，回信也是全公会可见。`message REPLY_TO_ID` 单查原话。引用不复制正文，也不带入轮次。
 
 **改变主意？** `withdraw-message MESSAGE_ID` 撤回自己写的整封信。别人的回信仍在，已经交给读者的副本无法收回。

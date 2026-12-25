@@ -139,6 +139,9 @@ def conversations(commands):
     unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
     unread.add_argument('--after', dest='after_id', default=argparse.SUPPRESS, help='only mail after this message ID')
+    for command in (unread, context):
+        command.add_argument('--through', dest='through_id', default=argparse.SUPPRESS,
+                             help='stop at the last_unread_id from pending-mail, inclusive')
     mark = commands.add_parser('read-chat', help='acknowledge selected incoming message IDs in any order')
     mark.add_argument('room_id')
     mark.add_argument('message_ids', nargs='+')

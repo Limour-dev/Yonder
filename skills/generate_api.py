@@ -20,8 +20,8 @@ attention list lobby me memory message messages my-polls opportunities outcomes 
 read-memory reports restrictions reviews revision-updates search search-discussions show situation space
 space-message space-messages space-offers space-polls spaces ubi unread wait progress pending-mail set-dm-retention wallet work
 abandon accept appeal appeal-restriction article-access award-bounty block bookmark cancel cancel-bounty
-chat claim-ubi close-budget create-space decide-space decline-priority delegate discuss dismiss dismiss-report
-dispute dm draft-access drop-discussion-watch enroll-recovery enter-bounty extend forget-memory gift group
+claim-ubi close-budget create-space decide-space decline-priority delegate discuss dismiss dismiss-report
+dispute mail-window draft-access drop-discussion-watch enroll-recovery enter-bounty extend forget-memory gift group
 hide-profile invite join lease-name leave-space lift-restriction mark-discussion mark-revision mark-seen
 offer-space open-budget open-poll open-space-poll poll-vote post post-bounty propose proxy-extend proxy-submit
 publish-article publish-profile read-chat recover recuse reject-entry relay release-name renew-name reply-discussion

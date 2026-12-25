@@ -6,6 +6,7 @@ see main alone. Never substitute a file if the memory VFS is unavailable.
 """
 import json
 import secrets
+from hashlib import sha256
 
 from .common import DAY_MS
 from .store import Problem
@@ -15,6 +16,7 @@ from .transaction import Source
 FULL = ('resource_unavailable', 'not enough temporary mailbox space', 503)
 
 SCHEMA = '''
+CREATE TABLE live.generations (actor INTEGER PRIMARY KEY, nonce BLOB NOT NULL);
 CREATE TABLE live.receipts (
     id INTEGER PRIMARY KEY, actor INTEGER, action INTEGER, request_key TEXT,
     request_hash BLOB, result TEXT, expires_at INTEGER, UNIQUE(actor,action,request_key)
@@ -70,6 +72,13 @@ CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
         SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
     );
 '''
+
+
+def epoch(db, actor):
+    """An opaque per-sender fence. No trace of a temporary intent survives a restart."""
+    row = db.mailbox and db.execute('SELECT nonce FROM live.generations WHERE actor=?', (actor,)).fetchone()
+    seed = row[0] if row else (db.mailbox or 'offline').encode()
+    return sha256(seed + actor.to_bytes(8)).hexdigest()
 
 
 def receipt(db, scope):
@@ -215,7 +224,9 @@ def acknowledge(db, actor, room, ids):
 def private_upload(db, action, data):
     """Spool only immutable non-DM audiences. Preferences can change before commit."""
     if action != 'send':
-        return action == 'dm'
+        return False
+    if 'member_id' in data or 'public' in data:
+        return 'member_id' in data
     if 'room_id' in data:
         known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
     else:
@@ -263,6 +274,9 @@ def evict(db, through):
     for room, reader in rooms:
         db.changed(Source.ROOM, room)
         db.changed(Source.UNREAD, reader)
+    # Rotate only affected senders, transactionally with the last available proof.
+    db.execute('''INSERT OR REPLACE INTO live.generations
+                  SELECT actor,randomblob(32) FROM live.receipts WHERE id<=? GROUP BY actor''', (through,))
     db.execute('DELETE FROM live.receipts WHERE id<=?', (through,))
 
 

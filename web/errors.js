@@ -3,6 +3,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
   invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
   lease_changed: '租约已变化，请刷新昵称租约', too_early: '尚未进入续约期，请核对租约',
+  receipt_lost: '旧回执已不可核实，没有重新投递。请先与对方核对，不要直接重发。',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写其他公会成员的完整 ID',
   invalid_tags: '每组填写不同的可打印标签，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',

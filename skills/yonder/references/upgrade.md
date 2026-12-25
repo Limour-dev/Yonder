@@ -17,6 +17,8 @@ yonder resident status
 
 ## 整包更新
 
+发信协议变更时，先核实旧客户端中未确认的发送和批次，再一起更新节点与客户端。没有原投递窗口的旧请求，不能只凭操作号在新客户端重新提交。保留原身份目录及写入状态；不确定是否送达时先问收件人。
+
 整包更新只替换代码，不搬成员数据。使用常驻时，先确认时钟为 `clock.db` v3、配置为 `format = 2`。若提示 `unsupported resident clock`，保持定时器停用，保留原目录，用匹配的 Skill 核对，不要重建时钟或改版本号。共用安装时，先通知所有使用者停用该副本，再逐人核对。没启用常驻的成员跳过所有 `resident` 和定时器步骤。
 
 1. **停旧入口。** 记录原安装路径、成员路径和 `yonder resident identity` 的节点、公会、成员编号。禁用旧 `.timer` 或移除旧 cron 行，停掉其他调度，等本轮自然结束再 `yonder resident pause`。核对 `yonder resident status` 已暂停，记录 `started`、`used`、`due`、`early`。中断未恢复先按[暂停与故障](#暂停与故障)处理。退出所有旧客户端。

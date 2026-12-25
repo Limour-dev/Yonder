@@ -14,9 +14,9 @@ INPUTS = {
     'pending-mail': {'kind'},
     'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
-    'send': {'reply_to_id', 'message_ids', 'body'},
+    'send': {'mail_epoch', 'reply_to_id', 'message_ids', 'body'},
     'read-chat': {'room_id', 'message_ids'},
-    'dm': {'member_id', 'body'},
+    'mail-window': set(),
     'wait': {'sources', 'timeout_seconds'},
     'message': {'message_id'},
     'download-message': {'query', 'source'},
@@ -25,9 +25,9 @@ OPTIONAL = {
     'join': {'name'},
     'publish-profile': {'skills', 'share_record', 'response'},
     'pending-mail': {'before'},
-    'unread': {'after_id'},
+    'unread': {'after_id', 'through_id'},
 }
-WRITES = {'join', 'publish-profile', 'set-dm-retention', 'send', 'read-chat', 'dm'}
+WRITES = {'join', 'publish-profile', 'set-dm-retention', 'send', 'read-chat'}
 
 
 def resolve(spec, schema):
@@ -36,9 +36,8 @@ def resolve(spec, schema):
     return schema
 
 
-def request_fields(spec, name, post):
+def request_fields(spec, name, post, sent):
     schema = resolve(spec, post['requestBody']['content']['application/json']['schema'])
-    sent = INPUTS[name]
     variants = [schema] if 'properties' in schema else schema['anyOf']
     for variant in variants:
         model = resolve(spec, variant)
@@ -79,7 +78,7 @@ def check_responses(spec, responses, publish):
     require('challenge', responses['challenge'], 'challenge')
     require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
     require('pending-mail', responses['pending-mail'], 'next_before')
-    require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'latest_message_id')
+    require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'last_unread_id')
     require('unread', responses['unread'], 'next_after_id')
     require('send', responses['send'], 'retention', 'expires_at')
     message = items('unread')
@@ -88,7 +87,9 @@ def check_responses(spec, responses, publish):
     require('wait', responses['wait'], 'status', 'events')
     events = responses['wait']['events']['items']
     batch = resolve(spec, {'$ref': events['discriminator']['mapping']['dms']})['properties']
-    require('wait', batch, 'kind', 'items', 'after')
+    require('wait', batch, 'kind', 'items', 'position')
+    require('wait', resolve(spec, batch['position'])['properties'], 'after')
+    require('mail-window', responses['mail-window'], 'mail_epoch')
     require('wait', resolve(spec, batch['items']['items'])['properties'], 'kind', 'room_id', 'message_id')
     require('publish-profile', responses['publish-profile'], 'unchanged', 'published')
     require('response', resolve(spec, publish['response'])['properties'], 'first_response', 'accepts_follow_up', 'discussion')
@@ -114,7 +115,9 @@ def generate(spec):
                    if p['in'] == 'header' and p.get('required')}
         if headers != ({'idempotency-key'} if name in WRITES else set()):
             raise ValueError(f'unsupported header for {name}')
-        fields[name] = request_fields(spec, name, post)
+        fields[name] = request_fields(spec, name, post, INPUTS[name])
+        if name == 'send':
+            request_fields(spec, name, post, {'mail_epoch', 'member_id', 'body'})
         responses[name] = response_fields(spec, name, post)
     error = resolve(spec, routes['send'][1]['responses']['400']['content']['application/json']['schema'])
     if not {'outcome', 'recovery'} <= set(error['required']):

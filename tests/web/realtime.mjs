@@ -113,8 +113,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     worker(['submit', attempt, '--retry', 'submit'], 'private-delivery');
     host.checkWake(attempt);
     assert.deepEqual(cli(wait).events, [
-      {kind: 'dm', room_id, message_id: sent.message_id, seq: sent.seq, sent_at: sent.at, incoming_count: 1},
-      {kind: 'task', task_id, version: 1, state: 'submitted'},
+      {kind: 'dm', room_id, message_id: sent.message_id, seq: sent.seq, sent_at: sent.at, incoming_count: 1, position: {after: sent.message_id}},
+      {kind: 'task', task_id, position: {version: 1, state: 'submitted'}, version: 1, state: 'submitted'},
     ]);
     assert.equal(cli(wait).status, 'timeout');
   } finally {

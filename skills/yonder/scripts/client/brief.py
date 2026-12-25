@@ -20,7 +20,7 @@ KINDS = {
          'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
-    'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after', 'P': 'post',
+    'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',
     'C': 'discussion', 'B': 'bounty', 'L': 'poll',
     'E': 'event resolution record', 'K': 'memory', 'F': 'draft', 'X': '',
 }
