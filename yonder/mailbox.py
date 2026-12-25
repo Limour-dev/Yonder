@@ -11,16 +11,13 @@ from .store import Problem
 from .transaction import Source
 
 
-MAX_BYTES = 16 * 1024 * 1024
-MAX_RECEIPTS = 8192
 FULL = ('resource_unavailable', 'not enough temporary mailbox space', 503)
 
 SCHEMA = '''
 CREATE TABLE live.receipts (
     id INTEGER PRIMARY KEY, actor INTEGER, action INTEGER, request_key TEXT,
-    request_hash BLOB, result TEXT, cost INTEGER, expires_at INTEGER, UNIQUE(actor,action,request_key)
+    request_hash BLOB, result TEXT, expires_at INTEGER, UNIQUE(actor,action,request_key)
 );
-CREATE INDEX live.receipt_costs ON receipts(cost);
 CREATE INDEX live.receipt_expiry ON receipts(expires_at);
 CREATE TABLE live.messages (
     room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
@@ -100,22 +97,17 @@ def sweep(db, now):
 
 
 def record(db, event, scope, digest, result, now):
-    # Include annotations and keys in the budget, not just the UTF-8 body.
-    size, = db.execute('''SELECT coalesce((SELECT body_bytes FROM live.messages WHERE message_id=?1),0)
-        + coalesce((SELECT length(header)+length(attachment) FROM live.letter_details WHERE message_id=?1),0)
-        + coalesce((SELECT length(CAST(summary AS BLOB))+length(skills)+length(CAST(coalesce(review,'') AS BLOB))
-                    FROM live.collaborations WHERE record_id=?1),0)''',
-                       (event,)).fetchone()
-    cost = size + len(result) + len(scope[2])
-    if cost > MAX_BYTES:
-        raise Problem(*FULL)
-    count, used = db.execute('SELECT count(*),coalesce(sum(cost),0) FROM live.receipts').fetchone()
-    if count >= MAX_RECEIPTS or used + cost > MAX_BYTES:
-        for oldest, freed in db.execute('SELECT id,cost FROM live.receipts ORDER BY id'):
-            count -= 1
-            used -= freed
-            if count < MAX_RECEIPTS and used + cost <= MAX_BYTES:
-                break
+    db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?)',
+               (event, *scope, digest, result.decode(), now + DAY_MS))
+    # Charge occupied SQLite pages, including indexes. Free pages are reusable.
+    # If the new envelope alone cannot fit, rollback restores every eviction.
+    page_size, = db.execute('PRAGMA live.page_size').fetchone()
+    while True:
+        pages, = db.execute('PRAGMA live.page_count').fetchone()
+        free, = db.execute('PRAGMA live.freelist_count').fetchone()
+        if (pages - free) * page_size <= db.mailbox_bytes:
+            return
+        oldest, = db.execute('SELECT min(id) FROM live.receipts').fetchone()
+        if oldest == event:
+            raise Problem(*FULL)
         evict(db, oldest)
-    db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?,?)',
-               (event, *scope, digest, result.decode(), cost, now + DAY_MS))

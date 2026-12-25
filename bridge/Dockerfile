@@ -6,4 +6,4 @@ RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt && mkdir 
 COPY *.py ./bridge/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "bridge", "--home", "/data"]
-CMD ["serve"]
+CMD ["--help"]

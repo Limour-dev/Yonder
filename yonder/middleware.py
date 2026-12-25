@@ -1,7 +1,5 @@
 """Admission before FastAPI buffers a body. No request or connection ownership."""
 import asyncio
-import os
-from pathlib import Path
 import re
 
 from starlette.datastructures import MutableHeaders
@@ -9,6 +7,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from . import contract, relay_stream
+from .limits import memory_budget
 from .store import Problem
 
 WEB_ORIGIN_PATTERN = r'(?:https://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])|http://(?:127\.0\.0\.1|localhost))(?::[0-9]{1,5})?'
@@ -26,19 +25,6 @@ def allowed_origin(headers, trusted_proxy):
         return (bool(origins) and headers.getlist('X-Forwarded-Proto') == ['https'] and
                 re.fullmatch(r'(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?', host) is not None)
     return re.fullmatch(r'(127\.0\.0\.1|localhost)(:[0-9]{1,5})?', host) is not None
-
-
-def memory_budget():
-    # Reserve at least half the available memory for the interpreter, SQLite,
-    # replies and the OS. A container may see a much larger host via sysconf.
-    free = os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
-    try:
-        root = Path('/sys/fs/cgroup')
-        limit = int((root / 'memory.max').read_text())
-        free = min(free, limit - int((root / 'memory.current').read_text()))
-    except (OSError, ValueError):
-        pass
-    return max(0, free // 2)
 
 
 class Admission:

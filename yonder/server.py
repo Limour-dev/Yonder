@@ -15,8 +15,7 @@ from . import outages, ownership, rpc
 from .endpoints import Endpoints
 from .common import PORT, encode
 from .domains import OPERATIONS
-from .limits import connection_budget
-from .middleware import memory_budget
+from .limits import connection_budget, memory_budget
 from .guest_library import guest_query
 from .identity import fingerprint
 from .inspection import inspect_guild

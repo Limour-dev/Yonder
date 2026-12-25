@@ -8,6 +8,7 @@ from functools import partial
 import sqlite3
 
 from . import mailbox
+from .limits import memory_budget
 from .store import connect
 
 
@@ -44,6 +45,9 @@ class Writer:
             if self.db is None:
                 self.db = self.stack.enter_context(connect(self.directory))
                 self.mailbox = mailbox.start(self.db)
+                # Size once per mailbox. Leave room for the incoming envelope,
+                # rollback pages and VFS growth while replacing a full mailbox.
+                self.db.mailbox_bytes = memory_budget() // 4
             try:
                 yield self.db
             finally:

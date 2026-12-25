@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from yonder import mailbox, service
+from yonder import service
 from yonder.store import Problem, connect
 from yonder.transitions import expire_due
 from yonder.writer import Writer
@@ -61,8 +61,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.counts(), before)
 
     async def test_download_eviction_and_opt_out(self):
-        await self.write(self.b, 'publish-profile', body='station', skills=['ephemeral-dm'])
-        body = '字' * 30000
+        # Enough for one body plus the schema and indexes, but not two bodies.
+        with patch('yonder.writer.memory_budget', return_value=1024 * 1024):
+            await self.write(self.b, 'publish-profile', body='station', skills=['ephemeral-dm'])
+        body = '字' * 48000
         first = await self.write(self.a, 'dm', member_id=self.peer, body=body)
         room = first['room_id']
         spec = self.live(self.b, 'unread', room_id=room)['items'][0]['body']
@@ -71,8 +73,11 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         while len(raw) < spec['size']:
             raw += source.read(self.path, len(raw))
         self.assertEqual(raw.decode(), body)
-        with patch.object(mailbox, 'MAX_RECEIPTS', 1):
-            last = await self.write(self.a, 'dm', 'last', member_id=self.peer, body='last')
+        # Body alone fits. Its SQLite pages plus metadata don't. Roll back eviction too.
+        with self.assertRaisesRegex(Problem, 'resource_unavailable'):
+            await self.write(self.a, 'dm', 'too-big', member_id=self.peer, body='x' * (256 * 1024))
+        self.assertEqual(self.live(self.b, 'unread', room_id=room)['items'][0]['message_id'], first['message_id'])
+        last = await self.write(self.a, 'dm', 'last', member_id=self.peer, body=body)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'message', message_id=first['message_id'])

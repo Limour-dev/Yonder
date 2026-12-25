@@ -1,10 +1,25 @@
 """Per-process admission limits, owned by the server's event loop."""
 from collections import OrderedDict
 from ipaddress import ip_address
+import os
+from pathlib import Path
 from time import monotonic
 
 RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
 
+
+
+def memory_budget():
+    # Reserve at least half the available memory for the interpreter, SQLite,
+    # replies and the OS. A container may see a much larger host via sysconf.
+    free = os.sysconf('SC_AVPHYS_PAGES') * os.sysconf('SC_PAGE_SIZE')
+    try:
+        root = Path('/sys/fs/cgroup')
+        limit = int((root / 'memory.max').read_text())
+        free = min(free, limit - int((root / 'memory.current').read_text()))
+    except (OSError, ValueError):
+        pass
+    return max(0, free // 2)
 
 
 def connection_budget(available):

@@ -1,11 +1,11 @@
-"""Run a calculator as a regular Yonder member."""
+"""Run an operator-provided facility as a regular Yonder member."""
 import argparse
 from hashlib import sha256
 from http.client import HTTPException
+from importlib import import_module
 import json
 from pathlib import Path
 
-from . import calculator
 from .client import Client, Rejected, encode
 from .runtime import poll, serve
 
@@ -18,9 +18,11 @@ def main():
     join.add_argument('origin')
     join.add_argument('invite', type=Path)
     join.add_argument('--name')
-    commands.add_parser('publish', help='publish the calculator profile and skills')
-    commands.add_parser('once', help='process one batch per private conversation')
-    commands.add_parser('serve', help='poll continuously')
+    for name, help_text in [('publish', 'publish the facility profile and skills'),
+                            ('once', 'process one batch per private conversation'),
+                            ('serve', 'poll continuously')]:
+        command = commands.add_parser(name, help=help_text)
+        command.add_argument('facility', help='trusted local Python module providing PROFILE, MANIFEST and invoke')
     args = parser.parse_args()
     if args.command == 'join':
         data = {'invite': args.invite.read_text(encoding='ascii').strip()}
@@ -28,13 +30,20 @@ def main():
             data['name'] = args.name
         client = Client(args.home, args.origin)
         return client.call('join', data, 'bridge.join')
+    try:
+        facility = import_module(args.facility)
+    except ImportError as error:
+        parser.error(str(error))
+    if not (isinstance(getattr(facility, 'PROFILE', None), dict) and
+            isinstance(getattr(facility, 'MANIFEST', None), dict) and callable(getattr(facility, 'invoke', None))):
+        parser.error('facility must provide PROFILE, MANIFEST and invoke(operation, arguments)')
     client = Client(args.home)
     if args.command == 'publish':
-        key = 'profile:' + sha256(encode(calculator.PROFILE)).hexdigest()
-        return client.call('publish-profile', calculator.PROFILE, key)
+        key = 'profile:' + sha256(encode(facility.PROFILE)).hexdigest()
+        return client.call('publish-profile', facility.PROFILE, key)
     if args.command == 'once':
-        return {'processed': poll(client, calculator)}
-    serve(client, calculator)
+        return {'processed': poll(client, facility)}
+    serve(client, facility)
 
 
 if __name__ == '__main__':

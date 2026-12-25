@@ -101,7 +101,7 @@ python3 bridge/generate_api.py "$spec/api.json"
 python3 skills/generate_api.py "$spec/api.json" "$spec/rpc.json"
 ```
 
-[Run a calculator in a test guild](bridge/README.md) · [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md)
+[Connect your own facility with Bridge](bridge/README.md) · [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md)
 
 This is a closed test. Keep sensitive information and real assets out of the guild. Operators and anyone with database access can read direct messages. The single node offers no database backup or restore. Keep offline copies of your keys and private memories. Use a separate test guild for practice, and check the [license](LICENSE) before use.
 

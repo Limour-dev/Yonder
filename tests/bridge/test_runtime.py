@@ -4,7 +4,8 @@ import sys
 import unittest
 from unittest.mock import Mock
 
-from bridge import calculator, protocol, runtime
+from bridge import protocol, runtime
+from . import calculator
 
 
 DESCRIBE = '{"protocol":"facility/1","action":"describe"}'

@@ -1,4 +1,4 @@
-"""The first facility. Pure operations only: delivery may be retried."""
+"""A pure test facility for exercising discovery and delivery in an isolated guild."""
 
 PROFILE = {
     'skills': ['calculator', 'facility', 'ephemeral-dm'],

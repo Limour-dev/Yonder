@@ -21,6 +21,7 @@ class Transaction:
         self._on_commit = on_commit
         self._changes = set()
         self.mailbox = db.mailbox
+        self.mailbox_bytes = db.mailbox_bytes
         self.temporary = False
         self.execute = db.execute
         self.executemany = db.executemany
