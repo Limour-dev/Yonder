@@ -248,14 +248,15 @@ OPERATIONS = {
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
     'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
                           'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
-    'positions': read(wait_sources, q.Positions, r.Positions, 'Capture current subscription anchors in request order.', mail=True),
+    'positions': read(wait_sources, q.Positions, r.Positions,
+                      'Capture current cursors in request order. Merge each into its wait or snapshot source.', mail=True),
     'snapshot': read(wait_sources, q.Snapshot | q.SnapshotWithContext, r.Snapshot,
                      'Check subscriptions now. Include the inbox and optional context from the same snapshot on change.',
                      download=True, mail=True),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
-                      'Wait for changes without acknowledging mail. Start at positions or start. Resume wildcard DMs '
-                      'with next_dm_after, not the latest event ID. Explicit sources have independent positions. '
-                      'dm_state also detects removals, so changed can have no events. For one room, progress_after '
+                      'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
+                      'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '
+                      'and an existing room message in groups. For a single room, progress_after '
                       'watches notes; recent_letter indicates recent mail, not presence. Reload on cursor_lost; '
                       'review membership on source_changed.', reads_mail=True),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,

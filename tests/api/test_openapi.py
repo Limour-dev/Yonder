@@ -115,8 +115,11 @@ class Contract(unittest.TestCase):
                 relay.validate_python(invalid)
         wait = request_model('wait')
         ref = '0000000000000001'
-        for invalid in ({'baseline': [{}]}, {'baseline': [dict(task_id=ref, room_id=ref)]},
-                        {'sources': [dict(room_id=ref, after='start', reply_to_id=ref)]}):
+        room = dict(kind='room', room_id=ref, after='start')
+        for invalid in ({'sources': []}, {'sources': [dict(room, reply_to_id=ref)]},
+                        {'sources': [room, dict(room, kind='unread')]},
+                        {'sources': [dict(kind='dms', after=a) for a in ('start', ref)]},
+                        {'sources': [room, dict(kind='public', after='start')], 'progress_after': 'start'}):
             with self.assertRaises(ValidationError):
                 wait.validate_python(dict(timeout_seconds=0, **invalid))
 
@@ -130,12 +133,12 @@ class Contract(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 desk.validate_python(data)
         positions = dict(baseline=['public'])
-        poll = dict(timeout_seconds=1, public_after='start')
-        delivery = dict(latest_incoming=True, discussion_after=ref)
+        poll = dict(timeout_seconds=1, sources=[dict(kind='public', after='start')])
+        delivery = dict(sources=[dict(kind='discussion', after=ref)])
         for action, data in [('positions', positions), ('wait', poll), ('snapshot', delivery), ('snapshot', delivery | context)]:
             self.assertEqual(request_model(action).validate_python(data), data)
         for action, data in [('positions', positions | poll), ('wait', poll | context), ('wait', {'timeout_seconds': 0}),
-                             ('wait', {'timeout_seconds': 0, 'discussion_after': ref}),
+                             ('snapshot', delivery | {'progress_after': 'start'}),
                              ('snapshot', delivery | {'timeout_seconds': 1}), ('snapshot', delivery | {'context_member_id': ref})]:
             with self.subTest(data=data), self.assertRaises(ValidationError):
                 request_model(action).validate_python(data)
@@ -266,7 +269,8 @@ class Contract(unittest.TestCase):
         wait = api['paths']['/v1/wait']['post']
         poll = wait['requestBody']['content']['application/json']['schema']['$ref']
         schema = models[poll.split('/')[-1]]
-        self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
+        self.assertIn('sources', schema['required'])
+        self.assertEqual(schema['properties']['sources']['items']['discriminator']['propertyName'], 'kind')
         self.assertNotIn('baseline', schema['properties'])
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']
@@ -342,11 +346,12 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
                         events=['changed'] if snapshots == 2 else [])
 
         async with asyncio.timeout(0.8):
-            result = await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
+            data = dict(timeout_seconds=10, sources=[dict(kind='public', after='start')])
+            result = await waits.poll(Request(), data, snapshot)
             self.assertEqual(result['events'], ['changed'])
             disconnect.set()
             with self.assertRaises(ConnectionError):
-                await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
+                await waits.poll(Request(), data, snapshot)
         self.assertFalse(waits.active)
 
     async def test_idle_snapshot_is_not_a_timer_and_unrelated_commits_do_not_wake(self):
@@ -364,7 +369,8 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             snapshots += 1
             return dict(member_id=7, events=[], status='timeout')
 
-        poll = asyncio.create_task(waits.poll(Reader(), dict(timeout_seconds=2, public_after='start'), snapshot))
+        data = dict(timeout_seconds=2, sources=[dict(kind='public', after='start')])
+        poll = asyncio.create_task(waits.poll(Reader(), data, snapshot))
         await started.wait()
         waits.notify({(Source.CREDENTIAL, 8), (Source.ROOM, 42), (Source.BLOCKS, 8)})
         await asyncio.sleep(1.1)
@@ -407,7 +413,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             return replies[0]['status'], json.loads(replies[1]['body'])
 
         async with asyncio.timeout(3), asyncio.TaskGroup() as group:
-            poll = group.create_task(post('wait', {'timeout_seconds': 10, 'public_after': 'start'}))
+            poll = group.create_task(post('wait', dict(timeout_seconds=10, sources=[dict(kind='public', after='start')])))
             await parked.wait()
             self.assertEqual(waits.active['member'], 1)
             self.assertEqual(await post('end-session', {}), (200, {}))

@@ -195,7 +195,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
         self.assertEqual(status, 200)
         ref = space['space_id']
-        data = dict(timeout_seconds=60, sources=[dict(space_id=ref, joined_version=1, after='start')])
+        data = dict(timeout_seconds=60, sources=[dict(kind='space', space_id=ref, joined_version=1, after='start')])
         async with asyncio.timeout(5):
             waiting = asyncio.create_task(self.post('wait', data))
             while not self.plain.endpoints.waits.active:
@@ -213,7 +213,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         from time import monotonic
 
         _, baseline = await self.post('positions', dict(baseline=['public'], read_session=True))
-        data = dict(public_after=baseline['positions'][0]['message_id'] or 'start', timeout_seconds=60)
+        source = dict(kind='public', **baseline['positions'][0])
+        data = dict(sources=[source], timeout_seconds=60)
         token = baseline['access_token']
         headers = {'authorization': 'Bearer ' + token}
         endpoints = self.plain.endpoints
@@ -225,7 +226,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             status, result = await waiting
             self.assertEqual(status, 200)
             self.assertEqual(result['events'], [{'kind': 'public', 'message_id': receipt['message_id']}])
-            data['public_after'] = receipt['message_id']
+            source['after'] = receipt['message_id']
             owner, _ = endpoints.sessions.entries[digest(token)]
             endpoints.sessions.entries[digest(token)] = owner, monotonic() + 0.15
             status, result = await exchange(self.plain.app, '/v1/wait', encode(data), headers)

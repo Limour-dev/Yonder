@@ -55,14 +55,16 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_wait_for_new_dm_without_knowing_the_room(self):
         peer = self.read(self.b, 'me')['member_id']
-        poll = await self.park(self.b, dm_after='start')
+        poll = await self.park(self.b, sources=[dict(kind='dms', after='start')])
         sent = await self.writer.run(service.invoke, self.a, 'dm', dict(member_id=peer, body='hello'), 'first')
-        event, = (await asyncio.wait_for(poll, 3))['events']
+        batch, = (await asyncio.wait_for(poll, 3))['events']
+        event, = batch['items']
         self.assertEqual(event, dict(kind='dm', room_id=int(sent['room_id'], 16), message_id=int(sent['message_id'], 16)))
-        self.assertFalse(self.read(self.a, 'wait', timeout_seconds=0, dm_after='start')['events'])
-        poll = await self.park(self.b, dm_after=sent['message_id'])
+        self.assertFalse(self.read(self.a, 'wait', timeout_seconds=0, sources=[dict(kind='dms', after='start')])['events'])
+        poll = await self.park(self.b, sources=[dict(kind='dms', after=sent['message_id'])])
         second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next'), 'second')
-        self.assertEqual((await asyncio.wait_for(poll, 3))['events'][0]['message_id'], int(second['message_id'], 16))
+        batch, = (await asyncio.wait_for(poll, 3))['events']
+        self.assertEqual(batch['items'][0]['message_id'], int(second['message_id'], 16))
 
     async def test_block_does_not_invalidate_a_displayed_read_prefix(self):
         alice = self.read(self.a, 'me')['member_id']
@@ -83,7 +85,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         bob = self.read(self.b, 'me')['member_id']
         old = self.call(self.a, 'dm', dict(member_id=bob, body='older'))
         self.call(self.a, 'dm', dict(member_id=bob, body='second'), 'second')
-        first = self.read(self.b, 'wait', dm_after='start', timeout_seconds=0)
+        first = self.dm_batch()
         self.call(self.b, 'block', dict(member_id=alice))
         room = dict(room_id=old['room_id'])
         for actor, peer in ((self.a, bob), (self.b, alice)):
@@ -93,14 +95,19 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
                                                        message_ids=[old['message_id']]))
         self.assertEqual(self.read(self.b, 'unread', **room)['room']['unread'], 2)
         self.call(self.b, 'unblock', dict(member_id=alice))
-        self.assertFalse(self.read(self.b, 'wait', dm_after=first['next_dm_after'], timeout_seconds=0)['events'])
+        self.assertFalse(self.read(self.b, 'wait', sources=[dict(kind='dms', after=first['after'])], timeout_seconds=0)['events'])
         summary = self.read(self.b, 'attention')
         self.assertEqual(summary['dm_unread'], 2)
-        poll = await self.park(self.b, dm_state=summary['dm_state'])
+        poll = await self.park(self.b, sources=[dict(kind='dm_state', state=summary['dm_state'])])
         await self.writer.run(service.invoke, self.a, 'withdraw-message', dict(message_id=old['message_id']), 'gone')
         result = await asyncio.wait_for(poll, 3)
-        self.assertEqual((result['status'], result['events']), ('changed', []))
-        self.assertEqual(result['dm_state'], self.read(self.b, 'attention')['dm_state'])
+        self.assertEqual(result['status'], 'changed')
+        self.assertEqual(result['events'], [dict(kind='dm_state', state=self.read(self.b, 'attention')['dm_state'])])
+
+    def dm_batch(self, after='start'):
+        batch, = self.read(self.b, 'wait', timeout_seconds=0, sources=[dict(kind='dms', after=after)])['events']
+        self.assertEqual(batch['kind'], 'dms')
+        return batch
 
     async def test_dm_batches_resume_without_skipping_quiet_rooms(self):
         self.call(self.c, 'join', self.invitation())
@@ -109,14 +116,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
         busy = self.call(self.a, 'dm', dict(member_id=peer, body='new'), 'again')
         with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
-            result = self.read(self.b, 'wait', timeout_seconds=0, dm_after='start')
-            self.assertEqual(result['events'][0]['message_id'], old['message_id'])
-            self.assertEqual(result['next_dm_after'], old['message_id'])
-            result = self.read(self.b, 'wait', timeout_seconds=0, dm_after=result['next_dm_after'])
-            self.assertEqual(result['events'][0]['message_id'], quiet['message_id'])
-            self.assertEqual(result['next_dm_after'], quiet['message_id'])
-            self.assertEqual(self.read(self.b, 'wait', timeout_seconds=0, dm_after=result['next_dm_after'])['next_dm_after'],
-                             busy['message_id'])
+            after = 'start'
+            for letter in (old, quiet, busy):
+                batch = self.dm_batch(after)
+                item, = batch['items']
+                after = batch['after']
+                self.assertEqual(item['message_id'], letter['message_id'])
+                self.assertEqual(after, letter['message_id'])
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 3)
 
     async def test_newest_withdrawn_between_dm_pages_does_not_hide_older_mail(self):
@@ -126,10 +132,10 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
         new = self.call(self.a, 'dm', dict(member_id=peer, body='new'), 'again')
         with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
-            first = self.read(self.b, 'wait', timeout_seconds=0, dm_after='start')
+            first = self.dm_batch()
             self.call(self.a, 'withdraw-message', dict(message_id=new['message_id']))
-            second = self.read(self.b, 'wait', timeout_seconds=0, dm_after=first['next_dm_after'])
-        self.assertEqual({e['room_id'] for e in first['events'] + second['events']}, {old['room_id'], quiet['room_id']})
+            second = self.dm_batch(first['after'])
+        self.assertEqual({e['room_id'] for e in first['items'] + second['items']}, {old['room_id'], quiet['room_id']})
 
     async def test_explicit_rooms_and_wildcard_have_independent_positions(self):
         self.call(self.c, 'join', self.invitation())
@@ -137,29 +143,43 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         first = self.call(self.a, 'dm', dict(member_id=peer, body='one'))
         quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
         last = self.call(self.a, 'dm', dict(member_id=peer, body='two'), 'two')
-        source = dict(room_id=first['room_id'], after='start')
+        room = dict(kind='room', room_id=first['room_id'], after='start')
+        wildcard = dict(kind='dms', after='start')
 
-        def poll(after):
-            return self.read(self.b, 'wait', timeout_seconds=0, dm_after=after, sources=[source])
+        def poll(*sources):
+            return self.read(self.b, 'wait', timeout_seconds=0, sources=list(sources))['events']
 
         with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
-            result = poll('start')
-            self.assertEqual([e['message_id'] for e in result['events']], [quiet['message_id'], first['message_id']])
-            after = result['next_dm_after']
-            self.assertEqual(after, quiet['message_id'])
-            source['after'] = first['message_id']
-            result = poll(after)
-            self.assertEqual([e['message_id'] for e in result['events']], [last['message_id']])
-            self.assertEqual(result['next_dm_after'], after)
-            source['after'] = last['message_id']
-            self.assertEqual(poll(after)['events'], [])
+            batch, notice = poll(wildcard, room)
+            self.assertEqual(batch['items'][0]['message_id'], quiet['message_id'])
+            self.assertEqual(notice['message_id'], first['message_id'])
+            self.assertEqual(poll(room, wildcard), [notice, batch])
+            wildcard['after'] = batch['after']
+            room['after'] = notice['message_id']
+            notice, = poll(wildcard, room)
+            self.assertEqual(notice['message_id'], last['message_id'])
+            room['after'] = notice['message_id']
+            self.assertEqual(poll(wildcard, room), [])
+
+    async def test_each_timeline_chooses_its_own_delivery_mode(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'dm', dict(member_id=peer, body='first'))['room_id']
+        public, private = self.read(self.a, 'positions', baseline=['public', dict(room_id=room)])['positions']
+        own = self.call(self.a, 'chat', dict(body='public'))
+        self.call(self.b, 'send', dict(room_id=room, body='older'))
+        last = self.call(self.b, 'send', dict(room_id=room, body='newest'), 'another')
+        self.call(self.a, 'send', dict(room_id=room, body='mine'))
+        sources = [dict(kind='public', **public), dict(kind='room', room_id=room, latest_incoming=True, **private)]
+        events = self.read(self.a, 'wait', sources=sources, timeout_seconds=0)['events']
+        self.assertEqual([event['message_id'] for event in events], [own['message_id'], last['message_id']])
+        self.assertEqual(self.read(self.a, 'snapshot', sources=sources)['events'], events)
 
     async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'dm', dict(member_id=peer, body='question'))['room_id']
         self.call(self.c, 'join', self.invitation())
-        sources = [dict(room_id=room, incoming=True, after='start')]
-        listener = await self.park(self.a, sources=sources, latest_incoming=True)
+        sources = [dict(kind='unread', room_id=room, after='start')]
+        listener = await self.park(self.a, sources=sources)
 
         async def check(actor, **fields):
             if 'progress' in fields:
@@ -196,7 +216,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_public_reply_ignores_receipt_shape_and_argument_order(self):
         first = self.call(self.a, 'chat', dict(body='first'))
-        poll = await self.park(self.a, public_after=first['message_id'])
+        poll = await self.park(self.a, sources=[dict(kind='public', after=first['message_id'])])
         op = OPERATIONS['send']
 
         def different_receipt(*args):
@@ -225,8 +245,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         peer = self.read(self.b, 'me')['member_id']
         sent = self.call(self.a, 'dm', dict(member_id=peer, body='question'))
         room, mid = sent['room_id'], sent['message_id']
-        public = await self.park(self.b, public_after='start')
-        poll = await self.park(self.a, sources=[dict(room_id=room, after=mid, incoming=True)])
+        public = await self.park(self.b, sources=[dict(kind='public', after='start')])
+        poll = await self.park(self.a, sources=[dict(kind='unread', room_id=room, after=mid)])
         reply = dict(room_id=room, body='answer', message_ids=[mid])
         await self.writer.run(service.invoke, self.b, 'send', reply, 'reply')
         result = await asyncio.wait_for(poll, 3)
@@ -242,7 +262,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_discussion_delivery_targets_the_actual_recipient(self):
         article = self.call(self.a, 'publish-article', dict(title='title', body='essay', share_with_guild=True))
-        poll = await self.park(self.a, discussion_after='start', latest_incoming=True)
+        poll = await self.park(self.a, sources=[dict(kind='discussion', after='start')])
         data = dict(article_id=article['article_id'], body='question', share_with_guild=True)
         await self.writer.run(service.invoke, self.b, 'discuss', data, 'question')
         result = await asyncio.wait_for(poll, 3)
@@ -250,7 +270,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.batches, [{(Source.DISCUSSION, result['member_id'])}])
 
     async def test_cancellation_between_mutation_and_commit(self):
-        poll = await self.park(self.b, public_after='start')
+        poll = await self.park(self.b, sources=[dict(kind='public', after='start')])
         mutated, resume = threading.Event(), threading.Event()
         op = OPERATIONS['chat']
 
@@ -278,7 +298,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_rejected_submit_commits_only_the_expired_attempt(self):
         task = self.call(self.a, 'post', dict(POST, duration_seconds=1))['task_id']
         claim = self.call(self.b, 'take', dict(task_id=task, version=1))
-        poll = await self.park(self.a, sources=[dict(task_id=task, version=1, state='working')])
+        poll = await self.park(self.a, sources=[dict(kind='task', task_id=task, version=1, state='working')])
         self.now = '2030-01-02T03:04:06.000+00:00'
         with self.assertRaisesRegex(Problem, 'expired'):
             data = dict(attempt_id=claim['attempt_id'], body='late')
@@ -304,7 +324,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_rotation_wakes_the_old_credential_for_reauthentication(self):
         me = self.read(self.a, 'me')
-        poll = await self.park(self.a, public_after='start')
+        poll = await self.park(self.a, sources=[dict(kind='public', after='start')])
         data = dict(credential_id=me['credential_id'], new_key_hash=self.c)
         await self.writer.run(service.invoke, self.a, 'rotate', data, 'rotate')
         with self.assertRaisesRegex(Problem, 'unauthorized'):

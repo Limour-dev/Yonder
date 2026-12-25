@@ -135,7 +135,7 @@ class Waiting(SerialClientCase):
 
     def test_raced_reset_never_rebases_again_or_accepts_another_owner(self):
         ids = dict(node_id='0000000000000001', guild_id='0000000000000002', member_id=self.B)
-        baseline = 200, dict(ids, positions=[dict(message_id=None)])
+        baseline = 200, dict(ids, positions=[dict(after='start')])
         timeout = 200, dict(ids, status='timeout', events=[])
         args = dict(room_ids=[self.room], public=False, space_ids=[], task_ids=[], reset=True, timeout=0)
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(

@@ -147,15 +147,15 @@ def identity(result):
     return ids
 
 
-def position(source, item):
-    if source == 'discussion':
-        return dict(after=item['post_id'] if item['post_id'] is not None else 'start')
-    if 'task_id' in source:
-        return dict(version=item['version'], state=item['state'])
-    value = dict(after=item['message_id'] if item['message_id'] is not None else 'start')
-    if 'space_id' in source:
-        value['joined_version'] = item['joined_version']
-    return value
+def event_cursor(event, previous):
+    kind = event['kind']
+    if kind == 'task':
+        return dict(version=event['version'], state=event['state'])
+    if kind == 'discussion':
+        return dict(after=event['post_id'])
+    if kind == 'space':
+        return dict(after=event['message_id'], joined_version=previous['joined_version'])
+    return dict(after=event['message_id'])
 
 
 def check_cursor(source, cursor):
@@ -192,6 +192,29 @@ def load_positions(cache, sources):
     return saved
 
 
+def subscription(source, cursor, latest_incoming=False, reply_to=None):
+    """Map a local position to a single watch, independent of its neighbours."""
+    if isinstance(source, str):
+        watch = dict(kind=source, **cursor)
+    elif 'room_id' in source:
+        watch = dict(kind='unread', **source, **cursor)
+        if reply_to:
+            watch['reply_to_id'] = reply_to
+    else:
+        watch = dict(kind='space' if 'space_id' in source else 'task', **source, **cursor)
+    if latest_incoming and watch['kind'] in ('public', 'space'):
+        watch['latest_incoming'] = True
+    return watch
+
+
+def source_key(item):
+    kind = item['kind']
+    if kind in ('public', 'discussion'):
+        return kind
+    field = {'dm': 'room_id', 'group': 'room_id', 'unread': 'room_id', 'task': 'task_id', 'space': 'space_id'}[kind]
+    return field + ':' + item[field]
+
+
 def valid_poll(result, query):
     events = result['events']
     if not isinstance(events, list) or 'error' in result:
@@ -209,31 +232,22 @@ def valid_poll(result, query):
             expected = 'resolved'
     if result['status'] != expected:
         return False
-    seen = set()
+    pending = {source_key(s): s for s in query['sources']}
     for event in events:
-        kind = event['kind']
-        if kind in ('public', 'discussion'):
-            key = kind
-            if kind + '_after' not in query:
-                return False
-            source = kind
-        else:
-            field = {'dm': 'room_id', 'group': 'room_id', 'task': 'task_id', 'space': 'space_id'}[kind]
-            key = field, event[field]
-            source = next((s for s in query['sources'] if s.get(field) == event[field]), None)
-            if not source:
-                return False
-            if source.get('incoming') and (type(event['seq']) is not int or type(event['incoming_count']) is not int
-                                           or event['incoming_count'] < 1 or not isinstance(event['sent_at'], str)):
-                return False
-        if key in seen:
+        source = pending.pop(source_key(event), None)
+        if source is None:
             return False
-        seen.add(key)
-        cursor = position(source, event if isinstance(source, str) else source | event)
+        if source['kind'] == 'unread':
+            if (event['kind'] not in ('dm', 'group') or type(event['seq']) is not int or
+                    type(event['incoming_count']) is not int or event['incoming_count'] < 1 or
+                    not isinstance(event['sent_at'], str)):
+                return False
+        cursor = event_cursor(event, source)
         check_cursor(source, cursor)
         if cursor.get('after') == 'start':
             return False
     return True
+
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
            reply_to=None, read_rooms=False, delivery=None):
@@ -254,8 +268,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         owner = identity(result)
         if any(entry['owner'] != owner for entry in prior.values()):
             return LOST
-        fresh = {k: dict(owner=owner, cursor=position(source, item), fresh=True)
-                 for (k, source), item in zip(missing.items(), result['positions'], strict=True)}
+        fresh = {k: dict(owner=owner, cursor=cursor, fresh=True)
+                 for k, cursor in zip(missing, result['positions'], strict=True)}
         for k, value in fresh.items():
             check_cursor(missing[k], value['cursor'])
         if not reset and reply_to:
@@ -267,23 +281,11 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
             cache.save(fresh)
         saved.update(fresh)
 
-    query = {'latest_incoming': True} if latest_incoming else {}
-    if delivery is not None:
-        query.update(delivery)
-    for k, source in sources.items():
-        if read_rooms and 'room_id' in source:
-            query.setdefault('sources', []).append(source | dict(incoming=True, after='start'))
-            continue
-        cursor = saved[k]['cursor']
-        if source in ('public', 'discussion'):
-            query[source + '_after'] = cursor['after']
-        else:
-            watch = source | cursor
-            if 'room_id' in source:  # Host listeners also skip messages already marked read.
-                watch['incoming'] = True
-                if reply_to:
-                    watch['reply_to_id'] = reply_to
-            query.setdefault('sources', []).append(watch)
+    watches = []
+    for key, source in sources.items():
+        cursor = {'after': 'start'} if read_rooms and 'room_id' in source else saved[key]['cursor']
+        watches.append(subscription(source, cursor, latest_incoming, reply_to))
+    query = dict(delivery or {}, sources=watches)
     session.owner = next(iter(saved.values()))['owner']
     status, result = session.poll(query, deadline, snapshot=delivery is not None)
     if status != 200:
@@ -300,15 +302,10 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         result['hint'] = 'new baseline; recheck earlier changes outside the unread queue'
     updates = {k: dict(owner=owner, cursor=saved[k]['cursor']) for k in initialized}
     for event in events:
-        kind = event['kind']
-        if read_rooms and kind in ('dm', 'group'):
+        if read_rooms and event['kind'] in ('dm', 'group'):
             continue
-        if kind in ('public', 'discussion'):
-            key = kind
-        else:
-            field = {'dm': 'room_id', 'group': 'room_id', 'space': 'space_id', 'task': 'task_id'}[kind]
-            key = field + ':' + event[field]
-        updates[key] = dict(owner=owner, cursor=position(sources[key], saved[key]['cursor'] | event))
+        key = source_key(event)
+        updates[key] = dict(owner=owner, cursor=event_cursor(event, saved[key]['cursor']))
     if updates:
         if after_output is None:
             cache.save(updates)
@@ -439,7 +436,7 @@ def available(home, scope):
 class Turn:
     """Ordinary mail has no local cursor. Remember only whose room, pace and last shown progress."""
     def __init__(self, home, scope, rooms):
-        self.query = dict(sources=[dict(room_id=r, incoming=True, after='start') for r in rooms])
+        self.query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in rooms])
         self.owner = None
         self.seconds = 60
         if len(rooms) != 1:

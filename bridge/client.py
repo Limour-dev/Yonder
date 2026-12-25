@@ -124,9 +124,14 @@ class Client:
         return await self.call('dm', dict(member_id=member_id, body=body, **fields), key)
 
     async def wait(self, after='start', timeout=30):
-        data = {'dm_after': after, 'timeout_seconds': min(timeout, WAIT_SECONDS)}
-        result = await self.call('wait', data)
-        return result['events'], result['next_dm_after']
+        source = {'kind': 'dms', 'after': after}
+        result = await self.call('wait', {'sources': [source], 'timeout_seconds': min(timeout, WAIT_SECONDS)})
+        if result['status'] == 'timeout':
+            return [], after
+        batch, = result['events']
+        if batch['kind'] != 'dms' or not batch['items'] or any(item['kind'] != 'dm' for item in batch['items']):
+            raise TransportError('invalid DM batch')
+        return batch['items'], batch['after']
 
     async def call(self, operation, data, key=''):
         headers = {}

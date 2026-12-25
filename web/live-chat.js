@@ -38,11 +38,12 @@ export function watchChat(page, unread, update) {
   status(live);
 
   async function poll() {
-    const source = room_id ? {sources: [{room_id, after}]} : {public_after: after};
-    if (kind === 'dm') source.progress_after = revision;
+    const source = room_id ? {kind: 'room', room_id, after} : {kind: 'public', after};
+    const query = {sources: [source], timeout_seconds: Math.min(15, WAIT_SECONDS)};
+    if (kind === 'dm') query.progress_after = revision;
     let change, next;
     try {
-      change = await chatRead('wait', {...source, timeout_seconds: Math.min(15, WAIT_SECONDS)}, signal);
+      change = await chatRead('wait', query, signal);
       if (signal.aborted) return;
       if (change.status === 'changed') {
         next = unread ? await chatRead('unread', target, signal)

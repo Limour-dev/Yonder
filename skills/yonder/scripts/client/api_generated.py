@@ -283,10 +283,9 @@ CANDIDATE_PREFIX = 'accept:'
 MEMORY_PREFIX = 'ym2:'
 SEALED_PREFIX = 'yonder:hpke:v1:'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
-ID_ROLES = ('actor', 'admin', 'after', 'appeals', 'author', 'budget', 'destination', 'discussion_after', 'dm_after',
- 'invite', 'invited_by', 'juror', 'latest_offer_actor', 'moderate', 'next_dm_after', 'proposer',
- 'public_after', 'publisher', 'recipient', 'reference', 'refund_to', 'sender', 'source', 'successor',
- 'worker')
+ID_ROLES = ('actor', 'admin', 'after', 'appeals', 'author', 'budget', 'destination', 'invite', 'invited_by', 'juror',
+ 'latest_offer_actor', 'moderate', 'proposer', 'publisher', 'recipient', 'reference', 'refund_to', 'sender',
+ 'source', 'successor', 'worker')
 COMMUNICATION = ('collaboration_window', 'contact_method', 'expected_duration', 'offline_plan', 'response_expectation')
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')

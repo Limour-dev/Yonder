@@ -204,26 +204,60 @@ TaskState = Literal[*wait_sources.TASK_STATES]
 
 
 class TaskSource(Empty):
+    kind: Literal['task']
     task_id: Identifier
     version: Annotated[Positive, Field(le=MAX_G)]
     state: TaskState
 
 
-class RoomSource(Empty):
+class Timeline(Empty):
+    after: Anchor
+    latest_incoming: NotRequired[Annotated[Flag, Field(description='Newest message from others instead of first message.')]]
+
+
+class PublicSource(Timeline):
+    kind: Literal['public']
+
+
+class RoomSource(Timeline):
+    kind: Literal['room']
     room_id: Identifier
-    after: Annotated[Anchor, Field(description='DM message watermark (survives expiry); in groups, an existing message in this room.')]
 
 
-class IncomingSource(RoomSource):
-    incoming: Flag
+class UnreadSource(Empty):
+    """Only mail still unread. Optionally restrict to replies to one of your messages."""
+    kind: Literal['unread']
+    room_id: Identifier
+    after: Anchor
     reply_to_id: NotRequired[Identifier]
 
 
-class SpaceSource(Empty):
+class SpaceSource(Timeline):
+    kind: Literal['space']
     space_id: Identifier
-    after: Anchor
     joined_version: Annotated[Positive, Field(le=MAX_G)]
 
+
+class DiscussionSource(Empty):
+    """Latest outstanding discussion notice."""
+    kind: Literal['discussion']
+    after: Anchor
+
+
+class DMSource(Empty):
+    """Page new unread DMs outside explicit rooms. Resume with the batch's after, not a room's message_id."""
+    kind: Literal['dms']
+    after: Anchor
+
+
+class DMStateSource(Empty):
+    """Observe the whole unread DM queue, including removals. Compare with attention.dm_state or the last event."""
+    kind: Literal['dm_state']
+    state: Literal['start'] | Digest
+
+
+WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource | TaskSource | DiscussionSource |
+                       DMSource | DMStateSource, Field(discriminator='kind')]
 
 class TaskAnchor(Empty):
     task_id: Identifier
@@ -522,11 +556,12 @@ def distinct_sources(sources):
         if isinstance(source, str):
             identity = source
         else:
-            identity = next((k, source[k]) for k in ('task_id', 'room_id', 'space_id') if k in source)
+            identity = next(((k, source[k]) for k in ('task_id', 'room_id', 'space_id') if k in source), source.get('kind'))
         if identity in seen:
             raise ValueError('choose distinct sources')
         seen.add(identity)
     return sources
+
 
 class Positions(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
@@ -536,42 +571,22 @@ class Positions(ReadOptions):
     _distinct = field_validator('baseline')(distinct_sources)
 
 
-WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'dm_state', 'discussion_after')
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra={
-    'anyOf': [{'required': [name]} for name in WAIT_TARGETS],
-    'dependentRequired': {'discussion_after': ['latest_incoming']},
-})
-class WaitTargets(ReadOptions, total=False):
-    sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
-    public_after: Anchor
-    dm_after: Annotated[Anchor, Field(description='New unread DMs excluding explicit rooms. Resume with next_dm_after.')]
-    dm_state: Annotated[Literal['start'] | Digest, Field(description='Observe the whole unread DM queue, including removals. Copy the returned dm_state for the next observation.')]
-    discussion_after: Anchor
+class WaitTargets(ReadOptions):
+    sources: Annotated[list[WaitSource], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
 
     _distinct = field_validator('sources')(distinct_sources)
 
-    @model_validator(mode='after')
-    def check_targets(self):
-        if not any(name in self for name in WAIT_TARGETS):
-            raise ValueError('choose at least one wait target')
-        if 'discussion_after' in self and 'latest_incoming' not in self:
-            raise ValueError('discussion_after requires latest_incoming')
-        return self
-
 
 class WaitPoll(WaitTargets):
-    """Wait for a change. Zero seconds checks now; latest_incoming coalesces notifications."""
+    """Wait for changes. Only a single room can also report conversation updates."""
     timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
-    latest_incoming: NotRequired[Flag]
     progress_after: NotRequired[Literal['start'] | Digest]
     watch_resolution: NotRequired[Flag]
 
     @model_validator(mode='after')
     def single_conversation(self):
         if 'progress_after' in self or 'watch_resolution' in self:
-            sources = self.get('sources', [])
+            sources = self['sources']
             if len(sources) != 1 or 'room_id' not in sources[0]:
                 raise ValueError('choose one room for conversation updates')
         return self
@@ -584,7 +599,6 @@ class Progress(RoomAnchor):
 
 class Snapshot(WaitTargets):
     """Check now and include a chat snapshot if anything changed."""
-    latest_incoming: Flag
 
 
 class SnapshotWithContext(Snapshot, Context):

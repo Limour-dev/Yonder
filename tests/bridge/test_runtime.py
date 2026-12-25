@@ -175,10 +175,14 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_wait_respects_published_limit(self):
         client = Mock(spec=Client)
-        client.call.return_value = {'events': [], 'next_dm_after': 'm'}
+        client.call.return_value = {'status': 'timeout', 'events': []}
         with patch('bridge.client.WAIT_SECONDS', 17):
             self.assertEqual(await Client.wait(client, 'm'), ([], 'm'))
-            client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
+            source = {'kind': 'dms', 'after': 'm'}
+            client.call.assert_awaited_once_with('wait', {'sources': [source], 'timeout_seconds': 17})
+        items = [dict(kind='dm', room_id='room', message_id='letter')]
+        client.call.return_value = dict(status='changed', events=[dict(kind='dms', items=items, after='cursor')])
+        self.assertEqual(await Client.wait(client, 'm'), (items, 'cursor'))
 
     async def test_deferred_room_has_a_local_retry_deadline(self):
         turn = runtime._Conversation()

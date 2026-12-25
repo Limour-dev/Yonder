@@ -107,7 +107,9 @@ class Contract(unittest.TestCase):
         rejected(f'header for {name}'.encode())
         write['parameters'] = params
         if target.name == 'api.py':
-            models[poll.split('/')[-1]]['properties'].pop('dm_after')
+            sources = models[poll.split('/')[-1]]['properties']['sources']['items']
+            dm = sources['discriminator']['mapping']['dms']
+            models[dm.split('/')[-1]]['properties'].pop('after')
             rejected(b'unsupported request for wait')
             return
         self.assertIn('^changed$', target.read_text())

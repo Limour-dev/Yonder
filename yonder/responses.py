@@ -434,15 +434,11 @@ class ChatOverview(Projection):
 
 
 class MessagePosition(Empty):
-    message_id: ID | None
+    after: Literal['start'] | ID
 
 
 class SpacePosition(MessagePosition):
     joined_version: int
-
-
-class DiscussionPosition(Empty):
-    post_id: ID | None
 
 
 class TaskPosition(Empty):
@@ -480,8 +476,28 @@ class TaskEvent(TaskPosition):
     task_id: ID
 
 
-Position = MessagePosition | SpacePosition | DiscussionPosition | TaskPosition
-Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent, Field(discriminator='kind')]
+Position = MessagePosition | SpacePosition | TaskPosition
+
+
+class DMDelivery(Empty):
+    kind: Literal['dm']
+    room_id: ID
+    message_id: ID
+
+
+class DMBatch(Empty):
+    kind: Literal['dms']
+    after: ID
+    items: Annotated[list[DMDelivery], Field(min_length=1)]
+
+
+class DMStateEvent(Empty):
+    kind: Literal['dm_state']
+    state: Digest
+
+
+Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent | DMBatch | DMStateEvent,
+                  Field(discriminator='kind')]
 
 
 class ProgressNote(Empty):
@@ -504,8 +520,6 @@ class Positions(Read):
 class Changes(Read):
     member_id: ID
     events: list[Event]
-    next_dm_after: NotRequired[Literal['start'] | ID]
-    dm_state: NotRequired[Digest]
 
 
 class Wait(Changes):

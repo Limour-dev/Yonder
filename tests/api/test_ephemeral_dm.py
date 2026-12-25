@@ -61,9 +61,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.b, 'pending-mail', kind='dm')['items'], [dict(
             room_id=first['room_id'], kind='dm', unread=1, first_message_id=second['message_id'],
             latest_message_id=second['message_id'])])
-        for source in ({}, {'incoming': True}):
+        for kind in ('room', 'unread'):
             resumed = self.live(self.b, 'wait', timeout_seconds=0, sources=[dict(
-                room_id=first['room_id'], after=first['message_id'], **source)])
+                kind=kind, room_id=first['room_id'], after=first['message_id'])])
             self.assertEqual(resumed['events'][0]['message_id'], second['message_id'])
         await self.write(self.b, 'read-chat', room_id=first['room_id'], message_ids=[second['message_id']])
         self.assertEqual(self.live(self.b, 'pending-mail')['items'], [])
@@ -171,7 +171,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         old = await self.write(self.a, 'dm', member_id=self.peer, body='first')
         room = dict(room_id=old['room_id'])
         await self.write(self.a, 'resolve-chat', **room, message_id=old['message_id'])
-        query = dict(timeout_seconds=0, sources=[dict(**room, after=old['message_id'])], watch_resolution=True)
+        query = dict(timeout_seconds=0, sources=[dict(**room, kind='room', after=old['message_id'])], watch_resolution=True)
         self.assertEqual(self.live(self.a, 'wait', **query)['status'], 'resolved')
         await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
         await self.write(self.b, 'send', **room, body='reopen')
@@ -233,10 +233,11 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(receipt['retention'], 'temporary')
         self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'][0]['summary'], 'joint')
         state = self.live(self.b, 'attention')['dm_state']
-        self.assertEqual(self.live(self.b, 'wait', dm_state=state, timeout_seconds=0)['status'], 'timeout')
+        sources = [dict(kind='dm_state', state=state)]
+        self.assertEqual(self.live(self.b, 'wait', sources=sources, timeout_seconds=0)['status'], 'timeout')
         self.now = '2030-01-03T04:00:00.000+00:00'
         await self.writer.run(expire_due)
-        change = self.live(self.b, 'snapshot', dm_state=state, latest_incoming=True)
+        change = self.live(self.b, 'snapshot', sources=sources)
         self.assertEqual(change['status'], 'changed')
         self.assertEqual(change['chat']['unread']['dm'], 0)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
