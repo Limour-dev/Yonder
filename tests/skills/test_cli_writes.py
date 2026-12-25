@@ -25,6 +25,11 @@ class Writes(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'inv')['member_id']
         self.state = self.root / 'A' / 'writes.sqlite3'
 
+    def test_sampling_is_not_limited_by_the_display_page(self):
+        for count in ('6', '20'):
+            self.skill('A', 'list', '--sample', count)
+            self.cli('A', '--brief', 'list', '--sample', count)
+
     def invoke(self, *args, body=b'', after_output=None):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
         options.pop('view')
@@ -49,6 +54,14 @@ class Writes(SkillCase):
         self.assertNotIn('retry', error)
         self.assertEqual(len(sent), 1)
         return sent[0]
+
+    def test_uncertain_timeout_keeps_the_original_key(self):
+        gift = ('gift', self.b, '--amount', '17')
+        with patch.object(client_rpc, 'send', return_value=(408, dict(error='timeout', recovery='retry', outcome='unknown'))) as send:
+            self.assertEqual(self.invoke(*gift)[0], 408)
+            self.assertEqual(self.invoke(*gift)[0], 408)
+            first, retry = send.call_args_list
+            self.assertEqual(first.args[-3:], retry.args[-3:])  # operation, input and key, not the new client instance
 
     def test_malformed_success_does_not_release_intent(self):
         gift = ('gift', self.b, '--amount', '17')

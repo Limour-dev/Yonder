@@ -6,7 +6,7 @@ from . import fund, opportunities
 from .common import deadline_after, encode
 from .outages import tick
 from .store import transfer
-from .task_state import WEEK
+from .task_state import REOPEN_SECONDS
 from .transaction import Source
 
 
@@ -95,7 +95,7 @@ def reopen(db, row, event, now, start):
     # Count from the execution end or final ruling deadline, not a late scan.
     # A take ending exactly on day 30 fits. Use an exclusive millisecond cutoff.
     latest = terms['execution_until'] - terms['duration_seconds'] * 1000
-    terms['open_until'] = min(deadline_after(start, WEEK), latest + 1)
+    terms['open_until'] = min(deadline_after(start, REOPEN_SECONDS), latest + 1)
     refund = row['deposit_g']
     if refund:
         transfer(db, event, 'return', attempt, attempt, row['worker'], refund)

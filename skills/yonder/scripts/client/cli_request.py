@@ -80,10 +80,3 @@ def invitation(raw):
 
 def join(name, code):
     return {'name': name, 'invite': code} if name.strip() else {'invite': code}
-
-
-def compact_lobby(action, data, compact):
-    # Omit exploration, never the caller's queues. An explicit public preview is still allowed.
-    if action == 'lobby' and compact:
-        return {'chat_limit': 0, **data}
-    return data

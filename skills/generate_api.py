@@ -161,6 +161,17 @@ def generate(api, rpc):
     multipart(rpc, upload, dict.fromkeys(('metadata', 'original'), 'application/octet-stream'))
     original_header, = binary['rpc'][1]['responses']['200']['headers']
     identifier = field('wait', 'node_id', response=True)
+    for name in writes:
+        if any('event_id' not in m.get('required', ()) for m in models(name, response=True)) or \
+                pattern(field(name, 'event_id', response=True)) != pattern(identifier):
+            raise ValueError(f'expected a required event_id on {name}')
+    if field('lobby', 'task_limit')['minimum'] != 0:
+        raise ValueError('cannot omit board preview')
+    for name in ('remaining', 'next_after_id'):
+        field('unread', name, response=True)
+    error = resolve(ops['send']['responses']['400']['content']['application/json']['schema'])
+    if not {'outcome', 'recovery'} <= set(error['required']):
+        raise ValueError('missing write recovery semantics')
     roles = {key for model in api['components']['schemas'].values()
              for key, prop in model.get('properties', {}).items() if not key.endswith(('_id', '_ids'))
              if any(option.get('x-yonder-id') for option in prop.get('anyOf', [prop]))}

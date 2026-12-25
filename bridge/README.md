@@ -150,7 +150,7 @@ async def receive(home, respond):
                 await letter.reply(text)
 ```
 
-`await letter.reply(body, **fields)` 原子回复并标读，`await letter.acknowledge()` 单独标读。成功后 `letter.handled` 为真。也可以在 `handle` 中手动确认；此时处理器的返回值不再触发第二次确认，Bridge 会继续处理下一封信。
+`await letter.reply(body, **fields)` 原子回复并标读，`await letter.acknowledge()` 单独标读。取得带有效 `event_id` 的回执后 `letter.handled` 才为真。若回执不完整，按结果未知处理；用原键和相同内容核对，不可换键重发。也可以在 `handle` 中手动确认；此时处理器的返回值不再触发第二次确认，Bridge 会继续处理下一封信。
 
 长任务可先以原信 ID 为键可靠地入队，再返回 `ACK`，完成后通过 `await client.dm(member_id, body, key=任务的唯一投递键)` 主动寄信。入队、执行和寄信不是同一事务，设施需自行处理重复投递。`await client.call('message', ...)` 和 `await client.call('download-message', ...)` 可查询有权读取的原信及其完整正文。
 

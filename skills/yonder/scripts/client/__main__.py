@@ -122,8 +122,11 @@ def execute(data, view, after_output, text_output, resources):
     page = None
 
     def send(identity, action, data, key, **options):
-        payload = cli_request.compact_lobby(action, data, compact)
-        return client_rpc.send(port, origin, public, identity, action, payload, key, **options)
+        if action == 'lobby' and (business or compact):
+            data = {'task_limit': 0, **data}
+            if compact:
+                data.setdefault('chat_limit', 0)
+        return client_rpc.send(port, origin, public, identity, action, data, key, **options)
 
     if member:
         refs = brief.References(home, member, endpoint)
@@ -418,7 +421,8 @@ def execute(data, view, after_output, text_output, resources):
                                    reason=err.reason, hint='原件未收全，未标读；原命令续等')
                 except (KeyError, TypeError, ValueError, RecursionError):
                     return wait_client.INVALID
-                event['mail'] = dict(room=page_data['room'], items=page_data['items'], auto_read=True)
+                event['mail'] = dict(room=page_data['room'], items=page_data['items'], auto_read=True,
+                                     remaining=page_data['remaining'], next_after_id=page_data['next_after_id'])
         if after_output is None:
             for commit in callbacks:
                 commit()
@@ -436,7 +440,7 @@ def execute(data, view, after_output, text_output, resources):
     if 'before' in data and data['before'] is None:
         del data['before']
     if (compact or business) and (page or action in ('discussion-unread', 'situation')):
-        data.setdefault('page_size', 5)
+        data.setdefault('page_size', data.get('sample', 5))
     return finish(send(member, action, data, key))
 
 

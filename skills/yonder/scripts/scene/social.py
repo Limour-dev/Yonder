@@ -140,8 +140,10 @@ def letter(item):
 def unread(r):
     room, items = r['room'], r['items']
     code = room['room_id']
+    if r.get('skipped'):
+        yield f"前面还有 {r['skipped']} 条未读。回到 unread {code} --peek"
     if not items:
-        yield f'{code}　暂无未读'
+        yield f'{code}　此后暂无未读' if r.get('skipped') else f'{code}　暂无未读'
         return
     mode = '输出成功后自动标读本页' if r.get('auto_read') else '只查看，不标读'
     yield f"{code} · 未读 {room['unread']} · {mode}"
@@ -154,8 +156,9 @@ def unread(r):
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 read-chat {code} {ids}'
-    if r.get('more') or room['unread'] > len(items):
-        yield f'后面还有未读。标读本页后续读 unread {code}'
+    if r.get('next_after_id'):
+        peek = '' if r.get('auto_read') else ' --peek'
+        yield f"另有未读 {r['remaining']} 条。续看 unread {code} --after {r['next_after_id']}{peek}"
 
 
 def context(r):

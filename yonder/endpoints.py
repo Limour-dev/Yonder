@@ -37,19 +37,7 @@ def preflight(reader, member, action, data):
         access.authorize(call)
         if mailbox.receipt(db, (actor, codes.ACTION[action], member.key)) is None:
             access.check_write(call)
-        # Retention can change until the transaction commits. Only an immutable
-        # non-DM audience is safe to spool on disk. A live reply may have no main row.
-        private = action == 'dm'
-        if action == 'send':
-            if 'room_id' in data:
-                room = int(data['room_id'], 16)
-                known = db.execute('SELECT kind FROM rooms WHERE id=?', (room,)).fetchone()
-            else:
-                mid = int(data['reply_to_id'], 16)
-                known = db.execute('SELECT r.kind FROM messages m JOIN rooms r ON r.id=m.room_id WHERE m.message_id=?',
-                                   (mid,)).fetchone()
-            private = not known or known[0] == 1
-        return actor, private
+        return actor, mailbox.private_upload(db, action, data)
 
 
 async def signature(auth, nonce, action, data, key):

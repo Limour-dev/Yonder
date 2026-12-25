@@ -3,22 +3,11 @@
 import json
 from random import Random
 
-from . import arbitration, attempts, disputes, economy, jury_pool, names, opportunities, originals, statements
+from . import arbitration, attempts, contracts, disputes, economy, jury_pool, names, opportunities, originals, statements
 from .common import page_cursor
-from .opportunities import eligible, open_clock_ok, priority_active
 from .outages import tick
 from .parameters import MAX_TERM_SECONDS, page_size
-from .settlement import license_beneficiary
-from .task_state import execution_clock_ok, next_extension, visible_task, windows
-
-
-
-def eligibility_status(db, actor, row, terms, now, limit):
-    pending = row['state'] == 'open'
-    return {'eligible_to_take': pending and row['deposit_g'] <= limit and eligible(db, actor, row, terms, now),
-            'can_cancel': actor == row['publisher'] and bool(row['cancellable']),
-            'can_decline_priority': (pending and priority_active(db, terms, now)
-                                     and actor == terms['member_filter']['target_member_id'])}
+from .task_state import execution_clock_ok, next_extension, open_actions, visible_task
 
 
 def task_page(db, actor, action, data, now, funds):
@@ -117,9 +106,7 @@ def task_items(db, actor, action, data, now, funds, labels):
     for row in db.execute(sql + ' ORDER BY ' + order, params):
         item = dict(row)
         terms = json.loads(item.pop('terms'))
-        item.update(eligibility_status(db, actor, item, terms, now, limit))
-        if item['state'] == 'open' and not open_clock_ok(db, item, terms, now):
-            item.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
+        item.update(open_actions(db, actor, item, terms, now, limit))
         # Apply live priority and member filters before counting even the lookahead row.
         if action == 'list' and not parent:
             if not item['eligible_to_take'] or not labels.allows(terms):
@@ -146,47 +133,6 @@ def task_items(db, actor, action, data, now, funds, labels):
 
 
 
-def contract_details(db, row):
-    """Expand this version for review. Never apply publication defaults on read."""
-    terms = json.loads(row['terms'])
-    initial = terms.pop('initial_reward_g')
-    terms['license_rule'] = dict(**license_beneficiary(db, row['publisher'], terms),
-                                 rule='paid-delivery-v1', rights='nonexclusive_use',
-                                 before_payment='verification_and_evidence_only',
-                                 full_performance='whole_delivery', settlement_or_partial='listed_items_only',
-                                 publication_and_sublicense=False)
-    terms.update(
-        window_rule='exclusive-window-v1', **windows(),
-        non_delivery='refund_without_fault_v1',
-        currency='G', delivery='text', rights='nonexclusive_use',
-        contract_visibility='members', delivery_visibility='parties',
-        acceptance='manual_before_review_until_else_automatic_case',
-        release='pay_reward_and_return_deposit_on_accept',
-        deadline='exclusive_from_take_utc', timeout='return_deposit_without_fault',
-        downtime='verified_outages_excluded', timer_stops='on_submit',
-        cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
-                          no_reopen='refund_all_including_deposit', refund='full_by_source'),
-        abandon=dict(when='working_before_deadline', requires='nonblank_text',
-                     visibility='publisher_and_attempt_worker', refund='return_deposit_without_fault'),
-        extension=dict(when='working_before_deadline', period='append_agreed_seconds_to_deadline',
-                       release='other_party_confirms_latest_offer_id_and_seconds'),
-        subcontract=False)
-    if terms.pop('allow_subcontract'):
-        terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
-                                    funding='worker_wallet', link_visibility='members',
-                                    settlement='independent', parent_responsibility='unchanged')
-    terms['dispute'] = dict(
-        max_publisher_refund_g=initial, allocation_rule='dispute-sources-v1', fallback_refund_g=initial,
-        when='submitted_before_review_until', who='either_party', requires='nonblank_plaintext',
-        visibility='publisher_and_attempt_worker', release='other_party_confirms_latest_offer_id_refund_and_ordered_license_items',
-        worker='remaining_initial_and_deposit',
-        extras='pay_only_on_full_performance_award_else_return_by_source',
-        no_agreement='return_by_source_unless_awarded',
-        fallback_seconds=terms.pop('fallback_seconds'))
-    arbitration.describe(terms)
-    return terms
-
-
 def add_closing(db, actor, result, signed):
     closing = attempts.closing(db, actor, result, signed)
     result['closing'] = closing
@@ -211,7 +157,7 @@ def query(call):
         result = dict(row)
         event = result.pop('publication_id')
         size = result.pop('criteria_bytes')
-        result['terms'] = contract_details(db, row)
+        result['terms'] = contracts.details(db, row)
         notes = result['terms'].pop('communication', {})
         fields = {}
         start = 0
@@ -247,15 +193,10 @@ def query(call):
             if row[role]:
                 result[role + '_name'] = names.display(db, row[role], now)
         limit = opportunities.deposit_limit(db, actor, now, funds) if row['state'] == 'open' else 0
-        result.update(eligibility_status(db, actor, row, result['terms'], now, limit))
-        result['sponsorship_open'] = False
+        terms = result['terms']
+        result.update(open_actions(db, actor, row, terms, now, limit, sponsor=economy.sponsorship_open))
         if row['state'] == 'open':
-            ready = jury_pool.sufficient(db, row['task_id'], row['publisher'], result['terms'], actor)
-            result['jury_ready'] = ready
-            if open_clock_ok(db, row, result['terms'], now):
-                result['sponsorship_open'] = economy.sponsorship_open(db, actor, row, result['terms'])
-            else:
-                result.update(eligible_to_take=False, can_cancel=False, can_decline_priority=False)
+            result['jury_ready'] = jury_pool.sufficient(db, row['task_id'], row['publisher'], terms, actor)
         result['pending_timeout'] = row['state'] == 'working' and tick(db, now) >= row['deadline_at']
         executing = (row['state'] == 'working' and not result['pending_timeout'] and execution_clock_ok(db, row, now))
         result['can_abandon'] = executing and actor == row['worker']

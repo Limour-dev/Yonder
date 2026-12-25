@@ -182,6 +182,67 @@ def decide(db, record, publish):
         db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (record,))
 
 
+def acknowledge(db, actor, room, ids):
+    room_id = room['room_id']
+    # Validate the whole selection before changing either store. Already read
+    # or withdrawn envelopes are harmless; missing and outgoing IDs are not.
+    selected = json.dumps(ids)
+    count, = db.execute('''SELECT count(*) FROM json_each(?) j JOIN messages m ON m.message_id=j.value
+                           WHERE m.room_id=? AND m.sender<>?''', (selected, room_id, actor)).fetchone()
+    if count != len(ids):
+        raise Problem('unread_changed', 'refresh the conversation and confirm incoming IDs', 409)
+    stores = ('main', 'live') if db.mailbox else ('main',)
+    for store in stores:
+        db.execute(f'''INSERT OR IGNORE INTO {store}.read_marks
+                       SELECT m.message_id,? FROM json_each(?) j JOIN {store}.messages m ON m.message_id=j.value
+                       WHERE m.seq>?''', (actor, selected, room['read_seq']))
+    # Fold sparse marks into the continuous position, stopping at the first
+    # outstanding delivery. Muted group traffic is not a delivery.
+    gap, = db.execute('SELECT min(seq) FROM unread_mail WHERE room_id=? AND member_id=?', (room_id, actor)).fetchone()
+    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM messages m JOIN read_marks a USING(message_id)
+                            WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
+                         (room['read_seq'], room_id, actor, room['read_seq'], gap or (1 << 63) - 1)).fetchone()
+    if cursor > room['read_seq']:
+        db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?', (cursor, room_id, actor))
+        for store in stores:
+            db.execute(f'''DELETE FROM {store}.read_marks WHERE member_id=? AND message_id IN (
+                           SELECT message_id FROM {store}.messages WHERE room_id=? AND seq>? AND seq<=?)''',
+                       (actor, room_id, room['read_seq'], cursor))
+    db.changed(Source.UNREAD, actor)
+    return cursor
+
+
+def private_upload(db, action, data):
+    """Spool only immutable non-DM audiences. Preferences can change before commit."""
+    if action != 'send':
+        return action == 'dm'
+    if 'room_id' in data:
+        known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
+    else:
+        known = db.execute('''SELECT r.kind FROM messages m JOIN rooms r ON r.id=m.room_id
+                              WHERE m.message_id=?''', (int(data['reply_to_id'], 16),)).fetchone()
+    return not known or known[0] == 1
+
+
+def original_store(db, event):
+    if db.mailbox and db.execute('SELECT 1 FROM live.messages WHERE message_id=?', (event,)).fetchone():
+        return db.mailbox
+
+
+def original_block(db, uri, event, offset):
+    if uri:
+        db.execute('ATTACH DATABASE ? AS live', (uri,))
+    schema = 'live' if uri else 'main'
+    return db.execute(f'SELECT content FROM {schema}.originals WHERE event_id=? AND offset=?',
+                      (event, offset)).fetchone()
+
+
+def append_original(db, event, offset, raw):
+    if db.schema == 'live' and offset + len(raw) > db.mailbox_bytes:
+        raise Problem(*FULL)
+    db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,?,?)', (event, offset, raw))
+
+
 def start(db):
     uri = f'file:/yonder-{secrets.token_hex(16)}?vfs=memdb'
     attach(db, uri, initialize=True)

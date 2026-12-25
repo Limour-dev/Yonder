@@ -239,10 +239,14 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
             after_output.append(clear)
         if resumed:
             result['resumed'] = True
-    elif 400 <= status < 500:
+    elif result.get('recovery') == 'key_conflict':
+        # Never turn a conflicting key into a second independent write.
+        return status, result
+    elif (400 <= status < 500 and status != 408 and result.get('outcome') != 'unknown'
+          and result.get('recovery') not in ('retry', 'unavailable')):
         # A re-authentication failure cannot rule out an earlier commit. A stale
         # version rejected after server receipt lookup can release the old guard.
-        stale = missing and result.get('error') in ('state_changed', 'space_changed')
+        stale = missing and result.get('recovery') == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
         clear(exclusive=not stale, stale=stale)
         if action == 'take' and result.get('error') == 'state_changed':
             result['hint'] = 'review show TASK_ID again before signing a new version'

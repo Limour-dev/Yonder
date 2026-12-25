@@ -1,5 +1,7 @@
 """Shared domain bounds and read budgets. None limits the length of an original."""
 MAX_TERM_SECONDS = 2**31 - 1
+DEFAULT_DURATION = 86400
+ATTEMPT_LIMIT = 7 * 86400
 REVIEW_LIMIT = 3 * 86400
 MAX_LONG_POLL_SECONDS = 2**31 - 1
 

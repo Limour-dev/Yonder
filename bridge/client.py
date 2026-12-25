@@ -2,13 +2,14 @@
 from base64 import b64encode
 import json
 import os
+import re
 from secrets import token_hex
 from urllib.parse import urlsplit
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from .api import DOMAIN, PATHS, SCHEME, WAIT_SECONDS
+from .api import DOMAIN, ID_PATTERN, PATHS, SCHEME, WAIT_SECONDS, WRITES
 
 
 def encode(value):
@@ -56,19 +57,22 @@ class Rejected(Exception):
         self.status = status
         self.code = error.get('error', 'unexpected response')
         self.recovery = error.get('recovery')
+        self.outcome = error.get('outcome')
         super().__init__(f'{operation}: HTTP {status} {self.code}')
 
     @property
     def reason(self):
         if self.status == 401:
             return 'authenticate'
+        if self.outcome == 'unknown':
+            return 'retry'
         if self.recovery is not None:
             return self.recovery
         # Intermediaries can reject a request before it reaches the guild.
         if self.status >= 500 or self.status in (408, 429):
             return 'retry'
         if self.status == 404 and self.code == 'not_found':
-            return 'missing'
+            return 'refresh'
         return 'correct_input' if self.status in (400, 409, 413, 422) else 'unknown'
 
 
@@ -155,4 +159,14 @@ class Client:
             raise Rejected(operation, response.status_code, error if isinstance(error, dict) else {})
         if operation.startswith('download-'):
             return response.content.decode()
-        return response.json()
+        try:
+            result = response.json()
+        except (ValueError, RecursionError):
+            raise TransportError(f'{operation}: malformed response') from None
+        if not isinstance(result, dict):
+            raise TransportError(f'{operation}: expected an object')
+        if operation in WRITES:
+            event = result.get('event_id')
+            if 'error' in result or not isinstance(event, str) or not re.fullmatch(ID_PATTERN, event) or not int(event, 16):
+                raise TransportError(f'{operation}: invalid receipt; outcome unknown, retry identical input and key')
+        return result

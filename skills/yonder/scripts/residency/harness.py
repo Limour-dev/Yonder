@@ -136,16 +136,19 @@ def mail(result, me):
         items = []
         remaining = context['room']['unread']
         budget = 12288
+        delivery = dict(room_id=context['room']['room_id'], items=items)
         for message in context['items']:
             item = {k: message[k] for k in ('message_id', 'message_code', 'sender', 'my_reply_id', 'reply_to_id', 'body')
                     if k in message}
-            budget -= len(json.dumps(item, ensure_ascii=False).encode())
-            if budget < 0:
+            size = len(json.dumps(item, ensure_ascii=False).encode()) if isinstance(item['body'], str) else None
+            if size is None or size > budget:
+                # Keep the first omitted letter actionable without counting it as delivered.
+                delivery['next_message_id'] = item['message_id']
                 break
+            budget -= size
             items.append(item)
             remaining -= 1
-        result['context'] = dict(room_id=context['room']['room_id'], items=items, remaining=remaining,
-                                 unread_ids=[item['message_id'] for item in items])
+        result['context'] = delivery | dict(remaining=remaining, unread_ids=[item['message_id'] for item in items])
 
 
 def initial_input(options, cfg, data):

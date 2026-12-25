@@ -20,8 +20,8 @@ def volunteering(db, actor):
     return bool(choice and choice[0] == 22)
 
 
-def describe(terms):
-    terms['arbitration'] = dict(
+def rules():
+    return dict(
         draw='volunteer-pool-v1', appeal_seconds=APPEAL_SECONDS, vote='whole-delivery-v1',
         when='automatic_on_dispute_or_review_expiry', consent='volunteers_at_draw',
         evidence='plaintext_submission_objection_and_on_appeal_appeal_reason', recusal='any_pending_seat',
@@ -35,7 +35,6 @@ def describe(terms):
         on_appeal='fallback_seconds_from_appeal_uphold_initial_unless_new_majority',
         replacement='redraw_on_recusal', shortage='no_partial_panel', conflicts='entire_task_tree',
         signing='shortage_allowed_completed_work_may_go_unpaid')
-    terms['delivery_visibility'] = terms['dispute']['visibility'] = 'parties_and_pending_jurors_on_escalation'
 
 
 def seat(db, attempt, case, members):

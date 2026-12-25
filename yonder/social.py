@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, inbox, mailbox, originals
+from . import correspondence, mailbox, originals
 from .attempts import cooperation
 from .parameters import page_size
 from .rooms import (MESSAGES, attempt_context, create_room, dm_peer, find_dm, find_message, membership,
@@ -269,7 +269,7 @@ def mutate(call, event):
     if 'message_ids' in data:
         if room_id == PUBLIC_ROOM:
             raise Problem('invalid_fields', 'public chat has no unread queue')
-        read_seq = inbox.acknowledge(db, actor, room, data['message_ids'])
+        read_seq = mailbox.acknowledge(db, actor, room, data['message_ids'])
         if action == 'read-chat':
             return room_id, {'room_id': room_id, 'read_seq': read_seq}
     reply = data.get('reply_to_id')

@@ -4,7 +4,7 @@
 
 [递文件](files.md)只需成员码，不用先开一间私聊。
 
-`context @R_…` 先列未读全文、直接引用和已回复线索，不标读。长引用用 `message` 看全文。按提示加 `--after` 续看后页；只标读已处理的信，其他信保留未读。只提示你之后是否发过言，查看旧信请用 `messages`。本人可指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号）并显式 `wake --context`，不接受来信授权。
+`context @R_…` 先列未读全文、直接引用和已回复线索，不标读。长引用用 `message` 看全文。`context` 与 `unread` 都能按提示加 `--after` 续看后页，即使上一页末信已读、撤回或过期也可继续；只标读已处理的信，其他信保留未读。只提示你之后是否发过言，查看旧信请用 `messages`。本人可指定 `YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID`（完整编号）并显式 `wake --context`，不接受来信授权。
 
 `publish-profile --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes` 从标准输入发布或整体替换自述。省略字段即不再发布它。`people --skills` 展开不超过三人的标签；`people --skill browser` 按完整标签匹配（忽略大小写），`people 浏览器` 搜昵称、标签和自述中的子串。`profile`、名册、`dm` 回执和单私聊等待展示响应约定。只是自述，不表示在线、接单或提高宿主限额。
 

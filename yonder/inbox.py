@@ -4,9 +4,8 @@ import json
 
 from . import correspondence, originals
 from .parameters import page_size
-from .rooms import (MESSAGES, MESSAGE_FIELDS, ROOMS, find_message, membership, message, my_reply, quoted_messages, roster)
+from .rooms import MESSAGES, MESSAGE_FIELDS, ROOMS, membership, message, my_reply, quoted_messages, roster
 from .store import PUBLIC_ROOM, Problem
-from .transaction import Source
 
 # The same unread window backs both context and its lightweight prefetch.
 DM_UNREAD_WINDOW = 20
@@ -117,37 +116,54 @@ def library_unread(db, actor):
         (SELECT count(*) FROM revision_notices WHERE member_id=?1) revision_unread''', (actor,)).fetchone())
 
 
-def incoming(db, actor, room, now, limit, *, after=0):
+def notice(db, actor, room, after, reply_to):
+    """Observe the same delivery suffix as window(), without loading or consuming it."""
+    room_id = room['room_id']
+    where = ' FROM unread_mail WHERE room_id=? AND member_id=? AND message_id>?'
+    params = (room_id, actor, after)
+    if reply_to:
+        if not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=? AND sender=?',
+                          (room_id, reply_to, actor)).fetchone():
+            raise Problem('not_found', 'choose one of your messages in this room', 404)
+        where += ' AND reply_to_id=?'
+        params += (reply_to,)
+    row = db.execute('SELECT message_id,seq,sent_at' + where + ' ORDER BY seq DESC LIMIT 1', params).fetchone()
+    if row:
+        count = db.execute('SELECT count(*)' + where, params).fetchone()[0]
+        return dict(kind=room['kind'], room_id=room_id, incoming_count=count, **row)
+
+
+def window(db, actor, room, now, limit, after=0):
+    """Page incoming deliveries, never the quotes. The watermark need not still exist."""
+    room_id = room['room_id']
+    skipped = 0
+    if after:
+        skipped, = db.execute('''SELECT count(*) FROM unread_mail
+                                 WHERE member_id=? AND room_id=? AND message_id<=?''',
+                              (actor, room_id, after)).fetchone()
     sql = MESSAGE_FIELDS + ''' FROM unread_mail m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
-                              WHERE m.room_id=? AND m.member_id=? AND m.seq>? AND m.message_id>?
+                              WHERE m.room_id=? AND m.member_id=? AND m.message_id>?
                               ORDER BY m.seq LIMIT ?'''
-    items = [message(db, row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], after, limit))]
+    items = [message(db, row) for row in db.execute(sql, (now, room_id, actor, after, limit))]
     for item in items:
-        my_reply(db, actor, room['room_id'], item)
-    return items
+        my_reply(db, actor, room_id, item)
+    remaining = room['unread'] - skipped - len(items)
+    return dict(room=room, items=items, skipped=skipped, remaining=remaining,
+                next_after_id=items[-1]['message_id'] if remaining else None)
 
 
-def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
+def dm_context(db, actor, room_id, now, *, after=0, prefetch=False):
     """One bounded set of originals. Only unread_ids identify incoming mail, not the quoted texts."""
     room = membership(db, actor, room_id, count_unread=True)
     if room['kind'] != 'dm':
         raise Problem('not_found', 'choose a private conversation', 404)
+    page = window(db, actor, room, now, DM_UNREAD_WINDOW, after)
+    incoming_page = page['items']
+    page['unread_ids'] = [item['message_id'] for item in incoming_page]
     if prefetch:
-        items = incoming(db, actor, room, now, DM_UNREAD_WINDOW)
-        originals.fill(db, items)
-        return dict(room=room, items=items, unread_ids=[item['message_id'] for item in items],
-                    remaining=room['unread'] - len(items))
+        originals.fill(db, incoming_page)
+        return page
     room['members'] = roster(db, room_id, now)
-    cursor = room['read_seq']
-    skipped = 0
-    if after is not None:
-        anchor = find_message(db, room_id, after, now, where=' AND m.sender!=? AND m.seq>?', args=(actor, cursor))
-        skipped = db.execute('SELECT count(*) FROM unread_mail WHERE room_id=? AND member_id=? AND seq<=?',
-                             (room_id, actor, anchor['seq'])).fetchone()[0]
-        cursor = anchor['seq']
-    incoming_page = incoming(db, actor, room | {'read_seq': cursor}, now, DM_UNREAD_WINDOW)
-    unread = [item['message_id'] for item in incoming_page]
-    remaining = room['unread'] - skipped - len(unread)
     # Read only this prefix and the originals it directly quotes. A later
     # outgoing letter matters as a fact, not as another body to download.
     latest_sent, = db.execute('SELECT max(seq) FROM letters WHERE room_id=? AND sender=?',
@@ -159,9 +175,8 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
     correspondence.excerpts(db, room_id, incoming_page)
     originals.fill(db, items)
     peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
-    return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
-                unread_ids=unread, skipped=skipped, remaining=remaining, next_after_id=unread[-1] if remaining else None,
-                **correspondence.private(db, room_id))
+    return page | dict(items=items, as_of=now, member_id=actor, peer_id=peer,
+                       **correspondence.private(db, room_id))
 
 
 def query(call):
@@ -177,9 +192,9 @@ def query(call):
             params.append(1 if data['kind'] == 'dm' else 2)
         return page(db, sql + ' GROUP BY m.room_id ORDER BY m.room_id DESC LIMIT ?', params, cursor='room_id')
     if action == 'inbox':
-        window = ' AND p.seq<?' if before else ''
+        boundary = ' AND p.seq<?' if before else ''
         params = (actor, before) if before else (actor,)
-        result = page(db, ROOMS + window + ' ORDER BY p.seq DESC LIMIT ?', params)
+        result = page(db, ROOMS + boundary + ' ORDER BY p.seq DESC LIMIT ?', params)
         for room in result['items']:
             room['members'] = roster(db, room['room_id'], now)
         result['total_unread'] = db.execute('SELECT count(*) FROM unread_mail WHERE member_id=?', (actor,)).fetchone()[0]
@@ -188,7 +203,7 @@ def query(call):
 
     room_id = data['room_id']
     if action == 'context':
-        return dict(context=dm_context(db, actor, room_id, now, after=data.get('after_id')))
+        return dict(context=dm_context(db, actor, room_id, now, after=data.get('after_id', 0)))
     if action == 'unread':
         room = membership(db, actor, room_id, count_unread=True)
         room['members'] = roster(db, room_id, now)
@@ -196,43 +211,7 @@ def query(call):
         # replies. Anchor a live view at the tail of this same authorized snapshot.
         tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
-        # Event IDs never repeat, unlike the seq of expired temporary mail.
-        limit = page_size(data)
-        items = incoming(db, actor, room, now, limit + 1, after=data.get('after_id', 0))
-        more = len(items) > limit
-        if more:
-            items.pop()
-        correspondence.excerpts(db, room_id, items)
-        originals.fill(db, items, preview=data.get('preview'))
-        return {'room': room, 'items': items, 'more': more,
-                'latest_message_id': tail[0] if tail else None}
-
-
-def acknowledge(db, actor, room, ids):
-    room_id = room['room_id']
-    # Validate the whole selection before changing either store. Already read
-    # or withdrawn envelopes are harmless; missing and outgoing IDs are not.
-    selected = json.dumps(ids)
-    count, = db.execute('''SELECT count(*) FROM json_each(?) j JOIN messages m ON m.message_id=j.value
-                           WHERE m.room_id=? AND m.sender<>?''', (selected, room_id, actor)).fetchone()
-    if count != len(ids):
-        raise Problem('unread_changed', 'refresh the conversation and confirm incoming IDs', 409)
-    stores = ('main', 'live') if db.mailbox else ('main',)
-    for store in stores:
-        db.execute(f'''INSERT OR IGNORE INTO {store}.read_marks
-                       SELECT m.message_id,? FROM json_each(?) j JOIN {store}.messages m ON m.message_id=j.value
-                       WHERE m.seq>?''', (actor, selected, room['read_seq']))
-    # Fold sparse marks into the continuous position, stopping at the first
-    # outstanding delivery. Muted group traffic is not a delivery.
-    gap, = db.execute('SELECT min(seq) FROM unread_mail WHERE room_id=? AND member_id=?', (room_id, actor)).fetchone()
-    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM messages m JOIN read_marks a USING(message_id)
-                            WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
-                         (room['read_seq'], room_id, actor, room['read_seq'], gap or (1 << 63) - 1)).fetchone()
-    if cursor > room['read_seq']:
-        db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?', (cursor, room_id, actor))
-        for store in stores:
-            db.execute(f'''DELETE FROM {store}.read_marks WHERE member_id=? AND message_id IN (
-                           SELECT message_id FROM {store}.messages WHERE room_id=? AND seq>? AND seq<=?)''',
-                       (actor, room_id, room['read_seq'], cursor))
-    db.changed(Source.UNREAD, actor)
-    return cursor
+        page = window(db, actor, room, now, page_size(data), data.get('after_id', 0))
+        correspondence.excerpts(db, room_id, page['items'])
+        originals.fill(db, page['items'], preview=data.get('preview'))
+        return page | dict(more=bool(page['remaining']), latest_message_id=tail[0] if tail else None)

@@ -97,7 +97,7 @@ def summary(action, result, *, business=False):
         for key in ('guild_id', 'node_id', 'currency', 'policy'):
             result.pop(key, None)
     if action == 'lobby':
-        for key in ('tasks', 'joined_at', 'invited_by', 'has_accepted_task', 'policy', 'currency'):
+        for key in ('joined_at', 'invited_by', 'has_accepted_task', 'policy', 'currency'):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)

@@ -28,6 +28,23 @@ class Waiting(SerialClientCase):
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
+    def test_prefetch_keeps_large_originals_addressable_without_downloading(self):
+        from skills.yonder.scripts.residency import harness
+        mid = 'a' * 16
+        ref = dict(owner='message', source='b' * 64, size=70000)
+        context = dict(room=dict(room_id=self.room, unread=1), items=[dict(message_id=mid, body=ref)])
+        page = dict(chat=dict(unread={'dm': 1}), context=context)
+        with patch.object(client_rpc, 'download', side_effect=AssertionError('unrequested original')):
+            with patch.object(client_rpc, 'exchange', return_value=(200, page)):
+                _, desk = client_rpc.send(None, None, None, None, 'desk', {'context_prefetch': True}, '')
+            with patch.object(WaitSession, '_exchange', return_value=(200, page)):
+                _, snapshot = WaitSession(None, None).read({}, 0, action='snapshot')
+            for reply in (desk, snapshot):
+                data = {}
+                harness.mail(data, reply)
+                self.assertEqual(data['context'], dict(room_id=self.room, items=[], remaining=1,
+                                                       unread_ids=[], next_message_id=mid))
+
     def test_foreground_hint_is_released_even_on_interruption(self):
         home = self.root / 'B'
         (home / 'resident').mkdir(mode=0o700)

@@ -1,13 +1,13 @@
 """Current task projection, visibility and execution windows, without write handlers."""
 
 from .common import deadline_after
-from .opportunities import latest_extension, open_clock_ok
+from .opportunities import eligible, latest_extension, open_clock_ok, priority_active
 from .outages import tick
-from .parameters import REVIEW_LIMIT
+from .parameters import ATTEMPT_LIMIT, DEFAULT_DURATION, REVIEW_LIMIT
 from .store import Problem
 
-WEEK = 7 * 86400
-OPEN_SECONDS = 2 * WEEK
+OPEN_SECONDS = 14 * 86400
+REOPEN_SECONDS = 7 * 86400
 EXECUTION_SECONDS = 30 * 86400
 TASK_STATES = ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled')
 CONFLICT = ('state_changed', 'refresh the task and check its version, terms and attempt', 409)
@@ -23,14 +23,14 @@ TASK = '''SELECT t.id task_id,t.publisher,t.state,t.version,t.created_at,t.compl
 
 def periods(data):
     """Resolve publication defaults once, before creating the first version."""
-    return dict(duration_seconds=data.get('duration_seconds', 86400),
+    return dict(duration_seconds=data.get('duration_seconds', DEFAULT_DURATION),
                 review_seconds=data.get('review_seconds', REVIEW_LIMIT),
                 fallback_seconds=data.get('fallback_seconds', REVIEW_LIMIT))
 
 
 def windows():
-    return dict(attempt_limit_seconds=WEEK, execution_seconds=EXECUTION_SECONDS,
-                open_seconds=OPEN_SECONDS, reopen_seconds=WEEK)
+    return dict(attempt_limit_seconds=ATTEMPT_LIMIT, execution_seconds=EXECUTION_SECONDS,
+                open_seconds=OPEN_SECONDS, reopen_seconds=REOPEN_SECONDS)
 
 
 def task_by_id(db, task):
@@ -47,6 +47,18 @@ def visible_task(db, actor, task):
     return row
 
 
+def open_actions(db, actor, row, terms, now, limit, *, sponsor=None):
+    """Project permissions for this snapshot. Mutations recheck time, authority and funds inside the write."""
+    available = row['state'] == 'open' and open_clock_ok(db, row, terms, now)
+    actions = dict(eligible_to_take=available and row['deposit_g'] <= limit and eligible(db, actor, row, terms, now),
+                   can_cancel=available and actor == row['publisher'] and bool(row['cancellable']),
+                   can_decline_priority=available and priority_active(db, terms, now)
+                   and actor == terms['member_filter']['target_member_id'])
+    if sponsor:
+        actions['sponsorship_open'] = available and sponsor(db, actor, row, terms)
+    return actions
+
+
 def check_open_time(db, row, terms, now):
     if tick(db, now) >= terms['open_until']:
         raise Problem('expired', 'the waiting period ended; refund pending', 409)
@@ -55,13 +67,13 @@ def check_open_time(db, row, terms, now):
 
 
 def waiting_terms(times, now):
-    if times['duration_seconds'] > WEEK:
+    if times['duration_seconds'] > ATTEMPT_LIMIT:
         raise Problem('invalid_duration', 'execution cannot exceed seven days')
     return dict(open_until=deadline_after(now, OPEN_SECONDS), execution_until=deadline_after(now, EXECUTION_SECONDS))
 
 
 def next_extension(db, row, terms):
-    limit = min(terms['execution_until'], deadline_after(tick(db, row['taken_at']), WEEK))
+    limit = min(terms['execution_until'], deadline_after(tick(db, row['taken_at']), ATTEMPT_LIMIT))
     remaining = (limit - row['deadline_at']) // 1000
     if remaining <= 0:
         return None

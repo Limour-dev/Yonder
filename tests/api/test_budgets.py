@@ -35,6 +35,8 @@ class Budgets(GuildTest):
             self.assertEqual(len(lobby['chat']['public']), 5)
             self.assertEqual(len(lobby['tasks']['items']), 5)
             self.assertEqual(len(desk['context']['unread_ids']), 5)
+            with patch('yonder.board.task_page', side_effect=AssertionError('unrequested board')):
+                self.assertNotIn('tasks', self.read(self.b, 'lobby', task_limit=0))
             self.now = '2030-01-16T03:04:05.000+00:00'
             self.assertEqual(self.scan(), ExpiryBatch(5, False))
 

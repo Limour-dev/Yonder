@@ -62,6 +62,16 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         letter.body = 'hello'
         self.assertIs(await protocol.reply(letter, {}, AsyncMock(), unhandled=runtime.ACK), runtime.ACK)
 
+    async def test_malformed_write_receipt_never_confirms_a_letter(self):
+        with TemporaryDirectory() as root:
+            async with Client.create_or_open(Path(root), 'https://station.test') as client:
+                letter = runtime.Letter(client, '1' * 16, {'message_id': '2' * 16}, 'hello')
+                for receipt in ({}, [], {'event_id': '0' * 16}, {'event_id': 'bad'}):
+                    responses = [httpx.Response(200, json={'challenge': 'a' * 64}), httpx.Response(200, json=receipt)]
+                    with patch.object(client._http, 'post', side_effect=responses), self.assertRaises(runtime.TransportError):
+                        await letter.reply('ok')
+                    self.assertFalse(letter.handled)
+
     async def test_manual_confirmation_advances_once_and_hold_pauses_room(self):
         client = Mock(spec=Client)
         page = {'items': [{'message_id': mid, 'body': mid} for mid in 'abcd'], 'more': True}
@@ -92,7 +102,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_once_skips_deferred_page_but_stops_at_initial_tail(self):
         client = Mock(spec=Client)
-        first = {'items': [dict(message_id='a', body='later')], 'more': True}
+        first = {'items': [dict(message_id='a', body='later')], 'next_after_id': 'a'}
         last = {'items': [dict(message_id=m, body='now') for m in ('b', 'c')]}
         pending = inbox(r=2)
         pending['items'][0]['latest_message_id'] = 'b'
@@ -232,7 +242,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 turns.append(room)
                 if room == 'offline':
                     raise runtime.TransportError('private')
-                return {'items': [{'message_id': str(len(turns)), 'body': room}], 'more': len(turns) == 1}
+                return {'items': [{'message_id': str(len(turns)), 'body': room}], 'next_after_id': '1' if len(turns) == 1 else None}
             if len(turns) == 4:
                 finished.set()
 
@@ -276,7 +286,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 return inbox(r=2)
             if op == 'unread':
                 mid = 'b' if sent else 'a'
-                return {'items': [{'message_id': mid, 'body': mid}], 'more': mid == 'a'}
+                return {'items': [{'message_id': mid, 'body': mid}], 'next_after_id': 'a' if mid == 'a' else None}
             self.assertEqual(op, 'read-chat')
             sent.extend(data['message_ids'])
             if len(sent) == 2:

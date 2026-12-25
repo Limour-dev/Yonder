@@ -350,6 +350,9 @@ class Unread(Read):
     items: list[Incoming]
     latest_message_id: ID | None
     more: bool
+    skipped: int
+    remaining: int
+    next_after_id: ID | None
 
 
 class SpaceMessages(PageInfo):
@@ -1348,7 +1351,7 @@ class Desk(OverviewQueues):
 
 
 class Lobby(OverviewQueues):
-    tasks: Tasks
+    tasks: NotRequired[Tasks]
     rules: Rules
 
 

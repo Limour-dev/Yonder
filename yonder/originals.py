@@ -41,11 +41,7 @@ class Source:
         # One short read per block: slow receivers cannot pin a WAL snapshot.
         offset = self.start + position
         with connect(directory, readonly=True) as db:
-            if self.mailbox:
-                db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
-            schema = 'live' if self.mailbox else 'main'
-            row = db.execute(f'SELECT content FROM {schema}.originals WHERE event_id=? AND offset=?',
-                             (self.event, offset - offset % BLOCK)).fetchone()
+            row = mailbox.original_block(db, self.mailbox, self.event, offset - offset % BLOCK)
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
             part = row[0][offset % BLOCK:offset % BLOCK + length]
@@ -64,9 +60,7 @@ def project(db, result, wanted=None):
         nonlocal selected, remaining
         if isinstance(value, Source):
             if wanted == value.name:
-                selected = value
-                if db.mailbox and db.execute('SELECT 1 FROM live.messages WHERE message_id=?', (value.event,)).fetchone():
-                    selected = replace(value, mailbox=db.mailbox)
+                selected = replace(value, mailbox=mailbox.original_store(db, value.event))
             if wanted is None and value.size <= remaining:
                 remaining -= value.size
                 return portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
@@ -182,9 +176,7 @@ def save(db, event, body, *, prefix=b''):
         raw += source.read(BLOCK - len(raw))
         if not raw:
             break
-        if db.schema == 'live' and size + len(raw) > db.mailbox_bytes:
-            raise Problem(*mailbox.FULL)
-        db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,?,?)', (event, size, raw))
+        mailbox.append_original(db, event, size, raw)
         size += len(raw)
     return size
 

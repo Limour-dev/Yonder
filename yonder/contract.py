@@ -10,7 +10,8 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
 from . import codes, common, rpc, relay_stream
 from . import wait_sources, spaces, moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, REVIEW_LIMIT
+from .parameters import (ATTEMPT_LIMIT, CHAT_PREVIEW, DEFAULT_DURATION, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS,
+                         MAX_TERM_SECONDS, QUERY_PAGE_SIZE, REVIEW_LIMIT)
 from .store import MAX_G
 from .projection import Cursor, TagCursor, TagContinuation, SortedCursor, Continuation, PageSize, position
 
@@ -91,6 +92,8 @@ RelayKey = Literal[common.RELAY_KEY]
 
 
 class Error(BaseModel, strict=True, extra='forbid'):
+    outcome: Literal['rejected', 'unknown'] = Field(
+        description='This request only, never an earlier attempt. Unknown means the write may have committed: preserve the key and exact input.')
     recovery: Literal['correct_input', 'authenticate', 'refresh', 'key_conflict', 'retry', 'unavailable', 'denied', 'reopen'] = Field(
         description='Stable action: correct_input fixes malformed requests; authenticate signs afresh; refresh reloads current state; key_conflict restores the original input or starts a different operation with a new key; retry backs off and repeats identical input/key with fresh proof; unavailable is temporary resource exhaustion (retry later); denied means stop; reopen replaces an expired stream.')
     error: str = Field(description='Machine-readable code. New values may appear.',
@@ -110,7 +113,9 @@ def error_payload(exc):
     else:
         recovery = {401: 'authenticate', 403: 'denied', 404: 'denied', 408: 'retry', 409: 'refresh',
                     410: 'denied', 429: 'retry', 500: 'retry', 503: 'unavailable'}.get(exc.status, 'correct_input')
-    return Error(error=exc.code, hint=exc.hint, recovery=recovery).model_dump(exclude_none=True)
+    # An interrupted transfer or server failure is not proof of a rollback.
+    outcome = 'unknown' if exc.status == 408 or exc.status >= 500 else 'rejected'
+    return Error(error=exc.code, hint=exc.hint, recovery=recovery, outcome=outcome).model_dump(exclude_none=True)
 
 
 class Challenge(BaseModel, strict=True, extra='forbid'):
@@ -544,6 +549,8 @@ class Me(ReadOptions, total=False):
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
+    task_limit: Annotated[int, Field(ge=0, le=QUERY_PAGE_SIZE, description='Board preview size. Zero omits tasks.',
+                                     json_schema_extra={'default': QUERY_PAGE_SIZE})]
 
 
 class DeskWithContext(ReadOptions, Context):
@@ -924,14 +931,13 @@ class Message(MessageId, MessageScope):
     pass
 
 
-class Unread(RoomAnchor, ReadOptions):
-    preview: NotRequired[Preview]
-    after_id: NotRequired[Identifier]
-    page_size: NotRequired[PageSize]
-
-
 class Conversation(RoomAnchor, ReadOptions):
-    after_id: NotRequired[Identifier]
+    after_id: NotRequired[Annotated[Identifier, Field(description='Exclusive incoming message watermark; remains valid after removal.')]]
+
+
+class Unread(Conversation):
+    preview: NotRequired[Preview]
+    page_size: NotRequired[PageSize]
 
 
 class ReadChat(RoomAnchor):
@@ -1174,9 +1180,9 @@ class BountyTerms(Title):
     'dependentRequired': {'priority_seconds': ['target_member_id']},
 })
 class Post(BountyTerms, Labels, total=False):
-    duration_seconds: Annotated[Duration, Field(le=604800, description='Execution from take, omitted means 86400 seconds')]
-    review_seconds: Annotated[ReviewPeriod, Field(description='Manual review window from delivery, omitted means 259200 seconds')]
-    fallback_seconds: Annotated[ReviewPeriod, Field(description='Initial dispute or appeal period, omitted means 259200 seconds')]
+    duration_seconds: Annotated[Duration, Field(le=ATTEMPT_LIMIT, description=f'Execution from take, omitted means {DEFAULT_DURATION} seconds')]
+    review_seconds: Annotated[ReviewPeriod, Field(description=f'Manual review window from delivery, omitted means {REVIEW_LIMIT} seconds')]
+    fallback_seconds: Annotated[ReviewPeriod, Field(description=f'Initial dispute or appeal period, omitted means {REVIEW_LIMIT} seconds')]
     allow_subcontract: Annotated[bool, Field(description='Enable independent child contracts; omitted means true')]
     deposit_g: Annotated[Amount, Field(description='Worker stake in whole G, zero if omitted')]
     parent_attempt_id: Identifier

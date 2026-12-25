@@ -21,6 +21,13 @@ def request_model(action):
     return TypeAdapter(OPERATIONS[action].input)
 
 class Contract(unittest.TestCase):
+    def test_recovery_action_is_separate_from_write_certainty(self):
+        from yonder.contract import error_payload
+        from yonder.store import Problem
+        for status, outcome in [(408, 'unknown'), (429, 'rejected'), (500, 'unknown')]:
+            error = error_payload(Problem('test', None, status))
+            self.assertEqual((error['recovery'], error['outcome']), ('retry', outcome))
+
     def test_take_signs_only_a_task_version(self):
         model = request_model('take')
         schema = model.json_schema()

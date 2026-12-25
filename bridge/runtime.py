@@ -155,8 +155,7 @@ async def _batch(client, handle, room_id, after=None, through=None):
             count += 1
         else:
             deferred = True
-    cursor = page['items'][-1]['message_id'] if page.get('more') and page['items'] else None
-    return count, cursor, deferred
+    return count, page.get('next_after_id'), deferred
 
 
 def _recovery(error):
@@ -164,7 +163,7 @@ def _recovery(error):
     if isinstance(error, TransportError) or error.reason in ('retry', 'unavailable'):
         return 'retry'
     if error.operation in ('send', 'download-message', 'read-chat', 'message'):
-        if error.reason in ('refresh', 'missing'):
+        if error.reason == 'refresh':
             return 'retry'  # Discard the page, never replay the stale target.
         if error.reason in ('correct_input', 'key_conflict', 'denied'):
             return 'hold'

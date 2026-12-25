@@ -40,43 +40,22 @@ def interests(data, member):
     return keys
 
 
-def incoming_notice(db, actor, member, source):
-    room = member['room_id']
-    column, position = room_position(db, room, member['kind'], source['after'])
-    where = f' FROM unread_mail WHERE room_id=? AND {column}>? AND member_id=?'
-    params = (room, position, actor)
-    if 'reply_to_id' in source:
-        target = source['reply_to_id']
-        if not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=? AND sender=?',
-                          (room, target, actor)).fetchone():
-            raise Problem('not_found', 'choose one of your messages in this room', 404)
-        where += ' AND reply_to_id=?'
-        params += (target,)
-    row = db.execute('SELECT message_id,seq,sent_at' + where + ' ORDER BY seq DESC LIMIT 1', params).fetchone()
-    if row:
-        count = db.execute('SELECT count(*)' + where, params).fetchone()[0]
-        return dict(kind=member['kind'], room_id=room, incoming_count=count, **row)
-
-
-def room_position(db, room, kind, after):
-    if kind == 'dm':
-        # A temporary envelope can disappear and its seq can be reused. The
-        # event watermark survives both. It must postdate both participants.
-        if after != 'start' and after <= db.execute('SELECT dm_high_id FROM rooms WHERE id=?', (room,)).fetchone()[0]:
-            raise Problem(*LOST)
-        return 'message_id', 0 if after == 'start' else after
+def room_watermark(db, room, kind, after):
+    """Validate a subscription position; never use a room sequence as its cursor."""
     if after == 'start':
-        return 'seq', 0
-    anchor = db.execute('SELECT seq FROM messages WHERE room_id=? AND message_id=?', (room, after)).fetchone()
-    if not anchor:
+        return 0
+    if kind == 'dm':
+        # Temporary envelopes disappear. Their IDs still postdate both members.
+        if after <= db.execute('SELECT dm_high_id FROM rooms WHERE id=?', (room,)).fetchone()[0]:
+            raise Problem(*LOST)
+    elif not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=?', (room, after)).fetchone():
         raise Problem(*LOST)
-    return 'seq', anchor[0]
+    return after
 
 
 def next_message(db, actor, room, after, latest, kind='public'):
-    column, position = room_position(db, room, kind, after)
-    sql = f'SELECT message_id FROM letters WHERE room_id=? AND {column}>?'
-    params = (room, position)
+    sql = 'SELECT message_id FROM letters WHERE room_id=? AND message_id>?'
+    params = (room, room_watermark(db, room, kind, after))
     if kind != 'dm':
         sql += ' AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'
         params += (actor,)
@@ -236,7 +215,8 @@ def notice(call, source):
         room = source['room_id']
         member = rooms.membership(db, actor, room)
         if kind == 'unread':
-            return incoming_notice(db, actor, member, source)
+            position = room_watermark(db, room, member['kind'], after)
+            return inbox.notice(db, actor, member, position, source.get('reply_to_id'))
         if message := next_message(db, actor, room, after, source.get('latest_incoming'), member['kind']):
             return dict(kind=member['kind'], room_id=room, message_id=message)
 

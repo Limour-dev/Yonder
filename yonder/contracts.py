@@ -2,14 +2,14 @@
 
 import json
 
-from . import fund, jury_pool, opportunities, originals
+from . import arbitration, fund, jury_pool, opportunities, originals
 from .common import deadline_after, encode
 from .opportunities import priority_active
 from .outages import tick
-from .settlement import cancel_task, next_open_version
+from .settlement import cancel_task, license_beneficiary, next_open_version
 from .store import FORBIDDEN, Problem, transfer, uid
 from .task_state import (CONFLICT, check_execution_time, check_open_time, periods,
-                         task_by_id, waiting_terms)
+                         task_by_id, waiting_terms, windows)
 from .transaction import Source
 from .transitions import advance, checked_task
 
@@ -35,6 +35,52 @@ def eligibility_terms(db, publisher, data, now):
     if 'priority_seconds' in data:
         rules.update(eligible='priority_then_open', priority_until=deadline_after(tick(db, now), data['priority_seconds']))
     return rules
+
+
+def standard_terms():
+    """Uniform clauses of the guild's contract. No member, clock or publication defaults."""
+    return dict(
+        window_rule='exclusive-window-v1', **windows(),
+        non_delivery='refund_without_fault_v1',
+        currency='G', delivery='text', rights='nonexclusive_use',
+        contract_visibility='members', delivery_visibility='parties_and_pending_jurors_on_escalation',
+        arbitration=arbitration.rules(),
+        acceptance='manual_before_review_until_else_automatic_case',
+        release='pay_reward_and_return_deposit_on_accept',
+        deadline='exclusive_from_take_utc', timeout='return_deposit_without_fault',
+        downtime='verified_outages_excluded', timer_stops='on_submit',
+        cancellation=dict(who='publisher', when='open_before_open_until', expiry='automatic',
+                          no_reopen='refund_all_including_deposit', refund='full_by_source'),
+        abandon=dict(when='working_before_deadline', requires='nonblank_text',
+                     visibility='publisher_and_attempt_worker', refund='return_deposit_without_fault'),
+        extension=dict(when='working_before_deadline', period='append_agreed_seconds_to_deadline',
+                       release='other_party_confirms_latest_offer_id_and_seconds'),
+        subcontract=False)
+
+
+def details(db, row):
+    """Only the signed version supplies amounts, options, dates and negotiated periods."""
+    terms = json.loads(row['terms'])
+    initial = terms.pop('initial_reward_g')
+    terms.update(standard_terms())
+    terms['license_rule'] = dict(**license_beneficiary(db, row['publisher'], terms),
+                                 rule='paid-delivery-v1', rights=terms['rights'],
+                                 before_payment='verification_and_evidence_only',
+                                 full_performance='whole_delivery', settlement_or_partial='listed_items_only',
+                                 publication_and_sublicense=False)
+    if terms.pop('allow_subcontract'):
+        terms['subcontract'] = dict(when='working_before_deadline', who='attempt_worker',
+                                    funding='worker_wallet', link_visibility='members',
+                                    settlement='independent', parent_responsibility='unchanged')
+    terms['dispute'] = dict(
+        max_publisher_refund_g=initial, allocation_rule='dispute-sources-v1', fallback_refund_g=initial,
+        when='submitted_before_review_until', who='either_party', requires='nonblank_plaintext',
+        visibility=terms['delivery_visibility'], release='other_party_confirms_latest_offer_id_refund_and_ordered_license_items',
+        worker='remaining_initial_and_deposit',
+        extras='pay_only_on_full_performance_award_else_return_by_source',
+        no_agreement='return_by_source_unless_awarded',
+        fallback_seconds=terms.pop('fallback_seconds'))
+    return terms
 
 
 def mutate(call, event):

@@ -3,10 +3,8 @@
 from . import (arbitration, attempts, board, bounties, delegation, inbox, moderation, names, opportunities,
                polls, spaces, task_state)
 from .common import DAY_MS
-from .parameters import CHAT_PREVIEW
+from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
 from .store import wallet
-
-BOARD_PREVIEW = 20
 
 
 def identity(db, actor, now):
@@ -71,7 +69,8 @@ def query(call):
         info['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        info['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': BOARD_PREVIEW}, now, funds)
+        if limit := data.get('task_limit', QUERY_PAGE_SIZE):
+            info['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': limit}, now, funds)
     if first := collaboration(db, actor, now, info):
         info['collaboration'] = first
     if 'context_room_id' in data:

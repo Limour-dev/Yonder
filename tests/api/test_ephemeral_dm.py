@@ -65,6 +65,11 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             resumed = self.live(self.b, 'wait', timeout_seconds=0, sources=[dict(
                 kind=kind, room_id=first['room_id'], after=first['message_id'])])
             self.assertEqual(resumed['events'][0]['message_id'], second['message_id'])
+        for action in ('context', 'unread'):
+            page = self.live(self.b, action, room_id=first['room_id'], after_id=first['message_id'])
+            page = page.get('context', page)
+            self.assertEqual([m['message_id'] for m in page['items']], [second['message_id']])
+            self.assertEqual((page['skipped'], page['remaining'], page['next_after_id']), (0, 0, None))
         await self.write(self.b, 'read-chat', room_id=first['room_id'], message_ids=[second['message_id']])
         self.assertEqual(self.live(self.b, 'pending-mail')['items'], [])
 

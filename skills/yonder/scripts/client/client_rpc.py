@@ -19,9 +19,10 @@ def send(port, origin, public, identity, action, data, key, **options):
         data = data | {'sample_seed': randbits(48) + 1}
     status, result = exchange(*route, action, data, key, **options)
     if action in WRITES and status == 200:
-        if not isinstance(result, dict) or not valid_id(result.get('event_id')):
+        if not isinstance(result, dict) or 'error' in result or not valid_id(result.get('event_id')):
             return 1, dict(error='invalid_receipt', hint='outcome uncertain; retry same key and input')
-    if 'download-' + action not in PATHS or data.get('preview') or data.get('headers_only'):
+    if ('download-' + action not in PATHS or data.get('preview') or data.get('headers_only')
+            or data.get('context_prefetch')):
         return status, result
     return complete(route, action, data, status, result)
 
@@ -116,7 +117,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     deadline = monotonic() + 15
     try:
         status, result = attempt(10 if read else 15)
-        if status != 429 or result.get('error') != 'rate_limited':
+        if status == 200 or result.get('recovery') != 'retry' or result.get('outcome') != 'rejected':
             return status, result
         if monotonic() + 0.25 >= deadline:
             return status, result
