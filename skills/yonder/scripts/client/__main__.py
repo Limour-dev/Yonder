@@ -163,7 +163,7 @@ def execute(data, view, after_output, text_output, resources):
             if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)
         except brief.NoNextPage:
-            return 400, {'error': 'no_next_page', 'hint': 'start this query without --next'}
+            return 400, {'error': 'no_next_page', 'hint': '没有相同条件的续页。保持筛选和 --limit 不变，或去掉 --next 从头查询。'}
         except brief.WrongType:
             return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from inbox, messages, people or list'}
         except brief.UnknownReference:
@@ -422,7 +422,7 @@ def execute(data, view, after_output, text_output, resources):
     if 'before' in data and data['before'] is None:
         del data['before']
     if (compact or business) and (page or action in ('discussion-unread', 'situation')):
-        data['page_size'] = 5
+        data.setdefault('page_size', 5)
     return finish(send(member, action, data, key))
 
 

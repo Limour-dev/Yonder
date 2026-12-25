@@ -262,6 +262,7 @@ class ResponseTerms(Empty, total=False):
 
 class Investigation(Empty):
     goal: Text
+    note: NotRequired[Text]
     sources: NotRequired[Text]
     requirements: NotRequired[Text | Annotated[list[Text], Field(min_length=1)]]
     depth: NotRequired[Text]
@@ -321,6 +322,7 @@ class Send(LetterOptions):
     body: Original
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
+    resolve: NotRequired[Annotated[Flag, Field(description='Close after this DM reply unless newer incoming mail intervened.')]]
 
 
 class SendToRoom(Send):
@@ -864,6 +866,9 @@ class Messages(MessageScope, Page, total=False):
     reply_to_id: Identifier
     quotes: Flag
     thread_id: Identifier
+    reply_items: Annotated[list[Version], Field(min_length=1, description='Match any of these ordinals on the specified original.'), AfterValidator(distinct_ids)]
+    cited_message_id: Identifier
+    cited_article_id: Identifier
 
 
 class MessageId(Empty):

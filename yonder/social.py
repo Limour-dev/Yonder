@@ -102,11 +102,13 @@ def preview(db, actor, now, limit):
                               SELECT room_id,count(*) n,min(seq) first,max(seq) last
                               FROM unread_mail WHERE member_id=? GROUP BY room_id
                           )
-                          SELECT r.kind,p.room_id,p.n,p.last,m.message_id,m.sender
+                          SELECT r.kind,p.room_id,p.n,p.last,m.message_id,m.sender,m.sent_at,m.reply_to_id,
+                                 (SELECT json_array_length(header,'$.reply_items') FROM letter_details
+                                  WHERE message_id=m.message_id)
                           FROM pending p JOIN rooms r ON r.id=p.room_id
                           JOIN messages m ON m.room_id=p.room_id AND m.seq=p.first
                           ORDER BY p.room_id''', (actor,))
-    for kind, room, count, last, message_id, sender in rooms:
+    for kind, room, count, last, message_id, sender, sent_at, reply, cited in rooms:
         if kind == 1:
             digest.update(f'{room}:{last};'.encode())
             counts['dm'] += count
@@ -116,8 +118,17 @@ def preview(db, actor, now, limit):
             pending = result.setdefault('pending_groups', [])
         if len(pending) < 5:
             pending.append(dict(room_id=room, unread=count, latest_incoming_seq=last,
-                                message_id=message_id, sender=sender))
+                                message_id=message_id, sender=sender, sent_at=sent_at))
+            if reply:
+                pending[-1]['reply_to_id'] = reply
+            if cited:
+                pending[-1]['reply_item_count'] = cited
             my_reply(db, actor, room, pending[-1])
+            if kind == 1:
+                pending[-1]['unanswered'], = db.execute('''SELECT count(*) FROM unread_mail u
+                    WHERE u.member_id=? AND u.room_id=? AND NOT EXISTS (
+                        SELECT 1 FROM letters m WHERE m.room_id=u.room_id AND m.reply_to_id=u.message_id
+                        AND m.sender=u.member_id)''', (actor, room)).fetchone()
     if counts['dm']:
         result['dm_event'] = digest.hexdigest()
     return result
@@ -197,6 +208,7 @@ def dm_context(db, actor, room_id, now, *, after=None, prefetch=False):
     items = sorted(by_id.values(), key=lambda item: item['seq'])
     for mid in unread:
         my_reply(db, actor, room_id, by_id[mid])
+    correspondence.excerpts(db, room_id, items)
     originals.fill(db, items)
     peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
     return dict(room=room, items=items, as_of=now, member_id=actor, peer_id=peer,
@@ -325,7 +337,15 @@ def query(db, actor, action, data, now, page):
                                         'replies_to_id', 'other_after_id', 'after_incoming_id', 'headers_only') if key in data}
     if 'quotes' in data:
         scope['quotes'] = []
-    if any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
+    cited = data.get('cited_message_id')
+    article = data.get('cited_article_id')
+    selected = data.get('reply_items')
+    anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
+    if selected and not anchor:
+        raise Problem('invalid_fields', '--items requires --reply-to, --thread or --replies-to')
+    if cited and article:
+        raise Problem('invalid_fields', 'choose one citation target')
+    if cited or article or any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
         scope['filtered'] = True
     outside = scope.get('outside_attempt_id')
     since = scope.get('since_attempt_id')
@@ -365,7 +385,7 @@ def query(db, actor, action, data, now, page):
             if action == 'message':
                 raise Problem('not_found', 'check the message ID in this conversation', 404)
             return scope | {'room': None, 'items': [], 'next_before': None}
-    elif 'room_id' not in data and (mid := data.get('message_id') or data.get('reply_to_id')):
+    elif 'room_id' not in data and (mid := data.get('message_id') or data.get('reply_to_id') or cited):
         room_id = message_room(db, actor, mid)
     if action == 'message':
         if room_id != PUBLIC_ROOM:
@@ -373,7 +393,9 @@ def query(db, actor, action, data, now, page):
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
         my_reply(db, actor, room_id, item)
         if data.get('index_items'):
-            item['item_lines'] = list(correspondence.item_lines(db, item['message_id']))
+            item['item_lines'] = [line for line, _ in correspondence.item_rows(db, item['message_id'])]
+        if not where:
+            correspondence.excerpts(db, room_id, [item])
         attachment = db.execute('SELECT attachment FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
         if attachment:
             item.update(json.loads(attachment[0]))
@@ -401,6 +423,7 @@ def query(db, actor, action, data, now, page):
         tail = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                           (room_id,)).fetchone()
         items = incoming(db, actor, room, now, page_size(data))
+        correspondence.excerpts(db, room_id, items)
         originals.fill(db, items, preview=data.get('preview'))
         return {'room': room, 'items': items, 'more': room['unread'] > len(items),
                 'latest_message_id': tail[0] if tail else None}
@@ -429,6 +452,19 @@ def query(db, actor, action, data, now, page):
     if 'reply_to_id' in data:
         sql += ' AND m.reply_to_id=?'
         params.append(data['reply_to_id'])
+    if selected:
+        find_message(db, room_id, anchor, now)
+        sql += ''' AND m.reply_to_id=? AND EXISTS (
+                     SELECT 1 FROM letter_details d, json_each(d.header,'$.reply_items') i
+                     WHERE d.message_id=m.message_id AND i.value IN (SELECT value FROM json_each(?)))'''
+        params.extend((anchor, json.dumps(selected)))
+    if cited or article:
+        if cited:
+            find_message(db, room_id, cited, now)
+        sql += ''' AND (m.reply_to_id=? OR EXISTS (
+                     SELECT 1 FROM letter_details d, json_each(d.header,'$.references') ref
+                     WHERE d.message_id=m.message_id AND json_extract(ref.value,?)=?))'''
+        params.extend((cited, '$.message_id' if cited else '$.article_id', cited or article))
     if before:
         sql += ' AND m.seq<?'
         params.append(before)
@@ -459,6 +495,8 @@ def query(db, actor, action, data, now, page):
         originals.fill(db, scope['quotes'], preview=preview)
     if not headers and not (keyword and preview):
         originals.fill(db, result['items'], preview=preview)
+    if not headers and not attempt:
+        correspondence.excerpts(db, room_id, result['items'] + scope.get('quotes', []))
     return scope | {'room': room} | result
 
 
@@ -479,6 +517,20 @@ def create_room(db, actor, others, title=None):
                       SELECT ?,?,coalesce(max(seq),0)+1 FROM participants WHERE member_id=?''',
                    ((room, member, member) for member in members))
     return room
+
+
+def receipt_view(call, result):
+    if not (call.data.get('reply_items') or 'resolution_id' in result):
+        return
+    db, room = call.db, result['room_id']
+    if room != PUBLIC_ROOM:
+        membership(db, call.actor, room)
+    if 'resolution_id' in result:
+        correspondence.round_view(db, room, result)
+    if call.data.get('reply_items') and db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?',
+                                                   (room, result['message_id'])).fetchone():
+        result['reply_items'] = call.data['reply_items']
+        correspondence.excerpts(db, room, [result])
 
 
 def mutate(db, actor, action, data, event, now):
@@ -567,13 +619,23 @@ def mutate(db, actor, action, data, event, now):
     reply = data.get('reply_to_id')
     if reply:
         # Resolve only after determining the audience; never copy the original body or label.
-        find_message(db, room_id, reply, now)
+        original = find_message(db, room_id, reply, now)
+    if data.get('resolve') and (not reply or room_id == PUBLIC_ROOM or room['kind'] != 'dm'):
+        raise Problem('invalid_fields', '--resolve requires --reply-to in a DM')
     seq = db.execute('SELECT coalesce(max(seq),0)+1 FROM messages WHERE room_id=?', (room_id,)).fetchone()[0]
     size = originals.save(db, event, data['body'])
     db.execute('INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room_id)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     receipt.update(correspondence.annotate(db, room_id, event, data))
+    if data.get('resolve'):
+        # Serialize the last letter and boundary together. Never close over intervening mail.
+        if db.execute('SELECT 1 FROM letters WHERE room_id=? AND seq>? AND sender<>? LIMIT 1',
+                      (room_id, original['seq'], actor)).fetchone():
+            receipt['newer_mail'] = True
+        else:
+            _, state = correspondence.mutate(db, actor, 'resolve-chat', data, event)
+            receipt.update(state)
     if action == 'dm':
         receipt.update(round_state(db, room_id, data['member_id']))
     if 'message_ids' in data:

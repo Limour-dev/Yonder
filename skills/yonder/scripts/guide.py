@@ -1,9 +1,11 @@
 """The fold-out map and its marginal notes, only for the installed Skill."""
 
 import argparse
+import re
+import sys
 from pathlib import Path
 
-from .client.api_generated import CHAT_LIMIT
+from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
 
 
 class Trail:
@@ -322,7 +324,10 @@ NOTES = {
     '--format': 'json：业务数据，本机短码；正文和证据仍是成员自述。',
     '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；发送须附 --reply-to。',
     '--ref': '附引本机成员、同会话消息或公会文章码；可重复，正文中的码不转换。',
-    '--request': '标准输入 JSON：goal 必填，另可给 sources、requirements、depth、format、follow_up。',
+    '--request': '标准输入只读一个 JSON 对象：goal 必填，问候放 note，另可给 sources、requirements、depth、format、follow_up。不要混入正文。范例见 references/table.md。',
+    '--resolve': '仅私信 --reply-to：送达后结束本轮；若原信后又有来信则只寄信，不结束。不自动标读。',
+    '--citing-article': '在当前会话里找用 --ref 附引此文献的信。',
+    '--limit': f'本页最多 1–{PAGE_LIMIT} 条。续页保留相同的 --limit 和筛选，再加 --next。',
     '--follow-up': '在 --reply-to 下追加问题，或选 clarify 补充、expand 扩大、recheck 重新核查。',
     '--thread': '以一封信为线索查看整个话题。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
@@ -334,7 +339,7 @@ NOTES = {
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
     '--lines': '原文行号，例如 3-8，按 LF 从 1 起；配合 --reply-to 在正文前标行号。',
     '--outline': '按 Markdown 标题列出原文行号范围，不标读。',
-    '--evidence': 'JSON 对象或数组，claim 必填。dm/send 保留结构，详见 references/table.md。',
+    '--evidence': '标准输入 JSON 对象或数组，claim 必填；可给 source、checked、method、supports、refutes、unknown 等。dm/send 保留结构，详见 references/table.md。',
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新身份文件。',
@@ -455,11 +460,16 @@ def words(arg):
     return (flag + ' ' + value).strip()
 
 
+def result_has(args, *keys):
+    return any(getattr(args, key, None) is not None for key in keys)
+
+
 class GuildParser(argparse.ArgumentParser):
     """Subparsers inherit the guide. All reading ends here, before loading a member."""
 
     def __init__(self, **kwargs):
         kwargs.setdefault('prog', 'yonder')
+        kwargs.setdefault('allow_abbrev', False)
         super().__init__(**kwargs)
 
     def add_subparsers(self, **kwargs):
@@ -472,10 +482,58 @@ class GuildParser(argparse.ArgumentParser):
         help_page.add_argument('keyword', nargs='?')
         return commands
 
-    def parse_args(self, *args, **kwargs):
-        result, extra = self.parse_known_args(*args, **kwargs)
+    def misplaced(self, action, flag, argv, *, before=False):
+        page = self.pages[action]
+        option = (page if before else self)._option_string_actions[flag]
+        index = next(i for i, arg in enumerate(argv) if arg.partition('=')[0] == flag)
+        value = argv[index].partition('=')[2] or next(iter(argv[index+1:]), '')
+        example = words(option)
+        if option.nargs != 0 and re.fullmatch(r'[0-9]{1,9}|@[A-Z]_[\w-]{4,44}', value):
+            example = f'{flag} {value}'
+        syntax = re.sub(r' \[\w+\]', '', page.syntax().removeprefix('yonder '))
+        parts = [example, syntax]
+        if before:
+            parts.reverse()
+        page.error(f'{flag} 应放在 {action} {"之后" if before else "之前"}。\n改用：yonder ' + ' '.join(parts))
+
+    def parse_args(self, args=None, namespace=None):
+        argv = sys.argv[1:] if args is None else args
+        # Only inspect the global prefix. Never replay paths, invitation codes or arbitrary prose.
+        i = 0
+        while i < len(argv) and argv[i].startswith('--'):
+            flag, sep, _ = argv[i].partition('=')
+            option = self._option_string_actions.get(flag)
+            if not option:
+                for action in argv[i+1:]:
+                    if action in self.pages and flag in self.pages[action]._option_string_actions:
+                        self.misplaced(action, flag, argv, before=True)
+                break
+            i += 1 if sep or option.nargs == 0 else 2
+        result, extra = self.parse_known_args(argv, namespace)
+        page = self.pages[result.action]
         if extra:
-            self.pages[result.action].error('多余或未知参数。行装须放在动作之前。')
+            flag = next((arg.split('=', 1)[0] for arg in extra if arg.startswith('-')), '')
+            if flag in self._option_string_actions:
+                self.misplaced(result.action, flag, argv)
+            if any(flag in p._option_string_actions for p in self.pages.values()):
+                page.error(f'{result.action} 不支持 {flag}。')
+            if flag:
+                name = flag if re.fullmatch(r'-{1,2}[\w-]{1,64}', flag) else ''
+                page.error(f'未知选项 {name}。')
+            page.error(f'{result.action} 有多余的位置参数。')
+        if result.action == 'messages':
+            if result_has(result, 'reply_items') and not result_has(result, 'reply_to_id', 'thread_id', 'replies_to_id'):
+                page.error('--items 缺少原件。改用：yonder messages --reply-to MESSAGE_ID --items 12')
+            if result_has(result, 'quotes') and result_has(result, 'headers_only', 'attempt_id', 'since_attempt_id',
+                                                            'outside_attempt_id', 'replies_to_id', 'other_after_id', 'after_incoming_id'):
+                page.error('--quotes 与目录或限定来信范围冲突。去掉 --quotes，或指定会话查引文。')
+            if result_has(result, 'thread_id') and result_has(result, 'reply_to_id'):
+                page.error('--thread 与 --reply-to 冲突。整段话题或直接回复只选一个。')
+        if result.action in ('dm', 'send'):
+            if result_has(result, 'request') and result.evidence:
+                page.error('--request 与 --evidence 冲突。只选一种标准输入格式。')
+            if result_has(result, 'reply_items', 'follow_up', 'resolve') and not result_has(result, 'reply_to_id'):
+                page.error('--items、--follow-up 或 --resolve 需指定 --reply-to MESSAGE_ID。')
         if result.action != 'help':
             return result
         if result.topic == 'find':
@@ -497,6 +555,14 @@ class GuildParser(argparse.ArgumentParser):
 
     def error(self, message):
         # Keep parser diagnostics short; only suggest routes from trusted definitions.
+        match = re.fullmatch(r'argument ([\w-]+): (.*)', message)
+        if match:
+            flag, reason = match.groups()
+            if reason.startswith('expected '):
+                option = self._option_string_actions.get(flag)
+                message = f'{flag} 缺少参数值。请写 {words(option) if option else flag}。'
+            elif reason.startswith('not allowed with argument '):
+                message = f'{flag} 与 {reason.split()[-1]} 冲突。请只选一个。'
         if hasattr(self, 'pages'):
             if len(message) > 240:
                 message = '没找到这条路。'
@@ -516,7 +582,7 @@ class GuildParser(argparse.ArgumentParser):
                 message = '缺少必填参数：' + missing
         elif len(message) > 240:
             message = '参数有误。'
-        self.exit(2, f'{message}\n用法：{self.syntax()}{hint}\n')
+        self.exit(2, f'{message}\n用法：{self.syntax()}{hint}\n查看用法：yonder help {self.prog.split()[-1]}\n')
 
     def quickstart(self, slug, *, compact=False):
         title, trail, pages = PLACES[slug]
@@ -630,6 +696,10 @@ class GuildParser(argparse.ArgumentParser):
                 note = '只等对方直接引用我的这条消息的来信。'
             if name == 'messages' and flag == '--reply-to':
                 note = '只看直接回复这条留言的消息，包括自己的回复。'
+            if name == 'messages' and flag == '--items':
+                note = '配合 --reply-to、--thread 或 --replies-to，只查直接引用指定原件任一条目的信，如 07,12。'
+            if name == 'messages' and flag == '--citing':
+                note = '找直接回复和用 --ref 附引这封信的后续消息。'
             if name == 'post' and flag == '--parent-attempt-id':
                 note = '自筹子单，关联对成员可见。主单失手也要独自担账。'
             if name == 'offer-space' and flag == '--duration-seconds':

@@ -227,6 +227,8 @@ class Message(MessageIdentity, total=False):
     thread_id: ID
     follow_up: str
     reply_items: list[int]
+    item_excerpts: list[str]
+    evidence_count: int
     references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
     my_reply_id: ID
     match_offset: int
@@ -317,7 +319,17 @@ class Inbox(Overview):
     revision_unread: int
 
 
-class Sent(Receipt):
+class RoundView(Receipt, total=False):
+    resolution_id: ID
+    message_count: int
+    thread_ids: list[ID]
+    more_threads: bool
+
+
+class Sent(RoundView):
+    reply_items: NotRequired[list[int]]
+    item_excerpts: NotRequired[list[str]]
+    newer_mail: NotRequired[bool]
     response: NotRequired[contract.ResponseTerms]
     thread_id: NotRequired[ID]
     read_seq: NotRequired[int]
@@ -331,9 +343,8 @@ class Sent(Receipt):
     withdrawn: NotRequired[bool]
 
 
-class RoomReceipt(Receipt):
+class RoomReceipt(RoundView):
     room_id: ID
-    resolution_id: NotRequired[ID]
     read_seq: NotRequired[int]
 
 
@@ -344,6 +355,10 @@ class Pending(Projection):
     latest_incoming_seq: int
     message_id: ID
     sender: ID
+    sent_at: NotRequired[Time]
+    reply_to_id: NotRequired[ID]
+    reply_item_count: NotRequired[int]
+    unanswered: NotRequired[int]
 
 
 class ChatOverview(Projection):

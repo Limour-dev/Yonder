@@ -37,6 +37,7 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
                          access=access, read=partial(_read, relays=relays, source=source, notes=notes), write=_write,
                          transient=op.access in (Access.RELAY, Access.WAIT), writing=op.access is Access.WRITE,
+                         receipt_view=getattr(op.owner, 'receipt_view', None),
                          field=op.upload, on_commit=on_commit)
 
 

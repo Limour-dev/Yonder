@@ -1,6 +1,8 @@
 """Read the bundled Skill's help without a member or a running node."""
 import unittest
 
+from contextlib import redirect_stderr
+from io import StringIO
 from skills.yonder.scripts.client.__main__ import build_parser
 from skills.yonder.scripts.guide import GuildParser, PLACES
 
@@ -9,6 +11,18 @@ class Guide(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.guide = build_parser(skill=True, parser_class=GuildParser)
+
+    def test_option_diagnostics(self):
+        for argv, hint in [('messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
+                           ('messages --limit', '--limit 缺少参数值'), ('messages --limit 21', '1–20'),
+                           ('messages --next --before 2', '冲突'), ('messages --headers-only --quotes', '冲突'),
+                           ('messages --port 1234', '改用：yonder --port'), ('--limit 2 messages', '改用：yonder messages --limit'),
+                           ('send --resolve', '--reply-to'), ('dm U --evidence --request', '冲突')]:
+            with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    self.guide.parse_args(argv.split())
+                self.assertIn(hint, stderr.getvalue())
+                self.assertIn('yonder help ', stderr.getvalue())
 
     def test_every_command_and_topic_renders(self):
         for topic in (*self.guide.pages, *PLACES, 'common', 'gear', 'map', 'terms'):

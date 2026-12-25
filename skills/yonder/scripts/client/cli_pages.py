@@ -2,8 +2,15 @@
 
 import argparse
 
+from .api_generated import PAGE_LIMIT
 from .cli_tasks import label_options
 from .common import ARTICLE_RELATIONS, DISCUSSION, OPPORTUNITY_REASONS
+
+
+def page_limit(value):
+    if value.isascii() and value.isdecimal() and len(value) <= 3 and 1 <= int(value) <= PAGE_LIMIT:
+        return int(value)
+    raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
 
 
 def pages(commands):
@@ -53,6 +60,8 @@ def pages(commands):
                               ('memory', 'my private entry IDs, storage usage and rental terms'),
                               ('failures', 'failure notes visible to me for one task')]:
         page = commands.add_parser(action, help=help_text)
+        page.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
+                          help=f'return at most N items (1..{PAGE_LIMIT}); repeat with --next')
         cursor = page.add_mutually_exclusive_group()
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
@@ -104,6 +113,13 @@ def pages(commands):
                               help='only messages from this sender in the selected history')
             page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                               help='only direct replies in the selected history, including mine')
+            page.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
+                              help='direct replies citing any of these items on --reply-to, --thread or --replies-to')
+            citation = page.add_mutually_exclusive_group()
+            citation.add_argument('--citing', dest='cited_message_id', default=argparse.SUPPRESS,
+                                  help='direct replies and explicit references to this message')
+            citation.add_argument('--citing-article', dest='cited_article_id', default=argparse.SUPPRESS,
+                                  help='references to this article within the selected conversation')
             page.add_argument('--quotes', action='store_true', default=argparse.SUPPRESS,
                               help='include directly quoted originals, even nonmatches; public, room or --with only, not headers')
             page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,

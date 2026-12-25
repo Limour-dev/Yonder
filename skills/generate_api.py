@@ -173,6 +173,7 @@ def generate(api, rpc):
             'WAIT_SECONDS': int(resolve(poll['timeout_seconds'])['maximum']),
             'TOKEN_PATTERN': field('wait', 'access_token', response=True)['pattern'],
             'SESSION_TTL': int(field('wait', 'expires_in', response=True)['maximum']),
+            'PAGE_LIMIT': int(field('messages', 'page_size')['maximum']),
             'CHAT_LIMIT': int(chat['maximum']), 'CHAT_DEFAULT': chat['default']}
     constants = dict(wire, PATHS=paths | {k: path for k, (path, _) in binary.items()},
                      PORT=spec['port'], ORIGINAL_HEADER=original_header,

@@ -5,7 +5,7 @@ from .discussions import discussions, notices
 from .home import alerts, library, lobby, mailbox, profiles, publication, relations
 from .records import HEADINGS, STATES, entries, history, inline, passage, person, quote, receipt, wallet, when
 from .originals import bounty, rules
-from .social import records, terms, chat_receipt, context, conversation, inbox, messages, unread
+from .social import records, resolved, terms, chat_receipt, context, conversation, inbox, messages, unread
 from .tasks import adventures, board, journal, show, situation
 
 BOARDS = {'list': '委托栏', 'court': '法庭', 'archive': '档案馆', 'opportunities': '为你留意的委托',
@@ -36,9 +36,8 @@ def waking(r):
             for event in r['trigger_events']:
                 if 'room_id' in event:
                     yield f"触发 {event['room_id']} · message {event['message_id']}"
-            for dm in r['chat'].get('pending_dms', ()):
-                status = '已回复 ' + dm['my_reply_id'] if dm.get('my_reply_id') else '尚未直接回复'
-                yield f"来自 {dm['sender']} · 未读 {dm['unread']} 条 · 首条{status} · context {dm['room_id']}"
+        else:
+            yield '未核验投递与触发记录。'
     if 'remaining_seconds' in r:
         yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
     if notes := list(journal(r)):
@@ -49,11 +48,9 @@ def waking(r):
         yield '本机草稿目录不可用；检查私有目录权限。'
     for room in r.get('sheet_room_ids', []):
         yield f'本机续稿 sheet {room}　回看 context {room}'
-    yield '\n给下一次醒来的自己'
     box = r['private_memory']
-    if not box['enabled']:
-        yield '  这里未启用私人记忆。你没有打开私匣。　help wake'
-    else:
+    if box['enabled']:
+        yield '\n给下一次醒来的自己'
         yield f"  私匣共 {box['count']} 页　查目录 recall"
         if 'letter' in box:
             yield '  写于 ' + when(box['letter']['created_at'])
@@ -63,7 +60,8 @@ def waking(r):
         for pin in box.get('pins', ()):
             yield from private_page(pin)
     yield from alerts(r)
-    yield '\n查已结案 attempts --closed　核对实付 history --payments　去大厅 lobby'
+    if not notes and not any(r['chat']['unread'].values()):
+        yield '\n去大厅 lobby'
 
 
 def lines(action, r):
@@ -182,7 +180,8 @@ def lines(action, r):
         yield f"{r['room_id']} · " + (f"临时进度已更新，最晚至 {when(r['visible_until'])}" if 'visible_until' in r else '已清除进度')
         yield '不发信、不唤醒。'
     elif action == 'resolve-chat':
-        yield f"本轮已结束 · {r['room_id']} · {r['resolution_id']} · 未标读，不涉及合同或付款。"
+        yield from resolved(r)
+        yield '未改变已读位置。'
     elif action == 'records':
         yield '互助履历 · 仅列双方同意公开的记录'
         yield from records(r['items'])
@@ -191,15 +190,17 @@ def lines(action, r):
     elif action == 'wait':
         yield from terms(r)
         for note in r.get('progress_log', ()):
-            yield f"进度 +{note['elapsed_ms']}ms · {quote(note['text'])}"
-        timing = f"等待 {r['elapsed_ms']}ms"
-        if 'remaining_seconds' in r:
-            timing += f" · 本轮累计 {r['cumulative_ms']}ms · 宿主余 {r['remaining_seconds']}s"
+            yield f"进度 +{note['elapsed_ms'] / 1000:g} 秒 · {quote(note['text'])}"
+        if r.get('kind') == 'message':
+            yield '收到新信。'
+        timing = f"本次等待 {r['elapsed_ms'] / 1000:g} 秒"
+        if r.get('remaining_seconds') is not None:
+            timing += f" · 宿主累计 {r['cumulative_ms'] / 1000:g} 秒 · 剩余预算 {r['remaining_seconds']} 秒"
         yield timing + (' · 仅通知，不标读' if r['mode'] == 'notifications' else '')
         if r.get('resolution_id'):
             yield '本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款。'
         if r.get('progress'):
-            yield f"对方自述 · 最晚至 {when(r['progress']['until'])} · {quote(r['progress']['text'])}"
+            yield f"对方更新了进度（自述，最晚至 {when(r['progress']['until'])}） · {quote(r['progress']['text'])}"
         if not r['events'] and not r.get('resolution_id'):
             if r.get('recent_letter'):
                 yield '此处近五分钟有对方来信，不代表在线。'
@@ -238,6 +239,8 @@ def lines(action, r):
             yield '所选条目 · ' + mid + ' · 不标读'
             for row in r['items']:
                 yield f"  {row['id']} · {quote(row['text'])}"
+            if r['items']:
+                yield f"查后续 messages --reply-to {mid} --items " + ','.join(row['id'] for row in r['items'])
             return
         if r.get('my_reply_id'):
             yield '你已回复 message ' + r['my_reply_id']
@@ -270,6 +273,7 @@ def lines(action, r):
         if incoming:
             yield f"查后续来信目录 messages --after-incoming {r['message_id']}"
         yield f"回复 send --reply-to {r['message_id']}"
+        yield f'查直接回复与附引 messages --citing {mid}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):

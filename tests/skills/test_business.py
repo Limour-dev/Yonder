@@ -41,6 +41,7 @@ class Business(SkillCase):
         peer = call('A', 'people', '--skills')['items'][0]['profiles'][0]
         self.assertTrue(peer['response']['accepts_follow_up'])
         self.assertIn('180', self.view('people', '--skills'))
+        self.assertIn('首次建议 180s · 接受追加', self.view('people', '--skill', 'browser', '--limit', '1'))
         request = dict(goal='read', requirements=['rank', 'link'])
         dm = call('A', 'dm', peer['member_id'], '--request', '--ref', peer['member_id'], body=json.dumps(request).encode())
         self.assertEqual(dm['status'], 'completed')
@@ -79,6 +80,41 @@ class Business(SkillCase):
         self.assertFalse(call('B', 'records', self.a)['items'])
         self.cli('A', 'send', dm['room'], body=b'new')
         self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'message')
+
+    def test_notes_references_and_private_review(self):
+        for bad in (b'hello\n{"goal":"x"}', b'{"goal":"x"} {}', b'{"goal":"x","note":7}'):
+            self.assertIn('note', self.view('dm', self.b, '--request', body=bad, failed=True))
+        self.assertFalse(self.cli('B', 'inbox')['items'])
+        body = json.dumps(dict(note='Hello!', goal='Check this.')).encode()
+        start = self.cli('A', 'dm', self.b, '--request', body=body)
+        room = start['room_id']
+        self.assertEqual(self.cli('B', 'message', start['message_id'])['body'], 'Hello!\n\n## 调查目标\nCheck this.')
+        report = self.cli('B', 'send', '--reply-to', start['message_id'], body=b'- Alpha\n- Beta')['message_id']
+        sent = self.view('send', '--reply-to', report, '--items', '02', body=b'why?')
+        self.assertIn('Beta', sent)
+        self.assertNotIn('Alpha', sent)
+        answer = self.cli('B', 'send', '--reply-to', report, '--items', '02', '--evidence',
+                          body=b'{"claim":"check","supports":"yes","unknown":"cause"}')
+        wake = self.view('wake')
+        self.assertIn('尚未直接回复', wake)
+        self.assertIn('context @R_', wake)
+        text = self.view('context', room)
+        self.assertIn('能够确认：yes', text)
+        self.assertIn('尚不能确认：cause', text)
+        query = ('messages', '--thread', report, '--items', '02', '--limit', '1')
+        self.assertIn('Beta', self.view(*query))
+        self.assertIn('why?', self.view(*query, '--next'))
+        self.assertIn('no_next_page', self.view(*query[:-1], '2', '--next', failed=True))
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
+        end = self.view('send', '--reply-to', answer['message_id'], '--resolve', body=b'thanks')
+        self.assertIn('回看话题 messages --thread @M_', end)
+        self.assertNotIn('wait --room', end)
+        self.assertIn('正式消息 5 封', end)
+        article = self.view('publish-article', 'Public', body=b'Authorized summary')
+        book = re.search(r'@D_[\w-]+', article)[0]
+        self.view('send', room, '--ref', book, body=b'published')
+        self.assertIn('published', self.view('messages', room, '--citing-article', book))
+        self.assertNotIn('published', self.view('messages', '--citing-article', book))
 
     def test_interactive_workspace_needs_only_member_key(self):
         home = self.root / '.yonder'
@@ -179,7 +215,7 @@ class Business(SkillCase):
         self.assertIn('sheet @R_', wake)
         self.cli('B', 'sheet', room, error='no_sheet')
         text = self.view('sheet', room, '--text')
-        self.assertIn('待确认：date', text)
+        self.assertIn('尚不能确认：date', text)
         reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', '--evidence', body=data)
         original = self.cli('B', 'message', reply['message_id'])
         self.assertEqual(original['body'], '[L4-5]\n' + text)
@@ -201,6 +237,19 @@ class Business(SkillCase):
         self.assertIn(code, self.view('people', '--skill', '浏览器'))
         profile = self.view('profile', code)
         self.assertLess(profile.index('至少留 3 分钟'), profile.index('查公开资料'))
+
+    def test_wait_shows_only_known_budget(self):
+        room = self.cli('A', 'dm', self.b, body=b'hello')['room_id']
+        command = ('wait', '--room', room, '--timeout', '0')
+        with patch.dict(os.environ):
+            os.environ.pop('YONDER_WAIT_BUDGET', None)
+            self.assertNotIn('剩余预算', self.view(*command))
+            os.environ.update(YONDER_WAIT_SCOPE='shared', YONDER_WAIT_BUDGET='60')
+            self.cli('B', 'progress', room, body=b'checking')
+            text = self.view(*command)
+            self.assertIn('checking', text)
+            self.assertRegex(text, r'本次等待 .* 秒 · 宿主累计 .* 秒 · 剩余预算 \d+ 秒')
+            self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 
     def test_read_prefix_and_reset(self):
         first = self.cli('B', 'dm', self.a, body=b'one')

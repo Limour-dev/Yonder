@@ -94,8 +94,8 @@ def mutate(db, actor, action, data, event):
 LIST = re.compile(r'^(?:[0-9]+[.、)]|[-+*])\s+')
 
 
-def item_lines(db, mid):
-    """One-based ordinal of each Markdown table row or list item, ignoring fenced examples."""
+def item_rows(db, mid):
+    """Line number and text in immutable Markdown item order, ignoring fenced examples."""
     fence = ''
     table = previous = False
     for number, line in enumerate(lines(originals.blocks(db, mid)), 1):
@@ -109,9 +109,46 @@ def item_lines(db, mid):
         pipe = '|' in text
         divider = pipe and all(re.fullmatch(':?-+:?', cell.strip()) for cell in text.strip('|').split('|'))
         if LIST.match(text) or (table and pipe and not divider):
-            yield number
+            yield number, text
         table = pipe and (previous if divider else table)
         previous = pipe and not divider
+
+
+def excerpts(db, room, items):
+    """One scan per visible source in this snapshot. No excerpts in headers or storage."""
+    groups = {}
+    for item in items:
+        if item.get('reply_items'):
+            groups.setdefault(item['reply_to_id'], []).append(item)
+    for mid, replies in groups.items():
+        if not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, mid)).fetchone():
+            continue
+        wanted = {n for item in replies for n in item['reply_items'][:20]}
+        found = {}
+        for n, (_, text) in enumerate(item_rows(db, mid), 1):
+            if n in wanted:
+                found[n] = text[:120] + ('…' if len(text) > 120 else '')
+                if len(found) == len(wanted):
+                    break
+        for item in replies:
+            item['item_excerpts'] = [found[n] for n in item['reply_items'][:20]]
+
+
+def round_view(db, room, result):
+    # Use the recorded boundary even when replaying a receipt during a later round.
+    start, end = db.execute('''SELECT coalesce((SELECT max(seq) FROM resolutions WHERE room_id=r.room_id
+                                                AND seq<r.seq),0),r.seq FROM resolutions r
+                               WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
+    scope = (room, start, end)
+    result['message_count'], = db.execute('SELECT count(*) FROM letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
+    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM letters m
+                         LEFT JOIN letter_details d USING(message_id)
+                         WHERE m.room_id=? AND m.seq>? AND m.seq<=?
+                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM letters WHERE message_id=d.thread_id))
+                         GROUP BY root ORDER BY max(m.seq) DESC LIMIT 6''', scope).fetchall()
+    result['thread_ids'] = [mid for mid, in roots[:5]]
+    if len(roots) > 5:
+        result['more_threads'] = True
 
 
 def lines(blocks):
@@ -135,11 +172,14 @@ def root(db, message):
 def annotate(db, room, event, data):
     header = {k: data[k] for k in ('reply_items', 'follow_up', 'references') if k in data}
     attachment = {k: data[k] for k in ('evidence', 'request') if k in data}
+    if 'evidence' in attachment:
+        header['evidence_count'] = len(attachment['evidence'])
     reply = data.get('reply_to_id')
     if not reply and ('reply_items' in header or 'follow_up' in header):
         raise Problem('invalid_fields', 'select a message to reply to')
     if items := header.get('reply_items'):
-        if max(items) > sum(1 for _ in item_lines(db, reply)):
+        last = max(items)
+        if not any(n == last for n, _ in enumerate(item_rows(db, reply), 1)):
             raise Problem('invalid_fields', 'check item numbers on the original message')
     for ref in header.get('references', ()):
         if 'member_id' in ref:

@@ -3,6 +3,58 @@ from .guild import GuildTest, POST, key_hash
 
 
 class Cooperation(GuildTest):
+    def test_live_item_quotes_and_reverse_history(self):
+        a, b, c = self.a, self.b, self.c
+        self.call(c, 'join', self.invitation())
+        report = self.call(a, 'dm', dict(member_id=self.read(b, 'me')['member_id'],
+                                        body='- first\n```\n- ignore\n```\n|rank|name|\n|--|--|\n|8|private title|'))
+        mid = report['message_id']
+        room = dict(room_id=report['room_id'])
+        args = dict(reply_to_id=mid, reply_items=[2, 1], body='check')
+        receipt = self.call(b, 'send', args)
+        self.assertEqual(receipt['item_excerpts'], ['|8|private title|', '- first'])
+        self.assertEqual(self.read(a, 'message', message_id=receipt['message_id'])['body'], 'check')
+        self.call(b, 'send', dict(**room, references=[dict(message_id=mid)], body='correction'), 'correct')
+        self.call(b, 'send', dict(args, reply_items=[1]), 'one')
+        last = self.call(b, 'send', dict(args, reply_items=[2]), 'two')
+        query = dict(reply_to_id=mid, reply_items=[2], page_size=1)
+        first = self.read(a, 'messages', **query)
+        self.assertEqual(first['items'][0]['message_id'], last['message_id'])
+        next_page = self.read(a, 'messages', **query, before=first['next_before'])
+        self.assertEqual(next_page['items'][0]['message_id'], receipt['message_id'])
+        self.assertEqual(len(self.read(a, 'messages', cited_message_id=mid)['items']), 4)
+        self.assertNotIn('private title', str(self.read(a, 'messages', **query, headers_only=True)))
+        self.reject('not_found', c, 'messages', query, '')
+        self.reject('not_found', c, 'messages', dict(cited_message_id=mid), '')
+        self.assertEqual(self.read(a, 'context', **room)['context']['room']['unread'], 4)
+        self.call(a, 'withdraw-message', dict(message_id=mid))
+        self.assertNotIn('item_excerpts', self.call(b, 'send', args))
+        self.assertNotIn('private title', str(self.read(b, 'context', **room)))
+        self.reject('not_found', b, 'messages', query, '')
+
+    def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):
+        a, b = self.a, self.b
+        first = self.call(a, 'dm', dict(member_id=self.read(b, 'me')['member_id'], body='one'))
+        room = dict(room_id=first['room_id'])
+        second = self.call(a, 'send', dict(**room, body='two'))
+        args = dict(reply_to_id=first['message_id'], resolve=True, body='ok')
+        self.assertTrue(self.call(b, 'send', args)['newer_mail'])
+        self.assertNotIn('resolution_id', self.read(a, 'context', **room)['context'])
+        args.update(reply_to_id=second['message_id'])
+        ended = self.call(b, 'send', args, 'close')
+        self.assertEqual(ended['message_count'], 4)
+        self.assertEqual(set(ended['thread_ids']), {first['message_id'], second['message_id']})
+        self.assertEqual(self.read(a, 'context', **room)['context']['resolution_id'], ended['resolution_id'])
+        self.call(a, 'send', dict(**room, body='new'), 'new')
+        self.assertEqual(self.call(b, 'send', args, 'close'), ended)
+        view = self.read(b, 'context', **room)['context']
+        self.assertNotIn('resolution_id', view)
+        self.assertEqual(len(view['unread_ids']), 3)
+        self.assertEqual(self.call(b, 'resolve-chat', room)['message_count'], 1)
+        public = self.call(a, 'chat', dict(body='public'))['message_id']
+        self.reject('invalid_fields', b, 'send', dict(args, reply_to_id=public), 'public')
+        self.assertEqual(len(self.read(b, 'messages')['items']), 1)
+
     def test_round_visibility_and_revocation(self):
         a, b, c = self.a, self.b, self.c
         bob = self.read(b, 'me')['member_id']

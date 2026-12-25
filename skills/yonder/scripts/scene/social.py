@@ -5,27 +5,43 @@ from datetime import datetime
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
-def terms(item):
+def response(item, *, compact=False):
     fields = item.get('response', {})
     parts = []
     if 'first_response' in fields:
-        parts.append(f"首次建议预留 {fields['first_response']} 秒")
-    if 'discussion' in fields:
-        parts.append('讨论 ' + quote(fields['discussion']))
+        parts.append(f"首次建议 {fields['first_response']}s" if compact else f"首次建议预留 {fields['first_response']} 秒")
     if 'accepts_follow_up' in fields:
         parts.append('接受追加' if fields['accepts_follow_up'] else '不接受追加')
-    if parts:
-        yield '  响应约定（自述）· ' + ' · '.join(parts)
+    if 'discussion' in fields:
+        parts.append('讨论见档案' if compact else '讨论 ' + quote(fields['discussion']))
+    return ' · '.join(parts)
 
 
-def annotations(item):
-    if item.get('thread_id'):
+def terms(item):
+    if text := response(item):
+        yield '  响应约定（自述）· ' + text
+
+
+def annotations(item, *, show_thread=True):
+    if show_thread and item.get('thread_id'):
         label = {'question': '追加问题', 'clarify': '补充说明', 'expand': '扩大范围', 'recheck': '重新核查'}
         yield '  ' + label.get(item.get('follow_up'), '话题') + ' · messages --thread ' + item['thread_id']
     if item.get('reply_items'):
-        yield f"  所引条目 message {item['reply_to_id']} --items " + ','.join(map(str, item['reply_items']))
+        numbers = item['reply_items']
+        target = item['reply_to_id']
+        yield f"  所引条目 · message {target} --items " + ','.join(f'{n:02}' for n in numbers)
+        for n, text in zip(numbers, item.get('item_excerpts', ())):
+            yield f'    {n:02}  {quote(text)}'
+        if 'item_excerpts' not in item:
+            yield '    本次未展开短引，原件可能已撤回或不在查询范围内。'
+        elif len(numbers) > len(item['item_excerpts']):
+            yield '    仅列前 20 条短引，完整条目见原件。'
+    if count := item.get('evidence_count'):
+        yield f"  证据 {count} 条（提交者自述） · message {item['message_id']}"
     for ref in item.get('references', ()):
-        yield '  附引（本机码）' + next(iter(ref.values()))
+        key, value = next(iter(ref.items()))
+        command = {'message_id': 'message', 'article_id': 'article', 'member_id': 'profile'}[key]
+        yield f'  附引 {command} {value}'
 
 
 def records(items):
@@ -146,10 +162,11 @@ def context(r):
     yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
     if r.get('resolution_id'):
         yield '本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款'
-    yield from records(r.get('records', ()))
-    yield f'私下续稿 sheet {code}　临时进度 progress {code}'
     index = {i['message_id']: i for i in r['items']}
     queue = r['unread_ids']
+    if queue:
+        absent = sum(not index[mid].get('my_reply_id') for mid in queue)
+        yield f'本页 {len(queue)} 封未读 · {absent} 封尚未直接回复' if absent else '本页未读均已直接回复。'
     shown = set(queue)
     sent = [index[k] for k in r.get('sent_ids', ())]
     if not queue and not room['unread']:
@@ -160,6 +177,8 @@ def context(r):
             if len(body) > 180:
                 yield f'  … 节选，全文 message {mid}'
         yield f'翻旧话 messages {code}'
+        yield from records(r.get('records', ()))
+        yield f'私下续稿 sheet {code}　临时进度 progress {code}'
         return
     if r.get('skipped'):
         yield f"前面还有 {r['skipped']} 条未读，不能越过标读。回到 context {code}"
@@ -173,10 +192,11 @@ def context(r):
                 source = index[ref]
                 who = '你' if source['sender'] == r.get('member_id') else person(source, 'sender')
                 yield f'引用 · {who}　{ref}'
-                body = source['body']
-                yield passage({'body': body[:180]}, 'body')
-                if len(body) > 180:
-                    yield f'  … 节选，全文 message {ref}'
+                if not item.get('item_excerpts'):
+                    body = source['body']
+                    yield passage({'body': body[:180]}, 'body')
+                    if len(body) > 180:
+                        yield f'  … 节选，全文 message {ref}'
             else:
                 yield f'查引文 message {ref}'
         replies = [item['my_reply_id']] if item.get('my_reply_id') else []
@@ -194,6 +214,8 @@ def context(r):
         yield f"按序读完再标读 read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and not any(m['seq'] > index[queue[0]]['seq'] for m in sent):
             yield f'或回复并标读 send --reply-to {queue[0]} --read-through {queue[0]}'
+    yield from records(r.get('records', ()))
+    yield f'私下续稿 sheet {code}　临时进度 progress {code}'
 
 
 def conversation(action, r):
@@ -290,6 +312,16 @@ def conversation(action, r):
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
 
 
+def resolved(r):
+    yield f"本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不涉及合同或付款。"
+    if 'message_count' in r:
+        yield f"本轮可读正式消息 {r['message_count']} 封"
+    for mid in r.get('thread_ids', ()):
+        yield '回看话题 messages --thread ' + mid
+    if r.get('more_threads') or not r.get('thread_ids'):
+        yield '翻旧信 messages ' + r['room_id']
+
+
 def chat_receipt(action, r):
     if action in ('dm', 'send'):
         code = r['room_id']
@@ -299,11 +331,17 @@ def chat_receipt(action, r):
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
         if r.get('reply_to_id'):
             yield '回复 ' + r['reply_to_id']
+            if r.get('reply_items'):
+                yield from annotations(r, show_thread=False)
         if 'read_seq' in r:
             yield f"已读至 {r['read_seq']}"
         if r.get('attempt_id'):
             yield '标注轮次 ' + r['attempt_id']
-        if code != 'public':
+        if r.get('resolution_id'):
+            yield from resolved(r)
+        elif r.get('newer_mail'):
+            yield f'原信后另有来信，本轮未结束。先核对 context {code}'
+        elif code != 'public':
             yield f'wait --room {code} --until-message　progress {code}'
         return
     yield HEADINGS[action]

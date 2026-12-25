@@ -30,8 +30,9 @@ def commands(parsers):
 
 def evidence(raw, save=None):
     """One or more self-reported checks, not trusted metadata or link previews."""
-    fields = dict(claim='结论', source='来源', type='类型', checked='核验时间', verification='核验方式', method='方法',
-                  scope='观察范围', unknown='待确认', supports='支持', refutes='反驳', supplements='补充')
+    fields = dict(claim='结论', source='来源', type='类型', scope='观察范围', supports='能够确认',
+                  refutes='能够反驳', supplements='补充', unknown='尚不能确认', checked='核验时间',
+                  verification='核验方式', method='核查方式')
     try:
         rows = json.loads(raw.decode(), object_pairs_hook=unique_fields)
         if isinstance(rows, dict):
@@ -53,11 +54,11 @@ def evidence(raw, save=None):
             save['evidence'] = rows
         return '\n\n'.join(sections).encode()
     except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_evidence', 'JSON 对象或数组；claim 必填，可附 source/type/checked/method/unknown，均为非空文本') from None
+        raise InvalidRequest('invalid_evidence', 'JSON 对象或数组；claim 必填，可附 source/checked/method/supports/refutes/unknown，均为非空文本') from None
 
 
 def investigation(raw, data):
-    labels = dict(goal='调查目标', sources='来源范围', requirements='交付要求', depth='调查深度',
+    labels = dict(note=None, goal='调查目标', sources='来源范围', requirements='交付要求', depth='调查深度',
                   format='输出格式', follow_up='后续交流')
     try:
         obj = json.loads(raw.decode(), object_pairs_hook=unique_fields)
@@ -68,15 +69,18 @@ def investigation(raw, data):
             if key not in obj:
                 continue
             value = obj[key]
-            if key == 'requirements' and isinstance(value, list) and value and all(isinstance(v, str) for v in value):
+            if key == 'requirements' and isinstance(value, list):
+                if not value or not all(isinstance(v, str) and v.strip() for v in value):
+                    raise ValueError
                 value = '\n'.join('- ' + v for v in value)
-            if not isinstance(value, str) or not value.strip():
+            if not isinstance(value, str) or not value.strip() or '\x00' in value:
                 raise ValueError
-            sections.append(f'## {title}\n{value}')
+            sections.append(value if key == 'note' else f'## {title}\n{value}')
         data['request'] = obj
         return '\n\n'.join(sections).encode()
     except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_request', 'JSON 对象，goal 必填，见 help dm') from None
+        raise InvalidRequest('invalid_request', '--request 的标准输入只能是一个 JSON 对象，不可混入正文。'
+                             'goal 必填，问候放 note；各项用非空文本，requirements 也可用非空文本数组。见 yonder help dm') from None
 
 
 def ordinals(value):

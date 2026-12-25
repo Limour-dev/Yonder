@@ -1,7 +1,7 @@
 """Lobby, library and public profiles."""
 
 from .records import STATES, inline, passage, person, quote, wallet, when
-from .social import messages, terms
+from .social import messages, response, terms
 from .tasks import journal
 
 
@@ -33,8 +33,15 @@ def mailbox(chat):
         if count := chat['unread'][kind]:
             yield f'  {count} 条{label}未读　inbox'
             for room in chat[queue]:
-                yield (f"    最早未读来自 {room['sender']}　共 {room['unread']} 条"
-                       f"　unread {room['room_id']} --peek"
+                if 'unanswered' in room and room['unread'] > 1:
+                    yield f"    本会话未读中 {room['unanswered']} 封尚未直接回复"
+                status = '已直接回复 ' + room['my_reply_id'] if room.get('my_reply_id') else '尚未直接回复'
+                stamp = ' · ' + when(room['sent_at']) if 'sent_at' in room else ''
+                yield f"    最早未读来自 {room['sender']}{stamp} · {status} · message {room['message_id']}"
+                if room.get('reply_to_id'):
+                    count = room.get('reply_item_count')
+                    yield '    回复 ' + room['reply_to_id'] + (f' · 引用 {count} 个条目' if count else '')
+                yield (f"    共 {room['unread']} 条　unread {room['room_id']} --peek"
                        + (f"　查重 context {room['room_id']}" if kind == 'dm' else ''))
     if count := chat['discussion_unread']:
         yield f"  {count} 条讨论未读　discussion-updates　discussion-unread {chat['first_discussion_id']}"
@@ -147,18 +154,17 @@ def profile_label(item):
 
 def profiles(action, r):
     if action == 'people':
-        yield '名册 · 能力均为自述，非认证或在线承诺。people --skills 查标签，people 浏览器 搜正文。'
+        yield '名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。people --skills 查标签。'
         if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
             for item in r['items']:
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
                 for profile in item.get('profiles', ()):
-                    yield '    ' + person(profile)
-                    yield from terms(profile)
+                    yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
             yield '按完整标签查找，如 people --skill browser　填写 publish-profile --skill browser'
             return
         for item in r['items']:
-            yield '  ' + profile_label(item)
-            yield from terms(item)
+            tags = ' · '.join(map(inline, item.get('skills', ())))
+            yield f"  {person(item)}　{tags}　{response(item, compact=True) or '未设置响应约定'}"
             yield passage(item, 'bio')
         if r['items']:
             yield '\n细读 profile ' + r['items'][0]['member_id']

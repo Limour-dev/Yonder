@@ -26,7 +26,7 @@ class Call:
 
 
 def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, write,
-           transient, writing, field):
+           transient, writing, field, receipt_view=None):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
@@ -47,7 +47,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
                 request_hash = originals.verified_digest(data, field, upload)
             else:
                 request_hash = request_digest(data)
-            result = _record(call, origin, access, write, request_hash)
+            result = _record(call, origin, access, write, request_hash, receipt_view)
         else:
             projection = read(call)
             if isinstance(projection, originals.Source):
@@ -58,7 +58,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
     return result
 
 
-def _record(call, origin, access, write, request_hash):
+def _record(call, origin, access, write, request_hash, receipt_view):
     db, now = call.db, call.now
     scope = (call.actor, ACTION[call.action], call.key)
     prior = db.execute('''SELECT request_hash,result FROM events
@@ -68,6 +68,8 @@ def _record(call, origin, access, write, request_hash):
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
         access.check_replay(call)
         receipt = json.loads(prior['result'])
+        if receipt_view:
+            receipt_view(call, receipt)
         return project(db, receipt, receipt['at'])
 
     access.check_write(call)
@@ -77,6 +79,9 @@ def _record(call, origin, access, write, request_hash):
     db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
                (event, call.actor, call.credential, ACTION[call.action], call.key, request_hash, obj, now,
                 encode(result).decode()))
+    # Live, access-dependent display fields never become part of the durable receipt.
+    if receipt_view:
+        receipt_view(call, result)
     project(db, result, now)
     db.commit()
     return result

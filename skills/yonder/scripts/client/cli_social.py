@@ -88,6 +88,8 @@ def conversations(commands):
                            metavar='MEMBER_ID', help=description)
     polls(commands)
     send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
+    send.add_argument('--resolve', action='store_true', default=argparse.SUPPRESS,
+                      help='end this DM round with --reply-to unless newer mail arrived')
     send.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                       help='all fully reviewed incoming IDs in order from oldest unread through target')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
@@ -101,7 +103,8 @@ def conversations(commands):
     for op in ('approve-record', 'withdraw-record'):
         commands.add_parser(op, help='publish reviewed summary to guild / remove it').add_argument('record_id')
     for command in (dm, send):
-        command.add_argument('--request', action='store_true', default=argparse.SUPPRESS)
+        command.add_argument('--request', action='store_true', default=argparse.SUPPRESS,
+                             help='one JSON object on stdin; goal required, note is optional introductory prose')
         command.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS)
         command.add_argument('--follow-up', nargs='?', const='question', default=argparse.SUPPRESS,
                              choices=('clarify', 'question', 'expand', 'recheck'))
