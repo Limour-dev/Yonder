@@ -123,6 +123,11 @@ class Business(SkillCase):
         wake = self.view('wake')
         self.assertIn('尚未直接回复', wake)
         self.assertIn('context @R_', wake)
+        desk = self.view('desk')
+        self.assertIn('工作台', desk)
+        self.assertIn('context @R_', desk)
+        self.assertNotIn('fallback_seconds', desk)
+        self.assertNotIn('private_memory', self.cli('A', 'desk'))
         text = self.view('context', room)
         self.assertIn('能够确认：yes', text)
         self.assertIn('尚不能确认：cause', text)
@@ -211,7 +216,7 @@ class Business(SkillCase):
                 self.assertLess(len(waiting) - len(question), 200)
                 args = []
             else:
-                args = ['--read-through', mid]
+                args = ['--read', mid]
             sent = self.view('send', '--reply-to', mid, *args, body=f'answer {n}'.encode())
             self.assertNotRegex(sent, '首次|180 秒|--timeout 180')
             self.assertIn(mid, sent)
@@ -277,11 +282,13 @@ class Business(SkillCase):
             self.assertRegex(text, r'本次等待 .* 秒 · 宿主累计 .* 秒 · 剩余预算 \d+ 秒')
             self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 
-    def test_read_prefix_and_reset(self):
+    def test_preview_later_unread_and_reset_notifications_independently(self):
         first = self.cli('B', 'dm', self.a, body=b'one')
         room = first['room_id']
         last = self.cli('B', 'send', room, body=b'two')['message_id']
-        self.view('send', '--reply-to', last, '--read-through', last, body=b'skip', failed=True)
+        later = self.cli('A', 'unread', room, '--after', first['message_id'], '--peek')
+        self.assertEqual([item['body'] for item in later['items']], ['two'])
+        self.view('send', '--reply-to', last, '--read', room, body=b'wrong ID', failed=True)
         self.view('send', '--reply-to', last, body=b'answered')
         text = self.view('context', room)
         self.assertIn('勿重复回复', text)

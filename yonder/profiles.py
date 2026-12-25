@@ -47,7 +47,8 @@ def directory(db, data, now):
     return dict(items=items, next_before=None)
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'profile':
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
@@ -84,7 +85,8 @@ def query(db, actor, action, data, now, page):
         return directory(db, data, now)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data = call.db, call.actor, call.action, call.data
     previous = db.execute('SELECT * FROM profiles WHERE member_id=?', (actor,)).fetchone()
     record = data.get('share_record', False)
     terms = data.get('response') or None

@@ -8,7 +8,8 @@ from .transaction import Source
 
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, data, page = call.db, call.actor, call.data, call.page
     return page(db, '''SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status
                        WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                 (actor, data['before'], data['before']))

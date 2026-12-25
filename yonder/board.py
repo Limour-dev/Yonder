@@ -195,8 +195,9 @@ def add_closing(db, actor, result, signed):
         result['license'] = json.loads(receipt)['license']
 
 
-def query(db, actor, action, data, now, page):
-    funds = page.funds
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
+    funds = call.funds
     if action in ('list', 'archive', 'court'):
         return task_page(db, actor, action, data, now, funds)
     if action in ('show', 'attempt'):

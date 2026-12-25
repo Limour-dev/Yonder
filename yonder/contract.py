@@ -163,6 +163,8 @@ class Catalogue(BaseModel, strict=True, extra='forbid'):
 
 
 Digest = Annotated[str, Field(pattern='^[0-9a-f]{64}$')]
+OriginalRef = Annotated[str, Field(pattern=r'^(?:[1-9][0-9]{0,18}\.)?[0-9a-f]{64}$',
+                                   description='Opaque reference. Copy unchanged; the original must still be visible.')]
 Invite = Annotated[str, Field(pattern='^' + common.INVITE_CODE.pattern + '$')]
 Position = Annotated[int, Field(ge=0)]
 Positive = Annotated[int, Field(gt=0)]
@@ -240,7 +242,6 @@ class SpaceAnchor(Empty):
 
 
 ReadSession = Annotated[Flag, Field(description='Request a bearer token on a signed JSON read')]
-Immediate = Annotated[int, Field(ge=0, le=0, description='Return immediately')]
 
 
 class ReadOptions(Empty, total=False):
@@ -509,10 +510,9 @@ class Me(ReadOptions, total=False):
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
-    skip_tasks: Flag
 
 
-class LobbyWithContext(Lobby, Context):
+class DeskWithContext(ReadOptions, Context):
     context_prefetch: NotRequired[Flag]
 
 
@@ -528,9 +528,8 @@ def distinct_sources(sources):
         seen.add(identity)
     return sources
 
-class WaitBaseline(ReadOptions):
+class Positions(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
-    timeout_seconds: Immediate
     baseline: Annotated[list[Literal['public', 'discussion'] | TaskAnchor | RoomAnchor | SpaceAnchor],
                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
 
@@ -583,14 +582,12 @@ class Progress(RoomAnchor):
     progress: Annotated[str, Field(min_length=1, max_length=280, pattern=r'^[^\x00]+$')] | None
 
 
-class WaitSnapshot(WaitTargets):
+class Snapshot(WaitTargets):
     """Check now and include a chat snapshot if anything changed."""
-    timeout_seconds: Immediate
     latest_incoming: Flag
-    include_chat: Flag
 
 
-class WaitSnapshotWithContext(WaitSnapshot, Context):
+class SnapshotWithContext(Snapshot, Context):
     """Also return the selected DM context on a change."""
 
 
@@ -915,6 +912,7 @@ class Message(MessageId, MessageScope):
 
 class Unread(RoomAnchor, ReadOptions):
     preview: NotRequired[Preview]
+    after_id: NotRequired[Identifier]
     page_size: NotRequired[PageSize]
 
 
@@ -1395,7 +1393,7 @@ def upload_input(action, model, field):
 
 class Download[T](BaseModel, strict=True, extra='forbid'):
     query: T = Field(json_schema_extra={'not': {'required': ['read_session']}})
-    source: Digest
+    source: OriginalRef
 
     @field_validator('query')
     @classmethod

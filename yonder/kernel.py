@@ -8,6 +8,7 @@ from . import mailbox, originals
 from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
+from .parameters import page_size
 from .store import INCOME_POLICY, Problem, connect, request_digest, uid
 from .transaction import Transaction
 
@@ -23,14 +24,21 @@ class Call:
     action: str
     data: dict
     key: str
+    funds: dict | None = None
+
+    def page(self, db, sql, params, *, cursor='seq', limit=None):
+        if limit is None:
+            limit = page_size(self.data)
+        rows = [dict(row) for row in db.execute(sql, (*params, limit + 1))]
+        more = rows[limit - 1][cursor] if len(rows) > limit else None
+        return {'items': rows[:limit], 'next_before': more}
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, write,
-           transient, writing, field, receipt_view=None):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
-        if writing:
+        if op.writing:
             db = Transaction(db, on_commit)
         else:
             mailbox.snapshot(db)
@@ -41,19 +49,19 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
         access.authorize(call)
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
-        if writing:
-            upload = data.get(field)
+        if op.writing:
+            upload = data.get(op.upload)
             if isinstance(upload, originals.Upload):
-                request_hash = originals.verified_digest(data, field, upload)
+                request_hash = originals.verified_digest(data, op.upload, upload)
             else:
                 request_hash = request_digest(data)
-            result = _record(call, origin, access, write, request_hash, receipt_view)
+            result = _record(call, origin, access, op.handler, request_hash, op.receipt_view)
         else:
             projection = read(call)
             if isinstance(projection, originals.Source):
                 return projection
             result = origin | projection
-            if not transient:
+            if not op.transient:
                 project(db, result, now)
     return result
 

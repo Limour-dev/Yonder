@@ -77,7 +77,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         mid = sent['message_id']
         reply = dict(body='result', reply_to_id=mid, message_ids=[old['message_id'], mid])
         with self.assertRaisesRegex(Problem, 'unread_changed'):
-            await self.write(self.b, 'send', **(reply | dict(message_ids=[mid])))
+            await self.write(self.b, 'send', **(reply | dict(message_ids=[self.peer])))
         answer = await self.write(self.b, 'send', **reply)
         self.assertEqual(set(answer), set(sent) | {'thread_id', 'reply_to_id', 'read_seq'})
         self.assertEqual(answer, await self.write(self.b, 'send', **reply))
@@ -96,6 +96,38 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(again), set(sent))
         self.assertEqual(self.live(self.a, 'unread', room_id=room)['items'][0]['body'], 'new')
         self.assertEqual(self.counts(), before)
+
+    async def test_busy_commit_recycles_connection_not_mailbox(self):
+        import sqlite3
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        data = dict(member_id=self.peer, body='survives')
+        original = await self.write(self.a, 'dm', **data)
+        with self.writer.reader() as reader:
+            reader.execute('BEGIN')
+            reader.execute('SELECT * FROM live.receipts').fetchall()
+            await self.writer.dispatch(lambda: self.writer.db.execute('PRAGMA busy_timeout=1').fetchone())
+            with self.assertRaises(sqlite3.OperationalError) as busy:
+                await self.write(self.a, 'dm', 'busy', **data)
+            self.assertEqual(busy.exception.sqlite_errorcode, sqlite3.SQLITE_BUSY)
+        self.assertEqual(original, await self.write(self.a, 'dm', **data))
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
+
+    async def test_independent_marks_live_and_persistent_across_restart(self):
+        first = await self.write(self.a, 'dm', member_id=self.peer, body='later')
+        room = dict(room_id=first['room_id'])
+        second = await self.write(self.a, 'send', **room, body='now')
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        last = await self.write(self.a, 'send', 'last', **room, body='live')
+        for item in (last, second):
+            mark = await self.write(self.b, 'read-chat', item['message_id'], **room, message_ids=[item['message_id']])
+            self.assertEqual(mark['read_seq'], 0)
+        self.assertEqual([m['body'] for m in self.live(self.b, 'unread', **room)['items']], ['later'])
+        await self.writer.dispatch(self.writer.discard)
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
+        mark = await self.write(self.b, 'read-chat', **room, message_ids=[first['message_id']])
+        self.assertEqual(mark['read_seq'], second['seq'])
+        with connect(self.path, readonly=True) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM read_marks').fetchone()[0], 0)
 
     async def test_download_eviction_and_opt_out(self):
         # Enough for one body plus the schema and indexes, but not two bodies.
@@ -204,7 +236,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.b, 'wait', dm_state=state, timeout_seconds=0)['status'], 'timeout')
         self.now = '2030-01-03T04:00:00.000+00:00'
         await self.writer.run(expire_due)
-        change = self.live(self.b, 'wait', dm_state=state, timeout_seconds=0, include_chat=True, latest_incoming=True)
+        change = self.live(self.b, 'snapshot', dm_state=state, latest_incoming=True)
         self.assertEqual(change['status'], 'changed')
         self.assertEqual(change['chat']['unread']['dm'], 0)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)

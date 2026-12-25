@@ -48,7 +48,8 @@ def collaboration(db, actor, now, identity):
     return first
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'attention':
         mail = inbox.dm_summary(db, actor)
         return dict(member_id=actor, dm_unread=mail.count, dm_state=mail.state,
@@ -57,7 +58,7 @@ def query(db, actor, action, data, now, page):
                     jury_count=arbitration.pending_count(db, actor, now))
     if action == 'me':
         info = account(db, actor, now) if data.get('with_queues') else identity(db, actor, now)
-        info['credential_id'] = page.credential
+        info['credential_id'] = call.credential
         info['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()
@@ -66,7 +67,7 @@ def query(db, actor, action, data, now, page):
         return info
     info = account(db, actor, now)
     funds = wallet(db, actor)
-    if not data.get('skip_tasks'):
+    if action == 'lobby':
         info['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
                                  dict(appeal_seconds=arbitration.APPEAL_SECONDS),
                                  lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
@@ -81,5 +82,5 @@ def query(db, actor, action, data, now, page):
         'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
         'work': opportunities.work_summary(db, actor, now),
         'review_windows': attempts.review_windows(db, actor, now, info),
-        'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW)),
+        'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0),
     }

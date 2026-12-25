@@ -23,7 +23,7 @@ def conversations(commands):
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
-                         help='inspect next unread page after next_after_id; cannot skip earlier mail when marking read')
+                         help='inspect the next unread page after next_after_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -91,8 +91,8 @@ def conversations(commands):
     for command in (dm, send):
         command.add_argument('--resolve', action='store_true', default=argparse.SUPPRESS,
                              help='end this DM round with --reply-to unless newer mail arrived')
-        command.add_argument('--read-through', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
-                             help='all fully reviewed incoming IDs in order from oldest unread through target')
+        command.add_argument('--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
+                             help='acknowledge only these reviewed incoming messages')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     close.add_argument('room_id')
@@ -138,7 +138,8 @@ def conversations(commands):
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
     unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
-    mark = commands.add_parser('read-chat', help='acknowledge consecutive message IDs from unread, oldest first')
+    unread.add_argument('--after', dest='after_id', default=argparse.SUPPRESS, help='only mail after this message ID')
+    mark = commands.add_parser('read-chat', help='acknowledge selected incoming message IDs in any order')
     mark.add_argument('room_id')
     mark.add_argument('message_ids', nargs='+')
 

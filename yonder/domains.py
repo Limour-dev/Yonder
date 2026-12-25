@@ -2,7 +2,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
-from functools import wraps
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -33,10 +32,23 @@ class Operation:
     reads_mail: bool = False
     validate: Callable | None = None
     receipt_view: Callable | None = None
+    paged_originals: bool = False
 
     @property
     def readable(self):
         return self.access in (Access.READ, Access.WAIT)
+
+    @property
+    def writing(self):
+        return self.access is Access.WRITE
+
+    @property
+    def serialized(self):
+        return self.writing or self.access is Access.RELAY
+
+    @property
+    def transient(self):
+        return self.access in (Access.RELAY, Access.WAIT, Access.SIGNAL)
 
     def metadata(self, action):
         return q.upload_input(action, self.input, self.upload)
@@ -48,20 +60,13 @@ class Operation:
         return q.RelayKey if self.access is Access.RELAY else q.WriteKey
 
 
-def read(owner, model, result, description, *, download=False, mail=False, validate=None):
-    return Operation(Access.READ, owner.query, model, result, description, download=download, reads_mail=mail,
-                     validate=validate or getattr(owner, 'validate', None))
-
-
-def mutation(handler):
-    @wraps(handler)
-    def apply(call, event):
-        return handler(call.db, call.actor, call.action, call.data, event, call.now)
-    return apply
+def read(owner, model, result, description, *, download=False, mail=False, validate=None, paged=False):
+    return Operation(Access.READ, owner.query, model, result, description, download=download or paged, reads_mail=mail,
+                     validate=validate or getattr(owner, 'validate', None), paged_originals=paged)
 
 
 def write(owner, model, result, description, *, upload=None, validate=None):
-    return Operation(Access.WRITE, mutation(owner.mutate), model, result, description, upload,
+    return Operation(Access.WRITE, owner.mutate, model, result, description, upload,
                      validate=validate or getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
 
 
@@ -72,9 +77,10 @@ def authenticated(model, result, description):
 OPERATIONS = {
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
     'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs, new opportunities, submissions awaiting review and jury duties.', mail=True),
-    'lobby': read(dashboard, q.Lobby | q.LobbyWithContext, r.Lobby,
-                  'Read your overview. skip_tasks omits the public board and rules; chat_limit=0 omits public previews. '
-                  'Neither hides your queues. Supply all three context IDs for DM context.', download=True, mail=True),
+    'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
+                 'Your work, queues and inbox. Supply all three context IDs to open a DM.', download=True, mail=True),
+    'lobby': read(dashboard, q.Lobby, r.Lobby,
+                  'Explore the board, rules and chat alongside your queues. chat_limit=0 omits public previews.', mail=True),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': authenticated(q.Invitation, r.Invite, 'Submit SHA256 hex of a random uppercase hyphenated invitation code.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
@@ -107,13 +113,13 @@ OPERATIONS = {
     'reply-discussion': write(library, q.ReplyDiscussion, r.DiscussionReceipt, 'Reply to a discussion post.', upload='body'),
     'withdraw-discussion-post': write(library, q.PostId, r.DiscussionReceipt, 'Withdraw your text without removing the thread.'),
     'discussions': read(library, q.Discussions, r.Page[r.Topic], 'List discussions by last post.'),
-    'discussion': read(library, q.Discussion, r.Discussion, 'Read opening and replies.', download=True),
+    'discussion': read(library, q.Discussion, r.Discussion, 'Read opening and replies.', paged=True),
     'search-discussions': read(library, q.SearchDiscussion, r.Page[r.DiscussionPost], 'Search visible posts.'),
     'discussion-links': read(library, q.Links, r.Links, 'Find posts referring to an article.'),
     'discussion-post': read(library, q.DiscussionPost, r.PostResult, 'Read a single post with topic context.', download=True),
     'article-draft': read(library, q.DiscussionPost, r.ArticleDraft, 'Resolve the citation for a post.'),
 
-    'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', download=True),
+    'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use memory_id as key.'),
@@ -130,12 +136,12 @@ OPERATIONS = {
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.', mail=True),
     'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Omit quotes with headers_only or scopes other than room_id or member_id.', download=True, mail=True),
     'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True, mail=True),
-    'unread': read(inbox, q.Unread, r.Unread, 'Read incoming messages without acknowledging them.', download=True, mail=True),
+    'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use the last displayed message ID as after_id.', download=True, mail=True),
     'context': read(inbox, q.Conversation, r.Context, 'Read one unread DM page, direct quotes and reply status. Use messages for history.', download=True, mail=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
-    'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming messages.'),
+    'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge exactly these incoming messages in any order, leaving others unread.'),
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Replies to temporary letters stay temporary.'),
     'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
@@ -188,7 +194,7 @@ OPERATIONS = {
     'reviews': read(attempts, q.Postings, r.AttemptPage, 'List pending reviews as publisher.'),
     'deliveries': read(attempts, q.AccountPage, r.AttemptPage, 'List pending reviews as worker.'),
     'outcomes': read(attempts, q.Postings, r.AttemptPage, 'Inspect closed postings and spending.'),
-    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', download=True),
+    'failures': read(attempts, q.Failures, r.AttemptPage, 'Read abandonment notes as publisher or historical worker.', paged=True),
     'delegations': read(delegation, q.AccountPage, r.Page[r.Delegation], 'List delegated permissions.'),
     'delegate': write(delegation, q.Delegate, r.DelegationReceipt, 'Grant limited authority for this attempt.'),
     'revoke-delegation': write(delegation, q.Delegation, r.DelegationReceipt, 'Revoke an unused delegation.'),
@@ -234,21 +240,24 @@ OPERATIONS = {
     'settle': write(disputes, q.Settle, r.TaskReceipt, 'Confirm the latest opposing offer exactly.'),
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': write(moderation, q.Report, r.RulingReceipt, 'Submit a private report.', upload='body'),
-    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', download=True),
-    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', download=True),
+    'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', paged=True),
+    'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', paged=True),
     'restrict': write(moderation, q.Restrict, r.RulingReceipt, 'Rule on a report with a time-limited restriction.', upload='body'),
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
     'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
                           'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.', reads_mail=True),
-    'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitBaseline | q.WaitPoll | q.WaitSnapshot | q.WaitSnapshotWithContext, r.Wait,
-                      'Use baseline with timeout_seconds=0 for initial positions. For a single room, progress_after '
-                      'watches notes; recent_letter indicates recent mail, not presence. Resume unread deliveries '
-                      'with next_dm_after and explicit sources with their own events. dm_state observes the unread '
-                      'DM set: changed can have no events, e.g. on withdrawal. Request include_chat explicitly on '
-                      'an immediate snapshot. Notifications never acknowledge mail. Reload originals on cursor_lost; '
-                      'review membership on source_changed.', download=True, reads_mail=True),
+    'positions': read(wait_sources, q.Positions, r.Positions, 'Capture current subscription anchors in request order.', mail=True),
+    'snapshot': read(wait_sources, q.Snapshot | q.SnapshotWithContext, r.Snapshot,
+                     'Check subscriptions now. Include the inbox and optional context from the same snapshot on change.',
+                     download=True, mail=True),
+    'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
+                      'Wait for changes without acknowledging mail. Start at positions or start. Resume wildcard DMs '
+                      'with next_dm_after, not the latest event ID. Explicit sources have independent positions. '
+                      'dm_state also detects removals, so changed can have no events. For one room, progress_after '
+                      'watches notes; recent_letter indicates recent mail, not presence. Reload on cursor_lost; '
+                      'review membership on source_changed.', reads_mail=True),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

@@ -26,7 +26,8 @@ def active(db, budget_id):
     return row
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'open-budget':
         reviewer = data['reviewer_id']
         if reviewer == actor:
@@ -82,7 +83,8 @@ def describe(db, row):
     return row
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     before = data['before']
     if action == 'budget':
         budget_id = data['budget_id']

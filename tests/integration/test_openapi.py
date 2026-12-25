@@ -78,12 +78,8 @@ class Contract(unittest.TestCase):
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
-        variants = wait['requestBody']['content']['application/json']['schema']['anyOf']
-        variants.reverse()
-        for variant in variants:
-            model = models[variant['$ref'].split('/')[-1]]
-            if 'sources' in model['properties'] and 'include_chat' not in model['required']:
-                model['properties']['timeout_seconds']['maximum'] = 17
+        poll = wait['requestBody']['content']['application/json']['schema']['$ref']
+        models[poll.split('/')[-1]]['properties']['timeout_seconds']['maximum'] = 17
         document.write_text(json.dumps(api))
         result = subprocess.run([*command, '--check'], cwd=root, capture_output=True)
         self.assertIn(b'out of date', result.stderr)
@@ -111,9 +107,7 @@ class Contract(unittest.TestCase):
         rejected(f'header for {name}'.encode())
         write['parameters'] = params
         if target.name == 'api.py':
-            for variant in variants:
-                model = models[variant['$ref'].split('/')[-1]]
-                model['properties'].pop('dm_after', None)
+            models[poll.split('/')[-1]]['properties'].pop('dm_after')
             rejected(b'unsupported request for wait')
             return
         self.assertIn('^changed$', target.read_text())
@@ -139,8 +133,8 @@ class Published(SerialClientCase):
             status, _, raw = self.http('/v1/lobby', headers=headers, data=json.dumps(data).encode())
             return status, json.loads(raw)['error']
 
-        valid = {'skip_tasks': True}
-        invalid = {'skip_tasks': 1}
+        valid = {'chat_limit': 1}
+        invalid = {'chat_limit': True}
         # A coerced body must neither pass verification nor reach the domain.
         self.assertEqual(lobby(self.proof('A', 'lobby', valid), invalid), (401, 'unauthorized'))
         auth = self.proof('A', 'lobby', invalid)

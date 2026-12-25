@@ -9,7 +9,8 @@ from .effects import perform
 
 
 ACK = object()  # Mark read without replying.
-DEFER = object()  # Leave the unread prefix in place.
+DEFER = object()  # Leave only this letter unread.
+HOLD = object()  # Stop here when the plugin needs strict ordering.
 MAX_ACTIVE = 32
 RECHECK_SECONDS = 30
 SCAN_INTERVAL = 0.25
@@ -81,28 +82,35 @@ class Letter:
         return await self._confirm('send', data, 'reply:' + self.message_id)
 
 
-async def rooms(client):
+async def _pending(client):
     query = {'kind': 'dm'}
     while True:
         page = await client.call('pending-mail', query)
         for room in page['items']:
             if room['kind'] == 'dm':
-                yield room['room_id']
+                yield room
         if page['next_before'] is None:
             return
         query = {'kind': 'dm', 'before': page['next_before']}
 
 
-async def _letters(client, room_id, page):
+async def rooms(client):
+    async for room in _pending(client):
+        yield room['room_id']
+
+
+async def _page(client, room_id, after):
+    query = {'room_id': room_id}
+    if after:
+        query['after_id'] = after
+    return await client.call('unread', query)
+
+
+async def letters(client, room_id, *, after=None):
+    """Read one page. Only the recipient decides which letters to acknowledge."""
+    page = await _page(client, room_id, after)
     for message in page['items']:
         yield Letter(client, room_id, message, await original(client, message))
-
-
-async def letters(client, room_id):
-    """Read one page. Only the recipient can decide how far to advance."""
-    page = await client.call('unread', {'room_id': room_id})
-    async for letter in _letters(client, room_id, page):
-        yield letter
 
 
 async def _deliver(letter, handle):
@@ -112,6 +120,8 @@ async def _deliver(letter, handle):
             return True
         if response is ACK:
             await letter.acknowledge()
+        elif response is HOLD:
+            return HOLD
         elif isinstance(response, Reply):
             await letter.reply(response.body, **response.fields)
         elif response is not None and response is not DEFER:
@@ -124,20 +134,29 @@ async def _deliver(letter, handle):
     return letter.handled
 
 
-async def _batch(client, handle, room_id):
-    page = await client.call('unread', {'room_id': room_id})
+async def _batch(client, handle, room_id, after=None, through=None):
+    page = await _page(client, room_id, after)
     count = 0
-    try:
-        async for letter in _letters(client, room_id, page):
-            if not await _deliver(letter, handle):
-                return count, None
+    deferred = False
+    for message in page['items']:
+        if through and message['message_id'] > through:
+            return count, None, deferred
+        try:
+            letter = Letter(client, room_id, message, await original(client, message))
+            outcome = await _deliver(letter, handle)
+        except Rejected as error:
+            if _recovery(error) != 'hold':
+                raise
+            print(f'{room_id}: {error.operation} rejected (HTTP {error.status})', file=sys.stderr)
+            outcome = False
+        if outcome is HOLD:
+            return count, None, True
+        if outcome:
             count += 1
-    except Rejected as error:
-        if _recovery(error) != 'hold':
-            raise
-        print(f'{room_id}: {error.operation} rejected (HTTP {error.status})', file=sys.stderr)
-        return count, None
-    return count, bool(count and page.get('more'))
+        else:
+            deferred = True
+    cursor = page['items'][-1]['message_id'] if page.get('more') and page['items'] else None
+    return count, cursor, deferred
 
 
 def _recovery(error):
@@ -177,7 +196,7 @@ async def _watch(client):
 
 
 async def poll(client, handle):
-    """One batch per DM. An unfinished conversation does not block the others."""
+    """Visit each pending DM up to its initial tail, one page per turn."""
     return await _dispatch(client, handle, continuous=False)
 
 
@@ -208,12 +227,15 @@ async def _cancel(jobs):
 @dataclass
 class _Conversation:
     notified: bool = False
+    after: str | None = None
+    through: str | None = None
+    deferred: bool = False
     delay: int = 0
     retry_at: float = 0
 
     def finish(self, job, continuous, clock):
         try:
-            count, more = job.result()
+            count, self.after, deferred = job.result()
         except (Rejected, TransportError) as error:
             if not continuous:
                 raise
@@ -221,10 +243,16 @@ class _Conversation:
             self.retry_at = clock() + self.delay
             return 0, True
         self.delay = self.retry_at = 0
-        if continuous and more is None and not self.notified:
+        self.deferred |= deferred
+        if not continuous:
+            return count, bool(self.after and self.after < self.through)
+        if self.after:
+            return count, True  # Continue even if every letter on this page was deferred.
+        if self.deferred and not self.notified:
             self.retry_at = clock() + RECHECK_SECONDS
-            return count, True
-        return count, continuous and (more or self.notified)
+        again = self.deferred or self.notified
+        self.deferred = False
+        return count, again
 
 
 def _start_ready(client, handle, queue, active, now):
@@ -239,7 +267,7 @@ def _start_ready(client, handle, queue, active, now):
             deadline = min(deadline, turn.retry_at) if deadline else turn.retry_at
             continue
         turn.notified = False
-        active[room] = asyncio.create_task(_batch(client, handle, room))
+        active[room] = asyncio.create_task(_batch(client, handle, room, turn.after, turn.through))
     return deadline if len(active) < MAX_ACTIVE else None
 
 
@@ -252,7 +280,7 @@ async def _dispatch(client, handle, *, continuous):
         changes = _watch(client)
         watch = asyncio.create_task(anext(changes))
     else:
-        queue = {room: _Conversation() async for room in rooms(client)}
+        queue = {room['room_id']: _Conversation(through=room['latest_message_id']) async for room in _pending(client)}
     try:
         while watch or queue:
             deadline = _start_ready(client, handle, queue, active, clock())

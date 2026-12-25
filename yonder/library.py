@@ -170,7 +170,7 @@ def discussion(db, data, page):
             del item['body_bytes']
         else:
             visible.append(item)
-    originals.fill(db, visible, ref='post_id', preview=data.get('preview'))
+    originals.fill(db, visible, ref='post_id', preview=data.get('preview'), cursor=None if single else 'post_id')
     return result
 
 
@@ -281,7 +281,8 @@ def paragraph_range(db, article, number):
     return row
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action in discussion_inbox.ACTIONS:
         return discussion_inbox.query(db, actor, action, data, page)
     if action == 'discussions':
@@ -394,7 +395,8 @@ def add_post(db, actor, data, event, now):
     return event, dict(article_id=article, discussion_id=topic, post_id=event, reply_to_id=target)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in discussion_inbox.ACTIONS:
         return discussion_inbox.mutate(db, actor, action, data, event)
     if action in ('discuss', 'reply-discussion'):

@@ -13,7 +13,7 @@ DisplayName = Annotated[str, BeforeValidator(lambda v: f'{v:016x}' if type(v) is
 
 class Original(Empty):
     """Repeat the visible query, or read the exact letter at the enclosing message ID."""
-    source: Digest
+    source: contract.OriginalRef
     size: Annotated[int, Field(ge=0, description='UTF-8 bytes')]
     owner: NotRequired[Literal['message', 'space-message']]
 
@@ -261,7 +261,6 @@ class Message(MessageIdentity, total=False):
     follow_up: str
     reply_lines: contract.LineRanges
     item_excerpts: list[str]
-    evidence_count: int
     references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
     my_reply_id: ID
     sent_later: bool
@@ -279,10 +278,7 @@ class Message(MessageIdentity, total=False):
 
 class MessageResult(Read, Message, total=False):
     body: Required[Text]
-    # Preserve the authors' original annotations on existing letters.
-    evidence: list[dict[str, str]]
-    reply_items: list[int]
-    request: dict[str, str | list[str]]
+    annotation: str
     since_attempt_id: ID
     outside_attempt_id: ID
     taken_at: Time
@@ -500,19 +496,30 @@ class ProgressUpdate(Origin):
     visible_until: NotRequired[Time]
 
 
-class Wait(Read):
-    response: NotRequired[contract.ResponseTerms]
-    resolution_id: NotRequired[ID]
+class Positions(Read):
+    member_id: ID
+    positions: list[Position]
+
+
+class Changes(Read):
     member_id: ID
     events: list[Event]
-    positions: NotRequired[list[Position]]
     next_dm_after: NotRequired[Literal['start'] | ID]
     dm_state: NotRequired[Digest]
-    status: Literal['baseline', 'timeout', 'changed', 'progress', 'resolved']
+
+
+class Wait(Changes):
+    status: Literal['timeout', 'changed', 'progress', 'resolved']
+    response: NotRequired[contract.ResponseTerms]
+    resolution_id: NotRequired[ID]
     progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]
+
+
+class Snapshot(Changes):
+    status: Literal['timeout', 'changed']
     chat: NotRequired[ChatOverview]
-    context: NotRequired[Conversation | None]
+    context: NotRequired[Conversation]
 
 
 class Memory(Projection):
@@ -1313,16 +1320,22 @@ class Collaboration(Projection, total=False):
     poll: PendingPoll
     space: PendingSpace
 
-class Lobby(Read, Account):
+class OverviewQueues(Read, Account):
     wallet: Wallet
     chat: ChatOverview
-    tasks: NotRequired[Tasks]
     work: WorkSummary
     opportunities: Alerts
-    context: NotRequired[Conversation | None]
-    rules: NotRequired[Rules]
     collaboration: NotRequired[Collaboration]
     review_windows: Windows
+
+
+class Desk(OverviewQueues):
+    context: NotRequired[Conversation]
+
+
+class Lobby(OverviewQueues):
+    tasks: Tasks
+    rules: Rules
 
 
 class Transition(Projection, total=False):

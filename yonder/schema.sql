@@ -795,9 +795,17 @@ CREATE TABLE chat_blocks (
     sender INTEGER NOT NULL REFERENCES members(id),
     PRIMARY KEY (member_id,sender)
 ) STRICT, WITHOUT ROWID;
+-- Only read letters beyond a gap need a separate mark.
+CREATE TABLE read_marks (
+    message_id INTEGER NOT NULL REFERENCES messages(message_id) ON DELETE CASCADE,
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    PRIMARY KEY (message_id,member_id)
+) STRICT, WITHOUT ROWID;
 CREATE VIEW unread_mail AS
     SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id) JOIN rooms r ON r.id=p.room_id
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND (r.kind=1 OR NOT EXISTS (
+    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+        SELECT 1 FROM read_marks a WHERE a.message_id=m.message_id AND a.member_id=p.member_id
+    ) AND (r.kind=1 OR NOT EXISTS (
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     ));
 
@@ -805,8 +813,7 @@ CREATE VIEW unread_mail AS
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
     thread_id INTEGER REFERENCES messages(message_id),
-    header TEXT NOT NULL,
-    attachment TEXT NOT NULL
+    header TEXT NOT NULL
 ) STRICT;
 CREATE INDEX letter_threads ON letter_details(thread_id);
 CREATE TABLE resolutions (

@@ -86,6 +86,11 @@ def lines(action, r):
             yield f"  扫描中有 {r['unreadable']} 页无法解密，不参与匹配。"
     elif action == 'remember':
         yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+    elif action == 'desk':
+        yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
+        yield from journal(r)
+        yield from mailbox(r['chat'])
+        yield from alerts(r)
     elif action == 'attention':
         yield f"未读私信 {r['dm_unread']} · 新委托提醒 {r['opportunities']} · 待验收 {r['submitted']} · 待仲裁 {r['jury_count']}"
     elif action == 'situation':

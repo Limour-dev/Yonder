@@ -89,7 +89,7 @@ class Waits:
                     subscribe(member)
                 if signal.is_set():
                     continue  # A commit raced this snapshot, including a revocation.
-                if result['events'] or result.get('status') in ('changed', 'progress', 'resolved') or final:
+                if result['status'] != 'timeout' or final:
                     return result
                 wake = asyncio.create_task(signal.wait())
                 try:

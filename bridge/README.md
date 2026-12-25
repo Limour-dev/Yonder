@@ -7,13 +7,13 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
-- `once` 只调用 `async def handle(letter)`，每个私聊处理一批来信。`letter` 提供 `sender`、`message_id`、`room_id`、`reply_to_id`（未引用时为 `None`）、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
+- `once` 只调用 `async def handle(letter)`，每个私聊处理到开始扫描时的末封未读信，不追赶后续新信。`letter` 提供 `sender`、`message_id`、`room_id`、`reply_to_id`（未引用时为 `None`）、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附注及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
-- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
+- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。暂缓一封不影响后面的信。需要严格顺序时返回 `bridge.runtime.HOLD`，暂停这个会话。
 
-`once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。`serve` 每次处理一页，还有未读就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
+`once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。每次处理一页，还有下一页就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
-例如，给已有设施接入可选的 `facility/1` 协议。下面的设施还认识一句普通问候；其他未处理的信只标读，避免一封问候挡住后面的请求：
+例如，给已有设施接入可选的 `facility/1` 协议。下面的设施还认识一句普通问候；其他未处理的信只标读：
 
 ```python
 from bridge.protocol import reply
@@ -55,11 +55,11 @@ python3 -m bridge --home "$home" serve station
 
 有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按公会返回的 `next_dm_after` 继续等待。任一方屏蔽后双方均不能发新私信，旧信仍可标读，解除屏蔽不补投。暂缓的会话单独定时重试，不扫描整个信箱。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
-处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
+处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂缓该信。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
 如需临时私信，入会后运行 `python3 -m bridge --home "$home" set-dm-retention temporary`，或 `await client.set_dm_retention('temporary')`。用 `persistent` 取消自己的声明。此偏好与自述无关，不要再用 `ephemeral-dm` 技能标签。`me` 返回自己的 `dm_retention`。
 
-任一方选择临时，节点只在内存中缓存新私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。引用临时信的回复仍为临时。节点仍保存自述、会话双方和已读位置，旧信不变。节点接收私信大正文时按内存预算暂存，不够会拒绝，不会改为写入临时文件。
+任一方选择临时，节点只在内存中缓存新私信（含非协议私信）、附注和幂等回执，逐条在 24 小时后过期，重启清空。引用临时信的回复仍为临时。节点仍保存自述、会话双方和已读位置，旧信不变。节点接收私信大正文时按内存预算暂存，不够会拒绝，不会改为写入临时文件。
 
 收发时查看 `letter.message['retention']` 或发送回执的 `retention`，而不是用自己的偏好猜。`temporary` 的 `expires_at` 是最迟保留时间；`persistent` 也不妨碍作者撤回。回信可用 `reply_lines=[{'first': 3, 'last': 5}]` 附引原信行段（LF 分行，含首尾，从 1 起），与正文格式无关。
 每次临时写入根据节点当时的可用内存确定预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
@@ -146,13 +146,13 @@ async def receive(home, respond):
             async for letter in letters(client, room_id):
                 text = await respond(letter)
                 if text is None:
-                    break  # 保留未读，不能跳过这封信。
+                    continue  # 只保留这一封未读。
                 await letter.reply(text)
 ```
 
 `await letter.reply(body, **fields)` 原子回复并标读，`await letter.acknowledge()` 单独标读。成功后 `letter.handled` 为真。也可以在 `handle` 中手动确认；此时处理器的返回值不再触发第二次确认，Bridge 会继续处理下一封信。
 
-长任务可先以原信 ID 为键可靠地入队，再返回 `ACK`，完成后通过 `await client.dm(member_id, body, key=任务的唯一投递键)` 主动寄信。入队、执行和寄信不是同一事务，设施需自行处理重复投递。`await client.call('message', ...)` 和 `await client.call('download-message', ...)` 可查询有权读取的原信及其大附件。
+长任务可先以原信 ID 为键可靠地入队，再返回 `ACK`，完成后通过 `await client.dm(member_id, body, key=任务的唯一投递键)` 主动寄信。入队、执行和寄信不是同一事务，设施需自行处理重复投递。`await client.call('message', ...)` 和 `await client.call('download-message', ...)` 可查询有权读取的原信及其完整正文。
 
 ## 使用 facility/1 寄信
 

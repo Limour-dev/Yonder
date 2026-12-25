@@ -132,7 +132,7 @@ async def load(app, visitors, publisher, args, receipts):
 
     async def visit(i, reader, member):
         offset = -0.02 if args.pattern == 'burst' else 0.5 * ((i + 0.5) / len(visitors) - 0.5)
-        reply = await reads.send(center + offset, address, reader, 'lobby', {'skip_tasks': True})
+        reply = await reads.send(center + offset, address, reader, 'desk', {})
         if reply is not None:
             check_lobby(reply, member, i == 0, args.keywords)
 

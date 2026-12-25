@@ -25,6 +25,7 @@ OPTIONAL = {
     'join': {'name'},
     'publish-profile': {'skills', 'share_record', 'response'},
     'pending-mail': {'before'},
+    'unread': {'after_id'},
 }
 WRITES = {'join', 'publish-profile', 'set-dm-retention', 'send', 'read-chat', 'dm'}
 
@@ -78,7 +79,7 @@ def check_responses(spec, responses, publish):
     require('challenge', responses['challenge'], 'challenge')
     require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
     require('pending-mail', responses['pending-mail'], 'next_before')
-    require('pending-mail', items('pending-mail'), 'room_id', 'kind')
+    require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'latest_message_id')
     require('unread', responses['unread'], 'more')
     require('send', responses['send'], 'retention', 'expires_at')
     message = items('unread')

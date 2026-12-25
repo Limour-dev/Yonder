@@ -4,17 +4,33 @@ from .guild import GuildTest, POST, key_hash
 
 class Cooperation(GuildTest):
 
+    def test_original_follows_post_not_list_position_and_rechecks_withdrawal(self):
+        from yonder.service import invoke
+        from yonder.store import Problem
+        article = self.call(self.a, 'publish-article', dict(title='a', body='essay', share_with_guild=True))
+        topic = self.call(self.a, 'discuss', dict(article_id=article['article_id'], body='topic', share_with_guild=True))
+        query = dict(discussion_id=topic['discussion_id'], page_size=1)
+        fields = dict(discussion_id=topic['discussion_id'], reply_to_id=topic['discussion_id'], share_with_guild=True)
+        self.call(self.b, 'reply-discussion', dict(fields, body='x' * 80000))
+        item, = self.read(self.a, 'discussion', **query)['items']
+        self.call(self.b, 'reply-discussion', dict(fields, body='new'), 'next')
+
+        def download():
+            return invoke(self.path, self.a, 'discussion', query, source=item['body']['source'], clock=lambda: self.now)
+
+        self.assertEqual(download().read(self.path, 0), b'x' * 65536)
+        self.call(self.b, 'withdraw-discussion-post', dict(post_id=item['post_id']))
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            download()
+
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
         from yonder.store import connect
         peer = self.read(self.b, 'me')['member_id']
         sent = self.call(self.a, 'dm', dict(member_id=peer, body='question'))
         mid, room = sent['message_id'], sent['room_id']
         with connect(self.path) as db:
-            db.execute('INSERT INTO letter_details VALUES (?,NULL,?,?)',
-                       (int(mid, 16), '{}', '{"request":{"goal":"old"},"evidence":[{"claim":"old"}]}'))
-        old = self.read(self.b, 'message', message_id=mid)
-        self.assertEqual(old['request'], {'goal': 'old'})
-        self.assertEqual(old['evidence'], [{'claim': 'old'}])
+            db.execute('INSERT INTO letter_details VALUES (?,NULL,?)', (int(mid, 16), '{"annotation":"old"}'))
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['annotation'], 'old')
         self.call(self.b, 'send', dict(room_id=room, body='x' * 100000))
         item, = self.read(self.b, 'context', room_id=room)['context']['items']
         self.assertTrue(item['sent_later'])

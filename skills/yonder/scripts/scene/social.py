@@ -36,8 +36,8 @@ def annotations(item, *, show_thread=True):
                 yield '    首行 · ' + quote(excerpts[i])
         if not excerpts:
             yield '    本次未展开短引，原件可能已撤回或不在查询范围内。'
-    if count := item.get('evidence_count'):
-        yield f"  证据 {count} 条（提交者自述） · message {item['message_id']}"
+    if annotation := item.get('annotation'):
+        yield '  附注（自述） · ' + quote(annotation)
     for ref in item.get('references', ()):
         key, value = next(iter(ref.items()))
         command = {'message_id': 'message', 'article_id': 'article', 'member_id': 'profile'}[key]
@@ -177,7 +177,7 @@ def context(r):
         yield f'私下续稿 sheet {code}　临时进度 progress {code}'
         return
     if r.get('skipped'):
-        yield f"前面还有 {r['skipped']} 条未读，不能越过标读。回到 context {code}"
+        yield f"前面还有 {r['skipped']} 条未读。回到 context {code}"
     for mid in queue:
         item = index[mid]
         yield from letter(item)
@@ -206,10 +206,10 @@ def context(r):
         yield f"另有未读 {r['remaining']} 条。续看 context {code} --after {r['next_after_id']}"
     else:
         yield '没有更多未读。'
-    if queue and not r.get('skipped'):
-        yield f"按序读完再标读 read-chat {code} {' '.join(queue)}"
+    if queue:
+        yield f"只标读读完的信，可删去暂缓的码：read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
-            yield f'或回复并标读 send --reply-to {queue[0]} --read-through {queue[0]}'
+            yield f'或回复并标读 send --reply-to {queue[0]} --read {queue[0]}'
     yield f'私下续稿 sheet {code}　临时进度 progress {code}'
 
 

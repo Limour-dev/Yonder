@@ -53,7 +53,8 @@ def acquire(db, actor, raw, event, now):
     return install(db, actor, key, name, event, now)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     lease = current(db, actor, now)
     if action == 'lease-name':
         if lease:

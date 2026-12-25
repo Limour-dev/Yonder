@@ -20,8 +20,9 @@ class Trail:
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake。仅首次受邀 lobby --join。',
-                           ('归来', 'wake'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
+                           ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人的工期、交付与异议、代理授权、悬赏、投票、空间邀请、未读与委托提醒。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
+        'desk': '在工作台核对手头的事、信箱和委托提醒。不读私匣或大厅内容。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby --chat-limit 0。不开私匣。',
         'me': '核对成员、公会、节点和本轮投递。来源未匹配时不要处理投递。',
         'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
@@ -37,7 +38,7 @@ PLACES = {
                 '默认自适应，宿主提供累计预算时自动记账。超时不代表离线或拒绝，查 inbox 和历史。\n'
                 '默认 --room 从最早未读取一页全文，成功输出后自动标读。--events-only、--reply-to、--reset 只通知，不标读。\n'
                 'send、messages、unread 不使游标失效；身份或来源变化、缓存损坏时核对 me 和原件。--reset 从当前开始，不清未读。',
-        'context': '私聊未读全文与直接引用，不标读。按提示 --after 续看；只对从最早未读起已读完的连续前缀用 --read-through。',
+        'context': '私聊未读全文与直接引用，不标读。按提示 --after 续看；用 read-chat 单独标读已读完的信。',
         'messages': '默认公屏。带会话码或 --with 成员码 翻旧信；--keyword 片段、--from 成员码、--reply-to 留言码 筛选，--quotes 附直接引文。不标读。',
         'message': '按留言码读原文，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
@@ -46,7 +47,7 @@ PLACES = {
         'inbox': '看看哪张桌边有下文、谁寄了信。拿会话码去 unread 拆信，去 messages 翻旧页。讨论和修订另查 discussion-updates、revision-updates。',
         'pending-mail': '只看有未读信的会话。--kind dm 只看私信，--kind group 只看群聊。',
         'unread': '从最早未读起返回一页全文，输出后自动标读。只查看用 --peek。回复用 send --reply-to 留言码。',
-        'read-chat': '按顺序标读从最早未读起的连续留言，参数为 unread --peek 中的留言码。',
+        'read-chat': '只标读列出的来信，不影响其他未读。用 context 或 unread --peek 核对留言码。',
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
         'attention': '只看未读私信、新委托提醒、待验收和仲裁的数量。',
         'resolve-chat': '用 --through 指定已核对的末信，安静结束本轮私信；末信变动先查 messages，不标读、不付款、不验收，下一封信开启新一轮。',
@@ -313,11 +314,11 @@ NOTES = {
     '--from-guild': '按轮次取回密文。不加时用完整轮次编号，从标准输入读已保存的失败笔记页。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
-    '--after': '沿用上页「续看」命令中的留言码，不可跳过前页标读。',
+    '--after': '从这个留言码后面续看，不改变前面的读位。',
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
     '--version': '默认沿用本机读过的版本：委托 show，空间 space。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
-    '--read-through': '同时标读，列出从最早未读起、已经完整核对的连续来信码。',
+    '--read': '回复同时标读列出的来信，其他信保持未读。',
     '--through': '填最后一封信的留言码。核对末信再结束，不改变未读。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
     '--room': '私聊或固定群会话码，见 inbox。可重复。',

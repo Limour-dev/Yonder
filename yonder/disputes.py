@@ -25,13 +25,15 @@ def validate(action, data, key):
         license_items(data['license_items'])
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'jury':
         return arbitration.jury(db, actor, now, data['before'], page)
     return attempts.disputes(db, actor, data['before'], data.get('incoming', False), page)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in ('volunteer-jury', 'withdraw-jury'):
         willing = action == 'volunteer-jury'
         if arbitration.volunteering(db, actor) == willing:

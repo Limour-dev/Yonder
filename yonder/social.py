@@ -23,7 +23,8 @@ def round_state(db, room, peer):
     return result
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'records':
         return correspondence.directory(db, actor, data, page)
     if action == 'cooperation':
@@ -90,13 +91,10 @@ def history(db, actor, action, data, now, page):
     if action == 'message':
         if room_id != PUBLIC_ROOM:
             membership(db, actor, room_id)
-        item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
+        item = find_message(db, room_id, data['message_id'], now, where=where, args=args, details=True)
         my_reply(db, actor, room_id, item)
         if not where:
             correspondence.excerpts(db, room_id, [item])
-        attachment = db.execute('SELECT attachment FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
-        if attachment:
-            item.update(json.loads(attachment[0]))
         return scope | {'room_id': room_id} | originals.detail(db, item)
     room = history_room(db, actor, room_id, attempt, now)
     headers = scope.get('headers_only')
@@ -233,7 +231,8 @@ def audience(db, actor, action, data):
     return room, dm_peer(db, room_id, actor)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
     if action == 'withdraw-message':

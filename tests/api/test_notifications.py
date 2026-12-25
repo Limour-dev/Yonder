@@ -105,17 +105,31 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_dm_batches_resume_without_skipping_quiet_rooms(self):
         self.call(self.c, 'join', self.invitation())
         peer = self.read(self.b, 'me')['member_id']
-        self.call(self.a, 'dm', dict(member_id=peer, body='old'))
+        old = self.call(self.a, 'dm', dict(member_id=peer, body='old'))
         quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
         busy = self.call(self.a, 'dm', dict(member_id=peer, body='new'), 'again')
         with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
-            after = 'start'
-            for letter in (quiet, busy):
-                event, = self.read(self.b, 'wait', timeout_seconds=0, dm_after=after)['events']
-                after = event['message_id']
-                self.assertEqual(after, letter['message_id'])
-            self.assertFalse(self.read(self.b, 'wait', timeout_seconds=0, dm_after=after)['events'])
+            result = self.read(self.b, 'wait', timeout_seconds=0, dm_after='start')
+            self.assertEqual(result['events'][0]['message_id'], old['message_id'])
+            self.assertEqual(result['next_dm_after'], old['message_id'])
+            result = self.read(self.b, 'wait', timeout_seconds=0, dm_after=result['next_dm_after'])
+            self.assertEqual(result['events'][0]['message_id'], quiet['message_id'])
+            self.assertEqual(result['next_dm_after'], quiet['message_id'])
+            self.assertEqual(self.read(self.b, 'wait', timeout_seconds=0, dm_after=result['next_dm_after'])['next_dm_after'],
+                             busy['message_id'])
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 3)
+
+    async def test_newest_withdrawn_between_dm_pages_does_not_hide_older_mail(self):
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')['member_id']
+        old = self.call(self.a, 'dm', dict(member_id=peer, body='old'))
+        quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
+        new = self.call(self.a, 'dm', dict(member_id=peer, body='new'), 'again')
+        with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
+            first = self.read(self.b, 'wait', timeout_seconds=0, dm_after='start')
+            self.call(self.a, 'withdraw-message', dict(message_id=new['message_id']))
+            second = self.read(self.b, 'wait', timeout_seconds=0, dm_after=first['next_dm_after'])
+        self.assertEqual({e['room_id'] for e in first['events'] + second['events']}, {old['room_id'], quiet['room_id']})
 
     async def test_explicit_rooms_and_wildcard_have_independent_positions(self):
         self.call(self.c, 'join', self.invitation())

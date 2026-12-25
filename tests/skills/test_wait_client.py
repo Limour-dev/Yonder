@@ -103,7 +103,8 @@ class Waiting(SerialClientCase):
         polls = []
         ids = {k: v for k, v in self.cli('B', 'me').items() if k in ('member_id', 'guild_id', 'node_id')}
 
-        def exchange(data, timeout):
+        def exchange(action, data, timeout):
+            self.assertEqual(action, 'wait')
             polls.append(data['timeout_seconds'])
             clock[0] += polls[-1]
             return 200, dict(ids, status='timeout', events=[])
@@ -134,7 +135,7 @@ class Waiting(SerialClientCase):
 
     def test_raced_reset_never_rebases_again_or_accepts_another_owner(self):
         ids = dict(node_id='0000000000000001', guild_id='0000000000000002', member_id=self.B)
-        baseline = 200, dict(ids, status='baseline', events=[], positions=[dict(message_id=None)])
+        baseline = 200, dict(ids, positions=[dict(message_id=None)])
         timeout = 200, dict(ids, status='timeout', events=[])
         args = dict(room_ids=[self.room], public=False, space_ids=[], task_ids=[], reset=True, timeout=0)
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
@@ -296,7 +297,7 @@ class Waiting(SerialClientCase):
         self.start(self.guild)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.assertEqual(self.cli('C', 'inbox')['total_unread'], 1)
-        self.cli('B', 'send', self.room, '--reply-to', incoming, '--read-through', incoming, '--retry', 'reply', body=raw)
+        self.cli('B', 'send', self.room, '--reply-to', incoming, '--read', incoming, '--retry', 'reply', body=raw)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
         _, reply = self.cli('C', 'unread', self.room)['items']
         self.assertEqual(reply['body'].encode(), raw)
@@ -309,10 +310,11 @@ class Waiting(SerialClientCase):
         second = self.cli('C', 'send', self.room, '--retry', 'two', body=b'b')['message_id']
         notice, = self.cli('B', *poll, '--reply-to', original)['events']
         self.assertEqual(notice['message_id'], first)
-        self.cli('B', 'send', self.room, '--read-through', second, '--retry', 'skip', body=b'x' * 1001, error='unread_changed')
-        self.cli('B', 'send', self.room, '--read-through', first, '--reply-to', self.B,
+        self.cli('B', 'send', self.room, '--read', second, '--retry', 'skip', body=b'x' * 1001)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        self.cli('B', 'send', self.room, '--read', first, '--reply-to', self.B,
                  '--retry', 'invalid', body=b'fail', error='not_found')
-        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.cli('C', 'send', self.room, body=b'c')
         pending = []
         status, _ = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
@@ -332,7 +334,7 @@ class Waiting(SerialClientCase):
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
         # Only public and space need durable positions before parking. Mail
         # already has a server queue, even in a mixed subscription.
-        def interrupt(*_):
+        def interrupt(*_, snapshot=False):
             self.assertFalse(sys.stdout.buffer.getvalue())
             raise KeyboardInterrupt
 

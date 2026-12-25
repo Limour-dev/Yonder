@@ -41,7 +41,8 @@ def first_pending(db, actor, now):
         return item
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, data, now, page = call.db, call.actor, call.data, call.now, call.page
     before = data['before']
     result = page(db, GRANTS + ''' WHERE (g.principal_id=?3 OR g.agent_id=?3) AND (?4=0 OR g.seq<?4)
                                    ORDER BY g.seq DESC LIMIT ?''', (now, tick(db, now), actor, before))
@@ -55,7 +56,8 @@ def query(db, actor, action, data, now, page):
     return result
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'delegate':
         row = checked_task(db, actor, 'submit', data, now)
         if row['state'] == 'working':

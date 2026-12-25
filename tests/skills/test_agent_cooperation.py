@@ -60,7 +60,7 @@ wake_events = ["room:{room}:message"]
                 self.assertEqual(status, 200, result)
                 raise TransportError('direct', ConnectionResetError())
 
-            reply = ('send', room, '--reply-to', question, '--read-through', question)
+            reply = ('send', room, '--reply-to', question, '--read', question)
             with patch.object(client_rpc, 'send', lose_receipt):
                 self.cli(b, *reply, body=b'The second.', error='client_error')
             fresh = self.cli('A', 'send', room, body=b'At dawn?')['message_id']

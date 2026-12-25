@@ -25,7 +25,7 @@ def arguments():
     retention.add_argument('mode', choices=('persistent', 'temporary'))
     retention.add_argument('--key')
     for name, help_text in [('publish', 'publish the facility profile and skills'),
-                            ('once', 'process one batch per private conversation'),
+                            ('once', 'process pending private mail through each initial tail'),
                             ('serve', 'run the inbox handler and/or external listener')]:
         command = commands.add_parser(name, help=help_text)
         command.add_argument('facility', help='trusted local Python module')

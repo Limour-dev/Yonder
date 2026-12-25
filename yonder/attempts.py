@@ -77,7 +77,8 @@ INSPECT = '''WITH taken AS (
 
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'situation':
         counts = opportunities.work_counts(db, actor, now)
         current = opportunities.current_work(db, actor, now) if counts['working'] else None

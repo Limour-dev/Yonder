@@ -29,7 +29,7 @@ export async function collaborate({click, check, evaluate, cli}, {publisher, b, 
   await evaluate(`(async () => {
     const {renderLobby} = await import('./listings.js');
     const {api, run} = await import('./runtime.js');
-    await run(async () => renderLobby(await api('lobby', {skip_tasks: true, chat_limit: 0})));
+    await run(async () => renderLobby(await api('desk', {})));
   })()`);
   await check(`q('quickLinks').textContent.includes('私信 1') && q('items').textContent.includes('未加载公开委托')`);
   await click('#talk');

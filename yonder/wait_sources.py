@@ -216,8 +216,9 @@ def notifications(db, actor, data):
         explicit = [s['room_id'] for s in data.get('sources', ()) if 'room_id' in s]
         after = data['dm_after']
         position = 0 if after == 'start' else after
-        for room, after in inbox.deliveries(db, actor, position, explicit, QUERY_PAGE_SIZE):
-            events.append(dict(kind='dm', room_id=room, message_id=after))
+        deliveries, cursor = inbox.deliveries(db, actor, position, explicit, QUERY_PAGE_SIZE)
+        events.extend(deliveries)
+        after = cursor or 'start'
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
@@ -247,22 +248,30 @@ def notifications(db, actor, data):
     return result
 
 
+def changes(call):
+    result = notifications(call.db, call.actor, call.data)
+    changed = result['events'] or result.get('dm_state') != call.data.get('dm_state')
+    result['status'] = 'changed' if changed else 'timeout'
+    return result
+
+
+def query(call):
+    if call.action == 'positions':
+        return dict(member_id=call.actor, positions=[baseline(call.db, call.actor, source)
+                                                     for source in call.data['baseline']])
+    result = changes(call)
+    if result['status'] == 'changed':
+        result.update(inbox.snapshot(call.db, call.actor, call.now, call.data))
+    return result
+
+
 def transient(call, notes):
-    db, actor, data = call.db, call.actor, call.data
-    if 'baseline' in data:
-        return dict(member_id=actor, status='baseline', events=[],
-                    positions=[baseline(db, actor, source) for source in data['baseline']])
-    result = notifications(db, actor, data)
-    if 'progress_after' in data or data.get('watch_resolution'):
-        desk(call, notes, data['sources'][0]['room_id'], result)
-    if result['events'] or result.get('dm_state') != data.get('dm_state'):
-        result['status'] = 'changed'
-        if data.get('include_chat'):
-            result.update(inbox.snapshot(db, actor, call.now, data))
-    elif 'resolution_id' in result:
-        result['status'] = 'resolved'
-    elif 'progress' in result:
-        result['status'] = 'progress'
-    else:
-        result['status'] = 'timeout'
+    result = changes(call)
+    if 'progress_after' in call.data or call.data.get('watch_resolution'):
+        desk(call, notes, call.data['sources'][0]['room_id'], result)
+        if result['status'] == 'timeout':
+            if 'resolution_id' in result:
+                result['status'] = 'resolved'
+            elif 'progress' in result:
+                result['status'] = 'progress'
     return result

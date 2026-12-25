@@ -91,7 +91,7 @@ def omit_evidence(obj):
 
 def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
-    if action == 'wake':
+    if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):
         for key in ('guild_id', 'node_id', 'currency', 'policy'):

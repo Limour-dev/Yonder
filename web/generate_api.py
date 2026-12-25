@@ -11,7 +11,7 @@ SUPPORTED = set('''
 challenge end-session guest-article guest-catalogue protocol
 abandon accept appeal article article-access article-relations attempt attempts cancel chat claim-ubi
 cooperation draft drafts work-links
-decline-priority delegations deliveries discuss discussion discussion-post discussion-unread discussion-updates
+decline-priority delegations deliveries desk discuss discussion discussion-post discussion-unread discussion-updates
 discussions dispute disputes dm extend gift group hide-profile history inbox invite invites join lease-name list
 lobby mark-discussion me message messages opportunities outcomes people post postings profile publish-article
 publish-profile read-chat release-name renew-name reply-discussion report reports restrictions reviews
@@ -123,9 +123,7 @@ def generate(api):
             paths[name] = path
     task = fields('post')
     wait = fields('wait', response=True)
-    # Select the long poll by its public inputs, not the schema name or union order.
-    poll, = [m['properties'] for m in variants('wait')
-             if 'sources' in m['properties'] and 'include_chat' not in m.get('required', [])]
+    poll = fields('wait')
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
                      WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),

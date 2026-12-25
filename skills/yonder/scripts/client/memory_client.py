@@ -197,18 +197,18 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
         return 400, unavailable
     if not waking and path is None:
         return 403, {'error': 'memory_not_enabled', 'hint': 'owner must configure private memory access'}
-    lobby = {'chat_limit': 0, 'skip_tasks': True}
+    desk = {}
     if waking and data.get('context'):
         grant = os.getenv('YONDER_WAKE_CONTEXT', '').split(':')
         if len(grant) != 3 or not all(map(valid_id, grant)):
             return 403, {'error': 'context_not_enabled', 'hint': 'owner must authorize one DM for wake --context'}
-        lobby.update(context_guild_id=grant[0], context_member_id=grant[1], context_room_id=grant[2])
+        desk.update(context_guild_id=grant[0], context_member_id=grant[1], context_room_id=grant[2])
         if os.getenv('YONDER_PREFETCH') == '1':
-            lobby['context_prefetch'] = True
-    status, me = send(member, 'lobby', lobby, '') if waking else send(member, 'me', {}, '')
+            desk['context_prefetch'] = True
+    status, me = send(member, 'desk', desk, '') if waking else send(member, 'me', {}, '')
     if status != 200:
         return status, me
-    if 'context_room_id' in lobby and grant != [me['guild_id'], me['member_id'], me['context']['room']['room_id']]:
+    if 'context_room_id' in desk and grant != [me['guild_id'], me['member_id'], me['context']['room']['room_id']]:
         return 403, {'error': 'context_owner_mismatch', 'hint': 'verify guild, member and room before opting in'}
     if path is None:
         return 200, me | {'private_memory': {'enabled': False}}

@@ -34,7 +34,7 @@ def measure(db, publisher, reader, member):
     print('database pages:', db.execute('PRAGMA page_count').fetchone()[0])
 
     def read(label, expected):
-        lobby, wake_ms = sample(lambda: call(reader, 'lobby', dict(skip_tasks=True)))
+        lobby, wake_ms = sample(lambda: call(reader, 'desk', {}))
         page, alerts_ms = sample(lambda: call(reader, 'opportunities', {}))
         if lobby['opportunities']['total'] != expected or page['total'] != expected:
             raise RuntimeError(f'incorrect alert count: {label}')

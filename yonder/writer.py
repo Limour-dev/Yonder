@@ -44,7 +44,13 @@ class Writer:
         try:
             if self.db is None:
                 self.db = self.stack.enter_context(connect(self.directory))
-                self.mailbox = mailbox.start(self.db)
+                if self.mailbox is None:
+                    uri = mailbox.start(self.db)
+                    # Keep the live database open across failed checkouts, including SQLITE_BUSY.
+                    self.keeper = sqlite3.connect(uri, uri=True)
+                    self.mailbox = uri
+                else:
+                    mailbox.attach(self.db, self.mailbox)
                 self.db.mailbox_budget = memory_budget
             try:
                 yield self.db
@@ -53,8 +59,8 @@ class Writer:
                 if self.db.in_transaction:
                     self.db.rollback()
         except sqlite3.Error:
-            # Even a failed commit may be durable. Discard, never retry here.
-            self.discard()
+            # A failed commit may be durable. Recycle the connection, never retry here.
+            self.close_connection()
             raise
 
     @contextmanager
@@ -64,10 +70,15 @@ class Writer:
                 mailbox.attach(db, uri)
             yield db
 
-    def discard(self):
-        self.mailbox = None
+    def close_connection(self):
         self.db = None
         self.stack.close()
+
+    def discard(self):
+        self.close_connection()
+        if self.mailbox is not None:
+            self.keeper.close()
+            self.mailbox = None
 
     def shutdown(self):
         # A cancelled await doesn't stop an executing transaction. Queue close

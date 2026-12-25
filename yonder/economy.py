@@ -11,7 +11,8 @@ from .task_state import CONFLICT, check_open_time, task_by_id
 
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'ubi':
         return income.status(db, actor, now)
     if action == 'wallet':
@@ -30,7 +31,8 @@ def sponsorship_open(db, actor, row, terms):
             and not jury_pool.judging_tree(db, row['task_id'], actor))
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in ('claim-ubi', 'gift'):
         return income.mutate(db, actor, action, data, event, now)
     if action == 'sponsor':

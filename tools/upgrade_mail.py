@@ -1,4 +1,7 @@
-"""Offline only: python3 -m tools.upgrade_mail PATH_TO_STOPPED_GUILD"""
+"""Convert a stopped v115/v116 guild to v117 in one transaction.
+
+Run only offline: python3 -m tools.upgrade_mail PATH_TO_STOPPED_GUILD
+"""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -14,24 +17,31 @@ def upgrade(directory):
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
         db.execute('BEGIN IMMEDIATE')
-        if store.SCHEMA_VERSION != 116 or db.execute('PRAGMA user_version').fetchone()[0] != 115:
-            raise ValueError('expected schema 115 and target 116')
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if store.SCHEMA_VERSION != 117 or version not in (115, 116):
+            raise ValueError('expected schema 115 or 116 and target 117')
         node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
         ownership.require_active(directory, dict(node_id=f'{node:016x}', guild_id=f'{guild:016x}'))
         store.check_rules(db)
         issued = inspection.check_snapshot(db)
-        db.execute('ALTER TABLE rooms ADD COLUMN round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0)')
-        # Do not silently deliver messages hidden under the old policy or mark them read.
-        if db.execute('''SELECT 1 FROM participants p JOIN rooms r ON r.id=p.room_id JOIN letters m USING(room_id)
-                         JOIN chat_blocks b ON b.member_id=p.member_id AND b.sender=m.sender
-                         WHERE r.kind=1 AND m.seq>p.read_seq LIMIT 1''').fetchone():
-            raise ValueError('unresolved muted DMs; no changes made; review before upgrading')
+        if version == 115:
+            db.execute('ALTER TABLE rooms ADD COLUMN round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0)')
+            if db.execute('''SELECT 1 FROM participants p JOIN rooms r ON r.id=p.room_id JOIN letters m USING(room_id)
+                             JOIN chat_blocks b ON b.member_id=p.member_id AND b.sender=m.sender
+                             WHERE r.kind=1 AND m.seq>p.read_seq LIMIT 1''').fetchone():
+                raise ValueError('unresolved muted DMs; no changes made; review before upgrading')
         db.execute('DROP VIEW unread_mail')
-        db.execute('''CREATE VIEW unread_mail AS
-                      SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id) JOIN rooms r ON r.id=p.room_id
-                      WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND (r.kind=1 OR NOT EXISTS (
-                          SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender))''')
-        db.execute('PRAGMA user_version=116')
+        # Build the new objects from the same definitions used for fresh guilds.
+        with closing(sqlite3.connect(':memory:')) as schema:
+            schema.executescript(Path(store.__file__).with_name('schema.sql').read_text(encoding='utf-8'))
+            for name in ('read_marks', 'unread_mail'):
+                db.execute(schema.execute('SELECT sql FROM sqlite_schema WHERE name=?', (name,)).fetchone()[0])
+        # Preserve old annotations as inert text, without rewriting signed originals.
+        db.execute('''UPDATE letter_details SET header=json_remove(header,'$.evidence_count','$.reply_items')''')
+        db.execute('''UPDATE letter_details SET header=json_set(header,'$.annotation',attachment)
+                      WHERE attachment NOT IN ('{}','')''')
+        db.execute('ALTER TABLE letter_details DROP COLUMN attachment')
+        db.execute('PRAGMA user_version=117')
         if inspection.check_snapshot(db) != issued:
             raise ValueError('ledger changed')
         db.commit()

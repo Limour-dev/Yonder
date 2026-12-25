@@ -68,7 +68,8 @@ def open_poll(db, actor, data, event, now):
                        quorum=quorum, previous_poll_id=previous, **{scope: data[scope]})
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in ('open-poll', 'open-space-poll'):
         return open_poll(db, actor, data, event, now)
     poll, choice = data['poll_id'], data['choice']
@@ -165,7 +166,8 @@ def summaries(result, now):
     return result
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'my-polls':
         return personal_page(db, actor, data, now, page)
     if action == 'polls':

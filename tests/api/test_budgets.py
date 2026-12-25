@@ -27,11 +27,14 @@ class Budgets(GuildTest):
         with patch.object(parameters, 'QUERY_PAGE_SIZE', 2):
             for action, data in [('list', {}), ('messages', {}), ('unread', dict(room_id=room))]:
                 self.assertEqual(len(self.read(self.b, action, **data)['items']), 2)
-            lobby = self.read(self.b, 'lobby', chat_limit=5, context_room_id=room, context_prefetch=True,
-                              context_member_id=me['member_id'], context_guild_id=me['guild_id'])
+            lobby = self.read(self.b, 'lobby', chat_limit=5)
+            desk = self.read(self.b, 'desk', context_room_id=room, context_prefetch=True,
+                             context_member_id=me['member_id'], context_guild_id=me['guild_id'])
+            self.assertFalse(desk['chat']['public'])
+            self.assertNotIn('tasks', desk)
             self.assertEqual(len(lobby['chat']['public']), 5)
             self.assertEqual(len(lobby['tasks']['items']), 5)
-            self.assertEqual(len(lobby['context']['unread_ids']), 5)
+            self.assertEqual(len(desk['context']['unread_ids']), 5)
             self.now = '2030-01-16T03:04:05.000+00:00'
             self.assertEqual(self.scan(), ExpiryBatch(5, False))
 

@@ -212,7 +212,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         from yonder.common import digest
         from time import monotonic
 
-        _, baseline = await self.post('wait', dict(baseline=['public'], timeout_seconds=0, read_session=True))
+        _, baseline = await self.post('positions', dict(baseline=['public'], read_session=True))
         data = dict(public_after=baseline['positions'][0]['message_id'] or 'start', timeout_seconds=60)
         token = baseline['access_token']
         headers = {'authorization': 'Bearer ' + token}
@@ -313,13 +313,13 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.encrypted_call('download-article', data), (status, result))
 
     async def test_exact_authorization(self):
-        data = dict(skip_tasks=True)
+        data = dict(chat_limit=1)
         headers = await self.headers('lobby', data, '')
         self.assertEqual((await exchange(self.plain.app, '/v1/lobby', encode(data), headers))[0], 200)
         self.assertEqual((await exchange(self.plain.app, '/v1/lobby', encode(data), headers))[0], 401)
         headers = await self.headers('lobby', data, '')
-        self.assertEqual((await exchange(self.plain.app, '/v1/lobby', b'{"skip_tasks":1}', headers))[0], 401)
-        self.assertEqual((await self.post('lobby', dict(skip_tasks=1)))[0], 400)
+        self.assertEqual((await exchange(self.plain.app, '/v1/lobby', b'{"chat_limit":true}', headers))[0], 401)
+        self.assertEqual((await self.post('lobby', dict(chat_limit=True)))[0], 400)
         raw = b'{"communication":{"offline_plan":"private","offline_plan":"ok"}}'
         headers = await self.headers('post', json.loads(raw), 'test')
         status, result = await exchange(self.plain.app, '/v1/post', raw, headers)
@@ -335,5 +335,5 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             status, result = await operation('chat', dict(body='different'), 'both')
             self.assertEqual((status, result['error']), (409, 'idempotency_conflict'))
             self.assertEqual(result['recovery'], 'key_conflict')
-            self.assertEqual((await operation('lobby', {'skip_tasks': 1}))[0], 400)
+            self.assertEqual((await operation('lobby', {'chat_limit': True}))[0], 400)
         self.assertEqual(await self.encrypted_call('wallet', {}), await self.post('wallet', {}))

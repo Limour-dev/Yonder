@@ -13,7 +13,7 @@ from cryptography.exceptions import InvalidTag
 
 from . import access, codes, mailbox, originals, rpc
 from .channels import Channels
-from .domains import OPERATIONS
+from .domains import OPERATIONS, Access
 from .identity import KEY_CHANGES, verify_request
 from .limits import Buckets, client_address
 from .parameters import STREAM_CHUNK_BYTES
@@ -147,8 +147,9 @@ class Endpoints:
         if issue and (member.token or self.receiver is not None or source):
             raise Problem('invalid_fields', 'request a session on a signed JSON read')
         handle = member.handle
-        budget = self.read_limits if OPERATIONS[action].readable else self.write_limits
-        if action == 'relay':
+        op = OPERATIONS[action]
+        budget = self.read_limits if op.readable else self.write_limits
+        if op.access is Access.RELAY:
             status, result = await self.streams.admit(handle, data, member.key)
             if status != 200:
                 raise Problem(result['error'], result.get('hint'), status)
@@ -157,11 +158,11 @@ class Endpoints:
             raise Problem('rate_limited', 'retry later', 429)
         elif source:
             return await self.outcome(handle, action, data, '', source=source)
-        elif action == 'progress':
+        elif op.access is Access.SIGNAL:
             result = await self.outcome(handle, action, data, member.key)
             self.waits.notify({('progress', int(data['room_id'], 16))})
             return result
-        elif action == 'wait':
+        elif op.access is Access.WAIT:
 
             def check_session():
                 if member.token and self.sessions.resolve(member.token) != handle:

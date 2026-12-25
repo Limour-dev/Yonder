@@ -341,8 +341,8 @@ class Writes(SkillCase):
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             wake = self.skill('fresh', 'wake')
         actions = [c.args[4] for c in send.call_args_list]
-        self.assertEqual(actions.count('lobby'), 1)
-        self.assertLessEqual(set(actions), {'lobby', 'memory', 'read-memory'})
+        self.assertEqual(actions.count('desk'), 1)
+        self.assertLessEqual(set(actions), {'desk', 'memory', 'read-memory'})
         for fragment in ('Tide tables', '直接子单', '代交作品', 'delegations', '2 份投稿待评审', 'space-offers',
                          'my-polls', 'discussion-updates', 'revision-updates', '指名', 'secret wake', 'secret pin'):
             self.assertIn(fragment, wake)

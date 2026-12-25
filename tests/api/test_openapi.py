@@ -123,23 +123,22 @@ class Contract(unittest.TestCase):
     def test_snapshot_and_poll_are_distinct_signed_inputs(self):
         ref = '0000000000000001'
         context = dict(context_room_id=ref, context_member_id=ref, context_guild_id=ref)
-        lobby = request_model('lobby')
-        self.assertEqual(lobby.validate_python({}), {})  # no unsigned defaults
-        self.assertEqual(lobby.validate_python(context), context)
+        self.assertEqual(request_model('lobby').validate_python({}), {})  # no unsigned defaults
+        desk = request_model('desk')
+        self.assertEqual(desk.validate_python(context), context)
         for data in ({'context_prefetch': True}, {'context_room_id': ref}, {'page_size': 1}):
             with self.assertRaises(ValidationError):
-                lobby.validate_python(data)
-        wait = request_model('wait')
-        baseline = dict(timeout_seconds=0, baseline=['public'])
+                desk.validate_python(data)
+        positions = dict(baseline=['public'])
         poll = dict(timeout_seconds=1, public_after='start')
-        delivery = dict(timeout_seconds=0, latest_incoming=True, include_chat=True, discussion_after=ref)
-        for data in (baseline, poll, delivery, delivery | context):
-            self.assertEqual(wait.validate_python(data), data)
-        for data in (baseline | poll, baseline | {'timeout_seconds': 1}, poll | context,
-                     {'timeout_seconds': 0}, {'timeout_seconds': 0, 'discussion_after': ref},
-                     delivery | {'timeout_seconds': 1}, delivery | {'context_member_id': ref}):
+        delivery = dict(latest_incoming=True, discussion_after=ref)
+        for action, data in [('positions', positions), ('wait', poll), ('snapshot', delivery), ('snapshot', delivery | context)]:
+            self.assertEqual(request_model(action).validate_python(data), data)
+        for action, data in [('positions', positions | poll), ('wait', poll | context), ('wait', {'timeout_seconds': 0}),
+                             ('wait', {'timeout_seconds': 0, 'discussion_after': ref}),
+                             ('snapshot', delivery | {'timeout_seconds': 1}), ('snapshot', delivery | {'context_member_id': ref})]:
             with self.subTest(data=data), self.assertRaises(ValidationError):
-                wait.validate_python(data)
+                request_model(action).validate_python(data)
 
     def test_wait_events_require_their_own_anchors(self):
         ref = '0000000000000001'
@@ -265,14 +264,10 @@ class Contract(unittest.TestCase):
         self.assertEqual((schema['minLength'], schema['maxLength']), (32, 32))
         self.assertIn('401', api['paths']['/v1/me']['post']['responses'])
         wait = api['paths']['/v1/wait']['post']
-        choices = wait['requestBody']['content']['application/json']['schema']['anyOf']
-        inputs = [models[s['$ref'].split('/')[-1]] for s in choices]
-        for schema in inputs:
-            fields = schema['properties']
-            if 'sources' in fields:
-                self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
-            if 'baseline' in fields or 'include_chat' in fields:
-                self.assertEqual(fields['timeout_seconds']['maximum'], 0)
+        poll = wait['requestBody']['content']['application/json']['schema']['$ref']
+        schema = models[poll.split('/')[-1]]
+        self.assertEqual(schema['dependentRequired'], {'discussion_after': ['latest_incoming']})
+        self.assertNotIn('baseline', schema['properties'])
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
@@ -343,7 +338,8 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             if snapshots == 1:
                 waits.notify({(Source.CREDENTIAL, 7)})
                 await asyncio.sleep(0.3)  # Commit notification arrives before the query returns.
-            return dict(member_id=7, events=['changed'] if snapshots == 2 else [])
+            return dict(member_id=7, status='changed' if snapshots == 2 else 'timeout',
+                        events=['changed'] if snapshots == 2 else [])
 
         async with asyncio.timeout(0.8):
             result = await waits.poll(Request(), dict(timeout_seconds=10), snapshot)
@@ -366,7 +362,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             nonlocal snapshots
             started.set()
             snapshots += 1
-            return dict(member_id=7, events=[])
+            return dict(member_id=7, events=[], status='timeout')
 
         poll = asyncio.create_task(waits.poll(Reader(), dict(timeout_seconds=2, public_after='start'), snapshot))
         await started.wait()
@@ -382,7 +378,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
         parked = asyncio.Event()
 
         async def snapshot(handle, action, data, key):
-            return {'member_id': handle, 'events': []}
+            return {'member_id': handle, 'events': [], 'status': 'timeout'}
 
         endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, reader=None, directory=None)
         app = create_app(endpoints)

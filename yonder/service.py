@@ -1,13 +1,11 @@
 """Authenticated operations. The caller supplies neither actor nor clock."""
 
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import replace
 
 from . import access, dashboard, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
-from .parameters import page_size
-from .store import utc_now, wallet
+from .store import Problem, utc_now, wallet
 from .validation import domain_model, validate
 
 
@@ -33,45 +31,25 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
         parsed[op.upload] = upload
     else:
         parsed = model.dump_python(data)
+    if source and op.paged_originals:
+        # A keyset row is stable even when new arrivals push it off the page.
+        # Keep all scope/visibility filters; project still matches the exact original.
+        pos, sep, _ = source.partition('.')
+        if not sep or not pos.isdigit() or not 0 < int(pos) < (1 << 63) - 1:
+            raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
+        parsed['before'] = min(parsed.get('before') or (1 << 63) - 1, int(pos) + 1)
+        parsed['page_size'] = 1
+
+    def read(call):
+        if op.access is Access.READ:
+            funds = wallet(call.db, call.actor) if parsed.pop('with_account', False) else None
+            parsed.setdefault('before', 0)
+            result = op.handler(replace(call, funds=funds))
+            if funds is not None:
+                result |= {'account': dashboard.account(call.db, call.actor, call.now), 'wallet': funds}
+        else:
+            result = op.handler(call, relays if op.access is Access.RELAY else notes)
+        return originals.project(call.db, result, source)
+
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=partial(_read, relays=relays, source=source, notes=notes), write=op.handler,
-                         transient=op.access in (Access.RELAY, Access.WAIT, Access.SIGNAL), writing=op.access is Access.WRITE,
-                         receipt_view=op.receipt_view,
-                         field=op.upload, on_commit=on_commit)
-
-
-def _read(call, relays, source, notes):
-    op = OPERATIONS[call.action]
-    if op.access in (Access.WAIT, Access.SIGNAL):
-        result = op.handler(call, notes)
-    elif op.access is Access.RELAY:
-        result = op.handler(call, relays)
-    else:
-        result = query(op.handler, call)
-    return originals.project(call.db, result, source)
-
-
-def page(db, sql, params, *, cursor='seq', limit):
-    rows = [dict(row) for row in db.execute(sql, (*params, limit + 1))]
-    more = rows[limit - 1][cursor] if len(rows) > limit else None
-    return {'items': rows[:limit], 'next_before': more}
-
-
-@dataclass(frozen=True)
-class ReadContext:
-    limit: int
-    credential: int
-    funds: dict | None
-
-    def __call__(self, db, sql, params, *, cursor='seq', limit=None):
-        return page(db, sql, params, cursor=cursor, limit=self.limit if limit is None else limit)
-
-
-def query(handler, call):
-    data = {'before': 0, **call.data}
-    funds = wallet(call.db, call.actor) if data.pop('with_account', False) else None
-    context = ReadContext(page_size(data), call.credential, funds)
-    result = handler(call.db, call.actor, call.action, data, call.now, context)
-    if funds is not None:
-        return result | {'account': dashboard.account(call.db, call.actor, call.now), 'wallet': funds}
-    return result
+                         access=access, read=read, op=op, on_commit=on_commit)

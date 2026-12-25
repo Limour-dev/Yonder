@@ -30,9 +30,10 @@ def validate(action, data, key):
         LabelFilter(data)  # Reject conflicting filters before storage.
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'opportunities':
-        return alerts(db, actor, now, data['before'], page_size(data), page.funds,
+        return alerts(db, actor, now, data['before'], page_size(data), call.funds,
                       reason=data.get('reason'), new=data.get('new'), saved=data.get('saved'))
     return work(db, actor, data['before'], now, page)
 
@@ -451,7 +452,8 @@ def work(db, actor, before, now, page):
     return result | {'total': sum(counts.values()), 'counts': counts}
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'set-preferences':
         filters = {k: data[k] for k in FILTERS if k in data}
         saved = json.dumps(filters, ensure_ascii=False) if filters else None

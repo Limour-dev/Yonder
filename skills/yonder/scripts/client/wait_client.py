@@ -54,20 +54,20 @@ class WaitSession:
             with suppress(ValueError, OSError, RecursionError):
                 request(self._port, self._member, 'end-session', {}, '', self._origin, bearer=token, timeout=2)
 
-    def _exchange(self, data, timeout):
+    def _exchange(self, action, data, timeout):
         if self._public is not None:
-            return encrypted_request(self._origin, self._public, self._member, 'wait', data, '', timeout=timeout)
+            return encrypted_request(self._origin, self._public, self._member, action, data, '', timeout=timeout)
         if self._https and not self._token:
             data = dict(data, read_session=True)
-        return request(self._port, self._member, 'wait', data, '', self._origin, bearer=self._token, timeout=timeout)
+        return request(self._port, self._member, action, data, '', self._origin, bearer=self._token, timeout=timeout)
 
-    def read(self, query, deadline):
+    def read(self, query, deadline, *, action='wait'):
         """Retry one disconnect and one rejected bearer, never a revoked credential."""
         reconnected = resigned = False
         while True:
             now = monotonic()
             remaining = max(0, deadline - now)
-            seconds = 0 if 'baseline' in query else min(60, WAIT_SECONDS, ceil(remaining))
+            seconds = min(60, WAIT_SECONDS, ceil(remaining)) if action == 'wait' else 0
             timeout = seconds + 5  # I/O allowance for the initial poll, including --timeout 0.
             if (reconnected or resigned) and remaining:
                 seconds = min(seconds, int(remaining))
@@ -76,8 +76,8 @@ class WaitSession:
                 self._token = None
             used_token = self._token is not None
             try:
-                data = dict(query, timeout_seconds=seconds)
-                status, result = self._exchange(data, timeout)
+                data = dict(query, timeout_seconds=seconds) if action == 'wait' else query
+                status, result = self._exchange(action, data, timeout)
             except TransportError as err:
                 if reconnected or resigned or not err.transient or monotonic() + 0.25 >= deadline:
                     raise
@@ -100,18 +100,18 @@ class WaitSession:
             if (self._https and not used_token and status == 200 and type(ttl) is int and ttl > 0
                     and isinstance(token, str) and re.fullmatch(TOKEN_PATTERN, token)):
                 self._token, self._expires = token, monotonic() + min(SESSION_TTL, ttl)
-            return client_rpc.complete((self._port, self._origin, self._public, self._member), 'wait', data, status, result)
+            return client_rpc.complete((self._port, self._origin, self._public, self._member), action, data, status, result)
 
-    def poll(self, query, deadline):
+    def poll(self, query, deadline, *, snapshot=False):
         while True:
-            status, result = self.read(query, deadline)
+            status, result = self.read(query, deadline, action='snapshot' if snapshot else 'wait')
             if status == 200:
                 if not valid_poll(result, query):
                     return INVALID
                 if self.owner and identity(result) != self.owner:
                     return LOST
                 self.owner = identity(result)
-            if status != 200 or result.get('status') != 'timeout' or monotonic() >= deadline:
+            if snapshot or status != 200 or result.get('status') != 'timeout' or monotonic() >= deadline:
                 return status, result
 
 
@@ -246,10 +246,10 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     saved = {} if reset else prior
     missing = {k: sources[k] for k in cache.previous if k not in saved}
     if missing:
-        status, result = session.read({'baseline': list(missing.values())}, deadline)
+        status, result = session.read({'baseline': list(missing.values())}, deadline, action='positions')
         if status != 200:
             return status, result
-        if result.get('status') != 'baseline' or result.get('events') != []:
+        if not isinstance(result.get('positions'), list):
             return INVALID
         owner = identity(result)
         if any(entry['owner'] != owner for entry in prior.values()):
@@ -269,7 +269,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
 
     query = {'latest_incoming': True} if latest_incoming else {}
     if delivery is not None:
-        query.update(delivery, include_chat=True)
+        query.update(delivery)
     for k, source in sources.items():
         if read_rooms and 'room_id' in source:
             query.setdefault('sources', []).append(source | dict(incoming=True, after='start'))
@@ -285,7 +285,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
                     watch['reply_to_id'] = reply_to
             query.setdefault('sources', []).append(watch)
     session.owner = next(iter(saved.values()))['owner']
-    status, result = session.poll(query, deadline)
+    status, result = session.poll(query, deadline, snapshot=delivery is not None)
     if status != 200:
         return status, result
     owner = identity(result)

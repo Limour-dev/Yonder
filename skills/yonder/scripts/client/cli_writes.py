@@ -20,7 +20,7 @@ class ReadMarkError(OSError):
 
 
 def mark_after_output(send, member, room, page, after_output):
-    """Freeze only the displayed prefix, before presentation replaces IDs with short codes."""
+    """Freeze only displayed letters, before presentation replaces IDs with short codes."""
     items = page['items']
     if not items:
         return

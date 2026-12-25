@@ -1,4 +1,4 @@
-"""A bounded, node-local SQLite memory database, held open by the writer.
+"""A bounded SQLite memory database held for the node's lifetime.
 
 The same transaction covers the permanent room/cursor and the temporary mail.
 Only service connections see the merged views. Backups and offline inspection
@@ -31,9 +31,13 @@ CREATE TABLE live.originals (
     event_id INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     offset INTEGER, content BLOB, PRIMARY KEY(event_id,offset)
 ) WITHOUT ROWID;
+CREATE TABLE live.read_marks (
+    message_id INTEGER REFERENCES messages(message_id) ON DELETE CASCADE,
+    member_id INTEGER, PRIMARY KEY(message_id,member_id)
+) WITHOUT ROWID;
 CREATE TABLE live.letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id) ON DELETE CASCADE,
-    thread_id INTEGER, header TEXT, attachment TEXT
+    thread_id INTEGER, header TEXT
 );
 CREATE TABLE live.resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
@@ -57,16 +61,19 @@ CREATE TEMP VIEW letter_details AS SELECT * FROM main.letter_details UNION ALL S
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
 );
+CREATE TEMP VIEW read_marks AS SELECT * FROM main.read_marks UNION ALL SELECT * FROM live.read_marks;
 CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
     SELECT p.member_id,m.* FROM main.participants p JOIN live.messages m USING(room_id)
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND EXISTS (
+    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+        SELECT 1 FROM live.read_marks a WHERE a.message_id=m.message_id AND a.member_id=p.member_id
+    ) AND EXISTS (
         SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
     );
 '''
 
 
 def receipt(db, scope):
-    """One idempotency namespace, regardless of how the original arrived."""
+    """One idempotency namespace for both stores."""
     where = ' WHERE actor=? AND action=? AND request_key=?'
     prior = db.execute('SELECT request_hash,result FROM events' + where, scope).fetchone()
     if prior is None and db.mailbox:
@@ -131,7 +138,7 @@ def withdraw(db, room, message):
 
 
 def annotate(db, event, thread, header):
-    db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?,?)', (event, thread, json.dumps(header), '{}'))
+    db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?)', (event, thread, json.dumps(header)))
 
 
 def lifetime(db, event):

@@ -30,10 +30,12 @@ class Source:
     size: int
     mailbox: str | None = None
     owner: str | None = None
+    position: int | None = None
 
     @property
     def name(self):
-        return sha256(encode([self.event, self.start, self.size])).hexdigest()
+        digest = sha256(encode([self.event, self.start, self.size])).hexdigest()
+        return f'{self.position}.{digest}' if self.position is not None else digest
 
     def read(self, directory, position):
         # One short read per block: slow receivers cannot pin a WAL snapshot.
@@ -278,17 +280,17 @@ def prefix(db, event, size, field):
     return {field + '_preview': text + '…'} if clipped else {field: text}
 
 
-def fill(db, items, *, ref='message_id', field='body', preview=False, space=False):
+def fill(db, items, *, ref='message_id', field='body', preview=False, space=False, cursor=None):
     for item in items:
         if preview:
             item.update(prefix(db, item[ref], item.pop('body_bytes'), field))
         else:
-            detail(db, item, ref=ref, field=field, space=space)
+            detail(db, item, ref=ref, field=field, space=space, position=item[cursor] if cursor else None)
 
 
-def detail(db, item, *, ref='message_id', field='body', start=0, space=False):
+def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
-    item[field] = Source(item[ref], start, item.pop('body_bytes'), owner=owner)
+    item[field] = Source(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
 
 
@@ -329,7 +331,8 @@ def evidence(db, page, action, data):
         elif data.get('preview'):
             row.update(prefix(db, event, size, field))
         else:
-            row[field] = Source(event, 0, size)
+            position = row['seq'] if action in ('failures', 'reports', 'restrictions') else None
+            row[field] = Source(event, 0, size, position=position)
 
 
 def matching_page(rows, match, cursor='seq', *, limit=None):

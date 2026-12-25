@@ -97,7 +97,8 @@ def decide(db, actor, data, event, now):
     return ref, result
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'create-space':
         db.execute('INSERT INTO spaces(space_id,title,maintainer_id,version) VALUES (?,?,?,1)',
                    (event, data['title'], actor))
@@ -210,7 +211,8 @@ def discussion(db, space, data, page):
     return result
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action in ('space-messages', 'space-message'):
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)

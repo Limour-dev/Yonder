@@ -37,7 +37,8 @@ def eligibility_terms(db, publisher, data, now):
     return rules
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'cancel':
         task = data['task_id']
         row = task_by_id(db, task)

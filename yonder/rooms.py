@@ -19,13 +19,15 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
             {ROOM_FROM}'''
 
 
-def message(db, row):
+def message(db, row, *, details=False):
     item = dict(row)
     item.update(mailbox.lifetime(db, item['message_id']))
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
     if header := item.pop('header', None):
         item.update(json.loads(header))
+        if not details:
+            item.pop('annotation', None)
     if item.get('thread_id') is None:
         item.pop('thread_id', None)
     for field in ('attempt_id', 'reply_to_id'):
@@ -83,12 +85,12 @@ def attempt_context(db, actor, attempt_id):
     return peer, row['taken_at']
 
 
-def find_message(db, room_id, message_id, now, *, where='', args=()):
+def find_message(db, room_id, message_id, now, *, where='', args=(), details=False):
     sql = MESSAGES + ' AND m.message_id=?' + where
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
-    return message(db, row)
+    return message(db, row, details=details)
 
 
 def my_reply(db, actor, room, item):

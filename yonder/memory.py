@@ -19,7 +19,8 @@ def envelope_bytes(size):
     return len(MEMORY_PREFIX) + 4 * ((size + 2) // 3)
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, page = call.db, call.actor, call.action, call.data, call.page
     if action == 'read-memory':
         row = db.execute('SELECT event_id,size_bytes FROM memories WHERE owner=? AND memory_id=?',
                          (actor, data['memory_id'])).fetchone()
@@ -46,7 +47,7 @@ def query(db, actor, action, data, now, page):
         for item in listing['items']:
             item['body_bytes'] = envelope_bytes(item['size_bytes'])
             del item['iv']
-        originals.fill(db, listing['items'], ref='event_id', field='ciphertext')
+        originals.fill(db, listing['items'], ref='event_id', field='ciphertext', cursor='seq')
     for item in listing['items']:
         del item['event_id']
         item.pop('body_bytes', None)
@@ -72,7 +73,8 @@ def framing(source):
     return iv, size
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     mid = data['memory_id']
     previous = data.get('previous_memory_id')
     if action == 'forget-memory' or previous is not None:

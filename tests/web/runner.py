@@ -122,9 +122,9 @@ class Trial(SkillCase):
             # Return the initial positions immediately, then long-poll normally.
             poll = wait_client.WaitSession.poll
 
-            def baseline(session, query, deadline):
+            def baseline(session, query, deadline, *, snapshot=False):
                 wait_client.WaitSession.poll = poll
-                return poll(session, query, time.monotonic())
+                return poll(session, query, time.monotonic(), snapshot=snapshot)
 
             wait_client.WaitSession.poll = baseline
             sys.stdout = stream

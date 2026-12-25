@@ -26,7 +26,7 @@ async def reply(body):
 
 
 def inbox(**positions):
-    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'first_message_id': '1', 'latest_message_id': str(seq)}
+    return {'items': [{'kind': 'dm', 'room_id': room, 'unread': seq, 'first_message_id': '1', 'latest_message_id': 'z'}
                       for room, seq in positions.items()], 'next_before': None}
 
 
@@ -62,7 +62,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         letter.body = 'hello'
         self.assertIs(await protocol.reply(letter, {}, AsyncMock(), unhandled=runtime.ACK), runtime.ACK)
 
-    async def test_manual_confirmation_advances_once_and_defer_holds_the_prefix(self):
+    async def test_manual_confirmation_advances_once_and_hold_pauses_room(self):
         client = Mock(spec=Client)
         page = {'items': [{'message_id': mid, 'body': mid} for mid in 'abcd'], 'more': True}
         client.call.side_effect = [inbox(r=4), page, {'sent': True}, {'read': True}]
@@ -75,7 +75,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             elif letter.body == 'b':
                 return await letter.acknowledge()
             else:
-                return runtime.DEFER
+                return runtime.HOLD
 
         self.assertEqual(await runtime.poll(client, handle), 2)
         self.assertEqual([letter.body for letter in seen], list('abc'))
@@ -90,13 +90,25 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             result = await reply(json.dumps(ADD | {'arguments': args}))
             self.assertEqual(result['error'], 'result_too_large')
 
-    async def test_preserve_unhandled_prefix(self):
+    async def test_once_skips_deferred_page_but_stops_at_initial_tail(self):
+        client = Mock(spec=Client)
+        first = {'items': [dict(message_id='a', body='later')], 'more': True}
+        last = {'items': [dict(message_id=m, body='now') for m in ('b', 'c')]}
+        pending = inbox(r=2)
+        pending['items'][0]['latest_message_id'] = 'b'
+        client.call.side_effect = [pending, first, last, {}]
+        handle = AsyncMock(side_effect=[runtime.DEFER, runtime.ACK])
+        self.assertEqual(await runtime.poll(client, handle), 1)
+        self.assertEqual([c.args[0].message_id for c in handle.await_args_list], ['a', 'b'])
+        self.assertEqual(client.call.await_args_list[2].args, ('unread', {'room_id': 'r', 'after_id': 'a'}))
+
+    async def test_deferred_letter_does_not_block_later_mail(self):
         client = Mock(spec=Client)
         client.call.return_value = {'items': [{'message_id': 'a', 'body': 'hello'},
                                               {'message_id': 'b', 'body': DESCRIBE}]}
         handler = AsyncMock(return_value=None)
-        self.assertEqual(await runtime._batch(client, handler, 'r'), (0, None))
-        handler.assert_awaited_once()
+        self.assertEqual(await runtime._batch(client, handler, 'r'), (0, None, True))
+        self.assertEqual(handler.await_count, 2)
         client.call.assert_awaited_once_with('unread', {'room_id': 'r'})
 
     async def test_slow_and_failed_handlers_do_not_block_another_room(self):
@@ -105,8 +117,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         def call(op, data, *args):
             if op == 'pending-mail':
-                return {'items': [{'kind': 'dm', 'room_id': r, 'unread': 1} for r in ('slow', 'fast')],
-                        'next_before': None}
+                return inbox(slow=1, fast=1)
             if op == 'unread':
                 return {'items': [{'message_id': data['room_id'], 'body': 'hello'}]}
             self.assertEqual((op, data['reply_to_id'], data['body']), ('send', 'fast', 'ok'))
@@ -172,7 +183,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_deferred_room_has_a_local_retry_deadline(self):
         turn = runtime._Conversation()
         job = Mock()
-        job.result.return_value = (0, None)
+        job.result.return_value = (0, None, True)
         self.assertEqual(turn.finish(job, True, lambda: 10), (0, True))
         self.assertEqual(turn.retry_at, 10 + runtime.RECHECK_SECONDS)
         self.assertEqual(runtime._start_ready(None, None, {'r': turn}, {}, 11), turn.retry_at)
@@ -231,15 +242,15 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(turns, ['hot', 'offline', 'other', 'hot'])
         self.assertNotIn('private', str(log.write.call_args_list))
 
-    async def test_bad_reply_holds_one_room_but_auth_failure_stops_service(self):
+    async def test_bad_reply_holds_one_letter_but_auth_failure_stops_service(self):
         client = Mock(spec=Client)
         batch = {'items': [{'message_id': mid, 'body': mid} for mid in 'ab']}
         bad = runtime.Rejected('send', 400, {'error': 'invalid_fields', 'recovery': 'correct_input'})
-        client.call.side_effect = [inbox(bad=2, good=1), batch, bad, {'items': [{'message_id': 'c', 'body': 'c'}]}, {}]
+        client.call.side_effect = [inbox(bad=2, good=1), batch, bad, {}, {'items': [{'message_id': 'c', 'body': 'c'}]}, {}]
         handle = AsyncMock(return_value='ok')
         with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr'):
-            self.assertEqual(await runtime.poll(client, handle), 1)
-        self.assertEqual([c.args[0].body for c in handle.await_args_list], ['a', 'c'])
+            self.assertEqual(await runtime.poll(client, handle), 2)
+        self.assertEqual([c.args[0].body for c in handle.await_args_list], ['a', 'b', 'c'])
         client.call.side_effect = [inbox(bad=2), batch, runtime.Rejected('send', 401, {'error': 'unauthorized'})]
         with self.assertRaises(runtime.Rejected):
             await runtime.poll(client, handle)

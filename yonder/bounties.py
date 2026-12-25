@@ -73,7 +73,8 @@ def first_pending(db, actor, now):
                     state='clock_error' if now < row['last_at'] else 'pending')
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'bounties':
         before = data['before']
         board = page(db, BOARD + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
@@ -125,7 +126,8 @@ def expire(db, row, now):
                   VALUES (?,4,?,?,?)''', (event, row['bounty_id'], now, encode(result).decode()))
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'post-bounty':
         reward = data['reward_g']
         size = originals.save(db, event, data['criteria'])

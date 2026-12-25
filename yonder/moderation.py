@@ -54,7 +54,8 @@ def enforce(db, actor, action, now, response=None):
         raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'set-duty':
         duty, member = data['duty'], data['member_id']
         if duty not in DUTIES or not db.execute('SELECT 1 FROM members WHERE id=?', (member,)).fetchone():
@@ -100,7 +101,8 @@ def mutate(db, actor, action, data, event, now):
     return ruling, dict(ruling_id=ruling, body_bytes=originals.save(db, event, data['body']))
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     # Never include the reporter or the allegation in the subject's view, nor an
     # appeal or reviewer's private explanation in the reporter's view.
     before = data['before']

@@ -151,7 +151,8 @@ def visible_sources(db, actor, article):
         WHERE c.article_id=? ORDER BY c.position''', (actor, article))]
 
 
-def mutate(db, actor, action, data, event, now):
+def mutate(call, event):
+    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'draft-access':
         return change_access(db, actor, data, event)
     space = data['space_id']
@@ -228,7 +229,8 @@ def common_source(db, actor, draft, other):
                 path_draft_ids=path[::-1], compare_path_draft_ids=comparison[::-1])
 
 
-def query(db, actor, action, data, now, page):
+def query(call):
+    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'draft-grants':
         return grants(db, actor, data, page)
     if action == 'drafts':
