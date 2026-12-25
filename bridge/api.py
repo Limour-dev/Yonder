@@ -10,4 +10,8 @@ PATHS = {
     'download-unread': '/v1/unread/original',
     'send': '/v1/send',
     'read-chat': '/v1/read-chat',
+    'dm': '/v1/dm',
+    'wait': '/v1/wait',
+    'message': '/v1/message',
+    'download-message': '/v1/message/original',
 }

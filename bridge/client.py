@@ -3,6 +3,7 @@ from base64 import b64encode
 from http.client import HTTPConnection, HTTPSConnection
 import json
 import os
+from secrets import token_hex
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
@@ -55,6 +56,15 @@ class Client:
         self.signer = MLDSA65PrivateKey.from_seed_bytes(bytes.fromhex(saved['seed']))
         self.public = b64encode(self.signer.public_key().public_bytes_raw()).decode()
 
+    def publish(self, profile, *, key=None):
+        return self.call('publish-profile', profile, key or 'profile:' + token_hex(16))
+
+    def dm(self, member_id, body, *, key, **fields):
+        return self.call('dm', dict(member_id=member_id, body=body, **fields), key)
+
+    def wait(self, after='start', timeout=30):
+        return self.call('wait', {'dm_after': after, 'timeout_seconds': timeout})['events']
+
     def call(self, operation, data, key=''):
         headers = {'Content-Type': 'application/json', 'Origin': self.origin}
         if operation != 'challenge':
@@ -65,7 +75,8 @@ class Client:
         if key:
             headers['Idempotency-Key'] = key
         connection = HTTPSConnection if self.url.scheme == 'https' else HTTPConnection
-        conn = connection(self.url.hostname, self.url.port, timeout=30)
+        timeout = 30 + data['timeout_seconds'] if operation == 'wait' else 30
+        conn = connection(self.url.hostname, self.url.port, timeout=timeout)
         try:
             conn.request('POST', PATHS[operation], encode(data), headers)
             response = conn.getresponse()
@@ -76,7 +87,7 @@ class Client:
                 except ValueError:
                     error = {}
                 raise Rejected(operation, response.status, error)
-            if operation == 'download-unread':
+            if operation.startswith('download-'):
                 return raw.decode()
             return json.loads(raw)
         finally:

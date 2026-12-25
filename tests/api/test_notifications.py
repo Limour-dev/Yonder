@@ -51,6 +51,17 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(poll.done())
         return poll
 
+    async def test_wait_for_new_dm_without_knowing_the_room(self):
+        peer = self.read(self.b, 'me')['member_id']
+        poll = await self.park(self.b, dm_after='start')
+        sent = await self.writer.run(service.invoke, self.a, 'dm', dict(member_id=peer, body='hello'), 'first')
+        event, = (await asyncio.wait_for(poll, 3))['events']
+        self.assertEqual(event, dict(kind='dm', room_id=int(sent['room_id'], 16), message_id=int(sent['message_id'], 16)))
+        self.assertFalse(self.read(self.a, 'wait', timeout_seconds=0, dm_after='start')['events'])
+        poll = await self.park(self.b, dm_after=sent['message_id'])
+        second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next'), 'second')
+        self.assertEqual((await asyncio.wait_for(poll, 3))['events'][0]['message_id'], int(second['message_id'], 16))
+
     async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'dm', dict(member_id=peer, body='question'))['room_id']
@@ -112,7 +123,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         sent = await self.writer.run(*args)
         self.assertEqual(await self.writer.run(*args), sent)
         await asyncio.sleep(0)  # Drain callbacks even if the executor futures were already done.
-        self.assertEqual(self.batches, [{(Source.ROOM, int(sent['room_id'], 16))}])
+        self.assertEqual(self.batches, [{(Source.ROOM, int(sent['room_id'], 16)), (Source.UNREAD, int(peer, 16))}])
 
     async def test_ack_and_reply_share_one_commit_without_waking_public_chat(self):
         peer = self.read(self.b, 'me')['member_id']
@@ -124,7 +135,9 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.writer.run(service.invoke, self.b, 'send', reply, 'reply')
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'][0]['incoming_count'], 1)
-        self.assertEqual(self.batches, [{(Source.ROOM, int(room, 16)), (Source.UNREAD, int(peer, 16))}])
+        sender = self.read(self.a, 'me')['member_id']
+        self.assertEqual(self.batches, [{(Source.ROOM, int(room, 16)), (Source.UNREAD, int(peer, 16)),
+                                         (Source.UNREAD, int(sender, 16))}])
         self.assertEqual(self.snapshots.count(self.b), 1)
         self.assertFalse(public.done())
         public.cancel()

@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 
-OPERATIONS = ('challenge', 'join', 'publish-profile', 'inbox', 'unread', 'download-unread', 'send', 'read-chat')
+OPERATIONS = ('challenge', 'join', 'publish-profile', 'inbox', 'unread', 'download-unread', 'send', 'read-chat',
+              'dm', 'wait', 'message', 'download-message')
 
 
 def generate(spec):

@@ -1,6 +1,7 @@
 """One SQLite write transaction and its post-commit snapshot invalidations."""
 
 from enum import Enum, auto
+from functools import cached_property
 
 
 class Source(Enum):
@@ -21,11 +22,16 @@ class Transaction:
         self._on_commit = on_commit
         self._changes = set()
         self.mailbox = db.mailbox
-        self.mailbox_bytes = db.mailbox_bytes
         self.temporary = False
         self.execute = db.execute
         self.executemany = db.executemany
         self.execute('BEGIN IMMEDIATE')
+
+    @cached_property
+    def mailbox_bytes(self):
+        # Sample current headroom once per temporary write, not once per node
+        # or once per block. Streaming and admission use the same snapshot.
+        return self._db.mailbox_budget()
 
     @property
     def schema(self):

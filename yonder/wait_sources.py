@@ -17,6 +17,9 @@ def interests(data, member):
         return kind if member is None else (kind, member)
 
     keys = {personal(Source.CREDENTIAL)}
+    if 'dm_after' in data:
+        keys.add(personal(Source.UNREAD))
+        keys.add(personal(Source.BLOCKS))
     if 'public_after' in data:
         keys.add((Source.ROOM, PUBLIC_ROOM))
         keys.add(personal(Source.BLOCKS))
@@ -203,6 +206,15 @@ def transient(call, notes):
     events = []
     # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
     incoming_for = actor if data.get('latest_incoming') else None
+    if 'dm_after' in data:
+        # IDs increase across conversations. Unlike a room position this watermark
+        # remains usable when the original gets withdrawn or ages out.
+        after = data['dm_after']
+        row = db.execute('''SELECT m.room_id,m.message_id FROM unread_mail m JOIN rooms r ON r.id=m.room_id
+                            WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
+                            ORDER BY m.message_id DESC LIMIT 1''', (actor, 0 if after == 'start' else after)).fetchone()
+        if row:
+            events.append(dict(kind='dm', room_id=row[0], message_id=row[1]))
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))

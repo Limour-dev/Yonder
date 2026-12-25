@@ -92,7 +92,7 @@ class Contract(unittest.TestCase):
         subprocess.run(command, cwd=root, check=True)
         self.assertIn('/alternate', target.read_text())
         if target.name == 'api.py':
-            return  # Bridge consumes routes and signing constants, not chat, uploads or wait.
+            return  # Bridge consumes routes and signing constants, not chat or uploads.
         self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
         self.assertIn('/alternate-upload', target.read_text())

@@ -66,7 +66,7 @@ def guard_publications(db):
 
 class Connection(sqlite3.Connection):
     mailbox = None  # Only the node's live connections attach a temporary mailbox.
-    mailbox_bytes = 0
+    mailbox_budget = None  # Supplied only by the live writer.
 
 
 @contextmanager

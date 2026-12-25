@@ -1,4 +1,6 @@
 """A pure test facility for exercising discovery and delivery in an isolated guild."""
+from bridge.protocol import reply
+from bridge.runtime import ACK
 
 PROFILE = {
     'skills': ['calculator', 'facility', 'ephemeral-dm'],
@@ -18,8 +20,14 @@ MANIFEST = {
 }
 
 
-def invoke(operation, arguments):
-    if operation != 'math.add':
+def handle(letter):
+    # This dedicated test station chooses to acknowledge ordinary greetings.
+    return reply(letter, MANIFEST, invoke) or ACK
+
+
+def invoke(letter, request):
+    arguments = request['arguments']
+    if request['operation'] != 'math.add':
         return {'error': 'unknown_operation'}
     if (not isinstance(arguments, dict) or arguments.keys() != {'a', 'b'} or
             any(type(n) is not int for n in arguments.values())):

@@ -62,7 +62,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_download_eviction_and_opt_out(self):
         # Enough for one body plus the schema and indexes, but not two bodies.
-        with patch('yonder.writer.memory_budget', return_value=1024 * 1024):
+        with patch('yonder.writer.memory_budget', return_value=256 * 1024) as budget:
             await self.write(self.b, 'publish-profile', body='station', skills=['ephemeral-dm'])
         body = '字' * 48000
         first = await self.write(self.a, 'dm', member_id=self.peer, body=body)
@@ -77,6 +77,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'resource_unavailable'):
             await self.write(self.a, 'dm', 'too-big', member_id=self.peer, body='x' * (256 * 1024))
         self.assertEqual(self.live(self.b, 'unread', room_id=room)['items'][0]['message_id'], first['message_id'])
+        budget.return_value *= 2
+        await self.write(self.a, 'dm', 'more-space', member_id=self.peer, body=body)
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 2)
+        budget.return_value //= 2
         last = await self.write(self.a, 'dm', 'last', member_id=self.peer, body=body)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
         with self.assertRaisesRegex(Problem, 'not_found'):

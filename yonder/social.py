@@ -651,6 +651,12 @@ def mutate(db, actor, action, data, event, now):
     size = originals.save(db, event, data['body'])
     db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)', (room_id, seq, event, actor, size, now, attempt, reply))
     db.changed(Source.ROOM, room_id)
+    if action == 'dm':
+        db.changed(Source.UNREAD, data['member_id'])
+    elif room_id != PUBLIC_ROOM and room['kind'] == 'dm':
+        recipient, = db.execute('SELECT member_id FROM participants WHERE room_id=? AND member_id<>?',
+                                (room_id, actor)).fetchone()
+        db.changed(Source.UNREAD, recipient)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     receipt.update(correspondence.annotate(db, room_id, event, data))
     if data.get('resolve'):

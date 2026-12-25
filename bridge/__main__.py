@@ -1,12 +1,11 @@
 """Run an operator-provided facility as a regular Yonder member."""
 import argparse
-from hashlib import sha256
 from http.client import HTTPException
 from importlib import import_module
 import json
 from pathlib import Path
 
-from .client import Client, Rejected, encode
+from .client import Client, Rejected
 from .runtime import poll, serve
 
 
@@ -22,7 +21,9 @@ def main():
                             ('once', 'process one batch per private conversation'),
                             ('serve', 'poll continuously')]:
         command = commands.add_parser(name, help=help_text)
-        command.add_argument('facility', help='trusted local Python module providing PROFILE, MANIFEST and invoke')
+        command.add_argument('facility', help='trusted local Python module')
+        if name == 'publish':
+            command.add_argument('--key', help='reuse for retries of this publication only')
     args = parser.parse_args()
     if args.command == 'join':
         data = {'invite': args.invite.read_text(encoding='ascii').strip()}
@@ -34,16 +35,17 @@ def main():
         facility = import_module(args.facility)
     except ImportError as error:
         parser.error(str(error))
-    if not (isinstance(getattr(facility, 'PROFILE', None), dict) and
-            isinstance(getattr(facility, 'MANIFEST', None), dict) and callable(getattr(facility, 'invoke', None))):
-        parser.error('facility must provide PROFILE, MANIFEST and invoke(operation, arguments)')
-    client = Client(args.home)
     if args.command == 'publish':
-        key = 'profile:' + sha256(encode(facility.PROFILE)).hexdigest()
-        return client.call('publish-profile', facility.PROFILE, key)
+        if not isinstance(getattr(facility, 'PROFILE', None), dict):
+            parser.error('publish requires PROFILE')
+        return Client(args.home).publish(facility.PROFILE, key=args.key)
+    handler = getattr(facility, 'handle', None)
+    if not callable(handler):
+        parser.error('expected handle(letter)')
+    client = Client(args.home)
     if args.command == 'once':
-        return {'processed': poll(client, facility)}
-    serve(client, facility)
+        return {'processed': poll(client, handler)}
+    serve(client, handler)
 
 
 if __name__ == '__main__':

@@ -528,7 +528,7 @@ class WaitBaseline(ReadOptions):
     _distinct = field_validator('baseline')(distinct_sources)
 
 
-WAIT_TARGETS = ('sources', 'public_after', 'discussion_after')
+WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'discussion_after')
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra={
@@ -538,6 +538,7 @@ WAIT_TARGETS = ('sources', 'public_after', 'discussion_after')
 class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
+    dm_after: Annotated[Anchor, Field(description='Newest visible unread DM across all conversations after this message ID, or start. The anchor need not still exist.')]
     discussion_after: Anchor
 
     _distinct = field_validator('sources')(distinct_sources)

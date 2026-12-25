@@ -4,6 +4,7 @@ import subprocess
 import sys
 
 from bridge.client import Client
+from bridge.runtime import letters
 from tests.client import ClientCase
 from . import calculator
 
@@ -36,6 +37,12 @@ class Calculator(ClientCase):
         self.assertEqual(self.bridge(*join)['member_id'], member)
         with self.assertRaises(ValueError):
             Client(self.root / 'station', 'https://different.invalid')
+        client = Client(self.root / 'station')
+        self.bridge('publish', calculator.__name__)
+        alternate = {'body': 'alternate', 'skills': ['alternate']}
+        published = client.publish(alternate, key='alternate')
+        self.assertEqual(client.publish(alternate, key='alternate'), published)
+        self.assertFalse(self.cli('A', 'people', '--skill', 'calculator')['items'])
         self.bridge('publish', calculator.__name__)
         station, = self.cli('A', 'people', '--skill', 'calculator')['items']
         self.assertEqual(station['member_id'], member)
@@ -43,6 +50,11 @@ class Calculator(ClientCase):
         self.cli('A', 'dm', member, body=b'hello')
         describe = self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())
+        event, = client.wait(timeout=0)
+        self.assertEqual(event['message_id'], invoke['message_id'])
+        self.assertFalse(client.wait(event['message_id'], timeout=0))
+        first = next(letters(client, invoke['room_id']))
+        self.assertEqual(first.details()['body'], 'hello')
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 3})
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 0})
         manifest, result = self.cli('A', 'unread', invoke['room_id'])['items']
@@ -51,3 +63,6 @@ class Calculator(ClientCase):
         self.assertEqual(result['reply_to_id'], invoke['message_id'])
         self.assertEqual(json.loads(result['body']), {'protocol': 'facility/1', 'action': 'result',
                                                      'request_id': '加法', 'output': 32})
+        delivery = client.dm(first.sender, 'done', key='job:' + first.message_id)
+        self.assertEqual(delivery['room_id'], first.room_id)
+        self.assertEqual(client.dm(first.sender, 'done', key='job:' + first.message_id), delivery)

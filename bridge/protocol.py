@@ -12,15 +12,15 @@ def unique(pairs):
     return obj
 
 
-def reply(body, facility):
+def reply(letter, manifest, invoke):
     try:
-        data = json.loads(body, object_pairs_hook=unique)
+        data = json.loads(letter.body, object_pairs_hook=unique)
     except (ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or data.get('protocol') != PROTOCOL:
         return None
-    if data == {'protocol': PROTOCOL, 'action': 'describe'}:
-        return {'protocol': PROTOCOL, 'action': 'manifest', 'operations': facility.MANIFEST}
+    if data.get('action') == 'describe':
+        return {'protocol': PROTOCOL, 'action': 'manifest', 'operations': manifest}
     # Results and notifications must not trigger another machine's reply.
     if data.get('action') != 'invoke':
         return None
@@ -29,7 +29,6 @@ def reply(body, facility):
     if not isinstance(request_id, str) or not request_id.strip():
         return result | {'error': 'invalid_request'}
     result['request_id'] = request_id
-    if (data.keys() != {'protocol', 'action', 'request_id', 'operation', 'arguments'} or
-            not isinstance(data['operation'], str)):
+    if not isinstance(data.get('operation'), str) or 'arguments' not in data:
         return result | {'error': 'invalid_request'}
-    return result | facility.invoke(data['operation'], data['arguments'])
+    return invoke(letter, data) | result

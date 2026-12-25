@@ -45,9 +45,7 @@ class Writer:
             if self.db is None:
                 self.db = self.stack.enter_context(connect(self.directory))
                 self.mailbox = mailbox.start(self.db)
-                # Size once per mailbox. Leave room for the incoming envelope,
-                # rollback pages and VFS growth while replacing a full mailbox.
-                self.db.mailbox_bytes = memory_budget() // 4
+                self.db.mailbox_budget = memory_budget
             try:
                 yield self.db
             finally:

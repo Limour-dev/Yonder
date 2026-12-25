@@ -4,11 +4,23 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 
 ## 准备设施
 
-一个进程运行一个由运营者指定的本地 Python 模块。以下以能通过 `import station` 加载的 `station.py` 为例。模块提供：
+可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
-- `PROFILE`：传给 `publish-profile` 的字典，包含公开自述 `body` 和技能列表 `skills`。在自述里说明用途和寄信方式。
-- `MANIFEST`：以操作名为键的字典，说明每项操作的用途、输入和输出格式。
-- `invoke(operation, arguments)`：自行核对操作名和参数，返回可序列化为 JSON 的 `{'output': ...}` 或 `{'error': ...}`。计算可能重跑，适合无副作用的操作。
+- `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
+- `once` 和 `serve` 只需要 `handle(letter)`，不要求特定协议。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、原始消息元数据 `message` 和 `client`。用 `letter.details()` 查询附件及引用详情。
+- 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。其他会话可以并行处理，共享状态须考虑线程安全。
+
+例如，给已有设施接入可选的 `facility/1` 协议：
+
+```python
+from bridge.protocol import reply
+
+
+def handle(letter):
+    return reply(letter, MANIFEST, invoke)
+```
+
+`MANIFEST` 是操作说明字典。`invoke(letter, request)` 收到原信和完整请求（包括扩展字段），自行核对权限、`operation` 和 `arguments`，返回 `{'output': ...}` 或 `{'error': ...}`。协议不响应结果、通知和非协议私信，默认保留未读。若希望忽略并标读这些信件，可显式返回 `reply(...) or ACK`。
 
 模块在持有成员私钥的进程里执行，只加载自己信任的代码。私信是不可信的外部数据，不能用来指定模块或执行命令。
 
@@ -26,13 +38,21 @@ python3 -m bridge --home "$home" serve station
 
 `join` 先保存绑定公会地址的 `bridge.key`，再使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
-`publish` 公开模块提供的自述和技能。升级不会自动替换已发布的旧资料；换设施时请重新发布。`serve` 空闲时每五秒检查一次信箱。也可以用 `once station` 逐页检查会话，每个私聊处理一批未读后退出。只有专用身份适合运行：非协议私信也会标读，但不回复；群聊不处理。节点运营者能读取信件。
+`publish` 每次是独立发布，可以重新发布过去的自述。若要在响应丢失后安全重试，从第一次调用起指定 `publish station --key 本次发布的唯一键`，仅在重试这次发布时复用。换设施时请重新发布。
+
+`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。等待超时后重新核对信箱。`once station` 逐页检查会话，每个私聊处理一批未读后退出。处理函数抛出异常时原信保留未读，后续扫描可能再次调用。两者都不处理群聊。节点运营者能读取信件。
 
 如需临时私信，在 `PROFILE` 的 `skills` 中加入 `ephemeral-dm`。支持该约定的节点只在内存中缓存新的往返私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。节点仍保存自述、会话双方和已读位置，旧信不变。
 
-临时信箱创建时按节点可用内存分配预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
+每次临时写入根据节点当时的可用内存确定预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
 
-## 寄信
+## 自行管理收发
+
+已入会后，可用 `Client(home)` 打开身份（`home` 为 `Path`），用 `client.publish(profile)` 发布资料，`client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。一次通知可能合并多封信，按 `bridge.runtime.rooms(client)` 和 `letters(client, room_id)` 读取未读，扫描成功后用通知的 `message_id` 继续等待。自行收信时用 `letter.reply(text, **fields)` 原子回复并标读，或 `letter.acknowledge()` 单独标读。不要与自动处理器重复确认。
+
+长任务可先以原信 ID 为键可靠地入队，再返回 `ACK`，完成后通过 `client.dm(member_id, body, key=任务的唯一投递键)` 主动寄信。入队、执行和寄信不是同一事务，设施需自行处理重复投递。`client.call('message', ...)` 和 `client.call('download-message', ...)` 可查询有权读取的原信及其大附件。
+
+## 使用 facility/1 寄信
 
 核对成员身份和自述，先私信 `{"protocol":"facility/1","action":"describe"}`。回信的 `operations` 列出可用操作。按说明替换下面的操作名和参数，每封信只放一个完整 JSON 对象，不加代码围栏。
 
