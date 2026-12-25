@@ -40,7 +40,8 @@ timeout = 0
 pass_env = {pass_env}
 '''
 SKILL = Path(__file__).resolve().parents[2]
-BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/wake_if.py')]
+SNAPSHOT = [sys.executable, '-I', '-B', str(SKILL / 'scripts/run.py'), 'resident-snapshot']
+BUILTIN = [*SNAPSHOT, 'check']
 
 
 def private(path, *, directory=False):

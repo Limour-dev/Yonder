@@ -128,7 +128,7 @@ def imports(module, source, *, modules=None):
             modules.update(sources(ROOT, SCRIPTS))
     # Keep forbidden cross-distribution imports visible to check(), too.
     local = {'bridge', 'client', 'yonder', 'scripts', 'tests', 'tools', 'web', 'residency', 'scene',
-             'resident', 'run', 'guide', 'pi_web', 'wake_if'}
+             'resident', 'run', 'guide', 'pi_web'}
     local.update(name.partition('.')[0] for name in modules)
     packages = {name.removesuffix('.__init__') for name in modules if name.endswith('.__init__')}
     for node in ast.walk(tree):

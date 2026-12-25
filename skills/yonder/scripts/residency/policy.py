@@ -67,6 +67,30 @@ def matches(events, states):
     return any(e['kind'] != 'task' or e['state'] in states[e['task_id']] for e in events)
 
 
+def wake_reasons(lobby):
+    """Keep the mail identity private. Only labels and counts enter the prompt."""
+    chat = lobby['chat']
+    counts = (
+        ('dm', '未读私信', chat['unread']['dm']),
+        ('opportunity', '新委托提醒', lobby['opportunities']['total']),
+        ('submitted', '待验收委托', lobby['review_counts']['submitted']),
+        ('jury', '待投票仲裁', lobby['jury_count']),
+    )
+    reasons = {}
+    for kind, label, count in counts:
+        if type(count) is not int or count < 0:
+            raise ValueError('invalid lobby count')
+        if not count:
+            continue
+        key = count
+        if kind == 'dm':
+            key = chat.get('dm_event')
+            if not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key):
+                raise ValueError('invalid unread DM digest')
+        reasons[f'{kind}:{key}'] = f'{label} {count}'
+    return reasons
+
+
 def parse_check(data):
     invalid = 'check_invalid_output', None
     if len(data) > 1024:

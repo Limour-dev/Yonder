@@ -12,7 +12,8 @@ from tempfile import TemporaryFile
 import time
 
 from .clock import state
-from .settings import BUILTIN, PRESETS, SKILL, private, workspace
+from .policy import wake_reasons
+from .settings import PRESETS, SKILL, SNAPSHOT, private, workspace
 
 
 def environment(paths, extra):
@@ -47,16 +48,15 @@ def snapshot_fields(args):
     port = os.environ.get('YONDER_PORT')
     query = dict(action=action, port=int(port) if port else None)
     if action == 'check':
-        from ..wake_if import wake_decision
-        status, result = run(dict(query, action='lobby', skip_tasks=True, chat_limit=0))
-        if status != 200:
-            raise ValueError('resident unavailable')
-        return wake_decision(result)
-    if action == 'wake':
+        query.update(action='lobby', skip_tasks=True, chat_limit=0)
+    elif action == 'wake':
         query['context'] = '--context' in args
     status, result = run(query)
     if status != 200:
         raise ValueError('resident unavailable')
+    if action == 'check':
+        reasons = wake_reasons(result)
+        return {'wake': True, 'reasons': reasons} if reasons else False
     keys = ['node_id', 'guild_id', 'member_id']
     if action == 'wake':
         keys.extend(('private_memory', 'work', 'opportunities', 'review_counts', 'delivery_counts', 'dispute_counts',
@@ -69,9 +69,7 @@ def snapshot_fields(args):
 
 
 def query(paths, extra, *args, overrides=None):
-    reply = client_output([sys.executable, '-I', '-B', SKILL / 'scripts/run.py', 'resident-snapshot', *args], paths, extra,
-                          overrides=overrides)
-    return json.loads(reply)
+    return json.loads(client_output([*SNAPSHOT, *args], paths, extra, overrides=overrides))
 
 
 def snapshot(paths, owner, extra, *args, overrides=None):
@@ -188,8 +186,6 @@ def launch_args(paths, cfg, *, checking=False, trigger='定时唤醒', fallback=
     work = workspace(paths, cfg['workspace'])
     if not (SKILL / 'SKILL.md').is_file() or not (SKILL / 'scripts/run.py').is_file():
         raise ValueError('install the complete Yonder Skill')
-    if checking and cfg['wake_check'] == BUILTIN and not (SKILL / 'scripts/wake_if.py').is_file():
-        raise ValueError('missing bundled wake_if.py')
     env = environment(paths, check_env(cfg) if checking else cfg['pass_env'])
     if checking:
         env['YONDER_MEMORY_OWNER'] = ''  # Even a local HOME/memory.key must not opt a predicate in.

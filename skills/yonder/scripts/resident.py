@@ -12,7 +12,6 @@ import time
 import tomllib
 
 from .client.client_paths import MemberPaths, delivery_code
-from .wake_if import wake_decision
 from .residency import clock, harness, listener, policy, positions, settings
 
 
@@ -134,9 +133,9 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     elif data is not None or (cfg['wake_check'] == settings.BUILTIN and now < row['due']):
         snapshot = harness.delivery_snapshot(paths, cfg, grant)
         if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
-            decision = wake_decision(snapshot)
+            reasons = policy.wake_reasons(snapshot)
             now = int(time.time())
-            plan = checked_plan(db, row, cfg, now, 'wake' if decision else 'idle', decision and decision['reasons'])
+            plan = checked_plan(db, row, cfg, now, 'wake' if reasons else 'idle', reasons)
             if plan.action != 'wake':
                 return plan.action
             options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)

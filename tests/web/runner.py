@@ -112,7 +112,7 @@ class Trial(SkillCase):
             return
 
         def output(command, paths, extra, *, overrides=None):
-            self.assertEqual(command[:4], [sys.executable, '-I', '-B', resident.settings.SKILL / 'scripts/run.py'])
+            self.assertEqual(command[:4], [sys.executable, '-I', '-B', str(resident.settings.SKILL / 'scripts/run.py')])
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
                 self.assertEqual(command[4], 'resident-snapshot')

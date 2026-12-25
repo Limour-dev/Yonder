@@ -17,8 +17,8 @@ import unittest
 from unittest.mock import patch
 
 from .command import SkillCase
-from skills.yonder.scripts import resident, wake_if
-from skills.yonder.scripts.residency import settings
+from skills.yonder.scripts import resident
+from skills.yonder.scripts.residency import policy, settings
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
@@ -30,9 +30,7 @@ class ResidentCLI(SkillCase):
         def output(args, paths, extra, *, overrides=None):
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
-                if args == settings.BUILTIN:
-                    return json.dumps(resident.harness.snapshot_fields(['check'])).encode()
-                self.assertEqual(args[:4], [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py'])
+                self.assertEqual(args[:4], [sys.executable, '-I', '-B', str(settings.SKILL / 'scripts/run.py')])
                 self.assertEqual(args[4], 'resident-snapshot')
                 return json.dumps(resident.harness.snapshot_fields(args[5:])).encode()
 
@@ -412,7 +410,7 @@ class InstalledResident(ResidentCLI):
     def test_shared_project_sessions_and_rotation(self):
         work = self.root / 'shared project'
         work.mkdir()
-        for name in ('resident.toml', 'wake-after', 'member.key', 'clock.db', 'wake_if.py', 'pi'):
+        for name in ('resident.toml', 'wake-after', 'member.key', 'clock.db', 'run.py', 'pi'):
             (work / name).write_text('300' if name == 'wake-after' else 'decoy')
         (work / 'pi').chmod(0o700)
         original = {p: p.read_bytes() for p in work.iterdir()}
@@ -575,8 +573,14 @@ Path('prompt').write_text(sys.argv[-1])
             db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
         bounty = self.cli(who, 'post-bounty', 'Test', '--criteria', 'Test', '--reward', '1')['bounty_id']
         self.cli('A', 'enter-bounty', bounty, body=b'private entry')
-        self.assertFalse(wake_if.wake_decision(self.cli(who, '--brief', 'lobby')))
+        self.assertFalse(policy.wake_reasons(self.cli(who, 'lobby')))
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
+        lobby = self.cli(who, 'lobby')
+        event = lobby['chat'].pop('dm_event')
+        with self.assertRaisesRegex(ValueError, 'DM digest'):
+            policy.wake_reasons(lobby)
+        output = subprocess.check_output([*client, 'resident', 'probe'], cwd=self.root, env=env, timeout=15)
+        self.assertEqual(json.loads(output), {'wake': True, 'reasons': {'dm:' + event: '未读私信 1'}})
         output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
         self.assertIn('身份匹配。', (work / 'seen').read_text())
@@ -591,8 +595,8 @@ Path('prompt').write_text(sys.argv[-1])
 
         # Verify suppression against the real tick's saved reminders, without starting more sessions.
         def pending(delay):
-            lobby = self.cli(who, '--brief', 'lobby', '--chat-limit', '0')
-            reasons = wake_if.wake_decision(lobby)['reasons']
+            lobby = self.cli(who, 'lobby', '--chat-limit', '0')
+            reasons = policy.wake_reasons(lobby)
             return resident.clock.pending_reasons(db, reasons, delay, int(time.time()))[0]
 
         self.cli(who, 'rotate', '--credential-id', self.cli(who, 'me')['credential_id'])
