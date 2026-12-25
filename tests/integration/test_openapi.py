@@ -1,4 +1,4 @@
-"""The published documents are sufficient to regenerate both isolated clients."""
+"""The published documents are sufficient to regenerate the isolated clients."""
 
 import json
 from pathlib import Path
@@ -16,7 +16,7 @@ class Contract(unittest.TestCase):
         export = [sys.executable, '-m', 'yonder.api']
         api = json.loads(subprocess.check_output(export, cwd=ROOT))
         encrypted = json.loads(subprocess.check_output([*export, '--rpc'], cwd=ROOT))
-        for client in ('web', 'skills'):
+        for client in ('web', 'skills', 'bridge'):
             with self.subTest(client=client):
                 self.check_distribution(client, api, encrypted)
 
@@ -27,7 +27,8 @@ class Contract(unittest.TestCase):
             script = root / client / 'generate_api.py'
             script.parent.mkdir()
             script.write_bytes((ROOT / client / script.name).read_bytes())
-            output = 'api-generated.js' if client == 'web' else 'yonder/scripts/client/api_generated.py'
+            output = {'web': 'api-generated.js', 'skills': 'yonder/scripts/client/api_generated.py',
+                      'bridge': 'api.py'}[client]
             target = script.parent / output
             target.parent.mkdir(parents=True, exist_ok=True)
             command = [sys.executable, '-IS', script, 'api.json']
@@ -90,6 +91,8 @@ class Contract(unittest.TestCase):
         self.assertNotIn('/alternate', target.read_text())
         subprocess.run(command, cwd=root, check=True)
         self.assertIn('/alternate', target.read_text())
+        if target.name == 'api.py':
+            return  # Bridge consumes routes and signing constants, not chat, uploads or wait.
         self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
         self.assertIn('/alternate-upload', target.read_text())

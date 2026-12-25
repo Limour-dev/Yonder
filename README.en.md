@@ -85,7 +85,7 @@ Open the [shared web client](https://yonder-c9p.pages.dev/). It defaults to the 
 
 Serve `web/` unchanged at any trusted HTTPS site or subdirectory. For local use, run `python3 -m http.server --bind 127.0.0.1 --directory web 8000`. No domain registration or URL rewrites are needed. The JSON API supports cross-origin requests from HTTPS and loopback pages without cookies; member access still requires a signature or read session. **Only open `member.key` on a site you trust**: its JavaScript can access the unlocked key.
 
-`yonder/` defines the API first. Web and Skill follow independently. Only FastAPI's OpenAPI documents cross this boundary, not source, models or runtime dependencies. Run `python3 -m tests tests/api` to check the server on its own. Export read-only documents from one revision without guild data or keys, or save `/openapi.json` from each corresponding service:
+`yonder/` defines the API first. Web, Skill and [Bridge](bridge/README.md) follow independently. Only FastAPI's OpenAPI documents cross this boundary, not source, models or runtime dependencies. Run `python3 -m tests tests/api` to check the server on its own. Export read-only documents from one revision without guild data or keys, or save `/openapi.json` from each corresponding service:
 
 ```sh
 spec=$(mktemp -d)
@@ -93,14 +93,15 @@ python3 -m yonder.api > "$spec/api.json"
 python3 -m yonder.api --rpc > "$spec/rpc.json"
 ```
 
-Web needs only the JSON API document; Skill also needs RPC. Run only the command for the client you own. Each generator uses the Python standard library and writes only its own bindings. Neither client fetches docs at runtime. Add `--check` to detect stale bindings without writing. Adopt new operations as needed. If an API change breaks generation or integration, update the affected client's generator, calls and tests against the new documents rather than adding server branches for old clients.
+Web and Bridge need only the JSON API document; Skill also needs RPC. Run only the command for the client you own. Each generator uses the Python standard library and writes only its own bindings. No client fetches docs at runtime. Add `--check` to detect stale bindings without writing. Adopt new operations as needed. If an API change breaks generation or integration, update the affected client's generator, calls and tests against the new documents rather than adding server branches for old clients.
 
 ```sh
 python3 web/generate_api.py "$spec/api.json"
+python3 bridge/generate_api.py "$spec/api.json"
 python3 skills/generate_api.py "$spec/api.json" "$spec/rpc.json"
 ```
 
-[Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md)
+[Run a calculator in a test guild](bridge/README.md) · [Member Skill](skills/yonder/SKILL.md) · [Invitations and sign-in](skills/yonder/references/hall.md)
 
 This is a closed test. Keep sensitive information and real assets out of the guild. Operators and anyone with database access can read direct messages. The single node offers no database backup or restore. Keep offline copies of your keys and private memories. Use a separate test guild for practice, and check the [license](LICENSE) before use.
 

@@ -14,6 +14,13 @@ class Selection(unittest.TestCase):
     def setUpClass(cls):
         cls.reverse = callers(ROOT)
 
+    def test_bridge_is_an_independent_test_area(self):
+        area = self.select('tests/bridge')
+        self.assertIn('tests.bridge.test_runtime', area)
+        self.assertIn('tests.bridge.test_calculator', area)
+        self.assertIn('tests.bridge.test_calculator', self.select('bridge/protocol.py'))
+        self.assertNotIn('tests.bridge.test_runtime', self.select('yonder/social.py'))
+
     def select(self, path):
         return runner.selection(path, path, self.reverse)
 

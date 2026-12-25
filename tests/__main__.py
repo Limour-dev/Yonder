@@ -26,6 +26,10 @@ GENERATED = 'tests.integration.test_openapi.Contract'
 LAUNCHERS = {
     f'{SCRIPTS}/run.py': {'tests/skills/test_resident.py', 'tests/skills/test_wait_client.py',
                           'tests/skills/test_cli_writes.py'},
+    **{f'bridge/{name}': {'tests/bridge/test_calculator.py'} for name in (
+        '__main__.py', 'requirements.txt', 'Dockerfile', '.dockerignore')},
+    'bridge/generate_api.py': {'tests/integration/test_openapi.py'},
+    'bridge/api.py': {'tests/integration/test_openapi.py'},
     **{f'skills/yonder/{name}': {'tests/skills/test_resident.py'} for name in (
         'references/resident.md', 'assets/systemd/yonder-resident@.service',
         'assets/systemd/yonder-resident@.timer')},
@@ -43,6 +47,7 @@ def server_modules(*groups):
 
 # Domain entry points use the same impact rules as file changes.
 DOMAINS = {
+    'bridge': {'tests/bridge', 'bridge/generate_api.py'},
     'resident': {f'{SCRIPTS}/resident.py', f'{SCRIPTS}/residency/policy.py'},
     'skill': {f'{SCRIPTS}/run.py', f'{SCRIPTS}/client/__main__.py'},
     'cli': {f'{SCRIPTS}/client/__main__.py'},
@@ -72,7 +77,7 @@ def changed(base):
 def selection(root, origin, reverse):
     if root.startswith('tests.') and '.test_' in root and '/' not in root:
         return {root: origin}
-    if root in ('tests/skills', 'tests/api', 'tests/web', 'tests/integration'):
+    if root in ('tests/skills', 'tests/api', 'tests/bridge', 'tests/web', 'tests/integration'):
         return {module: origin for path, module in MODULES.items() if path.startswith(root + '/')}
     if root in CONTAINER:
         return {'tests.skills.test_cli.Restart': origin + ' (container)'}

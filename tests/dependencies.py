@@ -100,9 +100,9 @@ def sources(root, directory):
             for path in (root / directory).rglob('*.py')}
 
 
-def graph(root, *, skill=False):
+def graph(root, directory='yonder', *, skill=False):
     # The installed Skill sees scripts.*, never the repository's skills.* or yonder.*.
-    files = sources(root / SCRIPTS, '.') if skill else sources(root, 'yonder')
+    files = sources(root / SCRIPTS, '.') if skill else sources(root, directory)
     return {name: imports(name, path.read_text(encoding='utf-8'), modules=files)
             for name, path in files.items()}
 
@@ -110,21 +110,23 @@ def graph(root, *, skill=False):
 def imports(module, source, *, modules=None):
     """Map local dependencies to symbols, including imports inside functions.
 
-    Tests can address both distributions by their full repository names. Only
+    Tests can address all distributions by their full repository names. Only
     production code is subject to the alias and public interface contracts.
     """
     tree = ast.parse(source, filename=module)
     edges = defaultdict(set)
     aliases = {}
     test = module.startswith('tests.')
-    skill = not test and not module.startswith('yonder.')
+    skill = not test and not module.startswith(('yonder.', 'bridge.'))
     if modules is None:
-        modules = sources(ROOT / SCRIPTS, '.') if skill else sources(ROOT, 'yonder')
+        directory = 'bridge' if module.startswith('bridge.') else 'yonder'
+        modules = sources(ROOT / SCRIPTS, '.') if skill else sources(ROOT, directory)
         if test:
             modules.update(sources(ROOT, 'tests'))
+            modules.update(sources(ROOT, 'bridge'))
             modules.update(sources(ROOT, SCRIPTS))
     # Keep forbidden cross-distribution imports visible to check(), too.
-    local = {'client', 'yonder', 'scripts', 'tests', 'tools', 'web', 'residency', 'scene',
+    local = {'bridge', 'client', 'yonder', 'scripts', 'tests', 'tools', 'web', 'residency', 'scene',
              'resident', 'run', 'guide', 'pi_web', 'wake_if'}
     local.update(name.partition('.')[0] for name in modules)
     packages = {name.removesuffix('.__init__') for name in modules if name.endswith('.__init__')}
@@ -172,13 +174,15 @@ def imports(module, source, *, modules=None):
 
 
 def callers(root):
-    """Reverse imports by repository path, keeping the two distributions separate."""
+    """Reverse imports by repository path, keeping distributions separate."""
     tests = sources(root, 'tests')
     edges = {}
     for skill in (False, True):
         prefix = SCRIPTS.replace('/', '.') + '.' if skill else ''
         for name, imports_by_name in graph(root, skill=skill).items():
             edges[prefix + name] = {prefix + target for target in imports_by_name}
+    for name, targets in graph(root, 'bridge').items():
+        edges[name] = set(targets)
     modules = edges.keys() | tests.keys()
     for name, path in tests.items():
         edges[name] = imports(name, path.read_text(encoding='utf-8'), modules=modules).keys()
