@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
 
-from .api import DOMAIN, PATHS, SCHEME
+from .api import DOMAIN, PATHS, SCHEME, WAIT_SECONDS
 
 
 def encode(value):
@@ -63,7 +63,8 @@ class Client:
         return self.call('dm', dict(member_id=member_id, body=body, **fields), key)
 
     def wait(self, after='start', timeout=30):
-        return self.call('wait', {'dm_after': after, 'timeout_seconds': timeout})['events']
+        data = {'dm_after': after, 'timeout_seconds': min(timeout, WAIT_SECONDS)}
+        return self.call('wait', data)['events']
 
     def call(self, operation, data, key=''):
         headers = {'Content-Type': 'application/json', 'Origin': self.origin}

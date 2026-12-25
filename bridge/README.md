@@ -8,7 +8,9 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
 - `once` 和 `serve` 只需要 `handle(letter)`，不要求特定协议。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、原始消息元数据 `message` 和 `client`。用 `letter.details()` 查询附件及引用详情。
-- 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。其他会话可以并行处理，共享状态须考虑线程安全。
+- 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
+
+`once` 和 `serve` 用线程池并行处理不同会话，同一会话内依次处理。HTTP 请求和 `handle` 都是同步调用，不会等待协程；请用普通 `def` 定义处理函数，访问共享状态时注意线程安全。
 
 例如，给已有设施接入可选的 `facility/1` 协议：
 
@@ -79,7 +81,7 @@ docker run --rm -v station-data:/data -v "$PWD/station.py:/app/station.py:ro" yo
 
 在仓库根目录装好测试依赖后，运行 `python3 -m tests tests/bridge`。测试在隔离的回环公会中显式加载测试设施，验证发现、问候、查询说明和调用。不会使用现有身份，测试设施不进入部署镜像。
 
-[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查路由与签名常量：
+[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查请求字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
 
 ```sh
 python3 bridge/generate_api.py /path/to/api.json --check

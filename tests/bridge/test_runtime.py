@@ -6,6 +6,7 @@ from threading import Event
 from unittest.mock import Mock
 
 from bridge import protocol, runtime
+from bridge.client import Client
 from . import calculator
 
 
@@ -76,6 +77,13 @@ class Letters(unittest.TestCase):
             self.assertEqual(runtime.poll(client, handle), 1)
         self.assertIn('ValueError', str(log.write.call_args_list))
         self.assertNotIn('private contents', str(log.write.call_args_list))
+
+    def test_wait_respects_published_limit(self):
+        client = Mock()
+        client.call.return_value = {'events': []}
+        with unittest.mock.patch('bridge.client.WAIT_SECONDS', 17):
+            self.assertEqual(Client.wait(client, 'm'), [])
+            client.call.assert_called_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
     def test_serve_waits_and_drains_pages_in_order(self):
         client = Mock()

@@ -91,41 +91,43 @@ class Contract(unittest.TestCase):
         self.assertNotIn('/alternate', target.read_text())
         subprocess.run(command, cwd=root, check=True)
         self.assertIn('/alternate', target.read_text())
-        if target.name == 'api.py':
-            return  # Bridge consumes routes and signing constants, not chat or uploads.
-        self.assertIn('^changed$', target.read_text())
         self.assertIn('WAIT_SECONDS = 17', target.read_text())
+
+        def rejected(reason):
+            document.write_text(json.dumps(api))
+            result = subprocess.run(command, cwd=root, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(reason, result.stderr)
+
+        # Don't sign or grant a bearer to an operation with unknown authentication.
+        security = wait['security']
+        wait['security'] = [{'Unknown': []}]
+        rejected(b'unsupported authentication for wait')
+        wait['security'] = security
+        # A missing key on just one operation must not be masked by all the other writes.
+        name = 'send' if target.name == 'api.py' else 'chat'
+        write = api['paths']['/v1/' + name]['post']
+        params = write.pop('parameters')
+        rejected(f'header for {name}'.encode())
+        write['parameters'] = params
+        if target.name == 'api.py':
+            for variant in variants:
+                model = models[variant['$ref'].split('/')[-1]]
+                model['properties'].pop('dm_after', None)
+            rejected(b'unsupported request for wait')
+            return
+        self.assertIn('^changed$', target.read_text())
         self.assertIn('/alternate-upload', target.read_text())
         self.assertIn('new_content', target.read_text())
         if 'rpc.json' in command:
             self.assertIn('/alternate-stream', target.read_text())
-        # A missing key on just one operation must not be masked by all the other writes.
-        chat = api['paths']['/v1/chat']['post']
-        params = chat.pop('parameters')
-        document.write_text(json.dumps(api))
-        result = subprocess.run(command, cwd=root, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'header for chat', result.stderr)
-        chat['parameters'] = params
         upload = api['paths']['/v1/chat']['put']
         upload['security'] = []
-        document.write_text(json.dumps(api))
-        result = subprocess.run(command, cwd=root, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'unsupported upload for chat', result.stderr)
-        upload['security'] = chat['security']
+        rejected(b'unsupported upload for chat')
+        upload['security'] = write['security']
         form = upload['requestBody']['content']['multipart/form-data']
         form['encoding']['metadata']['contentType'] = 'text/plain'
-        document.write_text(json.dumps(api))
-        result = subprocess.run(command, cwd=root, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        form['encoding']['metadata']['contentType'] = 'application/json'
-        # Don't silently grant a bearer to an operation with unknown authentication.
-        wait['security'] = [{'Unknown': []}]
-        document.write_text(json.dumps(api))
-        result = subprocess.run(command, cwd=root, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(b'unsupported authentication for wait', result.stderr)
+        rejected(b'unsupported')  # Clients may reject the encoding or the entire upload.
 
 
 class Published(SerialClientCase):
