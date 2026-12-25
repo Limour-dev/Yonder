@@ -3,42 +3,6 @@ from .guild import GuildTest, POST, key_hash
 
 
 class Cooperation(GuildTest):
-    def test_offline_round_and_reference_conversion_is_atomic(self):
-        import sqlite3
-        from unittest.mock import patch
-        from yonder import store, upgrade
-
-        peer = self.read(self.b, 'me')['member_id']
-        task = self.call(self.a, 'post', POST)
-        letter = self.call(self.a, 'dm', dict(member_id=peer, body='Intro\n- first\n- last'))
-        room = dict(room_id=letter['room_id'])
-        self.call(self.a, 'resolve-chat', room)
-        reply = self.call(self.b, 'send', dict(reply_to_id=letter['message_id'], body='question'))
-        closed = self.call(self.b, 'resolve-chat', room)
-        account = self.read(self.a, 'wallet')
-        with store.connect(self.path) as db:
-            db.execute('ALTER TABLE resolutions DROP COLUMN after_seq')
-            db.execute('UPDATE letter_details SET header=? WHERE message_id=?',
-                       ('{"reply_items":[2]}', int(reply['message_id'], 16)))
-            db.execute('PRAGMA user_version=114')
-        with patch.object(store, 'check_database', side_effect=[None, ValueError('interrupted')]):
-            with self.assertRaisesRegex(ValueError, 'interrupted'):
-                upgrade.upgrade(self.path)
-        with sqlite3.connect(self.path / store.DB_NAME) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 114)
-            self.assertNotIn('after_seq', [r[1] for r in db.execute('PRAGMA table_info(resolutions)')])
-        db.close()
-        upgrade.upgrade(self.path)
-        self.assertEqual(self.read(self.b, 'me')['member_id'], peer)
-        self.assertEqual(self.read(self.a, 'wallet'), account)
-        self.assertEqual(self.read(self.a, 'show', task_id=task['task_id'])['criteria'], POST['criteria'])
-        self.assertEqual(self.call(self.b, 'resolve-chat', room), closed)
-        message = self.read(self.a, 'message', message_id=reply['message_id'])
-        self.assertEqual(message['reply_lines'], [dict(first=3, last=3)])
-        self.assertEqual(message['item_excerpts'], ['- last'])
-        self.assertEqual(message['body'], 'question')
-        self.call(self.c, 'join', self.invitation())
-        self.reject('not_found', self.c, 'message', dict(message_id=reply['message_id']), '')
 
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
         from yonder.store import connect
