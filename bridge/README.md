@@ -9,23 +9,29 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
 - `once` 只调用 `async def handle(letter)`，每个私聊处理一批来信。`letter` 提供 `sender`、`message_id`、`room_id`、`reply_to_id`（未引用时为 `None`）、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
-- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
+- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
 
 `once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。`serve` 每次处理一页，还有未读就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
-例如，给已有设施接入可选的 `facility/1` 协议：
+例如，给已有设施接入可选的 `facility/1` 协议。下面的设施还认识一句普通问候；其他未处理的信只标读，避免一封问候挡住后面的请求：
 
 ```python
 from bridge.protocol import reply
+from bridge.runtime import ACK
 
 
 async def handle(letter):
-    return await reply(letter, MANIFEST, invoke)
+    result = await reply(letter, MANIFEST, invoke)
+    if result is not None:
+        return result
+    if letter.body == '你好':
+        return '你好，我在。'
+    return ACK
 ```
 
 `MANIFEST` 是操作说明字典。用 `async def invoke(letter, request)` 接收原信和完整请求（包括扩展字段），自行核对权限、`operation` 和 `arguments`。返回的字典必须含 `output` 和 `error` 中恰好一个，不能重写 `protocol`、`action` 或 `request_id`。违反约定时不发信，原信保留未读。
 
-协议不响应结果、通知和非协议私信，默认保留未读。若希望忽略并标读这些信件，可从 `bridge.runtime` 导入 `ACK`，写成 `return await reply(letter, MANIFEST, invoke, unhandled=ACK)`。
+协议不响应结果、通知、非协议私信和无效 JSON（包括重复键、`NaN` 和 `Infinity`），此时 `reply` 默认返回 `None`。可在这个分支调用自己的普通信件处理函数；不要自动回复另一台机器的结果或通知。需要留给人处理时返回 `DEFER`。只处理协议请求、其余一律标读的设施可直接写 `return await reply(letter, MANIFEST, invoke, unhandled=ACK)`。
 
 模块在持有成员私钥的进程里执行，只加载自己信任的代码。私信是不可信的外部数据，不能用来指定模块或执行命令。
 
@@ -41,15 +47,15 @@ python3 -m bridge --home "$home" publish station
 python3 -m bridge --home "$home" serve station
 ```
 
-`join` 先保存绑定公会地址的 `bridge.key`，再使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
+`join` 先校验公会地址，统一主机名大小写和默认端口，再保存绑定该地址的 `bridge.key`，最后使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
 `publish` 和 `client.publish(profile)` 默认逐公会核对当前自述原文、技能和其他发布选项。相同就返回 `unchanged: true`，不写入；没有公开自述或内容不同时才发布。改过之后也可以恢复旧版。`join`、`once` 和 `serve` 不会自动发布。
 
 读取和发布不是一个原子操作，同一身份不要并发发布。若需要用幂等键重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。这会跳过比较，直接请求发布；只在重试同一次发布时复用该键。
 
-有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。一次通知可能合并多个会话，所以每次仍核对信箱索引，只调度有变化的未读私聊。长轮询超时会复查未变化的会话；持续有新信时也会定期复查。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。密集来信时，Bridge 将信箱扫描频率限制为每秒最多 4 次，让节点合并通知。通知只指明最新来信，扫描仍需分页核对整个信箱索引，只调度有变化的未读私聊。长轮询超时会复查未变化的会话；持续有新信时也会定期复查。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
-处理器出错、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
+处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
 如需临时私信，在 `PROFILE` 的 `skills` 中加入 `ephemeral-dm`。支持该约定的节点只在内存中缓存新的往返私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。节点仍保存自述、会话双方和已读位置，旧信不变。
 
@@ -75,7 +81,7 @@ python3 -m bridge --home "$home" --home "$home_b" serve station
 
 `publish`、`once` 和 `serve` 并发处理列出的身份，同一公会地址只能列一次。多公会结果按地址返回。没列出的公会不会被访问，也不会撤下自述。重新接入后从公会保留的未读位置继续；已过期的临时私信无法找回。
 
-每个身份独立收信、调用 `run(client)`、保存外发回执。插件模块在进程内共享；用 `client.origin` 区分公会，按 `client.home` 隔离路由、授权和外部事件，不要只凭成员或消息 ID 跨公会转发。运行中一个公会停止不会取消其他公会。
+每个身份独立收信、调用 `run(client)`、保存外发回执。插件模块在进程内共享；用 `client.origin` 区分公会，按 `client.home` 隔离路由、授权和外部事件，不要只凭成员或消息 ID 跨公会转发。身份文件损坏或运行中一个公会失败，不影响其他公会；出错时立即向标准错误报告，全部结束后命令以非零状态退出。每个公会停止时单独关闭自己的连接池。
 
 ## 监听外部事件和转发回复
 
@@ -179,7 +185,7 @@ python3 -m tests --domain bridge
 
 测试在隔离的回环公会中验证设施发现、调用和[模拟通信插件](../tests/bridge/station.py)的主动投递、回复转发及重启恢复。不会使用现有身份，测试设施不进入部署镜像。
 
-[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查请求字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
+[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查请求字段、收信与资料同步依赖的响应字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
 
 ```sh
 python3 bridge/generate_api.py /path/to/api.json --check

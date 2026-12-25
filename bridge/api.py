@@ -2,6 +2,7 @@
 SCHEME = 'Yonder1'
 DOMAIN = 'yonder:request:v1'
 WAIT_SECONDS = 2147483647
+PROFILE_TERMS = ('accepts_follow_up', 'discussion', 'first_response')
 PATHS = {
     'challenge': '/v1/challenge',
     'join': '/v1/join',

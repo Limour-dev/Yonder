@@ -34,6 +34,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_only_explicit_requests(self):
         for body in ('Please add 3 and 4.', '> ' + DESCRIBE, '[]', DESCRIBE + '!',
                      DESCRIBE.replace('describe', 'result'), DESCRIBE.replace('facility/1', 'other'),
+                     *(json.dumps(ADD).replace('37', n) for n in ('NaN', 'Infinity', '-Infinity')),
                      json.dumps(ADD).replace('"a":', '"a":1,"a":')):
             self.assertIsNone(await reply(body))
         for change, error in [({'operation': 'shell'}, 'unknown_operation'),
@@ -125,6 +126,42 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         self.assertIn('ValueError', str(log.write.call_args_list))
         self.assertNotIn('private contents', str(log.write.call_args_list))
 
+    async def test_plugin_timeout_holds_only_its_room_and_reply_keeps_send_fields(self):
+        client = Mock(spec=Client)
+        client.call.side_effect = [inbox(slow=1, other=1),
+                                   {'items': [{'message_id': 'a', 'body': 'first'}]},
+                                   {'items': [{'message_id': 'b', 'body': 'second'}]}, {}]
+
+        async def handle(letter):
+            if letter.room_id == 'slow':
+                raise httpx.ReadTimeout('private provider timeout')
+            return runtime.Reply({'ok': True}, references=['ref'])
+
+        with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr') as log:
+            self.assertEqual(await runtime.poll(client, handle), 1)
+        self.assertNotIn('private', str(log.write.call_args_list))
+        client.call.assert_awaited_with('send', {'reply_to_id': 'b', 'message_ids': ['b'],
+                                                'body': '{"ok":true}', 'references': ['ref']}, 'reply:b')
+
+    async def test_guild_timeout_is_a_transport_failure_even_during_challenge(self):
+        with TemporaryDirectory() as root:
+            async with Client.create_or_open(Path(root), 'https://guild.test') as client:
+                with patch.object(client._http, 'post', side_effect=httpx.ReadTimeout('private')):
+                    with self.assertRaisesRegex(runtime.TransportError, '^challenge: ReadTimeout$'):
+                        await runtime.poll(client, AsyncMock())
+
+    def test_origin_validated_before_binding_and_normalized_on_reopen(self):
+        with TemporaryDirectory() as root:
+            home = Path(root) / 'station'
+            for invalid in ('https://a.test:abc', 'https://a.test:65536', 'https://a.test:',
+                            'https://a.test/', 'http://a.test', 'https://user@a.test', 'https://a.test?#'):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    Client.create_or_open(home, invalid)
+                self.assertFalse(home.exists())
+            first = Client.create_or_open(home, 'HTTPS://A.TEST:443')
+            self.assertEqual(first.origin, 'https://a.test')
+            self.assertEqual(Client.create_or_open(home, 'https://a.test').public, first.public)
+
     async def test_wait_respects_published_limit(self):
         client = Mock(spec=Client)
         client.call.return_value = {'events': []}
@@ -160,7 +197,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 room = data['room_id']
                 turns.append(room)
                 if room == 'offline':
-                    raise httpx.ConnectTimeout('private')
+                    raise runtime.TransportError('private')
                 return {'items': [{'message_id': str(len(turns)), 'body': room}], 'more': len(turns) == 1}
             if len(turns) == 4:
                 finished.set()
@@ -244,7 +281,8 @@ class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_publish_compares_original_and_options_and_propagates_read_errors(self):
         account = {'member_id': 'm', 'guild_id': 'g'}
         profile = {'body': '全文', 'first_response': 10, 'share_record': True}
-        current = {'bio': {'source': 's'}, 'response': {'first_response': 10}, 'share_record': True}
+        current = {'bio': {'source': 's'}, 'share_record': True,
+                   'response': {'first_response': 10, 'derived': 'not a publication field'}}
         with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
             async with Client.create_or_open(Path(root), 'https://a.test') as client:
                 call.side_effect = [account, current, '全文']
@@ -259,6 +297,38 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 call.side_effect = [account, current, missing]
                 with self.assertRaises(runtime.Rejected):
                     await client.publish(profile)
+
+    async def test_failed_identity_does_not_hold_other_pools_open_or_prevent_startup(self):
+        closed = asyncio.Event()
+        seen = []
+        exit_client = Client.__aexit__
+
+        async def close(client, *exc):
+            await exit_client(client, *exc)
+            if client.home.name == 'a':
+                closed.set()
+
+        async def run(client):
+            if client.home.name == 'a':
+                raise RuntimeError('private')
+            await closed.wait()
+            seen.append(client.origin)
+
+        with TemporaryDirectory() as root:
+            args = ['bridge']
+            for name in ('broken', 'a', 'b'):
+                home = Path(root) / name
+                Client.create_or_open(home, f'https://{name}.test')
+                if name == 'broken':
+                    (home / 'bridge.key').write_text('{}')
+                args.extend(['--home', str(home)])
+            plugin = type('Plugin', (), {'run': run})
+            with patch('bridge.__main__.import_module', return_value=plugin), patch.object(Client, '__aexit__', close), \
+                    patch.object(sys, 'argv', [*args, 'serve', 'plugin']), patch('sys.stderr') as log:
+                with self.assertRaisesRegex(ValueError, 'failed guilds: 2'):
+                    await asyncio.wait_for(main(), 3)
+            self.assertEqual(seen, ['https://b.test'])
+            self.assertNotIn('private', str(log.write.call_args_list))
 
     async def test_cli_listener_only_and_private_failure(self):
         secret = 'private provider details'
@@ -366,7 +436,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         batch = {'items': [{'message_id': 'm', 'body': {'source': 's', 'size': len(DESCRIBE)}}]}
         sent = asyncio.Event()
         reads = [batch, DESCRIBE]
-        responses = iter([first, next_page, *reads, httpx.ReadTimeout('lost response'), *reads, {}])
+        responses = iter([first, next_page, *reads, runtime.TransportError('lost response'), *reads, {}])
 
         def call(*args):
             result = next(responses)

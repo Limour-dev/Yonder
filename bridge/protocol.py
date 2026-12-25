@@ -12,9 +12,13 @@ def unique(pairs):
     return obj
 
 
+def invalid_constant(value):
+    raise ValueError('non-finite JSON number')
+
+
 async def reply(letter, manifest, invoke, *, unhandled=None):
     try:
-        data = json.loads(letter.body, object_pairs_hook=unique)
+        data = json.loads(letter.body, object_pairs_hook=unique, parse_constant=invalid_constant)
     except (ValueError, RecursionError):
         return unhandled
     if not isinstance(data, dict) or data.get('protocol') != PROTOCOL:

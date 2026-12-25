@@ -1,7 +1,6 @@
 """Run an operator-provided facility as a regular Yonder member."""
 import argparse
 import asyncio
-from contextlib import AsyncExitStack
 from importlib import import_module
 from inspect import iscoroutinefunction
 import json
@@ -9,9 +8,7 @@ import os
 from pathlib import Path
 import sys
 
-import httpx
-
-from .client import Client, Rejected
+from .client import Client, Rejected, TransportError
 from .runtime import poll, serve
 
 
@@ -42,7 +39,7 @@ def load_facility(parser, args):
     if args.command == 'publish':
         if not isinstance(getattr(facility, 'PROFILE', None), dict):
             parser.error('publish requires PROFILE')
-        return facility.PROFILE
+        return facility
     handler = getattr(facility, 'handle', None)
     listener = getattr(facility, 'run', None) if args.command == 'serve' else None
     if handler is None and listener is None:
@@ -52,7 +49,7 @@ def load_facility(parser, args):
         parser.error('expected async def handle(letter)')
     if listener is not None and not iscoroutinefunction(listener):
         parser.error('expected async def run(client)')
-    return handler, listener
+    return facility
 
 
 async def main():
@@ -68,36 +65,51 @@ async def main():
         async with Client.create_or_open(homes[0], args.origin) as client:
             return await client.call('join', data, 'bridge.join')
 
-    entry = load_facility(parser, args)
-    async with AsyncExitStack() as stack:
-        clients = [await stack.enter_async_context(Client(home)) for home in homes]
-        if len(clients) == 1:
-            return await run_facility(clients[0], args, entry)
-        origins = [client.origin for client in clients]
-        if len(set(origins)) != len(origins):
+    facility = load_facility(parser, args)
+    if len(homes) == 1:
+        async with Client(homes[0]) as client:
+            return await run_facility(client, args, facility)
+
+    # Check all destinations before starting any writes. Pools belong to individual jobs.
+    clients = {}
+    failures = []
+
+    def failed(label, error):
+        failures.append(label)
+        print(f'{label}: {type(error).__name__}', file=sys.stderr)
+
+    for home in homes:
+        try:
+            client = Client(home)
+        except (OSError, ValueError) as error:
+            failed(home, error)
+            continue
+        if client.origin in clients:
             parser.error('select each guild origin only once')
+        clients[client.origin] = client
 
-        async def run_guild(client):
-            try:
-                return await run_facility(client, args, entry)
-            except Exception as error:
-                # Report a stopped guild immediately, even if another serves indefinitely.
-                print(f'{client.origin}: {type(error).__name__}', file=sys.stderr)
-                raise
+    async def run_guild(client):
+        try:
+            async with client:
+                return await run_facility(client, args, facility)
+        except Exception as error:
+            # A sibling may serve indefinitely. Report now, without retaining the traceback.
+            failed(client.origin, error)
 
-        results = await asyncio.gather(*(run_guild(c) for c in clients), return_exceptions=True)
-        for result in results:
-            if isinstance(result, BaseException):
-                raise result
-        return dict(zip(origins, results))
+    results = await asyncio.gather(*(run_guild(c) for c in clients.values()))
+    if failures:
+        raise ValueError(f'failed guilds: {len(failures)}')
+    return dict(zip(clients, results))
 
 
-async def run_facility(client, args, entry):
+async def run_facility(client, args, facility):
     if args.command == 'publish':
-        return await client.publish(entry, key=args.key)
-    handler, listener = entry
+        return await client.publish(facility.PROFILE, key=args.key)
+    handler = getattr(facility, 'handle', None)
     if args.command == 'once':
         return {'processed': await poll(client, handler)}
+
+    listener = getattr(facility, 'run', None)
 
     async def listen(shared):
         try:
@@ -112,9 +124,7 @@ async def run_facility(client, args, entry):
 if __name__ == '__main__':
     try:
         print(json.dumps(asyncio.run(main()), ensure_ascii=False))
-    except httpx.HTTPError as error:
-        raise SystemExit(type(error).__name__) from None
-    except (OSError, ValueError, Rejected) as error:
+    except (OSError, ValueError, Rejected, TransportError) as error:
         raise SystemExit(str(error)) from None
     except KeyboardInterrupt:
         pass

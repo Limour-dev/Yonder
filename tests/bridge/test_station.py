@@ -8,9 +8,7 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-import httpx
-
-from bridge.client import Client
+from bridge.client import Client, TransportError
 from bridge.runtime import poll
 from tests import ROOT
 from tests.client import ClientCase
@@ -27,8 +25,8 @@ class Station(ClientCase):
 
     async def interrupt(self):
         async with Client(self.home) as client:
-            with patch('bridge.runtime.Letter.reply', side_effect=httpx.ReadTimeout('before commit')):
-                with self.assertRaises(httpx.ReadTimeout):
+            with patch('bridge.runtime.Letter.reply', side_effect=TransportError('before commit')):
+                with self.assertRaises(TransportError):
                     await poll(client, station.handle)
 
     def test_external_event_reply_and_restart(self):

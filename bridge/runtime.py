@@ -1,13 +1,10 @@
 """Optional DM dispatcher. Independent conversations can make progress concurrently."""
 import asyncio
 from dataclasses import dataclass, field
-from itertools import islice
 import json
 import sys
 
-import httpx
-
-from .client import Client, Rejected
+from .client import Client, Rejected, TransportError, original
 from .effects import perform
 
 
@@ -15,6 +12,15 @@ ACK = object()  # Mark read without replying.
 DEFER = object()  # Leave the unread prefix in place.
 MAX_ACTIVE = 32
 RECHECK_SECONDS = 30
+SCAN_INTERVAL = 0.25
+
+
+class Reply:
+    """A reply with optional send fields, confirmed by the dispatcher."""
+
+    def __init__(self, body: str | dict, **fields):
+        self.body = body
+        self.fields = fields
 
 
 @dataclass
@@ -94,10 +100,7 @@ async def rooms(client):
 
 async def _letters(client, room_id, page):
     for message in page['items']:
-        body = message['body']
-        if isinstance(body, dict):
-            data = {'query': {'room_id': room_id}, 'source': body['source']}
-            body = await client.call('download-unread', data)
+        body = await original(client, 'unread', {'room_id': room_id}, message['body'])
         yield Letter(client, room_id, message, body)
 
 
@@ -111,12 +114,15 @@ async def letters(client, room_id):
 async def _deliver(letter, handle):
     try:
         response = await handle(letter)
-        if not letter.handled:
-            if response is ACK:
-                await letter.acknowledge()
-            elif response is not None and response is not DEFER:
-                await letter.reply(response)
-    except (Rejected, httpx.TransportError):
+        if letter.handled:
+            return True
+        if response is ACK:
+            await letter.acknowledge()
+        elif isinstance(response, Reply):
+            await letter.reply(response.body, **response.fields)
+        elif response is not None and response is not DEFER:
+            await letter.reply(response)
+    except (Rejected, TransportError):
         raise
     except Exception as error:
         # Never print plugin arguments or the provider's error text.
@@ -142,17 +148,13 @@ async def _batch(client, handle, room_id):
 
 def _recovery(error):
     """Recover a failed guild request at the narrowest applicable boundary."""
-    if not isinstance(error, Rejected):
-        return 'retry'  # Transport failure.
-    if error.status == 401 or error.recovery == 'authenticate':
-        return 'stop'
-    if error.status >= 500 or error.status in (408, 429) or error.recovery in ('retry', 'refresh', 'unavailable'):
+    if isinstance(error, TransportError) or error.reason == 'transient':
         return 'retry'
     if error.operation in ('send', 'download-unread', 'read-chat', 'message'):
         # An ephemeral letter may have disappeared. Re-read the queue, not the stale ID.
-        if error.status == 404 and error.code == 'not_found':
+        if error.reason == 'missing':
             return 'retry'
-        if error.status in (400, 409, 413, 422) or error.recovery in ('correct_input', 'key_conflict'):
+        if error.reason == 'invalid':
             return 'hold'
     return 'stop'
 
@@ -170,12 +172,17 @@ async def _watch(client):
     # index, not message bodies, and periodically revisit unchanged held mail.
     clock = asyncio.get_running_loop().time
     after, previous, deadline = 'start', {}, 0
+    next_wait = 0
     delay = 0
     while True:
         try:
+            # Let the guild coalesce bursts before obtaining the next cursor.
+            if (pause := next_wait - clock()) > 0:
+                await asyncio.sleep(pause)
             events = await client.wait(after)
+            next_wait = clock() + SCAN_INTERVAL
             current = {r['room_id']: (r['seq'], r['read_seq'], r['unread']) async for r in _inbox(client)}
-        except (Rejected, OSError, httpx.TransportError) as error:
+        except (Rejected, TransportError) as error:
             delay = _backoff(error, delay)
             await asyncio.sleep(delay)
             continue
@@ -218,53 +225,72 @@ async def _cancel(jobs):
     await asyncio.gather(*jobs, return_exceptions=True)
 
 
+@dataclass
+class _Conversation:
+    notified: bool = False
+    delay: int = 0
+    retry_at: float = 0
+
+    def finish(self, job, continuous, clock):
+        try:
+            count, more = job.result()
+        except (Rejected, TransportError) as error:
+            if not continuous:
+                raise
+            self.delay = _backoff(error, self.delay)
+            self.retry_at = clock() + self.delay
+            return 0, True
+        self.delay = self.retry_at = 0
+        return count, continuous and (more or self.notified)
+
+
+def _start_ready(client, handle, queue, active, now):
+    """Fill available slots in queue order. Return the next retry deadline."""
+    deadline = None
+    for room, turn in queue.items():
+        if len(active) == MAX_ACTIVE:
+            return None
+        if room in active:
+            continue
+        if turn.retry_at > now:
+            deadline = min(deadline, turn.retry_at) if deadline else turn.retry_at
+            continue
+        turn.notified = False
+        active[room] = asyncio.create_task(_batch(client, handle, room))
+    return deadline if len(active) < MAX_ACTIVE else None
+
+
 async def _dispatch(client, handle, *, continuous):
     count = 0
-    active, pending = {}, {}
-    delays, resume = {}, {}
+    queue, active = {}, {}
     clock = asyncio.get_running_loop().time
     watch = None
     if continuous:
         changes = _watch(client)
         watch = asyncio.create_task(anext(changes))
     else:
-        pending = {room: None async for room in rooms(client)}
+        queue = {room: _Conversation() async for room in rooms(client)}
     try:
-        while watch or active or pending:
-            # One queued turn per room, even if notices arrive during a batch.
-            now = clock()
-            ready = (r for r in pending if r not in active and resume.get(r, 0) <= now)
-            for room in list(islice(ready, MAX_ACTIVE - len(active))):
-                del pending[room]
-                resume.pop(room, None)
-                active[room] = asyncio.create_task(_batch(client, handle, room))
-            timeout = None
-            if resume and len(active) < MAX_ACTIVE:
-                timeout = max(0, min(resume.values()) - clock())
+        while watch or queue:
+            deadline = _start_ready(client, handle, queue, active, clock())
+            timeout = max(0, deadline - clock()) if deadline else None
             jobs = list(active.values())
             if watch:
                 jobs.append(watch)
             done, _ = await asyncio.wait(jobs, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
             if watch in done:
-                pending.update(dict.fromkeys(watch.result()))
+                for room in watch.result():
+                    queue.setdefault(room, _Conversation()).notified = True
                 watch = asyncio.create_task(anext(changes))
             for room, job in list(active.items()):
                 if job not in done:
                     continue
                 del active[room]
-                try:
-                    processed, more = job.result()
-                except (Rejected, OSError, httpx.TransportError) as error:
-                    if not continuous:
-                        raise
-                    delays[room] = _backoff(error, delays.get(room, 0))
-                    resume[room] = clock() + delays[room]
-                    pending[room] = None
-                else:
-                    delays.pop(room, None)
-                    count += processed
-                    if continuous and more:
-                        pending[room] = None  # Yield to other rooms before reading another page.
+                turn = queue.pop(room)
+                processed, again = turn.finish(job, continuous, clock)
+                count += processed
+                if again:
+                    queue[room] = turn  # Another page, notice or retry goes to the tail.
         return count
     finally:
         await _cancel([*active.values(), watch] if watch else list(active.values()))
