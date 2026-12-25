@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
+from bridge.__main__ import main
 from bridge import protocol, runtime
 from bridge.client import Client
 from . import calculator
@@ -123,6 +124,44 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(runtime.serve(client, AsyncMock(return_value=runtime.ACK)), 3)
         self.assertEqual(sent, ['a', 'b'])
 
+    async def test_cli_listener_only_and_private_failure(self):
+        secret = 'private provider details'
+        listener = AsyncMock(side_effect=ValueError(secret))
+        with patch('bridge.__main__.import_module', return_value=type('Plugin', (), {'run': listener})), \
+                patch('bridge.__main__.Client'), patch.object(sys, 'argv', ['bridge', '--home', '.', 'serve', 'plugin']):
+            with self.assertRaises(ValueError) as failed:
+                await main()
+            self.assertEqual(str(failed.exception), 'listener failed (ValueError)')
+            listener.assert_awaited_once()
+
+    async def test_external_listener_can_run_without_inbox(self):
+        client = Mock(spec=Client)
+        run = AsyncMock()
+        await runtime.serve(client, run=run)
+        run.assert_awaited_once_with(client)
+        client.wait.assert_not_called()
+
+    async def test_listener_failure_stops_inbox_before_client_closes(self):
+        client = Mock(spec=Client)
+        started, closed = asyncio.Event(), asyncio.Event()
+
+        async def wait(after):
+            started.set()
+            try:
+                await asyncio.Future()
+            finally:
+                closed.set()
+
+        async def listen(shared):
+            self.assertIs(shared, client)
+            await started.wait()
+            raise RuntimeError('disconnected')
+
+        client.wait.side_effect = wait
+        with self.assertRaisesRegex(RuntimeError, 'disconnected'):
+            await asyncio.wait_for(runtime.serve(client, AsyncMock(), run=listen), 3)
+        self.assertTrue(closed.is_set())
+
     async def test_serve_queues_new_notice_and_cancels_inflight_work(self):
         client = Mock(spec=Client)
         started, rescanned, second = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -162,14 +201,21 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         client.wait.side_effect = watch
         client.call.side_effect = call
-        task = asyncio.create_task(runtime.serve(client, handle))
+
+        async def listen(shared):
+            try:
+                await asyncio.Future()
+            finally:
+                stopped.add('listener')
+
+        task = asyncio.create_task(runtime.serve(client, handle, run=listen))
         try:
             await asyncio.wait_for(second.wait(), 3)
         finally:
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):
                 await task
-        self.assertEqual(stopped, {'watch', 'handler'})
+        self.assertEqual(stopped, {'watch', 'handler', 'listener'})
         self.assertEqual(sent, ['a'])
 
     def test_missing_letter_refreshes_inbox_but_bad_credentials_stop(self):

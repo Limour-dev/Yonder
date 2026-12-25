@@ -22,7 +22,7 @@ async def main():
     join.add_argument('--name')
     for name, help_text in [('publish', 'publish the facility profile and skills'),
                             ('once', 'process one batch per private conversation'),
-                            ('serve', 'poll continuously')]:
+                            ('serve', 'run the inbox handler and/or external listener')]:
         command = commands.add_parser(name, help=help_text)
         command.add_argument('facility', help='trusted local Python module')
         if name == 'publish':
@@ -44,12 +44,25 @@ async def main():
         async with Client(args.home) as client:
             return await client.publish(facility.PROFILE, key=args.key)
     handler = getattr(facility, 'handle', None)
-    if not iscoroutinefunction(handler):
+    listener = getattr(facility, 'run', None) if args.command == 'serve' else None
+    if listener is not None and not iscoroutinefunction(listener):
+        parser.error('expected async def run(client)')
+    if handler is None and listener is None and args.command == 'serve':
+        parser.error('serve requires handle(letter) or run(client)')
+    if (handler is not None or args.command == 'once') and not iscoroutinefunction(handler):
         parser.error('expected async def handle(letter)')
     async with Client(args.home) as client:
         if args.command == 'once':
             return {'processed': await poll(client, handler)}
-        await serve(client, handler)
+
+        async def listen(shared):
+            try:
+                await listener(shared)
+            except Exception as error:
+                # Provider exceptions can contain private messages or access tokens.
+                raise ValueError(f'listener failed ({type(error).__name__})') from None
+
+        await serve(client, handler, run=listen if listener else None)
 
 
 if __name__ == '__main__':

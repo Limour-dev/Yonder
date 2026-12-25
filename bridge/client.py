@@ -34,6 +34,7 @@ class Rejected(Exception):
 
 class Client:
     def __init__(self, home, origin=None):
+        self.home = home
         path = home / 'bridge.key'
         if origin is not None:
             validate_origin(origin)

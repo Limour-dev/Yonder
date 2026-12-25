@@ -8,6 +8,7 @@ import sys
 import httpx
 
 from .client import Client, Rejected
+from .effects import perform
 
 
 ACK = object()  # Explicitly mark read without replying. None leaves the letter alone.
@@ -28,6 +29,10 @@ class Letter:
     @property
     def message_id(self):
         return self.message['message_id']
+
+    async def perform(self, name, execute, *, reconcile=None):
+        """Run a named effect at most once per original letter and replay its JSON receipt."""
+        return await perform(self.client.home, self.message_id, name, execute, reconcile)
 
     async def details(self):
         return await self.client.call('message', {'message_id': self.message_id})
@@ -117,8 +122,28 @@ async def poll(client, handle):
     return await _dispatch(client, handle, continuous=False)
 
 
-async def serve(client, handle):
-    await _dispatch(client, handle, continuous=True)
+async def serve(client, handle=None, *, run=None):
+    """Share one client until either the listener or the inbox stops."""
+    jobs = []
+    if run is not None:
+        jobs.append(asyncio.create_task(run(client)))
+    if handle is not None:
+        jobs.append(asyncio.create_task(_dispatch(client, handle, continuous=True)))
+    if not jobs:
+        raise ValueError('expected handle or run')
+    try:
+        done, _ = await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+        for job in done:
+            job.result()
+    finally:
+        await _cancel(jobs)
+
+
+async def _cancel(jobs):
+    # Finish plugin cleanup before closing the shared HTTP client.
+    for job in jobs:
+        job.cancel()
+    await asyncio.gather(*jobs, return_exceptions=True)
 
 
 async def _dispatch(client, handle, *, continuous):
@@ -148,8 +173,4 @@ async def _dispatch(client, handle, *, continuous):
                     del active[room]
         return count
     finally:
-        # Finish cancellation before leaving the shared HTTP client context.
-        jobs = [*active.values(), watch] if watch else list(active.values())
-        for job in jobs:
-            job.cancel()
-        await asyncio.gather(*jobs, return_exceptions=True)
+        await _cancel([*active.values(), watch] if watch else list(active.values()))

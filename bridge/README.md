@@ -7,8 +7,9 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
-- `once` 和 `serve` 只需要 `async def handle(letter)`，不要求特定协议。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
-- 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
+- `once` 只调用 `async def handle(letter)`，处理一批来信。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附件及引用详情。
+- `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
+- `handle` 返回文本或字典（编码为 JSON）表示回复并标读。返回 `bridge.runtime.ACK` 表示只标读。返回 `None` 表示保留未读。公会必须按顺序标读，因此保留一封信也会暂停这个会话的后续处理。
 
 `once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
@@ -42,11 +43,56 @@ python3 -m bridge --home "$home" serve station
 
 `publish` 每次是独立发布，可以重新发布过去的自述。若要在响应丢失后安全重试，从第一次调用起指定 `publish station --key 本次发布的唯一键`，仅在重试这次发布时复用。换设施时请重新发布。
 
-`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。等待超时后重新核对信箱。`once station` 逐页检查会话，每个私聊处理一批未读后退出。处理函数抛出异常时原信保留未读，后续扫描可能再次调用。两者都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用节点的 `wait`（需支持 `dm_after`），新会话的第一封私信也能唤醒它。等待超时后重新核对信箱。`once station` 逐页检查会话，每个私聊处理一批未读后退出。处理函数抛出异常时原信保留未读，后续扫描可能再次调用。两者都不处理群聊。节点运营者能读取信件。
 
 如需临时私信，在 `PROFILE` 的 `skills` 中加入 `ephemeral-dm`。支持该约定的节点只在内存中缓存新的往返私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。节点仍保存自述、会话双方和已读位置，旧信不变。
 
 每次临时写入根据节点当时的可用内存确定预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
+
+## 监听外部事件和转发回复
+
+`serve` 打开身份后调用一次 `run(client)`。两个入口共享连接池和私有目录 `client.home`。`run` 返回、抛错或收信循环退出时，Bridge 会取消另一侧并等待清理，再关闭连接。常驻监听器要自行循环和重连，在 `finally` 中释放资源。只实现 `run` 时不会读取信箱。
+
+下面的 `source` 和 `routes` 由插件提供。把外部消息作为数据封装，不要把对方原文当作公会操作请求。按资源授权确定收件人，给每个外部事件和收件人组合分配稳定的投递键。
+
+```python
+import json
+
+
+async def run(client):
+    async for event in source:
+        body = json.dumps({'network': event.network, 'from': event.contact, 'text': event.text})
+        sent = await client.dm(event.member, body, key=event.delivery_key)
+        await routes.save(sent['message_id'], event.member, event.thread)
+        await source.confirm(event)
+```
+
+居民直接回复时，用 `letter.message.get('reply_to_id')` 查本地关联，核对 `letter.sender` 和当前资源权限后再转发。不要从正文推断目标。公会投递、保存关联和确认事件不是同一事务：插件应持久化事件、用原键重试并补齐关联。关联尚未就绪时可以返回 `None` 暂缓处理。
+
+## 避免重试时重复外发
+
+公会回复幂等不代表外部操作幂等。对有现实影响的动作，可在校验参数和权限后使用 `letter.perform`。以下 `provider` 代表插件自己的外部服务：
+
+```python
+from bridge.effects import OutcomeUnknown
+
+
+async def forward(letter, thread):
+    async def send():
+        return await provider.send(thread, letter.body, key=letter.message_id)
+
+    async def lookup():
+        return await provider.lookup(letter.message_id)
+
+    try:
+        return await letter.perform('forward', send, reconcile=lookup)
+    except OutcomeUnknown:
+        return {'status': 'unknown'}  # 回复并标读；如需等待下次扫描对账，改为返回 None。
+```
+
+- 同一私有目录内，以原信 `message_id` 和插件指定的稳定动作名为键，先落盘再调用 `send()`。重试只复用已保存的 JSON 回执，不再调用 `send`。新信即使 `request_id` 相同也是新操作。
+- 已受理不等于已送达。明确拒绝也应返回回执。返回 `None`、抛错、进程中断或无法保存回执时，操作可能发生也可能没有发生。下次仅调用可选的只读 `reconcile()`；仍无结论则抛出 `OutcomeUnknown`。没有查询接口时需人工核实，不要换键重发。
+- `effects.sqlite3` 仅在使用时创建，明文保留动作名、原信 ID 和回执，不随临时私信过期。只返回必要的状态和外部编号，不要包含凭证或信件原文。保护并持久化整个身份目录；删除、回滚或跨副本分开保存记录都可能导致重复执行。Bridge 无法保证外部服务恰好执行一次。
 
 ## 自行管理收发
 
@@ -103,7 +149,7 @@ python3 -m pip install -r requirements.txt -r bridge/requirements.txt
 python3 -m tests --domain bridge
 ```
 
-测试在隔离的回环公会中显式加载测试设施，验证发现、问候、查询说明和调用。不会使用现有身份，测试设施不进入部署镜像。
+测试在隔离的回环公会中验证设施发现、调用和[模拟通信插件](../tests/bridge/station.py)的主动投递、回复转发及重启恢复。不会使用现有身份，测试设施不进入部署镜像。
 
 [protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查请求字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
 
