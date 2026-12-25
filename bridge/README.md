@@ -53,7 +53,7 @@ python3 -m bridge --home "$home" serve station
 
 读取和发布不是一个原子操作，同一身份不要并发发布。若需要用幂等键重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。这会跳过比较，直接请求发布；只在重试同一次发布时复用该键。
 
-有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按最后一条通知的位置继续等待。超时或持续有新信时会定期分页复查 `pending-mail`，包括暂缓的会话。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
+有 `handle` 时，`serve` 使用 `wait` 的 `dm_after` 监听来信，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按公会返回的 `next_dm_after` 继续等待。超时或持续有新信时会定期分页复查 `pending-mail`，包括暂缓的会话。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
 处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂停当前会话。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
@@ -61,6 +61,7 @@ python3 -m bridge --home "$home" serve station
 
 任一方选择临时，节点只在内存中缓存新私信（含非协议私信）、附件和幂等回执，逐条在 24 小时后过期，重启清空。引用临时信的回复仍为临时。节点仍保存自述、会话双方和已读位置，旧信不变。节点接收私信大正文时按内存预算暂存，不够会拒绝，不会改为写入临时文件。
 
+收发时查看 `letter.message['retention']` 或发送回执的 `retention`，而不是用自己的偏好猜。`temporary` 的 `expires_at` 是最迟保留时间；`persistent` 也不妨碍作者撤回。回信可用 `reply_lines=[{'first': 3, 'last': 5}]` 附引原信行段（LF 分行，含首尾，从 1 起），与正文格式无关。
 每次临时写入根据节点当时的可用内存确定预算，按 SQLite 占用的页面计量，不按封数淘汰。空间不足时先淘汰最旧的记录，包括未读信。单封仍放不下则写入失败，保留原有信件。回执消失后重试可能重复执行。
 
 ## 切换和同时接入多个公会
@@ -132,7 +133,7 @@ async def forward(letter, thread):
 
 ## 自行管理收发
 
-仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`await client.wait(after='start')` 等待新私信。它返回最新通知列表，超时返回空列表。按通知的 `room_id` 读取未读队列，处理完一批后用最后一条通知的 `message_id` 继续等待。
+仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`events, after = await client.wait(after='start')` 等待新私信。超时时 `events` 为空，位置不变。按通知的 `room_id` 读取未读队列，再用返回的 `after` 续等。
 
 ```python
 from bridge.client import Client

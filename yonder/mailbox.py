@@ -37,7 +37,8 @@ CREATE TABLE live.letter_details (
 );
 CREATE TABLE live.resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER, seq INTEGER, UNIQUE(room_id,seq),
+    room_id INTEGER, seq INTEGER, after_seq INTEGER NOT NULL CHECK (after_seq >= 0 AND after_seq < seq),
+    UNIQUE(room_id,seq),
     FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq) ON DELETE CASCADE
 );
 CREATE TABLE live.collaborations (
@@ -86,6 +87,16 @@ def inherit(db, event):
     """All mail objects use their creation event's globally unique ID."""
     live = db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone()
     db.bind_mail('live' if live else 'main')
+
+
+def delivery(db, now):
+    return retention(now + DAY_MS if db.schema == 'live' else None)
+
+
+def retention(expires_at=None):
+    if expires_at is None:
+        return {'retention': 'persistent'}
+    return {'retention': 'temporary', 'expires_at': expires_at}
 
 
 def address(db, room, data):

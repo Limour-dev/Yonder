@@ -225,9 +225,11 @@ class MessageIdentity(Projection):
 
 
 class Message(MessageIdentity, total=False):
+    retention: contract.Retention
+    expires_at: Time
     thread_id: ID
     follow_up: str
-    reply_items: list[int]
+    reply_lines: contract.LineRanges
     item_excerpts: list[str]
     evidence_count: int
     references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
@@ -246,10 +248,11 @@ class Message(MessageIdentity, total=False):
 
 
 class MessageResult(Read, Message, total=False):
+    body: Required[Text]
     # Preserve the authors' original annotations on existing letters.
     evidence: list[dict[str, str]]
+    reply_items: list[int]
     request: dict[str, str | list[str]]
-    item_lines: list[int]
     since_attempt_id: ID
     outside_attempt_id: ID
     other_after_id: ID
@@ -303,13 +306,31 @@ class Messages(Overview, total=False):
     filtered: bool
     headers_only: bool
     taken_at: Time
-    items: list[Message]
-    next_before: contract.Continuation | None
-    room: Room | None
+    items: Required[list[Message]]
+    next_before: Required[contract.Continuation | None]
+    room: Required[Room | None]
     quotes: list[Message]
+
+
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'oneOf': [{'required': ['body']}, {'required': ['body_preview']}],
+})
+class Incoming(Message):
+    """Full original unless a preview was requested and it was too long."""
+    seq: int
+    retention: contract.Retention
+
+
+class Unread(Read):
+    room: Room
+    items: list[Incoming]
     latest_message_id: ID | None
-    space_id: ID
     more: bool
+
+
+class SpaceMessages(PageInfo):
+    space_id: ID
+    items: list[Message]
 
 
 class Inbox(Overview):
@@ -328,7 +349,9 @@ class RoundView(Receipt, total=False):
 
 
 class Sent(RoundView):
-    reply_items: NotRequired[list[int]]
+    retention: NotRequired[contract.Retention]
+    expires_at: NotRequired[Time]
+    reply_lines: NotRequired[contract.LineRanges]
     item_excerpts: NotRequired[list[str]]
     newer_mail: NotRequired[bool]
     response: NotRequired[contract.ResponseTerms]
@@ -455,6 +478,7 @@ class Wait(Read):
     member_id: ID
     events: list[Event]
     positions: NotRequired[list[Position]]
+    next_dm_after: NotRequired[Literal['start'] | ID]
     status: Literal['baseline', 'timeout', 'changed', 'progress', 'resolved']
     progress: NotRequired[ProgressNote]
     recent_letter: NotRequired[bool]

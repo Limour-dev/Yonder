@@ -191,7 +191,7 @@ class Waiting(SerialClientCase):
         self.cli('C', 'send', self.room, body=body.encode())
 
         def rotate_midway(port, member, action, data, *args, **kwargs):
-            if action == 'download-unread':
+            if action == 'download-message':
                 self.cli('B', 'rotate', '--credential-id', me['credential_id'])
             return request(port, member, action, data, *args, **kwargs)
 
@@ -214,7 +214,7 @@ class Waiting(SerialClientCase):
 
             def short(port, member, action, data, *rest, **kwargs):
                 status, result = request(port, member, action, data, *rest, **kwargs)
-                if action == 'download-unread':
+                if action == 'download-message':
                     downloads.append(data['source'])
                     if len(downloads) == 2:
                         result = result[:-1]

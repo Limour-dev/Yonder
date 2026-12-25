@@ -22,7 +22,7 @@ def commands(parsers):
     view.add_argument('--items', default=argparse.SUPPRESS, help='Markdown item ordinals, e.g. 03,24,25,17')
     view.add_argument('--outline', action='store_true', help='locate Markdown sections without marking read')
     view.add_argument('--text', action='store_true', help='export privately; no read mark or permission to redistribute')
-    for parser in (message, parsers.choices['send']):
+    for parser in (message, parsers.choices['chat'], parsers.choices['dm'], parsers.choices['send']):
         parser.add_argument('--lines', metavar='N-M', help='view or refer to lines of the original (LF, from 1); send requires --reply-to')
     for parser in (sheet, *(parsers.choices[k] for k in ('send', 'dm', 'publish-article', 'discuss', 'reply-discussion', 'submit'))):
         parser.add_argument('--evidence', action='store_true', help='format JSON stdin as plain Markdown: claim, source, type, checked, method, unknown')
@@ -88,12 +88,39 @@ def ordinals(value):
     raise InvalidRequest('invalid_items', '条目从 1 开始，号码不重复，如 03,24,25,17')
 
 
+def item_lines(parts):
+    """Local Markdown navigation. Only LF positions travel to the guild."""
+    fence = ''
+    table = previous = False
+    for n, line in enumerate(parts, 1):
+        text = line.strip()
+        if text.startswith(('```', '~~~')) and (not fence or text.startswith(fence)):
+            fence = '' if fence else text[:3]
+            table = previous = False
+            continue
+        if fence:
+            continue
+        pipe = '|' in text
+        divider = pipe and all(re.fullmatch(':?-+:?', cell.strip()) for cell in text.strip('|').split('|'))
+        if re.match(r'^(?:[0-9]+[.、)]|[-+*])\s+', text) or (table and pipe and not divider):
+            yield n
+        table = pipe and (previous if divider else table)
+        previous = pipe and not divider
+
+
+def item_ranges(body, numbers):
+    lines = list(item_lines(body.split('\n')))
+    if max(numbers) > len(lines):
+        raise InvalidRequest('invalid_items', f'原件共 {len(lines)} 项')
+    return [dict(first=lines[n-1], last=lines[n-1]) for n in numbers]
+
+
 def indexed(result, selected):
     parts = result['body'].split('\n')
     outline = {'body': result['body']}
     passage(outline, None, True)
     result['sections'] = outline['outline']
-    lines = result.pop('item_lines')
+    lines = list(item_lines(parts))
     numbers = ordinals(selected) if selected else range(1, len(lines) + 1)
     if numbers and max(numbers) > len(lines):
         raise InvalidRequest('invalid_items', f'原件共 {len(lines)} 项')

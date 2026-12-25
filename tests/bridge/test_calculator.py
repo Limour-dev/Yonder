@@ -87,10 +87,12 @@ class Calculator(ClientCase):
         self.cli('A', 'dm', member, body=b'hello')
         describe = self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())
-        event, = await client.wait(timeout=0)
+        (event,), after = await client.wait(timeout=0)
         self.assertEqual(event['message_id'], invoke['message_id'])
-        events, first = await asyncio.gather(client.wait(event['message_id'], timeout=0),
-                                             anext(letters(client, invoke['room_id'])))
+        (events, cursor), first = await asyncio.gather(client.wait(after, timeout=0),
+                                                       anext(letters(client, invoke['room_id'])))
+        self.assertEqual(cursor, after)
+        self.assertEqual(first.message['retention'], 'temporary')
         self.assertFalse(events)
         self.assertEqual((await first.details())['body'], 'hello')
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 3})

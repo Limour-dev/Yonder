@@ -1,5 +1,7 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
+import json
+
 from . import inbox, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
@@ -214,14 +216,18 @@ def transient(call, notes):
     # Host subscriptions coalesce across sources. CLI room subscriptions also honor read marks.
     incoming_for = actor if data.get('latest_incoming') else None
     if 'dm_after' in data:
-        # Select a bounded prefix, never jump past an unreported room.
+        # Explicit room subscriptions take precedence. Exclude them before LIMIT so
+        # neither a reply filter nor a busy room can consume the wildcard's page.
+        explicit = [s['room_id'] for s in data.get('sources', ()) if 'room_id' in s]
         after = data['dm_after']
         rows = db.execute('''SELECT m.room_id,max(m.message_id) AS latest FROM unread_mail m
                              JOIN rooms r ON r.id=m.room_id
                              WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
+                             AND m.room_id NOT IN (SELECT value FROM json_each(?))
                              GROUP BY m.room_id ORDER BY latest LIMIT ?''',
-                          (actor, 0 if after == 'start' else after, QUERY_PAGE_SIZE))
-        events.extend(dict(kind='dm', room_id=room, message_id=mid) for room, mid in rows)
+                          (actor, 0 if after == 'start' else after, json.dumps(explicit), QUERY_PAGE_SIZE))
+        for room, after in rows:
+            events.append(dict(kind='dm', room_id=room, message_id=after))
     if 'public_after' in data:
         if message := next_message(db, actor, PUBLIC_ROOM, data['public_after'], incoming_for):
             events.append(dict(kind='public', message_id=message))
@@ -244,6 +250,8 @@ def transient(call, notes):
         elif event := task_change(db, actor, source):
             events.append(event)
     result = {'member_id': actor, 'events': events, 'status': 'changed' if events else 'timeout'}
+    if 'dm_after' in data:
+        result['next_dm_after'] = after
     if data.get('watch_resolution') and 'progress_after' not in data:
         raise Problem('invalid_fields', 'watch resolution with one room and progress_after')
     if 'progress_after' in data:

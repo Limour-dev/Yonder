@@ -3,6 +3,43 @@ from .guild import GuildTest, POST, key_hash
 
 
 class Cooperation(GuildTest):
+    def test_offline_round_and_reference_conversion_is_atomic(self):
+        import sqlite3
+        from unittest.mock import patch
+        from yonder import store, upgrade
+
+        peer = self.read(self.b, 'me')['member_id']
+        task = self.call(self.a, 'post', POST)
+        letter = self.call(self.a, 'dm', dict(member_id=peer, body='Intro\n- first\n- last'))
+        room = dict(room_id=letter['room_id'])
+        self.call(self.a, 'resolve-chat', room)
+        reply = self.call(self.b, 'send', dict(reply_to_id=letter['message_id'], body='question'))
+        closed = self.call(self.b, 'resolve-chat', room)
+        account = self.read(self.a, 'wallet')
+        with store.connect(self.path) as db:
+            db.execute('ALTER TABLE resolutions DROP COLUMN after_seq')
+            db.execute('UPDATE letter_details SET header=? WHERE message_id=?',
+                       ('{"reply_items":[2]}', int(reply['message_id'], 16)))
+            db.execute('PRAGMA user_version=114')
+        with patch.object(store, 'check_database', side_effect=[None, ValueError('interrupted')]):
+            with self.assertRaisesRegex(ValueError, 'interrupted'):
+                upgrade.upgrade(self.path)
+        with sqlite3.connect(self.path / store.DB_NAME) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 114)
+            self.assertNotIn('after_seq', [r[1] for r in db.execute('PRAGMA table_info(resolutions)')])
+        db.close()
+        upgrade.upgrade(self.path)
+        self.assertEqual(self.read(self.b, 'me')['member_id'], peer)
+        self.assertEqual(self.read(self.a, 'wallet'), account)
+        self.assertEqual(self.read(self.a, 'show', task_id=task['task_id'])['criteria'], POST['criteria'])
+        self.assertEqual(self.call(self.b, 'resolve-chat', room), closed)
+        message = self.read(self.a, 'message', message_id=reply['message_id'])
+        self.assertEqual(message['reply_lines'], [dict(first=3, last=3)])
+        self.assertEqual(message['item_excerpts'], ['- last'])
+        self.assertEqual(message['body'], 'question')
+        self.call(self.c, 'join', self.invitation())
+        self.reject('not_found', self.c, 'message', dict(message_id=reply['message_id']), '')
+
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
         from yonder.store import connect
         peer = self.read(self.b, 'me')['member_id']
@@ -29,14 +66,15 @@ class Cooperation(GuildTest):
                                         body='- first\n```\n- ignore\n```\n|rank|name|\n|--|--|\n|8|private title|'))
         mid = report['message_id']
         room = dict(room_id=report['room_id'])
-        args = dict(reply_to_id=mid, reply_items=[2, 1], body='check')
+        first_line, last_line = dict(first=1, last=1), dict(first=7, last=7)
+        args = dict(reply_to_id=mid, reply_lines=[last_line, first_line], body='check')
         receipt = self.call(b, 'send', args)
         self.assertEqual(receipt['item_excerpts'], ['|8|private title|', '- first'])
         self.assertEqual(self.read(a, 'message', message_id=receipt['message_id'])['body'], 'check')
         self.call(b, 'send', dict(**room, references=[dict(message_id=mid)], body='correction'), 'correct')
-        self.call(b, 'send', dict(args, reply_items=[1]), 'one')
-        last = self.call(b, 'send', dict(args, reply_items=[2]), 'two')
-        query = dict(reply_to_id=mid, reply_items=[2], page_size=1)
+        self.call(b, 'send', dict(args, reply_lines=[first_line]), 'one')
+        last = self.call(b, 'send', dict(args, reply_lines=[dict(first=6, last=7)]), 'two')
+        query = dict(reply_to_id=mid, reply_lines=[last_line], page_size=1)
         first = self.read(a, 'messages', **query)
         self.assertEqual(first['items'][0]['message_id'], last['message_id'])
         next_page = self.read(a, 'messages', **query, before=first['next_before'])
@@ -50,6 +88,20 @@ class Cooperation(GuildTest):
         self.assertNotIn('item_excerpts', self.call(b, 'send', args))
         self.assertNotIn('private title', str(self.read(b, 'context', **room)))
         self.reject('not_found', b, 'messages', query, '')
+
+    def test_private_address_supports_reply_acknowledgment_and_close(self):
+        target = self.read(self.b, 'me')['member_id']
+        author = self.read(self.a, 'me')['member_id']
+        question = self.call(self.a, 'dm', dict(member_id=target, body='plain\ntext'))
+        mid = question['message_id']
+        args = dict(member_id=author, body='answer', reply_to_id=mid, message_ids=[mid], resolve=True,
+                    reply_lines=[dict(first=2, last=2)])
+        answer = self.call(self.b, 'dm', args)
+        self.assertEqual(answer['read_seq'], question['seq'])
+        self.assertEqual(answer['item_excerpts'], ['text'])
+        self.assertEqual(answer['resolution_id'], answer['message_id'])
+        self.assertEqual(self.call(self.b, 'dm', args), answer)
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
 
     def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):
         a, b = self.a, self.b
@@ -83,7 +135,8 @@ class Cooperation(GuildTest):
         mid = first['message_id']
         self.reject('invalid_reference', a, 'dm', dict(member_id=carol, references=[dict(message_id=mid)], body='no'), 'cross')
         self.reject('not_found', c, 'resolve-chat', room)
-        self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_items=[1], body='no'))
+        for first, last in [(1, 2), (2, 1), (0, 1)]:
+            self.reject('invalid_fields', b, 'send', dict(reply_to_id=mid, reply_lines=[dict(first=first, last=last)], body='no'))
         self.call(b, 'send', dict(reply_to_id=mid, body='answer'))
         ended = self.call(a, 'resolve-chat', room)
         self.assertEqual(self.call(a, 'resolve-chat', room), ended)

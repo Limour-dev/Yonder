@@ -76,7 +76,7 @@ class Business(SkillCase):
              '--ref', received['message'], '--evidence', body=json.dumps(evidence).encode())
         follow = self.cli('B', 'unread', inbox)['items'][0]
         self.assertEqual(follow['thread_id'], original)
-        self.assertEqual(follow['reply_items'], [3, 24])
+        self.assertEqual(follow['reply_lines'], [dict(first=6, last=6), dict(first=27, last=27)])
         self.assertEqual(follow['references'], [dict(message_id=report['message_id'])])
         detail = call('B', 'message', follow['message_id'])
         self.assertNotIn('evidence', detail)
@@ -231,7 +231,8 @@ class Business(SkillCase):
         self.assertIn('尚不能确认：date', text)
         reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', '--evidence', body=data)
         original = self.cli('B', 'message', reply['message_id'])
-        self.assertEqual(original['body'], '[L4-5]\n' + text)
+        self.assertEqual(original['body'], text)
+        self.assertEqual(original['reply_lines'], [dict(first=4, last=5)])
         self.assertEqual(original['reply_to_id'], mid)
         self.assertEqual(self.cli('A', 'message', mid)['body'], report)
         # Reuse only the author's selected public checks, never a conversation or a sheet reference.

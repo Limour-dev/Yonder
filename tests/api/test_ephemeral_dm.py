@@ -134,6 +134,36 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.a, 'send', room_id=room, body='permanent')
         self.assertEqual([m['body'] for m in self.read(self.b, 'messages', room_id=room)['items']], ['permanent'])
 
+    async def test_expiring_a_previous_round_cannot_expand_a_closed_round(self):
+        old = await self.write(self.a, 'dm', member_id=self.peer, body='previous round')
+        self.assertEqual(old['retention'], 'persistent')
+        room = dict(room_id=old['room_id'])
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        end = await self.write(self.b, 'send', reply_to_id=old['message_id'], body='closing', resolve=True)
+        await self.write(self.b, 'set-dm-retention', 'restore', dm_retention='persistent')
+        item, = self.live(self.a, 'unread', **room)['items']
+        self.assertEqual(item['retention'], 'temporary')
+        self.assertEqual(item['expires_at'], end['expires_at'])
+        await self.write(self.b, 'send', 'later', **room, body='one-sided new round')
+        before = await self.write(self.b, 'resolve-chat', **room)
+        self.assertEqual(before['message_count'], 1)
+        await self.writer.dispatch(self.writer.discard)
+        self.assertEqual(await self.write(self.b, 'resolve-chat', **room), before)
+        with self.assertRaisesRegex(Problem, 'invalid_fields'):
+            await self.write(self.b, 'propose-record', **room, resolution_id=before['resolution_id'], summary='not joint')
+
+    async def test_letter_download_outlives_unread_position_but_not_withdrawal(self):
+        sent = await self.write(self.a, 'dm', member_id=self.peer, body='a' * 70000)
+        room, mid = sent['room_id'], sent['message_id']
+        spec = self.live(self.b, 'unread', room_id=room)['items'][0]['body']
+        await self.write(self.b, 'read-chat', room_id=room, message_ids=[mid])
+        self.assertFalse(self.live(self.b, 'unread', room_id=room)['items'])
+        source = self.live(self.b, 'message', source=spec['source'], message_id=mid)
+        self.assertEqual(source.size, spec['size'])
+        await self.write(self.a, 'withdraw-message', message_id=mid)
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'message', source=spec['source'], message_id=mid)
+
     async def test_idle_expiry_follows_each_letter_not_the_room(self):
         await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
         before = self.counts()

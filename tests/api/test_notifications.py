@@ -79,6 +79,29 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             self.assertFalse(self.read(self.b, 'wait', timeout_seconds=0, dm_after=after)['events'])
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 3)
 
+    async def test_explicit_rooms_and_wildcard_have_independent_positions(self):
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')['member_id']
+        first = self.call(self.a, 'dm', dict(member_id=peer, body='one'))
+        quiet = self.call(self.c, 'dm', dict(member_id=peer, body='quiet'))
+        last = self.call(self.a, 'dm', dict(member_id=peer, body='two'), 'two')
+        source = dict(room_id=first['room_id'], after='start')
+
+        def poll(after):
+            return self.read(self.b, 'wait', timeout_seconds=0, dm_after=after, sources=[source])
+
+        with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
+            result = poll('start')
+            self.assertEqual([e['message_id'] for e in result['events']], [quiet['message_id'], first['message_id']])
+            after = result['next_dm_after']
+            self.assertEqual(after, quiet['message_id'])
+            source['after'] = first['message_id']
+            result = poll(after)
+            self.assertEqual([e['message_id'] for e in result['events']], [last['message_id']])
+            self.assertEqual(result['next_dm_after'], after)
+            source['after'] = last['message_id']
+            self.assertEqual(poll(after)['events'], [])
+
     async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'dm', dict(member_id=peer, body='question'))['room_id']

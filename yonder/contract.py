@@ -55,6 +55,9 @@ When a JSON result contains {{source,size}} instead of text, find `download-<ope
 document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
 sign the whole object with the download operationId or use a bearer token. Visibility is checked
 again. Size counts UTF-8 bytes.
+For a letter body in a page, use `download-message` with query {{"message_id":id}}, or
+`download-space-message` with {{"space_id":space,"message_id":id}}. These operations recheck
+access to that exact original even if the page or unread queue has changed.
 Structured requests require Content-Length and available parsing memory; retry 503 later.
 '''
 
@@ -272,10 +275,36 @@ class ReferArticle(Empty):
     article_id: Identifier
 
 
-class LetterOptions(Empty, total=False):
+class LineRange(Empty):
+    """Inclusive LF-delimited lines in the exact original, numbered from one."""
+    first: Version
+    last: Version
+
+    @model_validator(mode='after')
+    def ordered(self):
+        if self['first'] > self['last']:
+            raise ValueError('reversed line range')
+        return self
+
+
+LineRanges = Annotated[list[LineRange], Field(min_length=1)]
+
+
+class Body(Empty):
+    body: Original
+    reply_to_id: NotRequired[Identifier]
+
+
+class Letter(Body, total=False):
     references: Annotated[list[ReferMember | ReferMessage | ReferArticle], Field(min_length=1)]
-    reply_items: Annotated[list[Version], Field(min_length=1), AfterValidator(distinct_ids)]
+    reply_lines: LineRanges
     follow_up: Literal['question', 'clarify', 'expand', 'recheck']
+
+    @model_validator(mode='after')
+    def check_reply(self):
+        if 'reply_to_id' not in self and self.keys() & {'reply_lines', 'follow_up', 'resolve'}:
+            raise ValueError('select a message to reply to')
+        return self
 
 
 class RecordProposal(RoomAnchor):
@@ -289,8 +318,7 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-class Send(LetterOptions):
-    body: Original
+class Send(Letter):
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
     resolve: NotRequired[Annotated[Flag, Field(description='Close after this DM reply unless newer incoming mail intervened.')]]
@@ -298,7 +326,6 @@ class Send(LetterOptions):
 
 class SendToRoom(Send):
     room_id: Identifier
-    reply_to_id: NotRequired[Identifier]
 
 
 class SendToReply(Send):
@@ -509,7 +536,7 @@ WAIT_TARGETS = ('sources', 'public_after', 'dm_after', 'discussion_after')
 class WaitTargets(ReadOptions, total=False):
     sources: Annotated[list[TaskSource | RoomSource | IncomingSource | SpaceSource], Field(min_length=1)]
     public_after: Anchor
-    dm_after: Annotated[Anchor, Field(description='One latest unread DM per changed room, in increasing message ID order, in bounded batches. Resume after the last such ID; the envelope may expire.')]
+    dm_after: Annotated[Anchor, Field(description='Latest unread DM per room not explicitly subscribed in sources. Resume this wildcard with next_dm_after, independently of explicit sources.')]
     discussion_after: Anchor
 
     _distinct = field_validator('sources')(distinct_sources)
@@ -761,9 +788,6 @@ class SaveMemory(MemoryId):
     previous_memory_id: NotRequired[Identifier]
 
 
-class Chat(Empty):
-    body: Original
-    reply_to_id: NotRequired[Identifier]
 
 
 class MemberId(Empty):
@@ -787,8 +811,8 @@ class WorkLinks(ReadOptions, MemberId):
         return self
 
 
-class DirectMessage(Chat, MemberId, LetterOptions):
-    attempt_id: NotRequired[Identifier]
+class DirectMessage(Send, MemberId):
+    """Address a letter by member, opening the DM if needed."""
 
 
 class Title(Empty):
@@ -837,7 +861,7 @@ class Messages(MessageScope, Page, total=False):
     reply_to_id: Identifier
     quotes: Flag
     thread_id: Identifier
-    reply_items: Annotated[list[Version], Field(min_length=1, description='Match any of these ordinals on the specified original.'), AfterValidator(distinct_ids)]
+    reply_lines: LineRanges
     cited_message_id: Identifier
     cited_article_id: Identifier
 
@@ -848,7 +872,7 @@ class MessageId(Empty):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
-    index_items: NotRequired[Flag]
+    pass
 
 
 class Unread(RoomAnchor, ReadOptions):
@@ -929,7 +953,7 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
-class SendSpace(LeaveSpace, Chat):
+class SendSpace(LeaveSpace, Body):
     pass
 
 

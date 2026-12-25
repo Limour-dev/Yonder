@@ -18,7 +18,10 @@ def encode(value):
 async def original(client, operation, query, value):
     if isinstance(value, str):
         return value
-    return await client.call('download-' + operation, {'query': query, 'source': value['source']})
+    body = await client.call('download-' + operation, {'query': query, 'source': value['source']})
+    if len(body.encode()) != value['size']:
+        raise TransportError('incomplete original')
+    return body
 
 
 def publication(profile, body):
@@ -149,7 +152,7 @@ class Client:
     async def wait(self, after='start', timeout=30):
         data = {'dm_after': after, 'timeout_seconds': min(timeout, WAIT_SECONDS)}
         result = await self.call('wait', data)
-        return result['events']
+        return result['events'], result['next_dm_after']
 
     async def call(self, operation, data, key=''):
         headers = {}

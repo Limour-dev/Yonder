@@ -1,6 +1,7 @@
 """Conversation membership and message lookups shared by history, delivery and the inbox."""
 import json
 
+from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
 
 # Select the page and its references before spending any reply space on originals.
@@ -18,8 +19,11 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
             {ROOM_FROM}'''
 
 
-def message(row):
+def message(db, row):
     item = dict(row)
+    expiry = db.mailbox and db.execute('SELECT expires_at FROM live.receipts WHERE id=?',
+                                       (item['message_id'],)).fetchone()
+    item.update(mailbox.retention(expiry[0] if expiry else None))
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
     if header := item.pop('header', None):
@@ -81,7 +85,7 @@ def find_message(db, room_id, message_id, now, *, where='', args=()):
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404)
-    return message(row)
+    return message(db, row)
 
 
 def my_reply(db, actor, room, item):
@@ -98,7 +102,7 @@ def quoted_messages(db, room_id, now, items):
     if not targets:
         return []
     sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(targets)) + ') ORDER BY m.seq'
-    return [message(row) for row in db.execute(sql, (now, room_id, *targets))]
+    return [message(db, row) for row in db.execute(sql, (now, room_id, *targets))]
 
 
 def roster(db, room, now):

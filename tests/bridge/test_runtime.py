@@ -164,9 +164,9 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_wait_respects_published_limit(self):
         client = Mock(spec=Client)
-        client.call.return_value = {'events': []}
+        client.call.return_value = {'events': [], 'next_dm_after': 'm'}
         with patch('bridge.client.WAIT_SECONDS', 17):
-            self.assertEqual(await Client.wait(client, 'm'), [])
+            self.assertEqual(await Client.wait(client, 'm'), ([], 'm'))
             client.call.assert_awaited_once_with('wait', {'dm_after': 'm', 'timeout_seconds': 17})
 
     async def test_busy_page_resumes_at_the_same_continuation(self):
@@ -180,7 +180,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_replacement_with_same_unread_count_wakes_held_room(self):
         client = Mock(spec=Client)
-        client.wait.side_effect = [[dict(room_id='held', message_id=m)] for m in '12']
+        client.wait.side_effect = [([dict(room_id='held', message_id=m)], m) for m in '12']
         changes = runtime._watch(client)
         self.assertEqual(await anext(changes), ['held'])
         self.assertEqual(await anext(changes), ['held'])
@@ -188,8 +188,9 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
     async def test_scan_coalesces_arrivals_without_replaying_held_mail_until_recheck(self):
         client = Mock(spec=Client)
-        client.wait.side_effect = [[dict(room_id='held', message_id='a')],
-                                   [dict(room_id='second', message_id='b'), dict(room_id='third', message_id='c')], []]
+        client.wait.side_effect = [([dict(room_id='held', message_id='a')], 'a'),
+                                   ([dict(room_id='second', message_id='b'), dict(room_id='third', message_id='c')], 'c'),
+                                   ([], 'c')]
         client.call.return_value = inbox(held=1, second=1, third=1)
         changes = runtime._watch(client)
         self.assertEqual(await anext(changes), ['held'])
@@ -206,7 +207,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [dict(room_id=r, message_id=m) for r, m in zip(('hot', 'offline', 'other'), 'abc')]
+                return [dict(room_id=r, message_id=m) for r, m in zip(('hot', 'offline', 'other'), 'abc')], 'c'
             await asyncio.Future()
 
         def call(op, data, *args):
@@ -251,7 +252,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [{'room_id': 'r', 'message_id': 'b'}]
+                return [{'room_id': 'r', 'message_id': 'b'}], 'b'
             self.assertEqual(after, 'b')
             await finished.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
@@ -300,7 +301,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
     async def test_publish_compares_original_and_options_and_propagates_read_errors(self):
         account = {'member_id': 'm', 'guild_id': 'g'}
         profile = {'body': '全文', 'first_response': 10, 'share_record': True}
-        current = {'bio': {'source': 's'}, 'share_record': True,
+        current = {'bio': {'source': 's', 'size': 6}, 'share_record': True,
                    'response': {'first_response': 10, 'derived': 'not a publication field'}}
         with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
             async with Client.create_or_open(Path(root), 'https://a.test') as client:
@@ -395,10 +396,10 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if after == 'start':
-                return [{'room_id': 'r', 'message_id': 'a'}]
+                return [{'room_id': 'r', 'message_id': 'a'}], 'a'
             if after == 'a':
                 await started.wait()
-                return [{'room_id': 'r', 'message_id': 'b'}]
+                return [{'room_id': 'r', 'message_id': 'b'}], 'b'
             rescanned.set()
             try:
                 await asyncio.Future()
@@ -444,7 +445,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sent, ['a'])
 
     def test_missing_letter_refreshes_inbox_but_bad_credentials_stop(self):
-        for op in ('send', 'download-unread'):
+        for op in ('send', 'download-message'):
             self.assertEqual(runtime._recovery(runtime.Rejected(op, 404, {'error': 'not_found'})), 'retry')
             self.assertEqual(runtime._recovery(runtime.Rejected(op, 401, {'error': 'unauthorized'})), 'stop')
         for recovery, expected in [('correct_input', 'hold'), ('denied', 'hold'), ('refresh', 'retry')]:
@@ -470,7 +471,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
 
         async def watch(after):
             if not client.call.await_count:
-                return []  # Periodic reconciliation follows every continuation.
+                return [], after  # Periodic reconciliation follows every continuation.
             await sent.wait()
             raise runtime.Rejected('wait', 401, {'error': 'unauthorized'})
 
@@ -481,6 +482,6 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         calls = client.call.await_args_list
         self.assertEqual(calls[2:5], calls[5:])
         self.assertEqual(calls[1].args, ('pending-mail', {'kind': 'dm', 'before': 'p1.ab'}))
-        self.assertEqual(calls[3].args, ('download-unread', {'query': {'room_id': 'r'}, 'source': 's'}))
+        self.assertEqual(calls[3].args, ('download-message', {'query': {'message_id': 'm'}, 'source': 's'}))
         self.assertEqual(calls[4].args[0], 'send')
         self.assertEqual(calls[4].args[1]['message_ids'], ['m'])

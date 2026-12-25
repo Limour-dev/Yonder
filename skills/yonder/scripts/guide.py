@@ -339,7 +339,7 @@ NOTES = {
     '--accepts-follow-up': '是否接受追加调查。',
     '--timeout': '本轮总秒数，默认自适应。0 只检查。',
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
-    '--lines': '原文行号，例如 3-8，按 LF 从 1 起；配合 --reply-to 在正文前标行号。',
+    '--lines': '原文行号，例如 3-8，按 LF 从 1 起；配合 --reply-to 附引原信行段，不改正文。',
     '--outline': '按 Markdown 标题列出原文行号范围，不标读。',
     '--evidence': '标准输入 JSON 对象或数组，claim 必填；可给 source、checked、method、supports、refutes、unknown 等。只排版为 Markdown 正文，详见 references/table.md。',
     '--save': '用标准输入替换本机草稿。',

@@ -812,6 +812,7 @@ CREATE TABLE resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER NOT NULL,
     seq INTEGER NOT NULL,
+    after_seq INTEGER NOT NULL DEFAULT 0 CHECK (after_seq >= 0 AND after_seq < seq),
     FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq),
     UNIQUE(room_id,seq)
 ) STRICT;

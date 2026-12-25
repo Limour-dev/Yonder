@@ -1,6 +1,5 @@
 """Voluntary DM rounds and immutable letter annotations. No settlement or inbox writes."""
 import json
-import re
 
 from . import mailbox, originals
 from .store import Problem
@@ -76,7 +75,10 @@ def mutate(db, actor, action, data, event):
         if last['message_id'] != event:  # Atomic reply + close already bound this write.
             mailbox.inherit(db, last['message_id'])
         if not (state := current(db, room)):
-            db.execute(f'INSERT INTO {db.schema}.resolutions VALUES (?,?,?)', (event, room, last[0]))
+            # Freeze both edges. Losing an earlier temporary close cannot enlarge this round.
+            db.execute(f'''INSERT INTO {db.schema}.resolutions(resolution_id,room_id,seq,after_seq)
+                           SELECT ?,?,?,coalesce(max(seq),0) FROM resolutions WHERE room_id=? AND seq<?''',
+                       (event, room, last[0], room, last[0]))
             db.changed(Source.ROOM, room)
             state = dict(resolution_id=event)
         return room, dict(room_id=room, **state)
@@ -85,8 +87,7 @@ def mutate(db, actor, action, data, event):
     resolution = data['resolution_id']
     eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN letters m USING(room_id)
                              WHERE r.room_id=? AND r.resolution_id=? AND m.attempt_id IS NULL AND m.seq<=r.seq
-                             AND m.seq>coalesce((SELECT max(seq) FROM resolutions
-                                                WHERE room_id=r.room_id AND seq<r.seq),0)''', (room, resolution))
+                            AND m.seq>r.after_seq''', (room, resolution))
     if eligible.fetchone()[0] != 2:
         raise Problem('invalid_fields', 'choose a completed two-way DM round without commission labels')
     mailbox.inherit(db, resolution)
@@ -100,53 +101,31 @@ def mutate(db, actor, action, data, event):
     return event, dict(record_id=event, state='pending')
 
 
-LIST = re.compile(r'^(?:[0-9]+[.、)]|[-+*])\s+')
-
-
-def item_rows(db, mid):
-    """Line number and text in immutable Markdown item order, ignoring fenced examples."""
-    fence = ''
-    table = previous = False
-    for number, line in enumerate(lines(originals.blocks(db, mid)), 1):
-        text = line.strip()
-        if text.startswith(('```', '~~~')) and (not fence or text.startswith(fence)):
-            fence = '' if fence else text[:3]
-            table = previous = False
-            continue
-        if fence:
-            continue
-        pipe = '|' in text
-        divider = pipe and all(re.fullmatch(':?-+:?', cell.strip()) for cell in text.strip('|').split('|'))
-        if LIST.match(text) or (table and pipe and not divider):
-            yield number, text
-        table = pipe and (previous if divider else table)
-        previous = pipe and not divider
 
 
 def excerpts(db, room, items):
     """One scan per visible source in this snapshot. No excerpts in headers or storage."""
     groups = {}
     for item in items:
-        if item.get('reply_items'):
+        if item.get('reply_lines'):
             groups.setdefault(item['reply_to_id'], []).append(item)
     for mid, replies in groups.items():
         if not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, mid)).fetchone():
             continue
-        wanted = {n for item in replies for n in item['reply_items'][:20]}
+        wanted = {span['first'] for item in replies for span in item['reply_lines'][:20]}
         found = {}
-        for n, (_, text) in enumerate(item_rows(db, mid), 1):
+        for n, text in enumerate(originals.lines(originals.blocks(db, mid), preview=121), 1):
             if n in wanted:
                 found[n] = text[:120] + ('…' if len(text) > 120 else '')
                 if len(found) == len(wanted):
                     break
         for item in replies:
-            item['item_excerpts'] = [found[n] for n in item['reply_items'][:20]]
+            item['item_excerpts'] = [found[span['first']] for span in item['reply_lines'][:20]]
 
 
 def round_view(db, room, result):
     # Use the recorded boundary even when replaying a receipt during a later round.
-    boundary = db.execute('''SELECT coalesce((SELECT max(seq) FROM resolutions WHERE room_id=r.room_id
-                                               AND seq<r.seq),0),r.seq FROM resolutions r
+    boundary = db.execute('''SELECT after_seq,seq FROM resolutions
                               WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
     if not boundary:  # The cached last letter expired before this retry receipt.
         result.update(message_count=0, thread_ids=[])
@@ -163,17 +142,6 @@ def round_view(db, room, result):
         result['more_threads'] = True
 
 
-def lines(blocks):
-    pending = []
-    for block in blocks:
-        first, *rest = block.split('\n')
-        pending.append(first)
-        if rest:
-            yield ''.join(pending)
-            yield from rest[:-1]
-            pending = [rest[-1]]
-    if pending:
-        yield ''.join(pending)
 
 
 def root(db, message):
@@ -182,14 +150,17 @@ def root(db, message):
 
 
 def annotate(db, room, event, data):
-    header = {k: data[k] for k in ('reply_items', 'follow_up', 'references') if k in data}
+    header = {k: data[k] for k in ('reply_lines', 'follow_up', 'references') if k in data}
     reply = data.get('reply_to_id')
-    if not reply and ('reply_items' in header or 'follow_up' in header):
-        raise Problem('invalid_fields', 'select a message to reply to')
-    if items := header.get('reply_items'):
-        last = max(items)
-        if not any(n == last for n, _ in enumerate(item_rows(db, reply), 1)):
-            raise Problem('invalid_fields', 'check item numbers on the original message')
+    if spans := header.get('reply_lines'):
+        last = max(span['last'] for span in spans)
+        count = 1
+        for block in originals.blocks(db, reply):
+            count += block.count('\n')
+            if count >= last:
+                break
+        if last > count:
+            raise Problem('invalid_fields', 'check line numbers on the original message')
     for ref in header.get('references', ()):
         if 'member_id' in ref:
             visible = db.execute('SELECT 1 FROM members WHERE id=?', (ref['member_id'],))

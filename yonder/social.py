@@ -40,10 +40,10 @@ def query(db, actor, action, data, now, page):
         scope['quotes'] = []
     cited = data.get('cited_message_id')
     article = data.get('cited_article_id')
-    selected = data.get('reply_items')
+    selected = data.get('reply_lines')
     anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
     if selected and not anchor:
-        raise Problem('invalid_fields', 'reply_items requires reply_to_id, thread_id or replies_to_id')
+        raise Problem('invalid_fields', 'reply_lines requires reply_to_id, thread_id or replies_to_id')
     if cited and article:
         raise Problem('invalid_fields', 'choose one citation target')
     if cited or article or any(key in data for key in ('keyword', 'sender_id', 'reply_to_id')):
@@ -93,8 +93,6 @@ def query(db, actor, action, data, now, page):
             membership(db, actor, room_id)
         item = find_message(db, room_id, data['message_id'], now, where=where, args=args)
         my_reply(db, actor, room_id, item)
-        if data.get('index_items'):
-            item['item_lines'] = [line for line, _ in correspondence.item_rows(db, item['message_id'])]
         if not where:
             correspondence.excerpts(db, room_id, [item])
         attachment = db.execute('SELECT attachment FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
@@ -146,8 +144,11 @@ def query(db, actor, action, data, now, page):
     if selected:
         find_message(db, room_id, anchor, now)
         sql += ''' AND m.reply_to_id=? AND EXISTS (
-                     SELECT 1 FROM letter_details d, json_each(d.header,'$.reply_items') i
-                     WHERE d.message_id=m.message_id AND i.value IN (SELECT value FROM json_each(?)))'''
+                    SELECT 1 FROM letter_details d, json_each(d.header,'$.reply_lines') cited,
+                                  json_each(?) wanted
+                    WHERE d.message_id=m.message_id
+                      AND cited.value->>'first' <= wanted.value->>'last'
+                      AND wanted.value->>'first' <= cited.value->>'last')'''
         params.extend((anchor, json.dumps(selected)))
     if cited or article:
         if cited:
@@ -168,11 +169,11 @@ def query(db, actor, action, data, now, page):
             if preview:
                 hit = originals.find(db, mid, keyword, excerpt='body', with_offset=True)
                 if hit:
-                    item = message(row)
+                    item = message(db, row)
                     del item['body_bytes']
                     return item | hit
             elif (position := originals.find(db, mid, keyword)) >= 0:
-                item = message(row)
+                item = message(db, row)
                 if not headers:
                     item['match_offset'] = position
                 return item
@@ -180,7 +181,7 @@ def query(db, actor, action, data, now, page):
         result = originals.matching_page(db.execute(sql, params), match, limit=page_size(data))
     else:
         result = page(db, sql + ' LIMIT ?', params)
-        result['items'] = [message(item) for item in result['items']]
+        result['items'] = [message(db, item) for item in result['items']]
     if 'quotes' in data:
         scope['quotes'] = quoted_messages(db, room_id, now, result['items'])
         originals.fill(db, scope['quotes'], preview=preview)
@@ -192,16 +193,16 @@ def query(db, actor, action, data, now, page):
 
 
 def receipt_view(call, result):
-    if not (call.data.get('reply_items') or 'resolution_id' in result):
+    if not (call.data.get('reply_lines') or 'resolution_id' in result):
         return
     db, room = call.db, result['room_id']
     if room != PUBLIC_ROOM:
         membership(db, call.actor, room)
     if 'resolution_id' in result:
         correspondence.round_view(db, room, result)
-    if call.data.get('reply_items') and db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?',
+    if call.data.get('reply_lines') and db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?',
                                                    (room, result['message_id'])).fetchone():
-        result['reply_items'] = call.data['reply_items']
+        result['reply_lines'] = call.data['reply_lines']
         correspondence.excerpts(db, room, [result])
 
 
@@ -209,7 +210,7 @@ def audience(db, actor, action, data):
     """Resolve the conversation once, before marking, storing or notifying."""
     if action == 'dm':
         peer = data['member_id']
-        return dict(room_id=create_room(db, actor, [peer]), kind='dm'), peer
+        return membership(db, actor, create_room(db, actor, [peer])), peer
     if action == 'chat':
         return dict(room_id=PUBLIC_ROOM, kind='public'), None
     room_id = data.get('room_id') or message_room(db, actor, data['reply_to_id'])
@@ -268,7 +269,7 @@ def mutate(db, actor, action, data, event, now):
     if reply:
         # Resolve only after determining the audience; never copy the original body or label.
         original = find_message(db, room_id, reply, now)
-    if data.get('resolve') and (not reply or peer is None):
+    if data.get('resolve') and peer is None:
         raise Problem('invalid_fields', 'resolve requires reply_to_id in a DM')
     # A read cursor may outlive the last temporary envelope after a restart.
     seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
@@ -280,6 +281,7 @@ def mutate(db, actor, action, data, event, now):
     if peer is not None:
         db.changed(Source.UNREAD, peer)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
+    receipt.update(mailbox.delivery(db, now))
     receipt.update(correspondence.annotate(db, room_id, event, data))
     if data.get('resolve'):
         # Serialize the last letter and boundary together. Never close over intervening mail.

@@ -23,19 +23,19 @@ def terms(item):
 
 
 def annotations(item, *, show_thread=True):
+    if item.get('retention') == 'temporary':
+        yield '  临时信 · 最迟 ' + when(item['expires_at']) + ' 消失，重启或空间不足可提前消失'
     if show_thread and item.get('thread_id'):
         label = {'question': '追加问题', 'clarify': '补充说明', 'expand': '扩大范围', 'recheck': '重新核查'}
         yield '  ' + label.get(item.get('follow_up'), '话题') + ' · messages --thread ' + item['thread_id']
-    if item.get('reply_items'):
-        numbers = item['reply_items']
-        target = item['reply_to_id']
-        yield f"  所引条目 · message {target} --items " + ','.join(f'{n:02}' for n in numbers)
-        for n, text in zip(numbers, item.get('item_excerpts', ())):
-            yield f'    {n:02}  {quote(text)}'
-        if 'item_excerpts' not in item:
+    if spans := item.get('reply_lines'):
+        excerpts = item.get('item_excerpts', ())
+        for i, span in enumerate(spans):
+            yield f"  所引原文 · message {item['reply_to_id']} --lines {span['first']}-{span['last']}"
+            if i < len(excerpts):
+                yield '    首行 · ' + quote(excerpts[i])
+        if not excerpts:
             yield '    本次未展开短引，原件可能已撤回或不在查询范围内。'
-        elif len(numbers) > len(item['item_excerpts']):
-            yield '    仅列前 20 条短引，完整条目见原件。'
     if count := item.get('evidence_count'):
         yield f"  证据 {count} 条（提交者自述） · message {item['message_id']}"
     for ref in item.get('references', ()):
@@ -324,8 +324,7 @@ def chat_receipt(action, r):
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
         if r.get('reply_to_id'):
             yield '回复 ' + r['reply_to_id']
-            if r.get('reply_items'):
-                yield from annotations(r, show_thread=False)
+        yield from annotations(r, show_thread=False)
         if 'read_seq' in r:
             yield f"已读至 {r['read_seq']}"
         if r.get('attempt_id'):

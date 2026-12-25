@@ -16,7 +16,6 @@ INPUTS = {
     'pending-mail': {'kind'},
     'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
-    'download-unread': {'query', 'source'},
     'send': {'reply_to_id', 'message_ids', 'body'},
     'read-chat': {'room_id', 'message_ids'},
     'dm': {'member_id', 'body'},
@@ -74,7 +73,7 @@ def check_responses(spec, responses, publish):
         require(name, fields, key)
         variants = [resolve(spec, v) for v in fields[key].get('anyOf', ())]
         if not (any(v.get('type') == 'string' for v in variants) and
-                any('source' in v.get('properties', {}) for v in variants)):
+                any({'source', 'size'} <= v.get('properties', {}).keys() for v in variants)):
             raise ValueError(f'unsupported original for {name}')
 
     require('challenge', responses['challenge'], 'challenge')
@@ -82,10 +81,11 @@ def check_responses(spec, responses, publish):
     require('pending-mail', responses['pending-mail'], 'next_before')
     require('pending-mail', items('pending-mail'), 'room_id', 'kind')
     require('unread', responses['unread'], 'more')
+    require('send', responses['send'], 'retention', 'expires_at')
     message = items('unread')
-    require('unread', message, 'sender', 'message_id', 'reply_to_id')
+    require('unread', message, 'sender', 'message_id', 'reply_to_id', 'retention', 'expires_at')
     original('unread', message, 'body')
-    require('wait', responses['wait'], 'events')
+    require('wait', responses['wait'], 'events', 'next_dm_after')
     events = responses['wait']['events']['items']
     dm = events['discriminator']['mapping']['dm']
     require('wait', resolve(spec, {'$ref': dm})['properties'], 'room_id', 'message_id')

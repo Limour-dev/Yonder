@@ -13,7 +13,6 @@ PATHS = {
     'pending-mail': '/v1/pending-mail',
     'set-dm-retention': '/v1/set-dm-retention',
     'unread': '/v1/unread',
-    'download-unread': '/v1/unread/original',
     'send': '/v1/send',
     'read-chat': '/v1/read-chat',
     'dm': '/v1/dm',

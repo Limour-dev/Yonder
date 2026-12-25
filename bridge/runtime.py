@@ -110,7 +110,7 @@ async def rooms(client):
 
 async def _letters(client, room_id, page):
     for message in page['items']:
-        body = await original(client, 'unread', {'room_id': room_id}, message['body'])
+        body = await original(client, 'message', {'message_id': message['message_id']}, message['body'])
         yield Letter(client, room_id, message, body)
 
 
@@ -160,7 +160,7 @@ def _recovery(error):
     """Recover a failed guild request at the narrowest applicable boundary."""
     if isinstance(error, TransportError) or error.reason in ('retry', 'unavailable'):
         return 'retry'
-    if error.operation in ('send', 'download-unread', 'read-chat', 'message'):
+    if error.operation in ('send', 'download-message', 'read-chat', 'message'):
         if error.reason in ('refresh', 'missing'):
             return 'retry'  # Discard the page, never replay the stale target.
         if error.reason in ('correct_input', 'key_conflict', 'denied'):
@@ -184,9 +184,7 @@ async def _watch(client):
     after, delay = 'start', 0
     while True:
         try:
-            events = await client.wait(after)
-            if events:
-                after = events[-1]['message_id']
+            events, after = await client.wait(after)
             if not events or clock() >= deadline:
                 changed = [r['room_id'] async for r in _pending(client, continuous=True)]
                 deadline = clock() + RECHECK_SECONDS

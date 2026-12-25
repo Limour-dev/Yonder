@@ -82,7 +82,15 @@ def complete(route, action, data, status, result):
     if status != 200 or action not in READ_ACTIONS:
         return status, result
     for item, field, spec in references(result):
-        code, raw = download(route, action, data, spec)
+        # A list position isn't a letter identity. Recheck visibility of this exact
+        # original, even if another device has already advanced the unread queue.
+        if action in ('messages', 'unread', 'context', 'lobby', 'wait') and field == 'body' and 'message_id' in item:
+            code, raw = download(route, 'message', dict(message_id=item['message_id']), spec)
+        elif action == 'space-messages' and field == 'body':
+            query = dict(space_id=data['space_id'], message_id=item['message_id'])
+            code, raw = download(route, 'space-message', query, spec)
+        else:
+            code, raw = download(route, action, data, spec)
         if code != 200:
             return code, raw
         if not isinstance(raw, bytes) or len(raw) != spec['size']:

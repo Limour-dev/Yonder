@@ -21,7 +21,7 @@ def preview(db, actor, now, limit):
     public = []
     for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)
                            ORDER BY m.seq DESC LIMIT ?''', (now, PUBLIC_ROOM, actor, limit)):
-        item = message(row)
+        item = message(db, row)
         originals.preview(db, item, 100)
         public.append(item)
     counts = {'dm': 0, 'group': 0}
@@ -36,7 +36,7 @@ def preview(db, actor, now, limit):
     digest = hashlib.sha256()
     rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
                            SELECT p.kind,p.room_id,p.unread,p.latest_message_id,m.message_id,m.sender,m.sent_at,m.reply_to_id,
-                                  (SELECT json_array_length(header,'$.reply_items') FROM letter_details
+                                  (SELECT json_array_length(header,'$.reply_lines') FROM letter_details
                                    WHERE message_id=m.message_id)
                            FROM pending p JOIN messages m ON m.message_id=p.first_message_id
                            ORDER BY p.room_id''', (actor,))
@@ -76,7 +76,7 @@ def library_unread(db, actor):
 def incoming(db, actor, room, now, limit):
     sql = MESSAGE_FIELDS + ''' FROM unread_mail m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                               WHERE m.room_id=? AND m.member_id=? AND m.seq>? ORDER BY m.seq LIMIT ?'''
-    items = [message(row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
+    items = [message(db, row) for row in db.execute(sql, (now, room['room_id'], actor, room['read_seq'], limit))]
     for item in items:
         my_reply(db, actor, room['room_id'], item)
     return items

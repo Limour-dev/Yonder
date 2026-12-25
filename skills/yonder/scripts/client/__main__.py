@@ -300,13 +300,12 @@ def execute(data, view, after_output, text_output, resources):
         selected = data.pop('items', None)
         if selected is not None and (not selected or lines):
             return 400, dict(error='invalid_items', hint='--items 03,24 without --lines')
-        if selected or view == 'structured':
-            data['index_items'] = True
-        if lines is not None or outline or data.get('index_items'):
+        indexed = selected or view == 'structured'
+        if lines is not None or outline or indexed:
             status, result = send(member, action, data, '')
             if status != 200:
                 return status, result
-            if data.get('index_items'):
+            if indexed:
                 desk.indexed(result, selected)
             if lines or outline:
                 desk.passage(result, lines, outline)
@@ -315,7 +314,14 @@ def execute(data, view, after_output, text_output, resources):
             return finish((status, result))
     evidence = data.pop('evidence', False)
     if 'reply_items' in data:
-        data['reply_items'] = desk.ordinals(data['reply_items'])
+        anchor = data.get('reply_to_id') or data.get('thread_id') or data.get('replies_to_id')
+        if not anchor or lines is not None:
+            return 400, dict(error='invalid_items', hint='指定一封原信，--items 与 --lines 二选一')
+        numbers = desk.ordinals(data.pop('reply_items'))
+        status, original = send(member, 'message', dict(message_id=anchor), '')
+        if status != 200:
+            return status, original
+        data['reply_lines'] = desk.item_ranges(original['body'], numbers)
     if 'accepts_follow_up' in data:
         data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
     if action == 'publish-profile' and 'skills' in data:
@@ -337,7 +343,7 @@ def execute(data, view, after_output, text_output, resources):
             if not data.get('reply_to_id') or not raw.strip():
                 return 400, dict(error='invalid_lines', hint='指定 --reply-to 和非空回复')
             first, last = desk.bounds(lines)
-            raw = f'[L{first}-{last}]\n'.encode() + raw
+            data['reply_lines'] = [dict(first=first, last=last)]
     try:
         if action in ('post', 'post-bounty'):
             with TemporaryFile() as source:

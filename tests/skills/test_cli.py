@@ -286,7 +286,8 @@ class TwoClients(SerialClientCase):
                 reply = self.client_command('--home', self.root / 'A', '--port', self.port, view, action, *args)
             self.assertEqual(reply.returncode, 0, reply.stderr)
             # One signed request per operation, each with its own challenge.
-            operations = [action] + ['download-' + action] * downloads
+            original = {'unread': 'message', 'messages': 'message', 'space-messages': 'space-message'}.get(action, action)
+            operations = [action] + ['download-' + original] * downloads
             self.assertEqual(paths, [client_rpc.PATHS[name] for op in operations for name in ('challenge', op)])
             return reply.stdout if '--text' in args else self.client_reply(reply, None)
 

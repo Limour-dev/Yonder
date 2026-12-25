@@ -171,6 +171,22 @@ def save(db, event, body, *, prefix=b''):
     return size
 
 
+def lines(chunks, *, preview=None):
+    """LF positions across storage blocks, including an empty final line."""
+    pending = []
+    for block in chunks:
+        first, *rest = block.split('\n')
+        pending.append(first)
+        if rest:
+            yield ''.join(pending)
+            yield from rest[:-1]
+            pending = [rest[-1]]
+        if preview and len(pending) > 1:
+            pending = [''.join(pending)[:preview]]
+    if pending:
+        yield ''.join(pending)
+
+
 def blocks(db, event, start=0):
     decoder = getincrementaldecoder('utf-8')()
     rows = db.execute('SELECT content FROM originals WHERE event_id=? AND offset>=? ORDER BY offset',
