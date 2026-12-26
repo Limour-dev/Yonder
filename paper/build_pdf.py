@@ -1,8 +1,8 @@
 """Build the paper locally with Pandoc, Chrome, beautifulsoup4, pypdf and PyMuPDF.
 
-    python3 paper/build_pdf.py /tmp/yonder-paper [--doi 10.5281/zenodo.RECORD]
+    python3 paper/build_pdf.py .yonder/
 
-Use the reserved version DOI, not the DOI for all versions. No network upload.
+The version DOI is part of the manuscript. No network upload.
 """
 
 import argparse
@@ -30,7 +30,7 @@ def layout(source):
     ], input=source, text=True)
     doc = BeautifulSoup(f'<!doctype html><html lang="en"><head></head><body>{html}</body></html>', 'html.parser')
     title = doc.new_tag('title')
-    title.string = doc.h1.get_text()
+    title.string = f'{doc.h1.get_text()} — {doc.h2.get_text()}'
     doc.head.append(title)
     doc.head.append(doc.new_tag('meta', charset='utf-8'))
     style = doc.new_tag('style')
@@ -120,18 +120,11 @@ def check(pdf, figures):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='Output directory')
-    parser.add_argument('--doi', help='Reserved Zenodo DOI')
     args = parser.parse_args()
     source = (ROOT / 'main_text.md').read_text()
-    if args.doi:
-        if not re.fullmatch(r'10\.5281/zenodo\.\d+', args.doi):
-            parser.error('Expected a Zenodo DOI, without URL prefix')
-        link = f'https://doi.org/{args.doi}'
-        source = source.replace('*To be assigned upon archival publication.*', link)
-        source = source.replace('[DOI pending].', link)
     doc, figures = layout(source)
     args.output.mkdir(parents=True, exist_ok=True)
-    name = 'Yonder-1.0-preview.pdf' if '[DOI pending]' in source else 'Yonder-1.0.pdf'
+    name = 'Yonder-1.0.pdf'
     with TemporaryDirectory(dir=args.output.resolve()) as tmp:
         folder = Path(tmp)
         html = folder / 'paper.html'
