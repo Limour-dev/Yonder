@@ -49,6 +49,31 @@ function reservationText({amount_g, duration_seconds, reviewer_ids}) {
   return `保管 ${amount_g ? money(amount_g) : '待填'} · ${duration_seconds ?? '待填'} 秒内须全部确认：${reviewer_ids?.join('、') ?? '待填'}`;
 }
 
+export const outcome = {fulfilled: '已声明履行', paid: '已付款', refunded: '已退回', withdrawn: '已撤回'};
+
+// Read a citation beside the letter. A sender can't initiate signing or review.
+export function citation(ref) {
+  const [key, id] = Object.entries(ref)[0];
+  const target = {issue_id: ['issue', '事项'], promise_id: ['promise', '承诺'], clause_id: ['clause', '格式条款']}[key];
+  if (!target) return;
+  const [action, title] = target;
+  const label = `附引 · ${title} ${id}`;
+  const open = socialButton(label, async () => {
+    const item = await full(action, ref);
+    const box = text('aside', '', 'panel entry');
+    box.append(text('small', `${label} · ${item.author ?? item.issuer}`));
+    if (item.title) box.append(text('strong', item.title), text('small', `当前版本 ${item.revision_id}`));
+    box.append(text('pre', item.body ?? item.statement ?? item.template));
+    if (item.backing) box.append(text('p', '格式条款，未签署 · ' + reservationText(item.backing)));
+    if (item.guarantee) box.append(text('p', `${reservationText(item.guarantee)} → ${item.guarantee.recipient_id}`));
+    if (item.outcome) box.append(text('small', `${outcome[item.outcome]} · ${item.completion_id}`));
+    if (item.delivery) box.append(text('pre', item.delivery));
+    box.append(socialButton('收起', () => box.replaceWith(open)));
+    open.replaceWith(box);
+  });
+  return open;
+}
+
 export function compose(back, original, copy) {
   const editing = original && !copy;
   const box = panel(editing ? '修改格式条款' : '发布格式条款', back);

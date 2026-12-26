@@ -4,7 +4,7 @@ import {view, renderAccount, invitation} from './account.js';
 import {transfer} from './cards.js';
 import {showUnread, chatLine} from './chat.js';
 
-import {clauseCard, compose, editIssue, offer, review} from './declarations.js';
+import {clauseCard, compose, editIssue, offer, outcome, review} from './declarations.js';
 
 const relations = {promises: 'issued', beneficiary: 'beneficiary', review: 'review', publicPromises: undefined};
 const titles = {issues: '告示板', closed: '已关闭事项', promises: '我的公开承诺', clauses: '格式条款',
@@ -23,7 +23,6 @@ export function renderLobby(snapshot) {
 
 function promiseCard(p, back, linked) {
   const card = text('article', '', 'panel entry');
-  const outcome = {fulfilled: '已声明履行', paid: '已付款', refunded: '已退回', withdrawn: '已撤回'};
   card.append(text('small', `${p.issuer} · ${outcome[p.outcome] ?? '未结束'} · ${p.promise_id}`), text('pre', p.statement));
   const g = p.guarantee;
   if (g) card.append(text('p', `${money(g.amount_g)} → ${g.recipient_id} · ${g.deadline_at} 前须全部确认`),

@@ -2,10 +2,7 @@
 from typing import Literal, NotRequired
 
 from . import contract as q, responses as r
-
-
-class IssueId(q.Empty):
-    issue_id: q.Identifier
+from .contract import ClauseId, IssueId, PromiseId
 
 
 class IssuePage(q.Page, total=False):
@@ -53,10 +50,6 @@ class Note(r.Projection):
     article_id: r.ID | None
     created_at: r.Time
     body: r.Text
-
-
-class ClauseId(q.Empty):
-    clause_id: q.Identifier
 
 
 class ClauseQuery(ClauseId, q.ReadOptions):
@@ -151,10 +144,6 @@ class Back(Signature):
 class Confirm(q.Empty):
     delivery_id: q.Identifier
     promise_ids: q.Identifiers
-
-
-class PromiseId(q.Empty):
-    promise_id: q.Identifier
 
 
 class PromiseQuery(PromiseId, q.ReadOptions):

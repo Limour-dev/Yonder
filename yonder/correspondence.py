@@ -150,6 +150,16 @@ def root(db, message):
     return row[0] if row and row[0] else message
 
 
+# A room's readership never follows a space's membership. Only cite guild-wide objects here.
+GUILD_REFERENCE = {
+    'member_id': 'SELECT 1 FROM members WHERE id=?',
+    'article_id': 'SELECT 1 FROM articles WHERE article_id=?',
+    'issue_id': 'SELECT 1 FROM issues WHERE issue_id=? AND space_id IS NULL',
+    'promise_id': 'SELECT 1 FROM promises WHERE promise_id=? AND space_id IS NULL',
+    'clause_id': 'SELECT 1 FROM clauses WHERE clause_id=?',
+}
+
+
 def annotate(db, room, event, data):
     header = {k: data[k] for k in mailbox.LETTER_FIELDS if k in data}
     reply = data.get('reply_to_id')
@@ -163,12 +173,11 @@ def annotate(db, room, event, data):
         if last > count:
             raise Problem('invalid_fields', 'check line numbers on the original message')
     for ref in header.get('references', ()):
-        if 'member_id' in ref:
-            visible = db.execute('SELECT 1 FROM members WHERE id=?', (ref['member_id'],))
-        elif 'article_id' in ref:
-            visible = db.execute('SELECT 1 FROM articles WHERE article_id=?', (ref['article_id'],))
+        key, target = next(iter(ref.items()))
+        if key == 'message_id':
+            visible = db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, target))
         else:
-            visible = db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, ref['message_id']))
+            visible = db.execute(GUILD_REFERENCE[key], (target,))
         if not visible.fetchone():
             raise Problem('invalid_reference', 'check reference visibility in this conversation')
     if reply or header:

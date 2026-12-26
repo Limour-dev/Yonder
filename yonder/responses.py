@@ -253,7 +253,7 @@ class Message(MessageIdentity, total=False):
     thread_id: ID
     reply_lines: contract.LineRanges
     item_excerpts: list[str]
-    references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]
+    references: list[dict[Literal['member_id', 'message_id', 'article_id', 'issue_id', 'promise_id', 'clause_id'], ID]]
     my_reply_id: ID
     sent_later: bool
     match_offset: int

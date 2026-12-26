@@ -39,7 +39,8 @@ def annotations(item, *, show_thread=True):
         yield '  附注（自述） · ' + quote(annotation)
     for ref in item.get('references', ()):
         key, value = next(iter(ref.items()))
-        command = {'message_id': 'message', 'article_id': 'article', 'member_id': 'profile'}[key]
+        command = {'message_id': 'message', 'article_id': 'article', 'member_id': 'profile',
+                   'issue_id': 'issue', 'promise_id': 'promise', 'clause_id': 'clause'}[key]
         yield f'  附引 {command} {value}'
 
 

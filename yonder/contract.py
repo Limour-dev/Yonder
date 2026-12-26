@@ -319,6 +319,21 @@ class ReferArticle(Empty):
     article_id: Identifier
 
 
+class IssueId(Empty):
+    issue_id: Identifier
+
+
+class PromiseId(Empty):
+    promise_id: Identifier
+
+
+class ClauseId(Empty):
+    clause_id: Identifier
+
+
+LetterReference = ReferMember | ReferMessage | ReferArticle | IssueId | PromiseId | ClauseId
+
+
 class LineRange(Empty):
     """Inclusive LF-delimited lines in the exact original, numbered from one."""
     first: Version
@@ -340,7 +355,7 @@ class Body(Empty):
 
 
 class Letter(Body, total=False):
-    references: Annotated[list[ReferMember | ReferMessage | ReferArticle], Field(min_length=1)]
+    references: Annotated[list[LetterReference], Field(min_length=1)]
     reply_lines: LineRanges
 
     @model_validator(mode='after')

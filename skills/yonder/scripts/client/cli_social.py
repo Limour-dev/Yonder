@@ -113,7 +113,8 @@ def conversations(commands):
         selection.add_argument('--lines', metavar='N-M', help='reply to original lines (LF, from 1)')
         selection.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
                                help='reply to Markdown items by ordinal, e.g. 03,24')
-        command.add_argument('--ref', action='append', default=argparse.SUPPRESS, help='typed member, message or article code')
+        command.add_argument('--ref', action='append', default=argparse.SUPPRESS,
+                             help='cite a member, same-room message, article, public issue, public promise or clause')
     for command in (dm, send):
         command.add_argument('--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')

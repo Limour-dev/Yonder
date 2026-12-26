@@ -32,6 +32,25 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_hand_off_public_objects_between_address_books(self):
+        issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
+        promise = self.cli('A', '--brief', 'make-promise', 'Review', '--issue-id', issue)['promise_id']
+        clause = self.cli('A', '--brief', 'create-clause', 'Review', 'Read {work}')['clause_id']
+        originals = self.cli('A', 'resolve', issue, promise, clause)['refs']
+        sent = self.cli('A', 'dm', self.b, '--ref', issue, '--ref', promise, '--ref', originals[2], body=issue.encode())
+        self.home = self.root / 'B'
+        with patch.dict(os.environ, HOME=str(self.root / 'other-device')):
+            text = self.view('message', sent['message_id'])
+            self.assertIn(issue, text)  # The sender's prose is not rewritten.
+            refs = re.findall(r'附引 (issue|promise|clause) (@\w+)', text)
+            self.assertEqual([cmd for cmd, _ in refs], ['issue', 'promise', 'clause'])
+            codes = [code for _, code in refs]
+            self.assertNotEqual(codes, [issue, promise, clause])
+            self.assertEqual(self.cli('B', 'resolve', *codes)['refs'], originals)
+            self.assertIn('Compare methods', self.view(*refs[0]))
+            self.assertIn(codes[0], self.view(*refs[1]))
+            self.assertIn('Read {work}', self.view(*refs[2]))
+
     def test_board_to_receipt_using_only_displayed_references(self):
         def code(kind, text):
             pattern = '@' + kind + '[1-9][0-9]*'
@@ -63,10 +82,14 @@ class Business(SkillCase):
                                      '--duration-seconds', '3600', '--reviewer', owner, '--clause', grant, edition))
         result = self.view('promise', work)
         self.assertIn('Results', result)
-        self.assertEqual(code('E', result), delivery)
-        self.assertIn(pledge, self.view('confirm-delivery', delivery, pledge))
+        self.assertIn(f'交付码 {delivery}', result)
+        self.assertIn(f'promises --subject-promise-id {work}', result)
+        self.assertIn(pledge, self.view('promises', '--subject-promise-id', work))
+        confirmation = self.view('confirm-delivery', delivery, pledge)
+        self.assertIn(f'确认交付 {delivery}', confirmation)
+        self.assertIn(f'本次付款：{pledge}', confirmation)
         self.home = self.root / 'B'
-        self.assertIn('paid', self.view('promises', '--personal', 'beneficiary'))
+        self.assertIn('已付款', self.view('promises', '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view('promise', code('V', self.view('promises', '--personal', 'issued'))))
 
     def test_json_is_a_business_view(self):

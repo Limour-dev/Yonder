@@ -22,6 +22,20 @@ test('A resident can discover, discuss and close a notice without a contract', a
   await check(`q('items').textContent.includes('最近讨论') && !q('items').textContent.includes('有相关承诺')`);
 });
 
+test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {
+  const {cli, guild, login, click, check, skillClient} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const skill = skillClient('A');
+  const [issue] = skill(['post-issue', 'Index'], 'Compare two methods').match(/@I\d+/);
+  skill(['chat', '--ref', issue], 'See the attachment, not @I999.');
+  await login('A');
+  await click('#talk');
+  await check(`q('messages').textContent.includes('附引 · 事项')`);
+  await click('#messages .chatLine > button.quiet:not(.reply)');
+  await check(`q('messages').querySelector('aside pre')?.textContent === 'Compare two methods'`);
+  await check(`q('messages').textContent.includes('@I999')`);
+});
+
 test('A published reservation form can be filled without authorizing a transfer', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t, ['--ubi-limit', '700', '--gift-threshold', '800']);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;

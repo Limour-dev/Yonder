@@ -38,7 +38,7 @@ ROLES = {
     'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
     'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',
     'C': 'discussion', 'L': 'poll',
-    'E': 'event resolution record delivery completion', 'F': 'draft',
+    'E': 'event note resolution record delivery completion', 'F': 'draft',
     'X': 'decision lease credential recovery invite report ruling delegation entry budget offer watch',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}

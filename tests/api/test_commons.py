@@ -40,6 +40,8 @@ class Commons(GuildTest):
         self.assertEqual(self.call(self.a, 'make-promise', args), p)
         self.reject('not_found', self.a, 'attach-promise', self.notice | dict(promise_id=p['promise_id']))
         self.assertFalse(self.read(self.b, 'promises')['items'])
+        for link in (dict(issue_id=secret), dict(promise_id=p['promise_id'])):
+            self.reject('invalid_reference', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
         self.assert_ledger(2000)
 
     def test_no_late_binding(self):
@@ -76,6 +78,9 @@ class Commons(GuildTest):
         self.reject('invalid_fields', self.a, 'make-promise', signature)
         work = self.call(self.b, 'make-promise', dict(statement='Time both indexes'))['promise_id']
         request = signature | preview['backing'] | dict(work_id=work, recipient_id=self.bob)
+        plain = self.call(self.a, 'create-clause', dict(title='Review', template=preview['statement']), 'plain')['clause_id']
+        self.reject('invalid_fields', self.a, 'back-promise', request | dict(
+            clause=dict(clause_id=plain, revision_id=plain), fields=[]))
         for change in (dict(reviewer_ids=[self.bob]), dict(duration_seconds=1), dict(statement='Something else')):
             self.reject('invalid_fields', self.a, 'back-promise', request | change)
         self.assert_assets(self.a, 1000, giftable=900)

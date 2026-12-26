@@ -21,6 +21,8 @@ READERS = {
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
+# A letter can cite public originals and a message from this same conversation.
+LETTER_REFS = {kind: READERS[kind][1] for kind in 'UDIVH'} | {'M': 'message_id'}
 
 
 def parse(raw):

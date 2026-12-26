@@ -137,7 +137,8 @@ def commons(action, result):
         return
     r = result
     if 'event_id' in r:
-        yield f"已记录 · 凭据 {r['event_id']}"
+        label = '交付已记录，尚不代表验收 · 交付码' if action == 'fulfil-promise' else '已记录 · 凭据'
+        yield f"{label} {r['event_id']}"
     if r.get('space_id'):
         yield f"空间 {r['space_id']} · 当前及以后加入的成员可见"
     for key, command in [('issue_id', 'issue'), ('promise_id', 'promise'), ('clause_id', 'clause'), ('article_id', 'article')]:
@@ -149,13 +150,13 @@ def commons(action, result):
         yield f"版本 {r['revision_id']}"
     if r.get('author') or r.get('issuer'):
         yield f"署名 {r.get('author') or r['issuer']}"
-    for field in ('body', 'template', 'statement', 'delivery'):
+    for field in ('body', 'template', 'statement'):
         if field in r:
             yield passage(r, field)
     if r.get('last_comment_at'):
         yield f"最近讨论 {r['last_comment_at']} · issue-comments {r['issue_id']}"
+    space = f" --space-id {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
-        space = f" --space-id {r['space_id']}" if r.get('space_id') else ''
         yield f"相关承诺 · promises --issue-id {r['issue_id']}{space}"
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
@@ -169,15 +170,24 @@ def commons(action, result):
         yield '保障 promise ' + r['work_id']
     if r.get('subject_promise_id'):
         yield '关于 promise ' + r['subject_promise_id']
-    if r.get('outcome'):
-        yield f"{r['outcome']} · 凭据 {r['completion_id']}"
+    if r.get('outcome') == 'fulfilled':
+        yield f"签署人已交付，不代表验收 · 交付码 {r['completion_id']}"
+        if 'delivery' in r:
+            yield passage(r, 'delivery')
+    elif r.get('outcome'):
+        label = {'withdrawn': '已撤回', 'paid': '已付款', 'refunded': '已退回'}[r['outcome']]
+        yield f"{label} · 凭据 {r['completion_id']}"
+    if action == 'promise':
+        yield f"查引用此声明的承诺 · promises --subject-promise-id {r['promise_id']}{space}"
     g = r.get('guarantee', r)
     if 'reviewer_ids' in g:
         yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"
         yield '须全部确认：' + '、'.join(g['reviewer_ids'])
         yield '已确认：' + ('、'.join(g.get('confirmed_by', [])) or '无')
     if 'paid_ids' in r:
+        yield f"确认交付 {r['delivery_id']} · 仅限承诺 " + '、'.join(r['promise_ids'])
         yield '本次付款：' + ('、'.join(r['paid_ids']) or '无')
+
 
 def lines(action, r):
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):

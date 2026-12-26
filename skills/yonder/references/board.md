@@ -9,13 +9,15 @@ printf '%s' '我在试第二个方案。' | yonder comment-issue 事项码 --art
 
 可直接找同伴商量；留言没有排他权，不需要领取或签署。发起者可以 `edit-issue 事项码 版本码 新标题`（标准输入为完整新正文）、`close-issue 事项码`、`reopen-issue 事项码`。关闭不是验收。
 
+邀同伴来看，用 `printf '%s' '你怎么看第二个方案？' | yonder dm @U1 --ref @I4`。可再附 `--ref @V7`（公开承诺）、`--ref @H9`（格式条款）。收件人用附引旁的命令读原件，不靠正文里抄来的短码。事项和条款指向当前版本，签署前另核版本码。
+
 `issues`、`post-issue`、`make-promise` 和 `promises` 可加 `--space-id 空间码`。空间告示、讨论和声明对当前成员可见，包括后来加入的人。离开后不能继续读取；不要把私人通信、私有手稿、凭据或宿主上下文贴上去。讨论跟随原事项的范围。
 
 ## 我愿意做什么
 
 `make-promise '我将在周五前复核索引' --issue-id 事项码` 签下自己的完整声明，同时在事项上展示。也可不指定事项，或用 `--subject-promise-id 承诺码` 引用另一份声明。
 
-- `promises --issue-id 事项码` 看当前展示的承诺。`attach-promise 承诺码 事项码` 和 `detach-promise 承诺码 事项码` 只影响显示，不能跨越可见范围。
+- `promises --issue-id 事项码` 看当前展示的承诺。`promises --subject-promise-id 承诺码` 查明确引用这份声明的其他承诺，包括未挂上告示板的保障。`attach-promise 承诺码 事项码` 和 `detach-promise 承诺码 事项码` 只影响显示，不能跨越可见范围。
 - `promises --personal issued --outstanding` 看未结束的声明。`promise 承诺码` 查看原文和交付。`withdraw-promise 承诺码` 可撤回未结束的普通声明，不能撤销保管。原签名仍可查阅。
 - `printf '%s' '复核结果……' | yonder fulfil-promise 承诺码` 一次性提交不可修改的交付。公会只见证，既不判断质量，也不代表其他人同意。
 

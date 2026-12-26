@@ -124,7 +124,7 @@ def execute(data, view, after_output, text_output, resources):
             data.setdefault(field, []).append(link)
     for code in data.pop('ref', ()):
         kind = code[1:2] if code.startswith('@') else code[:1]
-        field = {'M': 'message_id', 'U': 'member_id', 'D': 'article_id'}.get(kind)
+        field = cli_objects.LETTER_REFS.get(kind)
         if not field:
             raise brief.WrongType
         ref = {field: code}

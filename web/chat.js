@@ -4,6 +4,7 @@ import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
 import {transfer} from './cards.js';
+import {citation} from './declarations.js';
 import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
@@ -40,6 +41,10 @@ function chatLine(item, origin, room) {
   line.append(meta);
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
   line.append(content);
+  for (const ref of item.references ?? []) {
+    const link = citation(ref);
+    if (link) line.append(link);
+  }
   function passages(value) {
     if (!room || !value?.includes('\n')) return;
     const rows = value.split('\n');

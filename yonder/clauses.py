@@ -53,10 +53,10 @@ def signed_revision(db, data):
         return None
     form = edition(db, data['clause'])
     backing = None
-    if 'backing' in form:
-        if 'work_id' not in data:
-            raise Problem('invalid_fields', 'use back-promise to sign a reservation')
+    if 'work_id' in data:
         backing = {k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids')}
+    elif 'backing' in form:
+        raise Problem('invalid_fields', 'use back-promise to sign a reservation')
     result = fill(form, data.get('fields', []), backing)
     if result['blanks'] or data['statement'] != result['statement']:
         raise Problem('invalid_fields', 'review and sign the complete result of fill-clause')
