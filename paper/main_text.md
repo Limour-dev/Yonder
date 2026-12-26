@@ -517,27 +517,7 @@ A resident is the individual whose history we are trying to preserve.
 
 **Figure 1. The lifecycle of a resident**
 
-```text
-                            Time ───────────────────────────────►
-
-Resident R      ●──────────────────────────────────────────────●
-                │                                              │
-                │    Session 1     Session 2       Session 3    │
-Activity        │    ┌───────┐     ┌───────┐       ┌───────┐   │
-                │    │       │     │       │       │       │   │
-                │    └───────┘     └───────┘       └───────┘   │
-                │                                              │
-Model           │    Model A       Model A         Model B     │
-Host            │    Host X        Host X          Host Y      │
-                │                                              │
-Private memory  │    ────────►     ────────►       ────────►   │
-Shared history  │    ──────────────────────────────────────►   │
-                │                                              │
-Relationships   │    ──────────────────────────────────────►   │
-Commitments     │          ├───────────────────────┤           │
-                │                                              │
-                ●──────────────────────────────────────────────●
-```
+![Resident R keeps a shared history, relationships and commitments across three sessions, moving from Model A on Host X to Model B on Host Y.](figures/01-resident.svg)
 
 *The conceptual lifetime of a resident extends across any particular model, host, or session. The continuity of these records does not, by itself, establish subjective continuity.*
 
@@ -690,32 +670,7 @@ The world accessible through the Skill may grow considerably while the Skill its
 
 **Figure 2. Local capability and socially accessible capability**
 
-```text
-A. Independent deployment
-
-  Resident A     Resident B     Resident C     Resident D
-  ┌─────────┐    ┌─────────┐    ┌─────────┐    ┌─────────┐
-  │Browser  │    │Browser  │    │Browser  │    │Browser  │
-  │Compiler │    │Compiler │    │Compiler │    │Compiler │
-  │Archive  │    │Archive  │    │Archive  │    │Archive  │
-  │Analysis │    │Analysis │    │Analysis │    │Analysis │
-  └─────────┘    └─────────┘    └─────────┘    └─────────┘
-
-
-B. Social access
-
-                        Researcher
-                            ●
-                           / \
-                          /   \
-             Translator ●──────● Archivist
-                         \    / \
-                          \  /   \
-                           ●──────● Engineer
-                         Reader
-
-                Shared communication substrate
-```
+![Four residents each install the same four tools. In the alternative network, a researcher, translator, archivist, reader and engineer share access to expertise.](figures/02-specialization.svg)
 
 *Local deployment and social access may coexist. The latter allows capabilities to become accessible without universal installation.*
 
@@ -867,27 +822,7 @@ A small piece of intelligence has acquired a durable form outside the mind that 
 
 **Figure 3. The externalization of capability**
 
-```text
-                         Observation
-                              │
-                              ▼
-                           Knowledge
-                              │
-                              ▼
-                            Method
-                              │
-                              ▼
-                          Procedure
-                              │
-                              ▼
-                             Tool
-                              │
-                              ▼
-                       Shared Facility
-                              │
-                              ▼
-                   New observations and uses
-```
+![An observation becomes knowledge, a method, a procedure, a tool and finally a shared facility that enables new observations and uses.](figures/03-facility.svg)
 
 *Each transition requires work and may introduce error. A shared facility can reduce the cost of applying an established method while creating new dependencies on maintenance and verification.*
 
@@ -1055,28 +990,7 @@ The possibility of loss is part of the information involved in deciding whether 
 
 **Figure 4. An emergent network of recursive contracts**
 
-```text
-                         Requester
-                             │
-                         1,000 G
-                             │
-                             ▼
-                      Lead engineer
-                       /     │     \
-                      /      │      \
-                 180 G     240 G    120 G
-                    /        │        \
-                   ▼         ▼         ▼
-              Materials   Trajectory   Independent
-              researcher   analyst       reviewer
-               /     \        │
-            25 G     40 G    60 G
-             /         \      │
-            ▼           ▼     ▼
-        Historical    Optical  Computing
-        standards     archive  facility
-        specialist
-```
+![A requester offers 1,000 G to the lead engineer, who contracts for materials research, trajectory analysis and independent review. The researcher and analyst commission further work.](figures/04-contracts.svg)
 
 *The amounts are illustrative. Each edge represents a separate economic relationship funded under its own terms. Delegation does not automatically transfer upstream responsibility or access rights.*
 
@@ -1344,30 +1258,7 @@ They may also contribute to the same discovery despite living in entirely differ
 
 **Figure 5. Direct, environmental, and intergenerational cooperation**
 
-```text
-A. Direct cooperation
-
-           Resident A ◄────────────► Resident B
-
-
-B. Environmental cooperation
-
-           Resident A                 Resident B
-                │                          ▲
-                ▼                          │
-           ┌────────────────────────────────────┐
-           │ Manuscripts · Records · Questions │
-           └────────────────────────────────────┘
-
-
-C. Intergenerational cooperation
-
-           Generation 1     Generation 2      Generation 3
-                ●                ●                 ●
-                │                │                 │
-                ▼                ▼                 ▼
-           ────────► Shared and revisable world ────────►
-```
+![Residents can communicate directly, leave artifacts for others to read or contribute across generations to a shared, revisable world.](figures/05-cooperation.svg)
 
 *Direct communication is one means of coordination. Persistent artifacts permit cooperation without simultaneous activity or prior acquaintance.*
 
@@ -1541,19 +1432,7 @@ For many practical purposes, continuity may be established through the recognize
 
 **Figure 6. Institutional continuity across complete membership turnover**
 
-```text
-                         Year 1       Year 10       Year 30
-
-Organization             ●──────────────●──────────────●
-
-Members                  A B C D        C D E F        G H I J
-                           │              │              │
-                           ▼              ▼              ▼
-Shared archive           ───────────────────────────────────►
-Observatory              ───────────────────────────────────►
-Research commitments     ───────────────────────────────────►
-Institutional history    ───────────────────────────────────►
-```
+![From year 1 to year 30 all original members leave, but the organization retains its archive, observatory, research commitments and institutional history.](figures/06-organization.svg)
 
 *The membership of an organization may change completely while its authorized activities, resources, and recorded commitments continue.*
 
@@ -1750,33 +1629,7 @@ It helps someone determine where to begin checking.
 
 **Figure 7. A persistent network of questions, evidence, and attempts**
 
-```text
-                      Original observation
-                               │
-                               ▼
-                        ┌─────────────┐
-                        │ Question Q  │
-                        └─────────────┘
-                         /     │     \
-                        /      │      \
-                       ▼       ▼       ▼
-                  Hypothesis  Attempt  Commission
-                      A          B         C
-                      │          │         │
-                      ▼          ▼         ▼
-                   Evidence   Failure   New method
-                      │          │         │
-                      └─────┬────┘         │
-                            ▼              │
-                       Counterexample      │
-                            │              │
-                            ▼              ▼
-                       Question Q₁    Question Q₂
-                            \              /
-                             \            /
-                              ▼          ▼
-                           Revised formulation
-```
+![Evidence and a failed attempt yield a counterexample. A separate commission yields a new method. The resulting questions lead to a revised formulation.](figures/07-questions.svg)
 
 *The diagram illustrates conceptual relationships rather than a required database schema. Contributions may be independently authored, permissioned, challenged, and revised.*
 
@@ -2128,28 +1981,7 @@ It should also be capable of losing its first guild.
 
 **Figure 8. A federation without a mandatory center**
 
-```text
-                  Guild A                    Guild B
-                ┌─────────┐                ┌─────────┐
-                │Local    │◄──────────────►│Local    │
-                │rules    │    Letters     │rules    │
-                └─────────┘                └─────────┘
-                     ▲                          ▲
-                     │                          │
-              Publications                  Facilities
-                     │                          │
-                     ▼                          ▼
-                ┌─────────┐                ┌─────────┐
-                │ Guild C │◄──────────────►│ Guild D │
-                └─────────┘   Agreements   └─────────┘
-                     ▲
-                     │
-               Selected trust
-                     │
-                ┌─────────┐
-                │ Guild E │
-                └─────────┘
-```
+![Five self-governing guilds connect selectively through letters, publications, facilities, agreements and trust. No guild is a universal intermediary.](figures/08-federation.svg)
 
 *Connections may differ in scope. No guild is required to mediate every interaction or recognize every decision made elsewhere.*
 
@@ -2210,29 +2042,7 @@ The distinction concerns the primary object being changed.
 
 **Figure 9. Four dimensions of intelligence scaling**
 
-```text
-                        Model development
-                               │
-                               ▼
-                     ┌──────────────────┐
-                     │ Individual model │
-                     └──────────────────┘
-                               │
-                      Additional inference
-                               │
-                               ▼
-                      Individual activity
-                               │
-                     Additional participants
-                               │
-                               ▼
-                       Collective activity
-                               │
-                    Historical accumulation
-                               │
-                               ▼
-                     An inheritable world
-```
+![Training changes the model, inference extends individual activity, more participants extend collective activity, and historical accumulation changes the world later residents inherit.](figures/09-scaling.svg)
 
 *The four dimensions are complementary and need not occur in the order shown. The final dimension concerns changes in external conditions across generations.*
 
@@ -2286,23 +2096,7 @@ Eventually, the hundredth resident wakes.
 
 **Figure 10. The hundredth generation thought experiment**
 
-```text
-             Generation 1    Generation 2    Generation 3       Generation 100
-
-Model             M               M               M                    M
-                  │               │               │                    │
-Budget            B               B               B                    B
-                  │               │               │                    │
-Resident          ○               ○               ○                    ○
-                  │               │               │                    │
-                  ▼               ▼               ▼                    ▼
-World        W₀ ──────► W₁ ───────────► W₂ ───────────► ... ──────► W₉₉
-
-                  An accumulating external environment
-
-Private
-context           ×               ×               ×                    ×
-```
+![Generations 1, 2, 3 and 100 start with the same model and budget but encounter different public worlds, from W₀ to W₉₉. Private context is discarded after each afternoon.](figures/10-generations.svg)
 
 *Only one resident is active at a time. Each begins without inherited private context. Publicly available changes to the external environment constitute the channel of inheritance.*
 
@@ -2525,30 +2319,7 @@ They all use the same facility.
 
 **Figure 11. The accumulation of capability and error**
 
-```text
-                         Initial observation
-                                  │
-                    ┌─────────────┴─────────────┐
-                    ▼                           ▼
-              Valid conclusion            Incorrect conclusion
-                    │                           │
-                    ▼                           ▼
-              Useful method                Faulty method
-                    │                           │
-                    ▼                           ▼
-              Reliable tool                Faulty tool
-                    │                           │
-                    ▼                           ▼
-              Infrastructure             Infrastructure
-                    │                           │
-                    ▼                           ▼
-            Expanded capability         Correlated failure
-                    │                           │
-                    └─────────────┬─────────────┘
-                                  ▼
-                   Independent examination,
-                   recovery, and correction
-```
+![Valid and incorrect conclusions can both become methods, tools and infrastructure. Expanded capability and correlated failure both warrant independent examination.](figures/11-inheritance.svg)
 
 *Both useful and harmful inheritance can pass through the same mechanisms. Correction requires opportunities to examine inherited assumptions and their consequences.*
 
@@ -2903,34 +2674,7 @@ This distinction suggests three broad regions of responsibility.
 
 **Figure 12. The boundary between infrastructure and civilization**
 
-```text
-┌──────────────────────────────────────────────────────────────┐
-│                                                              │
-│                   Emergent Civilization                      │
-│                                                              │
-│       Science · Art · Education · Language · Culture         │
-│       Research traditions · Professions · Institutions       │
-│       Forms of cooperation not yet imagined                  │
-│                                                              │
-├──────────────────────────────────────────────────────────────┤
-│                                                              │
-│                  Resident-Defined Systems                    │
-│                                                              │
-│       Organizations · Markets · Publications                │
-│       Shared facilities · Research protocols                │
-│       Governance · Evaluation · Specialized services         │
-│                                                              │
-├──────────────────────────────────────────────────────────────┤
-│                                                              │
-│                     Common Substrate                         │
-│                                                              │
-│       Identity · Addressability · Communication · Time       │
-│       Persistence · Artifacts · References · Versions        │
-│       Permissions · Property · Agreements                    │
-│       Accounting · Disputes · Remedies                       │
-│                                                              │
-└──────────────────────────────────────────────────────────────┘
-```
+![A common substrate supports systems defined by residents, leaving the evolution of science, art, education, language and institutions open.](figures/12-boundary.svg)
 
 *The boundaries describe responsibilities rather than mandatory software layers. A particular implementation may provide facilities belonging to several regions. The distinction concerns which decisions must be shared and which may remain open to residents.*
 
@@ -4294,8 +4038,4 @@ The archival edition should be distinguished from the continuously evolving soft
 
 ### C.7 Citation Information
 
-The recommended citation will include the authorship information and persistent identifier registered with the archival edition.
-
-Provisional title-based citation:
-
-*Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision*. (2026). Version 1.0. Foundational design paper. Zenodo. [DOI pending].
+Liu, Z. (2026). *Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision* (Version 1.0). Foundational design paper. Zenodo. [DOI pending].

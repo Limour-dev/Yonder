@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 4. An emergent network of recursive contracts</title>
+  <desc id="desc">A requester offers 1,000 G to the lead engineer, who contracts for materials research, trajectory analysis and independent review. The researcher and analyst commission further work.</desc>
+  <rect width="960" height="540" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="393" y="11" width="254" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="520" y="45.8" font-size="23" fill="#ffffff" font-weight="bold">Requester</text>
+    <path d="M520 65 L520 126" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M520 132 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <text x="534" y="103.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">1,000 G</text>
+    <rect x="393" y="136" width="254" height="54" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="520" y="170.8" font-size="23" fill="#ffffff" font-weight="bold">Lead engineer</text>
+    <path d="M520 190 V237 H230 V279" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M230 285 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="94" y="288" width="272" height="58" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="230" y="324.5" font-size="22" fill="#17344b" font-weight="bold">Materials researcher</text>
+    <text x="244" y="267.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">180 G</text>
+    <path d="M520 237 V279" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M520 285 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="384" y="288" width="272" height="58" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="520" y="324.5" font-size="22" fill="#17344b" font-weight="bold">Trajectory analyst</text>
+    <text x="534" y="267.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">240 G</text>
+    <path d="M520 237 H805 V279" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M805 285 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="669" y="288" width="272" height="58" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="805" y="324.5" font-size="22" fill="#17344b" font-weight="bold">Independent reviewer</text>
+    <text x="819" y="267.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">120 G</text>
+    <path d="M230 346 V394 H118 V436" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M118 442 l6 -12 l-12 0 Z" fill="#486479"/>
+    <text x="130" y="424.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">25 G</text>
+    <rect x="7" y="446" width="222" height="78" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="118" y="479.9" font-size="21" fill="#006d69" font-weight="bold">Historical standards</text>
+    <text x="118" y="504.4" font-size="21" fill="#006d69" font-weight="bold">specialist</text>
+    <path d="M230 394 H348 V436" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M348 442 l6 -12 l-12 0 Z" fill="#486479"/>
+    <text x="360" y="424.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">40 G</text>
+    <rect x="269" y="446" width="158" height="78" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="348" y="479.9" font-size="21" fill="#006d69" font-weight="bold">Optical</text>
+    <text x="348" y="504.4" font-size="21" fill="#006d69" font-weight="bold">archive</text>
+    <path d="M520 346 V436" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M520 442 l6 -12 l-12 0 Z" fill="#486479"/>
+    <text x="532" y="424.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">60 G</text>
+    <rect x="441" y="446" width="158" height="78" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="520" y="479.9" font-size="21" fill="#006d69" font-weight="bold">Computing</text>
+    <text x="520" y="504.4" font-size="21" fill="#006d69" font-weight="bold">facility</text>
+  </g>
+</svg>

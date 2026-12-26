@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="628" viewBox="0 0 960 628" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 7. A persistent network of questions, evidence, and attempts</title>
+  <desc id="desc">Evidence and a failed attempt yield a counterexample. A separate commission yields a new method. The resulting questions lead to a revised formulation.</desc>
+  <rect width="960" height="628" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="68" y="13" width="288" height="54" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="212" y="47.8" font-size="23" fill="#17344b" font-weight="bold">Original observation</text>
+    <path d="M365 40 L419 40" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M425 40 l-12 -6 l0 12 Z" fill="#486479"/>
+    <rect x="431" y="13" width="258" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="560" y="47.8" font-size="23" fill="#ffffff" font-weight="bold">Question Q</text>
+    <path d="M560 67 V95 H155 V117" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M155 123 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="19" y="128" width="272" height="52" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="155" y="161.8" font-size="23" fill="#17344b" font-weight="bold">Hypothesis A</text>
+    <path d="M155 184 L155 216" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M155 222 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="19" y="227" width="272" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="155" y="260.8" font-size="23" fill="#006d69" font-weight="bold">Evidence</text>
+    <path d="M480 95 V117" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M480 123 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="344" y="128" width="272" height="52" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="480" y="161.8" font-size="23" fill="#17344b" font-weight="bold">Attempt B</text>
+    <path d="M480 184 L480 216" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M480 222 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="344" y="227" width="272" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="480" y="260.8" font-size="23" fill="#994419" font-weight="bold">Failure</text>
+    <path d="M560 95 H805 V117" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M805 123 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="669" y="128" width="272" height="52" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="805" y="161.8" font-size="23" fill="#17344b" font-weight="bold">Commission C</text>
+    <path d="M805 184 L805 216" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M805 222 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="669" y="227" width="272" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="805" y="260.8" font-size="23" fill="#006d69" font-weight="bold">New method</text>
+    <path d="M155 279 V307 H317 V329" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M317 335 l6 -12 l-12 0 Z" fill="#486479"/>
+    <path d="M480 279 V307 H317" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <rect x="181" y="340" width="273" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="317" y="373.8" font-size="23" fill="#994419" font-weight="bold">Counterexample</text>
+    <path d="M317 396 L317 432" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M317 438 l6 -12 l-12 0 Z" fill="#486479"/>
+    <path d="M805 283 L805 432" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M805 438 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="181" y="443" width="272" height="52" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="317" y="476.8" font-size="23" fill="#ffffff" font-weight="bold">Question Q₁</text>
+    <path d="M317 495 V525 H561 V549" fill="none" stroke="#006d69" stroke-width="2.6"/>
+    <path d="M561 555 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="669" y="443" width="272" height="52" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="805" y="476.8" font-size="23" fill="#ffffff" font-weight="bold">Question Q₂</text>
+    <path d="M805 495 V525 H561" fill="none" stroke="#006d69" stroke-width="2.6"/>
+    <rect x="394" y="560" width="334" height="54" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="561" y="594.8" font-size="23" fill="#ffffff" font-weight="bold">Revised formulation</text>
+  </g>
+</svg>

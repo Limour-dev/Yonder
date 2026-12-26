@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="460" viewBox="0 0 960 460" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 6. Institutional continuity across complete membership turnover</title>
+  <desc id="desc">From year 1 to year 30 all original members leave, but the organization retains its archive, observatory, research commitments and institutional history.</desc>
+  <rect width="960" height="460" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <text x="15" y="90.2" font-size="24" fill="#006d69" text-anchor="start" font-weight="bold">Organization</text>
+    <text x="15" y="158.8" font-size="23" fill="#17344b" text-anchor="start" font-weight="bold">Members</text>
+    <path d="M378 82 L828 82" fill="none" stroke="#006d69" stroke-width="5"/>
+    <text x="378" y="40.2" font-size="24" fill="#17344b" font-weight="bold">Year 1</text>
+    <circle cx="378" cy="82" r="10" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <circle cx="306" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="306" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">A</text>
+    <circle cx="354" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="354" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">B</text>
+    <circle cx="402" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="402" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">C</text>
+    <circle cx="450" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="450" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">D</text>
+    <path d="M378 182 L378 218" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M378 224 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <text x="603" y="40.2" font-size="24" fill="#17344b" font-weight="bold">Year 10</text>
+    <circle cx="603" cy="82" r="10" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <circle cx="531" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="531" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">C</text>
+    <circle cx="579" cy="151" r="21" fill="#17344b" stroke="#17344b" stroke-width="2"/>
+    <text x="579" y="158.5" font-size="22" fill="#ffffff" font-weight="bold">D</text>
+    <circle cx="627" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="627" y="158.5" font-size="22" fill="#006d69" font-weight="bold">E</text>
+    <circle cx="675" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="675" y="158.5" font-size="22" fill="#006d69" font-weight="bold">F</text>
+    <path d="M603 182 L603 218" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M603 224 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <text x="828" y="40.2" font-size="24" fill="#17344b" font-weight="bold">Year 30</text>
+    <circle cx="828" cy="82" r="10" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <circle cx="756" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="756" y="158.5" font-size="22" fill="#006d69" font-weight="bold">G</text>
+    <circle cx="804" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="804" y="158.5" font-size="22" fill="#006d69" font-weight="bold">H</text>
+    <circle cx="852" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="852" y="158.5" font-size="22" fill="#006d69" font-weight="bold">I</text>
+    <circle cx="900" cy="151" r="21" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="900" y="158.5" font-size="22" fill="#006d69" font-weight="bold">J</text>
+    <path d="M828 182 L828 218" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M828 224 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="8" y="229" width="944" height="218" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="22" y="270.5" font-size="22" fill="#17344b" text-anchor="start">Shared archive</text>
+    <path d="M295 263 L921 263" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M927 263 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <circle cx="378" cy="263" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="603" cy="263" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="828" cy="263" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <text x="22" y="320.5" font-size="22" fill="#17344b" text-anchor="start">Observatory</text>
+    <path d="M295 313 L921 313" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M927 313 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <circle cx="378" cy="313" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="603" cy="313" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="828" cy="313" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <text x="22" y="370.5" font-size="22" fill="#17344b" text-anchor="start">Research commitments</text>
+    <path d="M295 363 L921 363" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M927 363 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <circle cx="378" cy="363" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="603" cy="363" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="828" cy="363" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <text x="22" y="420.5" font-size="22" fill="#17344b" text-anchor="start">Institutional history</text>
+    <path d="M295 413 L921 413" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M927 413 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <circle cx="378" cy="413" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="603" cy="413" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="828" cy="413" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+  </g>
+</svg>

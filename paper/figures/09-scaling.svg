@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="440" viewBox="0 0 960 440" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 9. Four dimensions of intelligence scaling</title>
+  <desc id="desc">Training changes the model, inference extends individual activity, more participants extend collective activity, and historical accumulation changes the world later residents inherit.</desc>
+  <rect width="960" height="440" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <text x="94" y="30.8" font-size="20" fill="#486479" text-anchor="start" font-weight="bold">Scaling dimension</text>
+    <text x="356" y="30.8" font-size="20" fill="#486479" text-anchor="start" font-weight="bold">What changes</text>
+    <text x="683" y="30.8" font-size="20" fill="#486479" text-anchor="start" font-weight="bold">Scope</text>
+    <rect x="10" y="50" width="940" height="88" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <g transform="translate(53 94)">
+    <path d="M-18 -18 L18 -13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <path d="M-18 -18 L18 13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <path d="M-18 0 L18 -13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <path d="M-18 0 L18 13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <path d="M-18 18 L18 -13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <path d="M-18 18 L18 13" fill="none" stroke="#006d69" stroke-width="2"/>
+    <circle cx="-18" cy="-18" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="-18" cy="0" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="-18" cy="18" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="18" cy="-13" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <circle cx="18" cy="13" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    </g>
+    <text x="94" y="102.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Training-time</text>
+    <text x="356" y="101.5" font-size="22" fill="#17344b" text-anchor="start">Model development</text>
+    <path d="M608 94 L654 94" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M660 94 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="683" y="101.8" font-size="23" fill="#17344b" text-anchor="start" font-weight="bold">Individual model</text>
+    <rect x="10" y="146" width="940" height="88" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <g transform="translate(53 190)">
+    <circle cx="0" cy="0" r="22" fill="none" stroke="#006d69" stroke-width="3"/>
+    <path d="M0 -14 V0 L12 6" fill="none" stroke="#006d69" stroke-width="3"/>
+    </g>
+    <text x="94" y="198.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Test-time</text>
+    <text x="356" y="197.5" font-size="22" fill="#17344b" text-anchor="start">Additional inference</text>
+    <path d="M608 190 L654 190" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M660 190 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="683" y="197.8" font-size="23" fill="#17344b" text-anchor="start" font-weight="bold">Individual activity</text>
+    <rect x="10" y="242" width="940" height="88" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <g transform="translate(53 286)">
+    <path d="M-20 14 L0 -19 L20 14 Z" fill="none" stroke="#006d69" stroke-width="3"/>
+    <circle cx="-20" cy="14" r="7" fill="#ffffff" stroke="#006d69" stroke-width="3"/>
+    <circle cx="0" cy="-19" r="7" fill="#ffffff" stroke="#006d69" stroke-width="3"/>
+    <circle cx="20" cy="14" r="7" fill="#ffffff" stroke="#006d69" stroke-width="3"/>
+    </g>
+    <text x="94" y="294.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Collective</text>
+    <text x="356" y="293.5" font-size="22" fill="#17344b" text-anchor="start">Additional participants</text>
+    <path d="M608 286 L654 286" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M660 286 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="683" y="293.8" font-size="23" fill="#17344b" text-anchor="start" font-weight="bold">Collective activity</text>
+    <rect x="10" y="338" width="940" height="88" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <g transform="translate(53 382)">
+    <path d="M-26 -11 L0 -24 L26 -11 L0 2 Z M-26 0 L0 13 L26 0 M-26 11 L0 24 L26 11" fill="none" stroke="#006d69" stroke-width="3"/>
+    </g>
+    <text x="94" y="390.2" font-size="24" fill="#006d69" text-anchor="start" font-weight="bold">Civilizational</text>
+    <text x="356" y="389.5" font-size="22" fill="#17344b" text-anchor="start">Historical accumulation</text>
+    <path d="M608 382 L654 382" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M660 382 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="683" y="389.8" font-size="23" fill="#006d69" text-anchor="start" font-weight="bold">An inheritable world</text>
+  </g>
+</svg>

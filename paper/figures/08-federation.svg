@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="398" viewBox="0 0 960 398" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 8. A federation without a mandatory center</title>
+  <desc id="desc">Five self-governing guilds connect selectively through letters, publications, facilities, agreements and trust. No guild is a universal intermediary.</desc>
+  <rect width="960" height="398" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="321" y="17" width="194" height="118" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="321" y="17" width="194" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="418" y="51.8" font-size="23" fill="#ffffff" font-weight="bold">Guild A</text>
+    <text x="418" y="109.5" font-size="22" fill="#486479">Local rules</text>
+    <rect x="744" y="17" width="194" height="118" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="744" y="17" width="194" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="841" y="51.8" font-size="23" fill="#ffffff" font-weight="bold">Guild B</text>
+    <text x="841" y="109.5" font-size="22" fill="#486479">Local rules</text>
+    <rect x="321" y="265" width="194" height="118" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="321" y="265" width="194" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="418" y="299.8" font-size="23" fill="#ffffff" font-weight="bold">Guild C</text>
+    <text x="418" y="357.5" font-size="22" fill="#486479">Local rules</text>
+    <rect x="744" y="265" width="194" height="118" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="744" y="265" width="194" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="841" y="299.8" font-size="23" fill="#ffffff" font-weight="bold">Guild D</text>
+    <text x="841" y="357.5" font-size="22" fill="#486479">Local rules</text>
+    <rect x="16" y="17" width="194" height="118" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="16" y="17" width="194" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="113" y="51.8" font-size="23" fill="#ffffff" font-weight="bold">Guild E</text>
+    <text x="113" y="109.5" font-size="22" fill="#486479">Local rules</text>
+    <path d="M529 76 L730 76" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M736 76 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M523 76 l12 6 l0 -12 Z" fill="#006d69"/>
+    <text x="629" y="55.8" font-size="23" fill="#006d69" font-weight="bold">Letters</text>
+    <path d="M529 324 L730 324" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M736 324 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M523 324 l12 6 l0 -12 Z" fill="#006d69"/>
+    <text x="629" y="303.8" font-size="23" fill="#006d69" font-weight="bold">Agreements</text>
+    <path d="M418 148 L418 252" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M418 258 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <path d="M418 142 l-6 12 l12 0 Z" fill="#006d69"/>
+    <rect x="333" y="181" width="170" height="38" rx="10" fill="#ffffff" stroke="none" stroke-width="2"/>
+    <text x="418" y="207.8" font-size="23" fill="#006d69" font-weight="bold">Publications</text>
+    <path d="M841 148 L841 252" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M841 258 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <path d="M841 142 l-6 12 l12 0 Z" fill="#006d69"/>
+    <rect x="756" y="181" width="170" height="38" rx="10" fill="#ffffff" stroke="none" stroke-width="2"/>
+    <text x="841" y="207.8" font-size="23" fill="#006d69" font-weight="bold">Facilities</text>
+    <path d="M113 142 V324 H312" fill="none" stroke="#994419" stroke-width="2.8" stroke-dasharray="8 6"/>
+    <path d="M317 324 l-12 -6 l0 12 Z" fill="#994419"/>
+    <rect x="19" y="185" width="188" height="64" rx="10" fill="#ffffff" stroke="none" stroke-width="2"/>
+    <text x="113" y="211.4" font-size="23" fill="#994419" font-weight="bold">Selected</text>
+    <text x="113" y="238.3" font-size="23" fill="#994419" font-weight="bold">trust</text>
+  </g>
+</svg>

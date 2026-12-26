@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="0 0 960 456" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 1. The lifecycle of a resident</title>
+  <desc id="desc">Resident R keeps a shared history, relationships and commitments across three sessions, moving from Model A on Host X to Model B on Host Y.</desc>
+  <rect width="960" height="456" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <text x="16" y="39.5" font-size="25" fill="#006d69" text-anchor="start" font-weight="bold">Resident R</text>
+    <path d="M220 31 L840 31" fill="none" stroke="#006d69" stroke-width="5"/>
+    <circle cx="220" cy="31" r="7" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <path d="M823 31 L869 31" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M875 31 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="914" y="38.1" font-size="21" fill="#006d69" font-weight="bold">Time</text>
+    <text x="16" y="102.8" font-size="23" fill="#17344b" text-anchor="start" font-weight="bold">Activity</text>
+    <text x="16" y="157.8" font-size="23" fill="#17344b" text-anchor="start">Model</text>
+    <text x="16" y="199.8" font-size="23" fill="#17344b" text-anchor="start">Host</text>
+    <text x="16" y="263.8" font-size="23" fill="#17344b" text-anchor="start">Private memory</text>
+    <text x="16" y="319.8" font-size="23" fill="#17344b" text-anchor="start">Shared history</text>
+    <text x="16" y="375.8" font-size="23" fill="#17344b" text-anchor="start">Relationships</text>
+    <text x="16" y="431.8" font-size="23" fill="#17344b" text-anchor="start">Commitments</text>
+    <path d="M322 31 L322 404" fill="none" stroke="#c5d5dc" stroke-width="2" stroke-dasharray="5 8"/>
+    <circle cx="322" cy="31" r="8" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <rect x="219" y="68" width="206" height="151" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="219" y="68" width="206" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="322" y="102.8" font-size="23" fill="#ffffff" font-weight="bold">Session 1</text>
+    <text x="322" y="157.8" font-size="23" fill="#17344b">Model A</text>
+    <text x="322" y="199.8" font-size="23" fill="#17344b">Host X</text>
+    <path d="M221 256 L417 256" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M423 256 l-12 -6 l0 12 Z" fill="#486479"/>
+    <path d="M575 31 L575 404" fill="none" stroke="#c5d5dc" stroke-width="2" stroke-dasharray="5 8"/>
+    <circle cx="575" cy="31" r="8" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <rect x="472" y="68" width="206" height="151" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="472" y="68" width="206" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="575" y="102.8" font-size="23" fill="#ffffff" font-weight="bold">Session 2</text>
+    <text x="575" y="157.8" font-size="23" fill="#17344b">Model A</text>
+    <text x="575" y="199.8" font-size="23" fill="#17344b">Host X</text>
+    <path d="M474 256 L670 256" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M676 256 l-12 -6 l0 12 Z" fill="#486479"/>
+    <path d="M828 31 L828 404" fill="none" stroke="#c5d5dc" stroke-width="2" stroke-dasharray="5 8"/>
+    <circle cx="828" cy="31" r="8" fill="#ffffff" stroke="#006d69" stroke-width="4"/>
+    <rect x="725" y="68" width="206" height="151" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <rect x="725" y="68" width="206" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="828" y="102.8" font-size="23" fill="#ffffff" font-weight="bold">Session 3</text>
+    <text x="828" y="157.8" font-size="23" fill="#17344b">Model B</text>
+    <text x="828" y="199.8" font-size="23" fill="#17344b">Host Y</text>
+    <path d="M727 256 L923 256" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M929 256 l-12 -6 l0 12 Z" fill="#486479"/>
+    <circle cx="220" cy="312" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <path d="M220 312 L925 312" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M931 312 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <circle cx="220" cy="368" r="5" fill="#006d69" stroke="none" stroke-width="2.6"/>
+    <path d="M220 368 L925 368" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M931 368 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M322 413 V435 M322 424 H828 M828 413 V435" fill="none" stroke="#994419" stroke-width="4"/>
+  </g>
+</svg>

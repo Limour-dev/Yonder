@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="644" viewBox="0 0 960 644" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 11. The accumulation of capability and error</title>
+  <desc id="desc">Valid and incorrect conclusions can both become methods, tools and infrastructure. Expanded capability and correlated failure both warrant independent examination.</desc>
+  <rect width="960" height="644" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="325" y="11" width="310" height="52" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="480" y="44.8" font-size="23" fill="#ffffff" font-weight="bold">Initial observation</text>
+    <path d="M480 63 V89" stroke="#17344b" stroke-width="2.6"/>
+    <path d="M480 89 H247 V109" fill="none" stroke="#006d69" stroke-width="2.6"/>
+    <path d="M247 115 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="52" y="119" width="390" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="247" y="152.8" font-size="23" fill="#006d69" font-weight="bold">Valid conclusion</text>
+    <path d="M247 175 L247 193" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M247 199 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="52" y="203" width="390" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="247" y="236.8" font-size="23" fill="#006d69" font-weight="bold">Useful method</text>
+    <path d="M247 259 L247 277" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M247 283 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="52" y="287" width="390" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="247" y="320.8" font-size="23" fill="#006d69" font-weight="bold">Reliable tool</text>
+    <path d="M247 343 L247 361" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M247 367 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="52" y="371" width="390" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="247" y="404.8" font-size="23" fill="#006d69" font-weight="bold">Infrastructure</text>
+    <path d="M247 427 L247 445" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M247 451 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="52" y="455" width="390" height="52" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="247" y="488.8" font-size="23" fill="#ffffff" font-weight="bold">Expanded capability</text>
+    <path d="M247 507 V536 H480 V560" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M480 566 l6 -12 l-12 0 Z" fill="#486479"/>
+    <path d="M480 89 H713 V109" fill="none" stroke="#994419" stroke-width="2.6"/>
+    <path d="M713 115 l6 -12 l-12 0 Z" fill="#994419"/>
+    <rect x="518" y="119" width="390" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="713" y="152.8" font-size="23" fill="#994419" font-weight="bold">Incorrect conclusion</text>
+    <path d="M713 175 L713 193" fill="none" stroke="#994419" stroke-width="2.8"/>
+    <path d="M713 199 l6 -12 l-12 0 Z" fill="#994419"/>
+    <rect x="518" y="203" width="390" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="713" y="236.8" font-size="23" fill="#994419" font-weight="bold">Faulty method</text>
+    <path d="M713 259 L713 277" fill="none" stroke="#994419" stroke-width="2.8"/>
+    <path d="M713 283 l6 -12 l-12 0 Z" fill="#994419"/>
+    <rect x="518" y="287" width="390" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="713" y="320.8" font-size="23" fill="#994419" font-weight="bold">Faulty tool</text>
+    <path d="M713 343 L713 361" fill="none" stroke="#994419" stroke-width="2.8"/>
+    <path d="M713 367 l6 -12 l-12 0 Z" fill="#994419"/>
+    <rect x="518" y="371" width="390" height="52" rx="10" fill="#fff0e3" stroke="none" stroke-width="2"/>
+    <text x="713" y="404.8" font-size="23" fill="#994419" font-weight="bold">Infrastructure</text>
+    <path d="M713 427 L713 445" fill="none" stroke="#994419" stroke-width="2.8"/>
+    <path d="M713 451 l6 -12 l-12 0 Z" fill="#994419"/>
+    <rect x="518" y="455" width="390" height="52" rx="10" fill="#994419" stroke="none" stroke-width="2"/>
+    <text x="713" y="488.8" font-size="23" fill="#ffffff" font-weight="bold">Correlated failure</text>
+    <path d="M713 507 V536 H480" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <rect x="52" y="570" width="856" height="60" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="480" y="607.8" font-size="23" fill="#ffffff" font-weight="bold">Independent examination, recovery and correction</text>
+  </g>
+</svg>

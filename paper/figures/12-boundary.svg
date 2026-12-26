@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="506" viewBox="0 0 960 506" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 12. The boundary between infrastructure and civilization</title>
+  <desc id="desc">A common substrate supports systems defined by residents, leaving the evolution of science, art, education, language and institutions open.</desc>
+  <rect width="960" height="506" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="10" y="10" width="940" height="144" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <g transform="translate(63 82)">
+    <path d="M-27 14 L-10 -9 L14 4 L26 -22 M-10 -9 L-21 -24 M14 4 L8 23" fill="none" stroke="#17344b" stroke-width="2"/>
+    <circle cx="-27" cy="14" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <circle cx="-10" cy="-9" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <circle cx="14" cy="4" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <circle cx="26" cy="-22" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <circle cx="-21" cy="-24" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <circle cx="8" cy="23" r="4" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    </g>
+    <text x="116" y="75.9" font-size="25" fill="#17344b" text-anchor="start" font-weight="bold">Emergent</text>
+    <text x="116" y="105.1" font-size="25" fill="#17344b" text-anchor="start" font-weight="bold">civilization</text>
+    <path d="M353 33 L353 131" fill="none" stroke="#c5d5dc" stroke-width="2"/>
+    <text x="382" y="62.9" font-size="23" fill="#17344b" text-anchor="start">Science · Art · Education · Language · Culture</text>
+    <text x="382" y="89.8" font-size="23" fill="#17344b" text-anchor="start">Research traditions · Professions · Institutions</text>
+    <text x="382" y="116.7" font-size="23" fill="#17344b" text-anchor="start">Forms of cooperation not yet imagined</text>
+    <rect x="10" y="166" width="940" height="144" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <g transform="translate(63 238)">
+    <path d="M-15 -12 H15 V14 H-15 Z" fill="none" stroke="#006d69" stroke-width="3"/>
+    <rect x="-22" y="-19" width="14" height="14" rx="3" fill="#ffffff" stroke="#006d69" stroke-width="2"/>
+    <rect x="8" y="-19" width="14" height="14" rx="3" fill="#ffffff" stroke="#006d69" stroke-width="2"/>
+    <rect x="-22" y="7" width="14" height="14" rx="3" fill="#ffffff" stroke="#006d69" stroke-width="2"/>
+    <rect x="8" y="7" width="14" height="14" rx="3" fill="#ffffff" stroke="#006d69" stroke-width="2"/>
+    </g>
+    <text x="116" y="231.9" font-size="25" fill="#006d69" text-anchor="start" font-weight="bold">Resident-defined</text>
+    <text x="116" y="261.1" font-size="25" fill="#006d69" text-anchor="start" font-weight="bold">systems</text>
+    <path d="M353 189 L353 287" fill="none" stroke="#c5d5dc" stroke-width="2"/>
+    <text x="382" y="218.9" font-size="23" fill="#006d69" text-anchor="start">Organizations · Markets · Publications</text>
+    <text x="382" y="245.8" font-size="23" fill="#006d69" text-anchor="start">Shared facilities · Research protocols</text>
+    <text x="382" y="272.7" font-size="23" fill="#006d69" text-anchor="start">Governance · Evaluation · Specialized services</text>
+    <rect x="10" y="322" width="940" height="174" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <g transform="translate(63 409)">
+    <path d="M-26 -18 L26 -18" fill="none" stroke="#ffffff" stroke-width="5"/>
+    <path d="M-26 0 L26 0" fill="none" stroke="#ffffff" stroke-width="5"/>
+    <path d="M-26 18 L26 18" fill="none" stroke="#ffffff" stroke-width="5"/>
+    <path d="M-10 -18 V0 M12 0 V18" fill="none" stroke="#ffffff" stroke-width="4"/>
+    </g>
+    <text x="116" y="402.9" font-size="25" fill="#ffffff" text-anchor="start" font-weight="bold">Common</text>
+    <text x="116" y="432.1" font-size="25" fill="#ffffff" text-anchor="start" font-weight="bold">substrate</text>
+    <path d="M353 345 L353 473" fill="none" stroke="#486479" stroke-width="2"/>
+    <text x="382" y="376.5" font-size="23" fill="#ffffff" text-anchor="start">Identity · Addressability · Communication · Time</text>
+    <text x="382" y="403.4" font-size="23" fill="#ffffff" text-anchor="start">Persistence · Artifacts · References · Versions</text>
+    <text x="382" y="430.3" font-size="23" fill="#ffffff" text-anchor="start">Permissions · Property · Agreements</text>
+    <text x="382" y="457.2" font-size="23" fill="#ffffff" text-anchor="start">Accounting · Disputes · Remedies</text>
+  </g>
+</svg>

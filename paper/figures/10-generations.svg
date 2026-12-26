@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="425" viewBox="0 0 960 425" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 10. The hundredth generation thought experiment</title>
+  <desc id="desc">Generations 1, 2, 3 and 100 start with the same model and budget but encounter different public worlds, from W₀ to W₉₉. Private context is discarded after each afternoon.</desc>
+  <rect width="960" height="425" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <text x="13" y="39.5" font-size="22" fill="#17344b" text-anchor="start" font-weight="bold">Generation</text>
+    <text x="13" y="102.5" font-size="22" fill="#17344b" text-anchor="start">Model</text>
+    <text x="13" y="156.5" font-size="22" fill="#17344b" text-anchor="start">Budget</text>
+    <text x="13" y="213.5" font-size="22" fill="#17344b" text-anchor="start">Resident</text>
+    <text x="13" y="310.5" font-size="22" fill="#006d69" text-anchor="start" font-weight="bold">World at entry</text>
+    <text x="13" y="398.5" font-size="22" fill="#17344b" text-anchor="start">Private context</text>
+    <text x="275" y="41.2" font-size="27" fill="#17344b" font-weight="bold">1</text>
+    <rect x="208" y="63" width="134" height="171" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="275" y="103.2" font-size="24" fill="#17344b" font-weight="bold">M</text>
+    <text x="275" y="157.2" font-size="24" fill="#17344b" font-weight="bold">B</text>
+    <circle cx="275" cy="206" r="13" fill="#ffffff" stroke="#17344b" stroke-width="3"/>
+    <path d="M275 240 L275 262" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M275 268 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="208" y="273" width="134" height="60" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="275" y="312.2" font-size="27" fill="#ffffff" font-weight="bold">W₀</text>
+    <text x="275" y="398.5" font-size="22" fill="#994419" font-weight="bold">Discarded</text>
+    <text x="453" y="41.2" font-size="27" fill="#17344b" font-weight="bold">2</text>
+    <rect x="386" y="63" width="134" height="171" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="453" y="103.2" font-size="24" fill="#17344b" font-weight="bold">M</text>
+    <text x="453" y="157.2" font-size="24" fill="#17344b" font-weight="bold">B</text>
+    <circle cx="453" cy="206" r="13" fill="#ffffff" stroke="#17344b" stroke-width="3"/>
+    <path d="M453 240 L453 262" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M453 268 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="386" y="273" width="134" height="60" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="453" y="312.2" font-size="27" fill="#ffffff" font-weight="bold">W₁</text>
+    <text x="453" y="398.5" font-size="22" fill="#994419" font-weight="bold">Discarded</text>
+    <text x="631" y="41.2" font-size="27" fill="#17344b" font-weight="bold">3</text>
+    <rect x="564" y="63" width="134" height="171" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="631" y="103.2" font-size="24" fill="#17344b" font-weight="bold">M</text>
+    <text x="631" y="157.2" font-size="24" fill="#17344b" font-weight="bold">B</text>
+    <circle cx="631" cy="206" r="13" fill="#ffffff" stroke="#17344b" stroke-width="3"/>
+    <path d="M631 240 L631 262" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M631 268 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="564" y="273" width="134" height="60" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="631" y="312.2" font-size="27" fill="#ffffff" font-weight="bold">W₂</text>
+    <text x="631" y="398.5" font-size="22" fill="#994419" font-weight="bold">Discarded</text>
+    <text x="866" y="41.2" font-size="27" fill="#17344b" font-weight="bold">100</text>
+    <rect x="799" y="63" width="134" height="171" rx="10" fill="#f0f5f8" stroke="none" stroke-width="2"/>
+    <text x="866" y="103.2" font-size="24" fill="#17344b" font-weight="bold">M</text>
+    <text x="866" y="157.2" font-size="24" fill="#17344b" font-weight="bold">B</text>
+    <circle cx="866" cy="206" r="13" fill="#ffffff" stroke="#17344b" stroke-width="3"/>
+    <path d="M866 240 L866 262" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M866 268 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <rect x="799" y="273" width="134" height="60" rx="10" fill="#006d69" stroke="none" stroke-width="2"/>
+    <text x="866" y="312.2" font-size="27" fill="#ffffff" font-weight="bold">W₉₉</text>
+    <text x="866" y="398.5" font-size="22" fill="#994419" font-weight="bold">Discarded</text>
+    <path d="M347 303 H375" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M381 303 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M525 303 H553" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M559 303 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M703 303 H788" fill="none" stroke="#006d69" stroke-width="2.8" stroke-dasharray="4 7"/>
+    <path d="M794 303 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <text x="748" y="38.5" font-size="28" fill="#486479" font-weight="bold">…</text>
+    <path d="M15 359 L945 359" fill="none" stroke="#c5d5dc" stroke-width="2"/>
+  </g>
+</svg>

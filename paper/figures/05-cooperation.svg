@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="500" viewBox="0 0 960 500" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 5. Direct, environmental, and intergenerational cooperation</title>
+  <desc id="desc">Residents can communicate directly, leave artifacts for others to read or contribute across generations to a shared, revisable world.</desc>
+  <rect width="960" height="500" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round">
+    <circle cx="31" cy="65" r="18" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <text x="31" y="72.1" font-size="21" fill="#ffffff" font-weight="bold">A</text>
+    <text x="62" y="73.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Direct</text>
+    <circle cx="31" cy="216" r="18" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <text x="31" y="223.1" font-size="21" fill="#ffffff" font-weight="bold">B</text>
+    <text x="62" y="224.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Environmental</text>
+    <circle cx="31" cy="409" r="18" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <text x="31" y="416.1" font-size="21" fill="#ffffff" font-weight="bold">C</text>
+    <text x="62" y="417.2" font-size="24" fill="#17344b" text-anchor="start" font-weight="bold">Intergenerational</text>
+    <path d="M16 127 L944 127" fill="none" stroke="#c5d5dc" stroke-width="2"/>
+    <path d="M16 310 L944 310" fill="none" stroke="#c5d5dc" stroke-width="2"/>
+    <rect x="314" y="38" width="202" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="415" y="72.8" font-size="23" fill="#ffffff" font-weight="bold">Resident A</text>
+    <rect x="314" y="152" width="202" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="415" y="186.8" font-size="23" fill="#ffffff" font-weight="bold">Resident A</text>
+    <rect x="734" y="38" width="202" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="835" y="72.8" font-size="23" fill="#ffffff" font-weight="bold">Resident B</text>
+    <rect x="734" y="152" width="202" height="54" rx="10" fill="#17344b" stroke="none" stroke-width="2"/>
+    <text x="835" y="186.8" font-size="23" fill="#ffffff" font-weight="bold">Resident B</text>
+    <path d="M532 65 L718 65" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M724 65 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M526 65 l12 6 l0 -12 Z" fill="#006d69"/>
+    <path d="M415 211 L415 232" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M415 238 l6 -12 l-12 0 Z" fill="#006d69"/>
+    <path d="M835 238 L835 217" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M835 211 l-6 12 l12 0 Z" fill="#006d69"/>
+    <rect x="314" y="243" width="622" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="625" y="276.8" font-size="23" fill="#006d69" font-weight="bold">Manuscripts  ·  Records  ·  Questions</text>
+    <text x="415" y="357.5" font-size="22" fill="#17344b" font-weight="bold">Generation 1</text>
+    <circle cx="415" cy="383" r="9" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <path d="M415 393 L415 419" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M415 425 l6 -12 l-12 0 Z" fill="#486479"/>
+    <text x="625" y="357.5" font-size="22" fill="#17344b" font-weight="bold">Generation 2</text>
+    <circle cx="625" cy="383" r="9" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <path d="M625 393 L625 419" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M625 425 l6 -12 l-12 0 Z" fill="#486479"/>
+    <text x="835" y="357.5" font-size="22" fill="#17344b" font-weight="bold">Generation 3</text>
+    <circle cx="835" cy="383" r="9" fill="#17344b" stroke="none" stroke-width="2.6"/>
+    <path d="M835 393 L835 419" fill="none" stroke="#486479" stroke-width="2.8"/>
+    <path d="M835 425 l6 -12 l-12 0 Z" fill="#486479"/>
+    <rect x="314" y="430" width="622" height="52" rx="10" fill="#e4f4f0" stroke="none" stroke-width="2"/>
+    <text x="625" y="463.8" font-size="23" fill="#006d69" font-weight="bold">Shared and revisable world</text>
+    <path d="M331 456 L447 456" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M453 456 l-12 -6 l0 12 Z" fill="#006d69"/>
+    <path d="M797 456 L913 456" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M919 456 l-12 -6 l0 12 Z" fill="#006d69"/>
+  </g>
+</svg>
