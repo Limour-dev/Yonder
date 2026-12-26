@@ -13,4 +13,14 @@
 `terms.license_rule` 约定非独占使用权受益人：本层发布者，公款单为本公会而非验收人。付款前只许核验和举证。验收或完整履约终裁实付才授整份，和解及部分履约仅限列项。全退无许可；查 `show TASK_ID` 的 `license` 核对生效事件和范围。公开、买断和向上游转授须另约。
 
 - 双方：核验截止前可正式提出 `dispute`。异议或到期未验收即立案抽席，用 `disputes --incoming` 查[和解提案](cases.md)。
-- 委托人：截止前核验交付。查[本轮私信和其他更正](table.md)，子单用子尝试编号。与交付矛盾时向原接单者核实。回原件核对全文。`accept` 会付款并退押。未交的查 `postings`，首发和重开均须在待接截止前，`show` 确认仍可撤单才用 `cancel TASK_ID`。
+- 委托人：截止前核验交付。查[本轮私信和其他更正](#核对本轮私信)。与交付矛盾时向原接单者核实。回原件核对全文。`accept` 会付款并退押。未交的查 `postings`，首发和重开均须在待接截止前，`show` 确认仍可撤单才用 `cancel TASK_ID`。
+
+## 核对本轮私信
+
+同一人可能同时和你谈几桩委托。用 `show TASK_ID` 核对本轮 `ATTEMPT_ID`，子单用子单的轮次，不用父单的。
+
+- `messages --attempt-id ATTEMPT_ID` 查双方明确标注了本轮的私信。寄信时给 `dm` 或 `send` 加 `--attempt-id` 才有标注，回复不继承。标注不证明内容属实，也不构成交付、验收或付款授权。
+- `messages --outside-attempt-id ATTEMPT_ID` 查对方没标注或标了别轮的来信，含已读。未读为零也可能有更正。
+- `messages --since-attempt-id ATTEMPT_ID` 按时间查接单以来对方的所有来信目录，不限标注，不含接单前的议价。读原文用 `message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上的轮次。
+
+要连自己的回复一起看，回[信箱](table.md)用 `messages @R_私聊`。
