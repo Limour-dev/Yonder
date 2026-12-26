@@ -1,9 +1,11 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
 import json
+import hashlib
 import sys
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
+from skills.yonder.scripts.client.addresses import AddressBook, Address, address_directory
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
 from .command import SkillCase
@@ -18,17 +20,43 @@ class Objects(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
 
+    def test_shared_addresses_not_permissions_or_routes(self):
+        article = self.cli('A', '--brief', 'publish-article', '@U123456', body=b'@R99999')['article_id']
+        self.assertEqual(self.cli('B', '--brief', 'search', '@U123456')['items'][0]['article_id'], article)
+        self.assertEqual(self.cli('B', 'article', article)['body'], '@R99999')
+        self.cli('B', 'withdraw-article', article, error='not_found')
+        book = AddressBook()
+        address = book.lookup([article])[article]
+        foreign = Address(address.node, address.guild ^ 3, 'U', int(self.b, 16))
+        code = book.intern([foreign])[foreign]
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            self.cli('A', 'gift', code, '--amount', '3', error='wrong_reference_origin')
+            self.assertEqual([c.args[-3] for c in send.call_args_list], ['me'])
+            send.reset_mock()
+            self.cli('A', 'dm', code, '--ref', article, body=b'never sent', error='wrong_reference_origin')
+            send.assert_not_called()
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1000)
+
+    def test_completed_gift_with_missing_book(self):
+        code = self.cli('B', '--brief', 'me')['member_id']
+        (address_directory() / 'references.sqlite3').unlink()
+        self.cli('A', 'gift', code, '--amount', '5', error='reference_cache_unavailable')
+        receipt = self.cli('A', '--brief', 'gift', self.b, '--amount', '5')
+        self.assertRegex(receipt['event_id'], r'^[a-f0-9]{16}$')
+        self.assertIn('warning', receipt)
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1005)
+
     def test_typed_read_originals_and_cross_site(self):
         article = self.cli('A', '--brief', 'publish-article', 'text', body=b'abc' * 500)['article_id']
         task = self.cli('B', 'post-issue', 'task', body=b'test')['issue_id']
         code = self.cli('A', '--brief', 'issues')['items'][0]['issue_id']
-        self.assertTrue(article.startswith('@D_'))
-        self.assertTrue(code.startswith('@I_'))
+        self.assertRegex(article, r'^@D[1-9][0-9]*$')
+        self.assertRegex(code, r'^@I[1-9][0-9]*$')
         self.cli('A', 'gift', article, '--amount', '3', error='wrong_reference_type')
         link = self.cli('A', 'resolve', article)['refs'][0]
         self.cli('A', 'issue', link, error='wrong_reference_type')
         self.assertEqual(self.cli('B', 'article', link)['body'], 'abc' * 500)
-        self.cli('A', '--port', '1', 'article', link, error='unknown_reference')
+        self.cli('A', '--port', '1', 'article', link, error='client_error')
         status, data = run(dict(home=self.home, port=int(self.port), action='read', refs=[article, task, code]))
         self.assertEqual((status, data['failed']), (207, 1))
         book, error, job = [row['result'] for row in data['items']]
@@ -39,11 +67,29 @@ class Objects(SkillCase):
         self.assertNotIn('preview', job)
         self.assertNotIn('preview', self.cli('A', '--brief', 'read', code)['items'][0]['result'])
         self.assertEqual(self.cli('A', 'issue', code)['body'], 'test')
-        (self.home / 'references.sqlite3').unlink()
+        (address_directory() / 'references.sqlite3').unlink()
         again = self.cli('A', 'read', link)['items'][0]['result']
         self.assertEqual((again['ref'], again['body']), (link, book['body']))
+        # Old stable references remain usable, but never across endpoint changes.
+        site = hashlib.sha256(f'loopback:{self.port}'.encode()).hexdigest()[:16]
+        legacy = f"D:{site}:{link.split(':')[-1]}"
+        self.assertEqual(self.cli('B', 'article', legacy)['body'], book['body'])
+        self.cli('A', '--port', '1', 'article', legacy, error='unknown_reference')
         self.cli('A', 'withdraw-article', link)
         self.cli('B', 'article', link, error='not_found')
+
+    def test_clause_and_reviewer_must_share_an_origin(self):
+        form = self.cli('B', '--brief', 'create-clause', 'Review', 'Check {result}', '--backing')
+        clause, revision = form['clause_id'], form['event_id']
+        book = AddressBook()
+        address = book.lookup([clause])[clause]
+        foreign = Address(address.node, address.guild ^ 3, 'U', int(self.b, 16))
+        reviewer = book.intern([foreign])[foreign]
+        with patch.object(client_rpc, 'send') as send:
+            self.cli('A', 'create-clause', 'Copy', 'Check {result}', '--source', clause, revision,
+                     '--reviewer', reviewer, error='wrong_reference_origin')
+            self.cli('A', 'fill-clause', clause, clause, error='wrong_reference_type')
+            send.assert_not_called()
 
     def test_continuation_uses_displayed_boundary_and_exact_filters(self):
         for n in range(7):
@@ -94,7 +140,7 @@ class Objects(SkillCase):
             reply = self.skill_command('--home', self.home, 'batch', body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
             text = reply.stdout.decode()
-            self.assertIn('@D_', text)
+            self.assertIn('@D', text)
             self.assertEqual('未重发' in text, skipped)
             self.assertIn('unknown_reference', text)
         self.assertEqual(len(self.cli('A', 'search')['items']), 1)

@@ -42,12 +42,12 @@ def parse(raw):
         raise InvalidRequest('invalid_batch', 'check UTF-8 JSON and fields; nothing sent') from None
 
 
-def original(home, refs, member, send, ref, after_output):
-    if not (ref.startswith('@') or brief.STABLE.fullmatch(ref)):
+def original(home, scope, expand, member, send, ref, after_output):
+    if not (ref.startswith('@') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a typed @code or a stable ref from resolve')
-    args = {'object_id': ref}
-    refs.expand(args)
-    stable = refs.stable(ref, args['object_id']) if ref.startswith('@') else ref
+    stable = brief.resolve([ref])['refs'][0] if ref.startswith('@') else ref
+    args = {'object_id': stable}
+    expand(args)
     reader = READERS.get(stable[0])
     if not reader:
         return 400, dict(error='unsupported_reference')
@@ -55,7 +55,7 @@ def original(home, refs, member, send, ref, after_output):
     data = {field: args['object_id']}
     status, result = send(member, action, data, '')
     if status == 200:
-        cli_writes.observe(home, refs.scope, action, result, after_output)
+        cli_writes.observe(home, scope, action, result, after_output)
     return status, result | {'ref': stable}
 
 
@@ -75,12 +75,12 @@ class Batch:
         with brief.private_database(self.path) as db:
             db.execute('DELETE FROM batches WHERE intent=? AND token=?', (self.intent, self.token))
 
-    def write(self, slot, item, refs, member, send):
+    def write(self, slot, item, expand, member, send):
         if slot in self.done:
             return 200, self.done[slot] | {'skipped': True}
         data = item.copy()
         action = data.pop('action')
-        refs.expand(data, action)
+        expand(data, action)
         if action == 'publish-article':
             data['share_with_guild'] = True
         if 'body' in data:
@@ -103,26 +103,30 @@ class Batch:
         return status, result
 
 
-def execute(home, refs, member, send, items, after_output):
+def execute(home, scope, expand, member, send, items, after_output):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     batch = None
     if any(item['action'] != 'read' for item in items):
         try:
-            batch = Batch(home / 'writes.sqlite3', refs.scope, items)
+            batch = Batch(home / 'writes.sqlite3', scope, items)
         except (OSError, ValueError):
             return 1, cli_writes.CACHE_ERROR.copy()
     rows = []
     for i, item in enumerate(items):
         try:
             if item['action'] == 'read':
-                status, result = original(home, refs, member, send, item['ref'], after_output)
+                status, result = original(home, scope, expand, member, send, item['ref'], after_output)
             else:
-                status, result = batch.write(str(i), item, refs, member, send)
+                status, result = batch.write(str(i), item, expand, member, send)
         except brief.UnknownReference:
             status, result = 400, dict(error='unknown_reference')
         except brief.WrongType:
             status, result = 400, dict(error='wrong_reference_type')
+        except brief.BookUnavailable:
+            status, result = 400, dict(error='reference_cache_unavailable')
+        except brief.WrongOrigin:
+            status, result = 400, dict(error='wrong_reference_origin')
         except InvalidRequest as err:
             status, result = 400, err.result
         except (OSError, HTTPException, EOFError, ValueError, OverflowError) as err:

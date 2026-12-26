@@ -590,13 +590,14 @@ def timed_wait(session, home, scope, data, sources, after_output):
     return status, result | receipt
 
 
-def recovery(result, data, refs):
+def recovery(result, data, origin, current):
+    from .brief import References
     if result.get('error') not in ('cursor_lost', 'wait_cache_damaged', 'source_changed'):
         return result
     try:
-        data = refs.shorten(data)
-    except (OSError, ValueError):
-        pass
+        data = References(origin or current()).shorten(data)
+    except (OSError, ValueError, TransportError):
+        pass  # Preserve the original diagnosis when the guild is unreachable.
     checks, options = ['me'], []
     if data['public']:
         checks.append('messages')

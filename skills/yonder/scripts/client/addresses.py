@@ -1,0 +1,206 @@
+"""One append-only address book per trusted user home. No members or endpoints."""
+from contextlib import closing, contextmanager
+import errno
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import stat
+from tempfile import TemporaryDirectory
+from typing import NamedTuple
+
+from .common import ID, hex_id, valid_id
+from .secret_files import private_file
+
+
+class BookUnavailable(OSError):
+    pass
+
+
+class UnknownReference(ValueError):
+    pass
+
+
+class WrongType(ValueError):
+    pass
+
+
+class WrongOrigin(ValueError):
+    pass
+
+
+# A role is not a type: the same member can publish, send and receive.
+ROLES = {
+    'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
+         'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
+         'creator principal maintainer peer inviter voter winner',
+    'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
+    'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',
+    'C': 'discussion', 'L': 'poll',
+    'E': 'event resolution record delivery completion', 'F': 'draft',
+    'X': 'decision lease credential recovery invite report ruling delegation entry budget offer watch',
+}
+TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
+KINDS = ''.join(ROLES)
+CODE = re.compile(r'@([' + KINDS + r'])([1-9][0-9]{0,18})')
+STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
+# Already published references name a particular endpoint, not a portable origin.
+SITE_REF = re.compile(r'([' + KINDS + ']):([0-9a-f]{16}):(' + ID.pattern + ')')
+
+
+def origin_of(reply):
+    pair = reply.get('node_id'), reply.get('guild_id')
+    if all(map(valid_id, pair)):
+        return tuple(int(value, 16) for value in pair)
+    return None
+
+
+class Address(NamedTuple):
+    node: int
+    guild: int
+    kind: str
+    object_id: int
+
+    @property
+    def stable(self):
+        return f'{self.kind}:{hex_id(self.node)}:{hex_id(self.guild)}:{hex_id(self.object_id)}'
+
+    @classmethod
+    def parse(cls, value):
+        match = STABLE.fullmatch(value)
+        if not match or not all(map(valid_id, match.groups()[1:])):
+            raise UnknownReference
+        kind, node, guild, target = match.groups()
+        return cls(int(node, 16), int(guild, 16), kind, int(target, 16))
+
+
+BOOK, OWNER = 'references.sqlite3', 'references.owner'
+SCHEMA = f'''CREATE TABLE refs (
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    node_id INTEGER NOT NULL CHECK(node_id > 0),
+    guild_id INTEGER NOT NULL CHECK(guild_id > 0),
+    kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{KINDS}',kind)>0),
+    object_id INTEGER NOT NULL CHECK(object_id > 0),
+    UNIQUE(node_id, guild_id, kind, object_id)
+) STRICT;
+CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
+CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'permanent address'); END;
+CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
+CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
+
+
+def address_directory():
+    # Independent of the selected key, --home, project and working directory.
+    root = Path.home()
+    if not root.is_absolute():
+        raise OSError('expected an absolute user home')
+    return root / '.local' / 'share' / 'yonder' / 'addresses'
+
+
+@contextmanager
+def connect(root):
+    for path in (root, root / BOOK, root / OWNER):
+        info = path.lstat()
+        expected = stat.S_ISDIR if path == root else stat.S_ISREG
+        if not expected(info.st_mode) or (os.name == 'posix' and (info.st_uid != os.geteuid() or info.st_mode & 0o077)):
+            raise OSError('expected private address book')
+    # Neither open may create a missing file. Rollback journals make changes to
+    # both files atomic (including recovery after an interrupted allocation).
+    with closing(sqlite3.connect((root / BOOK).as_uri() + '?mode=rw', uri=True)) as db, db:
+        db.execute('ATTACH ? AS guard', ((root / OWNER).as_uri() + '?mode=rw',))
+        yield db
+
+
+def initialize(root):
+    root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # Publish both files at once, never a half-initialized database.
+    with TemporaryDirectory(dir=root.parent) as tmp:
+        stage = Path(tmp)
+        for name in (BOOK, OWNER):
+            private_file(stage / name).close()
+        with connect(stage) as db:
+            db.executescript(SCHEMA)
+            tag = secrets.token_bytes(16)
+            db.execute('INSERT INTO identity VALUES (?)', (tag,))
+            db.execute('INSERT INTO guard.owner VALUES (?,0)', (tag,))
+        try:
+            stage.rename(root)
+        except OSError as exc:
+            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+                raise
+
+
+def begin(db, *, writing=False):
+    db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
+    rows = db.execute('''SELECT i.tag, g.tag, g.high, coalesce((SELECT max(number) FROM refs),0),
+                         coalesce((SELECT seq FROM sqlite_sequence WHERE name='refs'),0)
+                         FROM identity i, guard.owner g''').fetchall()
+    if len(rows) != 1:
+        raise OSError('invalid address book')
+    tag, expected, high, last, sequence = rows[0]
+    if tag != expected or high != last or last != sequence:
+        raise OSError('mismatched or rolled-back address book')
+
+
+class AddressBook:
+    @contextmanager
+    def database(self, *, create=False):
+        try:
+            root = address_directory()
+            try:
+                root.lstat()
+            except FileNotFoundError:
+                if not create:
+                    raise UnknownReference
+                initialize(root)
+            with connect(root) as db:
+                begin(db)
+                yield db
+        except (OSError, sqlite3.Error, RuntimeError) as exc:
+            raise BookUnavailable('address book unavailable') from exc
+
+    def lookup(self, codes):
+        numbers = {}
+        for code in codes:
+            match = CODE.fullmatch(code)
+            if not match or (number := int(match[2])) >= 2**63:
+                raise UnknownReference
+            numbers[code] = number
+        if not numbers:
+            return {}
+        result = {}
+        with self.database() as db:
+            for code, number in numbers.items():
+                row = db.execute('SELECT node_id,guild_id,kind,object_id FROM refs WHERE number=?', (number,)).fetchone()
+                if not row or row[2] != code[1] or min(row[0], row[1], row[3]) <= 0:
+                    raise UnknownReference
+                result[code] = Address(*row)
+        return result
+
+    def intern(self, addresses):
+        missing = dict.fromkeys(addresses)
+        result = {}
+        if not missing:
+            return result
+        with self.database(create=True) as db:
+            for writing in (False, True):
+                if writing:
+                    db.commit()
+                    begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
+                for address in list(missing):
+                    row = db.execute('''SELECT number FROM refs WHERE node_id=? AND guild_id=?
+                                        AND kind=? AND object_id=?''', address).fetchone()
+                    if row:
+                        number, = row
+                    elif writing:
+                        number = db.execute('INSERT INTO refs VALUES (NULL,?,?,?,?)', address).lastrowid
+                    else:
+                        continue
+                    result[address] = f'@{address.kind}{number}'
+                    del missing[address]
+                if not missing:
+                    if writing:
+                        db.execute('UPDATE guard.owner SET high=(SELECT max(number) FROM refs)')
+                    break
+        return result

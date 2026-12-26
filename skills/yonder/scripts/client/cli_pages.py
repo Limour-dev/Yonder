@@ -1,9 +1,65 @@
 """Paginated CLI queries, opaque continuations and filters."""
 
 import argparse
+from contextlib import contextmanager
+import hashlib
+import json
 
 from .api_generated import PAGE_LIMIT
-from .common import ARTICLE_RELATIONS, DISCUSSION
+from .brief import private_database
+from .common import ARTICLE_RELATIONS, DISCUSSION, encode
+
+
+class NoNextPage(ValueError):
+    pass
+
+
+class Pages:
+    def __init__(self, home, scope):
+        self.path = home / 'references.sqlite3'  # Keep existing private continuations; never consult refs_v2.
+        self.scope = scope
+
+    @contextmanager
+    def database(self):
+        with private_database(self.path) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS pages (query BLOB PRIMARY KEY, cursor BLOB)')
+            yield db
+
+    def page(self, action, data, after_output):
+        """Bind continuation to all expanded filters. Don't store the query itself."""
+        resume = data.pop('continue_page', False)
+        filters = {k: v for k, v in data.items() if k != 'before'}
+        query = hashlib.sha256(self.scope + encode([action, filters])).digest()
+        if resume:
+            with self.database() as db:
+                row = db.execute('SELECT cursor FROM pages WHERE query=?', (query,)).fetchone()
+                if not row:
+                    raise NoNextPage
+                data['before'] = json.loads(row[0])
+
+        def remember(cursor):
+            def save():
+                try:
+                    with self.database() as db:
+                        db.execute('BEGIN IMMEDIATE')
+                        if resume:
+                            # Another process may already have advanced past this page.
+                            if not db.execute('DELETE FROM pages WHERE query=? AND cursor=?',
+                                              (query, encode(data['before']))).rowcount:
+                                return
+                        else:
+                            db.execute('DELETE FROM pages WHERE query=?', (query,))
+                        if cursor:
+                            db.execute('INSERT INTO pages VALUES (?,?)', (query, encode(cursor)))
+                            db.execute('''DELETE FROM pages WHERE rowid <= (
+                                SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 32)''')
+                except OSError:
+                    pass  # next_before remains usable manually.
+            if after_output is None:
+                save()
+            else:
+                after_output.append(save)
+        return remember
 
 
 def page_limit(value):

@@ -35,7 +35,7 @@ PLACES = {
                             ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
         'progress': '从标准输入更新私聊便条（1–280 字）。只保留最新一张，最多五分钟。本人再发信或节点重启即失效。不进信箱、不唤醒。',
         'sheet': '本机私有临时草稿，宿主可读，不投递。--save 从标准输入覆盖；不加选项查看；--clear 清除。',
-        'wait': '等回信 wait --room @R_…；收到信或新进度即返回，原命令续等，不唤醒对方。\n'
+        'wait': '等回信 wait --room @R2；收到信或新进度即返回，原命令续等，不唤醒对方。\n'
                 '默认自适应，宿主提供累计预算时自动记账。余量不足一秒只查收。另留网络和收信时间。\n'
                 '普通 --room 从最早未读取一页全文，成功输出后自动标读。超时不代表离线或拒绝，查 inbox 和历史。\n'
                 '--public、--space 首次从当前开始，只通知。--events-only、--reply-to、--reset 也不取信、不标读。\n'
@@ -59,7 +59,7 @@ PLACES = {
         'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
-        'dm': "只要收件人和正文：printf '%s' '明天见。' | yonder dm @U_…。服务端能读明文。需要回信时看 help wait。",
+        'dm': "只要收件人和正文：printf '%s' '明天见。' | yonder dm @U1。服务端能读明文。需要回信时看 help wait。",
         'send': '写给会话里的所有人，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
@@ -207,7 +207,7 @@ PLACES = {
     'seals': ('短码与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄', '短码区分大小写。指纹须独立核实。',
                             ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
         'doctor': '只查本机选中路径、来源和权限，不读密钥、不联网、不修复。路径勿外传。',
-        'resolve': '离线展开本机短码，大小写有别。换身份、换公会或重建缓存后，别照抄旧码。',
+        'resolve': '离线展开本机短码（如 @D5），跨端传递用返回的稳定引用。无需私钥，不授予权限。',
         'seal': '用核实过的收件公钥在本地封好失败笔记。用完整轮次编号，留存新密文文件和摘要。',
         'open': '从标准输入读取已保存的密文页，仅在本地拆封。',
         'verify-key': '离线核验节点或收件公钥，不新建文件。指纹须另行核实。',
@@ -236,7 +236,7 @@ LEGEND = '''地图背面 · 随身物件
                  普通写入默认本机接续，见 references/seals.md。
 
   事项与承诺  help board    完整编号与跨端引用  resolve @码
-  短码对应当前身份和连接地址，区分大小写。'''
+  短码区分大小写。同一地址簿可跨居民使用，示例请换成实际码。'''
 
 
 SOURCES = {
@@ -410,7 +410,7 @@ class GuildParser(argparse.ArgumentParser):
         index = next(i for i, arg in enumerate(argv) if arg.partition('=')[0] == flag)
         value = argv[index].partition('=')[2] or next(iter(argv[index+1:]), '')
         example = words(option)
-        if option.nargs != 0 and re.fullmatch(r'[0-9]{1,9}|@[A-Z]_[\w-]{4,44}', value):
+        if option.nargs != 0 and re.fullmatch(r'[0-9]{1,9}|@[A-Z][1-9][0-9]{0,18}', value):
             example = f'{flag} {value}'
         syntax = re.sub(r' \[\w+\]', '', page.syntax().removeprefix('yonder '))
         parts = [example, syntax]

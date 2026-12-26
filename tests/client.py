@@ -35,6 +35,7 @@ class ClientCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        self.enterContext(patch.dict(os.environ, HOME=str(self.root)))  # Isolate the user-wide address book too.
         self.guild = self.root / 'guild'
         self.server = None
         self.addCleanup(self.stop)

@@ -19,6 +19,13 @@ def mode_of(path):
         return None
 
 
+def private_scope(member, endpoint):
+    # Keep continuations, observations, retries, and wait positions bound to
+    # the same recipient across signing rotations. Never used for addressing.
+    public = member.recipient.public_key().public_bytes_raw()
+    return hashlib.sha256(public + endpoint.encode()).digest()
+
+
 def default_member_key():
     # A broken link is an error, not an absent key.
     local = Path.cwd() / '.yonder' / 'member.key'

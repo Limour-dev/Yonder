@@ -48,8 +48,8 @@ wake_events = ["room:{room}:message"]
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)
-                self.assertIn('私信 @R_', prompt)
-                code, = [w for w in prompt.split() if w.startswith('@M_')]
+                self.assertIn('私信 @R', prompt)
+                code, = [w for w in prompt.split() if w.startswith('@M')]
                 self.assertEqual(self.cli(b, 'resolve', code)['ids'], [expected])
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)
                 body, = [line.removeprefix('    │ ') for line in prompt.splitlines() if line.startswith('    │ ')]

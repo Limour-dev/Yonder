@@ -11,7 +11,7 @@ from tempfile import TemporaryFile
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from .client_paths import MemberPaths, StateConflict
+from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
 from .identity import Member, b64
@@ -84,9 +84,21 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
         return execute(data.copy(), view, after_output, text_output, resources)
     except cli_request.InvalidRequest as err:
         return 400, err.result
+    except brief.BookUnavailable:
+        return 400, {'error': 'reference_cache_unavailable', 'hint': '请检查并恢复本机地址簿；不要删除或重建。'}
+    except cli_pages.NoNextPage:
+        return 400, {'error': 'no_next_page', 'hint': '没有相同条件的续页。保持筛选和 --limit 不变，或去掉 --next 从头查询。'}
+    except brief.WrongType:
+        return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from the listing'}
+    except brief.WrongOrigin:
+        return 400, {'error': 'wrong_reference_origin', 'hint': '核对公会与当前身份；一次操作只能引用同一公会。'}
+    except brief.UnknownReference:
+        return 400, {'error': 'unknown_reference', 'hint': 'refresh via inbox, messages, people or issues; never copy IDs from body text'}
 
 
 def execute(data, view, after_output, text_output, resources):
+    if data['action'] == 'resolve':
+        return 200, brief.resolve(data['object_ids'])
     business, compact = view == 'scene', view == 'brief'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
@@ -102,6 +114,27 @@ def execute(data, view, after_output, text_output, resources):
         return memory_client.generate(data['secret'])
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
+    target = brief.Target()
+    if action == 'write-draft' and 'citations' in data:
+        data['citations'] = cli_request.draft_citations(data['citations'], target)
+    if action == 'publish-article':
+        for link in data.pop('sources', ()):
+            target.expand(link, action)
+            field = 'draft_sources' if 'draft_id' in link else 'citations'
+            data.setdefault(field, []).append(link)
+    for code in data.pop('ref', ()):
+        kind = code[1:2] if code.startswith('@') else code[:1]
+        field = {'M': 'message_id', 'U': 'member_id', 'D': 'article_id'}.get(kind)
+        if not field:
+            raise brief.WrongType
+        ref = {field: code}
+        target.expand(ref, action)
+        data.setdefault('references', []).append(ref)
+    cli_tasks.prepare(action, data)
+    for field in ('source', 'clause', 'backing'):
+        if isinstance(data.get(field), dict):
+            target.expand(data[field], 'clause')
+    target.expand(data, action)
     member = paths.load()
     if action == 'pin-node':
         if not member or 'node_public_key' not in member.connection:
@@ -127,12 +160,25 @@ def execute(data, view, after_output, text_output, resources):
                 data.setdefault('chat_limit', 0)
         return client_rpc.send(port, origin, public, identity, action, data, key, **options)
 
+    def current_origin():
+        # A matching URL is not sufficient: the server behind it may have changed.
+        status, identity = send(member, 'me', {}, '')
+        if status != 200:
+            raise brief.WrongOrigin
+        return brief.origin_of(identity)
+
     if member:
-        refs = brief.References(home, member, endpoint)
+        scope = private_scope(member, endpoint)
         if action in ('read', 'batch'):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
-            status, result = cli_objects.execute(home, refs, member, send, items, after_output)
+
+            def expand_slot(args, name=None):
+                slot = brief.Target()
+                slot.expand(args, name)
+                slot.check(endpoint, current_origin)
+
+            status, result = cli_objects.execute(home, scope, expand_slot, member, send, items, after_output)
             if business and status in (200, 207):
                 for entry in result['items']:
                     if entry['status'] != 200:
@@ -142,43 +188,12 @@ def execute(data, view, after_output, text_output, resources):
                     if name == 'read':
                         name = cli_objects.READERS[original['ref'][0]][0]
                     entry['command'] = name
+                    refs = brief.References(brief.origin_of(original))
                     entry['result'] = refs.render(name, original, business=True)
             return status, result
-        codes = data.get('object_ids')
-        try:
-            if action == 'write-draft' and 'citations' in data:
-                data['citations'] = cli_request.draft_citations(data['citations'], refs)
-            if action == 'publish-article':
-                for link in data.pop('sources', ()):
-                    refs.expand(link, action)
-                    field = 'draft_sources' if 'draft_id' in link else 'citations'
-                    data.setdefault(field, []).append(link)
-            for code in data.pop('ref', ()):
-                kind = code[1:2] if code.startswith('@') else code[:1]
-                field = {'M': 'message_id', 'U': 'member_id', 'D': 'article_id'}.get(kind)
-                if not field:
-                    raise brief.WrongType
-                ref = {field: code}
-                refs.expand(ref, action)
-                data.setdefault('references', []).append(ref)
-            cli_tasks.prepare(action, data)
-            for field in ('source', 'clause', 'backing'):
-                if isinstance(data.get(field), dict):
-                    refs.expand(data[field], 'clause')
-            refs.expand(data, action)
-            if 'before' in data and (action != 'recall' or not data.get('memory_id')):
-                page = refs.page(action, data, after_output)
-        except brief.NoNextPage:
-            return 400, {'error': 'no_next_page', 'hint': '没有相同条件的续页。保持筛选和 --limit 不变，或去掉 --next 从头查询。'}
-        except brief.WrongType:
-            return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from inbox, messages, people or list'}
-        except brief.UnknownReference:
-            return 400, {'error': 'unknown_reference', 'hint': 'check me and origin; refresh via inbox, messages, people or list; never copy IDs from body text'}
-        except OSError:
-            return 400, {'error': 'reference_cache_unavailable', 'hint': 'check private cache or use full IDs'}
-        if action == 'resolve':
-            ids = data['object_ids']
-            return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
+        target.check(endpoint, current_origin)
+        if 'before' in data and (action != 'recall' or not data.get('memory_id')):
+            page = cli_pages.Pages(home, scope).page(action, data, after_output)
 
 
     if action == 'relay':
@@ -194,6 +209,7 @@ def execute(data, view, after_output, text_output, resources):
 
     def finish(reply):
         status, result = reply
+        refs = brief.References(brief.origin_of(result) or target.origin)
         if status == 200 and action == 'wake':
             if delivery is not None or 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
                 if not cli_credentials.verify_trigger(home, result, delivery, member, send):
@@ -201,29 +217,29 @@ def execute(data, view, after_output, text_output, resources):
             if check:
                 if not result.get('delivery_verified'):
                     return 403, dict(error='wake_owner_mismatch', hint='未核实本轮投递，停止处理。')
-                return status, dict(delivery_verified=True, **wait_client.available(home, refs.scope))
+                return status, dict(delivery_verified=True, **wait_client.available(home, scope))
             if view == 'resident':
                 # Shorten the presentation only. The supervisor compares the original routing fields.
                 routes = ('guild_id', 'member_id', 'node_id')
                 return status, refs.shorten({k: v for k, v in result.items() if k not in routes}) | {
                     k: result[k] for k in routes}
             if business:
-                rooms = desk.bookmarks(home, refs.scope)
+                rooms = desk.bookmarks(home, scope)
                 if rooms is None:
                     result['sheet_error'] = True
                 elif rooms:
                     result['sheet_room_ids'] = rooms
         if status == 200 and business and action in ('wake', 'dm'):
-            result.update(wait_client.available(home, refs.scope))
+            result.update(wait_client.available(home, scope))
         if status == 200 and action == 'inbox' and business:
-            wait_client.describe(home, refs.scope, result['items'])
+            wait_client.describe(home, scope, result['items'])
         if status == 200 and business and action == 'me':
             return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
         if status == 200 and action == 'me' and (delivery is not None or any(
                 k in os.environ for k in ('YONDER_DELIVERY', 'YONDER_EXPECTED_OWNER'))):
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
-            cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
+            cli_writes.observe(home, scope, action, result, after_output, compact=compact)
         if status == 200 and 'context' in result and not business:
             return status, result | {'context': refs.unread_detail(result['context'])}
         if (business or compact) and status == 200:
@@ -242,7 +258,7 @@ def execute(data, view, after_output, text_output, resources):
         if not member:
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
-                                        scope=refs.scope, after_output=after_output))
+                                        scope=scope, after_output=after_output))
     if key is not None:
         key = cli_request.retry_key(action, data, key)
     after_join = None
@@ -265,7 +281,7 @@ def execute(data, view, after_output, text_output, resources):
         if public:
             settings['node_public_key'] = b64(public.public_bytes_raw())
         member = cli_credentials.register(paths, member, settings, lock)
-        refs = brief.References(home, member, endpoint)
+        scope = private_scope(member, endpoint)
         key = 'join'
         if after_join is not None:
             status, result = send(member, action, data, key)
@@ -291,7 +307,7 @@ def execute(data, view, after_output, text_output, resources):
             reply['room_id'] = data['room_id']
         return finish((status, reply))
     if action == 'sheet':
-        reply = desk.sheet(home, refs.scope, data, sys.stdin.buffer)
+        reply = desk.sheet(home, scope, data, sys.stdin.buffer)
         if text_output is not None and reply[0] == 200:
             return export_text(reply[1], text_output)
         return finish(reply)
@@ -348,12 +364,12 @@ def execute(data, view, after_output, text_output, resources):
         if data.get('ciphertext_sha256') is not None:
             with TemporaryFile() as source:
                 cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
-                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
+                return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output, source))
         data.pop('ciphertext_sha256', None)
         if action in ORIGINAL_WRITES and raw and len(raw) > BLOCK:
             with TemporaryFile() as source:
                 cli_writes.spool(source, raw, sys.stdin.buffer, data)
-                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
+                return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output, source))
         data = cli_request.payload(action, data, raw)
     except cli_request.InvalidRequest as err:
         if action == 'send':
@@ -386,9 +402,9 @@ def execute(data, view, after_output, text_output, resources):
                 resources.enter_context(wait_client.foreground(home, room))
         session = wait_client.WaitSession(member, port, origin, public)
         callbacks = [] if after_output is None else after_output
-        status, result = wait_client.wait(session, home, refs.scope, data, callbacks)
+        status, result = wait_client.wait(session, home, scope, data, callbacks)
         if status != 200:
-            return status, wait_client.recovery(result, data, refs)
+            return status, wait_client.recovery(result, data, target.origin, current_origin)
         if wait_client.reads_rooms(data):
             for event in result['events']:
                 if event['kind'] not in ('dm', 'group'):
@@ -413,7 +429,7 @@ def execute(data, view, after_output, text_output, resources):
                 commit()
         return finish((status, result))
     if action in COMMAND_WRITES:
-        return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
+        return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output))
     previews = ('messages', 'space-messages', 'discussion')
     if compact:
         previews += ('reports', 'restrictions')
