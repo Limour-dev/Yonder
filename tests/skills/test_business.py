@@ -95,6 +95,8 @@ class Business(SkillCase):
         self.assertEqual(detail['body'], correction.decode())
         self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
         end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
+        self.assertEqual(len(call('B', 'messages', inbox)['items']), 3)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
         self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])
@@ -134,7 +136,8 @@ class Business(SkillCase):
         self.assertIn('why?', self.view(*query, '--next'))
         self.assertIn('no_next_page', self.view(*query[:-1], '2', '--next', failed=True))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
-        end = self.view('send', '--reply-to', report, '--resolve-through', answer['message_id'], body=b'thanks')
+        end = self.view('send', '--reply-to', report, '--resolve-through', answer['message_id'],
+                        body=b'Final report updated: Beta confirmed, cause unknown.')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.assertIn('回看话题 messages --thread @M_', end)
         self.assertNotIn('wait --room', end)
