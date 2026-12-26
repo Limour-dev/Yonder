@@ -19,6 +19,9 @@ class Commons(GuildTest):
         self.assertFalse({'post', 'take', 'submit', 'delegate', 'jury', 'vote', 'post-bounty'} & OPERATIONS.keys())
         self.assertEqual(self.read(self.b, 'lobby')['issues']['items'][0]['issue_id'], self.issue)
         self.call(self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
+        notice = self.read(self.a, 'issues')['items'][0]
+        self.assertEqual(notice['last_comment_at'], self.read(self.a, 'issue-comments', **self.notice)['items'][0]['created_at'])
+        self.assertFalse(notice['has_promises'])
         self.reject('forbidden', self.b, 'close-issue', self.notice)
         self.call(self.a, 'close-issue', self.notice)
         self.assertFalse(self.read(self.b, 'issues')['items'])
@@ -56,9 +59,42 @@ class Commons(GuildTest):
         self.assertEqual(self.read(self.a, 'promise', promise_id=p['promise_id'])['statement'], args['statement'])
         self.assert_ledger(2000)
 
+    def test_specialize_reservation_without_authorizing_payment(self):
+        base = dict(title='Review grant', template='Check {result}', backing=dict(duration_seconds=300))
+        parent = self.call(self.b, 'create-clause', base)['clause_id']
+        edition = dict(clause_id=parent, revision_id=parent)
+        partial = self.read(self.a, 'fill-clause', **edition, fields=[], backing=dict(reviewer_ids=[self.alice]))
+        self.assertEqual(partial['backing'], dict(duration_seconds=300, reviewer_ids=[self.alice]))
+        copy = dict(title='My grant', template=partial['statement'], backing=partial['backing'], source=edition)
+        child = self.call(self.a, 'create-clause', copy)['clause_id']
+        ref = dict(clause_id=child, revision_id=child)
+        self.call(self.b, 'delete-clause', edition)
+        self.assertEqual(self.read(self.b, 'clauses')['items'][0]['backing'], partial['backing'])
+        fields = [dict(name='result', value='timings')]
+        preview = self.read(self.a, 'fill-clause', **ref, fields=fields, backing=dict(amount_g=25))
+        signature = dict(clause=ref, fields=fields, statement=preview['statement'])
+        self.reject('invalid_fields', self.a, 'make-promise', signature)
+        work = self.call(self.b, 'make-promise', dict(statement='Time both indexes'))['promise_id']
+        request = signature | preview['backing'] | dict(work_id=work, recipient_id=self.bob)
+        for change in (dict(reviewer_ids=[self.bob]), dict(duration_seconds=1), dict(statement='Something else')):
+            self.reject('invalid_fields', self.a, 'back-promise', request | change)
+        self.assert_assets(self.a, 1000, giftable=900)
+        signed = self.call(self.a, 'back-promise', request)
+        self.call(self.a, 'edit-clause', ref | dict(title='Free', template='No payment'))
+        self.assertNotIn('backing', self.read(self.a, 'clause', clause_id=child))
+        self.assertEqual(self.call(self.a, 'back-promise', request), signed)
+        guarantee = self.read(self.b, 'promise', promise_id=signed['promise_id'])['guarantee']
+        self.assertEqual({k: guarantee[k] for k in preview['backing']}, preview['backing'])
+        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25, giftable=875)
+        self.assert_ledger(2000)
+
     def test_shared_delivery_and_explicit_scope(self):
         david = self.call(self.c, 'join', self.invitation())['member_id']
         work = self.call(self.b, 'make-promise', self.notice | dict(statement='Build index'))['promise_id']
+        self.assertTrue(self.read(self.a, 'issue', **self.notice)['has_promises'])
+        self.call(self.b, 'detach-promise', self.notice | dict(promise_id=work))
+        self.assertFalse(self.read(self.a, 'issue', **self.notice)['has_promises'])
+        self.assertEqual(self.read(self.a, 'promise', promise_id=work)['subject_issue_id'], self.issue)
         terms = dict(statement='passes tests', amount_g=100, work_id=work, recipient_id=self.bob,
                      reviewer_ids=[david], duration_seconds=60)
         ref = self.call(self.a, 'back-promise', terms)['promise_id']

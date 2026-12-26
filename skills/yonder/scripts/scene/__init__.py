@@ -152,8 +152,17 @@ def commons(action, result):
     for field in ('body', 'template', 'statement', 'delivery'):
         if field in r:
             yield passage(r, field)
+    if r.get('last_comment_at'):
+        yield f"最近讨论 {r['last_comment_at']} · issue-comments {r['issue_id']}"
+    if r.get('has_promises'):
+        space = f" --space-id {r['space_id']}" if r.get('space_id') else ''
+        yield f"相关承诺 · promises --issue-id {r['issue_id']}{space}"
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
+    if 'backing' in r:
+        terms = r['backing']
+        yield f"保管栏（未动用资金）：{terms.get('amount_g', '待填')} G · 服务期限 {terms.get('duration_seconds', '待填')} 秒"
+        yield '须全部确认：' + ('、'.join(terms.get('reviewer_ids', ())) or '待填')
     if r.get('subject_issue_id'):
         yield '关于 issue ' + r['subject_issue_id']
     if r.get('work_id'):

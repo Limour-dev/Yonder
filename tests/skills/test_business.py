@@ -53,8 +53,13 @@ class Business(SkillCase):
         self.home = self.root / 'A'
         text = self.view('promises', '--issue-id', issue)
         work = code('V', text)
+        grant = code('H', self.view('create-clause', 'Grant', 'Review', '--duration-seconds', '3600', '--reviewer', owner))
+        edition = code('E', self.view('clause', grant))
+        preview = self.view('fill-clause', grant, edition, '--amount', '10')
+        self.assertIn(owner, preview)
+        self.assertIn('3600', preview)
         pledge = code('V', self.view('back-promise', work, code('U', text), 'Review', '--amount', '10',
-                                     '--duration-seconds', '3600', '--reviewer', owner))
+                                     '--duration-seconds', '3600', '--reviewer', owner, '--clause', grant, edition))
         result = self.view('promise', work)
         self.assertIn('Results', result)
         self.assertIn(pledge, self.view('confirm-delivery', code('E', result), pledge))

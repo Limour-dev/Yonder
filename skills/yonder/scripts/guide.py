@@ -253,9 +253,11 @@ SOURCES = {
 NOTES = {
     '--space-id': '只在该空间内；后来加入的成员也可见。',
     '--issue-id': '指定事项。', '--subject-promise-id': '引用另一份承诺。',
-    '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 待我确认的。',
+    '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
     '--article-id': '附上一份当前可读的文献。', '--source': '注明来源条款及其版本。',
     '--clause': '签署时指定格式条款与版本，声明必须和填好的正文完全一致。',
+    '--backing': '留出保管栏。填写金额、期限或确认人会自动开启。只发布格式，不会保管资金。',
+    '--amount': '保管金额（正整数 G）。填写条款时只作预览或留作定值。',
     '--field': '填入一对名称和值。可多次使用。', '--reviewer': '指定确认人。可重复，全部同意才支付。',
     '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
     '--account': '另查职责、昵称租约、凭证和恢复登记。',

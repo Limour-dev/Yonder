@@ -4,8 +4,16 @@ from .store import FORBIDDEN, Problem
 
 MISSING = ('not_found', 'check the reference and its audience', 404)
 CHANGED = ('state_changed', 'read the current declaration or notice again', 409)
-BOARD = '''SELECT i.*,e.created_at,r.created_at updated_at FROM issues i
-           JOIN events e ON e.id=i.issue_id JOIN events r ON r.id=i.revision_id '''
+BOARD = '''SELECT i.*,e.created_at,r.created_at updated_at,
+           (SELECT created_at FROM events WHERE id=(SELECT max(note_id) FROM issue_notes
+                                                     WHERE issue_id=i.issue_id)) last_comment_at,
+           EXISTS(SELECT 1 FROM promise_links WHERE issue_id=i.issue_id) has_promises
+           FROM issues i JOIN events e ON e.id=i.issue_id JOIN events r ON r.id=i.revision_id '''
+
+
+def describe(row):
+    row['has_promises'] = bool(row['has_promises'])
+    return row
 
 
 def audience(call, space):
@@ -19,7 +27,7 @@ def visible(call, ref):
     if not row:
         raise Problem(*MISSING)
     audience(call, row['space_id'])
-    return dict(row)
+    return describe(dict(row))
 
 
 def query(call):
@@ -32,6 +40,7 @@ def query(call):
                            (space, not data.get('closed'), before), cursor='issue_id')
         for item in result['items']:
             del item['body_bytes']
+            describe(item)
         return result
     ref = data['issue_id']
     row = visible(call, ref)

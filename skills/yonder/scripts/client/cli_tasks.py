@@ -16,8 +16,11 @@ def discovery(commands):
         command(action, 'issue_id')
     command('comment-issue', 'issue_id', help='share a note on stdin').add_argument('--article-id')
     command('clause', 'clause_id')
-    command('create-clause', 'title', 'template').add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))
-    command('edit-clause', 'clause_id', 'revision_id', 'title', 'template')
+    create = command('create-clause', 'title', 'template')
+    create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))
+    edit = command('edit-clause', 'clause_id', 'revision_id', 'title', 'template')
+    for parser in (create, edit):
+        parser.add_argument('--backing', action='store_true', help='include reservation blanks; does not reserve funds')
     command('delete-clause', 'clause_id', 'revision_id')
     fill = command('fill-clause', 'clause_id', 'revision_id')
     command('promise', 'promise_id')
@@ -31,9 +34,10 @@ def discovery(commands):
     subject.add_argument('--issue-id')
     subject.add_argument('--subject-promise-id')
     back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve surplus until unanimous review or expiry')
-    back.add_argument('--amount', dest='amount_g', type=int, required=True)
-    back.add_argument('--duration-seconds', type=int, required=True)
-    back.add_argument('--reviewer', dest='reviewer_ids', action='append', required=True)
+    for parser in (create, edit, fill, back):
+        parser.add_argument('--amount', dest='amount_g', type=int, required=parser is back)
+        parser.add_argument('--duration-seconds', type=int, required=parser is back)
+        parser.add_argument('--reviewer', dest='reviewer_ids', action='append', required=parser is back)
     for parser in (sign, back):
         parser.add_argument('--clause', nargs=2, metavar=('CLAUSE', 'REVISION'))
     for parser in (sign, back, fill):
@@ -43,7 +47,11 @@ def discovery(commands):
 
 
 def prepare(action, data):
-    if action not in ('create-clause', 'fill-clause', 'make-promise', 'back-promise'):
+    if action in ('create-clause', 'edit-clause', 'fill-clause'):
+        terms = {k: data.pop(k) for k in ('amount_g', 'duration_seconds', 'reviewer_ids') if k in data}
+        if data.pop('backing', False) or terms:
+            data['backing'] = terms
+    elif action not in ('make-promise', 'back-promise'):
         return
     for ref in ('source', 'clause'):
         if ref in data:

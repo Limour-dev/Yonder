@@ -162,7 +162,7 @@ def execute(data, view, after_output, text_output, resources):
                 refs.expand(ref, action)
                 data.setdefault('references', []).append(ref)
             cli_tasks.prepare(action, data)
-            for field in ('source', 'clause'):
+            for field in ('source', 'clause', 'backing'):
                 if isinstance(data.get(field), dict):
                     refs.expand(data[field], 'clause')
             refs.expand(data, action)

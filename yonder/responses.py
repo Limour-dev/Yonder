@@ -945,6 +945,8 @@ class Notice(Projection):
     created_at: Time
     updated_at: Time
     closed_at: Time | None
+    last_comment_at: Time | None
+    has_promises: bool
 
 
 class NoticeBoard(Projection):

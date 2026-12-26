@@ -32,7 +32,7 @@ def describe(db, row, detail=False):
         terms = json.loads(receipt)
         confirmed = db.execute('SELECT member_id FROM reviewers WHERE promise_id=? AND confirmation_id IS NOT NULL',
                                (row['promise_id'],))
-        row['guarantee'] = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'deadline_at')}
+        row['guarantee'] = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
         row['guarantee']['confirmed_by'] = [r[0] for r in confirmed]
     return row
 

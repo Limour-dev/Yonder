@@ -8,7 +8,7 @@ import {clauseCard, compose, editIssue, offer, review} from './declarations.js';
 
 const relations = {promises: 'issued', beneficiary: 'beneficiary', review: 'review', publicPromises: undefined};
 const titles = {issues: '告示板', closed: '已关闭事项', promises: '我的公开承诺', clauses: '格式条款',
-  beneficiary: '给我的保障', review: '待我确认', publicPromises: '公开承诺',
+  beneficiary: '给我的保障', review: '邀我确认', publicPromises: '公开承诺',
   invites: '邀请记录', history: '账本'};
 export let listing;
 
@@ -66,7 +66,10 @@ function row(action, item) {
   if (action in relations) return promiseCard(item, back);
   if (action === 'clauses') return clauseCard(item, back, () => list('promises'));
   const node = text('article', '', 'panel entry');
-  node.append(text('strong', item.title), text('small', item.author), text('small', new Date(item.created_at).toLocaleString()),
+  const date = new Date(item.last_comment_at ?? item.created_at).toLocaleString();
+  const activity = item.last_comment_at ? `最近讨论 ${date}` : `发布于 ${date}`;
+  node.append(text('strong', item.title), text('small', item.author),
+    text('small', activity + (item.has_promises ? ' · 有相关承诺' : '')),
     socialButton('打开事项 →', () => showIssue(item.issue_id)));
   return node;
 }

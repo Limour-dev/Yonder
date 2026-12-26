@@ -67,13 +67,30 @@ class Edition(ClauseId):
     revision_id: q.Identifier
 
 
-class Compose(q.Title):
+class Backing(q.Empty, total=False):
+    """Fixed reservation terms. Omitted terms remain blank until explicit signature."""
+    amount_g: q.Version
+    duration_seconds: q.Duration
+    reviewer_ids: q.Identifiers
+
+
+class BackingView(r.Projection, total=False):
+    amount_g: int
+    duration_seconds: int
+    reviewer_ids: list[r.ID]
+
+
+class Form(q.Title):
     template: q.Text
+    backing: NotRequired[Backing]
+
+
+class Compose(Form):
     source: NotRequired[Edition]
 
 
-class Amend(Edition, q.Title):
-    template: q.Text
+class Amend(Edition, Form):
+    pass
 
 
 class Blank(q.Empty):
@@ -83,15 +100,18 @@ class Blank(q.Empty):
 
 class Fill(Edition, q.ReadOptions):
     fields: list[Blank]
+    backing: NotRequired[Backing]
 
 
 class Rendering(r.Read):
     statement: str
     blanks: list[str]
+    backing: NotRequired[BackingView]
 
 
 class ClauseReceipt(r.Receipt):
     clause_id: r.ID
+    backing: NotRequired[BackingView]
 
 
 class Clause(r.Projection):
@@ -101,6 +121,7 @@ class Clause(r.Projection):
     title: str
     template: str
     derived_from: r.ID | None
+    backing: NotRequired[BackingView]
 
 
 class ClauseResult(Clause, r.Read):
@@ -181,6 +202,7 @@ class Guarantee(r.Projection):
     reviewer_ids: list[r.ID]
     confirmed_by: list[r.ID]
     deadline_at: r.Time
+    duration_seconds: int
 
 
 class Declaration(r.Projection):

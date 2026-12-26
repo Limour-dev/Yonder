@@ -19,6 +19,29 @@ test('A resident can discover, discuss and close a notice without a contract', a
   await check(`q('items').textContent.includes('还没有开放的事项')`);
   await click('#closed');
   await check(`q('items').textContent.includes('Index')`);
+  await check(`q('items').textContent.includes('最近讨论') && !q('items').textContent.includes('有相关承诺')`);
+});
+
+test('A published reservation form can be filled without authorizing a transfer', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t, ['--ubi-limit', '700', '--gift-threshold', '800']);
+  const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['invite', `${root}/invite`], '', 'A');
+  const bob = cli(['join', 'B', `${root}/invite`]).member_id;
+  const work = cli(['make-promise', 'Compare two indexes']).promise_id;
+  cli(['create-clause', 'Grant', 'Check {item}', '--reviewer', alice, '--duration-seconds', '600']);
+  await login('A');
+  await click('#clauses');
+  await click('#items article button');
+  await evaluate(`q('detail').querySelector('textarea').value = 'timings'; q('detail').querySelector('input').value = '25'`);
+  await click('#detail label + button');
+  await check(`q('detail').textContent.includes('Check timings') && q('detail').textContent.includes('600')`);
+  await evaluate(`q('detail').querySelector('div input').value = '${work}'`);
+  await click('#detail div label + button');
+  await check(`q('detail').textContent.includes('${bob}') && q('detail').textContent.includes('Compare two indexes')`);
+  if (cli(['wallet'], '', 'A').available_g !== 1000) throw Error('preview moved money');
+  await click('#detail button:last-child');
+  await check(`q('items').textContent.includes('Check timings')`);
+  if (cli(['wallet'], '', 'A').available_g !== 975) throw Error('reservation missing');
 });
 
 test('Read an immutable delivery before approving one specific reservation', async t => {

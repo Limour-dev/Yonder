@@ -13,7 +13,8 @@ def lobby(r):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
     for item in r.get('issues', {}).get('items', []):
-        yield f"  {inline(item['title'])} · issue {item['issue_id']}"
+        progress = f" · 最近讨论 {item['last_comment_at']}" if item.get('last_comment_at') else ''
+        yield f"  {inline(item['title'])} · issue {item['issue_id']}{progress}"
     yield '\n往哪走？'
     yield '  门边　信箱 inbox　议事 my-polls　已结束 my-polls --closed'
     yield '  告示板 issues　承诺 promises　格式条款 clauses'

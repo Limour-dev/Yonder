@@ -1,31 +1,49 @@
-"""Copyable prose forms. No evaluation, inherited authority or late binding."""
+"""Fill prose and reservation blanks separately. Only a signature may move funds."""
+import json
 import re
 
 from .notices import CHANGED, MISSING
 from .store import FORBIDDEN, Problem
 
 BLANK = re.compile(r'\{(\w+)\}')
+# The publication receipt fixes this edition's terms. Never follow a parent at signing.
+PUBLICATION = 'SELECT c.*,e.result FROM clauses c JOIN events e ON e.id=c.revision_id '
+
+
+def describe(row):
+    receipt = json.loads(row.pop('result'))
+    if 'backing' in receipt:
+        row['backing'] = receipt['backing']
+    return row
 
 
 def edition(db, data):
-    row = db.execute('SELECT * FROM clauses WHERE clause_id=?', (data['clause_id'],)).fetchone()
+    row = db.execute(PUBLICATION + 'WHERE c.clause_id=?', (data['clause_id'],)).fetchone()
     if not row:
         raise Problem(*MISSING)
     if 'revision_id' in data and row['revision_id'] != data['revision_id']:
         raise Problem(*CHANGED)
-    return dict(row)
+    return describe(dict(row))
 
 
-def fill(db, ref, fields):
-    template = edition(db, ref)['template']
+def fill(form, fields, backing=None):
+    template = form['template']
     values = {f['name']: f['value'] for f in fields}
     names = dict.fromkeys(BLANK.findall(template))
     if len(values) != len(fields) or values.keys() - names.keys():
         raise Problem('invalid_fields', 'fill each named blank at most once')
-    # Substitute once: a resident's answer is never a second template. Avoid
-    # unbounded amplification by forbidding repeated blanks at publication.
+    # Substitute once: a resident's answer is never a second template.
     text = BLANK.sub(lambda m: values.get(m[1], m[0]), template)
-    return dict(statement=text, blanks=[n for n in names if n not in values])
+    result = dict(statement=text, blanks=[n for n in names if n not in values])
+    if 'backing' in form:
+        fixed = form['backing']
+        terms = fixed | (backing or {})
+        if any(terms[k] != v for k, v in fixed.items()):
+            raise Problem('invalid_fields', 'the reservation differs from the chosen edition')
+        result['backing'] = terms
+    elif backing is not None:
+        raise Problem('invalid_fields', 'this form has no reservation blanks')
+    return result
 
 
 def signed_revision(db, data):
@@ -33,20 +51,30 @@ def signed_revision(db, data):
         if 'fields' in data:
             raise Problem('invalid_fields', 'supply an edition with the fields')
         return None
-    result = fill(db, data['clause'], data.get('fields', []))
+    form = edition(db, data['clause'])
+    backing = None
+    if 'backing' in form:
+        if 'work_id' not in data:
+            raise Problem('invalid_fields', 'use back-promise to sign a reservation')
+        backing = {k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids')}
+    result = fill(form, data.get('fields', []), backing)
     if result['blanks'] or data['statement'] != result['statement']:
         raise Problem('invalid_fields', 'review and sign the complete result of fill-clause')
-    return data['clause']['revision_id']
+    return form['revision_id']
 
 
 def query(call):
     data = call.data
     if call.action == 'clauses':
-        return call.page(call.db, 'SELECT * FROM clauses WHERE clause_id<? ORDER BY clause_id DESC LIMIT ?',
+        page = call.page(call.db, PUBLICATION + 'WHERE c.clause_id<? ORDER BY c.clause_id DESC LIMIT ?',
                          (data['before'] or (1 << 63) - 1,), cursor='clause_id')
+        for row in page['items']:
+            describe(row)
+        return page
+    form = edition(call.db, data)
     if call.action == 'fill-clause':
-        return fill(call.db, data, data['fields'])
-    return edition(call.db, data)
+        return fill(form, data['fields'], data.get('backing'))
+    return form
 
 
 def mutate(call, event):
@@ -55,15 +83,19 @@ def mutate(call, event):
     if len(names) != len(set(names)):
         raise Problem('invalid_fields', 'give each blank its own name')
     if call.action == 'create-clause':
+        ref = event
         source = edition(db, data['source'])['revision_id'] if 'source' in data else None
-        db.execute('INSERT INTO clauses VALUES (?,?,?,?,?,?)', (event, event, actor, data['title'], data['template'], source))
-        return event, dict(clause_id=event)
-    ref = data['clause_id']
-    if edition(db, data)['author'] != actor:
-        raise Problem(*FORBIDDEN)
-    if call.action == 'delete-clause':
-        db.execute('DELETE FROM clauses WHERE clause_id=?', (ref,))
+        db.execute('INSERT INTO clauses VALUES (?,?,?,?,?,?)', (ref, event, actor, data['title'], data['template'], source))
     else:
-        db.execute('UPDATE clauses SET title=?,template=?,revision_id=? WHERE clause_id=?',
-                   (data['title'], data['template'], event, ref))
-    return ref, dict(clause_id=ref)
+        ref = data['clause_id']
+        if edition(db, data)['author'] != actor:
+            raise Problem(*FORBIDDEN)
+        if call.action == 'delete-clause':
+            db.execute('DELETE FROM clauses WHERE clause_id=?', (ref,))
+        else:
+            db.execute('UPDATE clauses SET title=?,template=?,revision_id=? WHERE clause_id=?',
+                       (data['title'], data['template'], event, ref))
+    receipt = dict(clause_id=ref)
+    if 'backing' in data:
+        receipt['backing'] = data['backing']
+    return ref, receipt
