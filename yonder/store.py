@@ -13,7 +13,7 @@ from .common import encode
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 117  # Storage layout, independent of policy and contract revisions.
+SCHEMA_VERSION = 118  # Storage layout, independent of policy and contract revisions.
 INCOME_POLICY = 1
 CONTRACT_RULES = 1
 
@@ -52,15 +52,14 @@ def guard_publications(db):
     # Connection-local guards also cover existing guilds without rewriting their schema.
     # SQLite REPLACE must run the immutable records' DELETE guards too.
     db.execute('PRAGMA recursive_triggers=ON')
-    db.execute('''CREATE TEMP TRIGGER immutable_task_origin
-                  BEFORE UPDATE OF id,root_task_id,publisher,created_at ON main.tasks
-                  BEGIN SELECT RAISE(ABORT, 'immutable task origin'); END''')
-    db.execute('''CREATE TEMP TRIGGER immutable_task_delete BEFORE DELETE ON main.tasks
-                  BEGIN SELECT RAISE(ABORT, 'immutable task origin'); END''')
-    # The writer stores every block before appending the publication event.
+    db.execute('''CREATE TEMP TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
+                  subject_issue_id,subject_promise_id,clause_revision_id,statement,form_input ON main.promises
+                  BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
+    db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
+                  BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
-                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action={ACTION['post']})
+                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action={ACTION['fulfil-promise']})
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 

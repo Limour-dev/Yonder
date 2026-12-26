@@ -43,10 +43,7 @@ def record(db, start, end):
 
 # Internal receipts retain service deadlines, like the rows checked by replay.
 # Render a retry against its original event time, not the current outage list.
-DEADLINES = {'open_until', 'execution_until', 'priority_until', 'review_until', 'entry_until',
-             'initial_until', 'appeal_until', 'release_at', 'initial_deadline_at', 'deadline_at', 'proposed_deadline_at',
-             'earliest_priority_until', 'earliest_deadline_at', 'earliest_open_until',
-             'earliest_entry_until', 'earliest_review_until', 'earliest_close_at'}
+DEADLINES = {'deadline_at', 'earliest_deadline_at', 'initial_until'}
 
 
 def project(db, result, as_of):
@@ -71,23 +68,10 @@ def project(db, result, as_of):
                 visit(child, cutoff)
         elif isinstance(item, dict):
             cutoff = item.get('closed_at') or item.get('completed_at') or item.get('cancelled_at') or cutoff
-            stopped = item.get('submitted_at')
-            if item.get('deadline_at') and item.get('attempt_id') and not stopped:
-                # Even views without private submission details must stop the
-                # same execution clock. Never use a later stop on receipt replay.
-                stopped, = db.execute('''SELECT coalesce(
-                    (SELECT submitted_at FROM submissions WHERE attempt_id=?1),
-                    (SELECT created_at FROM events WHERE object_id=?1 AND action IN (11,12,1,10) AND +action=10))''',
-                    (item['attempt_id'],)).fetchone()
-            if stopped and stopped > cutoff:
-                stopped = None
             for key, value in item.items():
                 if key in DEADLINES:
                     if value:
-                        stop = stopped if key.endswith('deadline_at') else None
-                        item[key] = deadline(value, stop or cutoff)
-                elif key == 'terms' and stopped:
-                    visit(value, stopped)
+                        item[key] = deadline(value, cutoff)
                 else:
                     visit(value, cutoff)
 

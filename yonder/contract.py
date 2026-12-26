@@ -8,10 +8,9 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
                       model_validator, with_config)
 
 from . import codes, common, rpc, relay_stream
-from . import wait_sources, spaces, moderation
+from . import spaces, moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import (ATTEMPT_LIMIT, CHAT_PREVIEW, DEFAULT_DURATION, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS,
-                         MAX_TERM_SECONDS, QUERY_PAGE_SIZE, REVIEW_LIMIT)
+from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, QUERY_PAGE_SIZE
 from .store import MAX_G
 from .projection import Cursor, TagCursor, TagContinuation, SortedCursor, Continuation, PageSize, position
 
@@ -213,14 +212,6 @@ class DraftCitation(Empty):
     paragraph: Annotated[Positive, Field(le=MAX_G)]
 
 
-TaskState = Literal[*wait_sources.TASK_STATES]
-
-
-class TaskSource(Empty):
-    kind: Literal['task']
-    task_id: Identifier
-    version: Annotated[Positive, Field(le=MAX_G)]
-    state: TaskState
 
 
 class Timeline(Empty):
@@ -269,11 +260,9 @@ class DMStateSource(Empty):
     state: Literal['start'] | Digest
 
 
-WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource | TaskSource | DiscussionSource |
+WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource | DiscussionSource |
                        DMSource | DMStateSource, Field(discriminator='kind')]
 
-class TaskAnchor(Empty):
-    task_id: Identifier
 
 
 class RoomAnchor(Empty):
@@ -378,7 +367,6 @@ class PublicLetter(Letter):
 
 class Send(Letter):
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
-    attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
         'DM only: last reviewed message in this room, independent of reply_to_id. '
@@ -401,19 +389,6 @@ class ShareArticle(Empty):
 class UnshareArticle(Empty):
     article_id: Identifier
     guild_only: Flag
-
-
-class Extension(Empty):
-    attempt_id: Identifier
-    extension_seconds: Duration
-
-
-class ProposeExtension(Extension):
-    after_id: Identifier
-
-
-class ConfirmExtension(Extension):
-    offer_id: Identifier
 
 
 class DraftAccess(Empty):
@@ -563,7 +538,7 @@ class Me(ReadOptions, total=False):
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
-    task_limit: Annotated[int, Field(ge=0, le=QUERY_PAGE_SIZE, description='Board preview size. Zero omits tasks.',
+    issue_limit: Annotated[int, Field(ge=0, le=QUERY_PAGE_SIZE, description='Zero omits the board preview.',
                                      json_schema_extra={'default': QUERY_PAGE_SIZE})]
 
 
@@ -579,7 +554,7 @@ def distinct_sources(sources):
         elif source.get('kind') in ('progress', 'resolution'):
             identity = source['kind'], source['room_id']
         else:
-            identity = next(((k, source[k]) for k in ('task_id', 'room_id', 'space_id') if k in source), source.get('kind'))
+            identity = next(((k, source[k]) for k in ('room_id', 'space_id') if k in source), source.get('kind'))
         if identity in seen:
             raise ValueError('choose distinct sources')
         seen.add(identity)
@@ -588,7 +563,7 @@ def distinct_sources(sources):
 
 class Positions(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
-    baseline: Annotated[list[Literal['public', 'discussion'] | TaskAnchor | RoomAnchor | SpaceAnchor],
+    baseline: Annotated[list[Literal['public', 'discussion'] | RoomAnchor | SpaceAnchor],
                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
 
     _distinct = field_validator('baseline')(distinct_sources)
@@ -893,16 +868,15 @@ def exclusive(fields, *, conflicts=()):
     return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
 
 
-MESSAGE_SCOPES = ('room_id', 'since_attempt_id', 'after_message_id')
+MESSAGE_SCOPES = ('room_id', 'after_message_id')
 MailRelation = Literal['direct', 'other', 'later']
 AFTER_MAIL = {'dependentRequired': {'after_message_id': ['relation'], 'relation': ['after_message_id']}}
-PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id', 'attempt_id', 'outside_attempt_id')
+PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id')
 NO_QUOTES = ('headers_only', *(key for key in PAGE_SCOPES if key not in ('room_id', 'member_id')))
 
 
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
-    since_attempt_id: Identifier
     after_message_id: Identifier
     relation: Annotated[MailRelation, Field(description='Incoming DMs only. direct and other split replies to your sent anchor from other mail; later follows an incoming anchor.')]
 
@@ -920,8 +894,6 @@ class MessageScope(ReadOptions, total=False):
                                             *(('quotes', key) for key in NO_QUOTES)]))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
-    attempt_id: Identifier
-    outside_attempt_id: Identifier
     headers_only: Flag
     preview: Preview
     keyword: Text
@@ -1134,129 +1106,6 @@ class Ruling(Empty):
     body: Original
 
 
-class Labels(Empty, total=False):
-    tags: list[Text]
-    language: Text
-
-
-class Filters(Labels, total=False):
-    excluded_tags: list[Text]
-    all_tags: Flag
-
-
-Amount = Annotated[int, Field(ge=0, le=MAX_G)]
-ReviewPeriod = Annotated[Positive, Field(le=REVIEW_LIMIT)]
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra={
-    'dependentRequired': {'sample_seed': ['sample']},
-    'not': {'required': ['sample', 'before']},
-})
-class TaskList(AccountRead, Filters):
-    before: NotRequired[SortedCursor]
-    page_size: NotRequired[PageSize]
-    parent_attempt_id: NotRequired[Identifier]
-    sample: NotRequired[Annotated[Positive, Field(description='Uniform draw without continuation; if page_size is supplied the draw must fit it')]]
-    sample_seed: NotRequired[Position]
-    outside_tags: NotRequired[Flag]
-    keyword: NotRequired[Text]
-    min_reward_g: NotRequired[Amount]
-    max_deposit_g: NotRequired[Amount]
-    min_duration_seconds: NotRequired[Duration]
-    max_duration_seconds: NotRequired[Duration]
-    sort: NotRequired[Literal['newest', 'reward', 'waiting', 'reopened']]
-
-    @model_validator(mode='after')
-    def cursor(self):
-        if 'parent_attempt_id' in self and self.keys() - {'parent_attempt_id', 'before', 'page_size', 'with_account', 'read_session'}:
-            raise ValueError('child tasks have a separate listing')
-        if 'sample_seed' in self and 'sample' not in self or 'sample' in self and 'before' in self:
-            raise ValueError('sample from the beginning')
-        if 'sample' in self and 'page_size' in self and self['sample'] > self['page_size']:
-            raise ValueError('a complete draw must fit the requested read budget')
-        if self.get('min_duration_seconds', 1) > self.get('max_duration_seconds', MAX_TERM_SECONDS):
-            raise ValueError('duration range reversed')
-        cursor = position(self['before']) if 'before' in self else 0
-        sort = self.get('sort', 'newest')
-        if cursor and sort != 'newest':
-            left, _, right = str(cursor).partition(':')
-            def number(s):
-                return s.isascii() and s.isdigit() and len(s) <= 16 and not s.startswith('0') and int(s) <= MAX_G
-            if not number(right) or not (number(left) if sort == 'reward' else left == sort):
-                raise ValueError('use next_before unchanged')
-        elif type(cursor) is not int:
-            raise ValueError('expected integer cursor')
-        return self
-
-
-class Show(TaskAnchor, AccountRead):
-    preview: NotRequired[Annotated[Flag, Field(description='Truncated discovery view only; not a contract review')]]
-
-
-class BountyTerms(Title):
-    criteria: Original
-    reward_g: Annotated[Version, Field(description='Whole G locked on publication')]
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra={
-    'not': {'required': ['budget_id', 'parent_attempt_id']},
-    'dependentRequired': {'priority_seconds': ['target_member_id']},
-})
-class Post(BountyTerms, Labels, total=False):
-    duration_seconds: Annotated[Duration, Field(le=ATTEMPT_LIMIT, description=f'Execution from take, omitted means {DEFAULT_DURATION} seconds')]
-    review_seconds: Annotated[ReviewPeriod, Field(description=f'Manual review window from delivery, omitted means {REVIEW_LIMIT} seconds')]
-    fallback_seconds: Annotated[ReviewPeriod, Field(description=f'Initial dispute or appeal period, omitted means {REVIEW_LIMIT} seconds')]
-    allow_subcontract: Annotated[bool, Field(description='Enable independent child contracts; omitted means true')]
-    deposit_g: Annotated[Amount, Field(description='Worker stake in whole G, zero if omitted')]
-    parent_attempt_id: Identifier
-    communication: Communication
-    budget_id: Identifier
-    target_member_id: Identifier
-    priority_seconds: Duration
-    excluded_member_ids: Identifiers
-
-    @model_validator(mode='after')
-    def check_terms(self):
-        if 'budget_id' in self and 'parent_attempt_id' in self:
-            raise ValueError('choose one funding source')
-        if 'priority_seconds' in self and 'target_member_id' not in self:
-            raise ValueError('priority requires a target')
-        if 'communication' in self and not self['communication']:
-            raise ValueError('supply communication terms or omit')
-        return self
-
-
-class TaskVersion(TaskAnchor):
-    version: Version
-
-
-class AttemptId(Empty):
-    attempt_id: Identifier
-
-
-class Submission(AttemptId):
-    body: Original
-
-
-class Situation(AccountRead, total=False):
-    page_size: PageSize
-
-
-class Attempt(Page, AttemptId):
-    preview: NotRequired[Flag]
-    include_evidence: NotRequired[Annotated[Flag, Field(description='Include submission or failure note text unless previewing')]]
-
-
-class Attempts(AccountPage, total=False):
-    closed: Flag
-
-
-class Postings(AccountPage, total=False):
-    parent_attempt_id: Identifier
-
-
-class Failures(Page, TaskAnchor):
-    preview: NotRequired[Preview]
 
 
 class Reports(AccountPage):
@@ -1267,62 +1116,14 @@ class Restrictions(Reports):
     ruling_id: NotRequired[Identifier]
 
 
-class Delegate(AttemptId):
-    agent_id: Identifier
-    permission: Literal[*codes.PERMISSION]
-    duration_seconds: Duration
 
 
-class Delegation(Empty):
-    delegation_id: Identifier
-
-
-class ProxySubmit(Delegation):
-    body: Original
-
-
-class ProxyExtend(Delegation):
-    extension_seconds: Duration
-
-
-class Subscribe(Empty):
-    keyword: Text
-
-
-class Unsubscribe(Empty):
-    subscription_id: Identifier
-
-
-class StorageConsent(Empty):
-    ack_storage: Flag
-
-
-class Preferences(StorageConsent, Filters):
-    pass
-
-
-class ClearPreferences(StorageConsent):
-    clear: Flag
-
-
-class Opportunities(AccountPage, total=False):
-    reason: Literal[*common.OPPORTUNITY_REASONS]
-    new: Flag
-    saved: Flag
-
-
-class Bookmark(Empty):
-    bookmark_id: Identifier
-
-
-HISTORY_FILTERS = ('event_id', 'task_id', 'attempt_id', 'payments', 'counterparty_id')
+HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(HISTORY_FILTERS))
 class History(AccountPage, total=False):
     event_id: Identifier
-    task_id: Identifier
-    attempt_id: Identifier
     payments: Flag
     counterparty_id: Identifier
 
@@ -1341,28 +1142,6 @@ class Gift(Payment, MemberId):
     pass
 
 
-class Sponsor(Payment, TaskVersion):
-    pass
-
-
-class BountyId(Empty):
-    bounty_id: Identifier
-
-
-class Bounty(BountyId, AccountRead):
-    pass
-
-
-class EnterBounty(BountyId):
-    body: Original
-
-
-class Entry(BountyId):
-    entry_id: Identifier
-
-
-class RejectEntry(Entry):
-    body: Original
 
 
 class BudgetId(Empty):
@@ -1377,36 +1156,6 @@ class OpenBudget(Title, Payment):
     reviewer_id: Identifier
 
 
-class Disputes(AccountPage, total=False):
-    incoming: Flag
-
-
-class Case(AttemptId):
-    case_id: Identifier
-
-
-class Settlement(AttemptId):
-    publisher_refund_g: Amount
-    license_items: NotRequired[Annotated[list[Text], Field(min_length=1, json_schema_extra={'uniqueItems': True},
-                                                          description='Ordered distinct printable plaintext items with no surrounding whitespace')]]
-
-
-class Ballot(Case, Settlement):
-    body: Original
-    performance: Literal['full', 'partial', 'rejected']
-    liability: Literal['none', 'intentional_false']
-
-
-class Appeal(Submission):
-    decision_id: Identifier
-
-
-class Propose(Settlement):
-    after_id: Identifier
-
-
-class Settle(Settlement):
-    offer_id: Identifier
 
 
 

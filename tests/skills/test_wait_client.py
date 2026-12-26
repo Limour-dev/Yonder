@@ -157,7 +157,7 @@ class Waiting(SerialClientCase):
         ids = dict(node_id='0000000000000001', guild_id='0000000000000002', member_id=self.B)
         baseline = 200, dict(ids, positions=[dict(after='start')])
         timeout = 200, dict(ids, status='timeout', events=[])
-        args = dict(room_ids=[self.room], public=False, space_ids=[], task_ids=[], reset=True, timeout=0)
+        args = dict(room_ids=[self.room], public=False, space_ids=[], reset=True, timeout=0)
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
                 WaitSession, 'poll', side_effect=[(409, dict(error='cursor_lost')), timeout]):
             status, _ = wait_client.wait(WaitSession(None, None), self.root, b'race', args)

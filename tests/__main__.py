@@ -37,7 +37,7 @@ LAUNCHERS = {
 
 # Changes to shared state, rights, money or recovery need checks beyond
 # today's importers. Reuse the architectural classifications, not caller lists.
-CRITICAL = {'storage', 'kernel', 'membership', 'tasks', 'cases', 'economy', 'settlement',
+CRITICAL = {'storage', 'kernel', 'membership', 'commons', 'economy',
             'audit', 'lifecycle', 'credentials', 'protocol'}
 
 
@@ -55,8 +55,8 @@ DOMAINS = {
     'social': {*server_modules('social'), 'yonder/spaces.py'},
     'memory': {'yonder/memory.py', f'{SCRIPTS}/client/memory_client.py'},
     'identity': {'yonder/identity.py', 'yonder/dashboard.py', *server_modules('membership')},
-    'contracts': server_modules('tasks', 'cases'),
-    'economy': server_modules('economy', 'settlement'),
+    'commons': server_modules('commons'),
+    'economy': server_modules('economy'),
     'server': {'yonder/server.py'},
     'restart': {'tests/integration/test_restart.py', 'tests/api/test_wal_recovery.py'},
     'web': {'tests/web/smoke.mjs'},

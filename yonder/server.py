@@ -152,8 +152,7 @@ class GuildServer:
         report = await asyncio.to_thread(inspect_guild, self.directory, clock=clock)
         clock()
         ownership.require_active(self.directory, report)
-        timers = ('timers', 'waiting_timers', 'reviews', 'arbitration_timers', 'bounty_timers')
-        if (any(report[key]['active_count'] for key in timers) or resume_timers or outage_start is not None) and not (
+        if (report['timers']['active_count'] or resume_timers or outage_start is not None) and not (
                 resume_timers and outage_start):
             raise ValueError('verify clock and interruption before --resume-timers --outage-start UTC')
         if report['as_of'] < report['outages']['clock_floor']:
@@ -195,10 +194,6 @@ def main():
                          help='check an invitation ID, never the code (repeatable)')
     inspect.add_argument('--event-id', action='append', default=[], metavar='ID',
                          help='check whether a receipt event ID is present (repeatable)')
-    inspect.add_argument('--attempt-id', action='append', default=[], metavar='ID',
-                         help='check an attempt, parent link, deadline, deposit, payout and reopening (repeatable)')
-    inspect.add_argument('--task-id', action='append', default=[], metavar='ID',
-                         help='check the current contract version, priority window, attempt and refund (repeatable)')
     serve = commands.add_parser('serve', help='serve an existing test guild')
     serve.add_argument('directory', type=Path)
     serve.add_argument('--port', type=int, default=PORT)
@@ -220,8 +215,7 @@ def main():
                        gift_threshold_g=args.gift_threshold, public_fund_g=args.public_fund)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
-                                   invite_ids=args.invite_id, event_ids=args.event_id,
-                                   attempt_ids=args.attempt_id, task_ids=args.task_id)
+                                   invite_ids=args.invite_id, event_ids=args.event_id)
             sys.stdout.buffer.write(encode(report) + b'\n')
         else:
             receiver = None

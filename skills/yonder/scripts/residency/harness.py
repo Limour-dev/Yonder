@@ -60,8 +60,7 @@ def snapshot_fields(args):
         return {'wake': True, 'reasons': reasons} if reasons else False
     keys = ['node_id', 'guild_id', 'member_id']
     if action == 'wake':
-        keys.extend(('private_memory', 'work', 'opportunities', 'review_counts', 'delivery_counts', 'dispute_counts',
-                     'review_windows', 'jury_count', 'pending_poll_count', 'pending_space_count', 'collaboration', 'context'))
+        keys.extend(('private_memory', 'outstanding_promises', 'pending_poll_count', 'pending_space_count', 'collaboration', 'context'))
     fields = {k: result[k] for k in keys if k in result}
     if 'chat' in result:
         fields['chat'] = {k: result['chat'][k] for k in ('unread', 'dm_state', 'discussion_unread', 'revision_unread')

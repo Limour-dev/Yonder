@@ -11,18 +11,17 @@ from zipfile import ZipFile, ZipInfo
 
 from cryptography.exceptions import InvalidSignature
 
-from .field_capture import ROLES, Mismatch, add_commands, expect, load, require, run_collector, signed_report
-from yonder.common import encode, hex_id, iso_time, valid_id
+from .field_capture import ROLES, Mismatch, add_commands, load, require, run_collector, signed_report
+from yonder.common import encode, hex_id, valid_id
 from yonder.secret_files import private_file
 from yonder.identity import fingerprint
+from yonder.inspection import check_snapshot
 from yonder.store import connect
 
 
-WITNESS = ('independent_machines_ABC', 'self_operated_without_hints', 'web_publisher_offline',
-           'public_contact_and_private_agreement', 'child_submitted_while_B_offline',
+WITNESS = ('independent_machines_ABC', 'self_operated_without_hints', 'publisher_offline_at_delivery',
            'blank_session_diagnosis_before_authorization', 'service_restarted_before_review',
-           'profile_checked_and_accept_replayed', 'newcomer_blind_search_and_read',
-           'timeout_dispute_and_permission_controls')
+           'delivery_read_before_confirmation')
 
 
 def pack(output):
@@ -70,44 +69,23 @@ def verify(db, files):
         reports[phase] = record['facts']
         signatures[phase] = signature
     require(reports.keys() == ROLES.keys(), 'missing checkpoint')
-    require(len(set(actors.values())) == 4, 'roles require four different members')
-    a, b, c, d = (int(actors[role], 16) for role in 'ABCD')
-    # Match committed metadata only. No credential secrets, private text or server-side impersonation.
-    paid = db.execute('''SELECT t.id task,t.publisher,w.worker,w.id attempt,w.deadline_at,
-            s.submitted_at,e.id event,e.created_at paid_at,k.parent_attempt_id,k.reward_g,k.deposit_g
-        FROM tasks t JOIN attempts w ON w.id=t.current_attempt
-        JOIN contracts k ON k.task_id=t.id AND k.version=t.version
-        JOIN submissions s ON s.attempt_id=w.id
-        JOIN events e ON e.action=9 AND e.object_id=w.id AND e.actor=t.publisher
-        WHERE t.version=1 AND t.state=3 ORDER BY t.seq''').fetchall()
-    require(len(paid) == 2, 'expected two manual acceptances')
-    main, child = paid
-    expect(main, publisher=a, worker=b, reward_g=500, deposit_g=100, parent_attempt_id=None)
-    expect(child, publisher=b, worker=c, reward_g=200, deposit_g=50, parent_attempt_id=main['attempt'])
-    require(child['submitted_at'] < child['deadline_at'], 'child delivery was late')
-    require(child['paid_at'] <= main['submitted_at'] < main['deadline_at'], 'payment or submission out of order')
-    failed = db.execute('''SELECT t.id,w.id FROM tasks t JOIN attempts w ON w.task_id=t.id
-        JOIN failure_notes n ON n.attempt_id=w.id WHERE t.publisher=? AND w.worker=? AND t.created_at>=?''',
-                        (a, b, main['paid_at'])).fetchall()
-    require(len(failed) == 1, 'missing or ambiguous private control')
-    failure, abandoned = failed[0]
-    # Use append order, not a rounded publication timestamp (or a same-ms tie).
-    source = db.execute('''SELECT article_id FROM articles JOIN events p ON p.id=article_id
-        JOIN events paid ON paid.id=? JOIN events joined ON joined.actor=? AND joined.action=31
-        WHERE author=? AND paid.rowid<p.rowid AND p.rowid<joined.rowid''', (main['event'], d, a)).fetchall()
-    require(len(source) == 1, 'expected one post-acceptance source published before D joined')
-    parent = main['attempt']
-    delivery = dict(parent=parent, submitted_at=iso_time(main['submitted_at']))
-    expected = dict(offer=dict(parent=parent, child_task=child['task']),
-                    resume=dict(parent=parent, child=child['attempt'], deadline=iso_time(main['deadline_at'])),
-                    submitted=delivery, review=delivery, publisher=dict(main_event=main['event']),
-                    contractor=dict(main_event=main['event'], child_event=child['event']),
-                    helper=dict(child_event=child['event']),
-                    privacy=dict(failure=failure, abandoned=abandoned, article=source[0][0]),
-                    reuse=dict(failure=failure, article=source[0][0]))
-    for phase in ROLES:
-        expected[phase] = {k: hex_id(v) if type(v) is int else v for k, v in expected[phase].items()}
-        require(reports[phase] == expected[phase], f'{phase} does not match the database')
+    require(len(set(actors.values())) == 3, 'roles require three different members')
+    check_snapshot(db)
+    ref = reports['reserved']['pledge']
+    require(valid_id(ref), 'invalid pledge reference')
+    row = db.execute('''SELECT p.issuer,w.issuer,r.member_id,w.promise_id,w.completion_id,p.completion_id,t.amount_g
+                        FROM promises p JOIN promises w ON w.promise_id=p.subject_promise_id
+                        JOIN reviewers r ON r.promise_id=p.promise_id AND r.confirmation_id=p.completion_id
+                        JOIN transfers t ON t.event_id=p.completion_id AND t.reference=p.promise_id AND t.kind=18
+                        WHERE p.promise_id=?''', (int(ref, 16),)).fetchall()
+    require(len(row) == 1, 'expected one reviewer and a settled payment')
+    a, b, c, work, delivery, payment, amount = row[0]
+    require(actors == dict(A=hex_id(a), B=hex_id(b), C=hex_id(c)), 'participant mismatch')
+    reserved = dict(pledge=ref, work=hex_id(work), amount=amount)
+    delivered = reserved | dict(delivery=hex_id(delivery))
+    settled = delivered | dict(payment=hex_id(payment))
+    require(reports == dict(reserved=reserved, delivered=delivered, review=delivered, payer=settled, recipient=settled),
+            'checkpoints do not match the audited ledger')
     return hashlib.sha256(encode(signatures)).hexdigest()
 
 

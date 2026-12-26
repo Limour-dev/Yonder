@@ -3,8 +3,7 @@ import {active, api, full, hold, member, notice, pending, preview, remember, run
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
-import {openEditor, show} from './navigation.js';
-import {sharedRound, roundLink, transfer} from './cards.js';
+import {transfer} from './cards.js';
 import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
@@ -39,7 +38,6 @@ function chatLine(item, origin, room) {
     if (!room) meta.append(text('small', hint, 'noProfile'));
   }
   line.append(meta);
-  if (item.attempt_id) line.append(roundLink(item.attempt_id, `回看标注轮次 ${item.attempt_id}`));
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
   line.append(content);
   function passages(value) {
@@ -100,7 +98,7 @@ function chatLine(item, origin, room) {
     };
     line.append(reply);
     if (reply_to_id) {
-      const label = origin ? '查看原消息（可能不属本轮）' : '查看原消息';
+      const label = '查看原消息';
       const toggle = text('button', label, 'quiet original');
       const source = text('div', '', 'replySource');
       toggle.title = `引用消息 ${reply_to_id}`;
@@ -120,20 +118,7 @@ function chatLine(item, origin, room) {
   return line;
 }
 
-function targetButton(memberId) {
-  const button = text('button', '定向发单', 'quiet');
-  button.onclick = () => {
-    if (!openEditor(memberId)) return;
-    notice('已填入指定成员 ID。合同对全公会可见，请勿复制私聊内容。尚未发布或扣款。');
-  };
-  return button;
-}
 
-function returnTaskButton({task_id, attempt_id}) {
-  const back = text('button', '返回本轮委托', 'quiet returnTask');
-  back.onclick = () => run(() => show(task_id, attempt_id));
-  return back;
-}
 
 function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}, origin) {
   const card = text('article', '', 'panel entry');
@@ -155,7 +140,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
     const dm = text('button', origin ? `私聊${origin.role}` : '私聊');
     dm.onclick = () => run(() => newConversation('dm', member_id, origin));
     const actions = text('div', '', 'row');
-    actions.append(dm, targetButton(member_id));
+    actions.append(dm);
     card.append(actions);
     const records = text('div', '', 'stack');
     actions.append(socialButton('回看往来', () => cooperation(records, member_id)));
@@ -165,13 +150,8 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
 }
 
 async function cooperation(panel, member_id) {
-  const rounds = text('div', '', 'stack');
-  panel.replaceChildren();
-  const {room_id} = await relatedPage(rounds, 'cooperation', {member_id}, sharedRound, '没有一起签过的委托。');
-  if (room_id) panel.append(socialButton('打开已有私信', () => thread(room_id)));
-  panel.append(related('赏金往来', 'history', {counterparty_id: member_id}, transfer, '没有双方赏金支付。'),
-    related('作品间的直接出处', 'work-links', {member_id}, workLink, '没有当前可读的直接出处。'),
-    text('strong', '一起签过的委托 · 最近接单在前'), rounds);
+  panel.replaceChildren(related('承诺付款', 'history', {counterparty_id: member_id}, transfer, '没有双方付款。'),
+    related('作品间的直接出处', 'work-links', {member_id}, workLink, '没有当前可读的直接出处。'));
 }
 
 $('findCooperation').onsubmit = event => {
@@ -183,7 +163,6 @@ $('findCooperation').onsubmit = event => {
 async function showProfile(member_id, name, origin, withRecords = false) {
   const profile = withRecords ? await api('profile', {member_id, preview: true}) : await full('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name}, origin);
-  if (origin) card.append(text('small', `${origin.role} · 尝试 ${origin.attempt_id}`), returnTaskButton(origin));
   $('people').replaceChildren(card);
   $('morePeople').hidden = $('bioForm').hidden = true;
   view('community');
@@ -361,8 +340,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('dmProgress').hidden = true;
   $('dmProgress').open = false;
   $('myNote').value = '';
-  // Keep an unfinished clarification only while changing views of the same open task DM.
-  const contact = origin && room_id ? `${room_id}:${origin.attempt_id}` : '';
+  // Keep an unfinished clarification only while changing views of the same conversation.
+  const contact = origin && room_id ? `${room_id}:${origin.role}` : '';
   if (!contact || form.dataset.contact !== contact || $('conversations').hidden) {
     form.reset();
     selectReply(null);
@@ -375,8 +354,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   const context = $('contactContext');
   context.replaceChildren();
   if (origin) {
-    context.append(text('small', `联系${origin.role} · 尝试 ${origin.attempt_id}\n` +
-      '双方共用私聊，可能含其他轮次的消息。查看历史不会标读，聊天不暂停计时，也不替代交付、验收或和解。'), returnTaskButton(origin));
+    context.append(text('small', origin.role));
   }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
@@ -472,7 +450,6 @@ function renderThread(page, {unread, before, origin}) {
       }, true);
       $('shareNote').onclick = () => update($('myNote').value.trim());
       $('clearNote').onclick = () => update(null);
-      $('proposal').append(targetButton(peer));
       $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
     }
   }

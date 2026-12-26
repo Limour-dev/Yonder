@@ -63,17 +63,13 @@ def next_due(regular, end, delay):
     return due, int(due < regular)
 
 
-def matches(events, states):
-    return any(e['kind'] != 'task' or e['state'] in states[e['task_id']] for e in events)
 
 
 def wake_reasons(summary):
     """Keep the mail identity private. Only labels and counts enter the prompt."""
     counts = (
         ('dm', '未读私信', summary['dm_unread']),
-        ('opportunity', '新委托提醒', summary['opportunities']),
-        ('submitted', '待验收委托', summary['submitted']),
-        ('jury', '待投票仲裁', summary['jury_count']),
+        ('promises', '未结束承诺', summary['outstanding_promises']),
     )
     reasons = {}
     for kind, label, count in counts:

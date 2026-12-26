@@ -25,7 +25,7 @@ def command(commands):
     parser.add_argument('--events-only', action='store_true', help='only notify; do not retrieve or mark room mail')
     parser.add_argument('--public', action='store_true', help='public chat')
     parser.add_argument('--reply-to', dest='reply_to_id', help='wait for replies to my message in one room')
-    for source in ('room', 'space', 'task'):
+    for source in ('room', 'space'):
         parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                             metavar=source.upper() + '_ID', help='repeatable')
     parser.add_argument('--until-message', '--follow', action='store_true', default=False,
@@ -150,18 +150,13 @@ def identity(result):
 def check_cursor(source, cursor):
     def positive(value):
         return type(value) is int and value > 0
-    if 'task_id' in source:
-        if (set(cursor) != {'version', 'state'} or not positive(cursor['version']) or
-                not isinstance(cursor['state'], str) or not cursor['state']):
-            raise ValueError('bad task')
-    else:
-        expected = {'after'}
-        if 'space_id' in source:
-            expected.add('joined_version')
-            if not positive(cursor['joined_version']):
-                raise ValueError('bad membership')
-        if set(cursor) != expected or (cursor['after'] != 'start' and not valid_id(cursor['after'])):
-            raise ValueError('bad anchor')
+    expected = {'after'}
+    if 'space_id' in source:
+        expected.add('joined_version')
+        if not positive(cursor['joined_version']):
+            raise ValueError('bad membership')
+    if set(cursor) != expected or (cursor['after'] != 'start' and not valid_id(cursor['after'])):
+        raise ValueError('bad anchor')
 
 
 def load_positions(cache, sources):
@@ -190,7 +185,7 @@ def subscription(source, cursor, latest_incoming=False, reply_to=None):
         if reply_to:
             watch['reply_to_id'] = reply_to
     else:
-        watch = dict(kind='space' if 'space_id' in source else 'task', **source, **cursor)
+        watch = dict(kind='space', **source, **cursor)
     if latest_incoming and watch['kind'] in ('public', 'space'):
         watch['latest_incoming'] = True
     return watch
@@ -202,7 +197,7 @@ def source_key(item):
         return kind
     if kind in ('progress', 'resolution'):
         return kind + ':' + item['room_id']
-    field = {'dm': 'room_id', 'group': 'room_id', 'unread': 'room_id', 'task': 'task_id', 'space': 'space_id'}[kind]
+    field = {'dm': 'room_id', 'group': 'room_id', 'unread': 'room_id', 'space': 'space_id'}[kind]
     return field + ':' + item[field]
 
 
@@ -234,10 +229,7 @@ def valid_poll(result, query):
         check_cursor(source, cursor)
         if 'space_id' in source and cursor['joined_version'] != source['joined_version']:
             return False
-        if event['kind'] == 'task':
-            if (event['version'], event['state']) != (cursor['version'], cursor['state']):
-                return False
-        elif event['kind'] != 'resolution':
+        if event['kind'] != 'resolution':
             field = 'post_id' if event['kind'] == 'discussion' else 'message_id'
             if not valid_id(event[field]):
                 return False
@@ -370,7 +362,7 @@ def wait(session, home, scope, data, after_output=None):
     if reply_to is not None and (len(data['room_ids']) != 1 or not valid_id(reply_to)):
         return 400, {'error': 'invalid_fields', 'hint': '--reply-to requires one room and a message ID'}
     sources = {'public': 'public'} if data['public'] else {}
-    for field in ('room_id', 'space_id', 'task_id'):
+    for field in ('room_id', 'space_id'):
         for ref in data[field + 's']:
             key = field + ':' + ref
             if key in sources or not valid_id(ref):
@@ -609,7 +601,7 @@ def recovery(result, data, refs):
     if data['public']:
         checks.append('messages')
         options.append('--public')
-    for field, command in [('room', 'messages'), ('space', 'space'), ('task', 'show')]:
+    for field, command in [('room', 'messages'), ('space', 'space')]:
         if field == 'room' and reads_rooms(data):
             continue  # A mixed wait has no room notification position to reset.
         for ref in data[field + '_ids']:

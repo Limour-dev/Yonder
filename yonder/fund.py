@@ -48,36 +48,8 @@ def mutate(call, event):
     return budget_id, data | {'released_g': unused}
 
 
-def authorize(db, actor, data):
-    row = active(db, data['budget_id'])
-    if row['reviewer_id'] != actor:
-        raise Problem('forbidden', 'only the designated reviewer may post on this budget', 403)
-    if data.get('target_member_id') == row['authorizer_id']:
-        raise Problem('invalid_fields', 'the budget authorizer cannot take an official task')
-    return {key: row[key] for key in ('budget_id', 'title', 'reviewer_id', 'authorizer_id')}
-
-
-def refund_destination(db, task_id):
-    # Never infer the payee from the accepting member or the current reward.
-    source, kind = db.execute('''SELECT a.id,a.kind FROM transfers f JOIN accounts a ON a.id=f.source
-                                 WHERE f.kind=0 AND f.reference=?''', (task_id,)).fetchone()
-    if kind == 6 and lookup(db, source)['closing_event_id']:
-        return PUBLIC_FUND
-    return source
-
-
-def commitments(db, budget_id=None):
-    # Sum outstanding stakes and final net costs only. Recycled allocations and
-    # gross turnover (e.g. repeated cancellations) need not fit a SQLite integer.
-    sql = 'SELECT coalesce(sum(escrow_g),0),coalesce(sum(spent_g),0) FROM official_tasks'
-    if budget_id is not None:
-        sql += ' WHERE budget_id=?'
-    escrow, spent = db.execute(sql, (budget_id,) if budget_id is not None else ()).fetchone()
-    return dict(escrow_g=escrow, spent_g=spent)
-
-
 def describe(db, row):
-    row.update(commitments(db, row['budget_id']))
+    row.update(escrow_g=0, spent_g=0)
     row['available_g'] = balance(db, row['budget_id'])
     row['released_g'] = row['allocated_g'] - row['available_g'] - row['escrow_g'] - row['spent_g']
     return row
@@ -89,17 +61,10 @@ def query(call):
     if action == 'budget':
         budget_id = data['budget_id']
         budget = describe(db, lookup(db, budget_id))
-        tasks = page(db, '''SELECT o.*,c.title,c.reward_g FROM official_tasks o
-                            JOIN contracts c ON c.task_id=o.task_id AND c.version=o.version
-                            JOIN tasks t ON t.id=o.task_id LEFT JOIN attempts a ON a.id=t.current_attempt
-                            WHERE o.budget_id=? AND (?=0 OR o.seq<?)
-                              AND (o.state NOT IN ('working','submitted') OR ? IN (t.publisher,a.worker,?))
-                            ORDER BY o.seq DESC LIMIT ?''',
-                     (budget_id, before, before, actor, budget['authorizer_id']))
-        return tasks | {'budget': budget}
+        return {'budget': budget}
     seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind=15").fetchone()
     event, initial = seed or (None, 0)
-    funds = commitments(db)
+    funds = dict(escrow_g=0, spent_g=0)
     available = balance(db, PUBLIC_FUND)
     reserved = budget_balance(db)
     result = page(db, BUDGETS + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))

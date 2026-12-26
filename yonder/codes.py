@@ -23,12 +23,15 @@ ACTIONS = (
     'withdraw-message', 'block', 'unblock', 'write-draft', 'draft-access',
     'resolve-chat', 'propose-record', 'approve-record', 'withdraw-record',
     'set-dm-retention',
+    'expire-promise', 'post-issue', 'edit-issue', 'close-issue', 'reopen-issue', 'comment-issue',  # 100–105
+    'create-clause', 'edit-clause', 'delete-clause', 'make-promise', 'withdraw-promise',
+    'fulfil-promise', 'attach-promise', 'detach-promise', 'back-promise', 'confirm-delivery',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
-ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward')
+ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward', 'promise')
 TRANSFER = {0: 'fund', 1: 'return', 2: 'lock', 3: 'pay', 4: 'grant', 7: 'ubi', 8: 'gift', 9: 'sponsor',
             10: 'sponsor_refund', 11: 'release_budget', 12: 'bounty_fund', 13: 'bounty_pay', 14: 'bounty_refund',
-            15: 'seed_fund', 16: 'allocate'}
+            15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 TASK = ('open', 'working', 'submitted', 'completed', 'cancelled')
 CREDENTIAL = ('login', 'recovery')

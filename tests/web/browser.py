@@ -1,12 +1,13 @@
 """Preview optional, isolated Node smoke checks. Never start browsers from unittest."""
 
 CHAT = {'realtime'}
-TASKS = {'child-review', 'realtime'}
+COMMONS = {'commons', 'realtime'}
 PAGES = {
     'chat': CHAT,
     'live-chat': CHAT,
-    'market': TASKS,
-    'tasks': TASKS,
+    'market': COMMONS,
+    'listings': COMMONS,
+    'declarations': COMMONS,
 }
 CROSS_PAGE = {'journey'}
 TOPICS = CROSS_PAGE.union(*PAGES.values())

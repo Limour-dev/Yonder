@@ -19,16 +19,23 @@ KINDS = {
     'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
          'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
-    'D': 'article cite revision', 'T': 'task', 'A': 'attempt current_attempt', 'R': 'room', 'S': 'space',
+    'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
     'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',
-    'C': 'discussion', 'B': 'bounty', 'L': 'poll',
-    'E': 'event resolution record', 'K': 'memory', 'F': 'draft', 'X': '',
+    'C': 'discussion', 'L': 'poll',
+    'E': 'event resolution record delivery completion', 'K': 'memory', 'F': 'draft', 'X': '',
 }
 TYPE = {key: kind for kind, fields in KINDS.items() for key in fields.split()}
 STABLE = re.compile(r'([A-Z]):([0-9a-f]{16}):(' + ID.pattern + ')')
 
 
 def kind_of(key, action=None):
+    if key == 'revision_id' and action in ('issues', 'issue', 'edit-issue', 'lobby', 'clauses', 'clause',
+                                           'edit-clause', 'delete-clause', 'fill-clause'):
+        return 'E'
+    if key in ('clause_revision_id', 'derived_from'):
+        return 'E'
+    if key == 'confirmed_by':
+        return 'U'
     if key == 'reply_to_id':
         return 'P' if action in ('discussion', 'reply-discussion', 'discussion-post', 'search-discussions',
                                  'discussion-links', 'discussion-unread') else 'M'
@@ -37,7 +44,7 @@ def kind_of(key, action=None):
 
 
 def id_field(key):
-    return key.endswith(('_id', '_ids')) or key in ID_ROLES
+    return key.endswith(('_id', '_ids')) or key in ID_ROLES or key in ('confirmed_by', 'derived_from')
 
 
 def reference(value):
@@ -78,8 +85,6 @@ def expand_ids(data, resolved, *, site=None, action=None):
 
 
 def continuation(action, result):
-    if action == 'attempt':
-        return result['statement'].get('children', {}).get('next_before')
     return result.get('next_before')
 
 

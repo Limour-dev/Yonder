@@ -11,24 +11,17 @@ from .store import ISSUANCE, Problem, balance, transfer
 CHANGES = '''
     WITH changes(seq,delta,claimed,reserved) AS (
         SELECT seq,amount_g,kind=7,0 FROM transfers
-        WHERE destination=?1 AND +kind IN (4,7,8,3,13) -- grant, UBI, gift, task and bounty pay
+        WHERE destination=?1 AND +kind IN (4,7,8,18) -- grant, UBI, gift and approved delivery
         UNION ALL
         SELECT t.seq,-t.amount_g,0,0 FROM transfers t
         WHERE t.source IN (SELECT id FROM accounts WHERE owner=?1)
-          AND +t.kind IN (8,13)
+          AND +t.kind=8
         UNION ALL
-        -- Only payment consumes the personal stake, net of its refund.
-        SELECT p.seq,coalesce(r.amount_g,0)-f.amount_g,0,0
-        FROM transfers f JOIN transfers p ON p.kind=3 AND p.reference=f.reference
-        LEFT JOIN transfers r ON r.kind=1 AND r.reference=f.destination
-        WHERE f.source=?1 AND +f.kind=0
+        -- Reserve only voluntary surplus; a refund restores it without changing ownership.
+        SELECT f.seq,0,0,f.amount_g FROM transfers f WHERE f.source=?1 AND +f.kind=17
         UNION ALL
-        SELECT coalesce(p.seq,s.seq),iif(p.seq IS NULL,0,-s.amount_g),0,
-               iif(p.seq IS NULL,s.amount_g,0)
-        FROM transfers s JOIN tasks t ON t.id=s.destination
-        LEFT JOIN transfers p ON p.kind=3 AND p.reference=t.id
-        LEFT JOIN transfers r ON r.kind=10 AND r.reference=s.reference
-        WHERE s.source=?1 AND +s.kind=9 AND r.seq IS NULL
+        SELECT p.seq,iif(p.kind=18,-p.amount_g,0),0,-p.amount_g FROM transfers p
+        WHERE p.source IN (SELECT id FROM accounts WHERE owner=?1 AND kind=8) AND +p.kind IN (18,19)
     )
     SELECT e.created_at,c.delta,c.claimed,c.reserved FROM changes c
     JOIN transfers t ON t.seq=c.seq JOIN events e ON e.id=t.event_id ORDER BY c.seq

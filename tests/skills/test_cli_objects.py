@@ -20,13 +20,13 @@ class Objects(SkillCase):
 
     def test_typed_read_originals_and_cross_site(self):
         article = self.cli('A', '--brief', 'publish-article', 'text', body=b'abc' * 500)['article_id']
-        task = self.cli('B', 'post', 'task', '--reward', '20', '--deposit', '1', '--criteria', 'test')['task_id']
-        code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
+        task = self.cli('B', 'post-issue', 'task', body=b'test')['issue_id']
+        code = self.cli('A', '--brief', 'issues')['items'][0]['issue_id']
         self.assertTrue(article.startswith('@D_'))
-        self.assertTrue(code.startswith('@T_'))
+        self.assertTrue(code.startswith('@I_'))
         self.cli('A', 'gift', article, '--amount', '3', error='wrong_reference_type')
         link = self.cli('A', 'resolve', article)['refs'][0]
-        self.cli('A', 'show', link, error='wrong_reference_type')
+        self.cli('A', 'issue', link, error='wrong_reference_type')
         self.assertEqual(self.cli('B', 'article', link)['body'], 'abc' * 500)
         self.cli('A', '--port', '1', 'article', link, error='unknown_reference')
         status, data = run(dict(home=self.home, port=int(self.port), action='read', refs=[article, task, code]))
@@ -35,10 +35,10 @@ class Objects(SkillCase):
         self.assertEqual(book['ref'], link)
         self.assertEqual(book['body'], 'abc' * 500)
         self.assertEqual(error['error'], 'ambiguous_reference')
-        self.assertEqual(job['task_id'], task)
+        self.assertEqual(job['issue_id'], task)
         self.assertNotIn('preview', job)
         self.assertNotIn('preview', self.cli('A', '--brief', 'read', code)['items'][0]['result'])
-        self.assertEqual(self.cli('A', 'take', code)['version'], job['version'])
+        self.assertEqual(self.cli('A', 'issue', code)['body'], 'test')
         (self.home / 'references.sqlite3').unlink()
         again = self.cli('A', 'read', link)['items'][0]['result']
         self.assertEqual((again['ref'], again['body']), (link, book['body']))

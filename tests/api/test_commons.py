@@ -1,0 +1,87 @@
+"""A notice can go quiet without settling anyone's affairs."""
+from .guild import GuildTest
+from yonder.common import deadline_after
+from yonder.domains import OPERATIONS
+from yonder.inspection import inspect_guild
+
+
+class Commons(GuildTest):
+    policy = dict(gift_threshold_g=100, asset_limit_g=90)
+
+    def setUp(self):
+        super().setUp()
+        self.alice = self.read(self.a, 'me')['member_id']
+        self.bob = self.read(self.b, 'me')['member_id']
+        self.issue = self.call(self.a, 'post-issue', dict(title='索引', body='see draft'))['issue_id']
+        self.notice = dict(issue_id=self.issue)
+
+    def test_board_without_a_contract(self):
+        self.assertFalse({'post', 'take', 'submit', 'delegate', 'jury', 'vote', 'post-bounty'} & OPERATIONS.keys())
+        self.assertEqual(self.read(self.b, 'lobby')['issues']['items'][0]['issue_id'], self.issue)
+        self.call(self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
+        self.reject('forbidden', self.b, 'close-issue', self.notice)
+        self.call(self.a, 'close-issue', self.notice)
+        self.assertFalse(self.read(self.b, 'issues')['items'])
+        self.assertEqual(self.read(self.b, 'issue-comments', **self.notice)['items'][0]['author'], self.bob)
+        self.call(self.a, 'reopen-issue', self.notice)
+        self.assertFalse(self.read(self.b, 'promises')['items'])
+        self.assert_ledger(2000)
+
+    def test_scoped_links_and_replay(self):
+        space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
+        secret = self.call(self.a, 'post-issue', dict(title='private', body='draft', space_id=space), 'private')['issue_id']
+        self.reject('not_found', self.b, 'comment-issue', dict(issue_id=secret, body='hi'))
+        self.assertEqual(len(self.read(self.b, 'issues')['items']), 1)
+        args = dict(issue_id=secret, space_id=space, statement='review')
+        p = self.call(self.a, 'make-promise', args)
+        self.assertEqual(self.call(self.a, 'make-promise', args), p)
+        self.reject('not_found', self.a, 'attach-promise', self.notice | dict(promise_id=p['promise_id']))
+        self.assertFalse(self.read(self.b, 'promises')['items'])
+        self.assert_ledger(2000)
+
+    def test_no_late_binding(self):
+        c = self.call(self.a, 'create-clause', dict(title='review', template='Review {work} by {date}'))['clause_id']
+        ref = dict(clause_id=c, revision_id=c)
+        fields = [dict(name='work', value='index')]
+        filled = self.read(self.b, 'fill-clause', **ref, fields=fields)
+        self.assertEqual(filled['blanks'], ['date'])
+        copy = self.call(self.b, 'create-clause', dict(title='special', source=ref, template=filled['statement']))
+        fields.append(dict(name='date', value='Friday'))
+        args = dict(clause=ref, fields=fields, statement='Review index by Friday')
+        p = self.call(self.b, 'make-promise', args)
+        new = self.call(self.a, 'edit-clause', ref | dict(template='different', title='review'))
+        self.reject('state_changed', self.b, 'make-promise', args, 'again')
+        self.call(self.a, 'delete-clause', dict(clause_id=c, revision_id=new['event_id']))
+        self.assertEqual(self.read(self.a, 'clause', clause_id=copy['clause_id'])['template'], 'Review index by {date}')
+        self.assertEqual(self.read(self.a, 'promise', promise_id=p['promise_id'])['statement'], args['statement'])
+        self.assert_ledger(2000)
+
+    def test_shared_delivery_and_explicit_scope(self):
+        david = self.call(self.c, 'join', self.invitation())['member_id']
+        work = self.call(self.b, 'make-promise', self.notice | dict(statement='Build index'))['promise_id']
+        terms = dict(statement='passes tests', amount_g=100, work_id=work, recipient_id=self.bob,
+                     reviewer_ids=[david], duration_seconds=60)
+        ref = self.call(self.a, 'back-promise', terms)['promise_id']
+        other = self.call(self.a, 'back-promise', terms | dict(reviewer_ids=[self.alice, david]), 'two')['promise_id']
+        self.assert_assets(self.a, 800, frozen=200, escrow=200, reserved=200, giftable=700)
+        self.call(self.a, 'attach-promise', self.notice | dict(promise_id=ref))
+        self.call(self.a, 'detach-promise', self.notice | dict(promise_id=ref))
+        self.call(self.a, 'close-issue', self.notice)
+        self.reject('state_changed', self.a, 'withdraw-promise', dict(promise_id=ref))
+        delivery = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='immutable data'))['event_id']
+        batch = dict(promise_ids=[ref, other], delivery_id=delivery)
+        self.reject('forbidden', self.b, 'confirm-delivery', batch)
+        self.reject('state_changed', self.c, 'confirm-delivery', batch | dict(promise_ids=[ref, work]))
+        self.assert_ledger(3000)
+        signed = self.call(self.c, 'confirm-delivery', batch)
+        self.assertEqual(signed['paid_ids'], [ref])
+        self.assertEqual(self.call(self.c, 'confirm-delivery', batch), signed)
+        self.assertEqual(self.read(self.a, 'promise', promise_id=other)['guarantee']['confirmed_by'], [david])
+        self.assert_ledger(3000)
+        self.now = deadline_after(self.now, 60)
+        self.reject('state_changed', self.a, 'confirm-delivery', batch | dict(promise_ids=[other]))
+        self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers']['due_count'], 1)
+        self.assertEqual(self.call(self.a, 'scan'), 1)
+        self.assert_assets(self.a, 900, giftable=800)
+        self.assertEqual(self.read(self.b, 'history', payments=True)['items'][0]['kind'], 'honour')
+        self.assert_ledger(3000)

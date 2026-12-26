@@ -32,6 +32,36 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_board_to_receipt_using_only_displayed_references(self):
+        def code(kind, text):
+            self.assertRegex(text, '@' + kind + '_[A-Za-z0-9_-]+')
+            return re.search('@' + kind + '_[A-Za-z0-9_-]+', text)[0]
+
+        owner = code('U', self.view('me'))
+        issue = code('I', self.view('post-issue', 'Index', body=b'Compare two methods'))
+        revision = code('E', self.view('issue', issue))
+        self.view('edit-issue', issue, revision, 'Index', body=b'Compare three methods')
+        form = code('H', self.view('create-clause', 'Research', 'Compare {count} methods'))
+        edition = code('E', self.view('clause', form))
+        self.view('create-clause', 'Copy', 'Compare three methods', '--source', form, edition)
+        self.home = self.root / 'B'
+        form = code('H', self.view('clauses'))
+        edition = code('E', self.view('clause', form))
+        work = code('V', self.view('make-promise', 'Compare three methods', '--clause', form, edition,
+                                   '--issue-id', code('I', self.view('issues'))))
+        delivery = code('E', self.view('fulfil-promise', work, body=b'Results'))
+        self.home = self.root / 'A'
+        text = self.view('promises', '--issue-id', issue)
+        work = code('V', text)
+        pledge = code('V', self.view('back-promise', work, code('U', text), 'Review', '--amount', '10',
+                                     '--duration-seconds', '3600', '--reviewer', owner))
+        result = self.view('promise', work)
+        self.assertIn('Results', result)
+        self.assertIn(pledge, self.view('confirm-delivery', code('E', result), pledge))
+        self.home = self.root / 'B'
+        self.assertIn('paid', self.view('promises', '--personal', 'beneficiary'))
+        self.assertIn(delivery, self.view('promise', code('V', self.view('promises', '--personal', 'issued'))))
+
     def test_json_is_a_business_view(self):
         def call(*args, body=b''):
             return json.loads(self.view(*args, '--format', 'json', body=body))
@@ -363,71 +393,25 @@ class Business(SkillCase):
         self.assertLess(text.index('one'), text.index('two'))
         self.assertIn('正常超时', self.view(*wait))
 
-    def test_child_statement_continuation_is_local(self):
-        task = self.cli('B', 'post', 'parent', '--criteria', 'review', '--reward', '8')['task_id']
-        self.view('show', task)
-        self.view('take', task)
-        attempt = self.cli('B', 'show', task)['attempt_id']
-        for i in range(6):
-            self.cli('A', 'post', f'child {i}', '--criteria', 'proof', '--reward', '1', '--parent-attempt-id', attempt)
-        first = self.view('attempt', attempt)
-        self.assertIn('--next', first)
-        self.assertNotIn('--before', first)
-        last = self.view('attempt', attempt, '--next')
-        self.assertNotIn('--next', last)
-        for i in range(6):
-            self.assertEqual((first + last).count(f'child {i}'), 1)
-        self.assertIn('no_next_page', self.view('attempt', attempt, '--next', failed=True))
 
     def test_originals(self):
-        self.assertIn('fallback_seconds', self.view('lobby'))
-        for action in ('submit', 'abandon'):
-            task = self.cli('B', 'post', 'proof', '--criteria', 'read all', '--reward', '8')['task_id']
-            self.assertIn('read all', self.view('show', task))
-            self.view('take', task)
-            attempt = self.cli('B', 'show', task)['attempt_id']
-            body = '正文' * 500 + action
-            self.view(action, attempt, body=body.encode())
-            self.assertIn(body, self.view('attempt', attempt))
-            if action == 'submit':
-                self.assertIn(body, self.view('show', task))
+        self.assertIn('告示板', self.view('lobby'))
+        work = self.cli('A', 'make-promise', 'proof')['promise_id']
+        body = '正文' * 500
+        self.view('fulfil-promise', work, body=body.encode())
+        self.assertIn(body, self.view('promise', work))
         group = self.cli('B', 'group', 'study', self.a)['room_id']
         poll = self.cli('B', 'open-poll', group, 'Plan', '--rule', 'majority', '--quorum', '2',
                         '--duration-seconds', '600', body=b'proposal')['poll_id']
         proposal = self.view('poll', poll)
         for term in ('proposal', '选民', '截止', '公开范围'):
             self.assertIn(term, proposal)
-        contest = self.cli('B', 'post-bounty', 'Survey', '--criteria', 'Charts', '--reward', '10')['bounty_id']
-        self.view('enter-bounty', contest, body=b'my entry')
-        self.assertIn('my entry', self.view('bounty', contest))
-        self.assertIn('Charts', self.view('bounty', contest))
 
-    def test_review_panel_originals(self):
-        self.add_jury()
-        task = self.cli('A', 'post', 'review', '--criteria', 'all clauses', '--reward', '10')['task_id']
-        attempt = self.cli('B', 'take', task, '--version', '1')['attempt_id']
-        self.cli('B', 'submit', attempt, body=b'delivery evidence')
-        case = self.cli('A', 'dispute', attempt, body=b'objection evidence')['case_id']
-        for juror in ('J1', 'J2'):
-            self.cli(juror, 'vote', attempt, '--case-id', case, '--publisher-refund', '10',
-                     '--performance', 'rejected', '--liability', 'none', body=b'ballot rationale')
-        initial = self.view('show', task)
-        self.assertIn('ballot rationale', initial)
-        decision = re.search(r'decision_id=(@X_[\w-]+)', initial)[1]
-        self.view('appeal', attempt, '--decision-id', decision, body=b'appeal evidence')
-        text = self.view('show', task)
-        for phrase in ('all clauses', 'delivery evidence', 'objection evidence', 'appeal evidence',
-                       'appeal_until', 'decision_id', 'initial_until'):
-            self.assertIn(phrase, text)
-
-    def test_batch_contract_and_failed_render_guard(self):
-        task = self.cli('B', 'post', 'review', '--criteria', 'all clauses', '--reward', '10')['task_id']
-        with patch.object(scene, 'lines', side_effect=RuntimeError):
-            self.view('show', task, failed=True)
-        self.assertIn('observation_required', self.view('take', task, failed=True))
-        code = re.search(r'@T_[\w-]+', self.view('list'))[0]
+    def test_typed_board_original(self):
+        self.cli('B', 'post-issue', 'review', body=b'all clauses')
+        code = re.search(r'@I_[\w-]+', self.view('issues'))[0]
         self.assertIn('all clauses', self.view('read', code))
-        self.assertIn('你接下了委托', self.view('take', code))
+        self.assertIn('all clauses', self.view('issue', code))
 
     def test_failed_presentation(self):
         first = self.cli('B', 'dm', self.a, body=b'original')

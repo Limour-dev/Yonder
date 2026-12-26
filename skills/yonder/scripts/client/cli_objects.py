@@ -15,12 +15,11 @@ inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send': {'room_id', 'body'},
           'gift': {'member_id', 'amount_g'}, 'publish-article': {'title', 'body'}}
 READERS = {
-    'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'T': ('show', 'task_id'),
+    'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
-    'B': ('bounty', 'bounty_id'),
+    'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
-    'A': ('attempt', 'attempt_id'),
 }
 
 
@@ -54,8 +53,6 @@ def original(home, refs, member, send, ref, after_output):
         return 400, dict(error='unsupported_reference')
     action, field = reader
     data = {field: args['object_id']}
-    if action == 'attempt':
-        data['include_evidence'] = True
     status, result = send(member, action, data, '')
     if status == 200:
         cli_writes.observe(home, refs.scope, action, result, after_output)

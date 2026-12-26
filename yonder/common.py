@@ -16,7 +16,6 @@ DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
 ARTICLE_RELATIONS = ('citation', 'revision', 'response')
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MEMORY_PREFIX = 'ym2:'
-DISPUTE_ACTIONS = {'dispute', 'propose', 'settle', 'vote', 'recuse', 'appeal'}
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')
 INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32 symbols, no I/O/0/1
 INVITE_CODE = re.compile(rf'[{INVITE_ALPHABET}]{{4}}(?:-[{INVITE_ALPHABET}]{{4}}){{4}}')

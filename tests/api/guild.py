@@ -16,7 +16,6 @@ from yonder.store import Problem, connect
 from yonder.transitions import expire_due
 
 NOW = '2030-01-02T03:04:05.000+00:00'
-POST = dict(title='test', criteria='text', reward_g=500, deposit_g=100)
 
 
 def key_hash():
@@ -62,13 +61,6 @@ class GuildTest(unittest.TestCase):
         member = self.call(self.appeals, 'join', self.invitation())['member_id']
         self.call(self.a, 'set-duty', dict(duty='appeals', member_id=member), 'appeals')
 
-    def add_jury(self, count=3):
-        jurors = {}
-        for _ in range(count):
-            key = key_hash()
-            jurors[self.call(key, 'join', self.invitation())['member_id']] = key
-            self.call(key, 'volunteer-jury')
-        return jurors
 
     def reject(self, code, *args):
         with self.assertRaises(Problem) as failure:

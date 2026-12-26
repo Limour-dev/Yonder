@@ -13,7 +13,7 @@ def source_time():
 
 
 def serve_source():
-    # Start in the past so the bounty is due when restarting with the real UTC clock.
+    # Start in the past so the reservation is due when restarting with the real UTC clock.
     from yonder import outages
     from yonder.common import epoch_ms
     store.time_ns = lambda: epoch_ms(source_time()) * 1_000_000
@@ -23,7 +23,7 @@ def serve_source():
 
 class Restart(SerialClientCase):
     def boot(self):
-        initialize(self.guild, 1000, clock=source_time)
+        initialize(self.guild, 1000, clock=source_time, asset_limit_g=90, gift_threshold_g=100)
         self.port = '0'
 
     def start_source(self, *options):
@@ -41,16 +41,68 @@ class Restart(SerialClientCase):
         shutil.copytree(self.guild, clone)
         self.assert_serve_refused(clone, b'no active writer authority')
 
-    def test_wrong_bounty_reference_blocks_inspection_and_startup_sweep(self):
+    def prepare_review(self, client, amount):
+        invite = self.root / 'B.invite'
+        client('invite', invite)
+        options = ['--url', f'http://127.0.0.1:{self.port}'] if (self.root / 'B/node.pub').exists() else []
+        recipient = self.cli('B', *options, 'join', 'B', invite)['member_id']
+        work = self.cli('B', 'make-promise', 'Prepare map')['promise_id']
+        return ('back-promise', work, recipient, 'Check map', '--reviewer', client('me')['member_id'],
+                '--amount', str(amount), '--duration-seconds', '3600', '--retry', 'post')
+
+    def test_same_delivery_and_two_sided_receipt_after_restart(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from . import field_capture, fieldtrial
+
+        self.start_source()
+        ids, files = {}, []
+        for who in 'ABC':
+            path = self.guild / 'root.invite' if who == 'A' else self.root / who.lower()
+            if who != 'A':
+                self.cli('A', 'invite', path)
+            ids[who] = self.cli(who, 'join', who, path)['member_id']
+        work = self.cli('B', 'make-promise', 'Compare maps')['promise_id']
+        ref = self.cli('A', 'back-promise', work, ids['B'], 'Check landmarks', '--reviewer', ids['C'],
+                       '--amount', '15', '--duration-seconds', '3600')['promise_id']
+
+        def capture(phase):
+            who = field_capture.ROLES[phase]
+            me = self.cli(who, 'me')
+            def read(action, **args):
+                target = args.get('promise_id')
+                return self.cli(who, action, target) if target else self.cli(who, action, '--event-id', args['event_id'])
+            report = self.root / (phase + '.json')
+            args = SimpleNamespace(command='capture', key=self.root / who / 'member.key', phase=phase, pledge=ref,
+                                   output=report, url=None, owner=me['guild_id'] + ':' + ids[who])
+            with patch.object(field_capture, 'reader', return_value=(me, read)):
+                field_capture.run_collector(None, args)
+            files.append(report)
+
+        capture('reserved')
+        delivery = self.cli('B', 'fulfil-promise', work, body=b'Landmarks')['event_id']
+        capture('delivered')
+        self.stop()
+        self.start(self.guild, '--resume-timers', '--outage-start', source_time())
+        capture('review')
+        self.cli('C', 'confirm-delivery', delivery, ref)
+        capture('payer')
+        capture('recipient')
+        self.stop()
+        with store.connect(self.guild, readonly=True) as db:
+            db.execute('BEGIN')
+            self.assertTrue(fieldtrial.verify(db, files))
+
+    def test_wrong_promise_reference_blocks_inspection_and_startup_sweep(self):
         self.start_source()
         self.cli('A', 'join', '', self.guild / 'root.invite')
-        post = self.cli('A', 'post-bounty', 'job', '--criteria', 'text', '--reward', '40', '--retry', 'post')
+        post = self.cli('A', *self.prepare_review(lambda *args: self.cli('A', *args), 40))
         self.stop()
-        self.assertEqual(self.inspect(self.guild)['bounty_timers']['due_count'], 1)
+        self.assertEqual(self.inspect(self.guild)['timers']['due_count'], 1)
         with store.connect(self.guild) as db:
             guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
             db.execute('DROP TRIGGER immutable_transfers_UPDATE')
-            db.execute('UPDATE transfers SET reference=999999 WHERE kind=12')
+            db.execute('UPDATE transfers SET reference=999999 WHERE kind=17')
             db.execute(guard)
             store.check_database(db)
         path = self.guild / store.DB_NAME
@@ -60,10 +112,10 @@ class Restart(SerialClientCase):
                 result = self.refused_command(*args)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b'')
-                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 2\n')
+                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 3\n')
                 self.assertEqual(path.read_bytes(), before)
         with store.connect(self.guild, readonly=True) as db:
-            self.assertEqual(store.balance(db, int(post['bounty_id'], 16)), 40)
+            self.assertEqual(store.balance(db, int(post['promise_id'], 16)), 40)
 
     def test_fingerprint_never_selects_plaintext(self):
         self.assert_serve_refused(self.guild, b'--rpc-fingerprint requires --rpc-home',
@@ -72,7 +124,7 @@ class Restart(SerialClientCase):
     def remote(self, *args, **kwargs):
         return self.cli('A', '--url', f'http://127.0.0.1:{self.port}', *args, **kwargs)
 
-    def test_verify_node_key_before_bounty_refund(self):
+    def test_verify_node_key_before_promise_refund(self):
         pin = self.root / 'A' / 'node.pub'
         pin.parent.mkdir(mode=0o700)
         fp = self.cli('node', 'node-keygen', pin)['fingerprint']
@@ -82,11 +134,13 @@ class Restart(SerialClientCase):
         options = ('--rpc-home', node, '--rpc-fingerprint', fp)
         self.start_source(*options)
         member = self.remote('join', '', self.guild / 'root.invite')
-        args = ('post-bounty', 'job', '--criteria', 'text', '--reward', '70', '--retry', 'post')
+        (self.root / 'B').mkdir(mode=0o700)
+        shutil.copy2(pin, self.root / 'B' / 'node.pub')
+        args = self.prepare_review(self.remote, 70)
         receipt = self.remote(*args)
         self.stop()
         before = self.inspect(self.guild)
-        self.assertEqual(before['bounty_timers']['due_refund_g'], 70)
+        self.assertEqual(before['timers']['escrow_g'], 70)
         self.cli('wrong', 'node-keygen', self.root / 'wrong.pub')
         self.cli('wrong', *verify, '--private', error='crypto_error')
         self.assert_serve_refused(self.guild, b'fingerprint mismatch', '--resume-timers',
@@ -104,8 +158,8 @@ class Restart(SerialClientCase):
         for key in ('node_id', 'guild_id', 'member_id'):
             self.assertEqual(me[key], member[key])
         history = self.remote('history')
-        refund, = [t for t in history['items'] if t['kind'] == 'bounty_refund']
-        self.assertEqual((refund['amount_g'], refund['reference']), (70, receipt['bounty_id']))
+        refund, = [t for t in history['items'] if t['kind'] == 'release']
+        self.assertEqual((refund['amount_g'], refund['reference']), (70, receipt['promise_id']))
         self.assertEqual(self.remote(*args), receipt)
         self.assertEqual(self.remote('history'), history)
         wallet = self.remote('wallet')

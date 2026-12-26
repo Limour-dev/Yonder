@@ -14,7 +14,7 @@ from yonder.transitions import expire_due
 from yonder.waiting import Waits
 from yonder.writer import Writer
 
-from .guild import GuildTest, POST
+from .guild import GuildTest
 
 
 class Reader:
@@ -258,8 +258,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.batches, [{(Source.ROOM, PUBLIC_ROOM)}])
 
     async def test_rejection_and_replay_leave_no_changes_on_reused_connection(self):
-        with self.assertRaisesRegex(Problem, 'insufficient_funds'):
-            await self.writer.run(service.invoke, self.a, 'post', dict(POST, reward_g=1001), 'poor')
+        with self.assertRaisesRegex(Problem, 'gift_limit'):
+            await self.writer.run(service.invoke, self.a, 'gift', dict(member_id=self.read(self.b, 'me')['member_id'], amount_g=1001), 'poor')
         self.assertFalse(self.batches)
         peer = self.read(self.b, 'me')['member_id']
         data = dict(member_id=peer, body='private', mail_epoch=await self.window(self.a))
@@ -323,33 +323,6 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['events'][0]['kind'], 'public')
         self.assertEqual(self.batches, [{(Source.ROOM, PUBLIC_ROOM)}])
 
-    async def test_rejected_submit_commits_only_the_expired_attempt(self):
-        task = self.call(self.a, 'post', dict(POST, duration_seconds=1))['task_id']
-        claim = self.call(self.b, 'take', dict(task_id=task, version=1))
-        poll = await self.park(self.a, sources=[dict(kind='task', task_id=task, version=1, state='working')])
-        self.now = '2030-01-02T03:04:06.000+00:00'
-        with self.assertRaisesRegex(Problem, 'expired'):
-            data = dict(attempt_id=claim['attempt_id'], body='late')
-            await self.writer.run(service.invoke, self.b, 'submit', data, 'late')
-        result = await asyncio.wait_for(poll, 3)
-        position = dict(version=2, state='open')
-        self.assertEqual(result['events'], [dict(kind='task', task_id=int(task, 16), position=position, **position)])
-        self.assertEqual(self.batches, [{(Source.TASK, int(task, 16))}])
-        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
-
-    async def test_expiry_batches_task_ids_and_coalesces_case_and_refund(self):
-        first = self.call(self.a, 'post', POST)['task_id']
-        second = self.call(self.a, 'post', dict(POST, review_seconds=1, fallback_seconds=1), 'second')['task_id']
-        claim = self.call(self.b, 'take', dict(task_id=second, version=1))
-        self.call(self.b, 'submit', dict(attempt_id=claim['attempt_id'], body='private delivery'))
-        self.now = '2030-01-16T03:04:05.000+00:00'
-        self.assertEqual((await self.writer.run(expire_due)).processed, 3)
-        self.assertEqual((await self.writer.run(expire_due)).processed, 0)
-        self.assertEqual(self.batches, [{(Source.TASK, int(task, 16)) for task in (first, second)}])
-        self.assertEqual(self.read(self.a, 'show', task_id=first)['state'], 'cancelled')
-        self.assertEqual(self.read(self.a, 'show', task_id=second)['state'], 'completed')
-        for party in (self.a, self.b):
-            self.assertEqual(self.read(party, 'wallet')['available_g'], 1000)
 
     async def test_rotation_wakes_the_old_credential_for_reauthentication(self):
         me = self.read(self.a, 'me')

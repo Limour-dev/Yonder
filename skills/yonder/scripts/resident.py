@@ -133,8 +133,7 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
             reasons = policy.wake_reasons(dict(
                 dm_unread=snapshot['chat']['unread']['dm'], dm_state=snapshot['chat'].get('dm_state'),
-                opportunities=snapshot['opportunities']['total'], submitted=snapshot['review_counts']['submitted'],
-                jury_count=snapshot['jury_count']))
+                outstanding_promises=snapshot['outstanding_promises']))
             now = int(time.time())
             plan = checked_plan(db, row, cfg, now, 'wake' if reasons else 'idle', reasons)
             if plan.action != 'wake':

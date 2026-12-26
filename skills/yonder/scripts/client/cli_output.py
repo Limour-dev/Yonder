@@ -11,10 +11,10 @@ def fields(record, names):
     return {key: record[key] for key in names.split() if key in record}
 
 
-ANNOTATIONS = 'attempt_id reply_lines item_excerpts references annotation expires_at'
+ANNOTATIONS = 'reply_lines item_excerpts references annotation expires_at'
 LETTER = ('message_id sender name sent_at body body_preview thread_id reply_to_id my_reply_id sent_later '
           'profile_published retention ' + ANNOTATIONS)
-SCOPE = 'since_attempt_id after_message_id relation'
+SCOPE = 'after_message_id relation'
 
 
 def room(record):
@@ -79,19 +79,8 @@ def identity(action, result):
     if lease := result.get('name_lease'):
         out['name_lease'] = fields(lease, 'expires_at reminder renew_from can_renew')
     if action == 'wake':
-        out.update(fields(result, 'wallet review_counts delivery_counts review_windows dispute_counts collaboration '
-                          'jury_count pending_poll_count pending_space_count remaining_seconds sheet_room_ids sheet_error'))
-        work = result['work']
-        if work['total']:
-            out['work'] = fields(work, 'total counts as_of')
-            for key in ('first', 'next_working'):
-                if work.get(key):
-                    out['work'][key] = fields(work[key], 'task_id attempt_id title version pending_timeout deadline_at '
-                                                        'deposit_g remaining_seconds incoming_extension_seconds child_reviews')
-        alerts = result['opportunities']
-        if alerts['total']:
-            out['opportunities'] = fields(alerts, 'total reason_counts earliest_priority_until')
-            out['opportunities']['first'] = {k: fields(v, 'task_id') for k, v in alerts['first'].items() if v}
+        out.update(fields(result, 'wallet outstanding_promises collaboration pending_poll_count pending_space_count '
+                          'remaining_seconds sheet_room_ids sheet_error'))
         if result['private_memory']['enabled']:
             out['private_memory'] = fields(result['private_memory'], 'count letter pins')
         if 'trigger_events' in result:
@@ -144,7 +133,7 @@ def structured(action, status, result):
             out['sections'] = result.get('outline', result.get('sections', []))
         out.setdefault('references', [])
     elif action == 'messages':
-        out = fields(result, SCOPE + ' headers_only filtered attempt_id outside_attempt_id taken_at')
+        out = fields(result, SCOPE + ' headers_only filtered')
         if result.get('room'):
             out['room'] = room(result['room'])
         for key in ('items', 'quotes'):
@@ -187,8 +176,8 @@ def json_fallback(action, status, result):
 def receipt_fallback(action, result):
     if action == 'batch' and 'items' in result:
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
-    fields = ('event_id', 'message_id', 'room_id', 'attempt_id', 'task_id', 'version', 'state', 'read_seq',
-              'space_id', 'poll_id', 'article_id', 'entry_id', 'bounty_id', 'amount_g', 'reward_g', 'deposit_g', 'resumed', 'error')
+    fields = ('event_id', 'message_id', 'room_id', 'issue_id', 'promise_id', 'clause_id', 'version', 'state', 'read_seq',
+              'space_id', 'poll_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={ascii(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'
     return f'{action} · 排版失败。{hint} {keys}\n'.encode()
@@ -242,22 +231,11 @@ def summary(action, result, *, business=False):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
-        for key in ('review_counts', 'delivery_counts', 'dispute_counts', 'review_windows'):
-            result[key] = {k: v for k, v in result[key].items() if v}
-            if not result[key]:
-                del result[key]
-        for key in ('jury_count', 'pending_poll_count', 'pending_space_count'):
+        for key in ('pending_poll_count', 'pending_space_count'):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:
             del result['chat']['public']
-    elif action == 'show' and not business:
-        # Discovery only. Never imply a preview is the full contract or a reviewed delivery.
-        terms = result['terms']
-        for key in ('abandon', 'cancellation', 'extension', 'acceptance', 'release', 'timer_stops'):
-            terms.pop(key, None)
-        terms['dispute'] = {k: v for k, v in terms['dispute'].items() if k.endswith(('_g', '_seconds'))}
-        omit_evidence(result)
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
         page(result, action)
     elif action == 'situation' and 'reviews' in result:

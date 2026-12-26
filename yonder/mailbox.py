@@ -25,7 +25,7 @@ CREATE INDEX live.receipt_expiry ON receipts(expires_at);
 CREATE TABLE live.messages (
     room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
         ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    sender INTEGER, body_bytes INTEGER, sent_at INTEGER, attempt_id INTEGER, reply_to_id INTEGER,
+    sender INTEGER, body_bytes INTEGER, sent_at INTEGER, reply_to_id INTEGER,
     PRIMARY KEY(room_id,seq)
 );
 CREATE INDEX live.replies ON messages(room_id,reply_to_id,seq);
@@ -126,12 +126,12 @@ def address(db, room, data):
     db.bind_mail('live' if live else 'main')
 
 
-def store(db, room, seq, event, actor, size, now, attempt, reply):
+def store(db, room, seq, event, actor, size, now, reply):
     if db.schema == 'live':
         # A later temporary letter can disappear. Never resurrect the old closed round.
         retire(db, room, 'resolutions')
-    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?,?)',
-               (room, seq, event, actor, size, now, attempt, reply))
+    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?)',
+               (room, seq, event, actor, size, now, reply))
     db.changed(Source.ROOM, room)
 
 

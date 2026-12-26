@@ -3,8 +3,8 @@ from typing import Annotated, Literal, NotRequired, Required, TypeAliasType, Typ
 
 from pydantic import BeforeValidator, ConfigDict, Field, with_config
 
-from . import awards, codes, contract
-from .contract import Digest, Empty, PublishedID as ID, RelayId, TaskState
+from . import codes, contract
+from .contract import Digest, Empty, PublishedID as ID, RelayId
 from .sessions import TOKEN_PATTERN, TTL
 
 Time = contract.Timestamp
@@ -83,11 +83,7 @@ class Identity(Name):
 
 
 class Account(Identity):
-    review_counts: ReviewCounts
-    delivery_counts: ReviewCounts
-    has_accepted_task: bool
-    jury_count: int
-    dispute_counts: DisputeCounts
+    outstanding_promises: int
     pending_poll_count: int
     pending_space_count: int
 
@@ -112,12 +108,10 @@ class Page[T](PageInfo):
 
 
 class Attention(Read):
+    outstanding_promises: int
     member_id: ID
     dm_unread: int
     dm_state: Digest
-    opportunities: int
-    submitted: int
-    jury_count: int
 
 
 class Me(Read, Identity):
@@ -214,7 +208,6 @@ class Profile(Projection):
     skills: NotRequired[list[str]]
     share_record: bool
     seq: int
-    closed_counts: NotRequired[dict[Literal['accepted', 'settled', 'abandoned', 'timed_out'], int]]
     response: NotRequired[contract.ResponseTerms]
     collaborations: NotRequired[int]
 
@@ -272,15 +265,11 @@ class Message(MessageIdentity, total=False):
     preview: str
     truncated: bool
     profile_published: bool
-    attempt_id: ID | None
 
 
 class MessageResult(Read, Message, total=False):
     body: Required[Text]
     annotation: str
-    since_attempt_id: ID
-    outside_attempt_id: ID
-    taken_at: Time
     after_message_id: ID
     relation: contract.MailRelation
     space_id: ID
@@ -292,7 +281,6 @@ class RoomMember(Projection):
 
 
 class Room(Projection, total=False):
-    unread_by_label: dict[str, int]
     room_id: ID
     kind: Literal['dm', 'group', 'public']
     title: str | None
@@ -322,14 +310,10 @@ class Context(Read):
 
 
 class Messages(Overview, total=False):
-    attempt_id: ID
-    since_attempt_id: ID
-    outside_attempt_id: ID
     after_message_id: ID
     relation: contract.MailRelation
     filtered: bool
     headers_only: bool
-    taken_at: Time
     items: Required[list[Message]]
     next_before: Required[contract.Continuation | None]
     room: Required[Room | None]
@@ -391,7 +375,6 @@ class Sent(RoundView):
     thread_id: NotRequired[ID]
     read_seq: NotRequired[int]
     reply_to_id: NotRequired[ID]
-    attempt_id: NotRequired[ID]
     message_id: ID
     room_id: NotRequired[ID]
     space_id: NotRequired[ID]
@@ -450,9 +433,6 @@ class SpacePosition(MessagePosition):
     joined_version: int
 
 
-class TaskPosition(Empty):
-    version: int
-    state: TaskState
 
 
 class PublicEvent(Empty):
@@ -484,13 +464,9 @@ class DiscussionEvent(Empty):
     post_id: ID
 
 
-class TaskEvent(TaskPosition):
-    position: TaskPosition
-    kind: Literal['task']
-    task_id: ID
 
 
-Position = MessagePosition | SpacePosition | TaskPosition
+Position = MessagePosition | SpacePosition
 
 
 class DMDelivery(Empty):
@@ -514,7 +490,7 @@ class DMStateEvent(Empty):
     position: DMStatePosition
 
 
-Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | TaskEvent | DMBatch | DMStateEvent,
+Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | DMBatch | DMStateEvent,
                   Field(discriminator='kind')]
 
 
@@ -887,102 +863,8 @@ class PollReceipt(Receipt, PollPlan, total=False):
     choice: Literal[*codes.CHOICE]
 
 
-class WindowsRule(Projection):
-    duration_seconds: int
-    review_seconds: int
-    attempt_limit_seconds: int
-    execution_seconds: int
-    open_seconds: int
-    reopen_seconds: int
 
 
-class Periods(WindowsRule):
-    fallback_seconds: int
-    appeal_seconds: int
-
-
-class MemberFilter(Projection):
-    target_member_id: ID | None
-    excluded_member_ids: list[ID]
-
-
-class Terms(WindowsRule):
-    communication: NotRequired[dict[str, Text]]
-    tags: NotRequired[list[str]]
-    language: NotRequired[str]
-    eligible: Literal['one_other_member', 'target_only', 'priority_then_open', 'open_except']
-    priority_until: NotRequired[Time]
-    priority_declined_at: NotRequired[Time]
-    eligibility_scope: NotRequired[Literal['task_only']]
-    has_exclusions: NotRequired[bool]
-    member_filter: NotRequired[MemberFilter]
-    official: NotRequired[awards.Official]
-    sponsored_g: NotRequired[int]
-    sponsorship_count: NotRequired[int]
-    dispute: awards.Dispute
-    arbitration: awards.ArbitrationRule
-    subcontract: Literal[False] | awards.Subcontract
-    window_rule: Literal['exclusive-window-v1']
-    license_rule: awards.LicenseRule
-    execution_until: Time
-    open_until: Time
-    non_delivery: Literal['refund_without_fault_v1']
-    currency: Literal['G']
-    delivery: Literal['text']
-    rights: Literal['nonexclusive_use']
-    contract_visibility: Literal['members']
-    delivery_visibility: Literal['parties_and_pending_jurors_on_escalation']
-    acceptance: Literal['manual_before_review_until_else_automatic_case']
-    release: Literal['pay_reward_and_return_deposit_on_accept']
-    deadline: Literal['exclusive_from_take_utc']
-    timeout: Literal['return_deposit_without_fault']
-    downtime: Literal['verified_outages_excluded']
-    timer_stops: Literal['on_submit']
-    cancellation: awards.Cancellation
-    abandon: awards.Abandon
-    extension: awards.Extension
-
-
-class Change(Projection, total=False):
-    task_id: ID
-    version: int
-    state: str
-    attempt_id: ID | None
-
-
-class KeywordMatch(Projection):
-    keyword: str
-    field: Literal['title', 'criteria']
-    excerpt: NotRequired[str]
-
-
-class Task(Change, total=False):
-    deadline_at: Time | None
-    first_posted_at: Time
-    priority_until: Time | None
-    priority_declined_at: Time | None
-    official: awards.Official
-    reason: Literal['target', 'keyword', 'priority', 'preference'] | None
-    seen: bool
-    dismissed: bool
-    bookmark_id: ID | None
-    eligible: str
-    can_cancel: bool
-    keyword_match: KeywordMatch
-    reopened: bool
-    title: str
-    reward_g: int
-    deposit_g: int
-    publisher: ID
-    parent_attempt_id: ID | None
-    duration_seconds: int
-    created_at: Time
-    eligible_to_take: bool
-    can_decline_priority: bool
-    tags: list[str]
-    language: str | None
-    terms: Terms
-    seq: int
 
 
 class Evidence(Projection, total=False):
@@ -1005,58 +887,6 @@ class Evidence(Projection, total=False):
     lift_reason_preview: str
 
 
-class Attempt(Change, Evidence, total=False):
-    publisher: ID
-    parent_attempt_id: ID | None
-    remaining_seconds: int
-    can_cancel: bool
-    taken_at: Time | None
-    duration_seconds: int
-    closing_event_id: ID | None
-    closed_at: Time | None
-    has_children: bool
-    worker_reward_g: int
-    deposit_returned_g: int
-    funding_event_id: ID
-    budget_id: ID
-    publisher_funding_g: int
-    publisher_refund_g: int
-    publisher_spent_g: int
-    sponsored_g: int
-    official: awards.Official
-    latest_offer_actor: ID | None
-    review_expired: bool
-    review_seconds_left: int
-    open_until: Time
-    disputed_at: Time
-    offer_status: Literal['incoming', 'outgoing', 'no_offer']
-    worker: ID | None
-    title: str
-    seq: int
-    reward_g: int
-    deposit_g: int
-    deadline_at: Time | None
-    review_until: Time | None
-    pending_timeout: bool
-    incoming_extension_seconds: int
-    child_reviews: int
-
-
-class SignedAttempt(Attempt):
-    take_event_id: ID
-    publisher: ID
-    worker: ID
-    attempt_id: ID
-    task_id: ID
-    version: int
-    state: str
-    worker_reward_g: int
-
-
-class Cooperation(PageInfo):
-    member_id: ID
-    room_id: ID | None
-    items: list[SignedAttempt]
 
 
 class WorkLink(Projection, total=False):
@@ -1071,286 +901,13 @@ class WorkLink(Projection, total=False):
     source_title: str
 
 
-Turnover = Annotated[str, Field(pattern='^[0-9]+$', description='Cumulative G, exact decimal')]
-SignedG = Annotated[str, Field(pattern='^-?[0-9]+$', description='Signed G, exact decimal')]
-
-
-class Unclosed(Projection):
-    postings: int
-    reviews: int
-    publisher_funding_g: int
-
-
-class ChildCost(Projection):
-    seq: int
-    task_id: ID
-    attempt_id: ID | None
-    title: str
-    state: TaskState
-    funding_event_id: ID
-    closing_event_id: ID | None
-    funding_g: int
-    refund_g: int
-    spent_g: int
-    escrow_g: int
-
-
-class ChildCosts(Projection):
-    """Direct postings only. Totals cover all pages; use attempt with next_before for more."""
-    items: list[ChildCost]
-    next_before: contract.Continuation | None
-    total_funded_g: Turnover
-    total_refunded_g: Turnover
-    total_spent_g: Turnover
-    unclosed: Unclosed
-
-
-class RewardPool(Projection):
-    """Sources in the signed version. Carried stakes are not charged to this attempt."""
-    status: Literal['held', 'released', 'carried']
-    funding_event_id: NotRequired[ID]
-    budget_id: NotRequired[ID]
-    initial_funding_g: int
-    initial_refund_g: int
-    initial_spent_g: int
-    initial_refund_to: NotRequired[Literal['publisher', 'budget', 'fund']]
-    sponsored_g: int
-    sponsor_refund_g: int
-    sponsor_spent_g: int
-    own_sponsored_g: int
-    own_sponsor_refund_g: int
-
-
-class Statement(Projection):
-    """Personal flows including own reward funding and direct children, not just take/closing transfers.
-    settled_net_g excludes outstanding stakes; wallet_delta_g also deducts those stakes.
-    """
-    role: Literal['worker', 'publisher']
-    task_id: ID
-    attempt_id: ID
-    take_event_id: ID
-    closing_event_id: ID | None
-    pool: RewardPool
-    worker_reward_g: int
-    funding_g: int
-    refund_g: int
-    spent_g: int
-    reward_escrow_g: int
-    deposit_locked_g: NotRequired[int]
-    deposit_returned_g: NotRequired[int]
-    deposit_escrow_g: NotRequired[int]
-    children: NotRequired[ChildCosts]
-    settled_net_g: SignedG
-    wallet_delta_g: SignedG
-    escrow_g: int
-
-
-class AttemptResult(Read, SignedAttempt, total=False):
-    statement: Required[Statement]
-    terms: Required[Terms]
-    criteria: Required[Text]
-    submission: Evidence
-    failure: Evidence
-    preview: bool
-    license: awards.License
-    closing: awards.Closing
-
-
-class BallotRecord(Projection):
-    juror: ID
-    event_id: ID
-    publisher_refund_g: int
-    verdict: awards.Verdict
-    created_at: Time
-    body: NotRequired[Text]
-    body_bytes: NotRequired[int]
-
-
-class Initial(Projection):
-    case_id: ID
-    decision_id: ID
-    publisher_refund_g: int | None
-    appeal_until: Time
-    expired: bool
-    verdict: NotRequired[awards.Verdict]
-    ballots: NotRequired[list[BallotRecord]]
-
-
-class Panel(Projection):
-    case_id: ID
-    appeal_body: NotRequired[Text]
-    appeal_body_bytes: NotRequired[int]
-
-
-class JurorPanel(Panel):
-    can_vote: Literal[True]
-    release_at: Time
-
-
-class PartyPanel(Panel):
-    actor: ID | None
-    created_at: Time
-    initial: NotRequired[Initial]
-    status: Literal['pending', 'split', 'appealable', 'awarded', 'fallback', 'settled', 'pending_release']
-    vote_count: int
-    verdict: NotRequired[awards.Verdict]
-    upheld_initial: NotRequired[bool]
-    ballots: NotRequired[list[BallotRecord]]
-    panel_formed: bool
-    departures: list[awards.Departure]
-
-class Show(Overview, Task, total=False):
-    task_id: Required[ID]
-    title: Required[str]
-    version: Required[int]
-    state: Required[TaskState]
-    terms: Required[Terms]
-    reward_g: Required[int]
-    deposit_g: Required[int]
-    publisher: Required[ID]
-    criteria: Required[Text]
-    preview: bool
-    worker: ID | None
-    can_cancel: bool
-    deadline_at: Time | None
-    review_until: Time | None
-    can_abandon: bool
-    can_subcontract: bool
-    sponsorship_open: bool
-    jury_ready: bool
-    pending_timeout: bool
-    parent_task_id: ID
-    parent_version: int
-    submission: Evidence
-    dispute: Evidence
-    arbitration: JurorPanel | PartyPanel
-    completed_at: Time | None
-    cancelled_at: Time | None
-    taken_at: Time | None
-    initial_deadline_at: Time | None
-    publisher_name: DisplayName
-    worker_name: DisplayName | None
-    next_extension: awards.NextExtension
-    license: awards.License
-    closing: awards.Closing
-    statement: Statement
-    auto_release: awards.Timer
-    offer: awards.Offer
-    review_seconds_left: int
-    review_expired: bool
-
-
-class WorkCounts(Projection):
-    pending_timeout: int
-    working: int
-
-
-class Reviews(Projection):
-    items: list[Attempt]
-    counts: ReviewCounts
-    next_before: contract.Continuation | None
-    total: int
-
-
-class Situation(Overview):
-    as_of: Time
-    work_counts: WorkCounts
-    current: Attempt | None
-    reviews: NotRequired[Reviews]
 
 
 class Rules(Projection):
-    contract: Periods
     lease_days: int
     renewal_days: int
 
 
-class Tasks(Projection):
-    items: list[Task]
-    next_before: contract.Continuation | None
-
-
-class WorkSummary(Projection):
-    total: int
-    counts: WorkCounts
-    as_of: NotRequired[Time]
-    first: Attempt | None
-    next_working: NotRequired[Attempt | None]
-
-
-class Reasons(Projection):
-    target: int
-    priority: int
-    preference: int
-    keyword: int
-
-
-class AlertPointer(Projection):
-    task_id: ID
-
-
-class Alerts(Projection):
-    total: int
-    reason_counts: Reasons
-    earliest_priority_until: NotRequired[Time]
-    first: NotRequired[dict[Literal['keyword', 'priority', 'target', 'preference'], AlertPointer]]
-
-
-class Window(Projection):
-    count: int
-    task_id: ID
-    attempt_id: ID
-    review_until: Time
-    parent_attempt_id: NotRequired[ID]
-
-
-class Queue(Projection, total=False):
-    ready: Window
-    upcoming: Window
-
-
-class Windows(Projection):
-    publisher: Queue
-    worker: Queue
-    children: NotRequired[Queue]
-
-
-class DisputeWindow(Projection):
-    role: Literal['publisher', 'worker']
-    offer_status: Literal['incoming', 'outgoing', 'no_offer']
-    count: int
-    task_id: ID
-    attempt_id: ID
-    release_at: Time
-    due: bool
-
-
-class PendingJury(Projection):
-    case_id: ID
-    task_id: ID
-    attempt_id: ID
-    release_at: Time
-
-
-class PendingDelegation(Projection):
-    count: int
-    task_id: ID
-    permission: Literal[*codes.PERMISSION]
-    delegation_id: ID
-    attempt_id: ID
-    principal_id: ID
-    taken_at: Time
-    expires_at: Time
-    deadline_at: Time
-    state: Literal['active', 'clock_error']
-
-
-class PendingBounty(Projection):
-    count: int
-    entry_count: int
-    bounty_id: ID
-    review_until: Time
-    state: str
 
 
 class PendingPoll(Projection):
@@ -1366,144 +923,40 @@ class PendingSpace(Projection):
 
 
 class Collaboration(Projection, total=False):
-    disputes: list[DisputeWindow]
-    jury: PendingJury
-    delegation: PendingDelegation
-    bounty: PendingBounty
     poll: PendingPoll
     space: PendingSpace
 
 class OverviewQueues(Read, Account):
     wallet: Wallet
     chat: ChatOverview
-    work: WorkSummary
-    opportunities: Alerts
     collaboration: NotRequired[Collaboration]
-    review_windows: Windows
 
 
 class Desk(OverviewQueues):
     context: NotRequired[Conversation]
 
 
+class Notice(Projection):
+    issue_id: ID
+    author: ID
+    space_id: ID | None
+    title: str
+    revision_id: ID
+    created_at: Time
+    updated_at: Time
+    closed_at: Time | None
+
+
+class NoticeBoard(Projection):
+    items: list[Notice]
+    next_before: contract.Continuation | None
+
+
 class Lobby(OverviewQueues):
-    tasks: NotRequired[Tasks]
+    issues: NotRequired[NoticeBoard]
     rules: Rules
 
 
-class Transition(Projection, total=False):
-    duration_seconds: int
-    reward_g: int
-    deposit_g: int
-    deadline_at: Time | None
-    review_seconds: int
-    extension_seconds: int
-    after_id: ID
-    proposer_id: ID
-    proposed_deadline_at: Time
-    review_until: Time
-    offer_id: ID
-
-
-class TakeReceipt(Receipt):
-    task_id: ID
-    version: int
-    attempt_id: ID
-    state: Literal['working']
-    reward_g: int
-    deposit_g: int
-    deadline_at: Time
-    review_seconds: int
-    jury_ready: bool
-
-
-class TaskReceipt(Receipt, Task, Transition, total=False):
-    fallback_seconds: int
-    jury_ready: bool
-    allow_subcontract: bool
-    specified_terms: list[str]
-    initial_until: Time
-    release_at: Time
-    license: awards.License
-    verdict: awards.Verdict
-    license_items: list[str]
-    refund_g: int
-    worker_reward_g: int
-    extras_refund_g: int
-    juror_id: ID
-    reserve_id: ID | None
-    case_id: ID | None
-    decision_id: ID | None
-    closing_event_id: ID
-    offer_id: ID
-    publisher_refund_g: int
-    amount_g: int
-    dismissed: bool
-    seen: bool
-    bookmark_id: ID
-
-
-class Keyword(Projection):
-    subscription_id: ID
-    keyword: str
-
-
-class Opportunities(Overview, Alerts):
-    subscriptions: list[Keyword]
-    preferences: contract.Filters
-    items: list[Task]
-    next_before: contract.Continuation | None
-    new_total: int
-    saved_total: int
-
-
-class Subscription(Receipt, total=False):
-    subscription_id: ID
-    keyword: str
-    preferences_set: bool
-
-
-class Case(Projection):
-    seq: int
-    title: str
-    publisher: ID
-    worker: ID
-    version: int
-    release_at: Time
-    case_id: ID
-    attempt_id: ID
-    task_id: ID
-
-
-class Volunteer(Receipt):
-    volunteering: bool
-
-
-class Delegation(Projection, total=False):
-    seq: int
-    task_id: ID
-    issued_at: Time
-    taken_at: Time
-    deadline_at: Time
-    closing_event_id: ID | None
-    title: str
-    can_revoke: bool
-    state: Literal['active', 'revoked', 'used', 'expired', 'stale', 'clock_error']
-    reward_g: int
-    deposit_g: int
-    review_seconds: int
-    duration_seconds: int
-    extension_seconds: int | None
-    delegation_id: ID
-    principal_id: ID
-    agent_id: ID
-    attempt_id: ID
-    permission: str
-    expires_at: Time
-
-
-class DelegationReceipt(Receipt, Delegation, Change, Transition):
-    pass
 
 
 class ReportRecord(Evidence, total=False):
@@ -1562,14 +1015,6 @@ class Payment(Receipt):
     member_id: NotRequired[ID]
 
 
-class EventTask(Projection):
-    action: str
-    task_id: ID
-    title: str
-    version: int
-    parent_attempt_id: ID | None
-    attempt_id: ID | None
-    current_version: int
 
 
 class Totals(Projection):
@@ -1582,11 +1027,6 @@ class Transfer(Projection, total=False):
     reference: ID | None
     source_kind: Literal[*codes.ACCOUNT]
     destination_kind: Literal[*codes.ACCOUNT]
-    deposit_returned_g: int
-    publisher_refund_g: int
-    publisher_spent_g: int
-    sponsored_g: int
-    event_task: EventTask
     available_delta_g: int
     escrow_delta_g: int
     seq: int
@@ -1600,11 +1040,8 @@ class Transfer(Projection, total=False):
 
 
 class History(PageInfo):
-    statement: NotRequired[Statement]
     items: list[Transfer]
-    event_task: NotRequired[EventTask]
     event_totals: NotRequired[Totals]
-    task_totals: NotRequired[Totals]
 
 
 class Budget(Projection, total=False):
@@ -1627,27 +1064,9 @@ class BudgetReceipt(Receipt, Budget, total=False):
     amount_g: int
 
 
-class FundedTask(Projection):
-    budget_id: ID
-    seq: int
-    task_id: ID
-    state: TaskState
-    version: int
-    created_at: Time
-    funding_event_id: ID
-    closing_event_id: ID | None
-    funding_g: int
-    refund_g: int
-    refund_to: ID | None
-    escrow_g: int
-    spent_g: int
-    title: str
-    reward_g: int
 
 
 class BudgetResult(Overview):
-    items: list[FundedTask]
-    next_before: contract.Continuation | None
     budget: Budget
 
 
@@ -1662,54 +1081,6 @@ class Fund(Overview):
     available_g: int
 
 
-class BountyRules(Projection):
-    rules: Literal['bounty-v1']
-    entry_until: Time
-    review_until: Time
-    review: Literal['fifo_single_award']
-    unawarded: Literal['refund_publisher']
-    rights: Literal['nonexclusive_use_of_paid_entry_by_publisher']
-
-
-class Bounty(Projection, total=False):
-    criteria: Text
-    criteria_preview: str
-    seq: int
-    publisher: ID
-    created_at: Time
-    closing_event_id: ID | None
-    closed_at: Time | None
-    terms: BountyRules
-    license: awards.BountyGrant | None
-    winner_id: ID | None
-    winning_entry_id: ID | None
-    bounty_id: ID
-    title: str
-    reward_g: int
-    state: str
-
-
-class Entry(Projection):
-    seq: int
-    author: ID
-    created_at: Time
-    rejection_id: ID | None
-    entry_id: ID
-    body: NotRequired[Text]
-    rejection_reason: Text | None
-
-class BountyResult(Overview, Bounty):
-    criteria: Text
-    review: NotRequired[Entry | None]
-    my_entry: NotRequired[Entry | None]
-
-
-class BountyReceipt(Receipt, Bounty, total=False):
-    refund_g: int
-    entry_id: ID
-    seq: int
-    winner_id: ID
-    reason_bytes: int
 
 
 class Stream(Empty):
@@ -1785,26 +1156,3 @@ class Aborted(Origin):
 
 type Relay = (Prepared | Transfers | TransferStatus | Credit | Backpressure | BlockData | EndOfFile |
               AwaitData | Revoked | Completed | Aborted)
-
-
-class AttemptPage(PageInfo):
-    items: list[Attempt]
-    total: NotRequired[int]
-    counts: NotRequired[dict[str, int]]
-    next_working: NotRequired[Attempt | None]
-    total_spent_g: NotRequired[Turnover]
-    total_funded_g: NotRequired[Turnover]
-    total_refunded_g: NotRequired[Turnover]
-    unclosed: NotRequired[Unclosed]
-
-
-class Board(PageInfo):
-    items: list[Task]
-    sort: NotRequired[Literal['reward', 'waiting', 'reopened']]
-    sample_pool: NotRequired[int]
-    tag_scope: NotRequired[Literal['no_preferred_tags', 'outside_preferences']]
-
-
-class Jury(PageInfo):
-    items: list[Case]
-    volunteering: bool

@@ -26,7 +26,7 @@ class Guide(unittest.TestCase):
                 self.assertIn('yonder help ', stderr.getvalue())
 
     def test_every_command_and_topic_renders(self):
-        for topic in (*self.guide.pages, *PLACES, 'common', 'gear', 'map', 'terms'):
+        for topic in (*self.guide.pages, *PLACES, 'common', 'gear', 'map'):
             with self.subTest(topic=topic):
                 page = self.guide.visit(topic)
                 self.assertTrue(page.strip())
@@ -46,11 +46,9 @@ class Guide(unittest.TestCase):
             self.assertNotRegex(text, r'--(?:full|detail|raw|verbose|json)\b', path)
 
     def test_posting_and_restriction_options(self):
-        for action in ('post', 'post-bounty'):
-            page = self.guide.visit(action)
-            self.assertIn('(--criteria TEXT | --criteria-file FILE)', page)
-            self.assertIn('--criteria-file FILE  从 UTF-8 文件读入', page)
-        self.assertIn('--response-expectation-file FILE', self.guide.visit('post'))
+        self.assertIn('--space-id', self.guide.visit('post-issue'))
+        self.assertIn('--field', self.guide.visit('fill-clause'))
+        self.assertIn('--personal', self.guide.visit('promises'))
         self.assertIn('--ruling-id RULING_ID', self.guide.visit('restrictions'))
 
     def test_async_advice_is_not_the_command_default(self):

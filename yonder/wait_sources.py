@@ -3,7 +3,6 @@
 from . import correspondence, inbox, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
-from .task_state import TASK_STATES, visible_task
 from .transaction import Source
 
 
@@ -35,8 +34,6 @@ def interests(data, member):
             keys.add(personal(Source.BLOCKS))
         elif kind == 'space':
             keys.add((Source.SPACE, int(source['space_id'], 16)))
-        elif kind == 'task':
-            keys.add((Source.TASK, int(source['task_id'], 16)))
     return keys
 
 
@@ -91,20 +88,6 @@ def next_space_message(db, actor, source):
     return row[0] if row else None
 
 
-def task_change(db, actor, source):
-    task = source['task_id']
-    row = visible_task(db, actor, task)
-    version, state = row['version'], row['state']
-    # Reopening always increments version. Within a version state only advances.
-    if version == source['version']:
-        if state == source['state']:
-            return None
-        if TASK_STATES.index(state) < TASK_STATES.index(source['state']):
-            raise Problem(*LOST)
-    elif version < source['version']:
-        raise Problem(*LOST)
-    position = dict(version=version, state=state)
-    return dict(kind='task', task_id=task, position=position, **position)
 
 
 def discussion_notice(db, actor, after):
@@ -136,8 +119,6 @@ def baseline(db, actor, source):
         row = db.execute('''SELECT message_id FROM space_messages WHERE space_id=? AND version>=?
                             ORDER BY version DESC,seq DESC LIMIT 1''', (space['space_id'], joined)).fetchone()
         return dict(joined_version=joined, after=row[0] if row else 'start')
-    task = visible_task(db, actor, source['task_id'])
-    return dict(version=task['version'], state=task['state'])
 
 
 def last_letter(db, room, sender):
@@ -189,8 +170,6 @@ def notice(call, source):
     """One matching event per source, even for a page of DM deliveries."""
     db, actor = call.db, call.actor
     kind = source['kind']
-    if kind == 'task':
-        return task_change(db, actor, source)
     if kind == 'dm_state':
         state = inbox.dm_summary(db, actor).state
         if state != source['state']:

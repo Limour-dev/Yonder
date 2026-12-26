@@ -25,10 +25,10 @@ class Writes(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'inv')['member_id']
         self.state = self.root / 'A' / 'writes.sqlite3'
 
-    def test_sampling_is_not_limited_by_the_display_page(self):
+    def test_board_pages_are_explicit(self):
         for count in ('6', '20'):
-            self.skill('A', 'list', '--sample', count)
-            self.cli('A', '--brief', 'list', '--sample', count)
+            self.skill('A', 'issues', '--limit', count)
+            self.cli('A', '--brief', 'issues', '--limit', count)
 
     def invoke(self, *args, body=b'', after_output=None):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
@@ -194,75 +194,17 @@ class Writes(SkillCase):
         self.assertNotEqual(latest['message_id'], first['message_id'])
         self.assertEqual(len(self.cli('B', 'unread', first['room_id'])['items']), 2)
 
-    def test_skill_signs_custom_terms_only_after_complete_output(self):
-        self.cli('A', 'subscribe', 'survey')
-        task = self.cli('B', 'post', 'survey', '--reward', '34', '--deposit', '12', '--criteria', 'x' * 300,
-                        '--duration-seconds', '500', '--review-seconds', '88', '--fallback-seconds', '79',
-                        '--no-subcontract')['task_id']
-        code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
-        self.assertEqual(self.cli('A', 'opportunities')['items'][0]['task_id'], task)
-        self.assertTrue(self.cli('A', '--brief', 'show', code)['preview'])
-        callbacks = []
-        self.assertEqual(self.invoke('show', code, after_output=callbacks)[0], 200)
-        with patch.object(client_rpc, 'send') as send:
-            self.cli('A', 'take', code, error='observation_required')
-            send.assert_not_called()
-        detail = self.skill('A', 'show', code)
-        for value in (code, 'x' * 300, 'duration_seconds', '500', 'review_seconds', '88', 'fallback_seconds',
-                      '79', '分包 · 禁止', 'reward_g', 'deposit_g', 'jury_ready'):
-            self.assertIn(value, detail)
-        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
-            self.assertIn('你接下了委托', self.skill('A', 'take', code))
-            send.assert_called_once()
-            self.assertEqual(send.call_args.args[-3:-1], ('take', dict(task_id=task, version=1)))
-        signed = self.cli('A', 'show', code)
-        self.assertFalse(signed['can_subcontract'])
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 988)
-        self.assertNotIn('--no-subcontract', self.skill('A', 'help', 'take'))
-        self.assertIn('--no-subcontract', self.skill('A', 'help', 'terms'))
 
-    def test_lost_take_receipt_survives_reopening_and_another_full_read(self):
-        task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text',
-                        '--duration-seconds', '500', '--no-subcontract')['task_id']
-        code = self.cli('A', '--brief', 'list')['items'][0]['task_id']
-        self.cli('A', 'show', code)
-        key = self.lose('take', code)
-        attempt = self.cli('A', 'show', task)['attempt_id']
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 990)
-        self.cli('A', 'abandon', attempt, body=b'cannot finish')
-        self.assertEqual(self.cli('A', 'show', code)['version'], 2)
-        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
-            receipt = self.cli('A', 'take', code)
-            send.assert_called_once()
-            self.assertEqual(send.call_args.args[-3:], ('take', dict(task_id=task, version=1), key))
-        self.assertTrue(receipt['resumed'])
-        self.assertEqual((receipt['version'], receipt['attempt_id']), (1, attempt))
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 1000)
-        self.assertEqual(self.cli('A', 'show', task)['state'], 'open')
-
-    def test_new_preview_cannot_authorize_a_sponsored_version(self):
-        task = self.cli('B', 'post', 'copy', '--reward', '30', '--deposit', '10', '--criteria', 'text')['task_id']
-        self.cli('A', 'show', task)
-        self.cli('B', 'sponsor', task, '--version', '1', '--amount', '5')
-        self.assertEqual(self.cli('A', '--brief', 'show', task)['version'], 2)
-        self.cli('A', 'take', task, error='state_changed')
-        self.cli('A', 'take', task, error='observation_required')
-        self.assertEqual(self.cli('A', 'show', task)['reward_g'], 35)
-        self.assertEqual(self.cli('A', 'take', task)['version'], 2)
-
-    def test_guard_pinned_across_disconnect_and_later_full_read(self):
-        task = self.cli('B', 'post', 'test', '--reward', '10', '--criteria', 'text', '--deposit', '1')['task_id']
-        self.cli('A', '--brief', 'show', task)
-        self.cli('A', 'take', task, error='observation_required')
-        self.cli('A', 'take', task, '--retry', 'manual', error='missing_version')
-        self.assertEqual(self.cli('A', 'show', task)['version'], 1)
-        self.lose('take', task, before=True)
-        self.add_jury()
-        self.cli('B', 'sponsor', task, '--version', '1', '--amount', '1')
-        self.assertEqual(self.cli('A', 'show', task)['version'], 2)
-        self.cli('A', 'take', task, error='state_changed')
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 1000)
-        self.assertEqual(self.cli('A', 'take', task)['version'], 2)
+    def test_lost_signature_is_not_reinterpreted_after_a_form_edit(self):
+        form = self.cli('B', 'create-clause', 'review', 'Review {article}')
+        edition = form['clause_id'], form['event_id']
+        args = ('make-promise', 'Review tides', '--clause', *edition, '--field', 'article', 'tides')
+        self.lose(*args)
+        self.cli('B', 'edit-clause', *edition, 'review', 'Publish {article}')
+        self.assertTrue(self.cli('A', *args)['resumed'])
+        self.cli('A', *args, error='state_changed')
+        record, = self.cli('A', 'promises')['items']
+        self.assertEqual(record['statement'], 'Review tides')
 
     def test_two_endings(self):
         space = self.cli('A', 'create-space', 'At sea')['space_id']
@@ -300,140 +242,6 @@ class Writes(SkillCase):
         reply.check_returncode()
         return reply.stdout.decode()
 
-    def test_three_independent_entrances(self):
-        self.enterContext(patch.dict(os.environ))
-        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
-            os.environ.pop(name, None)
-        self.cli('B', 'memory-keygen', self.root / 'B/memory.key')
-        self.cli('B', 'remember', '--kind', 'wake', body=b'private note')
-        self.cli('A', 'dm', self.b, body=b'unopened letter')
-        group = self.cli('A', 'group', 'study', self.b)['room_id']
-        self.cli('A', 'send', group, body=b'unopened group')
-        for line in (b'old talk', b'sea breeze', b'new tide'):
-            self.cli('A', 'chat', body=line)
-        task = self.cli('A', 'post', 'Translation', '--criteria', 'full text', '--reward', '20')['task_id']
-        self.cli('B', 'show', task)
-        attempt = self.cli('B', 'take', task)['attempt_id']
-        self.assertIn('最多可提议延期', self.skill('B', 'show', task))
-        proposal = self.skill('A', 'extend', attempt, '--after-id', attempt, '--seconds', '120')
-        self.assertIn('对方确认前仍按原截止', proposal)
-        self.assertIn('尚未生效', self.skill('B', 'show', task))
-        work, = json.loads(self.skill('B', '--brief', 'work'))['items']
-        job = self.skill('B', 'work')
-        self.assertIn('submit ' + work['attempt_id'], job)
-        self.assertNotIn('private note', job)
-        self.assertNotIn('unread', job)
-        wake = self.skill('B', 'wake')
-        for view in (wake, job):
-            self.assertIn('Translation', view)
-            self.assertIn('show ' + work['task_id'], view)
-            self.assertIn('提议延期 2 分钟，尚未生效', view)
-            self.assertNotIn('new tide', view)
-            self.assertNotIn('往哪走', view)
-        self.assertIn('private note', wake)
-        self.assertNotIn('unopened', wake)
-        mail = self.cli('B', '--brief', 'wake')['chat']
-        for key in ('pending_dms', 'pending_groups'):
-            shortcut, = mail[key]
-            self.assertIn('unread ' + shortcut['room_id'], wake)
-        hall = self.skill('B', 'lobby')
-        self.assertNotIn('private note', hall)
-        self.assertNotIn('old talk', hall)
-        self.assertIn('sea breeze', hall)
-        self.assertIn('new tide', hall)
-        self.assertNotIn('new tide', self.skill('B', 'lobby', '--chat-limit', '0'))
-        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
-        offer = self.cli('B', 'show', task)['next_extension']['offer_id']
-        self.assertIn('已确认延期 120 秒', self.skill('B', 'extend', attempt, '--offer-id', offer, '--seconds', '120'))
-        self.cli('B', 'submit', attempt, body=b'complete')
-        self.assertIn('等你核验', self.skill('A', 'wake'))
-        self.assertIn('等对方核验', self.skill('B', 'wake'))
-        self.assertNotIn('submit ', self.skill('B', 'work'))
-
-    def test_wake_from_keys_alone(self):
-        self.enterContext(patch.dict(os.environ))
-        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
-            os.environ.pop(name, None)
-        self.cli('A', 'invite', self.root / 'third')
-        self.cli('C', 'join', 'C', self.root / 'third')
-
-        def take(publisher, worker, title, *args):
-            ref = self.cli(publisher, 'post', title, '--criteria', 'original terms', '--reward', '20', *args)['task_id']
-            self.cli(worker, 'show', ref)
-            return self.cli(worker, 'take', ref)['attempt_id']
-
-        parent = take('A', 'B', 'Tide tables')
-        child = take('B', 'C', 'Footnotes', '--parent-attempt-id', parent)
-        self.cli('C', 'submit', child, body=b'child original')
-        proxy = take('A', 'C', 'Maps')
-        self.cli('C', 'delegate', proxy, self.b, 'submit', '--duration-seconds', '600')
-        contest = self.cli('B', 'post-bounty', 'Survey', '--criteria', 'Charts', '--reward', '10')['bounty_id']
-        for who in ('A', 'C'):
-            self.cli(who, 'enter-bounty', contest, body=b'contest original')
-        self.cli('A', 'dm', self.b, body=b'private original')
-        room = self.cli('A', 'group', 'study', self.b)['room_id']
-        self.cli('A', 'send', room, body=b'group original')
-        self.cli('A', 'open-poll', room, 'Plan', '--rule', 'majority', '--quorum', '2',
-                 '--duration-seconds', '600', body=b'poll original')
-        space = self.cli('A', 'create-space', 'Port')['space_id']
-        self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
-        book = self.cli('A', 'publish-article', 'Log', body=b'notes')['article_id']
-        self.cli('B', 'watch-article', book)
-        self.cli('C', 'discuss', book, body=b'topic original')
-        self.cli('A', 'publish-article', 'Update', '--cite', book, '--relation', 'revision', body=b'revision original')
-        self.cli('A', 'post', 'Later', '--criteria', 'optional', '--reward', '5', '--target-member-id', self.b)
-        self.cli('B', 'memory-keygen', self.root / 'B/memory.key')
-        for kind in ('wake', 'pin', 'story'):
-            self.cli('B', 'remember', '--kind', kind, body=f'secret {kind}'.encode())
-
-        # No conversation, previous short codes, receipts or local directory cache.
-        home = self.root / 'fresh'
-        home.mkdir(mode=0o700)
-        for key in ('member.key', 'memory.key'):
-            shutil.copy(self.root / 'B' / key, home)
-        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
-            wake = self.skill('fresh', 'wake')
-        actions = [c.args[4] for c in send.call_args_list]
-        self.assertEqual(actions.count('desk'), 1)
-        self.assertLessEqual(set(actions), {'desk', 'memory', 'read-memory'})
-        for fragment in ('Tide tables', '直接子单', '代交作品', 'delegations', '2 份投稿待评审', 'space-offers',
-                         'my-polls', 'discussion-updates', 'revision-updates', '指名', 'secret wake', 'secret pin'):
-            self.assertIn(fragment, wake)
-        for fragment in ('original', 'secret story', 'optional'):
-            self.assertNotIn(fragment, wake)
-        shared = self.skill('fresh', 'cooperation', self.a)
-        self.assertIn('已有私信 messages --with', shared)
-        ref = re.search(r'回看 attempt (@A_[\w-]+)', shared)[1]
-        original = self.skill('fresh', 'attempt', ref)
-        self.assertIn('list --parent-attempt-id ' + ref, original)
-        self.assertIn('history --attempt-id ' + ref, original)
-        self.assertIn('messages --attempt-id ' + ref, original)
-        for command in (('attempt', ref), ('history', '--attempt-id', ref)):
-            statement = self.skill('fresh', *command)
-            for text in ('本轮结算单', '已结算净收益', '钱包变化', '本人尚在托管', 'Footnotes', 'history --task-id'):
-                self.assertIn(text, statement)
-
-        def refs(command):
-            return re.findall(r'(?<!\S)' + command + r' (@[\w-]+)', wake)
-
-        titles = {self.cli('fresh', 'show', ref)['title'] for ref in refs('show')}
-        self.assertEqual(titles, {'Tide tables', 'Footnotes', 'Later'})
-        grant, = self.cli('fresh', '--brief', 'delegations')['items']
-        self.assertIn(grant['delegation_id'], wake)
-        self.cli('fresh', 'show', grant['task_id'], error='not_found')
-        self.assertEqual(self.cli('fresh', 'bounty', *refs('bounty'))['review']['body'], 'contest original')
-        self.assertEqual(self.cli('fresh', 'article', *refs('article'))['body'], 'revision original')
-        self.assertTrue(self.cli('fresh', 'discussion-unread', *refs('discussion-unread'))['items'])
-        self.assertEqual(self.cli('fresh', 'poll', *refs('poll'))['title'], 'Plan')
-        self.assertEqual({self.cli('fresh', 'unread', ref, '--peek')['items'][0]['body'] for ref in refs('unread')},
-                         {'private original', 'group original'})
-        lobby = self.cli('fresh', '--brief', 'lobby')
-        self.assertNotIn('tasks', lobby)
-        self.assertEqual(lobby['chat']['unread'], {'dm': 1, 'group': 1})
-        self.assertEqual(lobby['collaboration'], self.cli('fresh', '--brief', 'wake')['collaboration'])
-        self.assertEqual(lobby['chat']['discussion_unread'], 1)
-        self.assertEqual(lobby['chat']['revision_unread'], 1)
-        self.assertEqual(lobby['opportunities']['total'], 1)
 
     def test_identical_claims_lead_back_to_a_blank(self):
         space = self.cli('A', 'create-space', 'Light')['space_id']

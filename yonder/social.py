@@ -2,17 +2,15 @@
 import json
 
 from . import correspondence, mailbox, originals
-from .attempts import cooperation
 from .parameters import page_size
-from .rooms import (MESSAGES, attempt_context, create_room, dm_peer, find_dm, find_message, membership,
+from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, my_reply, quoted_messages, roster)
 from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
 
 # Sequence numbers are local to a room (or a member's inbox), not guild activity counters.
-HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.attempt_id,m.reply_to_id
+HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at,m.reply_to_id
              FROM letters m WHERE m.room_id=?'''
-SINCE_TAKE = ' AND m.sender=? AND m.sent_at>=?'
 
 
 def round_state(db, room, peer):
@@ -27,20 +25,13 @@ def query(call):
     db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'records':
         return correspondence.directory(db, actor, data, page)
-    if action == 'cooperation':
-        peer = data['member_id']
-        _, room = find_dm(db, actor, peer)
-        if room is not None:
-            membership(db, actor, room, count_unread=False)
-        return dict(member_id=peer, room_id=room) | cooperation(db, actor, peer, data['before'], now, page)
     return history(db, actor, action, data, now, page)
 
 
 def history(db, actor, action, data, now, page):
     """Apply the same audience and anchor checks to individual and paged reads."""
     room_id = data.get('room_id', PUBLIC_ROOM)
-    scope = {key: data[key] for key in ('attempt_id', 'outside_attempt_id', 'since_attempt_id',
-                                        'after_message_id', 'relation', 'headers_only') if key in data}
+    scope = {key: data[key] for key in ('after_message_id', 'relation', 'headers_only') if key in data}
     if 'quotes' in data:
         scope['quotes'] = []
     after = data.get('after_message_id')
@@ -48,10 +39,7 @@ def history(db, actor, action, data, now, page):
     thread = data.get('thread_id')
     if thread or any(k in data for k in ('cited_message_id', 'cited_article_id', 'keyword', 'sender_id', 'reply_to_id')):
         scope['filtered'] = True
-    outside = scope.get('outside_attempt_id')
-    since = scope.get('since_attempt_id')
-    attempt = since or outside or scope.get('attempt_id')
-    if action == 'messages' and (since or after):
+    if action == 'messages' and after:
         scope['headers_only'] = True
     # Apply the same incoming-mail boundary to headers and individual reads.
     where, args = '', ()
@@ -72,15 +60,8 @@ def history(db, actor, action, data, now, page):
             # IS NOT includes unthreaded mail (NULL).
             where += ' AND m.reply_to_id=?' if relation == 'direct' else ' AND m.reply_to_id IS NOT ?'
             args += (after,)
-    elif attempt or 'member_id' in data:
-        if attempt:
-            peer, taken_at = attempt_context(db, actor, attempt)
-            if since:
-                where, args = SINCE_TAKE, (peer, taken_at)
-                scope['taken_at'] = taken_at
-        else:
-            peer = data['member_id']
-        _, room_id = find_dm(db, actor, peer)
+    elif 'member_id' in data:
+        _, room_id = find_dm(db, actor, data['member_id'])
         if room_id is None:
             # No public fallback, membership probe or room creation on a history lookup.
             if action == 'message':
@@ -96,20 +77,13 @@ def history(db, actor, action, data, now, page):
         if not where:
             correspondence.excerpts(db, room_id, [item])
         return scope | {'room_id': room_id} | originals.detail(db, item)
-    room = history_room(db, actor, room_id, attempt, now)
+    room = history_room(db, actor, room_id, now)
     headers = scope.get('headers_only')
     preview = data.get('preview') and not headers
     sql, params = (HEADERS, [room_id]) if headers else (MESSAGES, [now, room_id])
     if where:
         sql += where
         params.extend(args)
-    elif outside:
-        # IS NOT includes unlabelled mail (NULL). Search both sides of the read cursor.
-        sql += ' AND m.sender!=? AND m.attempt_id IS NOT ?'
-        params.extend((actor, outside))
-    elif attempt:
-        sql += ' AND m.attempt_id=?'
-        params.append(attempt)
     sql += filters(db, room_id, data, now, params)
     if before := data.get('before'):
         sql += ' AND m.seq<?'
@@ -125,24 +99,15 @@ def history(db, actor, action, data, now, page):
         originals.fill(db, scope['quotes'], preview=preview)
     if not headers and not (keyword and preview):
         originals.fill(db, result['items'], preview=preview)
-    if not headers and not attempt:
+    if not headers:
         correspondence.excerpts(db, room_id, result['items'] + scope.get('quotes', []))
     return scope | {'room': room} | result
 
 
-def history_room(db, actor, room_id, attempt, now):
+def history_room(db, actor, room_id, now):
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
-        room = membership(db, actor, room_id, count_unread=not attempt)
-        if attempt:
-            # Count incoming mail once across the whole unread suffix, not just this history page.
-            counts = db.execute('''SELECT count(*) FILTER (WHERE attempt_id=?) matching,
-                                          count(*) FILTER (WHERE attempt_id!=?) other,
-                                          count(*) FILTER (WHERE attempt_id IS NULL) unlabeled
-                                   FROM unread_mail WHERE room_id=? AND member_id=?''',
-                                (attempt, attempt, room_id, actor)).fetchone()
-            room['unread_by_label'] = dict(counts)
-            room['unread'] = sum(counts)
+        room = membership(db, actor, room_id, count_unread=True)
         room['members'] = roster(db, room_id, now)
     return room
 
@@ -258,10 +223,6 @@ def mutate(call, event):
         return room_id, {'room_id': room_id}
     room, peer = audience(db, actor, data)
     room_id = room['room_id']
-    if attempt := data.get('attempt_id'):
-        other, _ = attempt_context(db, actor, attempt)
-        if other != peer:
-            raise Problem('invalid_fields', 'only label a DM with the other party to this attempt')
     if peer is not None:
         if action != 'read-chat':
             correspondence.require_open(db, actor, peer)
@@ -289,7 +250,7 @@ def mutate(call, event):
                                     coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
                       (room_id,)).fetchone()
     size = originals.save(db, event, data['body'])
-    mailbox.store(db, room_id, seq, event, actor, size, now, attempt, reply)
+    mailbox.store(db, room_id, seq, event, actor, size, now, reply)
     if peer is not None:
         db.changed(Source.UNREAD, peer)
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
@@ -307,4 +268,6 @@ def mutate(call, event):
         receipt.update(round_state(db, room_id, peer))
     if 'message_ids' in data:
         receipt['read_seq'] = read_seq
-    return room_id, receipt | {key: data[key] for key in ('attempt_id', 'reply_to_id') if key in data}
+    if reply:
+        receipt['reply_to_id'] = reply
+    return room_id, receipt

@@ -7,10 +7,9 @@ import {explain} from './errors.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
 
-let closePreview, invalidateReview, invalidateSource;
-export function bindErrors(onUnauthorized, onReviewChanged, onMissingSource) {
+let closePreview, invalidateSource;
+export function bindErrors(onUnauthorized, onMissingSource) {
   closePreview = onUnauthorized;
-  invalidateReview = onReviewChanged;
   invalidateSource = onMissingSource;
 }
 
@@ -33,7 +32,7 @@ export async function loadLobby() {
   const me = await api('lobby');
   member = me.member_id;
   pages.clear();
-  remember('lobby', {tasks: me.tasks, chat: me.chat});
+  remember('lobby', {issues: me.issues, chat: me.chat});
   return me;
 }
 
@@ -141,20 +140,12 @@ async function request(action, data, key, upload) {
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
-    // Authentication can fail before receipt lookup. A stale take, however,
-    // was checked under the writer lock *after* looking up this exact intent.
-    const staleTake = action === 'take' && response.status === 409 && result.error === 'state_changed';
-    if (key && (staleTake || result.error === 'receipt_lost' || (!pending?.uncertain && response.status >= 400 && response.status < 500))) pending = null;
+    if (key && (result.error === 'receipt_lost' || (!pending?.uncertain && response.status >= 400 && response.status < 500))) pending = null;
     if (response.status === 401) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();
     }
     return explain(action, data, key, result, {
-      taskMissing(id) {
-        pages.delete(`show:${id}`);
-        $('detailPreview').hidden = true;
-      },
-      reviewChanged: invalidateReview,
       sourceMissing: invalidateSource,
     });
   }
@@ -209,7 +200,7 @@ async function pageRead(action, data, paint) {
   if (!data.before) paint(preview(key), true);
   const page = await api(action, data);
   if (!data.before) {
-    remember(key, action === 'lobby' ? {tasks: page.tasks, chat: page.chat} : page);
+    remember(key, action === 'lobby' ? {issues: page.issues, chat: page.chat} : page);
     $('pageStatus').hidden = true;
   }
   paint(page, false);

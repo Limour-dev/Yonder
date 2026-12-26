@@ -2,7 +2,6 @@
 import json
 
 from . import originals
-from .attempts import closed_counts
 from .parameters import page_size
 from .store import Problem
 
@@ -58,8 +57,6 @@ def query(call):
                             (row['member_id'], row['member_id'])).fetchone()
         if count:
             profile['collaborations'] = count
-        if profile['share_record']:
-            profile['closed_counts'] = closed_counts(db, row['member_id'], now, profile=True)
         if data.get('preview'):
             profile.update(originals.prefix(db, profile['bio_id'], profile.pop('body_bytes'), 'bio'))
             return profile

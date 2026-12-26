@@ -93,10 +93,10 @@ def mutate(db, actor, action, data, event):
     # Both parties must have contributed to this exact round. No excerpts or IDs of letters leave it.
     resolution = data['resolution_id']
     eligible = db.execute('''SELECT count(DISTINCT m.sender) FROM resolutions r JOIN letters m USING(room_id)
-                             WHERE r.room_id=? AND r.resolution_id=? AND m.attempt_id IS NULL AND m.seq<=r.seq
+                             WHERE r.room_id=? AND r.resolution_id=? AND m.seq<=r.seq
                             AND m.seq>r.after_seq''', (room, resolution))
     if eligible.fetchone()[0] != 2:
-        raise Problem('invalid_fields', 'choose a completed two-way DM round without commission labels')
+        raise Problem('invalid_fields', 'choose a completed two-way DM round')
     if not mailbox.propose(db, event, actor, peer, data):
         raise Problem('state_changed', 'check existing proposal or record', 409)
     return event, dict(record_id=event, state='pending')

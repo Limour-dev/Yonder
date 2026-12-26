@@ -14,11 +14,12 @@ DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
+               'post-issue', 'edit-issue', 'reopen-issue', 'comment-issue', 'create-clause', 'edit-clause',
+               'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access', 'discuss', 'reply-discussion'},
-    'trade': {'post', 'take', 'sponsor', 'gift', 'post-bounty', 'enter-bounty',
-              'delegate', 'proxy-submit', 'proxy-extend'},
+    'trade': {'gift', 'back-promise'},
 }
 JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events v ON v.id=d.ruling_id

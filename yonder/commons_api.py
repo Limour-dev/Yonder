@@ -1,0 +1,201 @@
+"""Wire vocabulary for notices, reusable declarations and independent signatures."""
+from typing import Literal, NotRequired
+
+from . import contract as q, responses as r
+
+
+class IssueId(q.Empty):
+    issue_id: q.Identifier
+
+
+class IssuePage(q.Page, total=False):
+    space_id: q.Identifier
+    closed: bool
+
+
+class IssueQuery(IssueId, q.ReadOptions):
+    pass
+
+
+class NoticeBody(q.Empty):
+    body: q.Original
+
+
+class NewIssue(q.Title, NoticeBody):
+    space_id: NotRequired[q.Identifier]
+
+
+class EditIssue(IssueId, q.Title, NoticeBody):
+    revision_id: q.Identifier
+
+
+class Comment(IssueId, NoticeBody):
+    article_id: NotRequired[q.Identifier]
+
+
+class Thread(IssueId, q.Page):
+    pass
+
+
+class IssueReceipt(r.Receipt):
+    issue_id: r.ID
+
+
+
+
+class IssueDetail(r.Notice, r.Read):
+    body: r.Text
+
+
+class Note(r.Projection):
+    note_id: r.ID
+    author: r.ID
+    article_id: r.ID | None
+    created_at: r.Time
+    body: r.Text
+
+
+class ClauseId(q.Empty):
+    clause_id: q.Identifier
+
+
+class ClauseQuery(ClauseId, q.ReadOptions):
+    pass
+
+
+class Edition(ClauseId):
+    revision_id: q.Identifier
+
+
+class Compose(q.Title):
+    template: q.Text
+    source: NotRequired[Edition]
+
+
+class Amend(Edition, q.Title):
+    template: q.Text
+
+
+class Blank(q.Empty):
+    name: q.Text
+    value: q.Text
+
+
+class Fill(Edition, q.ReadOptions):
+    fields: list[Blank]
+
+
+class Rendering(r.Read):
+    statement: str
+    blanks: list[str]
+
+
+class ClauseReceipt(r.Receipt):
+    clause_id: r.ID
+
+
+class Clause(r.Projection):
+    clause_id: r.ID
+    revision_id: r.ID
+    author: r.ID
+    title: str
+    template: str
+    derived_from: r.ID | None
+
+
+class ClauseResult(Clause, r.Read):
+    pass
+
+
+class Signature(q.Empty):
+    statement: q.Text
+    clause: NotRequired[Edition]
+    fields: NotRequired[list[Blank]]
+
+
+class Declare(Signature, total=False):
+    issue_id: q.Identifier
+    subject_promise_id: q.Identifier
+    space_id: q.Identifier
+
+
+class Back(Signature):
+    work_id: q.Identifier
+    recipient_id: q.Identifier
+    reviewer_ids: q.Identifiers
+    amount_g: q.Version
+    duration_seconds: q.Duration
+
+
+class Confirm(q.Empty):
+    delivery_id: q.Identifier
+    promise_ids: q.Identifiers
+
+
+class PromiseId(q.Empty):
+    promise_id: q.Identifier
+
+
+class PromiseQuery(PromiseId, q.ReadOptions):
+    pass
+
+
+class Deliver(PromiseId, NoticeBody):
+    pass
+
+
+class Link(PromiseId, IssueId):
+    pass
+
+
+class PromisePage(q.Page, total=False):
+    issue_id: q.Identifier
+    space_id: q.Identifier
+    subject_promise_id: q.Identifier
+    personal: Literal['issued', 'beneficiary', 'review']
+    outstanding: q.Flag
+
+
+class PromiseReceipt(r.Receipt):
+    promise_id: r.ID
+
+
+class Backed(PromiseReceipt):
+    amount_g: int
+    recipient_id: r.ID
+    reviewer_ids: list[r.ID]
+    deadline_at: r.Time
+    work_id: r.ID
+    duration_seconds: int
+
+
+class Confirmed(r.Receipt):
+    delivery_id: r.ID
+    promise_ids: list[r.ID]
+    paid_ids: list[r.ID]
+
+
+class Guarantee(r.Projection):
+    amount_g: int
+    recipient_id: r.ID
+    reviewer_ids: list[r.ID]
+    confirmed_by: list[r.ID]
+    deadline_at: r.Time
+
+
+class Declaration(r.Projection):
+    promise_id: r.ID
+    issuer: r.ID
+    space_id: r.ID | None
+    subject_issue_id: r.ID | None
+    subject_promise_id: r.ID | None
+    clause_revision_id: r.ID | None
+    statement: str
+    issued_at: r.Time
+    completion_id: r.ID | None
+    outcome: Literal['fulfilled', 'withdrawn', 'paid', 'refunded'] | None
+    guarantee: NotRequired[Guarantee]
+
+
+class PromiseResult(Declaration, r.Read):
+    delivery: NotRequired[r.Text]

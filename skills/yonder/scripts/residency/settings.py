@@ -35,7 +35,7 @@ timeout = 0
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
 # Optional host-only resident listen subscriptions; use full IDs. See references/resident.md.
-# wake_events = ["discussion:notice", "room:ROOM_ID:message", "task:TASK_ID:submitted"]
+# wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
 # Names only. Use a dedicated service environment, not a developer login.
 pass_env = {pass_env}
 '''
@@ -63,7 +63,7 @@ def workspace(paths, value):
 
 def subscriptions(rules):
     from ..client.common import valid_id
-    sources, states = {}, {}
+    sources = {}
     for rule in rules:
         if rule == 'public:message':
             sources['public'] = 'public'
@@ -72,20 +72,16 @@ def subscriptions(rules):
             sources['discussion'] = 'discussion'
             continue
         parts = rule.split(':')
-        if len(parts) != 3 or parts[0] not in ('room', 'space', 'task') or not valid_id(parts[1]):
+        if len(parts) != 3 or parts[0] not in ('room', 'space') or not valid_id(parts[1]):
             raise ValueError('invalid wake_events source; use full IDs')
         kind, ref, event = parts
         field = kind + '_id'
         sources[field + ':' + ref] = {field: ref}
-        if kind == 'task':
-            if event not in ('open', 'working', 'submitted', 'disputed', 'completed', 'cancelled'):
-                raise ValueError('invalid wake_events task state')
-            states.setdefault(ref, set()).add(event)
-        elif event != 'message':
+        if event != 'message':
             raise ValueError('expected message in wake_events')
     if len(rules) != len(set(rules)):
         raise ValueError('use distinct wake_events')
-    return sources, states
+    return sources
 
 
 def config(root):

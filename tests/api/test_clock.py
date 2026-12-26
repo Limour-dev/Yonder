@@ -6,7 +6,7 @@ from unittest.mock import patch
 from yonder import inspection, outages, server, store
 from yonder.common import epoch_ms, iso_time
 
-from .guild import GuildTest, NOW, POST
+from .guild import GuildTest, NOW
 from .test_transport import exchange
 
 
@@ -31,10 +31,17 @@ class SettlementClock(GuildTest):
     def start(self, node, **options):
         asyncio.run(node.serve('127.0.0.1', 0, **options))
 
+    policy = dict(asset_limit_g=90, gift_threshold_g=100)
+
+    def backing(self):
+        bob = self.read(self.b, 'me')['member_id']
+        work = self.call(self.b, 'make-promise', dict(statement='draft'))
+        return dict(work_id=work['promise_id'], duration_seconds=5, statement='review', amount_g=5,
+                    reviewer_ids=[self.read(self.a, 'me')['member_id']], recipient_id=bob)
+
     def test_slow_recovery_pauses_only_the_confirmed_interval(self):
-        task = self.call(self.a, 'post', POST | dict(duration_seconds=5))
-        take = dict(task_id=task['task_id'], version=1)
-        receipt = self.call(self.b, 'take', take)
+        terms = self.backing()
+        receipt = self.call(self.a, 'back-promise', terms)
         self.advance(1000)
         resume = dict(resume_timers=True, outage_start=iso_time(self.wall))
         self.advance(1000)
@@ -59,7 +66,7 @@ class SettlementClock(GuildTest):
         self.assertEqual(report['outages']['clock_floor'], iso_time(self.wall))
         self.assertEqual(report['timers']['earliest_deadline_at'], iso_time(self.wall + 4000))
         self.now = iso_time(self.wall)
-        self.assertEqual(self.call(self.b, 'take', take), receipt)
+        self.assertEqual(self.call(self.a, 'back-promise', terms), receipt)
         self.wall -= 1  # Later than every event but before the last resumption.
         with self.assertRaisesRegex(ValueError, 'clock precedes'):
             self.start(server.GuildServer(self.path), **resume)
@@ -70,7 +77,7 @@ class SettlementClock(GuildTest):
         self.assert_ledger(2000)
 
     def test_startup_faults_precede_outage_and_sweep(self):
-        self.call(self.a, 'post', POST)
+        self.call(self.a, 'back-promise', self.backing())
         self.advance(2000)
         options = dict(resume_timers=True, outage_start=NOW)
         check = inspection.check_snapshot

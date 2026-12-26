@@ -8,7 +8,7 @@ from io import BytesIO
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import BLOCK, COMMUNICATION, SEALED_PREFIX, encode, original_field, valid_id
+from .common import BLOCK, SEALED_PREFIX, encode, original_field, valid_id
 from .secret_files import read_input
 
 
@@ -48,13 +48,9 @@ def index(scope, action, target):
 
 def observe(home, scope, action, result, after_output, *, compact=False):
     """Capture the exact object displayed, not a list, notification or fresh preflight."""
-    if action == 'show' and (compact or result.get('preview')):
+    if action != 'space':
         return
-    sources = {'show': 'task_id', 'space': 'space_id'}
-    if action not in sources:
-        return
-    target = result[sources[action]]
-    rows = [(index(scope, action, target), result['version'])]
+    rows = [(index(scope, action, result['space_id']), result['version'])]
     if action == 'space' and result.get('backup'):
         rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version']))
 
@@ -76,9 +72,7 @@ def schema(db):
 
 
 def observed(db, scope, action, data):
-    if 'task_id' in data:
-        source, target = 'show', data['task_id']
-    elif action == 'use-backup':
+    if action == 'use-backup':
         source, target = 'backup', data['offer_id']
     else:
         source, target = 'space', data['space_id']
@@ -127,27 +121,6 @@ def append_text(source, digest, raw, reader):
         raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent') from None
 
 
-def spool_terms(source, data):
-    notes = {}
-    for field in COMMUNICATION:
-        if field + '_file' in data:
-            with open(data.pop(field + '_file'), 'rb') as reader:
-                try:
-                    data[field] = read_input(reader).decode()
-                except UnicodeDecodeError:
-                    raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
-        if field in data:
-            note = data.pop(field)
-            if not note.strip() or '\x00' in note:
-                raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent')
-            notes[field] = note
-    if notes:
-        data['communication'] = notes
-    if 'criteria_file' in data:
-        with open(data.pop('criteria_file'), 'rb') as reader:
-            spool(source, reader.read(BLOCK), reader, data, 'criteria')
-    else:
-        spool(source, data.pop('criteria').encode(), BytesIO(), data, 'criteria')
 
 
 def spool(source, first, stream, data, field='body'):
@@ -241,14 +214,10 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
     except OSError:
         return 1, CACHE_ERROR.copy()
 
-    def clear(*, exclusive=False, stale=False):
+    def clear(*, exclusive=False):
         with private_database(path) as db:
             db.execute('DELETE FROM pending WHERE intent=? AND token=? AND (shared=0 OR ?)',
                        (intent, token, not exclusive))
-            if stale and action == 'take':
-                # A newer full read may already be on file, especially on recovery.
-                db.execute('DELETE FROM observed WHERE target=? AND version=?',
-                           (index(scope, 'show', payload['task_id']), payload['version']))
 
     try:
         status, result = dispatch(path, send, member, action, payload, token, source)
@@ -275,9 +244,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         # A re-authentication failure cannot rule out an earlier commit. A stale
         # version rejected after server receipt lookup can release the old guard.
         stale = missing and result.get('recovery') == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
-        clear(exclusive=not stale, stale=stale)
-        if action == 'take' and result.get('error') == 'state_changed':
-            result['hint'] = 'review show TASK_ID again before signing a new version'
+        clear(exclusive=not stale)
     else:
         if status == 200:
             status, result = 1, dict(error='invalid_receipt')

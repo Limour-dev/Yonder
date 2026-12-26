@@ -52,7 +52,6 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_social.publishing(commands)
     cli_member.economy(commands)
     cli_pages.pages(commands)
-    cli_tasks.contracts(commands)
     desk.commands(commands)
     commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'progress', 'message', 'messages', 'context',
@@ -64,7 +63,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     for action in (COMMAND_WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
-                             help='explicit request ID instead of local recovery; reuse on retries only')
+                             default=None, help='explicit request ID instead of local recovery; reuse on retries only')
     for command in commands.choices.values():
         command.add_argument('--detail', dest='view', action='store_const', const='detail',
                              default=argparse.SUPPRESS, help=argparse.SUPPRESS)
@@ -101,7 +100,7 @@ def execute(data, view, after_output, text_output, resources):
     url = data.pop('url', None)
     if action == 'memory-keygen':
         return memory_client.generate(data['secret'])
-    if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open') and not data.pop('from_guild', False):
+    if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     member = paths.load()
     if action == 'pin-node':
@@ -123,7 +122,7 @@ def execute(data, view, after_output, text_output, resources):
 
     def send(identity, action, data, key, **options):
         if action == 'lobby' and (business or compact):
-            data = {'task_limit': 0, **data}
+            data = {'issue_limit': 0, **data}
             if compact:
                 data.setdefault('chat_limit', 0)
         return client_rpc.send(port, origin, public, identity, action, data, key, **options)
@@ -162,6 +161,10 @@ def execute(data, view, after_output, text_output, resources):
                 ref = {field: code}
                 refs.expand(ref, action)
                 data.setdefault('references', []).append(ref)
+            cli_tasks.prepare(action, data)
+            for field in ('source', 'clause'):
+                if isinstance(data.get(field), dict):
+                    refs.expand(data[field], 'clause')
             refs.expand(data, action)
             if 'before' in data and (action != 'recall' or not data.get('memory_id')):
                 page = refs.page(action, data, after_output)
@@ -177,16 +180,6 @@ def execute(data, view, after_output, text_output, resources):
             ids = data['object_ids']
             return 200, {'ids': ids, 'refs': [refs.stable(code, target) for code, target in zip(codes, ids)]}
 
-    if action == 'open' and member:
-        from io import BytesIO
-        status, attempt = send(member, 'attempt', dict(attempt_id=data['attempt_id'], include_evidence=True), '')
-        if status != 200:
-            return status, attempt
-        note = attempt.get('failure')
-        if not note:
-            return 404, {'error': 'no_failure_note'}
-        page = {'items': [dict(note, attempt_id=attempt['attempt_id'])]}
-        return local(paths, action, data, BytesIO(encode(page)))
 
     if action == 'relay':
         if not member:
@@ -352,10 +345,6 @@ def execute(data, view, after_output, text_output, resources):
     if cli_request.needs_input(action, data):
         raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
     try:
-        if action in ('post', 'post-bounty'):
-            with TemporaryFile() as source:
-                cli_writes.spool_terms(source, data)
-                return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output, source))
         if data.get('ciphertext_sha256') is not None:
             with TemporaryFile() as source:
                 cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
@@ -425,13 +414,11 @@ def execute(data, view, after_output, text_output, resources):
         return finish((status, result))
     if action in COMMAND_WRITES:
         return finish(cli_writes.submit(home, refs.scope, send, member, action, data, key, after_output))
-    if action == 'attempt' and view in ('scene', 'full', 'detail'):
-        data['include_evidence'] = True
     previews = ('messages', 'space-messages', 'discussion')
     if compact:
-        previews += ('show', 'attempt', 'failures', 'reports', 'restrictions')
+        previews += ('reports', 'restrictions')
     if (compact or business) and action in previews:
-        if not data.get('headers_only') and not data.get('include_evidence'):
+        if not data.get('headers_only'):
             data['preview'] = True
     if 'before' in data and data['before'] is None:
         del data['before']

@@ -1,28 +1,24 @@
 """Lobby, library and public profiles."""
 
-from .records import STATES, inline, passage, person, quote, wallet, when
+from .records import inline, passage, person, quote, wallet, when
 from .social import messages, response, terms
-from .tasks import journal
 
 
 def lobby(r):
     yield 'Yonder　·　公会大厅'
     yield f"  {person(r)}　{wallet(r['wallet'])}"
-    notes = list(journal(r))
-    if notes:
-        yield '\n摊开手札'
-        yield from ('  ' + line for line in notes)
+    yield f"尚未结束的承诺 {r['outstanding_promises']} · promises --personal issued --outstanding"
     yield from mailbox(r['chat'])
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
-    yield from alerts(r)
+    for item in r.get('issues', {}).get('items', []):
+        yield f"  {inline(item['title'])} · issue {item['issue_id']}"
     yield '\n往哪走？'
     yield '  门边　信箱 inbox　议事 my-polls　已结束 my-polls --closed'
-    yield '  看榜　委托栏 list　订阅关键词 help subscribe'
+    yield '  告示板 issues　承诺 promises　格式条款 clauses'
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　讨论 discussions'
-    yield '  翻开冒险手札 attempts --closed　档案馆 archive'
 
 
 def mailbox(chat):
@@ -49,16 +45,6 @@ def mailbox(chat):
         yield f"  {count} 篇修订未读　revision-updates　article {chat['first_revision_id']}"
 
 
-def alerts(r):
-    alerts = r['opportunities']
-    if not alerts['total']:
-        return
-    yield f"\n新委托提醒 {alerts['total']} 份　opportunities --new"
-    for reason, label in [('priority', '优先'), ('target', '指名'), ('keyword', '订阅命中'), ('preference', '偏好命中')]:
-        if count := alerts['reason_counts'][reason]:
-            until = '，最早优先至 ' + when(alerts['earliest_priority_until']) if reason == 'priority' else ''
-            yield (f"  {label} {count} 份{until}　show {alerts['first'][reason]['task_id']}"
-                   f"　opportunities --new --reason {reason}")
 
 
 RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}
@@ -137,11 +123,6 @@ def library(action, r):
         yield '下楼 lobby'
 
 
-def assessment(record):
-    counts = record.get('closed_counts')
-    if counts is not None:
-        summary = '　'.join(f'{STATES[k]} {n} 次' for k, n in counts.items() if n)
-        yield '  ' + (summary or '这几栏还没有记录。')
 
 
 def profile_label(item):
@@ -183,7 +164,6 @@ def profiles(action, r):
                 yield '  自述 · ' + inline(line)
                 break
         yield passage(r, 'bio')
-        yield from assessment(r)
         yield f'回看往来 cooperation {code}　作品出处 work-links {code}'
-        yield f'\n查赏金往来 history --payments-with {code}'
+        yield f'\n查承诺实付 history --payments-with {code}'
         yield f'翻旧信 messages --with {code}　私信 dm {code}（标准输入）'

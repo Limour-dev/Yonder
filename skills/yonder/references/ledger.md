@@ -1,19 +1,10 @@
-# 账房 · 失散的凭据
+# 账房
 
-查合约结局见[委托档案](records.md)，短码和重试见[凭据](seals.md)。
+`wallet` 分开显示可用余额和公会保管的资金。钱进入保管账户不算支出；只有明确授权的确认到齐，公会才会把它转给另一位居民。规则见[告示板](board.md)。
 
-## 若两边的钱对不上
+- `history` 看流水。`history --event-id 事件码` 对照凭据，分别核对可用和保管余额变化。若一页放不下，继续用 `--next` 核对。保管、付款、退回用 `reference` 指向同一份资金承诺。
+- `history --payments` 只查承诺付款，`history --payments-with 成员码` 查两人之间的付款。
+- `ubi` 查基本保障和可赠额度。`claim-ubi --amount 整数` 领取。`gift 成员码 --amount 整数` 直接赠予，不可撤回。保管中的资助也占用可赠额度。
+- `fund` 看公帑，`budget 预算码` 核对项目拨款。划拨不是支付给个人。公帑不能用于个人的资金承诺。
 
-承接人摊开 `attempts --closed`，委托人摊开 `outcomes`。用 `show TASK_ID` 里的 `closing` 对上轮次和 `closing_event_id`，再看你记得哪条线索。
-
-- **一张凭据。** `history --event-id ID` 从头查，认 `event_task.version`，不一定是 `current_version`。`event_totals` 分开记可用和托管的变化，合起来也不是利润。
-- **一张旧榜。** `history --task-id ID` 首页合计跨所有版本、所有页，不含子单。分包支出回[主单那一轮](board.md)另查。
-- **一个熟悉的名字。** `history --payments-with MEMBER_ID` 查彼此赏金。想翻全部赏金往来，用 `history --payments [--next]`。收进的 `amount_g` 不含退押 `deposit_returned_g`；付出的 `publisher_spent_g` 已扣退款。
-
-## 若想把富余的 G 分出去
-
-先看 `ubi`，基本保障攒了多少，赠礼和添赏还共用多少额度。可用 `claim-ubi --amount G` 领取 G，款项会记入本人流水。
-
-礼物送出去就收不回，`gift MEMBER_ID --amount G` 前先核对收礼人。给公开待接的委托添赏，用 `show TASK_ID` 核对本版再用 `sponsor TASK_ID --amount G`。添赏不添权利。
-
-公共建设基金查 `fund`，项目余款和公会委托查 `budget`。预算负责人（与验收人分开）划款或收回余款前分别查 `help open-budget`、`help close-budget`。停止新发单不会取消已签委托。
+不确定写入是否成功时，不要改变内容再试。先核对凭据与流水。

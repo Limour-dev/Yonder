@@ -4,20 +4,15 @@ import {view, renderAccount} from './account.js';
 
 // Never request the moderation queue, even if this member is a reviewer.
 $('reports').onclick = () => run(() => loadSafety('restrictions'));
-$('delegations').onclick = () => run(() => loadSafety('delegations'));
 async function loadSafety(action, before) {
   hold('market');
   const info = await api(action, {with_account: true, before, preview: action === 'restrictions' || undefined});
   view('market');
   renderAccount(info.account, info.wallet);
-  const grants = action === 'delegations';
-  const tab = $(grants ? 'delegations' : 'reports');
+  const tab = $('reports');
   tab.classList.add('active');
   $('marketTitle').textContent = tab.textContent;
-  $('marketRules').textContent = grants ?
-    '代理仅可用自己的身份代提交或代提延期一次。延期须对方确认，押金不变。责任与收益不变。授权及执行请用本人 CLI。' :
-    '举报不会自动处罚。节点可读明文。本人 CLI 可查举报记录。以下仅列本人的限制，限制期间已有合同仍须履行。';
-  $('reportMember').hidden = grants;
+  $('marketRules').textContent = '举报不会自动处罚。节点可读明文。以下仅列本人的限制。';
   $('marketRefresh').onclick = () => run(() => loadSafety(action));
   $('marketMore').hidden = !info.next_before;
   $('marketMore').onclick = () => run(() => loadSafety(action, info.next_before));
@@ -25,11 +20,10 @@ async function loadSafety(action, before) {
   rows.replaceChildren();
   for (const row of info.items) {
     const node = text('article', '', 'panel entry');
-    if (grants) grantCard(node, row);
-    else restrictionCard(node, row);
+    restrictionCard(node, row);
     rows.append(node);
   }
-  if (!rows.children.length) rows.append(text('p', grants ? '暂无授权记录。' : '暂无个人限制。'));
+  if (!rows.children.length) rows.append(text('p', '暂无个人限制。'));
 }
 
 $('reportMember').onsubmit = event => {
@@ -61,27 +55,6 @@ function restrictionCard(node, row) {
   }
 }
 
-function grantCard(node, row) {
-  const {delegation_id, principal_id, agent_id, permission} = row;
-  const status = {active: '可用', clock_error: '服务端时间异常，暂停执行', stale: '尝试已变化', expired: '已过期', revoked: '已撤销', used: '已使用'};
-  node.append(text('strong', row.title), text('span', `${permission === 'extend' ? '代提延期' : '代提交'} · ${status[row.state]}`),
-    text('small', `委托人 ${principal_id} · 代理 ${agent_id}`), text('small', `委托 ${row.task_id} · 尝试 ${row.attempt_id} · 授权 ${delegation_id}`),
-    text('small', `签发 ${row.issued_at} · 到期 ${row.expires_at} · 执行截止 ${row.deadline_at}`));
-  if (row.closing_event_id) node.append(text('small', `处理事件 ${row.closing_event_id}`));
-  if (row.state === 'active' && agent_id === member) {
-    node.append(text('small', `本人 CLI 核对后办理 · 授权 ${delegation_id}`));
-  }
-  if (!row.can_revoke || row.state !== 'active' && row.state !== 'clock_error') return;
-  const revoke = text('button', '撤销授权', 'quiet');
-  revoke.onclick = () => {
-    if (!confirm(`撤销给 ${agent_id} 的授权 ${delegation_id}？`)) return;
-    run(() => write('revoke-delegation', {delegation_id}, async receipt => {
-      await loadSafety('delegations');
-      return `已撤销 · 收据 ${receipt.event_id}`;
-    }));
-  };
-  node.append(revoke);
-}
 
 async function loadIncome() {
   hold('benefits');

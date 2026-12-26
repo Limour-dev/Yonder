@@ -323,9 +323,9 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         headers = await self.headers('lobby', data, '')
         self.assertEqual((await exchange(self.plain.app, '/v1/lobby', b'{"chat_limit":true}', headers))[0], 401)
         self.assertEqual((await self.post('lobby', dict(chat_limit=True)))[0], 400)
-        raw = b'{"communication":{"offline_plan":"private","offline_plan":"ok"}}'
-        headers = await self.headers('post', json.loads(raw), 'test')
-        status, result = await exchange(self.plain.app, '/v1/post', raw, headers)
+        raw = b'{"title":"test","body":"private","body":"ok"}'
+        headers = await self.headers('post-issue', json.loads(raw), 'test')
+        status, result = await exchange(self.plain.app, '/v1/post-issue', raw, headers)
         self.assertEqual(status, 400)
         self.assertNotIn('private', str(result))
 

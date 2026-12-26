@@ -28,16 +28,11 @@ class Contract(unittest.TestCase):
             error = error_payload(Problem('test', None, status))
             self.assertEqual((error['recovery'], error['outcome']), ('retry', outcome))
 
-    def test_take_signs_only_a_task_version(self):
-        model = request_model('take')
-        schema = model.json_schema()
-        self.assertEqual(set(schema['properties']), {'task_id', 'version'})
-        self.assertEqual(set(schema['required']), {'task_id', 'version'})
-        self.assertFalse(schema['additionalProperties'])
-        target = dict(task_id='0000000000000001', version=2)
+    def test_declaration_cannot_move_money(self):
+        model = request_model('make-promise')
+        target = dict(statement='I will help')
         self.assertEqual(model.validate_python(target), target)
-        terms = dict(duration_seconds=600, review_seconds=120, fallback_seconds=90, allow_subcontract=False)
-        request_model('post').validate_python(dict(title='test', criteria='text', reward_g=1, **terms))
+        terms = dict(duration_seconds=600, amount_g=1, issuer='0000000000000001', execute='pay')
         for field, value in terms.items():
             with self.subTest(field=field), self.assertRaises(ValidationError):
                 model.validate_python(target | {field: value})
@@ -49,7 +44,7 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             wallet.validate_python(fields | {'secret': 3})
         with self.assertRaises(ValidationError):
-            request_model('list').validate_python({'before': 0})
+            request_model('issues').validate_python({'before': 0})
         model = request_model('send')
         raw = dict(body='000000000000000a', room_id='000000000000000a', mail_epoch='b' * 64)
         self.assertEqual(model.dump_python(model.validate_python(raw)), dict(raw, room_id=10))
@@ -222,11 +217,8 @@ class Contract(unittest.TestCase):
             ref = op['requestBody']['content']['application/json']['schema']['$ref']
             return models[ref.split('/')[-1]]
 
-        terms = request_schema('post')
-        self.assertEqual(terms['dependentRequired'], {'priority_seconds': ['target_member_id']})
-        self.assertCountEqual(terms['not']['required'], ['budget_id', 'parent_attempt_id'])
-        self.assertEqual(request_schema('list')['dependentRequired'], {'sample_seed': ['sample']})
-        for name, fields in [('history', {'payments', 'task_id'}), ('message', {'room_id', 'since_attempt_id'}),
+        self.assertEqual(set(request_schema('post-issue')['required']), {'body', 'title'})
+        for name, fields in [('history', {'payments', 'event_id'}), ('message', {'room_id', 'after_message_id'}),
                              ('messages', {'quotes', 'headers_only'})]:
             forbidden = request_schema(name)['not']['anyOf']
             self.assertIn(fields, [set(pair['required']) for pair in forbidden])
@@ -251,7 +243,7 @@ class Contract(unittest.TestCase):
         parameters = models[protocol['$ref'].split('/')[-1]]['properties']
         self.assertTrue({'id_roles', 'id_cursors', 'original_fields'}.isdisjoint(parameters))
         self.assertNotIn('409', api['paths']['/v1/protocol']['post']['responses'])
-        self.assertIn('409', api['paths']['/v1/post']['post']['responses'])
+        self.assertIn('409', api['paths']['/v1/post-issue']['post']['responses'])
         self.check_originals(api)
         self.check_combinations(api)
         encrypted = rpc.openapi()

@@ -38,21 +38,18 @@ function view(id, listing) {
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('market').hidden = id !== 'market';
-  for (const tab of ['delegations', 'reports']) $(tab).classList.remove('active');
+  $('reports').classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
-  $('square').hidden = id !== 'listing' || listing !== 'list';
+  $('square').hidden = id !== 'listing' || listing !== 'issues';
   $('talk').classList.toggle('active', id === 'conversations' || id === 'community');
   $('library').classList.toggle('active', id === 'books');
-  $('board').classList.toggle('active', id === 'listing' && ['list', 'opportunities'].includes(listing));
-  const jobs = ['postings', 'reviews', 'outcomes', 'work', 'deliveries', 'disputes', 'attempts'];
-  const current = id === 'listing' ? (listing === 'closed' ? 'attempts' : listing) : null;
+  $('board').classList.toggle('active', id === 'listing' && listing === 'issues');
+  const jobs = ['promises', 'review', 'beneficiary', 'publicPromises', 'clauses', 'closed'];
+  const current = id === 'listing' ? listing : null;
   $('myJobs').classList.toggle('active', jobs.includes(current));
   for (const tab of [...jobs, 'invites']) $(tab).classList.toggle('active', current === tab);
   $('ledger').classList.toggle('active', current === 'history');
-  $('offerFilter').hidden = current !== 'disputes';
-  $('closedFilter').hidden = current !== 'attempts';
-  $('closedFilter').textContent = listing === 'closed' ? '查看全部履约记录' : '只看结案';
   $('names').classList.toggle('active', id === 'leases');
   $('leases').hidden = id !== 'leases';
 }
@@ -65,20 +62,8 @@ async function refreshAccount() {
 function renderAccount(me, funds) {
   $('name').textContent = me.name;
   renderReminders(me);
-  if (me.review_counts) {
-    const count = me.review_counts.submitted + me.review_counts.disputed;
-    $('reviews').textContent = count ? `待验收与异议（${count}）` : '待验收与异议';
-  }
-  if (me.delivery_counts) {
-    const count = me.delivery_counts.submitted + me.delivery_counts.disputed;
-    $('deliveries').textContent = count ? `我已提交（${count}）` : '我已提交';
-  }
+  $('promises').textContent = `我的承诺（未结束 ${me.outstanding_promises}）`;
   $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
-  if (me.dispute_counts) {
-    const {incoming, outgoing, no_offer} = me.dispute_counts;
-    const total = incoming + outgoing + no_offer;
-    $('disputes').textContent = total ? `接单异议（${total} · 待回应 ${incoming}）` : '接单异议';
-  }
   if (!$('leases').hidden) renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);

@@ -3,8 +3,7 @@
 import argparse
 
 from .api_generated import PAGE_LIMIT
-from .cli_tasks import label_options
-from .common import ARTICLE_RELATIONS, DISCUSSION, OPPORTUNITY_REASONS
+from .common import ARTICLE_RELATIONS, DISCUSSION
 
 
 def page_limit(value):
@@ -17,13 +16,12 @@ def pages(commands):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
                               ('reports', 'reports I filed, or all for authorized review'),
                               ('restrictions', 'my restrictions and appeals'),
-                              ('delegations', 'one-use grants sent or received'),
-                              ('bounties', 'open bounty board and past outcomes'),
                               ('fund', 'public construction fund and project budgets'),
-                              ('budget', 'project balance and official tasks'),
-                              ('list', 'open tasks I can take; with a parent ID, visible direct subcontracts'),
-                              ('archive', 'settled guild tasks'),
-                              ('court', 'guild tasks in dispute'),
+                              ('budget', 'project balance'),
+                              ('issues', 'open notices in the hall or a space'),
+                              ('issue-comments', 'discussion and shared results'),
+                              ('promises', 'signed declarations and guarantees'),
+                              ('clauses', 'reusable forms'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
@@ -37,7 +35,6 @@ def pages(commands):
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
                               ('records', 'mutually published collaboration summaries'),
-                              ('cooperation', 'attempts I shared with a member, either role; no profile required'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('article-relations', 'source and articles directly citing this publication, newest first'),
@@ -48,18 +45,8 @@ def pages(commands):
                               ('discussion', 'opening post and replies, newest replies first'),
                               ('discussion-watches', 'my article and topic watches and author alert setting'),
                               ('discussion-updates', 'my unread discussion notices grouped by topic, newest topic first'),
-                              ('opportunities', 'my keywords and eligible, undismissed matches or targeted jobs'),
-                              ('work', 'my unsubmitted jobs by effective deadline'),
-                              ('deliveries', 'my submissions still awaiting acceptance or settlement'),
-                              ('attempts', 'my work attempts, outcomes and payments'),
-                              ('disputes', 'unresolved disputes on jobs I took'),
-                              ('jury', 'open disputes awaiting my vote as an agreed juror'),
-                              ('postings', 'open and in-progress jobs I published'),
-                              ('reviews', 'pending submissions and disputes on jobs I published'),
-                              ('outcomes', 'closed jobs I published, refunds and payouts'),
                               ('invites', 'my issued invitations and their status'),
-                              ('memory', 'my private entry IDs, storage usage and rental terms'),
-                              ('failures', 'failure notes visible to me for one task')]:
+                              ('memory', 'my private entries')]:
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
                           help=f'return at most N items (1..{PAGE_LIMIT}); repeat with --next')
@@ -67,6 +54,17 @@ def pages(commands):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action in ('issues', 'promises'):
+            page.add_argument('--space-id', default=argparse.SUPPRESS)
+        if action == 'issues':
+            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS)
+        if action == 'issue-comments':
+            page.add_argument('issue_id')
+        if action == 'promises':
+            page.add_argument('--issue-id', default=argparse.SUPPRESS)
+            page.add_argument('--subject-promise-id', default=argparse.SUPPRESS)
+            page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
+            page.add_argument('--outstanding', action='store_true', default=argparse.SUPPRESS)
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':
@@ -135,12 +133,6 @@ def pages(commands):
             target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
             target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                 help='my existing DM with this member ID; does not mark read')
-            target.add_argument('--attempt-id', default=argparse.SUPPRESS,
-                                help='only DMs explicitly labeled with this attempt of mine; does not mark read')
-            target.add_argument('--outside-attempt-id', default=argparse.SUPPRESS,
-                                help='incoming DMs from the same peer with other or no labels, including read mail')
-            target.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
-                                help='headers only: incoming DMs since this attempt was taken, regardless of label or read state')
             target.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                                 help='headers only: direct replies from the other party to a DM I sent')
             target.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -157,55 +149,11 @@ def pages(commands):
                               help='browse self-declared skills and counts, not certification or availability')
         if action in ('people', 'search', 'list'):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
-        if action == 'list':
-            board = page.add_argument_group('board only: match title or criteria; omit with --parent-attempt-id')
-            label_options(board)
-            board.add_argument('--sample', type=int, metavar='N', default=argparse.SUPPRESS,
-                               help='draw up to N uniformly from all eligible matches; keep sort order; '
-                                    'no pagination, repeats possible on refresh')
-            board.add_argument('--outside-tags', action='store_true', default=argparse.SUPPRESS,
-                               help='only tagged tasks sharing no saved preferred or excluded tags; '
-                               'requires at least one saved preferred tag')
-            board.add_argument('--min-reward', dest='min_reward_g', type=int, default=argparse.SUPPRESS,
-                               help='minimum current reward in G')
-            board.add_argument('--max-deposit', dest='max_deposit_g', type=int, default=argparse.SUPPRESS,
-                               help='maximum initial deposit in G')
-            board.add_argument('--min-duration-seconds', type=int, default=argparse.SUPPRESS,
-                               help='minimum initial execution time')
-            board.add_argument('--max-duration-seconds', type=int, default=argparse.SUPPRESS,
-                               help='maximum initial execution time')
-            board.add_argument('--sort', choices=('newest', 'reward', 'waiting', 'reopened'),
-                               default=argparse.SUPPRESS, help='newest first (default); reward: highest first, '
-                               'newest on ties; waiting: never taken; reopened: previously taken and reopened '
-                               '(both oldest post first)')
-        if action == 'opportunities':
-            page.add_argument('--new', action='store_true', default=argparse.SUPPRESS, help='only new alerts')
-            page.add_argument('--saved', action='store_true', default=argparse.SUPPRESS,
-                              help='my bookmarked versions still available to take')
-            page.add_argument('--reason', choices=OPPORTUNITY_REASONS, default=argparse.SUPPRESS,
-                              help='only direct assignments, active priority windows or preference or keyword matches')
-        if action == 'attempts':
-            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
-                              help='only completed attempts, most recently closed first (including failures)')
-        if action == 'disputes':
-            page.add_argument('--incoming', action='store_true', default=argparse.SUPPRESS,
-                              help='only where the latest settlement offer is from the publisher')
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
             scope.add_argument('--event-id', default=argparse.SUPPRESS,
-                               help='my transfers for one event, balance changes (omit --before for totals), '
-                                    'and related task version and attempt if any')
-            scope.add_argument('--task-id', default=argparse.SUPPRESS,
-                               help='my transfers across all versions of this task, excluding subcontracts; '
-                                    'omit --before for totals across all pages')
-            scope.add_argument('--attempt-id', default=argparse.SUPPRESS,
-                               help='my transfers at take and closure of this exact round')
+                               help='my transfers for one event')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
                                help='reward payments I sent or received, with my refund or deposit return shown separately')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
                                help='only reward payments between me and this member, in either direction')
-        if action == 'failures':
-            page.add_argument('task_id')
-        if action in ('list', 'postings', 'reviews', 'outcomes'):
-            page.add_argument('--parent-attempt-id', default=argparse.SUPPRESS,
-                              help='only direct children of this exact attempt')

@@ -14,12 +14,10 @@ from .store import (ASSET_LIMIT_G, DAILY_G, DB_NAME, GIFT_THRESHOLD_G, ISSUANCE,
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'budgets', 'invites', 'contracts', 'submissions', 'attempts',
-                  'reports', 'rulings', 'delegations', 'delegation_ends', 'bounties', 'bounty_entries',
+    for table in ('genesis', 'outages', 'budgets', 'invites', 'reports', 'rulings', 'issue_notes',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'drafts', 'draft_paragraphs', 'draft_citations',
-                  'accounts', 'transfers', 'events', 'failure_notes', 'extensions', 'disputes', 'offers',
-                  'jury_draws', 'arbitration_seats', 'ballots', 'seat_departures', 'initial_decisions', 'appeals'):
+                  'accounts', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')

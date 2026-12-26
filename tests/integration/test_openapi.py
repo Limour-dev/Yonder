@@ -47,7 +47,7 @@ class Contract(unittest.TestCase):
     def check_changes(self, root, document, api, command, target):
         # Additional operations don't require either client to release in lockstep.
         api['paths']['/new'] = {'post': {'operationId': 'new', 'security': [{'MemberProof': []}]}}
-        body = api['paths']['/v1/post']['post']['requestBody']['content']['application/json']['schema']
+        body = api['paths']['/v1/post-issue']['post']['requestBody']['content']['application/json']['schema']
         models = api['components']['schemas']
         body.update(models[body.pop('$ref').split('/')[-1]])
         api['paths']['/v1/me']['post']['tags'] = ['account']
@@ -67,14 +67,14 @@ class Contract(unittest.TestCase):
         models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
         schema['$ref'] = '#/components/schemas/Nonce'
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
-        post = api['paths']['/v1/post']
+        post = api['paths']['/v1/post-issue']
         api['paths']['/alternate-upload'] = {'put': post.pop('put')}
         form = api['paths']['/alternate-upload']['put']['requestBody']['content']['multipart/form-data']
         parts = models[form['schema']['$ref'].split('/')[-1]]['properties']
         metadata = models[parts['metadata']['$ref'].split('/')[-1]]
         for schema in (metadata, body):
-            schema['properties']['new_content'] = schema['properties'].pop('criteria')
-            schema['required'][schema['required'].index('criteria')] = 'new_content'
+            schema['properties']['new_content'] = schema['properties'].pop('body')
+            schema['required'][schema['required'].index('body')] = 'new_content'
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
@@ -173,11 +173,11 @@ class Published(SerialClientCase):
         self.assertEqual(set(query['properties']), {'article_id'})
         self.assertIn('text/plain', guest['responses']['200']['content'])
         self.assertNotIn('security', guest)
-        write = paths['/v1/post']['post']
+        write = paths['/v1/post-issue']['post']
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])
         schema = write['requestBody']['content']['application/json']['schema']
-        self.assertIn('criteria', document['components']['schemas'][schema['$ref'].split('/')[-1]]['required'])
+        self.assertIn('body', document['components']['schemas'][schema['$ref'].split('/')[-1]]['required'])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')

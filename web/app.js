@@ -7,15 +7,14 @@ import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
-import {applyContractRules, reviewChanged, show, openEditor, childJobs} from './tasks.js';
 import {bindNavigation} from './navigation.js';
 import {showProfile} from './chat.js';
 import './market.js';
 
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
 for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
-bindNavigation({show, openEditor, childJobs, list, showProfile});
-bindErrors(() => view(null), reviewChanged, removeArticle);
+bindNavigation({list, showProfile});
+bindErrors(() => view(null), removeArticle);
 
 function displayGuild(origin) {
   const genesis = origin === GENESIS;
@@ -45,7 +44,7 @@ if (login === 'library' || (login && new RegExp(`^${ID_PATTERN}$`).test(login)))
 window.addEventListener('popstate', () => {
   if (!member) return;
   if (active?.exclusive || pending) return keepLocation();
-  run(() => location.pathname === LIBRARY ? restoreLibrary() : list('list'));
+  run(() => location.pathname === LIBRARY ? restoreLibrary() : list('issues'));
 });
 
 function inviteCode() {
@@ -139,7 +138,6 @@ $('login').onsubmit = event => {
 
 async function enter(joined = false) {
   const me = await loadLobby();
-  applyContractRules(me.rules.contract);
   $('leasePolicy').textContent = `一人一名，免费租用 ${me.rules.lease_days} 天，最后 ${me.rules.renewal_days} 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。`;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;

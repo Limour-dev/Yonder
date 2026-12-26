@@ -79,54 +79,40 @@ wake_events = ["room:{room}:message"]
         # Delivery to the host is not a read receipt. Follow the question, not a supplied task ID.
         self.assertEqual(self.cli(b, 'unread', room, '--peek')['items'][0]['message_id'], fresh)
         self.cli(b, 'unread', room)
-        self.finish_commission(b, room, lose_receipt)
+        self.finish_together(b, room, lose_receipt)
 
-    def finish_commission(self, b, room, lose_receipt):
-        self.cli('A', 'post', 'Which tide?', '--criteria', 'Compare the second peak', '--reward', '35',
-                 '--target-member-id', self.owner.split(':')[1])
-        self.assertEqual(self.cli(b, '--brief', 'wake')['opportunities']['reason_counts']['target'], 1)
-        notice, = self.cli(b, 'opportunities', '--new', '--reason', 'target')['items']
-        task = notice['task_id']
-        self.assertEqual(self.cli(b, 'show', task)['criteria'], 'Compare the second peak')
-        take = self.cli(b, 'take', task)
+    def finish_together(self, b, room, lose_receipt):
+        self.cli('A', 'post-issue', 'Which tide?', body=b'Compare the second peak')
+        notice, = self.cli(b, 'issues')['items']
+        ref = notice['issue_id']
+        self.assertEqual(self.cli(b, 'issue', ref)['body'], 'Compare the second peak')
+        self.cli(b, 'comment-issue', ref, body=b'Checking the dawn table.')
+        work = self.cli(b, 'make-promise', 'Compare dawn data', '--issue-id', ref)['promise_id']
         self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
         self.cli(b, 'remember', '--kind', 'wake', body=b'Check the dawn table.')
         self.cli('A', 'send', room, body=b'Use local time.')
         self.stop()
-        self.start(self.guild, '--resume-timers')
+        self.start(self.guild)
 
         me = self.cli(b, 'wake')
         self.assertEqual(me['private_memory']['letter']['body'], 'Check the dawn table.')
         self.assertEqual(me['chat']['unread']['dm'], 1)
         self.assertEqual(self.cli(b, 'unread', room)['items'][0]['body'], 'Use local time.')
-        current, = self.cli(b, 'work')['items']
-        self.assertEqual(current['attempt_id'], take['attempt_id'])
-        attempt = self.cli(b, 'show', current['task_id'])['attempt_id']
-        self.assertEqual(attempt, me['work']['first']['attempt_id'])
+        current, = self.cli(b, 'promises', '--personal', 'issued', '--outstanding')['items']
+        self.assertEqual(current['promise_id'], work)
+        self.assertEqual(me['outstanding_promises'], 1)
         delivery = b'The second peak precedes dawn.'
         with patch.object(client_rpc, 'send', lose_receipt):
-            self.cli(b, 'submit', attempt, body=delivery, error='client_error')
-        self.assertTrue(self.cli(b, 'submit', attempt, body=delivery)['resumed'])
-        self.assertFalse(self.cli(b, 'work')['items'])
-        review, = self.cli('A', 'reviews')['items']
-        self.assertEqual(self.cli('A', 'show', review['task_id'])['submission']['body'], delivery.decode())
-        self.assertFalse(self.cli(b, 'history', '--payments')['items'])
-        with patch.object(client_rpc, 'send', lose_receipt):
-            self.cli('A', 'accept', review['attempt_id'], error='client_error')
-        paid = self.cli('A', 'accept', review['attempt_id'])
-        self.assertTrue(paid['resumed'])
+            self.cli(b, 'fulfil-promise', work, body=delivery, error='client_error')
+        self.assertTrue(self.cli(b, 'fulfil-promise', work, body=delivery)['resumed'])
+        self.assertFalse(self.cli(b, 'promises', '--outstanding')['items'])
+        self.assertEqual(self.cli('A', 'promise', work)['delivery'], delivery.decode())
+        self.cli('A', 'close-issue', ref)
         self.stop()
-        self.start(self.guild, '--resume-timers')
-        back = self.cli(b, 'wake')
-        self.assertEqual(back['wallet']['available_g'], 1035)
-        self.assertFalse(back['delivery_counts']['submitted'])
-        closed, = self.cli(b, 'attempts', '--closed')['items']
-        self.assertEqual((closed['attempt_id'], closed['closing_event_id']), (attempt, paid['event_id']))
-        for who, delta in [('A', -35), (b, 35)]:
-            payment, = self.cli(who, 'history', '--payments')['items']
-            self.assertEqual((payment['event_id'], payment['amount_g']), (paid['event_id'], 35))
-            wallet = self.cli(who, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 + delta, 0))
+        self.start(self.guild)
+        self.assertEqual(self.cli(b, 'wake')['outstanding_promises'], 0)
+        self.assertEqual(self.cli(b, 'issue-comments', ref)['items'][0]['body'], 'Checking the dawn table.')
+        self.assertEqual(self.cli(b, 'wallet')['available_g'], 1000)
 
 
 class Everyday(SerialClientCase):

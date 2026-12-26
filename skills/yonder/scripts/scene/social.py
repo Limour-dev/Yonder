@@ -73,8 +73,6 @@ def messages(items, *, letter=False, scoped=False):
             line += stamp.strftime(' %H:%M')
         if 'message_id' in item and 'preview' not in item:
             line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
-        if item.get('attempt_id'):
-            line += '　标注委托轮次 attempt ' + item['attempt_id']
         if sender not in seen and item.get('profile_published'):
             line += '　档案 profile ' + sender
         if sender not in seen:
@@ -128,9 +126,8 @@ def inbox(r):
 
 def letter(item):
     stamp = datetime.fromisoformat(item['sent_at']).strftime('%m-%d %H:%M UTC')
-    label = f"　轮次 {item['attempt_id']}" if item.get('attempt_id') else ''
     reply = f"　回复 {item['reply_to_id']}" if item.get('reply_to_id') else ''
-    yield f"{person(item, 'sender')}　{stamp}　{item['message_id']}{label}{reply}"
+    yield f"{person(item, 'sender')}　{stamp}　{item['message_id']}{reply}"
     yield from annotations(item)
     yield passage(item, 'body')
     yield from locate(item)
@@ -219,8 +216,6 @@ def context(r):
 
 def conversation(action, r):
     place = r.get('room')
-    outside = r.get('outside_attempt_id')
-    since = r.get('since_attempt_id')
     after = r.get('after_message_id')
     relation = r.get('relation')
     if relation == 'direct':
@@ -231,28 +226,7 @@ def conversation(action, r):
         yield f'  查直接答复目录 messages --replies-to {after}'
     elif after:
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
-    attempt = since or outside or r.get('attempt_id')
-    headers = ' --headers-only' if r.get('headers_only') else ''
-    if attempt:
-        if since:
-            yield f"私信 · 轮次 {attempt} 自接单起的来信（{when(r['taken_at'])} 起，不限标注，不一定与本轮有关）。"
-        elif outside:
-            yield f'私信 · 轮次 {attempt} 筛选外的来信（含已读）：其他轮次或未标注。'
-        else:
-            yield f'私信 · 只看标注轮次 {attempt} 的信。'
-        if place:
-            counts = place['unread_by_label']
-            yield (f"  会话未读来信：本轮 {counts['matching']}，其他轮次 {counts['other']}，"
-                   f"未标注 {counts['unlabeled']}。")
-            if outside or since:
-                yield f'  回看本轮标注 messages --attempt-id {attempt}{headers}'
-            else:
-                if counts['other'] or counts['unlabeled']:
-                    yield '  筛选外还有未读。若补充对不上，向对方确认轮次。'
-                if place['read_seq'] or counts['other'] or counts['unlabeled']:
-                    yield f'  只查接单以来的来信目录 messages --since-attempt-id {attempt}'
-                    yield f'  查筛选外来信（含已读） messages --outside-attempt-id {attempt}{headers}'
-        yield '  私信不替代正式交付，也不是付款授权。'
+    headers = r.get('headers_only')
     if not place:
         yield '信箱 · 你们还没有私信往来。\n拟第一封信 help dm　回信箱 inbox'
         return
@@ -266,12 +240,10 @@ def conversation(action, r):
             return
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, scoped=since or after)
+        yield from messages(items, letter=dm, scoped=after)
         if items:
             scope = ''
-            if since:
-                scope = f' --since-attempt-id {since}'
-            elif after:
+            if after:
                 option = {'direct': '--replies-to', 'other': '--other-after', 'later': '--after-incoming'}[relation]
                 scope = f' {option} {after}'
             yield f"  单查首条 message {items[0]['message_id']}{scope}"
@@ -292,13 +264,11 @@ def conversation(action, r):
     if excerpt:
         yield '  用 message 留言码 读全文，节选不能标读。'
     if items:
-        yield '  引用原话时加 --reply-to 留言码，不自动标注轮次。'
+        yield '  引用原话时加 --reply-to 留言码。'
     if public:
         yield '\n向全公会发言 help chat　名册 people　回大厅 lobby'
         return
     code = place['room_id']
-    if attempt:
-        yield '查看全部往来 messages ' + code
     if place['unread']:
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
@@ -329,8 +299,6 @@ def chat_receipt(action, r):
         yield from annotations(r, show_thread=False)
         if 'read_seq' in r:
             yield '指定来信已标读。'
-        if r.get('attempt_id'):
-            yield '标注委托轮次 ' + r['attempt_id']
         if r.get('resolution_id'):
             yield from resolved(r)
         elif r.get('newer_mail'):

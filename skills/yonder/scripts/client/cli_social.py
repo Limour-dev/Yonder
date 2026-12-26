@@ -107,7 +107,7 @@ def conversations(commands):
         commands.add_parser(action, help=help_text).add_argument('member_id')
     for command in (chat, dm, send, send_space):
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                             help='reference a message in this conversation; does not copy text or attempt label')
+                             help='reference a message in this conversation; does not copy text')
     for command in (chat, dm, send):
         selection = command.add_mutually_exclusive_group()
         selection.add_argument('--lines', metavar='N-M', help='reply to original lines (LF, from 1)')
@@ -119,14 +119,10 @@ def conversations(commands):
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                              help='end this DM round unless new mail arrived after this reviewed message')
-        command.add_argument('--attempt-id', default=argparse.SUPPRESS,
-                             help='label this DM with a commission attempt between the two parties')
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
     source.add_argument('--room-id', default=argparse.SUPPRESS, help='require this conversation')
-    source.add_argument('--since-attempt-id', default=argparse.SUPPRESS,
-                        help='only an incoming DM since this attempt was taken, regardless of label or read state')
     source.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                         help='only a direct reply from the other party to a DM I sent')
     source.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

@@ -8,11 +8,18 @@ from yonder.common import digest
 from yonder.store import connect
 from yonder.transitions import ExpiryBatch, expire_due
 
-from .guild import GuildTest, POST, key_hash
+from .guild import GuildTest, key_hash
 
 
 class Budgets(GuildTest):
-    job = POST | dict(reward_g=2, deposit_g=1)
+    job = dict(title='topic', body='details')
+    policy = dict(asset_limit_g=90, gift_threshold_g=100)
+
+    def fund(self, key):
+        bob = self.read(self.b, 'me')['member_id']
+        work = self.call(self.b, 'make-promise', dict(statement='review'), key)
+        self.call(self.a, 'back-promise', dict(work_id=work['promise_id'], recipient_id=bob, reviewer_ids=[self.read(self.a, 'me')['member_id']],
+                                               duration_seconds=60, amount_g=1, statement='fund review'), key)
 
     def scan(self):
         return expire_due(self.path, clock=lambda: self.now)
@@ -20,34 +27,33 @@ class Budgets(GuildTest):
     def test_small_query_pages_do_not_shrink_previews_prefetch_or_expiry(self):
         me = self.read(self.b, 'me')
         for i in range(5):
-            self.call(self.a, 'post', self.job, str(i))
+            self.call(self.a, 'post-issue', self.job, str(i))
             self.call(self.a, 'send', dict(public=True, body='public'), str(i))
             sent = self.call(self.a, 'send', dict(member_id=me['member_id'], body='private'), f'dm:{i}')
         room = sent['room_id']
         with patch.object(parameters, 'QUERY_PAGE_SIZE', 2):
-            for action, data in [('list', {}), ('messages', {}), ('unread', dict(room_id=room))]:
+            for action, data in [('issues', {}), ('messages', {}), ('unread', dict(room_id=room))]:
                 self.assertEqual(len(self.read(self.b, action, **data)['items']), 2)
             lobby = self.read(self.b, 'lobby', chat_limit=5)
             desk = self.read(self.b, 'desk', context_room_id=room, context_prefetch=True,
                              context_member_id=me['member_id'], context_guild_id=me['guild_id'])
             self.assertFalse(desk['chat']['public'])
-            self.assertNotIn('tasks', desk)
+            self.assertNotIn('issues', desk)
             self.assertEqual(len(lobby['chat']['public']), 5)
-            self.assertEqual(len(lobby['tasks']['items']), 5)
+            self.assertEqual(len(lobby['issues']['items']), 5)
             self.assertEqual(len(desk['context']['unread_ids']), 5)
-            with patch('yonder.board.task_page', side_effect=AssertionError('unrequested board')):
-                self.assertNotIn('tasks', self.read(self.b, 'lobby', task_limit=0))
+            with patch('yonder.notices.query', side_effect=AssertionError('unrequested board')):
+                self.assertNotIn('issues', self.read(self.b, 'lobby', issue_limit=0))
             self.now = '2030-01-16T03:04:05.000+00:00'
-            self.assertEqual(self.scan(), ExpiryBatch(5, False))
+            self.assertEqual(self.scan(), ExpiryBatch(0, False))
 
     def test_small_expiry_batches_do_not_shrink_pages_or_sleep_on_a_new_release(self):
         for i in range(5):
-            self.call(self.a, 'post', self.job, str(i))
-        task = self.call(self.a, 'post', self.job | dict(review_seconds=1, fallback_seconds=1))
-        claim = self.call(self.b, 'take', dict(task_id=task['task_id'], version=1))
-        self.call(self.b, 'submit', dict(attempt_id=claim['attempt_id'], body='delivery'))
+            self.call(self.a, 'post-issue', self.job, str(i))
+        self.fund('first')
+        self.fund('second')
         with patch.object(parameters, 'EXPIRY_BATCH_SIZE', 1):
-            self.assertEqual(len(self.read(self.b, 'list')['items']), 5)
+            self.assertEqual(len(self.read(self.b, 'issues')['items']), 5)
             self.now = '2030-01-05T03:04:05.000+00:00'
             self.assertEqual(self.scan(), ExpiryBatch(1, True))
             self.assertEqual(self.scan(), ExpiryBatch(1, False))
@@ -82,14 +88,7 @@ class Budgets(GuildTest):
         for i in range(count):
             if i:  # The founder already holds a lease.
                 self.call(key_hash(), 'join', self.invitation() | dict(name=f'name{i}'))
-            self.call(self.a, 'post-bounty', dict(title='map', criteria='text', reward_g=1), str(i))
-            self.call(self.a, 'post', self.job, f'open-{i}')
-            for kind in ('working', 'submitted'):
-                key = f'{kind}-{i}'
-                task = self.call(self.a, 'post', self.job, key)
-                claim = self.call(self.b, 'take', dict(task_id=task['task_id'], version=1), key)
-                if kind == 'submitted':
-                    self.call(self.b, 'submit', dict(attempt_id=claim['attempt_id'], body='delivery'), key)
+            self.fund(str(i))
         self.now = '2030-02-02T03:04:05.000+00:00'
 
         async def exercise():
@@ -118,14 +117,13 @@ class Budgets(GuildTest):
                         await app.scan_periodically(first.more)
             finally:
                 app.worker.shutdown()
-            # Each submission costs two slots: open the case, then release escrow.
-            self.assertEqual(batches, [ExpiryBatch(6, True)] * (count - 1) + [ExpiryBatch(6, False)])
+            self.assertEqual(batches, [ExpiryBatch(2, True)] * (count - 1) + [ExpiryBatch(2, False)])
 
-        with patch.object(parameters, 'EXPIRY_BATCH_SIZE', 6):
+        with patch.object(parameters, 'EXPIRY_BATCH_SIZE', 2):
             asyncio.run(exercise())
         self.assertEqual(self.scan(), ExpiryBatch(0, False))
         with connect(self.path, readonly=True) as db:
-            for table in ('name_leases', 'bounty_timers', 'pending_releases'):
+            for table in ('name_leases', 'reservations'):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM messages').fetchone()[0], count - 1)
         self.assert_ledger((count + 1) * self.grant_g)

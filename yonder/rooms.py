@@ -5,7 +5,7 @@ from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
 
 # Select the page and its references before spending any reply space on originals.
-MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.attempt_id,m.reply_to_id,
+MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.reply_to_id,
                            EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes,
                            (SELECT header FROM letter_details WHERE message_id=m.message_id) header,
                            (SELECT thread_id FROM letter_details WHERE message_id=m.message_id) thread_id'''
@@ -31,9 +31,8 @@ def message(db, row, *, details=False):
             item['annotation'] = fields['annotation']
     if item.get('thread_id') is None:
         item.pop('thread_id', None)
-    for field in ('attempt_id', 'reply_to_id'):
-        if item[field] is None:
-            del item[field]
+    if item['reply_to_id'] is None:
+        del item['reply_to_id']
     return item
 
 
@@ -76,14 +75,6 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
-def attempt_context(db, actor, attempt_id):
-    # Use the original pair even after a retake; neither a delegate nor a juror is a party.
-    row = db.execute('''SELECT t.publisher,a.worker,a.taken_at FROM attempts a JOIN tasks t ON t.id=a.task_id
-                        WHERE a.id=? AND ? IN (t.publisher,a.worker)''', (attempt_id, actor)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check your commission attempt ID', 404)
-    peer = row['worker'] if actor == row['publisher'] else row['publisher']
-    return peer, row['taken_at']
 
 
 def find_message(db, room_id, message_id, now, *, where='', args=(), details=False):

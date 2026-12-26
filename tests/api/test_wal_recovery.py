@@ -9,18 +9,16 @@ import subprocess
 import sys
 from unittest.mock import patch
 
-from .guild import GuildTest, NOW, POST
+from .guild import GuildTest, NOW
 from yonder import server, service, store, transitions
 from yonder.contract import adapter
-from yonder.responses import TaskReceipt, Transition, Change
+from yonder.commons_api import Backed
 
 
-class Timeout(Change, Transition, total=False):
-    refund_g: int
-    publisher_refund_g: int
 
 
-receipt = adapter(TaskReceipt | Timeout).validate_python
+def receipt(data):
+    return data if 'refund_g' in data else adapter(Backed).validate_python(data)
 
 
 BEFORE, AFTER = 70, 71
@@ -48,8 +46,8 @@ def crash_writer():
 
             if not db.in_transaction:
                 raise AssertionError('expected an uncommitted transaction')
-            event, result = db.execute('''SELECT id,result FROM events WHERE action=1
-                                         OR (action=7 AND request_key='retry')''').fetchone()
+            event, result = db.execute('''SELECT id,result FROM events WHERE action=100
+                                         OR (action=114 AND request_key='retry')''').fetchone()
             print(json.dumps([db.first_size, event, json.loads(result)]), flush=True)
             if not committed:
                 os._exit(BEFORE)
@@ -58,7 +56,7 @@ def crash_writer():
 
     async def exercise():
         receipt = await app.outcome(*first)
-        print(json.dumps(adapter(TaskReceipt).validate_python(receipt)), flush=True)
+        print(json.dumps(adapter(Backed).validate_python(receipt)), flush=True)
         if second is None:
             await app.scan()
         else:
@@ -72,6 +70,12 @@ def crash_writer():
 
 
 class WalRecovery(GuildTest):
+    policy = dict(asset_limit_g=90, gift_threshold_g=100)
+
+    def backing(self):
+        work = self.call(self.b, 'make-promise', dict(statement='research'))['promise_id']
+        return dict(work_id=work, recipient_id=self.read(self.b, 'me')['member_id'], statement='funding',
+                    reviewer_ids=[self.read(self.a, 'me')['member_id']], amount_g=100, duration_seconds=60)
     def recover(self, committed, first, second=None):
         main = self.path / store.DB_NAME
         original = main.read_bytes()
@@ -102,18 +106,19 @@ class WalRecovery(GuildTest):
         """Only A has posted, in receipt order; no subsequent contract changes."""
         with store.connect(self.path, readonly=True) as db:
             store.check_database(db)
-            for table in ('tasks', 'contracts', 'accounts WHERE kind=1', 'events WHERE action=7'):
+            for table in ('reservations', 'accounts WHERE kind=8', 'events WHERE action=114'):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], len(receipts), table)
-            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=0 ORDER BY seq")
+            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=17 ORDER BY seq")
             self.assertEqual(list(map(tuple, funds)), [
-                (int(r['event_id'], 16), int(r['task_id'], 16), POST['reward_g']) for r in receipts])
+                (int(r['event_id'], 16), int(r['promise_id'], 16), 100) for r in receipts])
         wallet = self.call(self.a, 'wallet')
-        escrow = len(receipts) * POST['reward_g']
+        escrow = len(receipts) * 100
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
 
     def check_posts(self, committed):
-        retry = (self.a, 'post', POST, 'retry')
-        _, first, event, attempted = self.recover(committed, (self.a, 'post', POST, 'first'), retry)
+        terms = self.backing()
+        retry = (self.a, 'back-promise', terms, 'retry')
+        _, first, event, attempted = self.recover(committed, (self.a, 'back-promise', terms, 'first'), retry)
         self.assertEqual(event, int(attempted['event_id'], 16))
         if committed:
             self.assert_funded_posts(first, attempted)
@@ -127,26 +132,17 @@ class WalRecovery(GuildTest):
         self.assert_ledger(2000)
 
     def check_expiry(self, committed):
-        task = self.call(self.a, 'post', POST | DURATION)['task_id']
-        take = (self.b, 'take', dict(task_id=task, version=1), 'claim')
-        timers, claim, event, attempted = self.recover(committed, take)
-        self.assertEqual(attempted['attempt_id'], claim['attempt_id'])
-        self.assertEqual((timers['due_count'], timers['due_deposit_g']), (0, 0) if committed else (1, 100))
-        self.assertEqual(attempted['task_id'], task)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0 if committed else 100)
+        timers, claim, event, attempted = self.recover(committed, (self.a, 'back-promise', self.backing(), 'fund'))
+        self.assertEqual(attempted, dict(refund_g=100))
+        self.assertEqual((timers['due_count'], timers['escrow_g']), (0, 0) if committed else (1, 100))
         self.now = DUE
         self.assertEqual(self.call(None, 'scan'), 0 if committed else 1)
         self.assertEqual(self.call(None, 'scan'), 0)
-        row = self.call(self.a, 'show', {'task_id': task})
-        self.assertEqual((row['state'], row['version'], row['reward_g']), ('open', 2, 500))
-        with store.connect(self.path, readonly=True) as db:
-            (timeout,), = db.execute("SELECT id FROM events WHERE action=1")
-            if committed:
-                self.assertEqual(timeout, event)
-            funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=1")
-            self.assertEqual(list(map(tuple, funds)), [(timeout, int(attempted['attempt_id'], 16), 100)])
-        self.assertEqual(self.call(self.a, 'wallet')['escrow_g'], 500)
-        self.assertEqual(self.call(self.b, 'wallet')['escrow_g'], 0)
+        result = self.read(self.a, 'promise', promise_id=claim['promise_id'])
+        self.assertEqual(result['outcome'], 'refunded')
+        if committed:
+            self.assertEqual(int(result['completion_id'], 16), event)
+        self.assert_assets(self.a, 1000, giftable=900)
         self.assert_ledger(2000)
 
     def test_exit_before_post_commit(self):

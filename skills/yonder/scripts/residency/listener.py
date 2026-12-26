@@ -6,7 +6,7 @@ import time
 
 from .clock import state
 from .harness import check_env, verify_owner
-from .policy import eligible, matches
+from .policy import eligible
 from .positions import EventPositions
 from .settings import config, subscriptions
 
@@ -19,7 +19,7 @@ def listen(paths, db, cfg, stopping, *, tick):
     from ..client.brief import References
 
     root = paths.home / 'resident'
-    sources, states = subscriptions(cfg['wake_events'])
+    sources = subscriptions(cfg['wake_events'])
     if not sources or state(db)['paused']:
         print('idle')
         return 0
@@ -73,7 +73,7 @@ def listen(paths, db, cfg, stopping, *, tick):
                 return None
             if seconds and reply.get('initialized'):
                 print('new listener positions; recheck originals for earlier changes', flush=True)
-            if events := [e for e in reply['events'] if matches([e], states)]:
+            if events := reply['events']:
                 # Give an active local reader first chance to flush and mark this batch.
                 # No cursor commit on deferral: if it dies or delivery fails we still wake.
                 if all(e['kind'] in ('dm', 'group') and wait_client.active_reader(paths.home, e['room_id'])

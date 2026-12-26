@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import (arbitration, attempts, board, bounties, delegation, inbox, moderation, names, opportunities,
-               polls, spaces, task_state)
+from dataclasses import replace
+from . import inbox, moderation, names, notices, polls, spaces
 from .common import DAY_MS
 from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
 from .store import wallet
@@ -16,29 +16,23 @@ def identity(db, actor, now):
     }
 
 
+def outstanding(db, actor):
+    return db.execute('''SELECT count(*) FROM promises WHERE issuer=? AND completion_id IS NULL
+                         AND (space_id IS NULL OR space_id IN (SELECT space_id FROM space_members WHERE member_id=?))''',
+                      (actor, actor)).fetchone()[0]
+
 def account(db, actor, now):
     """Identity and personal queues, never credentials."""
     return identity(db, actor, now) | {
-        'has_accepted_task': attempts.has_accepted_task(db, actor),
-        'jury_count': arbitration.pending_count(db, actor, now),
+        'outstanding_promises': outstanding(db, actor),
         'pending_poll_count': polls.pending_count(db, actor, now),
         'pending_space_count': spaces.pending_count(db, actor, now),
-        'review_counts': attempts.review_counts(db, actor),
-        **attempts.worker_counts(db, actor),
     }
 
 
 def collaboration(db, actor, now, identity):
     """Keep pointers, not originals. Public board and chat options never filter these queues."""
     first = {}
-    if disputes := attempts.dispute_windows(db, actor, now, identity):
-        first['disputes'] = disputes
-    if identity['jury_count']:
-        first['jury'] = arbitration.first_pending(db, actor, now)
-    if grant := delegation.first_pending(db, actor, now):
-        first['delegation'] = grant
-    if bounty := bounties.first_pending(db, actor, now):
-        first['bounty'] = bounty
     if identity['pending_poll_count']:
         first['poll'] = polls.first_pending(db, actor, now)
     if identity['pending_space_count']:
@@ -51,9 +45,7 @@ def query(call):
     if action == 'attention':
         mail = inbox.dm_summary(db, actor)
         return dict(member_id=actor, dm_unread=mail.count, dm_state=mail.state,
-                    opportunities=opportunities.alerts(db, actor, now, before=0, limit=0)['total'],
-                    submitted=attempts.review_counts(db, actor)['submitted'],
-                    jury_count=arbitration.pending_count(db, actor, now))
+                    outstanding_promises=outstanding(db, actor))
     if action == 'me':
         info = account(db, actor, now) if data.get('with_queues') else identity(db, actor, now)
         info['credential_id'] = call.credential
@@ -66,11 +58,10 @@ def query(call):
     info = account(db, actor, now)
     funds = wallet(db, actor)
     if action == 'lobby':
-        info['rules'] = dict(contract=task_state.periods({}) | task_state.windows() |
-                                 dict(appeal_seconds=arbitration.APPEAL_SECONDS),
-                                 lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        if limit := data.get('task_limit', QUERY_PAGE_SIZE):
-            info['tasks'] = board.task_page(db, actor, 'list', {'before': 0, 'page_size': limit}, now, funds)
+        info['rules'] = dict(lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
+        if limit := data.get('issue_limit', QUERY_PAGE_SIZE):
+            board = replace(call, action='issues', data={'before': 0, 'page_size': limit})
+            info['issues'] = notices.query(board)
     if first := collaboration(db, actor, now, info):
         info['collaboration'] = first
     if 'context_room_id' in data:
@@ -78,8 +69,5 @@ def query(call):
                                                 prefetch=data.get('context_prefetch', False))
     return info | {
         'wallet': funds,
-        'opportunities': opportunities.alerts(db, actor, now, before=0, limit=0, funds=funds),
-        'work': opportunities.work_summary(db, actor, now),
-        'review_windows': attempts.review_windows(db, actor, now, info),
         'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0),
     }

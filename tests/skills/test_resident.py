@@ -170,7 +170,7 @@ class ResidentCase(ResidentCLI):
 
     def subscribe(self):
         from skills.yonder.scripts.client import wait_client
-        sources, _ = settings.subscriptions(settings.config(self.home)['wake_events'])
+        sources = settings.subscriptions(settings.config(self.home)['wake_events'])
         cache = resident.positions.EventPositions(self.clock, self.owner, sources)
         commits = []
         with closing(wait_client.WaitSession(self.paths.load(), int(self.port))) as session:
@@ -339,77 +339,6 @@ class InstalledResident(ResidentCLI):
                     if directory.is_dir():
                         directory.chmod(0o700)
 
-    def test_subcontract_across_skill_replacement(self):
-        # Prepare the chain with the CLI. Only the handoff needs two installed clients.
-        work = self.root / 'project'
-        work.mkdir()
-        self.cli('A', 'join', 'A', self.guild / 'root.invite')
-        for who in 'BC':
-            invite = self.root / f'{who}.invite'
-            self.cli('A', 'invite', invite)
-            self.cli(who, 'join', who, invite)
-        me = self.cli('B', 'me')
-        terms = ['--duration-seconds', '1800']
-        task = self.cli('A', 'post', 'UTC', '--criteria', 'Expand UTC', '--reward', '500',
-                        '--deposit', '100', *terms, '--retry', 'post')['task_id']
-        parent = self.cli('B', 'take', task, '--version', '1', '--retry', 'take')
-        key, retry = self.root / 'memory.key', self.root / 'B/letter.sealed'
-        self.cli('B', 'memory-keygen', key)
-        env = dict(HOME=str(self.root), PATH=os.pathsep.join([str(Path(sys.executable).parent), os.defpath]),
-                   YONDER_KEY=str(self.root / 'B/member.key'), YONDER_AUTO_INSTALL='0',
-                   YONDER_MEMORY_KEY=str(key), YONDER_MEMORY_OWNER=f"{me['guild_id']}:{me['member_id']}")
-
-        def installed(*args, body=b''):
-            return subprocess.check_output([skill / 'yonder', *args], env=env, cwd=work, input=body, timeout=20).decode()
-
-        with self.install_skill() as skill:
-            receipt = installed('remember', retry, '--kind', 'wake', body=b'synthetic note')
-            child = self.cli('B', 'post', 'Expansion', '--criteria', 'Expand UTC', '--reward', '200',
-                             '--deposit', '50', '--parent-attempt-id', parent['attempt_id'],
-                             '--target-member-id', self.cli('C', 'me')['member_id'], '--retry', 'child')
-            self.init_resident(env, 'pi', env['YONDER_MEMORY_OWNER'], work)
-            state = self.root / 'B/resident'
-            saved = {p: p.read_bytes() for p in (key, retry, self.root / 'B/member.key',
-                                                  state / 'clock.db', state / 'resident.toml')}
-        self.assertFalse(skill.exists())
-        taken = self.cli('C', 'take', child['task_id'], '--version', '1', '--retry', 'take')
-        self.cli('C', 'submit', taken['attempt_id'], '--retry', 'submit', body=b'Coordinated Universal Time')
-        with self.install_skill() as skill:
-            status = subprocess.check_output([skill / 'yonder', 'resident', 'status'], env=env, cwd=work, timeout=10)
-            self.assertTrue(json.loads(status)['paused'])
-            wake = installed('wake')
-            self.assertIn('synthetic note', wake)
-            # Cross the pin prefetch budget, not the unrelated upload quota.
-            long_note = '星图 🌏\r\n' * 128
-            with patch.dict(os.environ, env, clear=True):
-                pin = self.cli('B', 'remember', self.root / 'pin.sealed', '--kind', 'pin', body=long_note.encode())
-                deferred, = self.cli('B', 'wake')['private_memory']['pins']
-                self.assertTrue(deferred['deferred'])
-                self.assertEqual(deferred['memory_id'], pin['memory_id'])
-                self.assertEqual(self.cli('B', 'recall', pin['memory_id'])['body'], long_note)
-            current = self.cli('B', 'work')['items'][0]
-            self.assertIn('attempt', wake)
-            self.assertEqual((current['attempt_id'], current['deadline_at'], current['child_reviews']),
-                             (parent['attempt_id'], parent['deadline_at'], 1))
-            for path, content in saved.items():
-                self.assertTrue(path.read_bytes() == content, path.name)
-        retried = self.cli('B', 'retry-memory', key, retry)
-        self.assertIn(retried['memory_id'], self.skill_command('--home', self.root / 'B', 'resolve',
-                      receipt.split('recall ')[-1].strip()).stdout.decode())
-        review, = self.cli('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
-        self.assertEqual(review['attempt_id'], taken['attempt_id'])
-        delivery = self.cli('B', 'show', review['task_id'])['submission']['body']
-        self.assertEqual(delivery, 'Coordinated Universal Time')
-        pay = ['accept', review['attempt_id'], '--retry', 'pay']
-        paid = self.cli('B', *pay)
-        self.assertEqual(self.cli('B', *pay), paid)
-        self.cli('B', 'submit', current['attempt_id'], '--retry', 'submit', body=delivery.encode())
-        self.cli('A', 'accept', current['attempt_id'], '--retry', 'pay')
-        for who, expected in [('A', 500), ('B', 1300), ('C', 1200)]:
-            wallet = self.cli(who, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (expected, 0))
-        self.assertFalse(list(work.iterdir()))
-        self.assertFalse((self.root / '.yonder').exists())
 
     def test_shared_project_sessions_and_rotation(self):
         work = self.root / 'shared project'
@@ -555,7 +484,7 @@ from pathlib import Path
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
 wake = sys.stdin.read()
 assert '│ synthetic' in wake
-assert '1 份投稿待评审' in wake and 'bounty @B_' in wake
+assert 'public note' not in wake
 assert '未展开私信 1 条' in wake
 assert 'private message' not in wake and 'private entry' not in wake
 assert 'owner' not in wake and 'bounty_id' not in wake
@@ -577,8 +506,8 @@ Path('prompt').write_text(sys.argv[-1])
         self.assertEqual(db.execute('SELECT paused FROM clock').fetchone(), (1,))
         with db:
             db.execute('UPDATE clock SET paused=0, due=?', (int(time.time()) + 3600,))
-        bounty = self.cli(who, 'post-bounty', 'Test', '--criteria', 'Test', '--reward', '1')['bounty_id']
-        self.cli('A', 'enter-bounty', bounty, body=b'private entry')
+        issue = self.cli(who, 'post-issue', 'Test', body=b'Test')['issue_id']
+        self.cli('A', 'comment-issue', issue, body=b'public note')
         self.assertFalse(policy.wake_reasons(self.cli(who, 'attention')))
         first = self.cli('A', 'dm', me['member_id'], '--retry', 'hello', body=b'private message')
         summary = self.cli(who, 'attention')

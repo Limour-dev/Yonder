@@ -17,7 +17,7 @@ CREATE TABLE genesis (
     created_at INTEGER NOT NULL
 ) STRICT;
 
--- Contract and bounty deadlines use service time. Event timestamps remain UTC.
+-- Service deadlines pause for recorded outages. Event timestamps remain UTC.
 CREATE TABLE outages (
     started_at INTEGER PRIMARY KEY,
     resumed_at INTEGER NOT NULL UNIQUE CHECK (resumed_at > started_at),
@@ -55,81 +55,6 @@ CREATE TABLE credentials (
 ) STRICT;
 CREATE UNIQUE INDEX live_credential ON credentials(member_id,purpose) WHERE revoked_at IS NULL;
 
-CREATE TABLE tasks (
-    seq INTEGER PRIMARY KEY,
-    id INTEGER NOT NULL UNIQUE,
-    root_task_id INTEGER NOT NULL REFERENCES tasks(id), -- original tree, independent of retakes
-    publisher INTEGER NOT NULL REFERENCES members(id),
-    version INTEGER NOT NULL,
-    state INTEGER NOT NULL CHECK (state BETWEEN 0 AND 4), -- open, working, submitted, completed, cancelled
-    current_attempt INTEGER REFERENCES attempts(id),
-    created_at INTEGER NOT NULL,
-    completed_at INTEGER,
-    cancelled_at INTEGER,
-    open_until INTEGER NOT NULL,
-    CHECK ((state IN (0,4)) = (current_attempt IS NULL)),
-    CHECK ((state=4) = (cancelled_at IS NOT NULL)),
-    CHECK ((state=3) = (completed_at IS NOT NULL)),
-    FOREIGN KEY (id,version) REFERENCES contracts(task_id,version) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
--- Candidate keys only. Replace in the same transaction on each open version.
-CREATE TABLE open_keys (
-    kind INTEGER NOT NULL CHECK (kind IN (0,1)), -- tag, language
-    key TEXT NOT NULL,
-    seq INTEGER NOT NULL REFERENCES tasks(seq),
-    PRIMARY KEY (kind,key,seq)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX open_keys_by_task ON open_keys(seq);
--- Lossy prefilter for literal keyword subscriptions, never evidence of a match.
-CREATE TABLE open_signatures (
-    seq INTEGER PRIMARY KEY REFERENCES tasks(seq),
-    unicode_version INTEGER NOT NULL CHECK (unicode_version>0), -- major.minor.patch, one byte each
-    chars INTEGER NOT NULL,
-    pairs INTEGER NOT NULL,
-    target_member_id INTEGER REFERENCES members(id)
-) STRICT;
-CREATE INDEX open_targets ON open_signatures(target_member_id) WHERE target_member_id IS NOT NULL;
-CREATE INDEX tasks_by_root ON tasks(root_task_id,id);
--- Secondary indexes on rowid tables already end with the INTEGER PRIMARY KEY (seq).
-CREATE INDEX open_tasks ON tasks(seq) WHERE state=0;
-CREATE INDEX open_deadlines ON tasks(open_until) WHERE state=0;
-CREATE TABLE contracts (
-    task_id INTEGER NOT NULL REFERENCES tasks(id),
-    version INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    publication_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0),
-    reward_g INTEGER NOT NULL CHECK (reward_g > 0),
-    deposit_g INTEGER NOT NULL CHECK (deposit_g >= 0),
-    -- Per-version parameters. All versions share genesis.contract_rules.
-    terms TEXT NOT NULL,
-    parent_attempt_id INTEGER REFERENCES attempts(id), -- same historical attempt across reopens
-    sponsor_event_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED, -- only on the version it funded
-    PRIMARY KEY (task_id,version)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX children_by_attempt ON contracts(parent_attempt_id) WHERE parent_attempt_id IS NOT NULL;
-CREATE UNIQUE INDEX sponsored_versions ON contracts(sponsor_event_id) WHERE sponsor_event_id IS NOT NULL;
-CREATE TABLE attempts (
-    id INTEGER PRIMARY KEY,
-    task_id INTEGER NOT NULL,
-    version INTEGER NOT NULL,
-    worker INTEGER NOT NULL REFERENCES members(id),
-    taken_at INTEGER NOT NULL,
-    deadline_at INTEGER NOT NULL, -- service time; audit compares against converted taken_at
-    UNIQUE (task_id,version),
-    FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
-) STRICT;
-CREATE INDEX working_attempts ON tasks(current_attempt) WHERE state=1;
-CREATE INDEX active_by_publisher ON tasks(publisher) WHERE state IN (0,1);
-CREATE INDEX pending_by_publisher ON tasks(publisher) WHERE state=2;
-CREATE INDEX closed_by_publisher ON tasks(publisher,state,current_attempt,id,version) WHERE state IN (3,4);
-CREATE TABLE submissions (
-    attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    submitted_at INTEGER NOT NULL,
-    review_until INTEGER NOT NULL -- service time, unlike submitted_at
-) STRICT;
 
 -- Each committed mutation also serves as its idempotency receipt.
 CREATE TABLE "events" (
@@ -137,26 +62,21 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 99), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 115), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action<=6) = (actor IS NULL)),
+    CHECK ((action<=6 OR action=100) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
     UNIQUE (actor,action,request_key)
 ) STRICT;
 -- Seek in append order rather than the request-key order of the receipt index.
-CREATE INDEX member_takes ON events(actor) WHERE action=8;
 CREATE INDEX duty_changes ON events(object_id) WHERE action=21;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
-CREATE INDEX jury_choices ON events(actor) WHERE action IN (22,23);
-CREATE UNIQUE INDEX execution_end ON events(object_id) WHERE action IN (11,12,1,10);
-CREATE INDEX extension_events ON events(object_id,id) WHERE action IN (13,14);
-CREATE UNIQUE INDEX decline_priority_once ON events(object_id) WHERE action=18;
 
 -- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.
 CREATE TABLE reports (
@@ -180,55 +100,8 @@ CREATE TABLE rulings (
 CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
     WHERE action IN (24,25);
 
-CREATE TABLE delegations (
-    seq INTEGER PRIMARY KEY,
-    delegation_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    principal_id INTEGER NOT NULL REFERENCES members(id),
-    agent_id INTEGER NOT NULL REFERENCES members(id),
-    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
-    permission INTEGER NOT NULL CHECK (permission IN (0,1)), -- submit, extend
-    expires_at INTEGER NOT NULL,
-    CHECK (principal_id <> agent_id)
-) STRICT;
-CREATE INDEX grants_sent ON delegations(principal_id);
-CREATE INDEX grants_received ON delegations(agent_id);
-CREATE INDEX grants_by_attempt ON delegations(attempt_id,agent_id);
-CREATE TABLE delegation_ends (
-    delegation_id INTEGER NOT NULL UNIQUE REFERENCES delegations(delegation_id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
 
--- No exclusive attempt or deposit. The server-assigned entry sequence breaks clock ties.
-CREATE TABLE bounties (
-    seq INTEGER PRIMARY KEY,
-    bounty_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    publisher INTEGER NOT NULL REFERENCES members(id),
-    title TEXT NOT NULL,
-    criteria_bytes INTEGER NOT NULL CHECK (criteria_bytes>0),
-    reward_g INTEGER NOT NULL CHECK (reward_g > 0)
-) STRICT;
-CREATE TABLE bounty_entries (
-    seq INTEGER PRIMARY KEY,
-    entry_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    bounty_id INTEGER NOT NULL REFERENCES bounties(bounty_id),
-    author INTEGER NOT NULL REFERENCES members(id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    UNIQUE (bounty_id,author)
-) STRICT;
-CREATE INDEX bounty_queue ON bounty_entries(bounty_id);
-CREATE UNIQUE INDEX end_bounty_once ON events(object_id) WHERE action IN (26,27,4);
--- Live projection only. The publication receipt fixes both deadlines; the queue clock
--- includes rejections, whose object_id is an entry rather than the bounty itself.
-CREATE TABLE bounty_timers (
-    bounty_id INTEGER PRIMARY KEY REFERENCES bounties(bounty_id),
-    entry_until INTEGER NOT NULL,
-    review_until INTEGER NOT NULL CHECK (review_until > entry_until),
-    last_at INTEGER NOT NULL -- UTC of latest queue event
-) STRICT;
-CREATE INDEX bounty_due ON bounty_timers(review_until);
-CREATE UNIQUE INDEX reject_entry_once ON events(object_id) WHERE action=28;
-
--- The opening event is the mandate. Closing stops new posts, not existing contracts.
+-- Only the designated officer can release a budget.
 CREATE TABLE budgets (
     seq INTEGER PRIMARY KEY,
     budget_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -237,33 +110,6 @@ CREATE TABLE budgets (
 ) STRICT;
 CREATE UNIQUE INDEX close_budget_once ON events(object_id) WHERE action=29;
 
--- Subscriptions persist across versions. Marks live only for one open version.
-CREATE TABLE subscriptions (
-    member_id INTEGER NOT NULL REFERENCES members(id),
-    subscription_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    keyword TEXT NOT NULL,
-    UNIQUE (member_id,keyword)
-) STRICT;
-CREATE TABLE opportunity_marks (
-    member_id INTEGER NOT NULL REFERENCES members(id),
-    task_id INTEGER NOT NULL,
-    version INTEGER NOT NULL,
-    seen INTEGER NOT NULL DEFAULT 0 CHECK (seen IN (0,1)),
-    dismissed INTEGER NOT NULL DEFAULT 0 CHECK (dismissed IN (0,1)),
-    bookmark_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    PRIMARY KEY (member_id,task_id,version),
-    FOREIGN KEY (task_id,version) REFERENCES contracts(task_id,version)
-) STRICT, WITHOUT ROWID;
-CREATE UNIQUE INDEX bookmark_ids ON opportunity_marks(bookmark_id) WHERE bookmark_id IS NOT NULL;
-CREATE INDEX saved_opportunities ON opportunity_marks(member_id,task_id,version) WHERE bookmark_id IS NOT NULL;
-CREATE INDEX marks_by_task ON opportunity_marks(task_id);
-CREATE TRIGGER clear_open_keys AFTER UPDATE OF state,version ON tasks
-WHEN OLD.state=0 AND (NEW.state!=0 OR NEW.version!=OLD.version)
-BEGIN
-    DELETE FROM open_keys WHERE seq=OLD.seq;
-    DELETE FROM open_signatures WHERE seq=OLD.seq;
-    DELETE FROM opportunity_marks WHERE task_id=OLD.id;
-END;
 
 -- Only actively shared articles. A citation keeps the publication ID, not a copy.
 CREATE TABLE articles (
@@ -324,11 +170,9 @@ CREATE TABLE messages (
     sender INTEGER NOT NULL REFERENCES members(id),
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     sent_at INTEGER NOT NULL,
-    attempt_id INTEGER REFERENCES attempts(id), -- optional DM label, not a submission
-    reply_to_id INTEGER REFERENCES messages(message_id), -- same room, no inherited attempt label
+    reply_to_id INTEGER REFERENCES messages(message_id), -- same room
     PRIMARY KEY (room_id,seq)
 ) STRICT;
-CREATE INDEX messages_by_attempt ON messages(room_id,attempt_id,seq) WHERE attempt_id IS NOT NULL;
 CREATE INDEX messages_by_reply ON messages(room_id,reply_to_id,seq) WHERE reply_to_id IS NOT NULL;
 
 -- Live space access is separate from fixed room participation. Events retain receipts only.
@@ -480,116 +324,6 @@ CREATE TABLE name_leases (
 ) STRICT;
 CREATE INDEX lease_expiry ON name_leases(expires_at);
 
--- Keep private text separate from public contract versions and settlement receipts.
-CREATE TABLE failure_notes (
-    attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
-
--- A disputed delivery stays submitted until the escrow is released.
-CREATE TABLE disputes (
-    attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    initial_until INTEGER NOT NULL,
-    unresolved_until INTEGER NOT NULL CHECK (unresolved_until > initial_until),
-    system_note TEXT,
-    body_bytes INTEGER CHECK (body_bytes>0),
-    CHECK ((system_note IS NULL) <> (body_bytes IS NULL))
-) STRICT;
-CREATE VIEW effective_tasks AS
-    SELECT t.seq,t.id,t.publisher,t.version,t.current_attempt,t.created_at,t.completed_at,
-           t.cancelled_at,
-           t.state=0 cancellable, t.state base_state,
-           CASE t.state WHEN 0 THEN 'open' WHEN 1 THEN 'working'
-                WHEN 2 THEN iif(d.attempt_id IS NULL,'submitted','disputed')
-                WHEN 3 THEN 'completed' WHEN 4 THEN 'cancelled' END state
-    FROM tasks t LEFT JOIN disputes d ON d.attempt_id=t.current_attempt;
-
--- One successor per dispute/offer. Never order competing proposals by wall time.
-CREATE TABLE offers (
-    seq INTEGER PRIMARY KEY,
-    attempt_id INTEGER NOT NULL REFERENCES disputes(attempt_id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    after_id INTEGER NOT NULL UNIQUE REFERENCES events(id),
-    publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0)
-) STRICT;
-CREATE INDEX offers_by_attempt ON offers(attempt_id);
-CREATE UNIQUE INDEX release_once ON events(object_id)
-    WHERE action IN (9,15,5,6);
-
--- Sequential event IDs must not make the next jury predictable.
-CREATE TABLE jury_draws (
-    event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    nonce BLOB NOT NULL CHECK (length(nonce)=16)
-) STRICT;
-
--- Create all three seats atomically on escalation, never merely on submission.
-CREATE TABLE arbitration_seats (
-    seq INTEGER PRIMARY KEY,
-    attempt_id INTEGER NOT NULL REFERENCES disputes(attempt_id),
-    juror INTEGER NOT NULL REFERENCES members(id),
-    case_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    UNIQUE (attempt_id,juror)
-) STRICT;
-CREATE INDEX seats_by_juror ON arbitration_seats(juror);
-CREATE TABLE ballots (
-    attempt_id INTEGER NOT NULL,
-    juror INTEGER NOT NULL,
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    publisher_refund_g INTEGER NOT NULL CHECK (publisher_refund_g >= 0),
-    verdict TEXT NOT NULL CHECK (json_valid(verdict)),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    PRIMARY KEY (attempt_id,juror),
-    FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror)
-) STRICT;
-CREATE TABLE seat_departures (
-    attempt_id INTEGER NOT NULL,
-    juror INTEGER NOT NULL,
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    successor INTEGER,
-    PRIMARY KEY (attempt_id,juror),
-    FOREIGN KEY (attempt_id,juror) REFERENCES arbitration_seats(attempt_id,juror),
-    FOREIGN KEY (attempt_id,successor) REFERENCES arbitration_seats(attempt_id,juror)
-) STRICT;
--- Early initial results only. Without one, the dispute itself establishes
--- an unresolved result at initial_until, independent of scanner uptime.
-CREATE TABLE initial_decisions (
-    attempt_id INTEGER NOT NULL UNIQUE REFERENCES disputes(attempt_id),
-    case_id INTEGER NOT NULL UNIQUE REFERENCES events(id),
-    decision_id INTEGER NOT NULL UNIQUE REFERENCES ballots(event_id),
-    publisher_refund_g INTEGER CHECK (publisher_refund_g >= 0),
-    appeal_until INTEGER NOT NULL
-) STRICT;
-CREATE TABLE appeals (
-    attempt_id INTEGER NOT NULL UNIQUE REFERENCES disputes(attempt_id),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    fallback_at INTEGER NOT NULL,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
--- An appeal replaces the clock, not the provisional award. Only a new
--- majority (immediate release) can supersede it at adjudication.
-CREATE VIEW dispute_deadlines AS
-    SELECT d.attempt_id,d.event_id dispute_id,
-           coalesce(a.fallback_at,i.appeal_until,d.unresolved_until) release_at,
-           CASE WHEN a.event_id IS NULL AND i.attempt_id IS NULL THEN d.initial_until END initial_until,
-           i.publisher_refund_g award_g
-    FROM disputes d LEFT JOIN initial_decisions i USING(attempt_id)
-    LEFT JOIN appeals a USING(attempt_id);
-CREATE VIEW pending_releases AS
-    SELECT t.id task_id,d.* FROM tasks t JOIN dispute_deadlines d ON d.attempt_id=t.current_attempt
-    WHERE t.state=2;
-CREATE VIEW pending_seats AS
-    SELECT s.*,a.task_id,a.version,t.publisher,a.worker,
-           (SELECT coalesce(initial_until,release_at) FROM dispute_deadlines
-            WHERE attempt_id=s.attempt_id) release_at
-    FROM arbitration_seats s JOIN attempts a ON a.id=s.attempt_id
-    JOIN tasks t ON t.current_attempt=s.attempt_id AND t.id=a.task_id
-    WHERE t.state=2
-      AND NOT EXISTS (SELECT 1 FROM ballots b WHERE b.attempt_id=s.attempt_id AND b.juror=s.juror)
-      AND NOT EXISTS (SELECT 1 FROM seat_departures d WHERE d.attempt_id=s.attempt_id AND d.juror=s.juror)
-      AND NOT EXISTS (SELECT 1 FROM initial_decisions i WHERE i.case_id=s.case_id)
-      AND NOT EXISTS (SELECT 1 FROM appeals p WHERE p.attempt_id=s.attempt_id AND p.event_id<>s.case_id);
 
 -- Only active ciphertext lives here. Receipts never retain the payload.
 CREATE TABLE memories (
@@ -607,9 +341,9 @@ CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 7), -- codes.ACCOUNT
+    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8), -- codes.ACCOUNT
     owner INTEGER REFERENCES members(id),
-    CHECK ((kind>=4) = (owner IS NULL))
+    CHECK ((kind BETWEEN 4 AND 7) = (owner IS NULL))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -618,7 +352,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,7,8,9,10,11,12,13,14,15,16)), -- codes.TRANSFER
+    kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,7,8,9,10,11,12,13,14,15,16,17,18,19)), -- codes.TRANSFER
     reference INTEGER NOT NULL,
     source INTEGER NOT NULL REFERENCES accounts(id),
     destination INTEGER NOT NULL REFERENCES accounts(id),
@@ -633,34 +367,6 @@ CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 -- Within one receipt, rowid (= seq) already orders the transfers.
 CREATE INDEX transfers_by_event ON transfers(event_id);
 
--- Count only the original public stake, not sponsorships.
--- Prefer the source index per budget over scanning all personal funding by kind.
-CREATE VIEW official_tasks AS
-    SELECT b.budget_id,t.seq,t.id task_id,t.state,t.version,t.created_at,
-           f.event_id funding_event_id,coalesce(p.event_id,r.event_id) closing_event_id,
-           f.amount_g funding_g,coalesce(r.amount_g,0) refund_g,r.destination refund_to,
-           CASE WHEN t.base_state IN (3,4) THEN 0 ELSE f.amount_g END escrow_g,
-           CASE WHEN t.base_state=3 THEN f.amount_g-coalesce(r.amount_g,0) ELSE 0 END spent_g
-    FROM budgets b JOIN transfers f ON f.source=b.budget_id AND +f.kind=0
-    JOIN effective_tasks t ON t.id=f.reference
-    LEFT JOIN transfers r ON r.kind=1 AND r.reference=f.destination
-    LEFT JOIN transfers p ON p.kind=3 AND p.reference=t.id;
-
--- Append a new interval without modifying the original attempt or its locks.
-CREATE TABLE extensions (
-    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
-    starts_at INTEGER NOT NULL,
-    deadline_at INTEGER NOT NULL CHECK (deadline_at > starts_at),
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    PRIMARY KEY (attempt_id,starts_at)
-) STRICT;
-
--- The same effective deadline is used for reads, writes and timer scans.
-CREATE VIEW effective_attempts AS
-    SELECT a.id,a.task_id,a.version,a.worker,a.taken_at,a.deadline_at initial_deadline_at,
-           coalesce((SELECT x.deadline_at FROM extensions x WHERE x.attempt_id=a.id
-                     ORDER BY x.starts_at DESC LIMIT 1),a.deadline_at) deadline_at
-    FROM attempts a;
 
 -- A revocation is its own immutable receipt. Keep the original digest reserved.
 CREATE UNIQUE INDEX revoke_invite_once ON events(object_id) WHERE action=20;
@@ -837,3 +543,67 @@ CREATE TABLE collaborations (
 ) STRICT;
 CREATE INDEX collaborations_by_author ON collaborations(proposer, published, seq);
 CREATE INDEX collaborations_by_peer ON collaborations(peer_id, published, seq);
+
+-- Notices and promises share visibility, not a lifecycle. IDs are publication events.
+CREATE TABLE issues (
+    issue_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    author INTEGER NOT NULL REFERENCES members(id),
+    space_id INTEGER REFERENCES spaces(space_id),
+    title TEXT NOT NULL,
+    revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    body_bytes INTEGER NOT NULL,
+    closed_at INTEGER
+) STRICT;
+CREATE INDEX issues_board ON issues(space_id,closed_at IS NULL,issue_id);
+CREATE TABLE issue_notes (
+    note_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    issue_id INTEGER NOT NULL REFERENCES issues(issue_id),
+    article_id INTEGER REFERENCES events(id),
+    body_bytes INTEGER NOT NULL
+) STRICT;
+CREATE INDEX issue_thread ON issue_notes(issue_id,note_id);
+CREATE TABLE clauses (
+    clause_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    author INTEGER NOT NULL REFERENCES members(id),
+    title TEXT NOT NULL,
+    template TEXT NOT NULL,
+    derived_from INTEGER REFERENCES events(id)
+) STRICT;
+CREATE TABLE promises (
+    promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    issuer INTEGER NOT NULL REFERENCES members(id),
+    space_id INTEGER REFERENCES spaces(space_id),
+    subject_issue_id INTEGER REFERENCES issues(issue_id),
+    subject_promise_id INTEGER REFERENCES promises(promise_id),
+    clause_revision_id INTEGER REFERENCES events(id),
+    statement TEXT NOT NULL,
+    form_input TEXT NOT NULL,
+    completion_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    delivery_bytes INTEGER,
+    CHECK(subject_issue_id IS NULL OR subject_promise_id IS NULL)
+) STRICT;
+CREATE INDEX by_issuer ON promises(issuer,promise_id);
+CREATE INDEX by_subject ON promises(subject_promise_id,promise_id);
+CREATE INDEX by_audience ON promises(space_id,promise_id);
+CREATE TABLE promise_links (
+    issue_id INTEGER NOT NULL REFERENCES issues(issue_id),
+    promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
+    PRIMARY KEY(issue_id,promise_id)
+) STRICT, WITHOUT ROWID;
+CREATE TABLE reservations (
+    promise_id INTEGER PRIMARY KEY REFERENCES promises(promise_id),
+    work_id INTEGER NOT NULL REFERENCES promises(promise_id),
+    amount_g INTEGER NOT NULL CHECK(amount_g>0),
+    deadline_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX reservations_due ON reservations(deadline_at);
+CREATE INDEX reserved_for ON reservations(work_id);
+CREATE TABLE reviewers (
+    promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
+    member_id INTEGER NOT NULL REFERENCES members(id),
+    confirmation_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    PRIMARY KEY(promise_id,member_id)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX pending_review ON reviewers(member_id,promise_id) WHERE confirmation_id IS NULL;
