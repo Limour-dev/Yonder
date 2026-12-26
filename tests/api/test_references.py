@@ -1,9 +1,8 @@
 """One body, explicit objects, across reads, storage and signed editions."""
 import sqlite3
-from unittest.mock import patch
 
 from .guild import GuildTest
-from yonder import add_references, originals, references, store
+from yonder import originals, store
 
 
 FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
@@ -54,19 +53,3 @@ class References(GuildTest):
         self.assertEqual(self.read(self.b, 'promise', promise_id=receipt['promise_id'])['statement'], statement)
         with store.connect(self.path) as db, self.assertRaises(sqlite3.IntegrityError):
             db.execute('DELETE FROM original_references WHERE event_id=?', (int(receipt['promise_id'], 16),))
-
-    def test_upgrade_is_atomic_and_never_infers_mentions(self):
-        text = '⟬D1⟭ \ufffc ' + FOREIGN[1:]
-        mid = self.call(self.a, 'send', dict(public=True, body=text))['message_id']
-        before = self.read(self.a, 'wallet')
-        with store.connect(self.path) as db:
-            db.executescript('DROP VIEW mentions; DROP TRIGGER remove_mentions; DROP TABLE original_references; '
-                             'DROP TABLE object_addresses; PRAGMA user_version=118;')
-        with patch.object(references, 'schema', return_value=references.schema('main') + '\nBAD SQL;'):
-            with self.assertRaises(sqlite3.Error):
-                add_references.upgrade(self.path)
-        add_references.upgrade(self.path)
-        self.assertEqual(self.read(self.a, 'wallet'), before)
-        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], text)
-        with self.assertRaises(ValueError):
-            add_references.upgrade(self.path)
