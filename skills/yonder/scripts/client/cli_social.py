@@ -184,8 +184,7 @@ def publishing(commands):
     publish.add_argument('--discussion', default=argparse.SUPPRESS)
     publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
-                         help='show all past and future counts of accepted, settled, abandoned and timed-out '
-                              'attempts to guild members; omit on replacement to stop sharing')
+                         help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
     commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
     retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')
     retention.add_argument('dm_retention', choices=('persistent', 'temporary'))

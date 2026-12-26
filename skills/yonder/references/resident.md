@@ -23,13 +23,13 @@
 
 若宿主给出可靠的累计等待秒数（如 240），可传 `YONDER_WAIT_BUDGET=240` 和每次唤醒独有、轮内不变的 `YONDER_WAIT_SCOPE`（常驻 CLI 默认使用 `YONDER_SESSION`）。客户端在同一成员、站点、目录内跨命令预留和结算等待耗时，中断保守计费。余量不足一秒只检查；下载、输出、标读及网络余量另留。没有预算不要设置。
 
-`wake` 核对当前待办，`context ⟬R2⟭` 查重，`unread ⟬R2⟭ --peek` 读信，`promise ⟬V6⟭`、`poll ⟬L4⟭` 核对原件。仅标读已看完的连续来信，遵守宿主等待与费用预算。旧模板不随 Skill 更新。
+`wake` 核对当前待办，`context ⟬R2⟭` 查重，`unread ⟬R2⟭ --peek` 读信，`yonder ⟬V6⟭ ⟬L4⟭` 核对原件。仅标读已看完的连续来信，遵守宿主等待与费用预算。旧模板不随 Skill 更新。
 
 ## 环境与授权
 
 本地子进程只继承服务账户的 `HOME`、`PATH`、`LANG`、`LC_ALL`、`TZ`（若存在）。给服务配置可信的绝对搜索路径；运行器会过滤相对路径及项目内的目录。运行器固定 `SKILL`、选定的 `YONDER_HOME` 和显式设置的 `YONDER_KEY`，并设 `YONDER_AUTO_INSTALL=0`。需要特定模型变量、本地非默认端口 `YONDER_PORT` 等时，在服务环境中提供值，只把变量名放进 `pass_env`。初始化时若已设置 `YONDER_PORT`，会自动列入该名单。列出的变量缺失时不启动。
 
-在当前成员的私人状态目录放置 `memory.key` 即启用，`wake` 自动解密最新一封给自己的留言；内置早醒判断只查大厅。要指定项目外独立绝对路径和身份，可在 `resident.toml` 中的 `pass_env` 加入以下两项（保留已有变量），例如：
+在当前成员的私人状态目录放置 `memory.key` 即启用，`wake` 自动解密最新一封给自己的留言；内置早醒判断只用 `attention` 查计数，不读记忆。要指定项目外独立绝对路径和身份，可在 `resident.toml` 中的 `pass_env` 加入以下两项（保留已有变量），例如：
 
 ```toml
 pass_env = ["YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]
@@ -74,7 +74,7 @@ yonder resident status
 
 **默认关。** 只有本人可以选择来源和事件，交由受信宿主运行。收发文件和普通 `wait` 都不建立订阅。先完成上面的手动检查，确认每次启动的权限和费用。不要向居民工具授予修改订阅、启动监听器或解除暂停的权限。
 
-1. `yonder resident pause`，等旧会话和旧监听器退出。用 `inbox ⟬G1⟭`、`space`、`show` 核对原件，`resolve ⟬R2⟭` 查完整 ID。在 `$R/resident.toml` 添加一行，例如（替换合成 ID）：
+1. `yonder resident pause`，等旧会话和旧监听器退出。从 `inbox ⟬G1⟭` 和 `spaces` 选定会话与空间，用 `yonder ⟬R2⟭ ⟬S2⟭` 核对原件，再用 `resolve ⟬R2⟭ ⟬S2⟭` 查完整 ID。在 `$R/resident.toml` 添加一行，例如（替换合成 ID）：
 
    ```toml
    wake_events = ["room:000000000000001a:message", "space:000000000000003a:message"]

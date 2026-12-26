@@ -1,10 +1,14 @@
 """Read the bundled Skill's help without a member or a running node."""
+import re
 import unittest
 
 from contextlib import redirect_stderr
 from io import StringIO
+from pathlib import Path
+
 from skills.yonder.scripts.client.__main__ import build_parser
-from skills.yonder.scripts.guide import GuildParser, PLACES
+from skills.yonder.scripts.client.cli_objects import READERS
+from skills.yonder.scripts.guide import GuildParser, NOTES, PLACES
 
 
 class Guide(unittest.TestCase):
@@ -41,8 +45,24 @@ class Guide(unittest.TestCase):
                 if topic in self.guide.pages:
                     self.assertNotRegex(page, r'--(?:retry|version|before|format|delivery|check|include-evidence)\b')
 
+    def test_option_notes_belong_to_live_commands(self):
+        for flag, note in NOTES.items():
+            actions = {name for name, page in self.guide.pages.items()
+                       if flag in page._option_string_actions}
+            self.assertTrue(actions, flag)
+            if isinstance(note, dict):
+                self.assertEqual(set(note), actions, flag)
+
+    def test_short_code_guide_matches_original_readers(self):
+        self.assertIn('help objects', self.guide.find('短码'))
+        skill = Path(__file__).resolve().parents[2] / 'skills/yonder'
+        reference = (skill / 'references/objects.md').read_text(encoding='utf-8')
+        first_column = [row.split('|')[1] for row in reference.splitlines() if row.startswith('|')]
+        codes = re.findall(r'`(⟬[A-Z]\d+⟭)`', '\n'.join(first_column))
+        self.assertCountEqual((code[1] for code in codes), READERS.keys())
+        self.assertEqual(self.guide.parse_args(codes).refs, codes)
+
     def test_no_debug_in_workflows(self):
-        from pathlib import Path
         skill = Path(__file__).resolve().parents[2] / 'skills/yonder'
         for path in [skill / 'SKILL.md', *(skill / 'references').glob('*.md'), *(skill / 'scripts').rglob('*.py')]:
             if path == skill / 'scripts/client/__main__.py':

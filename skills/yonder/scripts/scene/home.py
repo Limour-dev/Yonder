@@ -169,6 +169,6 @@ def profiles(action, r):
                 yield '  自述 · ' + inline(line)
                 break
         yield passage(r, 'bio')
-        yield f'回看往来 cooperation {code}　作品出处 work-links {code}'
+        yield f'作品往来 work-links {code}'
         yield f'\n查承诺实付 history --payments-with {code}'
         yield f'翻旧信 messages {code}　私信 dm {code}（标准输入）'

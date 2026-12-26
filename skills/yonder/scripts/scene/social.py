@@ -77,7 +77,7 @@ def messages(items, *, letter=False, scoped=False):
         if sender not in seen and item.get('profile_published'):
             line += '　档案 profile ' + sender
         if sender not in seen:
-            line += '　往来 cooperation ' + sender
+            line += '　作品往来 work-links ' + sender
         seen.add(sender)
         yield '  ' + line
         yield from annotations(item)
@@ -164,7 +164,7 @@ def context(r):
     code = room['room_id']
     yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
     if r.get('resolution_id'):
-        yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款'
+        yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款'
     if r.get('pending_records'):
         yield f"待确认互助提议 {r['pending_records']} 条 · records {r['peer_id']} --pending"
     index = {i['message_id']: i for i in r['items']}
@@ -278,7 +278,7 @@ def conversation(action, r):
 
 
 def resolved(r):
-    yield f"私聊本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不涉及合同或付款。"
+    yield f"私聊本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不影响承诺或付款。"
     if 'message_count' in r:
         yield f"本轮可读正式消息 {r['message_count']} 封"
     for mid in r.get('thread_ids', ()):

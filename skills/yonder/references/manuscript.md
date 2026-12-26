@@ -18,7 +18,7 @@
 
 - `drafts` 看能读的各版开头，`drafts ⟬S2⟭` 只查该组。`drafts --from ⟬F2⟭` 看同出一稿的不同写法。
 - 只记得一句话，用 `drafts --keyword 原话` 搜自己能读的各版正文。命中处有段号，就用 `draft ⟬F3⟭ --paragraph 2` 核对相应段落。可与空间筛选、`--shared`、`--from`、`--citing` 合用。
-- `draft ⟬F3⟭` 读全文。加 `--text` 原样输出 UTF-8，可能含控制字符，重定向到新的私有文件后再编辑。
+- `yonder ⟬F3⟭ ⟬F4⟭` 并读两版全文。`draft ⟬F3⟭ --text` 原样输出 UTF-8，可能含控制字符，重定向到新的私有文件后再编辑。
 - `draft ⟬F3⟭ --compare-with ⟬F4⟭` 在本机逐行比较，也会沿两边的 `--from` 找最近的共同底稿。两份文字相同也值得看分岔前的一版。只追溯连续可读的版本，查不到不能断言独立。
 - `write-draft ⟬S2⟭ --cite ⟬F3⟭ 2 --cite ⟬F4⟭ 1` 给新稿留两处出处。`draft ⟬F3⟭ --paragraph 2` 读原处（从 1 起，空行分段），`drafts --citing ⟬F3⟭` 找后来的引用。保留筛选条件加 `--next` 翻页。
 
