@@ -86,6 +86,21 @@ def render(text, frames, codes):
     return FRAME.sub(lambda m: codes[frames[m[0]]], text)
 
 
+def contains(body, query):
+    """An expanded query contains only whole frames. Never start inside one."""
+    at = body.find(query)
+    if at < 0 or '\0' not in body:
+        return at >= 0
+    for frame in FRAME.finditer(body):
+        if at <= frame.start():
+            return True
+        if at < frame.end():
+            at = body.find(query, frame.end())
+            if at < 0:
+                return False
+    return True
+
+
 def clip(text, limit):
     """Limit a wire excerpt by logical characters, never by part of an address."""
     start = 0

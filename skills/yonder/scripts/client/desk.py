@@ -99,8 +99,10 @@ def passage(result, lines, outline):
         if lines:
             raise InvalidRequest('invalid_lines', '先看目录，再选行')
         starts = [i for i, line in enumerate(parts) if i == 0 or re.match(r'#{1,6} +', line)]
-        result['outline'] = [dict(first=i+1, last=j, heading=text_refs.clip(parts[i], 100), excerpt=len(parts[i]) > 100)
-                             for i, j in zip(starts, starts[1:] + [total])]
+        result['outline'] = []
+        for i, j in zip(starts, starts[1:] + [total]):
+            heading = text_refs.clip(parts[i], 100)
+            result['outline'].append(dict(first=i+1, last=j, heading=heading, excerpt=heading != parts[i]))
         del result['body']
     else:
         first, last = bounds(lines)

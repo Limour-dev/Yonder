@@ -141,21 +141,38 @@ def count(db, event, start, size):
                       (event, start, start + size)).fetchone()[0]
 
 
+def positions(db, event, start, raw):
+    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id FROM mentions
+                         WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
+                      (event, start, start + len(raw)))
+    for pos, kind, node, guild, target in rows:
+        at = pos - start
+        if not raw.startswith(MARK, at):
+            raise Problem('storage_error', 'invalid object position', 503)
+        yield at, (kind, node, guild, target)
+
+
 def expand(db, event, start, raw):
     if MARK not in raw:
         return raw
-    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id FROM mentions
-                          WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
-                      (event, start, start + len(raw)))
     parts = []
     last = 0
-    for pos, kind, node, guild, target in rows:
-        at = pos - start
-        if at < last or not raw.startswith(MARK, at):
-            raise Problem('storage_error', 'invalid object position', 503)
+    for at, (kind, node, guild, target) in positions(db, event, start, raw):
         parts.extend((raw[last:at], f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}}}'.encode()))
         last = at + len(MARK)
     return b''.join((*parts, raw[last:]))
+
+
+def search_pattern(keyword):
+    """A literal object character requires the absence of an address at that byte."""
+    raw = bytearray()
+    targets = {}
+    for part, address in segments([keyword.encode()]):
+        if address:
+            targets[len(raw)] = address
+        raw.extend(part)
+    checks = [(m.start(), targets.get(m.start())) for m in re.finditer(MARK, raw)]
+    return raw.decode(), checks
 
 
 def excerpt(text, characters):

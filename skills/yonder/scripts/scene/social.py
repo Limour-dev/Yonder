@@ -1,7 +1,6 @@
 """Conversation and private archive views."""
 
 from datetime import datetime
-import re
 
 from .records import HEADINGS, entries, passage, person, quote, when
 
@@ -186,21 +185,14 @@ def context(r):
         ref = item.get('reply_to_id')
         if ref and ref not in shown:
             shown.add(ref)
-            if ref in index and 'body' in index[ref]:
+            if ref in index and ('body' in index[ref] or 'body_preview' in index[ref]):
                 source = index[ref]
                 who = '你' if source['sender'] == r.get('member_id') else person(source, 'sender')
                 yield f'引用 · {who}　{ref}'
                 if not item.get('item_excerpts'):
-                    body = source['body']
-                    # Keep a whole code (or doubled literal) at the edge of the quote.
-                    end = 180
-                    for match in re.finditer(r'⟬⟬|⟭⟭|⟬[A-Z][0-9]+⟭', body[:202]):
-                        if match.start() < end < match.end():
-                            end = match.start()
-                            break
-                    yield passage({'body': body[:end]}, 'body')
-                    if len(body) > end:
-                        yield f'  … 节选，全文 message {ref}'
+                    yield passage(source, 'body')
+                    if 'body_preview' in source:
+                        yield f'  全文 message {ref}'
             else:
                 yield f'查引文 message {ref}'
         replies = [item['my_reply_id']] if item.get('my_reply_id') else []

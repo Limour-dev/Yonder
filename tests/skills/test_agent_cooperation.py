@@ -137,6 +137,14 @@ class Everyday(SerialClientCase):
             restored = self.cli('B', '--brief', 'recall', note['memory_id'])['body']
             code = restored.removeprefix('Ask about ').removesuffix('.')
             self.assertEqual(self.cli('B', 'resolve', code)['refs'], original)
+            # A name is searchable on the new device, but its wire spelling isn't prose.
+            query = f'Ask about {code}.'
+            self.assertEqual(self.cli('B', 'recall', '--find', query)['items'], [note])
+            literal = '{' + original[0] + '}'
+            self.assertEqual(self.cli('B', 'recall', '--find', literal)['items'], [])
+            self.cli('B', 'remember', body=literal.encode())
+            found, = self.cli('B', 'recall', '--find', literal)['items']
+            self.assertNotEqual(found['memory_id'], note['memory_id'])
 
     def test_history_after_restart(self):
         self.assertFalse(self.cli('A', 'search')['items'])

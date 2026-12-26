@@ -36,8 +36,6 @@ def mail(page):
             item['unread'] = item['message_id'] in unread
             if not isinstance(item.get('body'), str):
                 item.pop('body', None)  # Deferred original, not a downloadable reference for the agent.
-            elif not item['unread'] and len(item['body']) > 180:
-                item['body_preview'] = text_refs.clip(item.pop('body'), 180)
     return out
 
 
@@ -222,6 +220,16 @@ def omit_evidence(obj):
 
 def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
+    # Clip wire prose before local codes or escaped literal brackets change its width.
+    if business and (context := result.get('context')) and 'unread_ids' in context:
+        unread = set(context['unread_ids'])
+        for item in context['items']:
+            body = item.get('body')
+            if item['message_id'] not in unread and isinstance(body, str) and len(body) > 180:
+                preview = text_refs.clip(body, 180)
+                if preview != body:
+                    del item['body']
+                    item['body_preview'] = preview
     if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):

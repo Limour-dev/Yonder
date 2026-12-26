@@ -322,7 +322,7 @@ class SelectionCache:
     """Only encrypted first-page matches, never bodies, filters or memory keys."""
     def __init__(self, home, index_key, scope, query):
         self.path = home / 'memory-cache.sqlite3'
-        self.slot = hmac.digest(index_key, b'selection:v2:' + (scope or b'') + encode(query), 'sha256')
+        self.slot = hmac.digest(index_key, b'selection:v3:' + (scope or b'') + encode(query), 'sha256')
         self.cipher = AESGCM(hmac.digest(index_key, b'selection-cache:v1', 'sha256'))
 
     def load(self):
@@ -417,7 +417,7 @@ def selection(data, member, send, me, cipher, index_key, home, scope):
                 if tags or text:
                     continue
                 entry = dict(kind='unreadable', tags=[])
-            if not all(t in entry['tags'] for t in tags) or (text and text not in entry['body']):
+            if not all(t in entry['tags'] for t in tags) or (text and not text_refs.contains(entry['body'], text)):
                 continue
             del item['ciphertext']
             if add(item | dict(kind=entry['kind'], tags=entry['tags']), skipped):

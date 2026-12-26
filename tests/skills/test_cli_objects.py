@@ -57,6 +57,19 @@ class Objects(SkillCase):
                 status, result = run(args)
                 self.assertEqual(status, 200, result)
                 self.assertEqual([row['result']['body'] for row in result['items']], ['there', 'here', 'there'])
+                # Reading the other shelf must not require a live default guild.
+                with patch.object(client_rpc, 'send', wraps=client_rpc.send) as calls:
+                    status, result = run(args | {'refs': [article, article]})
+                    self.assertEqual(status, 200, result)
+                    self.assertEqual([c.args[4] for c in calls.call_args_list], ['me', 'article', 'article'])
+                    self.assertNotIn(int(self.port), [c.args[0] for c in calls.call_args_list])
+                # An authorized credential for the wrong guild must not receive the object query.
+                wrong = dict.fromkeys(keys, str(self.home / 'member.key'))
+                with patch.dict(os.environ, YONDER_READ_KEYS=json.dumps(wrong)), patch.object(
+                        client_rpc, 'send', wraps=client_rpc.send) as calls:
+                    status, result = run(args | {'refs': [article]})
+                    self.assertEqual(result['items'][0]['result']['error'], 'wrong_reference_origin')
+                    self.assertEqual([c.args[4] for c in calls.call_args_list], ['me'])
         finally:
             self.stop()
             self.server, self.port = previous

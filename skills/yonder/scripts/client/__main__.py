@@ -197,7 +197,11 @@ def execute(data, view, after_output, text_output, resources):
                 # Only host-authorized credentials, never paths or URLs from a letter.
                 name = ':'.join(f'{n:016x}' for n in pair)
                 selected = json.loads(os.environ.get('YONDER_READ_KEYS', '{}'))
-                path = selected.get(name) if isinstance(selected, dict) else None
+                if not isinstance(selected, dict):
+                    raise brief.WrongOrigin
+                if name not in selected:
+                    return None
+                path = selected[name]
                 if not isinstance(path, str) or not Path(path).is_absolute():
                     raise brief.WrongOrigin
                 other = MemberPaths.select(None, path)
@@ -222,8 +226,10 @@ def execute(data, view, after_output, text_output, resources):
             def expand_slot(args, name=None):
                 slot = brief.Target()
                 slot.expand(args, name)
-                if name is None and slot.origin and slot.origin != current_origin():
-                    return read_route(slot.origin)
+                if name is None and slot.origin:
+                    # An explicitly authorized read is independent of the default guild.
+                    if route := read_route(slot.origin):
+                        return route
                 slot.check(endpoint, current_origin)
 
             status, result = cli_objects.execute(home, scope, expand_slot, member, send, items, after_output)
@@ -288,7 +294,7 @@ def execute(data, view, after_output, text_output, resources):
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
             cli_writes.observe(home, scope, action, result, after_output, compact=compact)
-        if status == 200 and 'context' in result and not business:
+        if status == 200 and 'context' in result and not (business or compact):
             return status, result | {'context': refs.unread_detail(result['context'])}
         if (business or compact) and status == 200:
             return status, refs.render(action, result, page, business=business)
@@ -366,17 +372,18 @@ def execute(data, view, after_output, text_output, resources):
                 data.update(after_message_id=data.pop(field), relation=relation)
     if action == 'message':
         outline = data.pop('outline', False)
+        index_message = data.pop('index_message', False)
         selected = data.pop('items', None)
         if selected is not None and (not selected or lines):
             return 400, dict(error='invalid_items', hint='--items 03,24 without --lines')
-        if lines is not None or outline or selected:
+        if lines is not None or outline or selected or index_message:
             status, result = send(member, action, data, '')
             if status != 200:
                 return status, result
-            if selected:
-                desk.indexed(result, selected)
             if lines or outline:
                 desk.passage(result, lines, outline)
+            else:
+                desk.indexed(result, selected)
             if text_output is not None:
                 return export_text(result, text_output)
             return finish((status, result))
@@ -506,6 +513,8 @@ def command(scene, parser_class, resources):
     if structured:
         # Same request, summary and short codes as the ordinary Skill. Only the renderer changes.
         view = 'scene'
+        if action == 'message':
+            data['index_message'] = True
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
@@ -534,8 +543,6 @@ def command(scene, parser_class, resources):
     if not (text and status == 200):
         try:
             if structured:
-                if action == 'message' and status == 200 and not any(k in result for k in ('selection', 'outline', 'first')):
-                    desk.indexed(result, None)
                 payload = encode(cli_output.structured(action, status, result)) + b'\n'
             else:
                 payload = cli_output.output(action, result, view, scene)

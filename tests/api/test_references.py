@@ -3,7 +3,7 @@ import sqlite3
 from unittest.mock import patch
 
 from .guild import GuildTest
-from yonder import add_references, references, store
+from yonder import add_references, originals, references, store
 
 
 FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
@@ -27,6 +27,20 @@ class References(GuildTest):
             self.assertFalse(db.execute('SELECT 1 FROM object_addresses').fetchone())
         for invalid in (FOREIGN[:-1], FOREIGN.replace('D:', 'M:'), FOREIGN.replace('3}', '0}'), '\0'):
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=invalid), 'bad')
+
+    def test_search_compares_world_addresses_in_windows(self):
+        other = FOREIGN.replace('2:', '4:')
+        body = '前' + other * 400 + '\ufffc' + FOREIGN + other
+        mid = self.call(self.a, 'send', dict(public=True, body=body))['message_id']
+        with store.connect(self.path, readonly=True) as db:
+            queries = []
+            db.set_trace_callback(queries.append)
+            self.assertEqual(originals.find(db, int(mid, 16), FOREIGN), 402)
+            self.assertLessEqual(sum('FROM mentions' in sql for sql in queries), 1)
+            self.assertEqual(originals.find(db, int(mid, 16), '\ufffc'), 401)
+            self.assertEqual(originals.find(db, int(mid, 16), other + '\ufffc' + FOREIGN), 400)
+            self.assertEqual(originals.find(db, int(mid, 16), other + FOREIGN), -1)
+            self.assertEqual(originals.find(db, int(mid, 16), FOREIGN[1:]), -1)
 
     def test_edition_and_signed_statement(self):
         c = self.call(self.a, 'create-clause', dict(title='Read', template=FOREIGN + '{work}'))

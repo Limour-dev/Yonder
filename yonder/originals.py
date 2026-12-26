@@ -372,22 +372,25 @@ def matching_page(rows, match, cursor='seq', *, limit=None):
 
 
 def _first(db, event, source, keyword, margin):
-    """Match the compact text first, then compare only explicitly framed identities."""
-    parts = list(references.segments([keyword.encode()]))
-    needle = b''.join(raw for raw, address in parts).decode()
+    """Match text in characters; compare addresses in compact UTF-8 byte coordinates."""
+    needle, checks = references.search_pattern(keyword)
     pattern = re.compile(re.escape(needle), re.I | re.ASCII)
     tail, offset, position = '', 0, 0
     for block in source:
         text = tail + block
-        index = 0
+        index = byte = 0
+        addresses = None
         while hit := pattern.search(text, index):
-            if '\ufffc' not in needle:
+            if not checks:
                 return offset, position, hit
-            start = position + len(text[:hit.start()].encode())
-            framed = references.render(db, event, start, hit[0])
-            if framed.encode().lower() == keyword.encode().lower():
+            if addresses is None:
+                addresses = dict(references.positions(db, event, position, text.encode()))
+            # Advance once, even for overlapping candidates in a dense object list.
+            start = byte + len(text[index:hit.start()].encode())
+            if all(addresses.get(start + delta) == target for delta, target in checks):
                 return offset, position, hit
             index = hit.start() + 1
+            byte = start + len(text[hit.start()].encode())
         cut = max(0, len(text) - len(needle) + 1 - margin)
         offset += cut
         position += len(text[:cut].encode())

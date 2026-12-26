@@ -130,6 +130,25 @@ class Business(SkillCase):
             self.assertNotRegex(json.dumps(data),
                                 r'"(guild_id|policy|currency|seq|read_seq|position|revision|wait_seconds|status)"')
 
+    def test_quotes_and_headings_clip_objects_before_naming_them(self):
+        issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
+        heading = '# ' + '山' * 97 + issue
+        quote = heading + '\n' + 'a' * 78 + issue
+        sent = self.cli('A', 'dm', self.b, body=(quote + 'tail').encode())
+        self.cli('B', 'send', '--reply-to', sent['message_id'], body=issue.encode())
+        message = ('message', sent['message_id'], '--format', 'json')
+        for mode in ((), ('--outline',)):
+            section, = json.loads(self.view(*message, *mode))['sections']
+            self.assertEqual((section['heading'], section['excerpt']), (heading, False))
+        room = sent['room_id']
+        context = json.loads(self.view('context', room, '--format', 'json'))['context']
+        source, = (m for m in context['items'] if not m['unread'])
+        self.assertEqual(source['body_preview'], quote)
+        self.assertIn(quote.split('\n')[1], self.view('context', room))
+        brief = self.cli('A', '--brief', 'context', room)['context']
+        reply, = (m for m in brief['items'] if m['message_id'] in brief['unread_ids'])
+        self.assertEqual(reply['body'], issue)
+
     def test_json_respects_reading_scope_and_continuation(self):
         first = self.cli('B', 'dm', self.a, body=b'earlier')
         body = b'# Part\n- first\n# More\n- second\n' + b'.' * 800
