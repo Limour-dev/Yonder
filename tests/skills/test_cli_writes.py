@@ -92,6 +92,7 @@ class Writes(SkillCase):
         self.assertEqual(request.call_count, 3)
         error = json.loads(reply.stderr)
         self.assertEqual(error['status'], 'uncertain')
+        self.assertEqual(set(error), {'status', 'error', 'hint'})
         self.assertIn('不要补发', error['hint'])
 
     def test_uncertain_timeout_keeps_the_original_key(self):

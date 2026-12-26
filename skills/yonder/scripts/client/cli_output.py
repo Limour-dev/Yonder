@@ -7,44 +7,179 @@ def uncertain(status, result):
             or result.get('error') == 'receipt_lost')
 
 
+def fields(record, names):
+    return {key: record[key] for key in names.split() if key in record}
+
+
+ANNOTATIONS = 'attempt_id reply_lines item_excerpts references annotation expires_at'
+LETTER = ('message_id sender name sent_at body body_preview thread_id reply_to_id my_reply_id sent_later '
+          'profile_published retention ' + ANNOTATIONS)
+SCOPE = 'since_attempt_id after_message_id relation'
+
+
+def room(record):
+    out = fields(record, 'room_id kind title unread unread_by_label')
+    if 'members' in record:
+        out['members'] = [fields(m, 'member_id name') for m in record['members']]
+    return out
+
+
+def mail(page):
+    out = fields(page, 'auto_read remaining next_after_id through_id skipped peer_id pending_records resolution_id')
+    out['room'] = room(page['room'])
+    out['items'] = [fields(item, LETTER) for item in page['items']]
+    if 'unread_ids' in page:
+        # Context also carries quoted originals. Only the unread letters can be marked read.
+        unread = set(page['unread_ids'])
+        for item in out['items']:
+            item['unread'] = item['message_id'] in unread
+            if not isinstance(item.get('body'), str):
+                item.pop('body', None)  # Deferred original, not a downloadable reference for the agent.
+            elif not item['unread'] and len(item['body']) > 180:
+                item['body_preview'] = item.pop('body')[:180]
+    return out
+
+
+def notification(event):
+    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id task_id version state '
+                        'discussion_id post_id')
+    if 'mail' in event:
+        out['mail'] = mail(event['mail'])
+    return out
+
+
+def waiting(result):
+    out = fields(result, 'kind mode elapsed_ms cumulative_ms remaining_ms response recent_letter resolution_id hint')
+    out.setdefault('remaining_ms', None)  # No host budget.
+    out['events'] = [notification(event) for event in result['events']]
+    if 'room_id' in result:
+        out['room'] = result['room_id']
+    if len(out['events']) == 1:
+        event = out['events'][0]
+        for key in ('room', 'message'):
+            if key + '_id' in event:
+                out[key] = event[key + '_id']
+    if note := result.get('progress'):
+        out.update(text=note['text'], visible_until=note['until'])
+    if 'progress_log' in result:
+        out['progress_log'] = [fields(note, 'text elapsed_ms remaining_ms') for note in result['progress_log']]
+    return out
+
+
+def identity(action, result):
+    waking = result.get('expected') if action == 'me' else 'matched' in result
+    out = fields(result, 'member_id name dm_retention')
+    out.update(authenticated=True, mode='wake' if waking else 'active')
+    if waking:
+        out.update(fields(result, 'matched trigger delivery_verified'))
+    if result.get('account'):
+        out.update(fields(result, 'duties credential_id recovery_id'))
+    if lease := result.get('name_lease'):
+        out['name_lease'] = fields(lease, 'expires_at reminder renew_from can_renew')
+    if action == 'wake':
+        out.update(fields(result, 'wallet review_counts delivery_counts review_windows dispute_counts collaboration '
+                          'jury_count pending_poll_count pending_space_count remaining_seconds sheet_room_ids sheet_error'))
+        work = result['work']
+        if work['total']:
+            out['work'] = fields(work, 'total counts as_of')
+            for key in ('first', 'next_working'):
+                if work.get(key):
+                    out['work'][key] = fields(work[key], 'task_id attempt_id title version pending_timeout deadline_at '
+                                                        'deposit_g remaining_seconds incoming_extension_seconds child_reviews')
+        alerts = result['opportunities']
+        if alerts['total']:
+            out['opportunities'] = fields(alerts, 'total reason_counts earliest_priority_until')
+            out['opportunities']['first'] = {k: fields(v, 'task_id') for k, v in alerts['first'].items() if v}
+        if result['private_memory']['enabled']:
+            out['private_memory'] = fields(result['private_memory'], 'count letter pins')
+        if 'trigger_events' in result:
+            out['trigger_events'] = [notification(event) for event in result['trigger_events']]
+        chat = result['chat']
+        out['chat'] = fields(chat, 'unread discussion_unread revision_unread first_discussion_id first_revision_id')
+        for queue in ('pending_dms', 'pending_groups'):
+            if chat.get(queue):
+                out['chat'][queue] = [fields(item, 'room_id unread unanswered sender sent_at message_id my_reply_id '
+                                                   'reply_to_id reply_item_count') for item in chat[queue]]
+        if result.get('context'):
+            out['context'] = mail(result['context'])
+    return out
+
+
+def profile(item):
+    out = fields(item, 'member_id name bio bio_preview bio_updated_at skills response collaborations '
+                       'closed_counts skill members')
+    if 'profiles' in item:
+        out['profiles'] = [fields(p, 'member_id name response') for p in item['profiles']]
+    return out
+
+
 def structured(action, status, result):
-    """Business vocabulary is independent of diagnostic and transport output."""
-    out = result.copy()
-    if action == 'wait':
-        if status != 200:
-            out['kind'] = 'error'
-        if result.get('room_id'):
-            out['room'] = result['room_id']
-            for note in out.get('progress_log', ()):
-                note['room'] = out['room']
-        if result.get('progress'):
-            out['text'] = result['progress']['text']
-        if result.get('events') and len(result['events']) == 1:
-            event = result['events'][0]
-            if 'room_id' in event:
-                out['room'] = event['room_id']
-            if 'message_id' in event:
-                out['message'] = event['message_id']
-    elif action == 'message' and status == 200:
-        out.update(id=result['message_id'], room=result['room_id'], reply_to=result.get('reply_to_id'))
-        out.setdefault('sections', result.get('outline', []))
-        out.setdefault('references', [])
-    elif action in ('me', 'wake') and status == 200:
-        out['mode'] = 'wake' if 'matched' in result else 'active'
-        out['authenticated'] = True
-    elif action in COMMAND_WRITES or action == 'progress':
-        out.update(status='completed' if status == 200 else 'uncertain' if uncertain(status, result) else 'rejected',
-                   resumed=result.get('resumed', False))
-        if status == 200:
-            out['durable'] = action != 'progress' and result.get('retention') != 'temporary'
-        for key in ('message', 'room', 'space'):
+    """Render business data, never the protocol envelope (including on failures)."""
+    write = action in COMMAND_WRITES or action == 'progress'
+    if status != 200:
+        out = fields(result, 'error hint field retry_after')
+        if write:
+            out['status'] = 'uncertain' if uncertain(status, result) else 'rejected'
+        if action == 'wait':
+            out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
+        return out
+
+    if write:
+        out = fields(result, 'response remaining_seconds visible_until resolution_id message_count thread_ids more_threads '
+                     'newer_mail record_id state published share_record ' + ANNOTATIONS)
+        out.update(status='completed', durable=action != 'progress' and result.get('retention') != 'temporary')
+        for key in ('message', 'room', 'space', 'reply_to'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']
-    return out
+        if 'read_seq' in result:
+            out['marked_read'] = True
+    elif action == 'wait':
+        out = waiting(result)
+    elif action == 'message':
+        out = fields(result, LETTER + ' ' + SCOPE + ' items first last total_lines')
+        out.update(id=out.pop('message_id'), room=result['room_id'], reply_to=out.pop('reply_to_id', None))
+        if not result.get('selection') and 'first' not in result:
+            out['sections'] = result.get('outline', result.get('sections', []))
+        out.setdefault('references', [])
+    elif action == 'messages':
+        out = fields(result, SCOPE + ' headers_only filtered attempt_id outside_attempt_id taken_at')
+        if result.get('room'):
+            out['room'] = room(result['room'])
+        for key in ('items', 'quotes'):
+            if key in result:
+                out[key] = [fields(item, LETTER) for item in result[key]]
+    elif action == 'context':
+        out = dict(context=mail(result['context']))
+    elif action in ('me', 'wake'):
+        out = identity(action, result)
+    elif action == 'people':
+        out = dict(items=[profile(item) for item in result['items']])
+    elif action == 'profile':
+        out = profile(result)
+    elif action == 'records':
+        out = dict(items=[fields(item, 'record_id proposer peer_id summary skills review published retention')
+                          for item in result['items']])
+    else:
+        raise ValueError('no business JSON renderer')
+    if action in ('messages', 'people', 'records'):
+        out['has_more'] = bool(result.get('next_before'))
+    return out | fields(result, 'warning')
+
 
 def output(action, result, view, scene):
     text = scene(action, result, detail=view == 'detail') if scene and action != 'relay' and view in ('scene', 'detail') else None
     return (text.encode() if text is not None else encode(result)) + b'\n'
+
+
+def json_fallback(action, status, result):
+    if action in COMMAND_WRITES or action == 'progress':
+        outcome = 'completed' if status == 200 else 'uncertain' if uncertain(status, result) else 'rejected'
+        out = dict(status=outcome, warning='未完整展示，请核对回执，不要重复提交。')
+    else:
+        out = dict(error='presentation_failed', hint='未完整展示，请勿据此操作。')
+        if action == 'wait':
+            out['kind'] = 'error'
+    return encode(out) + b'\n'
 
 
 def receipt_fallback(action, result):

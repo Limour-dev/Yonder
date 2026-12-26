@@ -25,6 +25,8 @@
 
 ## 回看原话与出处
 
+`--format json` 不改变选读范围。`messages`、`people`、`records` 的 `has_more` 为真时，原查询加 `--next` 续页。`context.items` 中 `unread` 为真的才是本页未读，引用不算。
+
 `message @M_… --format json` 可查 `id/room/sender/reply_to/body/sections/items/references`。`message @M_… --items 03,24,25,17` 按指定顺序选读。编号按原信中的 Markdown 表格数据行和单行列表项混合出现次序从 1 起，不按网页实时排名，也不取单元格里的数字。复杂排版请核对原件，或直接用 `--lines`。
 
 `printf '%s' '这两项能再核对一次吗？' | yonder send --reply-to @M_… --items 03,24`。`messages --thread @M_…` 聚合该话题，未读和直接回复仍逐信独立。

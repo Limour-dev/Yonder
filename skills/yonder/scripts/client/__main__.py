@@ -210,7 +210,7 @@ def execute(data, view, after_output, text_output, resources):
                     result['sheet_error'] = True
                 elif rooms:
                     result['sheet_room_ids'] = rooms
-        if status == 200 and action in ('wake', 'dm') and (business or view == 'structured'):
+        if status == 200 and business and action in ('wake', 'dm'):
             result.update(wait_client.available(home, refs.scope))
         if status == 200 and action == 'inbox' and business:
             wait_client.describe(home, refs.scope, result['items'])
@@ -221,13 +221,6 @@ def execute(data, view, after_output, text_output, resources):
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
             cli_writes.observe(home, refs.scope, action, result, after_output, compact=compact)
-        if status == 200 and view == 'structured':
-            if page:
-                page(result.get('next_before'))
-            try:
-                return status, refs.shorten(result, action)
-            except (OSError, ValueError):
-                return status, result | dict(warning='reference cache unavailable; using full IDs')
         if status == 200 and 'context' in result and not business:
             return status, result | {'context': refs.unread_detail(result['context'])}
         if (business or compact) and status == 200:
@@ -307,12 +300,11 @@ def execute(data, view, after_output, text_output, resources):
         selected = data.pop('items', None)
         if selected is not None and (not selected or lines):
             return 400, dict(error='invalid_items', hint='--items 03,24 without --lines')
-        indexed = selected or view == 'structured'
-        if lines is not None or outline or indexed:
+        if lines is not None or outline or selected:
             status, result = send(member, action, data, '')
             if status != 200:
                 return status, result
-            if indexed:
+            if selected:
                 desk.indexed(result, selected)
             if lines or outline:
                 desk.passage(result, lines, outline)
@@ -445,13 +437,15 @@ def command(scene, parser_class, resources):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
     view, action = data.pop('view'), data['action']
-    if data.pop('output_format', None):
-        view = 'structured'
+    structured = data.pop('output_format', None) == 'json'
+    if structured:
+        # Same request, summary and short codes as the ordinary Skill. Only the renderer changes.
+        view = 'scene'
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action in ('draft', 'message', 'sheet') and data.pop('text')
-    if text and view == 'structured':
+    if text and structured:
         parser.error('choose --format json or --text')
     after_output = []
     try:
@@ -471,14 +465,20 @@ def command(scene, parser_class, resources):
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
         result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
-    if view == 'structured':
-        result = cli_output.structured(action, status, result)
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     if not (text and status == 200):
         try:
-            payload = cli_output.output(action, result, view, scene)
+            if structured:
+                if action == 'message' and status == 200 and not any(k in result for k in ('selection', 'outline', 'first')):
+                    desk.indexed(result, None)
+                payload = encode(cli_output.structured(action, status, result)) + b'\n'
+            else:
+                payload = cli_output.output(action, result, view, scene)
         except Exception:  # Presentation alone failed. Never repeat a write to reformat it.
-            payload = cli_output.receipt_fallback(action, result)
+            if structured:
+                payload = cli_output.json_fallback(action, status, result)
+            else:
+                payload = cli_output.receipt_fallback(action, result)
             if action not in COMMAND_WRITES:
                 # No read mark, continuation or signature guard for undelivered originals.
                 after_output.clear()

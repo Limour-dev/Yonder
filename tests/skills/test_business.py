@@ -32,6 +32,63 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_json_is_a_business_view(self):
+        def call(*args, body=b''):
+            return json.loads(self.view(*args, '--format', 'json', body=body))
+
+        me = call('me')
+        self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name', 'dm_retention'})
+        self.assertEqual(me['mode'], 'active')
+        self.assertIn('credential_id', call('me', '--account'))
+        with patch.dict(os.environ, YONDER_EXPECTED_OWNER='wrong'):
+            self.assertFalse(call('me')['matched'])
+
+        sent = call('dm', self.b, body=b'question')
+        self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
+        room = sent['room']
+        inbox = self.cli('B', 'inbox')['items'][0]['room_id']
+        self.cli('B', 'progress', inbox, body=b'checking')
+        progress = call('wait', '--room', room, '--timeout', '0')
+        self.assertEqual(progress['text'], 'checking')
+        self.assertNotIn('progress', progress)
+        self.assertIsNone(progress['remaining_ms'])
+        first, = self.cli('B', 'unread', inbox)['items']
+        self.cli('B', 'send', '--reply-to', first['message_id'], body=b'answer')
+        wake = call('wake')
+        self.assertNotIn('dm_state', wake['chat'])
+        self.assertNotIn('duties', wake)
+        self.assertEqual(wake['chat']['pending_dms'][0]['room_id'], room)
+        context = call('context', room)['context']
+        self.assertEqual([m['body'] for m in context['items'] if m['unread']], ['answer'])
+        received = call('wait', '--room', room, '--timeout', '0')
+        event, = received['events']
+        item, = event['mail']['items']
+        self.assertEqual((item['body'], item['message_id']), ('answer', received['message']))
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
+        for data in (wake, context, progress, received):
+            self.assertNotRegex(json.dumps(data),
+                                r'"(guild_id|policy|currency|seq|read_seq|position|revision|wait_seconds|status)"')
+
+    def test_json_respects_reading_scope_and_continuation(self):
+        first = self.cli('B', 'dm', self.a, body=b'earlier')
+        body = b'# Part\n- first\n# More\n- second\n' + b'.' * 800
+        self.cli('B', 'send', first['room_id'], body=body)
+        query = ('messages', first['room_id'], '--limit', '1')
+        page = json.loads(self.view(*query, '--format', 'json'))
+        self.assertTrue(page['has_more'])
+        self.assertNotIn('next_before', page)
+        item, = page['items']
+        self.assertIn('body_preview', item)
+        self.assertNotIn('body', item)
+        self.assertIn('earlier', self.view(*query, '--next'))
+        message = ('message', item['message_id'], '--format', 'json')
+        original = json.loads(self.view(*message))
+        self.assertEqual(original['body'].encode(), body)
+        self.assertEqual(original['id'], item['message_id'])
+        self.assertFalse({'message_id', 'room_id', 'reply_to_id', 'seq'} & original.keys())
+        for args in (('--items', '1'), ('--lines', '2'), ('--outline',)):
+            self.assertNotIn('second', self.view(*message, *args))
+
     def test_private_mail_without_a_profile(self):
         peer = self.cli('B', 'me')['member_id']
         self.cli('B', 'set-dm-retention', 'temporary')
@@ -359,6 +416,9 @@ class Business(SkillCase):
     def test_failed_presentation(self):
         first = self.cli('B', 'dm', self.a, body=b'original')
         room = first['room_id']
+        with patch('skills.yonder.scripts.client.cli_output.structured', side_effect=RuntimeError):
+            error = json.loads(self.view('wait', '--room', room, '--timeout', '0', '--format', 'json', failed=True))
+            self.assertEqual(error['kind'], 'error')
         with patch.object(scene, 'lines', side_effect=RuntimeError):
             self.assertIn('未完整展示', self.view('unread', room, failed=True))
             receipt = self.view('send', room, body=b'once')
