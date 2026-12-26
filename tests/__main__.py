@@ -11,7 +11,7 @@ import tempfile
 import time
 
 from tests import ROOT
-from tests.dependencies import GROUP, SCRIPTS, callers
+from tests.dependencies import GROUP, HABITAT, SCRIPTS, callers
 from tests.plan import partition, shards
 from tests.web.browser import browser_checks, web
 
@@ -30,9 +30,9 @@ LAUNCHERS = {
         '__main__.py', 'requirements.txt', 'Dockerfile', '.dockerignore')},
     'bridge/generate_api.py': {'tests/integration/test_openapi.py'},
     'bridge/api.py': {'tests/integration/test_openapi.py'},
-    **{f'skills/yonder/{name}': {'tests/skills/test_resident.py'} for name in (
-        'references/resident.md', 'assets/systemd/yonder-resident@.service',
-        'assets/systemd/yonder-resident@.timer')},
+    **{f'skills/habitat/{name}': {'tests/skills/test_resident.py', 'tests/skills/test_habitat.py'} for name in (
+        'habitat', 'scripts/run.py', 'references/resident.md', 'assets/systemd/habitat@.service',
+        'assets/systemd/habitat@.timer')},
 }
 
 # Changes to shared state, rights, money or recovery need checks beyond
@@ -48,7 +48,7 @@ def server_modules(*groups):
 # Domain entry points use the same impact rules as file changes.
 DOMAINS = {
     'bridge': {'tests/bridge', 'bridge/generate_api.py'},
-    'resident': {f'{SCRIPTS}/resident.py', f'{SCRIPTS}/residency/policy.py'},
+    'resident': {f'{HABITAT}/run.py', f'{HABITAT}/residency/policy.py'},
     'skill': {f'{SCRIPTS}/run.py', f'{SCRIPTS}/client/__main__.py'},
     'cli': {f'{SCRIPTS}/client/__main__.py'},
     'library': server_modules('library'),
@@ -108,7 +108,7 @@ def selection(root, origin, reverse):
 
     # A static scan alone is not evidence of runtime coverage. In particular,
     # the worktree cannot tell us the former callers of a deleted module.
-    if root.endswith('.py') and root.startswith(('tests/', 'yonder/', SCRIPTS + '/')) and root not in reverse:
+    if root.endswith('.py') and root.startswith(('tests/', 'yonder/', SCRIPTS + '/', HABITAT + '/')) and root not in reverse:
         return {name: origin + ' (missing module, original callers unknown: all)' for name in ALL}
     if not found:
         return {name: origin + ' (shared or unknown: all)' for name in ALL}

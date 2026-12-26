@@ -3,7 +3,7 @@
 import unittest
 
 from tests import ROOT
-from tests.dependencies import check, graph
+from tests.dependencies import HABITAT, check, graph
 
 
 class Dependencies(unittest.TestCase):
@@ -12,6 +12,11 @@ class Dependencies(unittest.TestCase):
         check(skill)
         self.assertIn('client.__main__', skill)
         self.assertNotIn('client.server', skill)
+
+        habitat = graph(ROOT, skill=HABITAT)
+        check(habitat)
+        self.assertIn('resident', habitat)
+        self.assertNotIn('resident', skill)
 
     def test_transport_uses_published_paths(self):
         for path in (ROOT / 'skills/yonder/scripts').rglob('*.py'):

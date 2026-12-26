@@ -607,8 +607,6 @@ class GuildParser(argparse.ArgumentParser):
             terms = [slug, title, *trail.aliases.split(), *pages, *(path[0] for path in trail.paths)]
             if any((query == term.casefold() if query.isascii() else query in term) for term in terms):
                 matches.append(self.quickstart(slug, compact=True))
-        if query in '宿主定时唤醒' or query == 'resident':
-            matches.append('宿主定时唤醒 · yonder resident --help')
         if not matches:
             return '未找到相应主题。换个关键词，或查 yonder help map。'
         if len(matches) > 3:
@@ -638,7 +636,6 @@ class GuildParser(argparse.ArgumentParser):
         if topic == 'map':
             lines = ['help find 关键词 查意图，help 主题 查命令，references/主题.md 看流程。常用 help common，全局 help gear。']
             lines.extend(f'{slug} {place}' for slug, (place, _, _) in PLACES.items())
-            lines.append('resident 宿主定时唤醒 · resident --help')
             return '\n'.join(lines)
         if topic in PLACES:
             return self.quickstart(topic)

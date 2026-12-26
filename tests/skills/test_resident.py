@@ -1,5 +1,5 @@
 """Real runner processes, isolated loopback guild and fake Harness; no model calls."""
-from contextlib import chdir, closing, contextmanager, redirect_stdout
+from contextlib import chdir, contextmanager, redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
 import json
@@ -17,28 +17,27 @@ import unittest
 from unittest.mock import patch
 
 from .command import SkillCase
-from skills.yonder.scripts import resident
-from skills.yonder.scripts.residency import policy, settings
+from skills.habitat.scripts import resident
+from skills.habitat.scripts.residency import policy, settings
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
 class ResidentCLI(SkillCase):
     def setUp(self):
         super().setUp()
-        # Exercise the bundled client against this guild, with exactly the
+        # Exercise the Yonder host queries against this guild, with exactly the
         # environment the supervisor selected. External harnesses still run.
         def output(args, paths, extra, *, overrides=None):
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
-                self.assertEqual(args[:4], [sys.executable, '-I', '-B', str(settings.SKILL / 'scripts/run.py')])
-                self.assertEqual(args[4], 'resident-snapshot')
-                return json.dumps(resident.harness.snapshot_fields(args[5:])).encode()
+                from skills.yonder.scripts.host import query
+                return json.dumps(query(args)).encode()
 
         self.enterContext(patch.object(resident.harness, 'client_output', output))
 
     def init_resident(self, env, harness, owner, work):
-        paths = resident.MemberPaths.select(None, env['YONDER_KEY'])
         with patch.dict(os.environ, env, clear=True):
+            paths = settings.Paths.environment()
             resident.init(paths, harness, owner, str(work))
         home = paths.home / 'resident'
         (home / 'resident.toml').chmod(0o600)
@@ -80,7 +79,7 @@ class ResidentCase(ResidentCLI):
         return resident.clock.state(self.clock)
 
     def listen_once(self, expected):
-        from skills.yonder.scripts import pi_web
+        from skills.habitat.scripts import pi_web
 
         def probe(paths, db, port, stopping, previous):
             with patch.dict(os.environ, {'YONDER_HOME': str(paths.home)}, clear=True):
@@ -169,16 +168,14 @@ class ResidentCase(ResidentCLI):
                 thread.join()
 
     def subscribe(self):
-        from skills.yonder.scripts.client import wait_client
         sources = settings.subscriptions(settings.config(self.home)['wake_events'])
         cache = resident.positions.EventPositions(self.clock, self.owner, sources)
-        commits = []
-        with closing(wait_client.WaitSession(self.paths.load(), int(self.port))) as session:
-            status, reply = wait_client.resume(session, cache, sources, False, time.monotonic(), commits,
-                                               latest_incoming=True)
-        self.assertEqual((status, reply['events']), (200, []))
-        for commit in commits:
-            commit()
+        with patch.dict(os.environ, self.env, clear=True):
+            reply = resident.harness.query(self.paths, [], 'poll', sources=sources, previous=cache.previous, seconds=0)
+            cache.save(reply['baseline'])
+            reply = resident.harness.query(self.paths, [], 'poll', sources=sources, previous=cache.previous, seconds=0)
+            self.assertEqual((reply['status'], reply['events']), (200, []))
+            cache.save(reply['updates'])
 
     def positions(self):
         raw, = self.clock.execute('SELECT positions FROM listener').fetchone()
@@ -194,20 +191,21 @@ class MailDelivery(ResidentCase):
             other = web.idle | {'runningSessionIds': ['manual']}
             web.turn = [other, web.idle, *web.turn, web.idle | {'awaitingInputSessionIds': ['test']}]
             web.after = (200, web.idle | {'subagentsActiveSessionIds': ['test']})
-            client = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py']
+            client = [sys.executable, '-I', '-B', settings.yonder() / 'scripts/run.py']
+            tick_cmd = [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'tick']
 
             def run(*args, env=self.env):
                 return subprocess.run([*client, *args], env=env, capture_output=True, timeout=10)
 
             guild = run('guilds').stdout.decode().split()[0]
-            with subprocess.Popen([*client, 'resident', 'tick'], env=self.env, stdout=subprocess.PIPE) as tick:
+            with subprocess.Popen(tick_cmd, env=self.env, stdout=subprocess.PIPE) as tick:
                 try:
                     self.assertTrue(web.tracked.wait(10))
                     prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
                     self.assertNotIn(self.owner, prompt)
                     receipt = prompt.split('yonder wake --delivery ')[1].split()[0]
                     self.assertEqual(self.status()['result'], 'running')
-                    self.assertEqual(run('resident', 'tick').stdout, b'busy\n')
+                    self.assertEqual(subprocess.check_output(tick_cmd, env=self.env, timeout=10), b'busy\n')
                     self.assertIn('主动使用', run('me', guild).stdout.decode())
                     web_env = {k: v for k, v in self.env.items() if k != 'YONDER_MEMORY_KEY'}
                     wake = run('wake', '--delivery', receipt, env=web_env)
@@ -329,14 +327,15 @@ class InstalledResident(ResidentCLI):
     @contextmanager
     def install_skill(self):
         with tempfile.TemporaryDirectory(dir=self.root) as stage:
-            skill = Path(stage) / 'installed skill'
-            shutil.copytree(settings.SKILL, skill, ignore=shutil.ignore_patterns('__pycache__'))
-            for path in [skill, *skill.rglob('*')]:
-                path.chmod(0o500 if path.is_dir() or path == skill / 'yonder' else 0o400)
+            for source in (settings.SKILL, settings.yonder()):
+                skill = Path(stage) / source.name
+                shutil.copytree(source, skill, ignore=shutil.ignore_patterns('__pycache__'))
+                for path in [skill, *skill.rglob('*')]:
+                    path.chmod(0o500 if path.is_dir() or path == skill / source.name else 0o400)
             try:
-                yield skill
+                yield Path(stage) / 'habitat'
             finally:
-                for directory in [skill, *skill.rglob('*')]:
+                for directory in Path(stage).rglob('*'):
                     if directory.is_dir():
                         directory.chmod(0o700)
 
@@ -355,7 +354,7 @@ class InstalledResident(ResidentCLI):
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-sys.path.insert(0, os.environ['SKILL'])
+sys.path.insert(0, os.environ['HABITAT_SKILL'])
 from scripts import resident
 
 def refused(*args):
@@ -373,10 +372,10 @@ refused('pause')
 refused('schedule', '299')
 refused('schedule', '3600')
 assert resident.run(['schedule', '900']) == 0
-session = os.environ['YONDER_SESSION']
-os.environ['YONDER_SESSION'] = 'stale'
+session = os.environ['HABITAT_SESSION']
+os.environ['HABITAT_SESSION'] = 'stale'
 refused('cancel')
-os.environ['YONDER_SESSION'] = session
+os.environ['HABITAT_SESSION'] = session
 who = Path(os.environ['YONDER_HOME']).name
 if who == 'B':
     assert resident.run(['cancel']) == 0
@@ -490,7 +489,7 @@ assert '未展开私信 1 条' in wake
 assert 'private message' not in wake and 'private entry' not in wake
 assert 'owner' not in wake and 'bounty_id' not in wake
 import subprocess
-client = Path(os.environ['SKILL']) / 'yonder'
+client = Path(os.environ['YONDER_SKILL']) / 'yonder'
 assert 'yonder wake' not in sys.argv[-1]
 guild = subprocess.check_output([client, 'guilds']).decode().split()[0]
 Path('seen').write_bytes(subprocess.check_output([client, 'me', guild]))
@@ -517,9 +516,9 @@ Path('prompt').write_text(sys.argv[-1])
         self.assertEqual(event, self.cli(who, 'lobby')['chat']['dm_state'])
         with self.assertRaisesRegex(ValueError, 'DM digest'):
             policy.wake_reasons(summary)
-        output = subprocess.check_output([*client, 'resident', 'probe'], cwd=self.root, env=env, timeout=15)
+        output = subprocess.check_output([*client, 'probe'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(json.loads(output), {'wake': True, 'reasons': {'dm:' + event: '未读私信 1'}})
-        output = subprocess.check_output([*client, 'resident', 'tick'], cwd=self.root, env=env, timeout=15)
+        output = subprocess.check_output([*client, 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
         self.assertIn('身份匹配。', (work / 'seen').read_text())
         prompt = (work / 'prompt').read_text()

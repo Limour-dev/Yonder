@@ -11,7 +11,7 @@ function subscribe(root, owner, room, host, python) {
 import json, os, subprocess, sys
 from pathlib import Path
 prompt = sys.argv[-1]
-args = [sys.executable, '-I', '-B', Path(os.environ['SKILL']) / 'scripts/run.py', '--full', 'promises']
+args = [sys.executable, '-I', '-B', Path(os.environ['YONDER_SKILL']) / 'scripts/run.py', '--full', 'promises']
 review, = json.loads(subprocess.check_output(args))['items']
 with open('calls', 'a') as out:
     print(json.dumps([prompt, review['promise_id']]), file=out)
@@ -72,6 +72,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   assert.match(preview, /留言后提交/);
   assert.match(preview, /约定末尾/);
   const {room_id} = worker(['dm', member_id, '--retry', 'hello'], 'private-hello');
+  const [room] = skill(['context', room_id]).match(/⟬R\d+⟭/);
+  const [issue] = preview.match(/⟬I\d+⟭/);
   const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, room_id, resident, python);
   let attempt;
   const report = 'private-pong\n## Sources\n| rank | value |\n| --- | --- |\n| 1 | data |';
@@ -84,16 +86,16 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await click('#dmProgress summary');
     await evaluate(`q('myNote').value = 'private-waiting'`);
     await click('#shareNote');
-    assert.equal(worker(['wait', '--room', room_id, '--timeout', '0']).progress.text, 'private-waiting');
-    attempt = worker(['make-promise', '研究索引', '--issue-id', issue_id]).promise_id;
-    assert.match(skill(['wait', '--events-only', '--room', room_id, '--timeout', '0']), /正常超时/);
+    assert.equal(worker(['wait', room, '--timeout', '0']).progress.text, 'private-waiting');
+    attempt = worker(['make-promise', '研究索引', issue]).promise_id;
+    assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /正常超时/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
-    const notice = skill(['wait', '--events-only', '--room', room_id, '--timeout', '1']);
+    const notice = skill(['wait', '--events-only', room, '--timeout', '1']);
     assert.match(notice, /message ⟬M\d+⟭/);
     assert.doesNotMatch(notice, /private-/);
     assert.equal(worker(['unread', room_id]).items[0].body, 'private-ping');
-    worker(['send', room_id, '--retry', 'reply'], report);
+    worker(['send', room, '--retry', 'reply'], report);
     await until(async () => (await evaluate(`q('messages').textContent.includes('private-pong')`)).value);
     await evaluate(`Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '排版阅读').click()`);
     assert.equal((await evaluate(`q('messages').querySelector('td').textContent`)).value, '1');
@@ -107,7 +109,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
 
     const wait = ['wait', '--events-only', '--room', room_id, '--timeout', '0'];
     assert.equal(cli(wait).status, 'timeout');
-    const sent = worker(['send', room_id, '--retry', 'offline'], 'private-offline');
+    const sent = worker(['send', room, '--retry', 'offline'], 'private-offline');
     worker(['fulfil-promise', attempt], 'public-delivery');
     host.checkWake(attempt);
     assert.deepEqual(cli(wait).events, [

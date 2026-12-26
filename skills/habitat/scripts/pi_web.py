@@ -11,7 +11,7 @@ import time
 
 def headers():
     result = {'Accept': 'application/json', 'Content-Type': 'application/json'}
-    path = Path(os.environ['YONDER_HOME']) / 'resident/pi-web.password'
+    path = Path(os.getenv('HABITAT_HOME') or os.environ['YONDER_HOME']) / 'resident/pi-web.password'
     try:
         with open(path, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as stream:
             password = stream.read().rstrip(b'\r\n')
@@ -132,6 +132,8 @@ if __name__ == '__main__':
             print('web_unknown')
         sys.exit(0)
     port, booking, *cli, prompt = sys.argv[1:]
-    delivery = os.environ['YONDER_DELIVERY']
-    if not deliver(int(port), f'{prompt} --delivery {delivery} · pi-web'):
+    web_prompt = prompt
+    if delivery := os.getenv('YONDER_DELIVERY'):
+        web_prompt += f' --delivery {delivery}'
+    if not deliver(int(port), f'{web_prompt} · pi-web'):
         os.execv(cli[0], [*cli, prompt + booking])

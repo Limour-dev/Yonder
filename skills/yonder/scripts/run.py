@@ -42,21 +42,6 @@ def bootstrap():
 
 # With python -I neither the working directory nor PYTHONPATH supplies the client.
 sys.path.insert(0, str(scripts.parent))
-# Host-only commands never enter the guild parser or install client dependencies.
-if sys.argv[1:2] == ['resident'] or sys.argv[1:] == ['help', 'resident']:
-    if not (scripts / 'resident.py').is_file():
-        sys.exit('Incomplete Yonder skill. Reinstall the entire skill directory.')
-    if sys.argv[1:] == ['resident', 'listen']:
-        # Reuse an already prepared cache; unattended listeners must never install packages.
-        os.environ['YONDER_AUTO_INSTALL'] = '0'
-        try:
-            from scripts.client import wait_client
-        except ImportError as exc:
-            if not (exc.name or '').startswith('cryptography'):
-                raise
-            bootstrap()
-    from scripts.resident import main
-    sys.exit(main(sys.argv[2:] if sys.argv[1] == 'resident' else ['--help']))
 
 try:
     from scripts.client.__main__ import main
@@ -68,10 +53,13 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
-if sys.argv[1:2] == ['resident-snapshot']:
+if sys.argv[1:] == ['host-query']:
     import json
-    from scripts.residency.harness import snapshot_fields
-    print(json.dumps(snapshot_fields(sys.argv[2:]), ensure_ascii=False))
+    from scripts.host import query
+    try:
+        print(json.dumps(query(json.load(sys.stdin.buffer)), ensure_ascii=False))
+    except (ValueError, OSError, KeyError, TypeError, RecursionError):
+        sys.exit('Host query failed; verify the selected identity, connection and request.')
     sys.exit(0)
 
 from scripts.guide import GuildParser

@@ -7,7 +7,7 @@ def pause_generation(db):
 
 
 class EventPositions:
-    """wait_client.resume adapter. Only the listener holds listen.lock; pause invalidates in-flight polls."""
+    """Only the listener holds listen.lock; pause invalidates in-flight polls."""
 
     def __init__(self, db, owner, sources):
         self.db, self.owner = db, owner

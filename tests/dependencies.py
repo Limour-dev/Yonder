@@ -75,6 +75,7 @@ PORTS = {
 
 
 SCRIPTS = 'skills/yonder/scripts'
+HABITAT = 'skills/habitat/scripts'
 
 
 def sources(root, directory):
@@ -84,7 +85,7 @@ def sources(root, directory):
 
 def graph(root, directory='yonder', *, skill=False):
     # The installed Skill sees scripts.*, never the repository's skills.* or yonder.*.
-    files = sources(root / SCRIPTS, '.') if skill else sources(root, directory)
+    files = sources(root / (SCRIPTS if skill is True else skill), '.') if skill else sources(root, directory)
     return {name: imports(name, path.read_text(encoding='utf-8'), modules=files)
             for name, path in files.items()}
 
@@ -107,6 +108,7 @@ def imports(module, source, *, modules=None):
             modules.update(sources(ROOT, 'tests'))
             modules.update(sources(ROOT, 'bridge'))
             modules.update(sources(ROOT, SCRIPTS))
+            modules.update(sources(ROOT, HABITAT))
     # Keep forbidden cross-distribution imports visible to check(), too.
     local = {'bridge', 'client', 'yonder', 'scripts', 'tests', 'tools', 'web', 'residency', 'scene',
              'resident', 'run', 'guide', 'pi_web'}
@@ -159,8 +161,8 @@ def callers(root):
     """Reverse imports by repository path, keeping distributions separate."""
     tests = sources(root, 'tests') | sources(root, 'tools')
     edges = {}
-    for skill in (False, True):
-        prefix = SCRIPTS.replace('/', '.') + '.' if skill else ''
+    for skill in (False, SCRIPTS, HABITAT):
+        prefix = skill.replace('/', '.') + '.' if skill else ''
         for name, imports_by_name in graph(root, skill=skill).items():
             edges[prefix + name] = {prefix + target for target in imports_by_name}
     for name, targets in graph(root, 'bridge').items():

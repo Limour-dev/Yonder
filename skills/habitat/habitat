@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+entry=$0
+if [ -L "$entry" ]; then
+    entry=$(readlink -f -- "$entry")
+fi
+DIR=$(CDPATH= cd -P -- "$(dirname -- "$entry")" && pwd)
+exec python3 -I -B "$DIR/scripts/run.py" "$@"

@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from skills.yonder.scripts import scene
 from skills.yonder.scripts.client.client_paths import MemberPaths
-from skills.yonder.scripts.residency import harness
+from skills.habitat.scripts.residency import harness
 from .command import SkillCase
 
 

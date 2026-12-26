@@ -16,7 +16,7 @@ def request_header(token):
 
 def change_request(root, db, seconds):
     import fcntl
-    token = os.getenv('YONDER_SESSION')
+    token = os.getenv('HABITAT_SESSION')
     if not token:
         raise ValueError('requires the current resident session')
     raw = seconds.encode() if seconds is not None else b''

@@ -100,7 +100,7 @@ class Trial(SkillCase):
             self.output.close()
 
     def resident(self, root, action, *args):
-        from skills.yonder.scripts import resident
+        from skills.habitat.scripts import resident
         from skills.yonder.scripts.client import wait_client
 
         if action == 'stop':
@@ -112,11 +112,10 @@ class Trial(SkillCase):
             return
 
         def output(command, paths, extra, *, overrides=None):
-            self.assertEqual(command[:4], [sys.executable, '-I', '-B', str(resident.settings.SKILL / 'scripts/run.py')])
+            from skills.yonder.scripts.host import query
             env = resident.harness.environment(paths, extra) | (overrides or {})
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
-                self.assertEqual(command[4], 'resident-snapshot')
-                return json.dumps(resident.harness.snapshot_fields(command[5:])).encode()
+                return json.dumps(query(command)).encode()
 
         def listen(stream):
             # Return the initial positions immediately, then long-poll normally.

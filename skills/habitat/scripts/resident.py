@@ -3,7 +3,6 @@ import argparse
 from contextlib import closing
 import json
 import os
-from pathlib import Path
 import secrets
 import signal
 import sqlite3
@@ -11,14 +10,14 @@ import sys
 import time
 import tomllib
 
-from .client.client_paths import MemberPaths, delivery_code
+from .residency.settings import Paths
 from .residency import clock, harness, listener, policy, positions, settings
 
 
 def init(paths, preset, owner, work):
     root = paths.home / 'resident'
     work = settings.workspace(paths, work)
-    extra = ['YONDER_PORT'] if 'YONDER_PORT' in os.environ else []
+    extra = ['YONDER_PORT'] if paths.key is not None and 'YONDER_PORT' in os.environ else []
     harness.verify_owner(paths, owner, extra)
     root.mkdir(mode=0o700)
     text = settings.CONFIG.format(command=json.dumps(settings.PRESETS[preset]), owner=json.dumps(owner),
@@ -144,13 +143,15 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         return 'idle'
     if port is not None and harness.pi_web_port(root, cfg) != port:
         return 'idle'
-    initial = harness.initial_input(options, cfg, data, snapshot) if data is not None else None
+    initial = harness.initial_input(paths, options, cfg, data, snapshot) if data is not None else None
     charge = policy.charge(row, cfg, now)
     request = root / 'wake-after'
     request.unlink(missing_ok=True)
     token = secrets.token_hex(32)
-    options['env']['YONDER_SESSION'] = token
-    options['env']['YONDER_WAKE_REASON'] = plan.trigger
+    options['env']['HABITAT_SESSION'] = token
+    if paths.key is not None:
+        options['env']['YONDER_WAIT_SCOPE'] = secrets.token_hex(16)
+        options['env']['YONDER_WAKE_REASON'] = plan.trigger
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
     with db:
@@ -169,7 +170,8 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
     # Bind only verified routing metadata, never preloaded letters or memory, to this one delivery.
     trigger = json.dumps(dict(reason=plan.trigger, events=snapshot.get('events', []),
                               dm_state=snapshot.get('chat', {}).get('dm_state'), node_id=snapshot.get('node_id'))).encode()
-    options['env']['YONDER_DELIVERY'] = delivery_code(header, cfg['owner'], trigger)
+    if paths.key is not None:
+        options['env']['YONDER_DELIVERY'] = harness.delivery_code(header, cfg['owner'], trigger)
     record = root / 'wake-trigger'
     record.unlink(missing_ok=True)
     try:
@@ -265,13 +267,14 @@ def dispatch(args, paths, db, stopping):
 
 
 def run(argv):
-    parser = argparse.ArgumentParser(prog='yonder resident', description=__doc__,
-                                     epilog='Optional Linux host setup: references/resident.md')
+    parser = argparse.ArgumentParser(prog='habitat', description=__doc__,
+                                     epilog='Set HABITAT_HOME for standalone scheduling, or YONDER_HOME or '
+                                            'YONDER_KEY for guild integration. See references/setup.md.')
     subs = parser.add_subparsers(dest='action', required=True)
     for name, help_text in {
         'identity': 'show online node and owner IDs for host setup only',
-        'init': 'verify owner and create a paused clock under the selected member home',
-        'probe': 'query the bundled lobby check without a model or scheduler',
+        'init': 'create a paused clock; verify owner when using Yonder',
+        'probe': 'query Yonder attention counts without a model or scheduler',
         'schedule': 'request an earlier wake after this successful session',
         'cancel': 'withdraw this session’s request',
         'check': 'validate local files, clock configuration and executable without probing or launching',
@@ -279,7 +282,7 @@ def run(argv):
         'pause': 'pause and request cancellation of an active session',
         'resume': 'allow future ticks to launch sessions',
         'tick': 'check once; pi-web defers without charge on web_busy or web_unknown',
-        'listen': 'watch subscribed wake_events until paused or interrupted (host only)',
+        'listen': 'watch subscribed Yonder events until paused or interrupted (host only)',
         'reset-events': 'while paused, discard listener positions after rechecking originals',
         'recover': 'after stopping orphaned processes, mark an interrupted clock paused',
     }.items():
@@ -288,19 +291,16 @@ def run(argv):
             sub.add_argument('--harness', required=True, choices=settings.PRESETS,
                              help='pi-web prefers a trusted local web session, falling back to headless pi')
             sub.add_argument('--workspace', required=True, help='absolute project directory')
-            sub.add_argument('--owner', required=True, help='verified guild_id:member_id from resident identity')
+            sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
         if name == 'schedule':
             sub.add_argument('seconds')
     args = parser.parse_args(argv)
-    if 'YONDER_SESSION' in os.environ and args.action not in ('status', 'schedule', 'cancel', 'probe'):
+    if 'HABITAT_SESSION' in os.environ and args.action not in (
+            'status', 'schedule', 'cancel', 'probe'):
         parser.error('host action unavailable in a resident session')
-    home, key = os.getenv('YONDER_HOME'), os.getenv('YONDER_KEY')
-    if any(p is not None and not Path(p).is_absolute() for p in (home, key)):
-        parser.error('use absolute YONDER_HOME and YONDER_KEY paths')
-    # A working directory must never select an executable resident.toml.
-    if home is None and key is None:
-        home = Path.home() / '.yonder'
-    paths = MemberPaths.select(home, key)
+    paths = Paths.environment()
+    if paths.key is None and args.action in ('identity', 'probe', 'listen', 'reset-events'):
+        parser.error('this action needs a Yonder identity')
     os.umask(0o077)
     if os.name != 'posix':
         parser.error('resident needs a POSIX host (e.g. Linux)')
@@ -317,12 +317,15 @@ def run(argv):
             cfg = settings.config(root)
             extra = harness.check_env(cfg)
             harness.verify_owner(paths, cfg['owner'], extra)
-        print(harness.client_output(settings.BUILTIN, paths, extra).decode().strip())
+        reasons = policy.wake_reasons(harness.query(paths, extra, 'attention'))
+        print(json.dumps({'wake': True, 'reasons': reasons} if reasons else False, ensure_ascii=False))
         return 0
     if not hasattr(os, 'waitid') or not hasattr(os, 'WNOWAIT'):
         parser.error('resident needs waitid with WNOWAIT (e.g. Linux)')
     if args.action == 'init':
-        init(paths, args.harness, args.owner, args.workspace)
+        if (paths.key is None and args.owner is not None) or (paths.key is not None and not args.owner):
+            parser.error('use HABITAT_HOME alone, or a Yonder member with --owner from habitat identity')
+        init(paths, args.harness, args.owner or 'standalone', args.workspace)
         return 0
     settings.private(root, directory=True)
     stopped = False
