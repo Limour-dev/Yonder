@@ -1,6 +1,8 @@
 """Independent notices, signatures and forms. No inferred approval or implicit payment."""
 import argparse
 
+from .cli_refs import object_arg, promise_refs
+
 
 def discovery(commands, *, skill=False):
     def command(action, *args, help=None):
@@ -19,7 +21,8 @@ def discovery(commands, *, skill=False):
     command('edit-issue', 'issue_id', 'revision_id', 'title', help='replace your notice; body on stdin')
     for action in ('close-issue', 'reopen-issue'):
         command(action, 'issue_id')
-    command('comment-issue', 'issue_id', help='share a note on stdin').add_argument('--article-id')
+    comment = command('comment-issue', 'issue_id', help='share a note on stdin')
+    object_arg(comment, 'article_id', skill=skill)
     command('clause', 'clause_id')
     create = command('create-clause', 'title', 'template')
     create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))
@@ -34,10 +37,7 @@ def discovery(commands, *, skill=False):
     for action in ('attach-promise', 'detach-promise'):
         command(action, 'promise_id', 'issue_id')
     sign = command('make-promise', 'statement', help='sign this exact declaration; no transfer')
-    sign.add_argument('--space-id')
-    subject = sign.add_mutually_exclusive_group()
-    subject.add_argument('--issue-id')
-    subject.add_argument('--subject-promise-id')
+    promise_refs(sign, skill=skill, signing=True)
     back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve surplus until unanimous review or expiry')
     for parser in (create, edit, fill, back):
         parser.add_argument('--amount', dest='amount_g', type=int, required=parser is back)

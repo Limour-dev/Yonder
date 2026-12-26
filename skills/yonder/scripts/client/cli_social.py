@@ -2,6 +2,7 @@
 
 import argparse
 
+from .cli_refs import object_arg
 from .common import DISCUSSION
 
 
@@ -19,7 +20,7 @@ class Citation(argparse.Action):
             links[-1][self.dest] = values
 
 
-def conversations(commands):
+def conversations(commands, *, skill=False):
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
@@ -44,7 +45,7 @@ def conversations(commands):
         command.add_argument('--version', type=int, help='current roster version from space')
     nominate.add_argument('kind', choices=('invite', 'maintain', 'backup'))
     nominate.add_argument('member_id')
-    nominate.add_argument('--invitee-id', default=argparse.SUPPRESS, help='backup only: the one nonmember to invite')
+    object_arg(nominate, 'invitee_id', skill=skill, role='--invitee', help='backup only: the one nonmember to invite')
     nominate.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
                           help='backup only: 1..86400 seconds including invitation and joining')
     backup = commands.add_parser('use-backup', help='send the one authorized invitation before expiry')
@@ -86,7 +87,7 @@ def conversations(commands):
                               ('revoke', 'remove their personal grant; guild and space access are independent')):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
-    polls(commands)
+    polls(commands, skill=skill)
     send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a room or reply in place (server-readable)')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
@@ -123,7 +124,7 @@ def conversations(commands):
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
-    source.add_argument('--room-id', default=argparse.SUPPRESS, help='require this conversation')
+    object_arg(source, 'room_id', skill=skill, help='require this conversation')
     source.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                         help='only a direct reply from the other party to a DM I sent')
     source.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -142,7 +143,7 @@ def conversations(commands):
     mark.add_argument('message_ids', nargs='+')
 
 
-def polls(commands):
+def polls(commands, *, skill):
     open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
     open_poll.add_argument('room_id')
     space_poll = commands.add_parser('open-space-poll', help='propose a space poll; plaintext proposal on stdin')
@@ -154,7 +155,7 @@ def polls(commands):
         plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
                           help='minimum turnout including abstentions; required only for majority')
         plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
-        plan.add_argument('--previous-poll-id', default=argparse.SUPPRESS, help='cite a poll in the same group or space')
+        object_arg(plan, 'previous_poll_id', skill=skill, help='cite a poll in the same group or space')
     poll = commands.add_parser('poll', help='read proposal and your vote; see others only at normal close')
     poll.add_argument('poll_id')
     poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group or space; node can read now')

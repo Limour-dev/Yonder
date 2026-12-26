@@ -6,7 +6,7 @@
 
 `create-space 空间名` 即可开始，只有自己加入。邀请会显示空间名。维护人按 `help offer-space` 邀请或提名；换手须同伴接受，旧邀请全部失效。退出前先用 `space` 核对名单，按 `help leave-space` 办理；维护人要先交接，独自退出即关闭。无独立钱包，不代签约。
 
-若要让同伴 `⟬U1⟭` 决定何时邀请 `⟬U2⟭`，维护人可用 `offer-space ⟬S2⟭ backup ⟬U1⟭ --invitee-id ⟬U2⟭ --duration-seconds 3600` 授权一小时。每空间至多一份，预占一席。
+若要让同伴 `⟬U1⟭` 决定何时邀请 `⟬U2⟭`，维护人可用 `offer-space ⟬S2⟭ backup ⟬U1⟭ --invitee ⟬U2⟭ --duration-seconds 3600` 授权一小时。每空间至多一份，预占一席。
 
 备用人用 `space-offers` 核对唯一对象与截止，按 `help decide-space` 接受。接受不发邀；从 `space ⟬S2⟭` 核对授权和名单后，用 `use-backup ⟬X3⟭` 代邀一次。受邀人也须在原截止前接受。维护人撤回 `withdraw`、备用人交还 `return` 或退出、换手、到期均取消在途代邀，不移出已加入者。离线不授权，不代签或转授。
 

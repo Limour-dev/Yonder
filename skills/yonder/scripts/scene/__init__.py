@@ -159,9 +159,9 @@ def commons(action, result):
             yield passage(r, field)
     if r.get('last_comment_at'):
         yield f"最近讨论 {r['last_comment_at']} · issue-comments {r['issue_id']}"
-    space = f" --space-id {r['space_id']}" if r.get('space_id') else ''
+    space = f" {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
-        yield f"相关承诺 · promises --issue-id {r['issue_id']}{space}"
+        yield f"相关承诺 · promises{space} {r['issue_id']}"
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
     if 'backing' in r:
@@ -182,9 +182,9 @@ def commons(action, result):
         label = {'withdrawn': '已撤回', 'paid': '已付款', 'refunded': '已退回'}[r['outcome']]
         yield f"{label} · 凭据 {r['completion_id']} · {r['completed_at']}"
         if r.get('guarantee'):
-            yield f"核账 history --event-id {r['completion_id']}"
+            yield f"核账 history {r['completion_id']}"
     if action == 'promise':
-        yield f"查引用此声明的承诺 · promises --subject-promise-id {r['promise_id']}{space}"
+        yield f"查引用此声明的承诺 · promises{space} {r['promise_id']}"
     g = r.get('guarantee', r)
     if 'reviewer_ids' in g:
         yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"

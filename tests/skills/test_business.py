@@ -74,11 +74,11 @@ class Business(SkillCase):
         self.home = self.root / 'B'
         form = code('H', self.view('clauses'))
         edition = code('E', self.view('clause', form))
-        work = code('V', self.view('make-promise', 'Compare three methods', '--clause', form, edition,
-                                   '--issue-id', code('I', self.view('issues', guild))))
+        work = code('V', self.view('make-promise', 'Compare three methods', code('I', self.view('issues', guild)),
+                                   '--clause', form, edition))
         delivery = code('E', self.view('fulfil-promise', work, body=b'Results'))
         self.home = self.root / 'A'
-        text = self.view('promises', '--issue-id', issue)
+        text = self.view('promises', issue)
         self.assertEqual(code('V', text), work)
         grant = code('H', self.view('create-clause', 'Grant', 'Review', '--duration-seconds', '3600', '--reviewer', owner))
         edition = code('E', self.view('clause', grant))
@@ -90,22 +90,26 @@ class Business(SkillCase):
         result = self.view('promise', work)
         self.assertIn('Results', result)
         self.assertIn(f'交付凭据 {delivery}', result)
-        self.assertIn(f'promises --subject-promise-id {work}', result)
-        self.assertIn(pledge, self.view('promises', '--subject-promise-id', work))
+        self.assertIn(f'promises {work}', result)
+        self.assertIn(pledge, self.view('promises', work))
         confirmation = self.view('confirm-delivery', delivery, pledge)
         self.assertIn(f'确认交付 {delivery}', confirmation)
         self.assertIn(f'本次付款：{pledge}', confirmation)
         settled = self.view('promise', pledge)
         self.assertIn(f'已确认：{owner} · 凭据 {code("E", confirmation)}', settled)
-        self.assertIn(f'history --event-id {code("E", confirmation)}', settled)
-        self.assertIn(f'资金承诺 promise {pledge}', self.view('history', '--event-id', code('E', confirmation)))
+        self.assertIn(f'history {code("E", confirmation)}', settled)
+        self.assertIn(f'资金承诺 promise {pledge}', self.view('history', code('E', confirmation)))
         self.home = self.root / 'B'
         self.assertIn('已付款', self.view('promises', '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view('promise', code('V', self.view('promises', '--personal', 'issued'))))
 
     def test_find_private_commitments_from_the_queue_without_publishing_them(self):
-        space = self.cli('A', 'create-space', 'atelier')['space_id']
-        self.view('make-promise', 'studio only', '--space-id', space)
+        space = self.cli('A', '--brief', 'create-space', 'atelier')['space_id']
+        issue = re.search(r'⟬I\d+⟭', self.view('post-issue', space, 'Index', body=b'Review'))[0]
+        self.view('make-promise', 'studio only', issue, space)
+        self.assertIn(f'promises {space} {issue}', self.view('issue', issue))
+        work = re.search(r'⟬V\d+⟭', self.view('promises', space, issue))[0]
+        self.assertIn(f'promises {space} {work}', self.view('promise', work))
         self.assertNotIn('studio only', self.view('promises', '--personal', 'issued'))
         for action in ('wake', 'desk'):
             overview = self.view(action)

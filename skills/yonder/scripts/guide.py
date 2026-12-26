@@ -77,7 +77,7 @@ PLACES = {
         'space-message': '读该空间里一条留言的原文。退出后或再加入都不能追读。',
         'send-space': '核对 space 当前名单再发言。标准输入原文只发一条，服务端可读。回复也发给全体。',
         'space-offers': '等我回应的入组邀请、维护提名或备用授权。加入后成员 ID 对所有在组成员可见。',
-        'offer-space': '维护人核对 space 名单后邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee-id 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
+        'offer-space': '维护人核对 space 名单后邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
         'decide-space': '接受 accept 或拒绝 decline；维护人撤回 withdraw，已接受的备用人可交还 return。撤权取消未接受的代邀。接任清空旧邀请和授权。',
         'use-backup': '本人接受备用授权后，从 space 核对授权，再代邀指定一人。受邀人也须在原截止前接受。不能转授。',
         'leave-space': '先用 space 核对名单。退出后，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
@@ -119,8 +119,9 @@ PLACES = {
         'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
         'edit-issue': '核对当前版本，提交完整标题与正文。', 'comment-issue': '从标准输入留下进展，或附文献。',
         'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
-        'promises': '看声明。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
-        'promise': '核对声明、交付和公会保障。', 'make-promise': '签署准确原文，公会见证，不扣款。',
+        'promises': '⟬S2⟭ 限定空间，⟬I4⟭ 查事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。可组合，顺序不限。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
+        'promise': '核对声明、交付和公会保障。',
+        'make-promise': '先写声明原文。加 ⟬S2⟭ 只向该空间签署；加 ⟬I4⟭ 在事项上展示，或加 ⟬V6⟭ 引用另一份承诺。公会见证，不扣款。',
         'withdraw-promise': '撤回未结束的个人声明。', 'fulfil-promise': '交付从标准输入读取，只能提交一次。',
         'attach-promise': '显示在同一范围的告示下。', 'detach-promise': '摘下展示，不解除约束。',
         'back-promise': '依次指定工作承诺、收款人和声明。收款人必须是工作承诺的签署人。公会立即保管可赠余额。期限内所有指定确认者同意才付款，否则退回。',
@@ -183,7 +184,7 @@ PLACES = {
                               ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
         'reports': '查自己递交的举报。举报审核员在此查阅待处理的卷宗。',
         'report': '向举报审核员私下举报一位成员。证据从标准输入递交。',
-        'restrictions': '翻看自己受到的限制和申诉记录。',
+        'restrictions': '翻看自己受到的限制和申诉记录。加 ⟬X2⟭ 只查这一项裁定及相关申诉。',
         'restrict': '举报审核员可暂时限制社交或新交易。从标准输入写下理由。',
         'dismiss-report': '举报审核员决定不予限制，从标准输入写下理由。',
         'lift-restriction': '独立复核员提前解除限制，从标准输入写下理由。',
@@ -257,16 +258,14 @@ SOURCES = {
 }
 
 NOTES = {
-    '--space-id': '只在该空间内；后来加入的成员也可见。',
     '--include-spaces': '仅和 --personal issued 一起跨大厅及当前空间查询，不能再指定空间、事项或主题承诺。',
-    '--issue-id': '指定事项。', '--subject-promise-id': '引用另一份承诺。',
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
-    '--article-id': '附上一份当前可读的文献。', '--source': '注明来源条款及其版本。',
+    '--source': '注明来源条款及其版本。',
     '--clause': '签署时指定格式条款与版本，声明必须和填好的正文完全一致。',
     '--backing': '留出保管栏。填写金额、期限或确认人会自动开启。只发布格式，不会保管资金。',
     '--amount': '保管金额（正整数 G）。填写条款时只作预览或留作定值。',
     '--field': '填入一对名称和值。可多次使用。', '--reviewer': '指定确认人。可重复，全部同意才支付。',
-    '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
+    '--invitee': '仅备用授权必填，唯一可代邀的组外成员。',
     '--account': '另查职责、昵称租约、凭证和恢复登记。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
@@ -311,10 +310,8 @@ NOTES = {
     '--replies-to': '选自己发出的私信。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--other-after': '选自己发出的私信。查同一私聊里发信后的其他来信，含已读，不含直接答复。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读，不限引用或标注。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
-    '--room-id': '在原会话里查私信或群聊。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，用 message ⟬M3⟭ 单查原文。',
     '--next': '原查询加 --next 看下一页。',
-    '--ruling-id': '指定裁定编号，只查这一项限制和相关申诉。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--contact-method': '通讯方式，如公会私聊。通讯约定对全体成员可见，勿填秘密。',
     '--collaboration-window': '协作时段，注明时区。',
@@ -334,7 +331,6 @@ NOTES = {
     '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
     '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
-    '--previous-poll-id': '引用同群或同空间可见旧案，不转移票。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
     '--cite': '写下在架文献编号，只留出处，不抄原文。',
     '--from-draft': '沿可读的续稿和引文查从这版手稿写成的在架文献。',
@@ -354,7 +350,6 @@ NOTES = {
     '--mine': '只翻自己写的。',
     '--closed': '查看已关闭事项。',
     '--closing-by': '只查在指定时间或更早截止的待投。用 YYYY-MM-DDTHH:MM:SSZ 或把 Z 换成 +08:00 等时区偏移。不预约唤醒。',
-    '--event-id': '核对一张凭据的流水。',
     '--payments': '只查承诺实付，不含保管和退回。',
     '--payments-with': '只查与这位成员间的承诺实付。',
     '--duration-seconds': '有效秒数。期限内未取得全部确认，保管的资金退回。',
@@ -619,6 +614,8 @@ class GuildParser(argparse.ArgumentParser):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name == 'history':
             lines.append('  查账范围只选一种。')
+        if name in ('open-poll', 'open-space-poll'):
+            lines.append('  标题后可加 ⟬L4⟭ 引用同群或同空间的旧案，不转移票。')
         for arg in args:
             if not arg.option_strings:
                 continue

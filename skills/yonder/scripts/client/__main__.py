@@ -49,11 +49,11 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands, skill=skill)
-    cli_social.conversations(commands)
+    cli_social.conversations(commands, skill=skill)
     wait_client.command(commands)
     relay_client.command(commands)
     cli_social.publishing(commands)
-    cli_member.economy(commands)
+    cli_member.economy(commands, skill=skill)
     cli_pages.pages(commands, skill=skill)
     if skill:
         for name in ('me', 'wallet', 'inbox'):

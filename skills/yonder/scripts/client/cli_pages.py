@@ -7,6 +7,7 @@ import json
 
 from .api_generated import PAGE_LIMIT
 from .brief import private_database
+from .cli_refs import object_arg, promise_refs
 from .common import ARTICLE_RELATIONS, DISCUSSION, encode
 
 
@@ -110,15 +111,14 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
-        if action == 'promises' or (action == 'issues' and not skill):
-            page.add_argument('--space-id', default=argparse.SUPPRESS)
         if action == 'issues':
+            if not skill:
+                page.add_argument('--space-id', default=argparse.SUPPRESS)
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS)
         if action == 'issue-comments':
             page.add_argument('issue_id')
         if action == 'promises':
-            page.add_argument('--issue-id', default=argparse.SUPPRESS)
-            page.add_argument('--subject-promise-id', default=argparse.SUPPRESS)
+            promise_refs(page, skill=skill)
             page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
             page.add_argument('--outstanding', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--include-spaces', action='store_true', default=argparse.SUPPRESS,
@@ -126,7 +126,7 @@ def pages(commands, *, skill=False):
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':
-            page.add_argument('--ruling-id', default=argparse.SUPPRESS, help='select one decision and its appeal')
+            object_arg(page, 'ruling_id', skill=skill, help='select one decision and its appeal')
         if action == 'records':
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
                               help='only pending proposals between you and this member')
@@ -209,8 +209,7 @@ def pages(commands, *, skill=False):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
-            scope.add_argument('--event-id', default=argparse.SUPPRESS,
-                               help='my transfers for one event')
+            object_arg(scope, 'event_id', skill=skill, help='my transfers for one event')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
                                help='reward payments I sent or received, with my refund or deposit return shown separately')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,

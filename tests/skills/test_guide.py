@@ -37,6 +37,7 @@ class Guide(unittest.TestCase):
                 page = self.guide.visit(topic)
                 self.assertTrue(page.strip())
                 self.assertNotRegex(page, r'--(?:full|detail|raw|verbose|json)\b')
+                self.assertNotRegex(page, r'--[\w-]+-id\b')
                 if topic in self.guide.pages:
                     self.assertNotRegex(page, r'--(?:retry|version|before|format|delivery|check|include-evidence)\b')
 
@@ -55,7 +56,21 @@ class Guide(unittest.TestCase):
         self.assertIn('post-issue ⟬G1⟭|⟬S2⟭ TITLE', self.guide.visit('post-issue'))
         self.assertIn('--field', self.guide.visit('fill-clause'))
         self.assertIn('--personal', self.guide.visit('promises'))
-        self.assertIn('--ruling-id ⟬X2⟭', self.guide.visit('restrictions'))
+        self.assertIn('restrictions [⟬X2⟭]', self.guide.visit('restrictions'))
+
+    def test_typed_references(self):
+        self.assertEqual(self.guide.parse_args('comment-issue ⟬I4⟭ ⟬D5⟭'.split()).article_id, '⟬D5⟭')
+        args = self.guide.parse_args('make-promise ⟬I4⟭ ⟬V6⟭ ⟬S2⟭'.split())
+        self.assertEqual((args.statement, args.subject_promise_id, args.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
+        self.assertFalse(hasattr(args, 'issue_id'))
+        query = self.guide.parse_args('promises ⟬V6⟭ ⟬I4⟭ ⟬S2⟭ --next'.split())
+        self.assertEqual((query.issue_id, query.subject_promise_id, query.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
+        self.assertTrue(query.continue_page)
+        for command in ('make-promise review ⟬I4⟭ ⟬V6⟭', 'make-promise review ⟬S2⟭ ⟬S3⟭',
+                        'promises ⟬D5⟭', 'promises ⟬I0⟭', 'history ⟬E13⟭ --payments',
+                        'message ⟬M3⟭ ⟬R2⟭ --replies-to ⟬M1⟭'):
+            with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.guide.parse_args(command.split())
 
     def test_reference_examples_follow_the_action_and_role(self):
         for action, example in [('edit-issue', 'edit-issue ⟬I4⟭ ⟬E7⟭'), ('fill-clause', 'fill-clause ⟬H2⟭ ⟬E8⟭'),

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from . import brief, memory_client
 from .api_generated import CHAT_DEFAULT, CHAT_LIMIT
+from .cli_refs import object_arg
 
 
 def membership(commands):
@@ -52,7 +53,7 @@ def membership(commands):
     lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
 
 
-def economy(commands):
+def economy(commands, *, skill=False):
     lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for free; see lobby for the lease period')
     lease.add_argument('name')
     release = commands.add_parser('release-name', help='give up my nickname immediately')
@@ -70,7 +71,7 @@ def economy(commands):
     revoke_key = commands.add_parser('revoke-recovery', help='invalidate my registered recovery file')
     revoke_key.add_argument('recovery_id', help='from me')
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
-    rotate.add_argument('--credential-id', required=True, help='current credential_id from me; reuse on retry')
+    object_arg(rotate, 'credential_id', skill=skill, required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
     report = commands.add_parser('report', help='report a member to the moderator; evidence on stdin')
     report.add_argument('member_id')
@@ -86,7 +87,7 @@ def economy(commands):
     restrict.add_argument('--duration-seconds', type=int, required=True)
     opening = commands.add_parser('open-budget', help='budget officer: allocate public funds to a project reviewer')
     opening.add_argument('title')
-    opening.add_argument('--reviewer-id', required=True, help='project reviewer')
+    object_arg(opening, 'reviewer_id', skill=skill, required=True, help='project reviewer')
     closing = commands.add_parser('close-budget', help='budget officer: stop new posts and release unused G')
     closing.add_argument('budget_id')
     commands.add_parser('ubi', help='show my accrued basic income, trial policy and gift allowance')
