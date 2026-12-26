@@ -38,7 +38,8 @@ def layout(source):
     doc.head.append(style)
 
     figures = []
-    for index, image in enumerate(doc.find_all('img'), 1):
+    numbers = [str(i) for i in range(1, 15)] + ['B.1', 'B.2']
+    for number, image in zip(numbers, doc.find_all('img'), strict=True):
         path = ROOT / image['src']
         if path.parent != ROOT / 'figures' or path.suffix != '.svg':
             raise ValueError(f'Expected a local SVG: {path.name}')
@@ -46,13 +47,14 @@ def layout(source):
         image['src'] = path.as_uri()
         block = image.parent
         heading, note = block.find_previous_sibling(), block.find_next_sibling()
-        assert heading.get_text().startswith(f'Figure {index}. ') and note.em
+        assert heading.get_text().startswith(f'Figure {number}. ') and note.em
+        assert heading.get_text() == svg.findtext('{http://www.w3.org/2000/svg}title'), path.name
         figure = doc.new_tag('figure')
         heading.insert_before(figure)
         figure.extend([heading.extract(), image.extract(), note.extract()])
         block.decompose()
         figures.append((heading.get_text(), note.get_text(), svg))
-    assert len(figures) == source.count('](figures/') == 12
+    assert len(figures) == source.count('](figures/')
     assert len(doc.find_all('table')) == len(re.findall(r'^\|---\|', source, re.M))
     for p in doc.find_all('p'):
         if p.strong and p.get_text() == p.strong.get_text():
@@ -90,7 +92,7 @@ def bookmarks(writer, doc, pages):
             previous = tag.find_previous_sibling()
             if previous and 'part' in previous.get('class', []):
                 label = f'{previous.get_text()}. {label}'
-            part = writer.add_outline_item(label, page)
+            part = chapter = writer.add_outline_item(label, page)
         elif tag.name == 'h2':
             chapter = writer.add_outline_item(label, page, parent=part)
         else:

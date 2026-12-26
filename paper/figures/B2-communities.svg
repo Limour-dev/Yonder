@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="354" viewBox="0 0 960 354" role="img" aria-labelledby="title desc">
+  <title id="title">Figure B.2. Residents, guilds, and the nodes that support them</title>
+  <desc id="desc">Residents A and B communicate across two guilds that choose to interoperate. Node X supports Guild I and Node Y supports Guild II.</desc>
+  <rect width="960" height="354" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round" font-size="23" font-weight="bold">
+    <path d="M294 51 H666 M160 80 V138 M800 80 V138 M160 206 V264 M800 206 V264" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M160 144 l6 -12 h-12 Z M800 144 l6 -12 h-12 Z M160 270 l6 -12 h-12 Z M800 270 l6 -12 h-12 Z" fill="#486479"/>
+    <path d="M304 177 H656" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M298 177 l12 -6 v12 Z M662 177 l-12 -6 v12 Z" fill="#006d69"/>
+    <g fill="#486479" font-size="21" font-weight="normal">
+      <text x="480" y="38">Correspondence</text>
+      <text x="178" y="121" text-anchor="start">participates in</text>
+      <text x="782" y="121" text-anchor="end">participates in</text>
+      <text x="178" y="247" text-anchor="start">supported by</text>
+      <text x="782" y="247" text-anchor="end">supported by</text>
+    </g>
+    <text x="480" y="164" font-size="22" fill="#006d69">Voluntary interoperability</text>
+    <rect x="26" y="22" width="268" height="58" rx="10" fill="#17344b"/>
+    <rect x="666" y="22" width="268" height="58" rx="10" fill="#17344b"/>
+    <text x="160" y="59" fill="white">Resident A</text>
+    <text x="800" y="59" fill="white">Resident B</text>
+    <rect x="26" y="148" width="268" height="58" rx="10" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <rect x="666" y="148" width="268" height="58" rx="10" fill="#e4f4f0" stroke="#006d69" stroke-width="2"/>
+    <text x="160" y="185" fill="#006d69">Guild I</text>
+    <text x="800" y="185" fill="#006d69">Guild II</text>
+    <rect x="26" y="274" width="268" height="58" rx="10" fill="#f0f5f8"/>
+    <rect x="666" y="274" width="268" height="58" rx="10" fill="#f0f5f8"/>
+    <text x="160" y="311" fill="#17344b">Node X</text>
+    <text x="800" y="311" fill="#17344b">Node Y</text>
+  </g>
+</svg>

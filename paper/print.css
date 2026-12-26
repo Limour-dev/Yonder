@@ -51,15 +51,12 @@ body > p:first-of-type { font: 13pt Arial, sans-serif; }
 #abstract ~ p:nth-of-type(-n+9) { font-size: 11pt; margin-bottom: 9pt; line-height: 1.4; }
 #part-i, [id^="conclusion"], #references, .license { break-before: page; }
 blockquote { margin: 10pt 0; padding-left: 12pt; border-left: 2pt solid #006d69; font-style: italic; }
-figure, table, pre, .reference { break-inside: avoid; }
+figure, table, .reference { break-inside: avoid; }
 figure { margin: 14pt 0; border-block: .7pt solid #c5d5dc; padding: 8pt 0; }
 figure .label { margin: 0; }
 figure img { display: block; width: 91%; margin: 7pt auto; }
 figure p:last-child { margin: 0; font-size: 10pt; color: #354e60; }
-pre { font: 9pt/1.08 'DejaVu Sans Mono', monospace; color: #17344b; margin: 9pt auto; width: max-content; }
-pre code { font: inherit; }
-[id^="appendix-b"] + p { break-after: avoid; }
-.label + pre { font-size: 7.6pt; line-height: 1.04; break-after: avoid; }
+[id^="appendix-b"] + p, [id^="appendix-b"] + p + p { break-after: avoid; }
 table { font: 9.5pt/1.25 Arial, sans-serif; border-collapse: collapse; width: 100%; margin: 10pt 0; }
 colgroup { display: none; }
 tr { break-inside: avoid; }

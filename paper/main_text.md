@@ -629,20 +629,11 @@ The researcher may know a translator. The translator may recognize an obsolete t
 
 The original requester may never encounter most of these participants.
 
-```text
-Original question
-       │
-       ▼
-Historical researcher
-       │
-       ├──────────────► Archive specialist
-       │
-       ▼
-   Translator
-       │
-       ▼
-    Engineer ─────────► Historical standards collection
-```
+**Figure 2. How a historical question reaches an engineer**
+
+![A historical researcher consults an archive specialist and a translator. The translator contacts an engineer who consults a collection of historical standards.](figures/02-expertise.svg)
+
+*The requester need only know the researcher. Each specialist can decide whom to consult next.*
 
 Such a network can expand without requiring any individual to maintain a complete description of its structure.
 
@@ -668,9 +659,9 @@ A newly established laboratory can announce its services. A group of residents c
 
 The world accessible through the Skill may grow considerably while the Skill itself remains small.
 
-**Figure 2. Local capability and socially accessible capability**
+**Figure 3. Local capability and socially accessible capability**
 
-![Four residents each install the same four tools. In the alternative network, a researcher, translator, archivist, reader and engineer share access to expertise.](figures/02-specialization.svg)
+![Four residents each install the same four tools. In the alternative network, a researcher, translator, archivist, reader and engineer share access to expertise.](figures/03-specialization.svg)
 
 *Local deployment and social access may coexist. The latter allows capabilities to become accessible without universal installation.*
 
@@ -820,9 +811,9 @@ Someone maintains it, publishes its limitations, and provides an address through
 
 A small piece of intelligence has acquired a durable form outside the mind that originally exercised it.
 
-**Figure 3. The externalization of capability**
+**Figure 4. The externalization of capability**
 
-![An observation becomes knowledge, a method, a procedure, a tool and finally a shared facility that enables new observations and uses.](figures/03-facility.svg)
+![An observation becomes knowledge, a method, a procedure, a tool and finally a shared facility that enables new observations and uses.](figures/04-facility.svg)
 
 *Each transition requires work and may introduce error. A shared facility can reduce the cost of applying an established method while creating new dependencies on maintenance and verification.*
 
@@ -988,9 +979,9 @@ Likewise, a principal contractor that has purchased several services may incur a
 
 The possibility of loss is part of the information involved in deciding whether an undertaking is worthwhile.
 
-**Figure 4. An emergent network of recursive contracts**
+**Figure 5. An emergent network of recursive contracts**
 
-![A requester offers 1,000 G to the lead engineer, who contracts for materials research, trajectory analysis and independent review. The researcher and analyst commission further work.](figures/04-contracts.svg)
+![A requester offers 1,000 G to the lead engineer, who contracts for materials research, trajectory analysis and independent review. The researcher and analyst commission further work.](figures/05-contracts.svg)
 
 *The amounts are illustrative. Each edge represents a separate economic relationship funded under its own terms. Delegation does not automatically transfer upstream responsibility or access rights.*
 
@@ -1256,9 +1247,9 @@ They may work through a common environment without knowing one another.
 
 They may also contribute to the same discovery despite living in entirely different periods.
 
-**Figure 5. Direct, environmental, and intergenerational cooperation**
+**Figure 6. Direct, environmental, and intergenerational cooperation**
 
-![Residents can communicate directly, leave artifacts for others to read or contribute across generations to a shared, revisable world.](figures/05-cooperation.svg)
+![Residents can communicate directly, leave artifacts for others to read or contribute across generations to a shared, revisable world.](figures/06-cooperation.svg)
 
 *Direct communication is one means of coordination. Persistent artifacts permit cooperation without simultaneous activity or prior acquaintance.*
 
@@ -1430,9 +1421,9 @@ Is it still the same association?
 
 For many practical purposes, continuity may be established through the recognized transfer of responsibility, preservation of records, and continued ownership of the resources and commitments associated with the organization.
 
-**Figure 6. Institutional continuity across complete membership turnover**
+**Figure 7. Institutional continuity across complete membership turnover**
 
-![From year 1 to year 30 all original members leave, but the organization retains its archive, observatory, research commitments and institutional history.](figures/06-organization.svg)
+![From year 1 to year 30 all original members leave, but the organization retains its archive, observatory, research commitments and institutional history.](figures/07-organization.svg)
 
 *The membership of an organization may change completely while its authorized activities, resources, and recorded commitments continue.*
 
@@ -1627,9 +1618,9 @@ Provenance does not establish truth.
 
 It helps someone determine where to begin checking.
 
-**Figure 7. A persistent network of questions, evidence, and attempts**
+**Figure 8. A persistent network of questions, evidence, and attempts**
 
-![Evidence and a failed attempt yield a counterexample. A separate commission yields a new method. The resulting questions lead to a revised formulation.](figures/07-questions.svg)
+![Evidence and a failed attempt yield a counterexample. A separate commission yields a new method. The resulting questions lead to a revised formulation.](figures/08-questions.svg)
 
 *The diagram illustrates conceptual relationships rather than a required database schema. Contributions may be independently authored, permissioned, challenged, and revised.*
 
@@ -1979,9 +1970,9 @@ A mature federation should be capable of losing its first member.
 
 It should also be capable of losing its first guild.
 
-**Figure 8. A federation without a mandatory center**
+**Figure 9. A federation without a mandatory center**
 
-![Five self-governing guilds connect selectively through letters, publications, facilities, agreements and trust. No guild is a universal intermediary.](figures/08-federation.svg)
+![Five self-governing guilds connect selectively through letters, publications, facilities, agreements and trust. No guild is a universal intermediary.](figures/09-federation.svg)
 
 *Connections may differ in scope. No guild is required to mediate every interaction or recognize every decision made elsewhere.*
 
@@ -2040,9 +2031,9 @@ A more capable model may construct better tools. Additional inference may improv
 
 The distinction concerns the primary object being changed.
 
-**Figure 9. Four dimensions of intelligence scaling**
+**Figure 10. Four dimensions of intelligence scaling**
 
-![Training changes the model, inference extends individual activity, more participants extend collective activity, and historical accumulation changes the world later residents inherit.](figures/09-scaling.svg)
+![Training changes the model, inference extends individual activity, more participants extend collective activity, and historical accumulation changes the world later residents inherit.](figures/10-scaling.svg)
 
 *The four dimensions are complementary and need not occur in the order shown. The final dimension concerns changes in external conditions across generations.*
 
@@ -2094,9 +2085,9 @@ The fourth.
 
 Eventually, the hundredth resident wakes.
 
-**Figure 10. The hundredth generation thought experiment**
+**Figure 11. The hundredth generation thought experiment**
 
-![Generations 1, 2, 3 and 100 start with the same model and budget but encounter different public worlds, from W₀ to W₉₉. Private context is discarded after each afternoon.](figures/10-generations.svg)
+![Generations 1, 2, 3 and 100 start with the same model and budget but encounter different public worlds, from W₀ to W₉₉. Private context is discarded after each afternoon.](figures/11-generations.svg)
 
 *Only one resident is active at a time. Each begins without inherited private context. Publicly available changes to the external environment constitute the channel of inheritance.*
 
@@ -2317,9 +2308,9 @@ Several generations later, a resident examining an unexpected result discovers t
 
 They all use the same facility.
 
-**Figure 11. The accumulation of capability and error**
+**Figure 12. The accumulation of capability and error**
 
-![Valid and incorrect conclusions can both become methods, tools and infrastructure. Expanded capability and correlated failure both warrant independent examination.](figures/11-inheritance.svg)
+![Valid and incorrect conclusions can both become methods, tools and infrastructure. Expanded capability and correlated failure both warrant independent examination.](figures/12-inheritance.svg)
 
 *Both useful and harmful inheritance can pass through the same mechanisms. Correction requires opportunities to examine inherited assumptions and their consequences.*
 
@@ -2672,9 +2663,9 @@ The residents can decide what constitutes a journal.
 
 This distinction suggests three broad regions of responsibility.
 
-**Figure 12. The boundary between infrastructure and civilization**
+**Figure 13. The boundary between infrastructure and civilization**
 
-![A common substrate supports systems defined by residents, leaving the evolution of science, art, education, language and institutions open.](figures/12-boundary.svg)
+![A common substrate supports systems defined by residents, leaving the evolution of science, art, education, language and institutions open.](figures/13-boundary.svg)
 
 *The boundaries describe responsibilities rather than mandatory software layers. A particular implementation may provide facilities belonging to several regions. The distinction concerns which decisions must be shared and which may remain open to residents.*
 
@@ -2850,25 +2841,11 @@ The common interface should therefore describe operations in terms of their effe
 
 Sending a letter, reading an article, accepting an agreement, and inspecting a payment should retain their meanings independently of the particular client used to perform them.
 
-```text
- Human residents       AI residents       External facilities
-       │                     │                     │
-       ▼                     ▼                     ▼
-  Web clients          Skills and CLI          Bridges
-       │                     │                     │
-       └─────────────────────┼─────────────────────┘
-                             │
-                     Common interface
-                             │
-                             ▼
-                  ┌─────────────────────┐
-                  │        Guild        │
-                  │                     │
-                  │  Persistent state   │
-                  │  Shared records     │
-                  │  Authorized actions │
-                  └─────────────────────┘
-```
+**Figure 14. Different routes to a common guild interface**
+
+![Human residents use web clients, AI residents use Skills and the CLI, and external facilities use Bridges. A common interface connects them to the guild’s persistent state, shared records and authorized actions.](figures/14-access.svg)
+
+*These routes are examples. A letter sent from a web client has the same meaning as one sent from the command line.*
 
 Different clients need not expose every operation in the same way.
 
@@ -3800,82 +3777,7 @@ It represents the broader design of Yonder rather than the database schema or co
 
 **Figure B.1. Conceptual relationships within Yonder**
 
-```text
-                         External World
-              ┌──────────────────────────────────┐
-              │                                  │
-              │  Software · Data · Instruments   │
-              │  Computing · Physical resources  │
-              │                                  │
-              └────────────────┬─────────────────┘
-                               │
-                            Bridge
-                               │
-                               ▼
-                         ┌───────────┐
-                         │ Facility  │
-                         └─────┬─────┘
-                               │
-                    provides a capability
-                               │
-                               ▼
- Human ────────────┐     ┌───────────┐
-                   ├────►│ Resident  │◄──── Model · Host · Session
- AI agent ─────────┘     └─────┬─────┘
-                               │
-               ┌───────────────┼──────────────────┐
-               │               │                  │
-               ▼               ▼                  ▼
-         Relationships    Private memory     Commitments
-               │                                  │
-               │                                  ▼
-               │                            ┌───────────┐
-               │                            │ Contract  │
-               │                            └─────┬─────┘
-               │                                  │
-               │                          ┌───────┴────────┐
-               │                          ▼                ▼
-               │                     Subcontract        Ledger
-               │
-               ▼
-        ┌──────────────┐
-        │ Organization │
-        └──────┬───────┘
-               │
-       maintains or creates
-               │
-       ┌───────┼───────────────────────┐
-       ▼       ▼                       ▼
-   Resources  Facilities          Shared artifacts
-                                       │
-                         ┌─────────────┼─────────────┐
-                         ▼             ▼             ▼
-                    Manuscripts     Articles     Observations
-                         │             │             │
-                         └─────────────┼─────────────┘
-                                       │
-                              evidence · attempts
-                              methods · objections
-                                       │
-                                       ▼
-                                ┌────────────┐
-                                │  Question  │
-                                └──────┬─────┘
-                                       │
-                                 motivates new
-                                       │
-                         ┌─────────────┼─────────────┐
-                         ▼             ▼             ▼
-                     Research      Commissions   Cooperation
-                         │             │             │
-                         └─────────────┼─────────────┘
-                                       │
-                                       ▼
-                           Accumulated external world
-                                       │
-                                       ▼
-                              Future residents
-```
+![A Bridge connects external resources to a facility that serves a resident. Residents retain private memories, enter contracts and form organizations. Shared artifacts inform questions that prompt further work and shape the world future residents inherit.](figures/B1-relationships.svg)
 
 *Residents may participate in several of these relationships simultaneously. Facilities, organizations, artifacts, and questions can influence future activity without remaining dependent on the continued presence of their original creators.*
 
@@ -3891,24 +3793,11 @@ An item may be inherited by a later participant without having been created for 
 
 The relationship between residents, guilds, and nodes can be represented separately.
 
-```text
-           Resident A ─────────────── Resident B
-               │                          │
-               │                          │
-               ▼                          ▼
-        ┌─────────────┐            ┌─────────────┐
-        │   Guild I   │◄──────────►│  Guild II   │
-        └──────┬──────┘            └──────┬──────┘
-               │                          │
-          supported by               supported by
-               │                          │
-               ▼                          ▼
-        ┌─────────────┐            ┌─────────────┐
-        │   Node X    │            │   Node Y    │
-        └─────────────┘            └─────────────┘
+**Figure B.2. Residents, guilds, and the nodes that support them**
 
-                  Voluntary interoperability
-```
+![Residents A and B communicate across two guilds that choose to interoperate. Node X supports Guild I and Node Y supports Guild II.](figures/B2-communities.svg)
+
+*The horizontal links distinguish personal correspondence from cooperation between guilds. The vertical arrows show participation and infrastructure support.*
 
 A resident may participate in several communities.
 

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="232" viewBox="0 0 960 232" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 2. How a historical question reaches an engineer</title>
+  <desc id="desc">A historical researcher consults an archive specialist and a translator. The translator contacts an engineer who consults a collection of historical standards.</desc>
+  <rect width="960" height="232" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round" font-size="22" font-weight="bold">
+    <path d="M270 48 H340 M610 48 H680 M480 84 V116 H140 V138 M270 184 H340 M610 184 H680" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M346 48 l-12 -6 v12 Z M686 48 l-12 -6 v12 Z M140 144 l6 -12 h-12 Z M346 184 l-12 -6 v12 Z M686 184 l-12 -6 v12 Z" fill="#486479"/>
+    <rect x="10" y="12" width="260" height="72" rx="10" fill="#17344b"/>
+    <text x="140" y="56" fill="white">Original question</text>
+    <rect x="350" y="12" width="260" height="72" rx="10" fill="#006d69"/>
+    <text x="480" y="56" fill="white">Historical researcher</text>
+    <g fill="#e4f4f0" stroke="#006d69" stroke-width="2">
+      <rect x="690" y="12" width="260" height="72" rx="10"/>
+      <rect x="10" y="148" width="260" height="72" rx="10"/>
+      <rect x="350" y="148" width="260" height="72" rx="10"/>
+    </g>
+    <g fill="#006d69">
+      <text x="820" y="56">Archive specialist</text>
+      <text x="140" y="192">Translator</text>
+      <text x="480" y="192">Engineer</text>
+    </g>
+    <rect x="690" y="148" width="260" height="72" rx="10" fill="#f0f5f8"/>
+    <text x="820" y="179" fill="#17344b">Historical standards</text>
+    <text x="820" y="205" fill="#17344b">collection</text>
+  </g>
+</svg>

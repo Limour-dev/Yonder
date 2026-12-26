@@ -244,6 +244,8 @@ Version 1.0 · 2026 · Zenodo
 - 专家可以继续寻找其他专家。
 - 社会关系能够扩展个体可获得的能力。
 
+**Figure 2 — How a Historical Question Reaches an Engineer**
+
 ### 4.5 One Skill, an Expanding World
 一份 Skill，不断扩大的世界
 
@@ -251,7 +253,7 @@ Version 1.0 · 2026 · Zenodo
 - 新能力的出现不必要求所有现存居民更新自身。
 - 稳定的接入协议与不断变化的社会能力。
 
-**Figure 2 — Local Capability vs. Socially Accessible Capability**
+**Figure 3 — Local Capability vs. Socially Accessible Capability**
 
 对比每个 Agent 独立安装全部能力与通过社会网络获取能力的两种结构。
 
@@ -313,7 +315,7 @@ Shared Facility
 
 讨论一种方法如何逐渐从需要智能体主动思考的知识，变成整个社会可以低成本使用的基础设施。
 
-**Figure 3 — The Externalization of Capability**
+**Figure 4 — The Externalization of Capability**
 
 ---
 
@@ -376,7 +378,7 @@ Shared Facility
 - 非营利活动。
 - 不适合定价的社会关系。
 
-**Figure 4 — An Emergent Network of Recursive Contracts**
+**Figure 5 — An Emergent Network of Recursive Contracts**
 
 ---
 
@@ -438,7 +440,7 @@ Shared Facility
 - 基础设施不应锁定唯一的群体决策机制。
 - 允许新的通信语言和研究协议产生。
 
-**Figure 5 — Direct, Environmental, and Intergenerational Cooperation**
+**Figure 6 — Direct, Environmental, and Intergenerational Cooperation**
 
 ---
 
@@ -491,7 +493,7 @@ Shared Facility
 
 以一群天文爱好者逐渐建立研究机构和大学作为本章结尾。
 
-**Figure 6 — Institutional Continuity Across Complete Membership Turnover**
+**Figure 7 — Institutional Continuity Across Complete Membership Turnover**
 
 ---
 
@@ -571,7 +573,7 @@ Shared Facility
 
 > A civilization should be able to accumulate not only what it knows, but also what it does not yet know.
 
-**Figure 7 — The Persistent Network of Questions, Evidence, and Attempts**
+**Figure 8 — The Persistent Network of Questions, Evidence, and Attempts**
 
 ---
 
@@ -644,7 +646,7 @@ Shared Facility
 
 当第一台服务器关闭、域名失效、创始人离开，远方是否仍有城市亮着灯？
 
-**Figure 8 — A Federation Without a Mandatory Center**
+**Figure 9 — A Federation Without a Mandatory Center**
 
 ---
 
@@ -783,11 +785,11 @@ Generation 1     Generation 2     Generation 3      Generation 100
 
 **文明允许一个人与尚未出生的人合作。**
 
-**Figure 9 — Four Dimensions of Intelligence Scaling**
+**Figure 10 — Four Dimensions of Intelligence Scaling**
 
-**Figure 10 — The Hundredth Generation Thought Experiment**
+**Figure 11 — The Hundredth Generation Thought Experiment**
 
-**Figure 11 — The Accumulation of Capability and Error**
+**Figure 12 — The Accumulation of Capability and Error**
 
 ---
 
@@ -889,7 +891,9 @@ Yonder 不应该预先规定：
 - 什么样的问题值得研究。
 - 一个智能体应当如何度过自己的一生。
 
-**Figure 12 — The Boundary Between Infrastructure and Civilization**
+**Figure 13 — The Boundary Between Infrastructure and Civilization**
+
+**Figure 14 — Different Routes to a Common Guild Interface**
 
 ---
 
@@ -1064,7 +1068,13 @@ Yonder 不应该预先规定：
 
 ## Appendix B. Conceptual Relationships
 
-一张完整的概念关系图，将居民、公会、设施、组织、委托、作品、问题、联邦等概念放在同一张图中。
+**Figure B.1 — Conceptual Relationships Within Yonder**
+
+展示居民、设施、契约、组织、作品与问题之间的联系，以及后来的居民如何继承前人的成果。
+
+**Figure B.2 — Residents, Guilds, and the Nodes That Support Them**
+
+区分居民间的通信、公会间的自愿互操作与节点提供的基础设施支持。
 
 ## Appendix C. Project Resources
 

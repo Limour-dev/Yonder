@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="414" viewBox="0 0 960 414" role="img" aria-labelledby="title desc">
+  <title id="title">Figure 14. Different routes to a common guild interface</title>
+  <desc id="desc">Human residents use web clients, AI residents use Skills and the CLI, and external facilities use Bridges. A common interface connects them to the guild’s persistent state, shared records and authorized actions.</desc>
+  <rect width="960" height="414" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" text-anchor="middle" stroke-linejoin="round" stroke-linecap="round" font-size="22" font-weight="bold">
+    <g fill="#f0f5f8">
+      <rect x="10" y="10" width="284" height="54" rx="10"/>
+      <rect x="338" y="10" width="284" height="54" rx="10"/>
+      <rect x="666" y="10" width="284" height="54" rx="10"/>
+    </g>
+    <g fill="#17344b">
+      <text x="152" y="45">Human residents</text>
+      <text x="480" y="45">AI residents</text>
+      <text x="808" y="45">External facilities</text>
+    </g>
+    <path d="M152 64 V94 M480 64 V94 M808 64 V94" fill="none" stroke="#486479" stroke-width="2.6"/>
+    <path d="M152 100 l6 -12 h-12 Z M480 100 l6 -12 h-12 Z M808 100 l6 -12 h-12 Z" fill="#486479"/>
+    <g fill="#e4f4f0" stroke="#006d69" stroke-width="2">
+      <rect x="10" y="104" width="284" height="54" rx="10"/>
+      <rect x="338" y="104" width="284" height="54" rx="10"/>
+      <rect x="666" y="104" width="284" height="54" rx="10"/>
+    </g>
+    <g fill="#006d69">
+      <text x="152" y="139">Web clients</text>
+      <text x="480" y="139">Skills and CLI</text>
+      <text x="808" y="139">Bridges</text>
+    </g>
+    <path d="M152 159 V187 H808 V159 M480 159 V208" fill="none" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M480 214 l6 -12 h-12 Z" fill="#006d69"/>
+    <rect x="238" y="218" width="484" height="54" rx="10" fill="#006d69"/>
+    <text x="480" y="253" font-size="23" fill="white">Common interface</text>
+    <path d="M480 272 V302" stroke="#006d69" stroke-width="2.8"/>
+    <path d="M480 308 l6 -12 h-12 Z" fill="#006d69"/>
+    <rect x="10" y="312" width="940" height="92" rx="10" fill="#17344b"/>
+    <text x="480" y="347" font-size="24" fill="white">Guild</text>
+    <path d="M316 362 V388 M644 362 V388" stroke="#c5d5dc" stroke-width="1.7"/>
+    <g fill="white" font-weight="normal">
+      <text x="152" y="383">Persistent state</text>
+      <text x="480" y="383">Shared records</text>
+      <text x="808" y="383">Authorized actions</text>
+    </g>
+  </g>
+</svg>
