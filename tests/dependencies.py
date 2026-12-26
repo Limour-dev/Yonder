@@ -30,7 +30,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation projection contract commons_api responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
-    'lifecycle': 'genesis ownership inspection upgrade_117',
+    'lifecycle': 'genesis ownership inspection',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}
