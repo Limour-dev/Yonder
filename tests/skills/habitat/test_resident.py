@@ -16,7 +16,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from .command import SkillCase
+from tests.skills.yonder.command import SkillCase
 from skills.habitat.scripts import resident
 from skills.habitat.scripts.residency import policy, settings
 
@@ -183,6 +183,18 @@ class ResidentCase(ResidentCLI):
 
 
 class MailDelivery(ResidentCase):
+    def test_timer_checks_recipient_before_delivery(self):
+        self.setup_home('pi')
+        guild, recipient = self.owner.split(':')
+        self.cli('A', 'dm', recipient, body=b'wake up')
+        sender = self.cli('A', 'me')['member_id']
+        with patch.dict(os.environ, YONDER_PORT=self.port):
+            cfg = dict(owner=self.owner, pass_env=['YONDER_PORT'])
+            delivery = resident.harness.delivery_snapshot(self.paths, cfg, None)
+            self.assertEqual(sum(delivery['chat']['unread'].values()), 1)
+            with self.assertRaisesRegex(ValueError, 'owner mismatch'):
+                resident.harness.verify_owner(self.paths, f'{guild}:{sender}', ['YONDER_PORT'])
+
     def test_web_me_checks_the_delivery_without_disclosing_owner(self):
         with self.pi_web() as (web, calls):
             self.set_clock(paused=0, due=1)

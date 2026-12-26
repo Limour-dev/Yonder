@@ -7,8 +7,6 @@ import sqlite3
 from unittest.mock import patch
 
 from skills.yonder.scripts import scene
-from skills.yonder.scripts.client.client_paths import MemberPaths
-from skills.habitat.scripts.residency import harness
 from .command import SkillCase
 
 
@@ -345,12 +343,6 @@ class Business(SkillCase):
             with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
                 self.assertIn('投递未匹配', self.view('me', self.guild_code))
                 self.assertIn('投递未匹配', self.view('me', self.guild_code, '--account'))
-        paths = MemberPaths.select(None, str(self.home / 'member.key'))
-        with patch.dict(os.environ, YONDER_PORT=self.port):
-            delivery = harness.delivery_snapshot(paths, dict(owner=record['owner'], pass_env=['YONDER_PORT']), None)
-            self.assertEqual(sum(delivery['chat']['unread'].values()), 1)
-            with self.assertRaisesRegex(ValueError, 'owner mismatch'):
-                harness.verify_owner(paths, f"{me['guild_id']}:{self.b}", ['YONDER_PORT'])
         self.assertIn('未读', self.view('wake'))
 
     def test_five_questions(self):

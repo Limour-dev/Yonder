@@ -24,15 +24,15 @@ GENERATED = 'tests.integration.test_openapi.Contract'
 # Cross-process launches and installed assets have no import edge. Point to
 # the launching test, not its dependents (e.g. other users of ResidentCase).
 LAUNCHERS = {
-    f'{SCRIPTS}/run.py': {'tests/skills/test_resident.py', 'tests/skills/test_wait_client.py',
-                          'tests/skills/test_cli_writes.py'},
+    f'{SCRIPTS}/run.py': {'tests/skills/habitat/test_resident.py', 'tests/skills/yonder/test_wait_client.py',
+                          'tests/skills/yonder/test_cli_writes.py'},
     **{f'bridge/{name}': {'tests/bridge/test_calculator.py'} for name in (
         '__main__.py', 'requirements.txt', 'Dockerfile', '.dockerignore')},
     'bridge/generate_api.py': {'tests/integration/test_openapi.py'},
     'bridge/api.py': {'tests/integration/test_openapi.py'},
-    **{f'skills/habitat/{name}': {'tests/skills/test_resident.py', 'tests/skills/test_habitat.py'} for name in (
-        'habitat', 'scripts/run.py', 'references/resident.md', 'assets/systemd/habitat@.service',
-        'assets/systemd/habitat@.timer')},
+    **{f'skills/habitat/{name}': {'tests/skills/habitat/test_resident.py', 'tests/skills/habitat/test_habitat.py'}
+       for name in ('habitat', 'scripts/run.py', 'references/resident.md', 'assets/systemd/habitat@.service',
+                    'assets/systemd/habitat@.timer')},
 }
 
 # Changes to shared state, rights, money or recovery need checks beyond
@@ -77,14 +77,15 @@ def changed(base):
 def selection(root, origin, reverse):
     if root.startswith('tests.') and '.test_' in root and '/' not in root:
         return {root: origin}
-    if root in ('tests/skills', 'tests/api', 'tests/bridge', 'tests/web', 'tests/integration'):
+    if root in ('tests/skills', 'tests/skills/yonder', 'tests/skills/habitat',
+                'tests/api', 'tests/bridge', 'tests/web', 'tests/integration'):
         return {module: origin for path, module in MODULES.items() if path.startswith(root + '/')}
     if root in CONTAINER:
-        return {'tests.skills.test_cli.Restart': origin + ' (container)'}
+        return {'tests.skills.yonder.test_cli.Restart': origin + ' (container)'}
     if root == 'skills/yonder/yonder':
-        return {'tests.skills.test_resident.InstalledResident': origin}
+        return {'tests.skills.habitat.test_resident.InstalledResident': origin}
     if root == 'skills/generate_api.py':
-        return {GENERATED: origin, 'tests.skills.test_dependencies': origin}
+        return {GENERATED: origin, 'tests.skills.yonder.test_dependencies': origin}
     if root not in LAUNCHERS and (root.endswith('.md') or root.startswith('docs/') or root == '.gitignore'):
         return {}
 
@@ -114,8 +115,9 @@ def selection(root, origin, reverse):
         return {name: origin + ' (shared or unknown: all)' for name in ALL}
     if root.startswith('yonder/'):
         found['tests.api.test_dependencies'] = origin + ' (server import contract)'
-    elif root.startswith(SCRIPTS + '/'):
-        found['tests.skills.test_dependencies'] = origin + ' (Skill import contract)'
+    elif root.startswith((SCRIPTS + '/', HABITAT + '/')):
+        skill = root.split('/')[1]
+        found[f'tests.skills.{skill}.test_dependencies'] = origin + ' (Skill import contract)'
         if root == f'{SCRIPTS}/client/api_generated.py':
             found[GENERATED] = origin + ' (generated protocol)'
     if (root in {'yonder/service.py', 'yonder/access.py', 'tests/__main__.py', 'tests/plan.py'} or

@@ -12,7 +12,7 @@ import traceback
 from unittest.mock import patch
 
 from tests.client import cli_parser, routes
-from tests.skills.command import SkillCase
+from tests.skills.yonder.command import SkillCase
 from skills.yonder.scripts.guide import GuildParser
 from yonder import limits, outages, server, store
 

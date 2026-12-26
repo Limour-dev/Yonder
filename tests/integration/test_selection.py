@@ -55,11 +55,23 @@ class Selection(unittest.TestCase):
 
     def test_skill_renderer_does_not_reach_plain_cli(self):
         presentation = self.select(f'{SCRIPTS}/scene/home.py')
-        self.assertIn('scene/__init__.py', presentation['tests.skills.test_cli_objects'])
-        self.assertIn('tests.skills.test_resident', presentation)
-        self.assertNotIn('tests.skills.test_cli', presentation)
+        self.assertIn('scene/__init__.py', presentation['tests.skills.yonder.test_cli_objects'])
+        self.assertIn('tests.skills.habitat.test_resident', presentation)
+        self.assertNotIn('tests.skills.yonder.test_cli', presentation)
         self.assertNotIn('tests.integration.test_restart', presentation)
-        self.assertIn('tests.skills.test_agent_cooperation', self.select('tests/skills/test_resident.py'))
+        self.assertIn('tests.skills.habitat.test_agent_cooperation',
+                      self.select('tests/skills/habitat/test_resident.py'))
+
+    def test_skill_areas_and_nested_targets(self):
+        yonder = self.select('tests/skills/yonder')
+        habitat = self.select('tests/skills/habitat')
+        self.assertIn('tests.skills.yonder.test_cli', yonder)
+        self.assertIn('tests.skills.habitat.test_resident', habitat)
+        self.assertEqual(yonder.keys() | habitat.keys(), self.select('tests/skills').keys())
+        self.assertEqual(set(partition(yonder | habitat, 'fast')), {
+            'tests.skills.yonder.test_dependencies.Dependencies',
+            'tests.skills.habitat.test_dependencies.Dependencies',
+        })
 
     def test_shared_and_unresolved_changes(self):
         for path in ('yonder/store.py', 'yonder/fund.py', 'yonder/access.py', 'yonder/transitions.py',

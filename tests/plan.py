@@ -8,7 +8,8 @@ import unittest
 # pass until reviewed. Restart, recovery and mixed-process classes stay intact.
 FAST = {
     'tests.api.test_dependencies.Dependencies',
-    'tests.skills.test_dependencies.Dependencies',
+    'tests.skills.habitat.test_dependencies.Dependencies',
+    'tests.skills.yonder.test_dependencies.Dependencies',
     'tests.web.test_dependencies.Dependencies',
     'tests.integration.test_selection.Selection',
     'tests.api.test_openapi.Contract',
@@ -17,11 +18,13 @@ FAST = {
 }
 
 # Only these modules have been reviewed for independent loopback scenarios.
-BY_METHOD = {'tests.skills.test_cli', 'tests.skills.test_resident', 'tests.integration.test_http'}
+BY_METHOD = {'tests.skills.yonder.test_cli', 'tests.skills.habitat.test_resident', 'tests.integration.test_http'}
 
 
-def module_name(target):
-    return '.'.join(target.split('.')[:3])
+def target_prefix(target, depth):
+    """Count from the test module, regardless of the enclosing package depth."""
+    package, marker, rest = target.partition('.test_')
+    return package + marker + '.'.join(rest.split('.')[:depth])
 
 
 def cases(suite):
@@ -50,10 +53,10 @@ def partition(targets, layer):
     selected = {}
     for target in targets:
         names = [target]
-        if target == module_name(target) and any(c.startswith(target + '.') for c in FAST):
+        if target == target_prefix(target, 1) and any(c.startswith(target + '.') for c in FAST):
             names = classes(target) or [target]
         for name in names:
-            is_fast = '.'.join(name.split('.')[:4]) in FAST
+            is_fast = target_prefix(name, 2) in FAST
             if is_fast == (layer == 'fast'):
                 selected[name] = target
     return selected
@@ -68,7 +71,7 @@ def shards(targets):
     """Each tuple is one worker invocation, including partial fixture groups."""
     modules = defaultdict(list)
     for name in sorted(targets):
-        modules[module_name(name)].append(name)
+        modules[target_prefix(name, 1)].append(name)
     for module, names in modules.items():
         if module not in BY_METHOD:
             yield tuple(names)
@@ -79,7 +82,7 @@ def shards(targets):
             continue
         by_class = defaultdict(list)
         for name in (groups if names == [module] else names):
-            by_class['.'.join(name.split('.')[:4])].append(name)
+            by_class[target_prefix(name, 2)].append(name)
         for name, group in by_class.items():
             cls = groups.get(name)
             if cls is None or name in FAST or shared_fixture(cls):

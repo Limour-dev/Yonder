@@ -4,8 +4,8 @@ import unittest
 
 from contextlib import redirect_stderr
 from io import StringIO
-from pathlib import Path
 
+from tests import ROOT
 from skills.yonder.scripts.client.__main__ import build_parser
 from skills.yonder.scripts.client.cli_objects import READERS
 from skills.yonder.scripts.guide import GuildParser, NOTES, PLACES
@@ -55,7 +55,7 @@ class Guide(unittest.TestCase):
 
     def test_short_code_guide_matches_original_readers(self):
         self.assertIn('help objects', self.guide.find('短码'))
-        skill = Path(__file__).resolve().parents[2] / 'skills/yonder'
+        skill = ROOT / 'skills/yonder'
         reference = (skill / 'references/objects.md').read_text(encoding='utf-8')
         first_column = [row.split('|')[1] for row in reference.splitlines() if row.startswith('|')]
         codes = re.findall(r'`(⟬[A-Z]\d+⟭)`', '\n'.join(first_column))
@@ -63,7 +63,7 @@ class Guide(unittest.TestCase):
         self.assertEqual(self.guide.parse_args(codes).refs, codes)
 
     def test_no_debug_in_workflows(self):
-        skill = Path(__file__).resolve().parents[2] / 'skills/yonder'
+        skill = ROOT / 'skills/yonder'
         for path in [skill / 'SKILL.md', *(skill / 'references').glob('*.md'), *(skill / 'scripts').rglob('*.py')]:
             if path == skill / 'scripts/client/__main__.py':
                 text = path.read_text().split('def run(', 1)[1]

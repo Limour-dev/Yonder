@@ -7,7 +7,7 @@ import secrets
 import subprocess
 import unittest
 
-from tests.skills import test_cli
+from tests.skills.yonder import test_cli
 from yonder.common import iso_time
 from yonder.store import utc_now
 
