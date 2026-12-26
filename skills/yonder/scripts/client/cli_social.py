@@ -25,7 +25,7 @@ def conversations(commands):
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
                          help='inspect the next unread page after next_after_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
-    dm = commands.add_parser('dm', help='send stdin to one member (server-readable)')
+    dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
@@ -87,12 +87,7 @@ def conversations(commands):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
     polls(commands)
-    send = commands.add_parser('send', help='send stdin to an existing DM or group (server-readable)')
-    for command in (dm, send):
-        command.add_argument('--resolve', action='store_true', default=argparse.SUPPRESS,
-                             help='end this DM round with --reply-to unless newer mail arrived')
-        command.add_argument('--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
-                             help='acknowledge only these reviewed incoming messages')
+    send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a room or reply in place (server-readable)')
     send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     close.add_argument('room_id')
@@ -105,13 +100,6 @@ def conversations(commands):
     proposal.add_argument('--review', default=argparse.SUPPRESS)
     for op in ('approve-record', 'withdraw-record'):
         commands.add_parser(op, help='publish reviewed summary to guild / remove it').add_argument('record_id')
-    for command in (chat, dm, send):
-        command.add_argument('--request', action='store_true', default=argparse.SUPPRESS,
-                             help='one JSON object on stdin; goal required, note is optional introductory prose')
-        command.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS)
-        command.add_argument('--follow-up', nargs='?', const='question', default=argparse.SUPPRESS,
-                             choices=('clarify', 'question', 'expand', 'recheck'))
-        command.add_argument('--ref', action='append', default=argparse.SUPPRESS, help='typed member, message or article code')
     withdraw = commands.add_parser('withdraw-message', help='withdraw my original; replies and delivered copies remain')
     withdraw.add_argument('message_id')
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
@@ -120,6 +108,19 @@ def conversations(commands):
     for command in (chat, dm, send, send_space):
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                              help='reference a message in this conversation; does not copy text or attempt label')
+    for command in (chat, dm, send):
+        selection = command.add_mutually_exclusive_group()
+        selection.add_argument('--lines', metavar='N-M', help='reply to original lines (LF, from 1)')
+        selection.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
+                               help='reply to Markdown items by ordinal, e.g. 03,24')
+        command.add_argument('--ref', action='append', default=argparse.SUPPRESS, help='typed member, message or article code')
+    for command in (dm, send):
+        command.add_argument('--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
+                             help='acknowledge only these reviewed incoming messages')
+        command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
+                             help='end this DM round unless new mail arrived after this reviewed message')
+        command.add_argument('--attempt-id', default=argparse.SUPPRESS,
+                             help='label this DM with a commission attempt between the two parties')
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
@@ -132,9 +133,6 @@ def conversations(commands):
                         help='only an incoming DM after one I sent, excluding direct replies to it')
     source.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                         help='only a later incoming message in the same DM conversation as one I received')
-    for command in (dm, send):
-        command.add_argument('--attempt-id', default=argparse.SUPPRESS,
-                             help='label this DM with a commission attempt between the two parties')
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
     unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')

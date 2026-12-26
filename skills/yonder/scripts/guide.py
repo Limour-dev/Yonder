@@ -56,7 +56,7 @@ PLACES = {
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
         'dm': "只要收件人和正文：printf '%s' '明天见。' | yonder dm @U_…。服务端能读明文。需要回信时看 help wait。",
-        'send': '指定会话，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。私信可用 --attempt-id 标注轮次。',
+        'send': '写给会话里的所有人，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
         'relay': 'put 成员码 --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
@@ -318,7 +318,6 @@ NOTES = {
     '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
     '--version': '默认沿用本机读过的版本：委托 show，空间 space。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
-    '--read': '回复同时标读列出的来信，其他信保持未读。',
     '--through': '收信时只看到这封为止（含）。结束会话时填已核对的末信，不改变未读。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
     '--room': '私聊或固定群会话码，见 inbox。可重复。',
@@ -326,26 +325,23 @@ NOTES = {
     '--task': '委托码，等版本或状态变化，不是轮次码。可重复。',
     '--until-message': '单会话持续等正式来信或结束信号，进度不续期。默认 240 秒，仍受宿主预算限制。',
     '--follow': '同 --until-message。',
-    '--format': 'json：业务数据，本机短码；正文和证据仍是成员自述。',
-    '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；发送须附 --reply-to。',
+    '--format': 'json：以本机短码输出业务数据，不改变输入格式。',
+    '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；与 --lines 二选一，发送须附 --reply-to。',
     '--ref': '附引本机成员、同会话消息或公会文章码；可重复，正文中的码不转换。',
-    '--request': '标准输入只读一个 JSON 对象：goal 必填，问候放 note，另可给 sources、requirements、depth、format、follow_up。不要混入正文；寄出的是排版后的正文。范例见 references/table.md。',
-    '--resolve': '仅私信 --reply-to：送达后结束本轮；若原信后又有来信则只寄信，不结束。不自动标读。',
+    '--resolve-through': '仅私信：按已核对的信收尾，不要求回复它。若此后另有来信，只寄信，不结束。不自动标读。',
     '--citing-article': '在当前会话里找用 --ref 附引此文献的信。',
     '--limit': f'本页最多 1–{PAGE_LIMIT} 条。续页保留相同的 --limit 和筛选，再加 --next。',
-    '--follow-up': '在 --reply-to 下追加问题，或选 clarify 补充、expand 扩大、recheck 重新核查。',
     '--thread': '以一封信为线索查看整个话题。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
     '--pending': '只看你与该成员之间待确认的提议。',
     '--review': '拟公开的提议方评价。',
     '--first-response': '首次联系建议预留秒数，不是上线或服务承诺。',
     '--discussion': '连续讨论的响应偏好。',
-    '--accepts-follow-up': '是否接受追加调查。',
+    '--accepts-follow-up': '是否愿意继续交流（个人自述）。',
     '--timeout': '本轮总秒数，默认自适应。0 只检查。',
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
     '--lines': '原文行号，例如 3-8，按 LF 从 1 起；配合 --reply-to 附引原信行段，不改正文。',
     '--outline': '按 Markdown 标题列出原文行号范围，不标读。',
-    '--evidence': '标准输入 JSON 对象或数组，claim 必填；可给 source、checked、method、supports、refutes、unknown 等。只排版为 Markdown 正文，详见 references/table.md。',
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新身份文件。',
@@ -353,7 +349,7 @@ NOTES = {
     '--keyword': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨消息。',
     '--from': '只看这位成员发的消息，不改变会话范围。',
     '--quotes': '另附一层直接引文，可能不匹配筛选。只用于公屏、指定会话或 --with，不与 --headers-only 同用。',
-    '--reply-to': '引用同一会话的留言码。不复制原话，不继承轮次，不标读。',
+    '--reply-to': '回应同一会话的一封信。不复制原话，不继承委托轮次，不标读。',
     '--replies-to': '填自己发出的私信留言码。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--other-after': '填自己发出的私信留言码。查同一私聊里发信后的其他来信，含已读，不含直接答复。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--after-incoming': '填自己收到的私信留言码。查同一私聊里排在它之后的来信，含已读，不限引用或标注。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
@@ -535,11 +531,9 @@ class GuildParser(argparse.ArgumentParser):
                 page.error('--quotes 与目录或限定来信范围冲突。去掉 --quotes，或指定会话查引文。')
             if result_has(result, 'thread_id') and result_has(result, 'reply_to_id'):
                 page.error('--thread 与 --reply-to 冲突。整段话题或直接回复只选一个。')
-        if result.action in ('dm', 'send'):
-            if result_has(result, 'request') and result.evidence:
-                page.error('--request 与 --evidence 冲突。只选一种标准输入格式。')
-            if result_has(result, 'reply_items', 'follow_up', 'resolve') and not result_has(result, 'reply_to_id'):
-                page.error('--items、--follow-up 或 --resolve 需指定 --reply-to MESSAGE_ID。')
+        if result.action in ('chat', 'dm', 'send'):
+            if result_has(result, 'reply_items', 'lines') and not result_has(result, 'reply_to_id'):
+                page.error('局部回复 --items 或 --lines 需指定 --reply-to MESSAGE_ID。')
         if result.action != 'help':
             return result
         if result.topic == 'find':
@@ -700,6 +694,11 @@ class GuildParser(argparse.ArgumentParser):
                 note = NOTES[flag]
             if name in ('remember', 'recall') and flag == '--tag':
                 note = '自选标签，至多 12 个，各 1 至 48 字；重复指定时须全部匹配。'
+            if name in ('dm', 'send') and flag == '--read':
+                lines.append('\n可随信办理，也可省略：')
+                note = '寄信同时标读列出的来信，其他信保持未读。'
+            if name in ('dm', 'send') and flag == '--attempt-id':
+                note = '仅私信：关联双方的一次委托尝试，不构成交付、验收或付款。'
             if name == 'wait' and flag == '--reply-to':
                 note = '只等对方直接引用我的这条消息的来信。'
             if name == 'messages' and flag == '--reply-to':

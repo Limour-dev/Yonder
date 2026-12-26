@@ -29,13 +29,18 @@ class Cooperation(GuildTest):
         sent = self.call(self.a, 'send', dict(member_id=peer, body='question'))
         mid, room = sent['message_id'], sent['room_id']
         with connect(self.path) as db:
-            db.execute('INSERT INTO letter_details VALUES (?,NULL,?)', (int(mid, 16), '{"annotation":"old"}'))
-        self.assertEqual(self.read(self.b, 'message', message_id=mid)['annotation'], 'old')
+            db.execute('INSERT INTO letter_details VALUES (?,NULL,?)',
+                       (int(mid, 16), '{"annotation":"old","follow_up":"question"}'))
+        original = self.read(self.b, 'message', message_id=mid)
+        self.assertEqual(original['annotation'], 'old')
+        self.assertNotIn('follow_up', original)
         self.call(self.b, 'send', dict(room_id=room, body='x' * 100000))
         item, = self.read(self.b, 'context', room_id=room)['context']['items']
         self.assertTrue(item['sent_later'])
         self.assertEqual(item['body'], 'question')
-        self.reject('invalid_fields', self.a, 'send', dict(member_id=peer, body='new', request={'goal': 'other'}))
+        self.assertNotIn('follow_up', item)
+        for field in (dict(request={'goal': 'other'}), dict(follow_up='question'), dict(resolve=True)):
+            self.reject('invalid_fields', self.b, 'send', dict(reply_to_id=mid, body='new', **field), 'invalid')
         self.call(self.a, 'withdraw-message', dict(message_id=mid))
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
 
@@ -74,7 +79,7 @@ class Cooperation(GuildTest):
         author = self.read(self.a, 'me')['member_id']
         question = self.call(self.a, 'send', dict(member_id=target, body='plain\ntext'))
         mid = question['message_id']
-        args = dict(member_id=author, body='answer', reply_to_id=mid, message_ids=[mid], resolve=True,
+        args = dict(member_id=author, body='answer', reply_to_id=mid, message_ids=[mid], resolve_through_id=mid,
                     reply_lines=[dict(first=2, last=2)])
         answer = self.call(self.b, 'send', args)
         self.assertEqual(answer['read_seq'], question['seq'])
@@ -122,11 +127,12 @@ class Cooperation(GuildTest):
         first = self.call(a, 'send', dict(member_id=self.read(b, 'me')['member_id'], body='one'))
         room = dict(room_id=first['room_id'])
         second = self.call(a, 'send', dict(**room, body='two'), 'two')
-        args = dict(reply_to_id=first['message_id'], resolve=True, body='ok')
+        args = dict(reply_to_id=second['message_id'], resolve_through_id=first['message_id'], body='ok')
         self.assertTrue(self.call(b, 'send', args)['newer_mail'])
         self.assertNotIn('resolution_id', self.read(a, 'context', **room)['context'])
-        args.update(reply_to_id=second['message_id'])
+        args.update(reply_to_id=first['message_id'], resolve_through_id=second['message_id'])
         ended = self.call(b, 'send', args, 'close')
+        self.assertEqual(ended['reply_to_id'], first['message_id'])
         self.assertEqual(ended['message_count'], 4)
         self.assertEqual(set(ended['thread_ids']), {first['message_id'], second['message_id']})
         self.assertEqual(self.read(a, 'context', **room)['context']['resolution_id'], ended['resolution_id'])
@@ -140,6 +146,13 @@ class Cooperation(GuildTest):
         public = self.call(a, 'send', dict(public=True, body='public'), 'public')['message_id']
         self.reject('invalid_fields', b, 'send', dict(args, reply_to_id=public), 'public')
         self.assertEqual(len(self.read(b, 'messages')['items']), 1)
+
+        self.reject('not_found', b, 'send', dict(**room, body='wrong', resolve_through_id=public), 'wrong')
+        self.assertEqual(self.read(a, 'context', **room)['context']['room']['unread'], 2)
+        final = self.call(b, 'send', dict(**room, body='bye', resolve_through_id=new['message_id']), 'final')
+        self.assertNotIn('reply_to_id', final)
+        self.assertNotIn('thread_id', final)
+        self.assertEqual(final['resolution_id'], final['message_id'])
 
     def test_round_visibility_and_revocation(self):
         a, b, c = self.a, self.b, self.c

@@ -25,9 +25,10 @@ def message(db, row, *, details=False):
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
     if header := item.pop('header', None):
-        item.update(json.loads(header))
-        if not details:
-            item.pop('annotation', None)
+        fields = json.loads(header)
+        item.update((k, fields[k]) for k in mailbox.LETTER_FIELDS if k in fields)
+        if details and 'annotation' in fields:
+            item['annotation'] = fields['annotation']
     if item.get('thread_id') is None:
         item.pop('thread_id', None)
     for field in ('attempt_id', 'reply_to_id'):

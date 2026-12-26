@@ -118,7 +118,7 @@ def address(db, room, data):
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
         raise Problem('unavailable', 'temporary mail requires a running node', 503)
-    ids = [*data.get('message_ids', ()), data.get('reply_to_id')]
+    ids = [*data.get('message_ids', ()), data.get('reply_to_id'), data.get('resolve_through_id')]
     ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
     # A reply, reference or confirmation never promotes temporary mail to disk.
     live = opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
@@ -144,6 +144,9 @@ def withdraw(db, room, message):
                                      WHERE r.kind=1 AND p.room_id=? AND p.member_id<>(
                                          SELECT sender FROM messages WHERE message_id=?)''', (room, message)):
             db.changed(Source.UNREAD, reader)
+
+
+LETTER_FIELDS = ('reply_lines', 'references')
 
 
 def annotate(db, event, thread, header):

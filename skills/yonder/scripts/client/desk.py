@@ -1,12 +1,11 @@
 """A private working sheet and portable, plain-text passages. Never publish from a read."""
 import argparse
 from datetime import datetime, timezone
-import json
 import re
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import unique_fields, valid_id
+from .common import valid_id
 from .secret_files import read_input
 
 
@@ -22,62 +21,7 @@ def commands(parsers):
     view.add_argument('--items', default=argparse.SUPPRESS, help='Markdown item ordinals, e.g. 03,24,25,17')
     view.add_argument('--outline', action='store_true', help='locate Markdown sections without marking read')
     view.add_argument('--text', action='store_true', help='export privately; no read mark or permission to redistribute')
-    for parser in (message, parsers.choices['chat'], parsers.choices['dm'], parsers.choices['send']):
-        parser.add_argument('--lines', metavar='N-M', help='view or refer to lines of the original (LF, from 1); send requires --reply-to')
-    for parser in (sheet, *(parsers.choices[k] for k in ('send', 'dm', 'publish-article', 'discuss', 'reply-discussion', 'submit'))):
-        parser.add_argument('--evidence', action='store_true', help='format JSON stdin as plain Markdown: claim, source, type, checked, method, unknown')
-
-
-def evidence(raw):
-    """One or more self-reported checks, not trusted metadata or link previews."""
-    fields = dict(claim='结论', source='来源', type='类型', scope='观察范围', supports='能够确认',
-                  refutes='能够反驳', supplements='补充', unknown='尚不能确认', checked='核验时间',
-                  verification='核验方式', method='核查方式')
-    try:
-        rows = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-        if isinstance(rows, dict):
-            rows = [rows]
-        if not isinstance(rows, list) or not rows:
-            raise ValueError
-        sections = []
-        for n, row in enumerate(rows, 1):
-            if not isinstance(row, dict) or 'claim' not in row or row.keys() - fields.keys():
-                raise ValueError
-            if any(not isinstance(v, str) or not v.strip() or '\x00' in v for v in row.values()):
-                raise ValueError
-            lines = [f'## {n} · 核查记录（自述）']
-            for key, label in fields.items():
-                if key in row:
-                    lines.append(f'- {label}：' + row[key].replace('\n', '\n  '))
-            sections.append('\n'.join(lines))
-        return '\n\n'.join(sections).encode()
-    except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_evidence', 'JSON 对象或数组；claim 必填，可附 source/checked/method/supports/refutes/unknown，均为非空文本') from None
-
-
-def investigation(raw):
-    labels = dict(note=None, goal='调查目标', sources='来源范围', requirements='交付要求', depth='调查深度',
-                  format='输出格式', follow_up='后续交流')
-    try:
-        obj = json.loads(raw.decode(), object_pairs_hook=unique_fields)
-        if not isinstance(obj, dict) or 'goal' not in obj or obj.keys() - labels.keys():
-            raise ValueError
-        sections = []
-        for key, title in labels.items():
-            if key not in obj:
-                continue
-            value = obj[key]
-            if key == 'requirements' and isinstance(value, list):
-                if not value or not all(isinstance(v, str) and v.strip() for v in value):
-                    raise ValueError
-                value = '\n'.join('- ' + v for v in value)
-            if not isinstance(value, str) or not value.strip() or '\x00' in value:
-                raise ValueError
-            sections.append(value if key == 'note' else f'## {title}\n{value}')
-        return '\n\n'.join(sections).encode()
-    except (ValueError, RecursionError):
-        raise InvalidRequest('invalid_request', '--request 的标准输入只能是一个 JSON 对象，不可混入正文。'
-                             'goal 必填，问候放 note；各项用非空文本，requirements 也可用非空文本数组。见 yonder help dm') from None
+    message.add_argument('--lines', metavar='N-M', help='view original lines (LF, from 1)')
 
 
 def ordinals(value):
@@ -179,11 +123,10 @@ def bookmarks(home, scope):
 
 def sheet(home, scope, data, stdin):
     room = data['room_id']
-    if not valid_id(room) or (data['evidence'] and not data['save']):
-        raise InvalidRequest('invalid_fields', 'sheet ROOM [--save [--evidence] | --clear | --text]')
+    if not valid_id(room):
+        raise InvalidRequest('invalid_fields', 'sheet ROOM [--save | --clear | --text]')
     if data['save']:
-        raw = read_input(stdin)
-        text = (evidence(raw) if data['evidence'] else raw).decode()
+        text = read_input(stdin).decode()
         if not text.strip() or '\x00' in text:
             raise InvalidRequest('invalid_text', '空白不会覆盖草稿；删除用 --clear')
     with private_database(home / 'sheets.sqlite3') as db:

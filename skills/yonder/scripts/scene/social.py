@@ -26,8 +26,7 @@ def annotations(item, *, show_thread=True):
     if item.get('retention') == 'temporary':
         yield '  临时信 · 最迟 ' + when(item['expires_at']) + ' 消失，重启或空间不足可提前消失'
     if show_thread and item.get('thread_id'):
-        label = {'question': '追加问题', 'clarify': '补充说明', 'expand': '扩大范围', 'recheck': '重新核查'}
-        yield '  ' + label.get(item.get('follow_up'), '话题') + ' · messages --thread ' + item['thread_id']
+        yield '  话题 · messages --thread ' + item['thread_id']
     if spans := item.get('reply_lines'):
         excerpts = item.get('item_excerpts', ())
         for i, span in enumerate(spans):
@@ -75,7 +74,7 @@ def messages(items, *, letter=False, scoped=False):
         if 'message_id' in item and 'preview' not in item:
             line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
         if item.get('attempt_id'):
-            line += '　标注轮次 attempt ' + item['attempt_id']
+            line += '　标注委托轮次 attempt ' + item['attempt_id']
         if sender not in seen and item.get('profile_published'):
             line += '　档案 profile ' + sender
         if sender not in seen:
@@ -167,7 +166,7 @@ def context(r):
     code = room['room_id']
     yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
     if r.get('resolution_id'):
-        yield '本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款'
+        yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款'
     if r.get('pending_records'):
         yield f"待确认互助提议 {r['pending_records']} 条 · records {r['peer_id']} --pending"
     index = {i['message_id']: i for i in r['items']}
@@ -309,7 +308,7 @@ def conversation(action, r):
 
 
 def resolved(r):
-    yield f"本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不涉及合同或付款。"
+    yield f"私聊本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不涉及合同或付款。"
     if 'message_count' in r:
         yield f"本轮可读正式消息 {r['message_count']} 封"
     for mid in r.get('thread_ids', ()):
@@ -331,11 +330,11 @@ def chat_receipt(action, r):
         if 'read_seq' in r:
             yield f"已读至 {r['read_seq']}"
         if r.get('attempt_id'):
-            yield '标注轮次 ' + r['attempt_id']
+            yield '标注委托轮次 ' + r['attempt_id']
         if r.get('resolution_id'):
             yield from resolved(r)
         elif r.get('newer_mail'):
-            yield f'原信后另有来信，本轮未结束。先核对 context {code}'
+            yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 context {code}'
         elif code != 'public':
             yield f'wait --room {code} --until-message　progress {code}'
         return

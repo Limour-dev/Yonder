@@ -353,11 +353,10 @@ class Body(Empty):
 class Letter(Body, total=False):
     references: Annotated[list[ReferMember | ReferMessage | ReferArticle], Field(min_length=1)]
     reply_lines: LineRanges
-    follow_up: Literal['question', 'clarify', 'expand', 'recheck']
 
     @model_validator(mode='after')
     def check_reply(self):
-        if 'reply_to_id' not in self and self.keys() & {'reply_lines', 'follow_up', 'resolve'}:
+        if 'reply_lines' in self and 'reply_to_id' not in self:
             raise ValueError('select a message to reply to')
         return self
 
@@ -381,7 +380,9 @@ class Send(Letter):
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     attempt_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
-    resolve: NotRequired[Annotated[Flag, Field(description='Close after this DM reply unless newer incoming mail intervened.')]]
+    resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
+        'DM only: last reviewed message in this room, independent of reply_to_id. '
+        'Close with this letter unless newer incoming mail intervened; then send only and return newer_mail.'))]]
 
 
 class SendToRoom(Send):

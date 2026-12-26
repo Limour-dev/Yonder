@@ -192,7 +192,7 @@ def lines(action, r):
         yield from resolved(r)
         yield '未改变已读位置。'
         if r.get('retention') == 'temporary':
-            yield '临时轮次，随末信消失。'
+            yield '临时结束标记，随末信消失。'
     elif action == 'records':
         yield '互助履历'
         yield from records(r['items'])
@@ -211,7 +211,7 @@ def lines(action, r):
             timing += f" · 宿主累计 {r['cumulative_ms'] / 1000:g} 秒 · 剩余预算 {r['remaining_seconds']} 秒"
         yield timing + (' · 仅通知，不标读' if r['mode'] == 'notifications' else '')
         if r.get('resolution_id'):
-            yield '本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款。'
+            yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不涉及合同或付款。'
         if r.get('progress'):
             yield f"对方更新了进度（自述，最晚至 {when(r['progress']['until'])}） · {quote(r['progress']['text'])}"
         if not r['events'] and not r.get('resolution_id'):

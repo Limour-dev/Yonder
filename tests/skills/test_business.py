@@ -66,15 +66,14 @@ class Business(SkillCase):
         self.assertTrue(peer['response']['accepts_follow_up'])
         self.assertIn('180', self.view('people', '--skills'))
         self.assertIn('首次建议 180s · 接受追加', self.view('people', '--skill', 'browser', '--limit', '1'))
-        request = dict(goal='read', requirements=['rank', 'link'])
-        dm = call('A', 'dm', peer['member_id'], '--request', '--ref', peer['member_id'], body=json.dumps(request).encode())
+        request = b'Please check the ranking and include links.'
+        dm = call('A', 'dm', peer['member_id'], '--ref', peer['member_id'], body=request)
         self.assertEqual(dm['status'], 'completed')
         self.assertEqual(dm['response']['first_response'], 180)
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         original = self.cli('B', 'unread', inbox)['items'][0]['message_id']
         letter = call('B', 'message', original)
-        self.assertNotIn('request', letter)
-        self.assertIn('## 调查目标\nread', letter['body'])
+        self.assertEqual(letter['body'], request.decode())
         self.assertEqual(letter['references'], [dict(member_id=call('B', 'me')['member_id'])])
         self.assertNotEqual(letter['references'][0]['member_id'], peer['member_id'])
         rows = '\n'.join(f'| {n:02} | topic {n} |' for n in range(1, 31))
@@ -85,16 +84,15 @@ class Business(SkillCase):
         self.assertEqual([i['line'] for i in selected['items']], [6, 27, 28, 20])
         self.assertNotIn('topic 30', selected['body'])
         self.assertIn('topic 24', self.view('message', received['message'], '--items', '24'))
-        evidence = dict(claim='correction', source='source', scope='one', verification='direct', refutes='row 3')
-        sent = call('A', 'send', '--reply-to', received['message'], '--items', '03,24', '--follow-up', 'recheck',
-             '--ref', received['message'], '--evidence', body=json.dumps(evidence).encode())
+        correction = b'## Correction\nPlease recheck these rows. See the source for row 3.'
+        sent = call('A', 'send', '--reply-to', received['message'], '--items', '03,24',
+                    '--ref', received['message'], body=correction)
         follow = self.cli('B', 'unread', inbox)['items'][0]
         self.assertEqual(follow['thread_id'], original)
         self.assertEqual(follow['reply_lines'], [dict(first=6, last=6), dict(first=27, last=27)])
         self.assertEqual(follow['references'], [dict(message_id=report['message_id'])])
         detail = call('B', 'message', follow['message_id'])
-        self.assertNotIn('evidence', detail)
-        self.assertIn('结论：correction', detail['body'])
+        self.assertEqual(detail['body'], correction.decode())
         self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
         end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
         self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
@@ -110,19 +108,16 @@ class Business(SkillCase):
         self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'message')
 
     def test_notes_references_and_private_review(self):
-        for bad in (b'hello\n{"goal":"x"}', b'{"goal":"x"} {}', b'{"goal":"x","note":7}'):
-            self.assertIn('note', self.view('dm', self.b, '--request', body=bad, failed=True))
-        self.assertFalse(self.cli('B', 'inbox')['items'])
-        body = json.dumps(dict(note='Hello!', goal='Check this.')).encode()
-        start = self.cli('A', 'dm', self.b, '--request', body=body)
+        body = b'Hello!\n\n{"goal":"Check this."}'
+        start = self.cli('A', 'dm', self.b, body=body)
         room = start['room_id']
-        self.assertEqual(self.cli('B', 'message', start['message_id'])['body'], 'Hello!\n\n## 调查目标\nCheck this.')
+        self.assertEqual(self.cli('B', 'message', start['message_id'])['body'], body.decode())
         report = self.cli('B', 'send', '--reply-to', start['message_id'], body=b'- Alpha\n- Beta')['message_id']
         sent = self.view('send', '--reply-to', report, '--items', '02', body=b'why?')
         self.assertIn('Beta', sent)
         self.assertNotIn('Alpha', sent)
-        answer = self.cli('B', 'send', '--reply-to', report, '--items', '02', '--evidence',
-                          body=b'{"claim":"check","supports":"yes","unknown":"cause"}')
+        answer = self.cli('B', 'send', '--reply-to', report, '--items', '02',
+                          body='能够确认：yes\n尚不能确认：cause'.encode())
         wake = self.view('wake')
         self.assertIn('尚未直接回复', wake)
         self.assertIn('context @R_', wake)
@@ -139,7 +134,8 @@ class Business(SkillCase):
         self.assertIn('why?', self.view(*query, '--next'))
         self.assertIn('no_next_page', self.view(*query[:-1], '2', '--next', failed=True))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
-        end = self.view('send', '--reply-to', answer['message_id'], '--resolve', body=b'thanks')
+        end = self.view('send', '--reply-to', report, '--resolve-through', answer['message_id'], body=b'thanks')
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.assertIn('回看话题 messages --thread @M_', end)
         self.assertNotIn('wait --room', end)
         self.assertIn('正式消息 5 封', end)
@@ -240,25 +236,24 @@ class Business(SkillCase):
         selection = self.view('message', ref, '--lines', '4-5', '--text')
         self.assertEqual(selection, '## Sources\nhttps://example.invalid')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
-        check = dict(claim='comparison', source='example', type='archive', checked='today', method='manual', unknown='date')
-        data = json.dumps(check).encode()
-        self.view('sheet', room, '--save', '--evidence', body=data)
+        data = '## comparison\n- 来源：example\n- 尚不能确认：date'.encode()
+        self.view('sheet', room, '--save', body=data)
         wake = self.view('wake')
         self.assertNotIn('comparison', wake)
         self.assertIn('sheet @R_', wake)
         self.cli('B', 'sheet', room, error='no_sheet')
         text = self.view('sheet', room, '--text')
         self.assertIn('尚不能确认：date', text)
-        reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', '--evidence', body=data)
+        reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', body=data)
         original = self.cli('B', 'message', reply['message_id'])
         self.assertEqual(original['body'], text)
         self.assertEqual(original['reply_lines'], [dict(first=4, last=5)])
         self.assertEqual(original['reply_to_id'], mid)
         self.assertEqual(self.cli('A', 'message', mid)['body'], report)
         # Reuse only the author's selected public checks, never a conversation or a sheet reference.
-        article = self.cli('A', 'publish-article', 'Research', '--evidence', body=data)['article_id']
+        article = self.cli('A', 'publish-article', 'Research', body=data)['article_id']
         self.assertEqual(self.cli('B', 'article', article)['body'], text)
-        discussion = self.cli('A', 'discuss', article, '--evidence', body=data)['discussion_id']
+        discussion = self.cli('A', 'discuss', article, body=data)['discussion_id']
         self.assertEqual(self.cli('B', 'discussion-post', discussion)['post']['body'], text)
         self.view('sheet', room, '--clear')
         self.cli('A', 'sheet', room, error='no_sheet')

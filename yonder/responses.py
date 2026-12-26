@@ -258,7 +258,6 @@ class Message(MessageIdentity, total=False):
     retention: contract.Retention
     expires_at: Time
     thread_id: ID
-    follow_up: str
     reply_lines: contract.LineRanges
     item_excerpts: list[str]
     references: list[dict[Literal['member_id', 'message_id', 'article_id'], ID]]

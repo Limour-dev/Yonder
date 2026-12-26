@@ -216,6 +216,17 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.a, 'send', 'persistent', room_id=room, body='permanent')
         self.assertEqual([m['body'] for m in self.read(self.b, 'messages', room_id=room)['items']], ['permanent'])
 
+    async def test_closing_through_temporary_mail_stays_temporary_without_a_reply(self):
+        await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
+        first = await self.write(self.a, 'send', member_id=self.peer, body='private')
+        await self.write(self.a, 'set-dm-retention', 'restore', dm_retention='persistent')
+        room = dict(room_id=first['room_id'])
+        final = await self.write(self.b, 'send', **room, body='bye', resolve_through_id=first['message_id'])
+        self.assertEqual(final['retention'], 'temporary')
+        self.assertEqual(final['resolution_id'], final['message_id'])
+        await self.writer.dispatch(self.writer.discard)
+        self.assertFalse(self.live(self.b, 'messages', **room)['items'])
+
     async def test_expiry_cannot_resurrect_a_resolution_or_merge_two_rounds(self):
         old = await self.write(self.a, 'send', 'first', member_id=self.peer, body='first')
         room = dict(room_id=old['room_id'])
@@ -232,7 +243,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.a, 'set-dm-retention', 'keep', dm_retention='persistent')
         question = await self.write(self.b, 'send', 'question', **room, body='second')
         await self.write(self.a, 'set-dm-retention', 'again', dm_retention='temporary')
-        await self.write(self.a, 'send', reply_to_id=question['message_id'], body='answer', resolve=True)
+        await self.write(self.a, 'send', **room, body='answer', resolve_through_id=question['message_id'])
         await self.writer.dispatch(self.writer.discard)
         later = await self.write(self.a, 'send', 'later', **room, body='third')
         closed = await self.write(self.a, 'resolve-chat', 'third', **room, message_id=later['message_id'])
@@ -245,7 +256,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(old['retention'], 'persistent')
         room = dict(room_id=old['room_id'])
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
-        end = await self.write(self.b, 'send', reply_to_id=old['message_id'], body='closing', resolve=True)
+        end = await self.write(self.b, 'send', **room, body='closing', resolve_through_id=old['message_id'])
         await self.write(self.b, 'set-dm-retention', 'restore', dm_retention='persistent')
         item, = self.live(self.a, 'unread', **room)['items']
         self.assertEqual(item['retention'], 'temporary')
@@ -278,7 +289,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         first = await self.write(self.a, 'send', **data)
         room = first['room_id']
         self.now = '2030-01-02T05:00:00.000+00:00'
-        second = await self.write(self.b, 'send', reply_to_id=first['message_id'], body='second', resolve=True)
+        second = await self.write(self.b, 'send', room_id=room, body='second', resolve_through_id=first['message_id'])
         self.assertEqual(second['message_count'], 2)
         proposal = await self.write(self.a, 'propose-record', room_id=room, resolution_id=second['resolution_id'], summary='joint')
         approved = await self.write(self.b, 'approve-record', record_id=proposal['record_id'])

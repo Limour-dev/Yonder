@@ -319,16 +319,20 @@ def execute(data, view, after_output, text_output, resources):
             if text_output is not None:
                 return export_text(result, text_output)
             return finish((status, result))
-    evidence = data.pop('evidence', False)
     if 'reply_items' in data:
         anchor = data.get('reply_to_id') or data.get('thread_id') or (data.get('after_message_id') if data.get('relation') == 'direct' else None)
-        if not anchor or lines is not None:
-            return 400, dict(error='invalid_items', hint='指定一封原信，--items 与 --lines 二选一')
+        if not anchor:
+            return 400, dict(error='invalid_items', hint='指定一封原信')
         numbers = desk.ordinals(data.pop('reply_items'))
         status, original = send(member, 'message', dict(message_id=anchor), '')
         if status != 200:
             return status, original
         data['reply_lines'] = desk.item_ranges(original['body'], numbers)
+    elif lines is not None:
+        if not data.get('reply_to_id'):
+            return 400, dict(error='invalid_lines', hint='指定 --reply-to 和原信行号')
+        first, last = desk.bounds(lines)
+        data['reply_lines'] = [dict(first=first, last=last)]
     if 'accepts_follow_up' in data:
         data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
     if action == 'publish-profile':
@@ -342,19 +346,7 @@ def execute(data, view, after_output, text_output, resources):
         data['skills'] = list(dict.fromkeys(tags))
     raw = None
     if cli_request.needs_input(action, data):
-        if data.pop('request', False):
-            if evidence:
-                return 400, dict(error='invalid_fields', hint='choose --request or --evidence')
-            raw = desk.investigation(read_input(sys.stdin.buffer))
-        elif evidence:
-            raw = desk.evidence(read_input(sys.stdin.buffer))
-        else:
-            raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
-        if lines is not None:
-            if not data.get('reply_to_id') or not raw.strip():
-                return 400, dict(error='invalid_lines', hint='指定 --reply-to 和非空回复')
-            first, last = desk.bounds(lines)
-            data['reply_lines'] = [dict(first=first, last=last)]
+        raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
     try:
         if action in ('post', 'post-bounty'):
             with TemporaryFile() as source:

@@ -273,11 +273,17 @@ def mutate(call, event):
         if action == 'read-chat':
             return room_id, {'room_id': room_id, 'read_seq': read_seq}
     reply = data.get('reply_to_id')
-    if reply:
-        # Resolve only after determining the audience; never copy the original body or label.
-        original = find_message(db, room_id, reply, now)
-    if data.get('resolve') and peer is None:
-        raise Problem('invalid_fields', 'resolve requires reply_to_id in a DM')
+    through = data.get('resolve_through_id')
+    if through and peer is None:
+        raise Problem('invalid_fields', 'resolve_through_id requires a DM')
+    # Both anchors must be visible in the chosen conversation. Neither needs a body or header.
+    positions = {}
+    for mid in (reply, through):
+        if mid and mid not in positions:
+            row = db.execute('SELECT seq FROM letters WHERE room_id=? AND message_id=?', (room_id, mid)).fetchone()
+            if not row:
+                raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
+            positions[mid] = row[0]
     # A read cursor may outlive the last temporary envelope after a restart.
     seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
                                     coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
@@ -289,10 +295,10 @@ def mutate(call, event):
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     receipt.update(mailbox.delivery(db, now))
     receipt.update(correspondence.annotate(db, room_id, event, data))
-    if data.get('resolve'):
+    if through:
         # Serialize the last letter and boundary together. Never close over intervening mail.
         if db.execute('SELECT 1 FROM letters WHERE room_id=? AND seq>? AND sender<>? LIMIT 1',
-                      (room_id, original['seq'], actor)).fetchone():
+                      (room_id, positions[through], actor)).fetchone():
             receipt['newer_mail'] = True
         else:
             _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)

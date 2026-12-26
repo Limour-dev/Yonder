@@ -17,7 +17,8 @@ class Guide(unittest.TestCase):
                            ('messages --limit', '--limit 缺少参数值'), ('messages --limit 21', '1–20'),
                            ('messages --next --before 2', '冲突'), ('messages --headers-only --quotes', '冲突'),
                            ('messages --port 1234', '改用：yonder --port'), ('--limit 2 messages', '改用：yonder messages --limit'),
-                           ('send --resolve', '--reply-to'), ('dm U --evidence --request', '冲突')]:
+                           ('send --resolve-through', '缺少参数值'), ('dm U --items 3', '--reply-to'),
+                           ('chat --lines 2', '--reply-to'), ('send --reply-to M --lines 1 --items 2', '冲突')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())

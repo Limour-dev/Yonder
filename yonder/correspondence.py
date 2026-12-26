@@ -151,7 +151,7 @@ def root(db, message):
 
 
 def annotate(db, room, event, data):
-    header = {k: data[k] for k in ('reply_lines', 'follow_up', 'references') if k in data}
+    header = {k: data[k] for k in mailbox.LETTER_FIELDS if k in data}
     reply = data.get('reply_to_id')
     if spans := header.get('reply_lines'):
         last = max(span['last'] for span in spans)
