@@ -18,7 +18,7 @@ class Guide(unittest.TestCase):
                            ('messages --next --before 2', '冲突'), ('messages --headers-only --quotes', '冲突'),
                            ('messages --port 1234', '改用：yonder --port'), ('--limit 2 messages', '改用：yonder messages --limit'),
                            ('send --resolve-through', '缺少参数值'), ('dm U --items 3', '--reply-to'),
-                           ('chat --lines 2', '--reply-to'), ('send --reply-to M --lines 1 --items 2', '冲突')]:
+                           ('chat --lines 2', '--reply-to ⟬M3⟭'), ('send --reply-to M --lines 1 --items 2', '冲突')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())
@@ -49,7 +49,16 @@ class Guide(unittest.TestCase):
         self.assertIn('--space-id', self.guide.visit('post-issue'))
         self.assertIn('--field', self.guide.visit('fill-clause'))
         self.assertIn('--personal', self.guide.visit('promises'))
-        self.assertIn('--ruling-id RULING_ID', self.guide.visit('restrictions'))
+        self.assertIn('--ruling-id ⟬X2⟭', self.guide.visit('restrictions'))
+
+    def test_reference_examples_follow_the_action_and_role(self):
+        for action, example in [('edit-issue', 'edit-issue ⟬I4⟭ ⟬E7⟭'), ('fill-clause', 'fill-clause ⟬H2⟭ ⟬E8⟭'),
+                                ('mark-revision', 'mark-revision ⟬D9⟭'), ('send', '--reply-to ⟬M3⟭'),
+                                ('reply-discussion', 'reply-discussion ⟬C3⟭ ⟬P7⟭'), ('make-promise', '--clause ⟬H2⟭ ⟬E8⟭'),
+                                ('back-promise', 'back-promise ⟬V6⟭ ⟬U1⟭'), ('back-promise', '--reviewer ⟬U2⟭'),
+                                ('confirm-delivery', 'confirm-delivery ⟬E12⟭ ⟬V8⟭'), ('recall', '[MEMORY_ID]')]:
+            with self.subTest(action=action, example=example):
+                self.assertIn(example, self.guide.visit(action))
 
     def test_async_advice_is_not_the_command_default(self):
         for topic in ('common', 'wait'):

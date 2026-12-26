@@ -41,7 +41,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                 start = pos
                 break
             else:
-                raise InvalidRequest('invalid_reference', '对象码应如 ⟬D12⟭；普通括号双写。尚未发送。')
+                raise InvalidRequest('invalid_reference', '本机引用的写法如 ⟬D5⟭；普通括号双写。尚未发送。')
         else:
             parts.append(text[start:])
             start = len(text)

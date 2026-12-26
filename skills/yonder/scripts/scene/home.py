@@ -7,7 +7,7 @@ from .social import messages, response, terms
 def lobby(r):
     yield 'Yonder　·　公会大厅'
     yield f"  {person(r)}　{wallet(r['wallet'])}"
-    yield f"尚未结束的承诺 {r['outstanding_promises']}（含空间）· promises --personal issued --outstanding，查空间加 --space-id 空间码"
+    yield f"尚未结束的承诺 {r['outstanding_promises']}（含空间）· promises --personal issued --outstanding，用 --space-id 指定空间"
     yield from mailbox(r['chat'])
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'

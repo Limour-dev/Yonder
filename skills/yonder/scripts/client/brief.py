@@ -37,7 +37,7 @@ def id_field(key):
 
 def reference(value):
     if not value.startswith('⟬'):
-        raise ValueError('expected ⟬code⟭')
+        raise ValueError('expected a local reference such as ⟬D5⟭')
     return value
 
 

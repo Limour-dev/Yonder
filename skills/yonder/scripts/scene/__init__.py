@@ -137,7 +137,7 @@ def commons(action, result):
         return
     r = result
     if 'event_id' in r:
-        label = '交付已记录，尚不代表验收 · 交付码' if action == 'fulfil-promise' else '已记录 · 凭据'
+        label = '交付已记录，尚不代表验收 · 交付凭据' if action == 'fulfil-promise' else '已记录 · 凭据'
         yield f"{label} {r['event_id']}"
     if r.get('space_id'):
         yield f"空间 {r['space_id']} · 当前及以后加入的成员可见"
@@ -171,7 +171,7 @@ def commons(action, result):
     if r.get('subject_promise_id'):
         yield '关于 promise ' + r['subject_promise_id']
     if r.get('outcome') == 'fulfilled':
-        yield f"签署人已交付，不代表验收 · 交付码 {r['completion_id']}"
+        yield f"签署人已交付，不代表验收 · 交付凭据 {r['completion_id']}"
         if 'delivery' in r:
             yield passage(r, 'delivery')
     elif r.get('outcome'):
@@ -231,7 +231,7 @@ def lines(action, r):
             if 'dm_retention' in r:
                 yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
             if not r['matched']:
-                yield '投递未匹配，停止处理并核对成员目录、投递码与有效期。' if r['expected'] else '身份有效 · 当前为主动使用，无需投递码。'
+                yield '投递未匹配，停止处理并核对成员目录、投递凭据与有效期。' if r['expected'] else '身份有效 · 当前为主动使用，无需投递凭据。'
             if not r.get('account'):
                 return
         else:
@@ -469,7 +469,7 @@ def render(action, result, *, detail=False):
     if result.get('resumed'):
         text = '已接续上次请求。\n' + text
     if result.get('warning'):
-        text += '\n\n短码簿不可用，这次显示完整编号。'
+        text += '\n\n本机地址簿不可用，这次显示完整编号。'
     if action == 'me' and result.get('matched'):
         text += '\n身份匹配。'
     return text

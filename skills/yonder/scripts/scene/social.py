@@ -216,7 +216,7 @@ def context(r):
     else:
         yield '没有更多未读。'
     if queue:
-        yield f"只标读读完的信，可删去暂缓的码：read-chat {code} {' '.join(queue)}"
+        yield f"只标读已看完的信，请从命令中删去其余来信：read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
             yield f'或回复并标读 send --reply-to {queue[0]} --read {queue[0]}'
     yield f'私下续稿 sheet {code}　临时进度 progress {code}'
@@ -270,9 +270,9 @@ def conversation(action, r):
         yield '  长桌边，这一页无人落笔。' if public else '  这页还没有人留下话。'
     excerpt = any('body_preview' in item for item in items)
     if excerpt:
-        yield '  用 message 留言码 读全文，节选不能标读。'
+        yield '  按各条提示用 message 读全文，节选不能标读。'
     if items:
-        yield '  引用原话时加 --reply-to 留言码。'
+        yield '  引用原话时用 --reply-to 指定原信。'
     if public:
         yield '\n向全公会发言 help chat　名册 people　回大厅 lobby'
         return

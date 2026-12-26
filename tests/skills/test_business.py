@@ -83,7 +83,7 @@ class Business(SkillCase):
                                      '--duration-seconds', '3600', '--reviewer', owner, '--clause', grant, edition))
         result = self.view('promise', work)
         self.assertIn('Results', result)
-        self.assertIn(f'交付码 {delivery}', result)
+        self.assertIn(f'交付凭据 {delivery}', result)
         self.assertIn(f'promises --subject-promise-id {work}', result)
         self.assertIn(pledge, self.view('promises', '--subject-promise-id', work))
         confirmation = self.view('confirm-delivery', delivery, pledge)

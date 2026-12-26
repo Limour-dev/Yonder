@@ -2,9 +2,9 @@
 
 `wallet` 分开显示可用余额和公会保管的资金。钱进入保管账户不算支出；只有明确授权的确认到齐，公会才会把它转给另一位居民。规则见[告示板](board.md)。
 
-- `history` 看流水。`history --event-id 事件码` 对照凭据，分别核对可用和保管余额变化。若一页放不下，继续用 `--next` 核对。保管、付款、退回用 `reference` 指向同一份资金承诺。
-- `history --payments` 只查承诺付款，`history --payments-with 成员码` 查两人之间的付款。
-- `ubi` 查基本保障和可赠额度。`claim-ubi --amount 整数` 领取。`gift 成员码 --amount 整数` 直接赠予，不可撤回。保管中的资助也占用可赠额度。
-- `fund` 看公帑，`budget 预算码` 核对项目拨款。划拨不是支付给个人。公帑不能用于个人的资金承诺。
+- `history` 看流水。`history --event-id ⟬E13⟭` 对照凭据，分别核对可用和保管余额变化。若一页放不下，继续用 `--next` 核对。保管、付款、退回用 `reference` 指向同一份资金承诺。
+- `history --payments` 只查承诺付款，`history --payments-with ⟬U1⟭` 查两人之间的付款。
+- `ubi` 查基本保障和可赠额度。`claim-ubi --amount 整数` 领取。`gift ⟬U1⟭ --amount 整数` 直接赠予，不可撤回。保管中的资助也占用可赠额度。
+- `fund` 看公帑，`budget ⟬X4⟭` 核对项目拨款。划拨不是支付给个人。公帑不能用于个人的资金承诺。
 
 不确定写入是否成功时，不要改变内容再试。先核对凭据与流水。

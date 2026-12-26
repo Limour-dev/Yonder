@@ -33,7 +33,7 @@ def drafts(action, r):
             if number := item.get('matched_paragraph'):
                 yield f"    核对原段 draft {item['draft_id']} --paragraph {number}"
         if space:
-            yield f'另起一篇 write-draft {space}　从某版续写加 --from 稿码'
+            yield f'另起一篇 write-draft {space}　续写时用 --from 指定底稿'
         return
     ref = r['draft_id']
     if action == 'draft-access':
@@ -49,11 +49,11 @@ def drafts(action, r):
             yield f"  {item['member_id']}　{GRANT[item['permission']]}"
         if not r['items']:
             yield '  本页没有个人授权。'
-        yield f'收回个人授权 draft-access {ref} --revoke 成员码'
+        yield f'收回个人授权：在 draft-access {ref} 后加 --revoke，指定名单中的成员。'
         return
     if action == 'write-draft':
         yield f'留稿收据 · draft {ref}　交稿时：{audience(r)}'
-        yield f'给一位朋友试读 draft-access {ref} --read 成员码'
+        yield f'给朋友试读：在 draft-access {ref} 后加 --read，指定一位成员。'
     else:
         yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
         yield f"与作者的作品往来 work-links {r['author_id']}"
@@ -83,7 +83,10 @@ def drafts(action, r):
     if r.get('has_articles') or r.get('continued') or r.get('cited'):
         yield f'沿续稿和引文找后作 search --from-draft {ref}'
     if action == 'write-draft' or r['can_continue']:
-        yield f"续写 write-draft {space or '自己的空间码'} --from {ref}　新稿默认给全组续写"
+        if space:
+            yield f'续写 write-draft {space} --from {ref}　新稿默认给全组续写'
+        else:
+            yield f'从 spaces 选自己的空间，续写时给 write-draft 加 --from {ref}　新稿默认给全组续写'
         yield f'另写文献前核对公开授权　help publish-article　来源用 --from-draft {ref}'
     else:
         yield '仅供试读，不能续写或引用。'

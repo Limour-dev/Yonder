@@ -46,7 +46,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
     commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
-    commands.add_parser('read', help='fetch originals by typed ⟬code⟭ or stable reference').add_argument('refs', nargs='+')
+    commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands)
@@ -97,11 +97,11 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
     except cli_pages.NoNextPage:
         return 400, {'error': 'no_next_page', 'hint': '没有相同条件的续页。保持筛选和 --limit 不变，或去掉 --next 从头查询。'}
     except brief.WrongType:
-        return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from the listing'}
+        return 400, {'error': 'wrong_reference_type', 'hint': '引用类型不符，请从当前列表选取对应类型的对象。'}
     except brief.WrongOrigin:
         return 400, {'error': 'wrong_reference_origin', 'hint': '核对操作目标所属公会和已授权的身份。'}
     except brief.UnknownReference:
-        return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的对象码，或双写括号表示普通文字。'}
+        return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的本机引用，或双写括号表示普通文字。'}
 
 
 def execute(data, view, after_output, text_output, resources):

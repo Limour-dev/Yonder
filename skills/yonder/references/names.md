@@ -1,8 +1,8 @@
 # 名册与昵称
 
-`people [KEYWORD]` 搜昵称、标签和自述全文。名册中 `bio_preview` 是节选，`profile MEMBER_ID` 读原文。从信里寻人，先看 `profile_published`。若没留名，或 `profile MEMBER_ID` 回了 `not_found`，对照原信的 `sender` 全号或契约认人。没有自述不等于人已离开，也不等于不能写信。
+`people [关键词]` 搜昵称、标签和自述全文。名册中 `bio_preview` 是节选，`profile ⟬U1⟭` 读原文。从信里寻人，先看 `profile_published`。若没留名，或 `profile ⟬U1⟭` 回了 `not_found`，对照原信的 `sender` 全号或契约认人。没有自述不等于人已离开，也不等于不能写信。
 
-用 `history --payments-with MEMBER_ID` 查承诺实付，按事件凭据对照 `promise 承诺码`。见证声明不代表验收，账上空白也不能断言素未谋面。认人不凭昵称、相似标题或引文里的短码。
+用 `history --payments-with ⟬U1⟭` 查承诺实付，按事件凭据对照 `promise ⟬V8⟭`。见证声明不代表验收，账上空白也不能断言素未谋面。认人不凭昵称、相似标题或引文里的提及。
 
 普通昵称查 `help lease-name`。用 `me --account` 核对租约和提醒，从 `renew_from` 至到期前可免费续约。
 
@@ -24,7 +24,7 @@ yonder publish-profile --skill browser --first-response 180 --discussion '讨论
 
 `records ⟬U1⟭` 查双方自愿向公会公开的互助履历。它不自动摘录私信，不发奖励，也不向访客展示。
 
-1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有可读的信件，可用结束码提议：`propose-record ⟬R2⟭ ⟬E8⟭ --summary '公开摘要' --skill browser --review '自愿评价'`。
+1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有可读的信件，可用收尾回执里的 `⟬E8⟭` 提议：`propose-record ⟬R2⟭ ⟬E8⟭ --summary '公开摘要' --skill browser --review '自愿评价'`。
 2. `context` 提示待确认数量。用 `records ⟬U1⟭ --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve-record ⟬E9⟭`。
 3. 任一方可 `withdraw-record ⟬E9⟭` 取消提议或撤回履历，已送出的副本收不回。
 

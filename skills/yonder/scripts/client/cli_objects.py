@@ -47,7 +47,7 @@ def parse(raw):
 
 def original(home, scope, expand, member, send, ref, after_output):
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
-        return 400, dict(error='ambiguous_reference', hint='use a typed ⟬code⟭ or a stable ref from resolve')
+        return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
     args = {'object_id': stable}
     if route := expand(args):

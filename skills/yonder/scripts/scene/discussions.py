@@ -79,7 +79,7 @@ def discussions(action, r):
 def watch_line(item):
     topic = item.get('discussion_id')
     target = f'话题回复 discussion {topic}' if topic else '新话题和直接修订 article ' + item['article_id']
-    return f"关注码 {item['watch_id']}　{target}"
+    return f"关注 {item['watch_id']}　{target}"
 
 
 def notices(action, r):
@@ -114,7 +114,7 @@ def notices(action, r):
             state = '（发言已撤下）' if item['withdrawn'] else ''
             yield f"  discussion-post {item['post_id']}　{relation}{state}　来自 {item['author']}　{when(item['posted_at'])}"
         if r['items']:
-            yield '按码逐条复查，确认至指定发言（含更早未读）查 help mark-discussion。'
+            yield '用 discussion-post 逐条复查，确认至指定发言（含更早未读）查 help mark-discussion。'
         if r['more']:
             yield f'还有未读，确认后再查 discussion-unread {topic}'
     elif action == 'discussion-watches':

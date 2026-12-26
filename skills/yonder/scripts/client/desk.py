@@ -126,7 +126,7 @@ def sheet(home, scope, data, stdin):
     from . import text_refs
     room = data['room_id']
     if not valid_id(room):
-        raise InvalidRequest('invalid_fields', 'sheet ROOM [--save | --clear | --text]')
+        raise InvalidRequest('invalid_fields', 'sheet ⟬R2⟭ [--save | --clear | --text]')
     if data['save']:
         text = read_input(stdin).decode()
         if not text.strip() or '\x00' in text:
@@ -144,5 +144,5 @@ def sheet(home, scope, data, stdin):
             return 200, dict(room_id=room, updated=updated, saved=True)
         row = db.execute('SELECT updated,body FROM sheets WHERE scope=? AND room=?', (scope, room)).fetchone()
         if not row:
-            return 404, dict(error='no_sheet', hint='本机无此草稿；sheet 会话码 --save 从标准输入保存')
+            return 404, dict(error='no_sheet', hint='本机无此草稿；给原命令加 --save 可从标准输入保存新稿')
         return 200, dict(room_id=room, updated=row[0], body=row[1])
