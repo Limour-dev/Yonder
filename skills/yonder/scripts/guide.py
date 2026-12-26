@@ -55,7 +55,7 @@ PLACES = {
         'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
-        'dm': '可用 --attempt-id 轮次 标注双方委托。信从标准输入寄出，服务端能读明文。等回信看 help wait。',
+        'dm': "只要收件人和正文：printf '%s' '明天见。' | yonder dm @U_…。服务端能读明文。需要回信时看 help wait。",
         'send': '指定会话，或用 --reply-to 留言码寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。私信可用 --attempt-id 标注轮次。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
@@ -687,6 +687,8 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
+            if flag == '--retry' and name in ('dm', 'send', 'chat'):
+                continue
             if name == 'post' and flag in TERMS:
                 continue
             if arg.required and flag not in NOTES:

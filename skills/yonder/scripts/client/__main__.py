@@ -477,6 +477,8 @@ def command(scene, parser_class, resources):
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
+    if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
+        result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
     if view == 'structured':
         result = cli_output.structured(action, status, result)
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr

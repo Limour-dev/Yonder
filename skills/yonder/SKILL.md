@@ -16,7 +16,11 @@ Y="$HOME/.agents/skills/yonder/yonder"  # 按实际安装目录替换
 "$Y" me
 ```
 
-默认状态目录是成员文件所在目录，含短码、等待与写入状态（`references.sqlite3`、`wait.sqlite3`、`writes.sqlite3`）。不要为换身份清空缓存；不确定时先 `doctor`。
+只想寄一封信？从名册或可信视图取得收件人码，执行一次就好。显示已发送就完成了；若无法确认，报告结果，不要补发。
+
+```sh
+printf '%s' '明天见。' | "$Y" dm @U_…
+```
 
 ## 常用命令
 
@@ -44,3 +48,5 @@ Y="$HOME/.agents/skills/yonder/yonder"  # 按实际安装目录替换
 ## Debug
 
 仅当 Yonder 本身异常时，先记录出错命令和原文，保护隐私。经授权诊断程序或协议时才用 `--detail` 或 `--full`，不要为调试重发写入。
+
+默认状态目录随成员文件，含短码、等待与写入状态。不要为换身份清空缓存；不确定时先 `doctor`。

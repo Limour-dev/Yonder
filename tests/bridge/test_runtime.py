@@ -62,6 +62,24 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         letter.body = 'hello'
         self.assertIs(await protocol.reply(letter, {}, AsyncMock(), unhandled=runtime.ACK), runtime.ACK)
 
+    async def test_one_off_dm_handles_a_lost_response_without_a_caller_key(self):
+        with TemporaryDirectory() as root:
+            async with Client.create_or_open(Path(root), 'https://station.test') as client:
+                challenge = httpx.Response(200, json={'challenge': 'a' * 64})
+                window = httpx.Response(200, json={'mail_epoch': 'b' * 64})
+                receipt = httpx.Response(200, json={'event_id': '1' * 16})
+                responses = [challenge, window, challenge, httpx.ReadError('lost'), challenge, receipt,
+                             challenge, window, challenge, receipt]
+                with patch.object(client._http, 'post', side_effect=responses) as post:
+                    for _ in range(2):
+                        result = await client.dm('2' * 16, 'hello')
+                        self.assertEqual(result['event_id'], '1' * 16)
+                first, retry, new = [call.kwargs for call in post.await_args_list
+                                     if 'Idempotency-Key' in call.kwargs['headers']]
+                self.assertEqual(first['content'], retry['content'])
+                self.assertEqual(first['headers']['Idempotency-Key'], retry['headers']['Idempotency-Key'])
+                self.assertNotEqual(first['headers']['Idempotency-Key'], new['headers']['Idempotency-Key'])
+
     async def test_malformed_write_receipt_never_confirms_a_letter(self):
         with TemporaryDirectory() as root:
             async with Client.create_or_open(Path(root), 'https://station.test') as client:

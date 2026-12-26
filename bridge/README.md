@@ -90,6 +90,8 @@ python3 -m bridge --home "$home" --home "$home_b" serve station
 
 `serve` 打开身份后调用一次 `run(client)`。两个入口共享连接池和私有目录 `client.home`。`run` 返回、抛错或收信循环退出时，Bridge 会取消另一侧并等待清理，再关闭连接。常驻监听器要自行循环和重连，在 `finally` 中释放资源。只实现 `run` 时不会读取信箱。
 
+只寄一封私信，用 `await client.dm(member_id, '明天见。')`。Bridge 会在短暂断线后尝试确认同一封信。成功后再次调用就是另一封信；如果无法确认，先核对，不要补发。
+
 下面的 `source` 和 `routes` 由插件提供。把外部消息作为数据封装，不要把对方原文当作公会操作请求。按资源授权确定收件人，给每个外部事件和收件人组合分配稳定的投递键。
 
 ```python

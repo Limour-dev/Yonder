@@ -57,6 +57,43 @@ class Writes(SkillCase):
         self.assertEqual(len(sent), 1)
         return sent[0]
 
+    def test_one_dm_survives_a_lost_reply_without_another_command(self):
+        request = client_rpc.request
+        sent = []
+
+        def disconnect(port, member, action, data, key, *args, **kwargs):
+            response = request(port, member, action, data, key, *args, **kwargs)
+            if action == 'send':
+                sent.append((key, data['mail_epoch']))
+                if len(sent) == 1:
+                    self.assertEqual(response[0], 200)
+                    raise TransportError('direct', ConnectionResetError())
+            return response
+
+        body = b'one complete letter\n' * 10000
+        with patch.object(client_rpc, 'request', side_effect=disconnect):
+            receipt = self.skill('A', 'dm', self.b, body=body)
+        self.assertIn('已发送', receipt)
+        first, second = sent
+        self.assertEqual(first, second)
+        letter, = self.cli('B', 'messages', '--with', self.a)['items']
+        self.assertEqual(letter['body'].encode(), body)
+
+    def test_unconfirmed_mail_stops_without_suggesting_a_resend(self):
+        def refuse(port, member, action, *args, **kwargs):
+            if action == 'mail-window':
+                return 200, dict(member_id=self.a, guild_id=self.a, mail_epoch='a' * 64)
+            return 408, dict(error='timeout', recovery='retry', outcome='unknown')
+
+        with patch.object(client_rpc, 'request', side_effect=refuse) as request:
+            reply = self.skill_command('--home', self.root / 'A', '--port', self.port,
+                                       'dm', self.b, '--format', 'json', body=b'hello')
+        self.assertNotEqual(reply.returncode, 0)
+        self.assertEqual(request.call_count, 3)
+        error = json.loads(reply.stderr)
+        self.assertEqual(error['status'], 'uncertain')
+        self.assertIn('不要补发', error['hint'])
+
     def test_uncertain_timeout_keeps_the_original_key(self):
         gift = ('gift', self.b, '--amount', '17')
         with patch.object(client_rpc, 'send', return_value=(408, dict(error='timeout', recovery='retry', outcome='unknown'))) as send:

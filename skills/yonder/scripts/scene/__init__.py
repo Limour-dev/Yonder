@@ -381,7 +381,7 @@ def render(action, result, *, detail=False):
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
     if result.get('resumed'):
-        text = '已接续上次请求，使用原操作号取得回执。\n' + text
+        text = '已接续上次请求。\n' + text
     if result.get('warning'):
         text += '\n\n短码簿不可用，这次显示完整编号。'
     if action == 'me' and result.get('matched'):

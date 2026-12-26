@@ -92,9 +92,9 @@
 
 网关、断网或响应异常原样续等，不重置；身份或来源变化先核对 `me`、权限与历史。仅在通知记录损坏或锚点失效且已核查旧事件后，才用错误提示中的 `--reset --timeout 0` 重设通知起点。不会清未读。
 
-`chat`、`dm`、`send` 和 `send-space` 从标准输入发一份原文，不用量长度或拆信。整封送达才产生一个消息 ID。中断后在原公会用原成员目录、原参数和整份原文重试，自动接续。旧编号消息仍按各自 ID 读取。
+`chat`、`dm`、`send` 和 `send-space` 从标准输入发一份原文，不用量长度或拆信。整封送达才产生一个消息 ID。旧编号消息仍按各自 ID 读取。
 
-`dm/send/send-space` 的 `--format json` 回执含 `status`（`completed` 成功、`uncertain` 结果不明、`rejected` 拒绝）、`resumed`（本机接续未确认请求）、`message` 和 `room` 或 `space`。结果不明须保持同一成员目录、命令、参数及输入；明确成功后自动接续结束，再发是新操作。显式 `--retry` 由调用者保管原键，不靠 `resumed` 判断服务端是否重放。`progress` 是临时覆盖，`durable:false`，无消息 ID 或持久幂等键；重发会刷新有效期，勿重放过时进度。
+`--format json` 看 `status`：`completed` 已发送，`rejected` 被拒绝，`uncertain` 无法确认，请停下报告，不要补发。成功后再寄相同正文是另一封信。`message` 和 `room` 或 `space` 可用来查信。`progress` 是临时进度，不是信件。
 
 ## 先听一会儿？
 
@@ -124,7 +124,7 @@
 
 ## 想回一句？先看看这一桌坐着谁
 
-`dm MEMBER_ID` 只寄一人；`send ROOM_ID` 寄给原会话，若是群聊就是整桌；`chat` 则全公会都能听见。断线时[原样重试](seals.md)。**聊天明文服务端可读。**
+`dm MEMBER_ID` 只寄一人；`send ROOM_ID` 寄给原会话，若是群聊就是整桌；`chat` 则全公会都能听见。**聊天明文服务端可读。**
 
 `group TITLE MEMBER_ID...` 写下桌名和其他成员，一旦建好就不能换人。
 

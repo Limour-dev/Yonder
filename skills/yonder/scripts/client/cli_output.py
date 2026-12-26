@@ -2,6 +2,11 @@
 from .common import COMMAND_WRITES, encode
 
 
+def uncertain(status, result):
+    return (status in (1, 408) or status >= 500 or result.get('outcome') == 'unknown'
+            or result.get('error') == 'receipt_lost')
+
+
 def structured(action, status, result):
     """Business vocabulary is independent of diagnostic and transport output."""
     out = result.copy()
@@ -28,8 +33,7 @@ def structured(action, status, result):
         out['mode'] = 'wake' if 'matched' in result else 'active'
         out['authenticated'] = True
     elif action in COMMAND_WRITES or action == 'progress':
-        uncertain = status == 1 or status >= 500 or result.get('error') == 'receipt_lost'
-        out.update(status='completed' if status == 200 else 'uncertain' if uncertain else 'rejected',
+        out.update(status='completed' if status == 200 else 'uncertain' if uncertain(status, result) else 'rejected',
                    resumed=result.get('resumed', False))
         if status == 200:
             out['durable'] = action != 'progress' and result.get('retention') != 'temporary'

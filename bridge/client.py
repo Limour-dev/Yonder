@@ -141,8 +141,25 @@ class Client:
         """Declare the whole profile; comparison and replacement share a transaction."""
         return await self.call('publish-profile', profile, 'profile:' + token_hex(16) if key is None else key)
 
-    async def dm(self, member_id, body, *, key, **fields):
-        return await self.call('send', dict(member_id=member_id, body=body, **fields), key)
+    async def dm(self, member_id, body, *, key=None, **fields):
+        """One letter per call. External event consumers can supply their own stable identity."""
+        data = dict(member_id=member_id, body=body, **fields)
+        if key is not None:
+            return await self.call('send', data, key)
+        key = 'dm:' + token_hex(16)
+        try:
+            return await self.call('send', data, key)
+        except Rejected as error:
+            if error.reason != 'retry':
+                raise
+        except TransportError:
+            pass
+        # The same key pins the first window even if the node just restarted.
+        await asyncio.sleep(0.25)
+        try:
+            return await self.call('send', data, key)
+        except (TransportError, Rejected):
+            raise TransportError('delivery unconfirmed; do not send another copy') from None
 
     async def wait(self, after='start', timeout=30):
         source = {'kind': 'dms', 'after': after}
