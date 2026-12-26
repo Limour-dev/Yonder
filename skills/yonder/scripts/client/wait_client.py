@@ -1,4 +1,5 @@
 """Resumable CLI notifications. Keep session credentials out of local cursors and output."""
+import argparse
 from contextlib import closing, contextmanager, suppress
 import json
 from math import ceil
@@ -8,6 +9,7 @@ from time import monotonic, sleep, time
 
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
+from .cli_refs import TypedRefs
 from .common import digest, encode, unique_fields, valid_id
 from .transport import TransportError, encrypted_request, request
 
@@ -20,14 +22,20 @@ class Damaged(ValueError):
     pass
 
 
-def command(commands):
+def command(commands, *, skill):
     parser = commands.add_parser('wait', help='wait for changes; read incoming room messages after output')
     parser.add_argument('--events-only', action='store_true', help='only notify; do not retrieve or mark room mail')
     parser.add_argument('--public', action='store_true', help='public chat')
     parser.add_argument('--reply-to', dest='reply_to_id', help='wait for replies to my message in one room')
-    for source in ('room', 'space'):
-        parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
-                            metavar=source.upper() + '_ID', help='repeatable')
+    if skill:
+        parser.set_defaults(room_ids=[], space_ids=[])
+        parser.add_argument('targets', action=TypedRefs, nargs='*', default=argparse.SUPPRESS,
+                            metavar='[⟬R2⟭|⟬S2⟭ ...]', fields=('room_ids', 'space_ids'),
+                            hint='请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 --public。')
+    else:
+        for source in ('room', 'space'):
+            parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
+                                metavar=source.upper() + '_ID', help='repeatable')
     parser.add_argument('--until-message', '--follow', action='store_true', default=False,
                         help='wait through progress in one room, up to the same deadline')
     parser.add_argument('--timeout', type=int, help='total seconds; default adaptive; 0 checks once')
@@ -371,7 +379,7 @@ def wait(session, home, scope, data, after_output=None):
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
     if data.get('until_message') and not (reads_rooms(data) and len(sources) == 1):
-        return 400, dict(error='invalid_fields', hint='--until-message requires a single ordinary --room wait')
+        return 400, dict(error='invalid_fields', hint='--until-message requires one room with mail retrieval')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -590,7 +598,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
     return status, result | receipt
 
 
-def recovery(result, data, origin, current):
+def recovery(result, data, origin, current, *, skill):
     from .brief import References
     if result.get('error') not in ('cursor_lost', 'wait_cache_damaged', 'source_changed'):
         return result
@@ -607,7 +615,7 @@ def recovery(result, data, origin, current):
             continue  # A mixed wait has no room notification position to reset.
         for ref in data[field + '_ids']:
             checks.append(f'{command} {ref}')
-            options.append(f'--{field} {ref}')
+            options.append(ref if skill else f'--{field} {ref}')
             if field == 'room':
                 checks.append(f'unread {ref} --peek')
     if data.get('reply_to_id'):

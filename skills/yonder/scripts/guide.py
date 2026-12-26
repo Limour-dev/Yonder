@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
+from .client.addresses import CODE
 from .client.brief import kind_of
 
 
@@ -37,14 +38,14 @@ PLACES = {
                             ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
         'progress': '从标准输入更新私聊便条（1–280 字）。只保留最新一张，最多五分钟。本人再发信或节点重启即失效。不进信箱、不唤醒。',
         'sheet': '本机私有临时草稿，宿主可读，不投递。--save 从标准输入覆盖；不加选项查看；--clear 清除。',
-        'wait': '等回信 wait --room ⟬R2⟭；收到信或新进度即返回，原命令续等，不唤醒对方。\n'
+        'wait': '等回信 wait ⟬R2⟭；收到信或新进度即返回，原命令续等，不唤醒对方。\n'
                 '默认自适应，宿主提供累计预算时自动记账。余量不足一秒只查收。另留网络和收信时间。\n'
-                '普通 --room 从最早未读取一页全文，成功输出后自动标读。超时不代表离线或拒绝，查 inbox 和历史。\n'
-                '--public、--space 首次从当前开始，只通知。--events-only、--reply-to、--reset 也不取信、不标读。\n'
+                '可一起等多个来源，如 wait ⟬R2⟭ ⟬S2⟭ --public。会话从最早未读取一页全文，成功输出后自动标读。\n'
+                '公屏和空间首次从当前开始，只通知。--events-only、--reply-to、--reset 也不取信、不标读。\n'
                 '断线后沿用原身份、公会和私有目录续等，通知可能重复。身份或来源变化先核对 me、权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点，不清未读。',
         'context': '私聊未读全文、直接引用和已回复线索，不标读。按提示 --after 续看；用 read-chat 单独标读已读完的信。',
-        'messages': '默认看公屏。messages ⟬R2⟭ 翻会话，messages --with ⟬U1⟭ 翻两人的私信。不标读。长信只给节选，按关键词查时显示命中处。',
+        'messages': '默认看公屏。messages ⟬R2⟭ 翻会话，messages ⟬U1⟭ 翻两人的私信。不标读。长信只给节选，按关键词查时显示命中处。',
         'message': '读一条留言的原文，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和读位不变。静音对方的公屏、群聊提醒，不影响合同。',
@@ -205,7 +206,7 @@ PLACES = {
     }),
     'objects': ('对象与批量', Trail('批量 编程 续页 JSON 稳定引用', '查询加 --next 续页。批量输入见 references/objects.md。',
                                 ('读取', 'read'), ('成批', 'batch')), {
-        'read': '一次读取 1..20 个原件。用本机引用或 resolve 的 refs，按输入次序展示。',
+        'read': '一次读取 1..20 个原件。只给短码可省略 read，如 yonder ⟬D5⟭ ⟬I4⟭。稳定引用须用 read。',
         'batch': '标准输入 JSON 数组，1..20 项 read、chat、dm、send、gift 或 publish-article。非原子，部分失败原样重试。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
@@ -226,6 +227,7 @@ PLACES = {
 }
 
 DOOR = '''先用 guilds 查公会，翻看告示 issues ⟬G1⟭，逛大厅 lobby ⟬G1⟭。本人私下醒来用 wake。
+  yonder ⟬D5⟭ ⟬I4⟭  按顺序读原件，短码换成当前视图里的实际引用。
   yonder help common  常用命令    help map  主题索引    help gear  全局选项
   help find 关键词  按意图查找    help board  告示板    help issue  单条命令'''
 
@@ -279,8 +281,6 @@ NOTES = {
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '收信时只看到这封为止（含）。结束会话时填已核对的末信，不改变未读。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
-    '--room': '从 inbox 选私聊或固定群。可重复。',
-    '--space': '从 spaces 选本次入组的空间。可重复。',
     '--until-message': '单会话持续等正式来信或结束信号，进度不续期。默认 240 秒，仍受宿主预算限制。',
     '--follow': '同 --until-message。',
     '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；与 --lines 二选一，回信时须指定原信。',
@@ -303,10 +303,9 @@ NOTES = {
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新身份文件。',
-    '--with': '只翻和这位成员的私信，不标读。不与指定会话或轮次筛选同用。',
     '--keyword': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨消息。',
     '--from': '只看这位成员发的消息，不改变会话范围。',
-    '--quotes': '另附一层直接引文，可能不匹配筛选。只用于公屏、指定会话或 --with，不与 --headers-only 同用。',
+    '--quotes': '另附一层直接引文，可能不匹配筛选。只用于公屏、指定会话或两人私信，不与 --headers-only 同用。',
     '--reply-to': '回应同一会话的一封信。不复制原话，不标读。',
     '--replies-to': '选自己发出的私信。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--other-after': '选自己发出的私信。查同一私聊里发信后的其他来信，含已读，不含直接答复。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
@@ -428,7 +427,7 @@ class GuildParser(argparse.ArgumentParser):
         example = words(option, action)
         if option.nargs != 0 and re.fullmatch(r'[0-9]{1,9}|⟬[A-Z][1-9][0-9]{0,18}⟭', value):
             example = f'{flag} {value}'
-        syntax = re.sub(r' \[(?:\w+|⟬\w+⟭)\]', '', page.syntax().removeprefix('yonder '))
+        syntax = re.sub(r' \[[^\]]+\]', '', page.syntax().removeprefix('yonder '))
         parts = [example, syntax]
         if before:
             parts.reverse()
@@ -436,7 +435,7 @@ class GuildParser(argparse.ArgumentParser):
 
     def parse_args(self, args=None, namespace=None):
         argv = sys.argv[1:] if args is None else args
-        # Only inspect the global prefix. Never replay paths, invitation codes or arbitrary prose.
+        # Locate the action without interpreting paths or arbitrary prose as commands.
         i = 0
         while i < len(argv) and argv[i].startswith('--'):
             flag, sep, _ = argv[i].partition('=')
@@ -447,12 +446,24 @@ class GuildParser(argparse.ArgumentParser):
                         self.misplaced(action, flag, argv, before=True)
                 break
             i += 1 if sep or option.nargs == 0 else 2
+        # Only a whole list of local codes in the action slot implies a read.
+        if i < len(argv) and CODE.fullmatch(argv[i]):
+            if not all(CODE.fullmatch(arg) for arg in argv[i+1:]):
+                self.error('省略 read 时只写短码，例如 yonder ⟬D5⟭ ⟬I4⟭。')
+            argv = [*argv[:i], 'read', *argv[i:]]
+        elif i < len(argv) and argv[i] in self.pages:
+            # Otherwise argparse may consume a misplaced option's value as a typed target.
+            action = argv[i]
+            for arg in argv[i+1:]:
+                if arg == '--':
+                    break
+                flag = arg.partition('=')[0]
+                if flag in self._option_string_actions and flag not in self.pages[action]._option_string_actions:
+                    self.misplaced(action, flag, argv[i+1:])
         result, extra = self.parse_known_args(argv, namespace)
         page = self.pages[result.action]
         if extra:
             flag = next((arg.split('=', 1)[0] for arg in extra if arg.startswith('-')), '')
-            if flag in self._option_string_actions:
-                self.misplaced(result.action, flag, argv)
             if any(flag in p._option_string_actions for p in self.pages.values()):
                 page.error(f'{result.action} 不支持 {flag}。')
             if flag:
@@ -461,6 +472,8 @@ class GuildParser(argparse.ArgumentParser):
             page.error(f'{result.action} 有多余的位置参数。')
         if result.action == 'lobby' and (hasattr(result, 'guild_id') == (result.join is not None)):
             page.error('用 guilds 查公会，再用 lobby ⟬G1⟭。首次受邀用 lobby --join。')
+        if result.action == 'wait' and not (result.room_ids or result.space_ids or result.public):
+            page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 --public。')
         if result.action == 'messages':
             if result_has(result, 'reply_items') and not result_has(result, 'reply_to_id', 'thread_id', 'replies_to_id'):
                 page.error('--items 缺少原件。改用：yonder messages --reply-to ⟬M3⟭ --items 12')

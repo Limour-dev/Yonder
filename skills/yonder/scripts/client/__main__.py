@@ -50,7 +50,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands, skill=skill)
     cli_social.conversations(commands, skill=skill)
-    wait_client.command(commands)
+    wait_client.command(commands, skill=skill)
     relay_client.command(commands)
     cli_social.publishing(commands)
     cli_member.economy(commands, skill=skill)
@@ -480,7 +480,7 @@ def execute(data, view, after_output, text_output, resources):
         callbacks = [] if after_output is None else after_output
         status, result = wait_client.wait(session, home, scope, data, callbacks)
         if status != 200:
-            return status, wait_client.recovery(result, data, target.origin, current_origin)
+            return status, wait_client.recovery(result, data, target.origin, current_origin, skill=business)
         if wait_client.reads_rooms(data):
             for event in result['events']:
                 if event['kind'] not in ('dm', 'group'):

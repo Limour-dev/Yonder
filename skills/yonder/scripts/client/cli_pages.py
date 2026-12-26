@@ -7,7 +7,7 @@ import json
 
 from .api_generated import PAGE_LIMIT
 from .brief import private_database
-from .cli_refs import object_arg, promise_refs
+from .cli_refs import TypedRefs, object_arg, promise_refs
 from .common import ARTICLE_RELATIONS, DISCUSSION, encode
 
 
@@ -188,9 +188,14 @@ def pages(commands, *, skill=False):
                               help='list IDs, senders, times, labels and reply links without reading message bodies')
             target = page.add_mutually_exclusive_group()
             target.add_argument('--thread', dest='thread_id', default=argparse.SUPPRESS, help='all replies in this thread')
-            target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
-            target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
-                                help='my existing DM with this member ID; does not mark read')
+            if skill:
+                target.add_argument('targets', action=TypedRefs, nargs='?', default=argparse.SUPPRESS,
+                                    metavar='⟬R2⟭|⟬U1⟭', fields=('room_id', 'member_id'),
+                                    hint='请指定会话 ⟬R2⟭ 或成员 ⟬U1⟭。')
+            else:
+                target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+                target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
+                                    help='my existing DM with this member ID; does not mark read')
             target.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                                 help='headers only: direct replies from the other party to a DM I sent')
             target.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

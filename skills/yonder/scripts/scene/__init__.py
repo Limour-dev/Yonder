@@ -320,7 +320,7 @@ def lines(action, r):
             if r.get('remaining_seconds') == 0:
                 yield '本轮预算不足一秒，只查收；下次醒来可继续。'
             if r.get('room_id') and r.get('remaining_seconds', 1):
-                yield f"续等 wait --room {r['room_id']}"
+                yield f"续等 wait {r['room_id']}"
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
             yield '  新建位置：' + '、'.join(labels) + '。'
@@ -454,6 +454,9 @@ def render(action, result, *, detail=False):
         return '\n'.join([f"{action} · {inline(result['error'])}",
                           *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])
     if action in ('read', 'batch'):
+        if action == 'read' and len(result['items']) == 1:
+            entry, = result['items']
+            return render(entry.get('command', action), entry['result'])
         parts = []
         for entry in result['items']:
             name = entry.get('command', entry['action'])
@@ -465,7 +468,9 @@ def render(action, result, *, detail=False):
             else:
                 parts.append(render(name, item))
         if result['failed']:
-            if any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
+            if action == 'read':
+                parts.append('未读到的原件，请按各项提示核对。')
+            elif any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
                 parts.append('有信件的原回执无法核实，请先与对方核对，不要自动补发。')
             else:
                 parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')

@@ -118,7 +118,7 @@ class Objects(SkillCase):
                 self.assertNotIn('There', skill('issues', first_code))
                 issue = re.search(r'⟬I\d+⟭', public)[0]
                 self.assertIn(local, skill('issue', issue))
-                self.assertIn('There', skill('read', local, issue))
+                self.assertIn('There', skill(local, issue))
                 skill('comment-issue', issue, body=b'progress')
                 self.assertIn('progress', skill('issue-comments', issue))
                 letter = skill('dm', peer, body=local.encode())

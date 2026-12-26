@@ -172,9 +172,10 @@ class Waiting(SerialClientCase):
 
     def test_skill_guides_async_contact_through_a_quiet_poll(self):
         sent = subprocess.check_output(self.skill('dm', self.C), input=b'Can you help?', cwd=self.root).decode()
-        self.assertRegex(sent, r'wait --room ⟬\S+')
+        code = sent.split('wait ')[1].split()[0]
+        self.assertRegex(code, r'^⟬R\d+⟭$')
         self.assertNotIn('--timeout 180', sent)
-        quiet = subprocess.check_output(self.skill('wait', '--room', self.room, '--timeout', '0'), cwd=self.root).decode()
+        quiet = subprocess.check_output(self.skill('wait', code, '--timeout', '0'), cwd=self.root).decode()
         self.assertIn('正常超时', quiet)
         self.assertIn('不代表对方离线', quiet)
         self.assertIn('inbox', quiet)
@@ -260,7 +261,7 @@ class Waiting(SerialClientCase):
         self.assertEqual((hit['message_id'], hit['body']), (sent['result']['message_id'], body))
         preview = self.cli('B', '--brief', 'unread', group, '--peek')
         self.assertIn('ending', str(preview))
-        text = subprocess.check_output(self.skill('wait', '--room', group, '--timeout', '0'), cwd=self.root).decode()
+        text = subprocess.check_output(self.skill('wait', preview['room']['room_id'], '--timeout', '0'), cwd=self.root).decode()
         self.assertIn('ending', text)
         self.assertIn('自动标读', text)
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])

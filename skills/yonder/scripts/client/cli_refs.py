@@ -23,14 +23,21 @@ class TypedRefs(argparse.Action):
         super().__init__(option_strings, dest, **kwargs)
 
     def __call__(self, parser, namespace, values, option_string=None):
+        bound = {}
+        if isinstance(values, str):
+            values = [values]
         for value in values:
             match = CODE.fullmatch(value) or STABLE.fullmatch(value) or SITE_REF.fullmatch(value)
             field = self.fields.get(match[1]) if match else None
             if not field:
                 parser.error(self.hint)
-            if hasattr(namespace, field):
+            if field.endswith('_ids'):
+                bound.setdefault(field, []).append(value)
+            elif field in bound:
                 parser.error('同一种引用只能指定一次。')
-            setattr(namespace, field, value)
+            else:
+                bound[field] = value
+        vars(namespace).update(bound)
 
 
 class PromiseRefs(TypedRefs):

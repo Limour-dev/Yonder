@@ -58,6 +58,19 @@ class Guide(unittest.TestCase):
         self.assertIn('--personal', self.guide.visit('promises'))
         self.assertIn('restrictions [⟬X2⟭]', self.guide.visit('restrictions'))
 
+    def test_short_codes_as_originals_and_sources(self):
+        parse = self.guide.parse_args
+        codes = ['⟬D5⟭', '⟬I4⟭']
+        self.assertEqual(parse(['--home', '⟬U1⟭', *codes]), parse(['--home', '⟬U1⟭', 'read', *codes]))
+        self.assertEqual(parse(['search', '⟬D5⟭']).action, 'search')
+        wait = parse('wait ⟬R2⟭ ⟬S3⟭ ⟬R4⟭ --public'.split())
+        self.assertEqual((wait.room_ids, wait.space_ids, wait.public), (['⟬R2⟭', '⟬R4⟭'], ['⟬S3⟭'], True))
+        self.assertEqual(parse(['wait', '--public']).room_ids, [])
+        for command in ('⟬D5⟭ send ⟬M3⟭', '⟬D5⟭ ⟬I0⟭', 'wait', 'wait ⟬U1⟭',
+                        'messages ⟬M3⟭', 'messages ⟬U1⟭ --thread ⟬M3⟭'):
+            with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                parse(command.split())
+
     def test_typed_references(self):
         args = self.guide.parse_args('send ⟬M3⟭ ⟬R2⟭ --read ⟬M5⟭ --ref ⟬M6⟭'.split())
         self.assertEqual((args.room_id, args.reply_to_id, args.message_ids, args.ref),
@@ -91,4 +104,4 @@ class Guide(unittest.TestCase):
             self.assertNotIn('--timeout 180', page)
             self.assertIn('预算', page)
             self.assertIn('续等', page)
-        self.assertIsNone(self.guide.parse_args(['wait', '--room', '@A']).timeout)
+        self.assertIsNone(self.guide.parse_args(['wait', '⟬R2⟭']).timeout)

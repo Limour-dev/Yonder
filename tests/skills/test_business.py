@@ -134,7 +134,7 @@ class Business(SkillCase):
         room = sent['room']
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         self.cli('B', 'progress', inbox, body=b'checking')
-        progress = call('wait', '--room', room, '--timeout', '0')
+        progress = call('wait', room, '--timeout', '0')
         self.assertEqual(progress['text'], 'checking')
         self.assertNotIn('progress', progress)
         self.assertIsNone(progress['remaining_ms'])
@@ -146,7 +146,7 @@ class Business(SkillCase):
         self.assertEqual(wake['chat']['pending_dms'][0]['room_id'], room)
         context = call('context', room)['context']
         self.assertEqual([m['body'] for m in context['items'] if m['unread']], ['answer'])
-        received = call('wait', '--room', room, '--timeout', '0')
+        received = call('wait', room, '--timeout', '0')
         event, = received['events']
         item, = event['mail']['items']
         self.assertEqual((item['body'], item['message_id']), ('answer', received['message']))
@@ -175,11 +175,14 @@ class Business(SkillCase):
         self.assertEqual(reply['body'], issue)
 
     def test_json_respects_reading_scope_and_continuation(self):
-        first = self.cli('B', 'dm', self.a, body=b'earlier')
+        first = self.cli('B', '--brief', 'dm', self.a, body=b'earlier')
         body = b'# Part\n- first\n# More\n- second\n' + b'.' * 800
         self.cli('B', 'send', first['room_id'], body=body)
         query = ('messages', first['room_id'], '--limit', '1')
         page = json.loads(self.view(*query, '--format', 'json'))
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        self.assertEqual(json.loads(self.view('messages', peer, '--limit', '1', '--format', 'json')), page)
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.assertTrue(page['has_more'])
         self.assertNotIn('next_before', page)
         item, = page['items']
@@ -305,7 +308,7 @@ class Business(SkillCase):
                         body=b'Final report updated: Beta confirmed, cause unknown.')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.assertIn('回看话题 messages --thread ⟬M', end)
-        self.assertNotIn('wait --room', end)
+        self.assertNotIn('wait ⟬R', end)
         self.assertIn('正式消息 5 封', end)
         article = self.view('publish-article', 'Public', body=b'Authorized summary')
         book = re.search(r'⟬D[1-9][0-9]*⟭', article)[0]
@@ -378,7 +381,7 @@ class Business(SkillCase):
             mid = re.search(r'⟬M[1-9][0-9]*⟭', peek)[0]
             self.assertIn(incoming, self.view('resolve', mid))
             if n % 2:
-                waiting = self.view('wait', '--room', code, '--timeout', '0')
+                waiting = self.view('wait', code, '--timeout', '0')
                 self.assertIn(question, waiting)
                 self.assertIn('自动标读', waiting)
                 self.assertLess(len(waiting) - len(question), 200)
@@ -437,8 +440,8 @@ class Business(SkillCase):
         self.assertLess(profile.index('至少留 3 分钟'), profile.index('查公开资料'))
 
     def test_wait_shows_only_known_budget(self):
-        room = self.cli('A', 'dm', self.b, body=b'hello')['room_id']
-        command = ('wait', '--room', room, '--timeout', '0')
+        room = self.cli('A', '--brief', 'dm', self.b, body=b'hello')['room_id']
+        command = ('wait', room, '--timeout', '0')
         with patch.dict(os.environ):
             os.environ.pop('YONDER_WAIT_BUDGET', None)
             self.assertNotIn('剩余预算', self.view(*command))
@@ -459,13 +462,14 @@ class Business(SkillCase):
         self.view('send', last, body=b'answered')
         text = self.view('context', room)
         self.assertIn('勿重复回复', text)
-        wait = ('wait', '--room', room, '--timeout', '0')
+        code = re.search(r'⟬R\d+⟭', text)[0]
+        wait = ('wait', code, '--timeout', '0')
         self.view(*wait, '--events-only')
         with closing(sqlite3.connect(self.home / 'wait.sqlite3')) as db, db:
             db.execute("UPDATE cursors SET position='broken'")
         error = self.view(*wait, '--events-only', failed=True)
         self.assertIn('wait_cache_damaged', error)
-        self.assertIn('--reset', error)
+        self.assertIn(f'wait {code} --reset --timeout 0', error)
         self.assertNotIn(room, error)
         self.view(*wait, '--reset')
         text = self.view('unread', room)
@@ -489,14 +493,15 @@ class Business(SkillCase):
     def test_typed_board_original(self):
         self.cli('B', 'post-issue', 'review', body=b'all clauses')
         code = re.search(r'⟬I[1-9][0-9]*⟭', self.view('issues', self.guild_code))[0]
-        self.assertIn('all clauses', self.view('read', code))
-        self.assertIn('all clauses', self.view('issue', code))
+        original = self.view('issue', code)
+        self.assertIn('all clauses', original)
+        self.assertEqual(self.view(code), original)
 
     def test_failed_presentation(self):
         first = self.cli('B', '--brief', 'dm', self.a, body=b'original')
         room = first['room_id']
         with patch('skills.yonder.scripts.client.cli_output.structured', side_effect=RuntimeError):
-            error = json.loads(self.view('wait', '--room', room, '--timeout', '0', '--format', 'json', failed=True))
+            error = json.loads(self.view('wait', room, '--timeout', '0', '--format', 'json', failed=True))
             self.assertEqual(error['kind'], 'error')
         with patch.object(scene, 'lines', side_effect=RuntimeError):
             self.assertIn('未完整展示', self.view('unread', room, failed=True))

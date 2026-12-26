@@ -114,7 +114,7 @@ def inbox(r):
         elif item.get('notification_message_id'):
             yield f"  本机仅通知至 {item['notification_message_id']}（不标读）"
         if item['kind'] == 'dm':
-            yield f"  查重 context {item['room_id']}　续等 wait --room {item['room_id']}"
+            yield f"  查重 context {item['room_id']}　续等 wait {item['room_id']}"
         if item['unread']:
             verb = '拆信' if item['kind'] == 'dm' else '听下文'
             yield f"  {verb} unread {item['room_id']}"
@@ -304,7 +304,7 @@ def chat_receipt(action, r):
         elif r.get('newer_mail'):
             yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 context {code}'
         elif code != 'public':
-            yield f'wait --room {code} --until-message　progress {code}'
+            yield f'wait {code} --until-message　progress {code}'
         return
     if action == 'read-chat':
         yield f"{r['room_id']} · 指定来信已标读。"
