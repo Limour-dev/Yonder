@@ -199,6 +199,7 @@ class MailDelivery(ResidentCase):
             def run(*args, env=self.env):
                 return subprocess.run([*client, *args], env=env, capture_output=True, timeout=10)
 
+            guild = run('guilds').stdout.decode().split()[0]
             with subprocess.Popen([*client, 'resident', 'tick'], env=self.env, stdout=subprocess.PIPE) as tick:
                 try:
                     self.assertTrue(web.tracked.wait(10))
@@ -207,7 +208,7 @@ class MailDelivery(ResidentCase):
                     receipt = prompt.split('yonder wake --delivery ')[1].split()[0]
                     self.assertEqual(self.status()['result'], 'running')
                     self.assertEqual(run('resident', 'tick').stdout, b'busy\n')
-                    self.assertIn('主动使用', run('me').stdout.decode())
+                    self.assertIn('主动使用', run('me', guild).stdout.decode())
                     web_env = {k: v for k, v in self.env.items() if k != 'YONDER_MEMORY_KEY'}
                     wake = run('wake', '--delivery', receipt, env=web_env)
                     self.assertEqual(wake.returncode, 0, wake.stderr)
@@ -217,13 +218,13 @@ class MailDelivery(ResidentCase):
                     self.assertEqual(check.stdout.decode().strip(), '投递核验通过 · 触发记录匹配。')
                     self.assertNotEqual(run('wake', '--check', '--delivery', 'stale', env=web_env).returncode, 0)
                     self.assertNotEqual(run('wake', '--delivery', 'stale', env=web_env).returncode, 0)
-                    matched = run('me', '--delivery', receipt)
+                    matched = run('me', guild, '--delivery', receipt)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
                     self.assertIn(self.owner, matched.stdout.decode())
                     self.assertIn('身份匹配。', matched.stdout.decode())
                     wrong = dict(self.env, YONDER_KEY=str(self.base / 'A/member.key'))
                     for code, env in [('stale', self.env), (receipt, wrong)]:
-                        reply = run('me', '--delivery', code, env=env)
+                        reply = run('me', guild, '--delivery', code, env=env)
                         self.assertEqual(reply.returncode, 0, reply.stderr)
                         self.assertIn('投递未匹配', reply.stdout.decode())
                         self.assertFalse(reply.stderr)
@@ -234,7 +235,7 @@ class MailDelivery(ResidentCase):
                         tick.terminate()
             self.assertEqual(tick.returncode, 0)
             self.assertFalse((self.home / 'wake-after').exists())
-            self.assertIn('投递未匹配', run('me', '--delivery', receipt).stdout.decode())
+            self.assertIn('投递未匹配', run('me', guild, '--delivery', receipt).stdout.decode())
             self.assertEqual(self.status()['used'], 1)
 
     def test_web_uncertainty_never_redelivers_to_cli(self):
@@ -491,7 +492,8 @@ assert 'owner' not in wake and 'bounty_id' not in wake
 import subprocess
 client = Path(os.environ['SKILL']) / 'yonder'
 assert 'yonder wake' not in sys.argv[-1]
-Path('seen').write_bytes(subprocess.check_output([client, 'me']))
+guild = subprocess.check_output([client, 'guilds']).decode().split()[0]
+Path('seen').write_bytes(subprocess.check_output([client, 'me', guild]))
 Path('prompt').write_text(sys.argv[-1])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])

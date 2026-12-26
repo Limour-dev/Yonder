@@ -12,6 +12,12 @@ class Guide(unittest.TestCase):
     def setUpClass(cls):
         cls.guide = build_parser(skill=True, parser_class=GuildParser)
 
+    def test_explicit_destinations_even_with_one_identity(self):
+        for action in ('me', 'lobby', 'issues', 'wallet', 'inbox', 'post-issue Title', 'lobby ⟬G1⟭ --join'):
+            with self.subTest(action=action), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.guide.parse_args(action.split())
+        self.assertEqual(self.guide.parse_args(['lobby', '--join']).join, '')
+
     def test_option_diagnostics(self):
         for argv, hint in [('messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
                            ('messages --limit', '--limit 缺少参数值'), ('messages --limit 21', '1–20'),
@@ -46,7 +52,7 @@ class Guide(unittest.TestCase):
             self.assertNotRegex(text, r'--(?:full|detail|raw|verbose|json)\b', path)
 
     def test_posting_and_restriction_options(self):
-        self.assertIn('--space-id', self.guide.visit('post-issue'))
+        self.assertIn('post-issue ⟬G1⟭|⟬S2⟭ TITLE', self.guide.visit('post-issue'))
         self.assertIn('--field', self.guide.visit('fill-clause'))
         self.assertIn('--personal', self.guide.visit('promises'))
         self.assertIn('--ruling-id ⟬X2⟭', self.guide.visit('restrictions'))

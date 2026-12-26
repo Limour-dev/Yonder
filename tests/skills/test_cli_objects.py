@@ -3,6 +3,7 @@ import json
 import hashlib
 import os
 import sys
+import re
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
@@ -70,6 +71,67 @@ class Objects(SkillCase):
                     status, result = run(args | {'refs': [article]})
                     self.assertEqual(result['items'][0]['result']['error'], 'wrong_reference_origin')
                     self.assertEqual([c.args[4] for c in calls.call_args_list], ['me'])
+        finally:
+            self.stop()
+            self.server, self.port = previous
+
+    def test_skill_destinations_across_two_guilds(self):
+        def skill(*args, body=b'', error=None):
+            reply = self.skill_command(*args, body=body)
+            if error:
+                self.assertNotEqual(reply.returncode, 0)
+                self.assertIn(error, reply.stderr.decode())
+            else:
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+                return reply.stdout.decode()
+
+        first = self.cli('A', 'me')
+        local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
+        previous = self.server, self.port
+        other = self.root / 'other'
+        self.server_command('init', other, '--grant', '1000')
+        self.start(other)
+        try:
+            second = self.cli('C', 'join', 'C', other / 'root.invite')
+            self.cli('C', 'invite', self.root / 'other.invite')
+            peer = self.cli('D', '--brief', 'join', 'D', self.root / 'other.invite')['member_id']
+            space = self.cli('C', '--brief', 'create-space', 'study')['space_id']
+            second_code = self.cli('C', 'guilds')['guilds'][0]
+            self.port = previous[1]
+            first_code = self.cli('A', 'guilds')['guilds'][0]
+            keys = {me['node_id'] + ':' + me['guild_id']: str(self.root / who / 'member.key')
+                    for me, who in [(first, 'A'), (second, 'C')]}
+            with patch.dict(os.environ, YONDER_HOME=str(self.home), YONDER_READ_KEYS=json.dumps(keys)):
+                skill('post-issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
+            with patch.dict(os.environ, YONDER_HOME=str(self.root / 'empty'), YONDER_GUILD_KEYS=json.dumps(keys)):
+                halls = skill('guilds')
+                for code in first_code, second_code:
+                    self.assertIn(code, halls)
+                    self.assertIn(code, skill('lobby', code))
+                self.assertIn(second['member_id'], skill('me', second_code))
+                skill('post-issue', space, 'Private', body=b'space')
+                skill('post-issue', second_code, 'There', body=local.encode())
+                self.assertIn('Private', skill('issues', space))
+                public = skill('issues', second_code)
+                self.assertNotIn('Private', public)
+                self.assertIn('There', public)
+                self.assertNotIn('There', skill('issues', first_code))
+                issue = re.search(r'⟬I\d+⟭', public)[0]
+                self.assertIn(local, skill('issue', issue))
+                self.assertIn('There', skill('read', local, issue))
+                skill('comment-issue', issue, body=b'progress')
+                self.assertIn('progress', skill('issue-comments', issue))
+                letter = skill('dm', peer, body=local.encode())
+                room = re.search(r'⟬R\d+⟭', letter)[0]
+                self.assertIn(room, skill('inbox', second_code))
+                self.assertNotIn(room, skill('inbox', first_code))
+                skill('send', room, body=b'follow up')
+                skill('context', room)
+                skill('dm', peer, '--ref', local, body=b'no', error='wrong_reference_origin')
+                skill('wallet', issue, error='wrong_reference_type')
+                skill('post-issue', local, 'Wrong', body=b'no', error='wrong_reference_type')
+                with patch.dict(os.environ, YONDER_GUILD_KEYS=json.dumps(dict.fromkeys(keys, str(self.home / 'member.key')))):
+                    skill('comment-issue', issue, body=b'no', error='wrong_reference_origin')
         finally:
             self.stop()
             self.server, self.port = previous

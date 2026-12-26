@@ -32,6 +32,7 @@ class WrongOrigin(ValueError):
 
 # A role is not a type: the same member can publish, send and receive.
 ROLES = {
+    'G': 'guild',
     'U': 'member sender author actor recipient invited_by reviewer reporter issuer agent '
          'name successor invitee proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
@@ -72,20 +73,22 @@ class Address(NamedTuple):
         if not match or not all(map(valid_id, match.groups()[1:])):
             raise UnknownReference
         kind, node, guild, target = match.groups()
+        if kind == 'G' and target != guild:
+            raise UnknownReference
         return cls(int(node, 16), int(guild, 16), kind, int(target, 16))
 
-
 BOOK, OWNER = 'references.sqlite3', 'references.owner'
-SCHEMA = f'''CREATE TABLE refs (
+REFS = f'''CREATE TABLE refs (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     node_id INTEGER NOT NULL CHECK(node_id > 0),
     guild_id INTEGER NOT NULL CHECK(guild_id > 0),
     kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{KINDS}',kind)>0),
     object_id INTEGER NOT NULL CHECK(object_id > 0),
     UNIQUE(node_id, guild_id, kind, object_id)
-) STRICT;
-CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
-CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'permanent address'); END;
+) STRICT'''
+GUARDS = [f"CREATE TRIGGER {name} BEFORE {op} ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END"
+          for name, op in [('fixed', 'UPDATE'), ('permanent', 'DELETE')]]
+SCHEMA = ';\n'.join([REFS, *GUARDS]) + ''';
 CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
 CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
@@ -143,6 +146,22 @@ def begin(db, *, writing=False):
         raise OSError('mismatched or rolled-back address book')
 
 
+def allow_guilds(db):
+    # Older books constrained kind to a closed alphabet. Widen it under the
+    # same writer lock as allocation, keeping every number and both guards.
+    sql, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
+    if sql == REFS:
+        return
+    if sql != REFS.replace(KINDS, KINDS.removeprefix('G')):
+        raise OSError('unrecognized address book')
+    db.execute('ALTER TABLE refs RENAME TO old_refs')
+    db.execute(REFS)
+    db.execute('INSERT INTO refs SELECT * FROM old_refs ORDER BY number')
+    db.execute('DROP TABLE old_refs')
+    for guard in GUARDS:
+        db.execute(guard)
+
+
 class AddressBook:
     @contextmanager
     def database(self, *, create=False):
@@ -175,6 +194,8 @@ class AddressBook:
                 row = db.execute('SELECT node_id,guild_id,kind,object_id FROM refs WHERE number=?', (number,)).fetchone()
                 if not row or row[2] != code[1] or min(row[0], row[1], row[3]) <= 0:
                     raise UnknownReference
+                if row[2] == 'G' and row[1] != row[3]:
+                    raise UnknownReference
                 result[code] = Address(*row)
         return result
 
@@ -188,7 +209,11 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
+                    if any(address.kind == 'G' for address in missing):
+                        allow_guilds(db)
                 for address in list(missing):
+                    if address.kind == 'G' and address.guild != address.object_id:
+                        raise UnknownReference
                     row = db.execute('''SELECT number FROM refs WHERE node_id=? AND guild_id=?
                                         AND kind=? AND object_id=?''', address).fetchone()
                     if row:

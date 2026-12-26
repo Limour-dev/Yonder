@@ -88,7 +88,7 @@ def history(r):
         if item.get('counterparty_id'):
             yield f"    另一方 {item['counterparty_id']}"
     yield '\n承诺付款 history --payments'
-    yield '钱袋 wallet　回大厅 lobby'
+    yield '公会列表 guilds'
 
 
 def entries(record, indent='  '):

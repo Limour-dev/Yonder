@@ -23,6 +23,10 @@ class Business(SkillCase):
         self.calls = []
         self.enterContext(patch.object(scene, 'record_lines', side_effect=AssertionError('diagnostic view')))
 
+    @property
+    def guild_code(self):
+        return re.search(r'⟬G\d+⟭', self.view('guilds'))[0]
+
     def view(self, *args, body=b'', failed=False):
         reply = self.skill_command('--home', self.home, '--port', self.port, *args, body=body)
         self.calls.append(reply.args)
@@ -58,9 +62,10 @@ class Business(SkillCase):
             self.assertRegex(text, pattern)
             return re.search(pattern, text)[0]
 
-        owner = code('U', self.view('me'))
-        issue = code('I', self.view('post-issue', 'Index', body=b'Compare two methods'))
-        self.assertIn(f'issue {issue}', self.view('lobby'))
+        guild = self.guild_code
+        owner = code('U', self.view('me', guild))
+        issue = code('I', self.view('post-issue', guild, 'Index', body=b'Compare two methods'))
+        self.assertIn(f'issue {issue}', self.view('lobby', guild))
         revision = code('E', self.view('issue', issue))
         self.view('edit-issue', issue, revision, 'Index', body=b'Compare three methods')
         form = code('H', self.view('create-clause', 'Research', 'Compare {count} methods'))
@@ -70,7 +75,7 @@ class Business(SkillCase):
         form = code('H', self.view('clauses'))
         edition = code('E', self.view('clause', form))
         work = code('V', self.view('make-promise', 'Compare three methods', '--clause', form, edition,
-                                   '--issue-id', code('I', self.view('issues'))))
+                                   '--issue-id', code('I', self.view('issues', guild))))
         delivery = code('E', self.view('fulfil-promise', work, body=b'Results'))
         self.home = self.root / 'A'
         text = self.view('promises', '--issue-id', issue)
@@ -113,12 +118,12 @@ class Business(SkillCase):
         def call(*args, body=b''):
             return json.loads(self.view(*args, '--format', 'json', body=body))
 
-        me = call('me')
+        me = call('me', self.guild_code)
         self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name', 'dm_retention'})
         self.assertEqual(me['mode'], 'active')
-        self.assertIn('credential_id', call('me', '--account'))
+        self.assertIn('credential_id', call('me', self.guild_code, '--account'))
         with patch.dict(os.environ, YONDER_EXPECTED_OWNER='wrong'):
-            self.assertFalse(call('me')['matched'])
+            self.assertFalse(call('me', self.guild_code)['matched'])
 
         sent = call('dm', self.b, body=b'question')
         self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
@@ -305,12 +310,13 @@ class Business(SkillCase):
         home = self.root / '.yonder'
         home.mkdir(mode=0o700)
         (self.home / 'member.key').rename(home / 'member.key')
-        with chdir(self.root), patch.dict(os.environ, clear=True):
-            reply = self.skill_command('me')
+        with chdir(self.root), patch.dict(os.environ, HOME=str(self.root), clear=True):
+            guild = self.skill_command('guilds').stdout.decode().split()[0]
+            reply = self.skill_command('me', guild)
             self.assertEqual(reply.returncode, 0, reply.stderr)
             self.assertIn(self.a, reply.stdout.decode())
             self.assertTrue((home / 'member.owner').is_file())
-            self.assertEqual(self.skill_command('wallet').returncode, 0)
+            self.assertEqual(self.skill_command('wallet', guild).returncode, 0)
 
     def test_timer_delivery(self):
         self.cli('B', 'dm', self.a, body=b'wake up')
@@ -319,16 +325,16 @@ class Business(SkillCase):
         trigger.write_text(json.dumps(dict(owner=f"{me['guild_id']}:{self.a}", source='timer')))
         record = json.loads(trigger.read_text())
         self.assertEqual(record['source'], 'timer')
-        self.assertIn(record['owner'], self.view('me'))
-        account = self.view('me', '--account')
+        self.assertIn(record['owner'], self.view('me', self.guild_code))
+        account = self.view('me', self.guild_code, '--account')
         self.assertIn('凭证', account)
         with patch.dict(os.environ, YONDER_EXPECTED_OWNER=record['owner']):
-            self.assertIn('身份匹配。', self.view('me'))
-            self.assertIn('身份匹配。', self.view('me', '--account'))
+            self.assertIn('身份匹配。', self.view('me', self.guild_code))
+            self.assertIn('身份匹配。', self.view('me', self.guild_code, '--account'))
         for wrong in (f"{me['guild_id']}:{self.b}", f'{self.b}:{self.a}', ''):
             with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
-                self.assertIn('投递未匹配', self.view('me'))
-                self.assertIn('投递未匹配', self.view('me', '--account'))
+                self.assertIn('投递未匹配', self.view('me', self.guild_code))
+                self.assertIn('投递未匹配', self.view('me', self.guild_code, '--account'))
         paths = MemberPaths.select(None, str(self.home / 'member.key'))
         with patch.dict(os.environ, YONDER_PORT=self.port):
             delivery = harness.delivery_snapshot(paths, dict(owner=record['owner'], pass_env=['YONDER_PORT']), None)
@@ -344,8 +350,8 @@ class Business(SkillCase):
         self.cli('A', 'unread', room)
         history = '热榜：' + '旧资料' * 600 + '全文末尾'
         anchor = self.cli('A', 'send', room, body=history.encode())['message_id']
-        code = re.search(r'⟬R[1-9][0-9]*⟭', self.view('inbox'))[0]
-        self.view('me')
+        code = re.search(r'⟬R[1-9][0-9]*⟭', self.view('inbox', self.guild_code))[0]
+        self.view('me', self.guild_code)
         for n in range(5):
             question = f'第{n+1}问：' + '公开来源' * 180 + '原文结束'
             incoming = self.cli('B', 'send', room, '--reply-to', anchor, body=question.encode())['message_id']
@@ -461,7 +467,7 @@ class Business(SkillCase):
 
 
     def test_originals(self):
-        self.assertIn('告示板', self.view('lobby'))
+        self.assertIn('告示板', self.view('lobby', self.guild_code))
         work = self.cli('A', 'make-promise', 'proof')['promise_id']
         body = '正文' * 500
         self.view('fulfil-promise', work, body=body.encode())
@@ -475,7 +481,7 @@ class Business(SkillCase):
 
     def test_typed_board_original(self):
         self.cli('B', 'post-issue', 'review', body=b'all clauses')
-        code = re.search(r'⟬I[1-9][0-9]*⟭', self.view('issues'))[0]
+        code = re.search(r'⟬I[1-9][0-9]*⟭', self.view('issues', self.guild_code))[0]
         self.assertIn('all clauses', self.view('read', code))
         self.assertIn('all clauses', self.view('issue', code))
 

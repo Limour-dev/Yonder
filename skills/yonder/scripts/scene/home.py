@@ -9,10 +9,10 @@ def queue(summary):
 
 
 def lobby(r):
-    yield 'Yonder　·　公会大厅'
+    yield f"Yonder　·　公会大厅 {r['guild_id']}"
     yield f"  {person(r)}　{wallet(r['wallet'])}"
     yield queue(r)
-    yield from mailbox(r['chat'])
+    yield from mailbox(r['chat'], r['guild_id'])
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
@@ -20,19 +20,19 @@ def lobby(r):
         progress = f" · 最近讨论 {item['last_comment_at']}" if item.get('last_comment_at') else ''
         yield f"  {inline(item['title'])} · issue {item['issue_id']}{progress}"
     yield '\n往哪走？'
-    yield '  门边　信箱 inbox　议事 my-polls　已结束 my-polls --closed'
-    yield '  告示板 issues　承诺 promises　格式条款 clauses'
+    yield f"  门边　信箱 inbox {r['guild_id']}　议事 my-polls　已结束 my-polls --closed"
+    yield f"  告示板 issues {r['guild_id']}　承诺 promises　格式条款 clauses"
     yield '  厅内　长桌 messages　名册 people'
     yield '  楼上　书架 search　讨论 discussions'
 
 
-def mailbox(chat):
+def mailbox(chat, guild):
     if not (any(chat['unread'].values()) or chat['discussion_unread'] or chat['revision_unread']):
         return
     yield '\n信箱'
     for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
         if count := chat['unread'][kind]:
-            yield f'  {count} 条{label}未读　inbox'
+            yield f'  {count} 条{label}未读　inbox {guild}'
             for room in chat[queue]:
                 if 'unanswered' in room and room['unread'] > 1:
                     yield f"    本会话未读中 {room['unanswered']} 封尚未直接回复"
@@ -125,7 +125,7 @@ def library(action, r):
             yield '开题前查 help discuss'
         yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
     if action == 'search' and not r['items']:
-        yield '下楼 lobby'
+        yield '公会列表 guilds'
 
 
 
@@ -156,7 +156,7 @@ def profiles(action, r):
             yield '\n细读 profile ' + r['items'][0]['member_id']
         else:
             yield '  你翻过这页，没找到相符的公开自述。'
-        yield '长桌 messages　整理自述 help publish-profile' if r['items'] else '长桌 messages　回大厅 lobby'
+        yield '长桌 messages　整理自述 help publish-profile' if r['items'] else '长桌 messages　公会列表 guilds'
     else:
         code = r['member_id']
         yield '冒险者档案 · ' + profile_label(r)

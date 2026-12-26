@@ -2,7 +2,7 @@
 import argparse
 
 
-def discovery(commands):
+def discovery(commands, *, skill=False):
     def command(action, *args, help=None):
         parser = commands.add_parser(action, help=help, argument_default=argparse.SUPPRESS)
         for arg in args:
@@ -10,7 +10,12 @@ def discovery(commands):
         return parser
 
     command('issue', 'issue_id')
-    command('post-issue', 'title', help='post a notice; body on stdin').add_argument('--space-id')
+    post = command('post-issue', help='post a notice; body on stdin')
+    if skill:
+        post.add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
+    else:
+        post.add_argument('--space-id')
+    post.add_argument('title')
     command('edit-issue', 'issue_id', 'revision_id', 'title', help='replace your notice; body on stdin')
     for action in ('close-issue', 'reopen-issue'):
         command(action, 'issue_id')

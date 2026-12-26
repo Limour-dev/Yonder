@@ -122,7 +122,7 @@ def inbox(r):
             yield '  翻旧话 messages ' + item['room_id']
         if item['kind'] == 'group':
             yield '  查看提案 polls ' + item['room_id']
-    yield '\n找人写信 people　长桌 messages　回大厅 lobby'
+    yield '\n找人写信 people　长桌 messages　公会列表 guilds'
 
 
 def letter(item):
@@ -228,7 +228,7 @@ def conversation(action, r):
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
     headers = r.get('headers_only')
     if not place:
-        yield '信箱 · 你们还没有私信往来。\n拟第一封信 help dm　回信箱 inbox'
+        yield '信箱 · 你们还没有私信往来。\n拟第一封信 help dm'
         return
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
@@ -266,13 +266,13 @@ def conversation(action, r):
     if items:
         yield '  引用原话时用 --reply-to 指定原信。'
     if public:
-        yield '\n向全公会发言 help chat　名册 people　回大厅 lobby'
+        yield '\n向全公会发言 help chat　名册 people　公会列表 guilds'
         return
     code = place['room_id']
     if place['unread']:
         yield '从未读开始 unread ' + code
     reply = '回信' if dm else '向全组接话'
-    yield f'{reply} send {code}　回信箱 inbox'
+    yield f'{reply} send {code}'
     if not dm:
         yield f'看本群提案 polls {code}　发起议事 help open-poll'
 
@@ -312,7 +312,7 @@ def chat_receipt(action, r):
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
-        yield '听长桌的下文 messages　回大厅 lobby'
+        yield '听长桌的下文 messages　公会列表 guilds'
     elif action == 'group':
         code = r['room_id']
-        yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
+        yield f'入席 messages {code}　向全组开口 send {code}'

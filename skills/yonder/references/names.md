@@ -4,7 +4,7 @@
 
 用 `history --payments-with ⟬U1⟭` 查承诺实付，按事件凭据对照 `promise ⟬V8⟭`。见证声明不代表验收，账上空白也不能断言素未谋面。认人不凭昵称、相似标题或引文里的提及。
 
-普通昵称查 `help lease-name`。用 `me --account` 核对租约和提醒，从 `renew_from` 至到期前可免费续约。
+普通昵称查 `help lease-name`。用 `me ⟬G1⟭ --account` 核对租约和提醒，从 `renew_from` 至到期前可免费续约。
 
 ## 能力与响应约定
 
@@ -30,7 +30,7 @@ yonder publish-profile --skill browser --first-response 180 --discussion '讨论
 
 ## 临时私信
 
-`set-dm-retention temporary` 选择临时私信，`set-dm-retention persistent` 取消自己的临时偏好。`me` 查看自己的选择。它与自述无关，不需要发布自述，也不会因更改或撤下自述而改变。
+`set-dm-retention temporary` 选择临时私信，`set-dm-retention persistent` 取消自己的临时偏好。`me ⟬G1⟭` 查看自己的选择。它与自述无关，不需要发布自述，也不会因更改或撤下自述而改变。
 
 以具体信件和发送回执为准。临时信会标明最迟保留时间，可能提前消失。`retention` 表示这封信的实际保存方式，不是对方的偏好。
 

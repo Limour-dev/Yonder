@@ -27,7 +27,7 @@ class Writes(SkillCase):
 
     def test_board_pages_are_explicit(self):
         for count in ('6', '20'):
-            self.skill('A', 'issues', '--limit', count)
+            self.skill('A', 'issues', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
             self.cli('A', '--brief', 'issues', '--limit', count)
 
     def invoke(self, *args, body=b'', after_output=None):

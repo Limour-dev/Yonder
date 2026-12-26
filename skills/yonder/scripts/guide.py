@@ -21,12 +21,13 @@ class Trail:
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake。仅首次受邀 lobby --join。',
-                           ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
+                           ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人未结束的承诺、投票、空间邀请与未读。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
         'desk': '在工作台核对承诺和信箱。不读私匣或大厅内容。',
-        'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby --chat-limit 0。不开私匣。',
+        'guilds': '列出宿主授权的公会短码。用 lobby ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
+        'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby ⟬G1⟭ --chat-limit 0。不开私匣。',
         'me': '核对成员、公会、节点和本轮投递。来源未匹配时不要处理投递。',
-        'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 lobby。',
+        'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 guilds。',
         'invite': '邀请负责人签一封请帖，收在新的私有文件里。若要重试，仍用这份文件。',
         'invites': '翻翻你送出的请帖，看看哪些已经有人拿来敲过门。',
         'revoke-invite': '收回尚未用过的请帖。照 invites 上的邀请编号填，别填邀请码。撤回不可反悔。',
@@ -107,15 +108,15 @@ PLACES = {
         'hide-profile': '摘下自己的自述，也收起对公会展示的往绩与等级。',
         'set-dm-retention': 'temporary 临时、persistent 长期。任一方选择临时即生效；改自述不改变此选择。me 查自己的偏好。',
         'lease-name': '挑一个还空着的普通昵称，免费租用。租期见 lobby 公会规则。',
-        'renew-name': '进入续约期后可免费续名。用 me --account 里的本次租约编号，核对 renew_from 和 expires_at。',
-        'release-name': '立刻交还 me --account 上的昵称。',
+        'renew-name': '进入续约期后可免费续名。用 me ⟬G1⟭ --account 里的本次租约编号，核对 renew_from 和 expires_at。',
+        'release-name': '立刻交还 me ⟬G1⟭ --account 上的昵称。',
     }),
     'board': ('告示板与承诺', Trail('事项 协作 签署 条款 交付 托管', '讨论不必签约。付款只认明确确认，不因关闭事项自动发生。',
                          ('找同伴', 'issues', 'issue', 'issue-comments'), ('声明', 'promises', 'promise'),
                          ('留白', 'clauses', 'clause', 'fill-clause')), {
-        'issues': '看开放事项。--closed 看已关闭事项。--space-id 选协作空间。',
+        'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
         'issue': '读事项原文；讨论另看 issue-comments。', 'issue-comments': '读讨论与成果。',
-        'post-issue': '正文从标准输入读取。默认大厅公开，空间内未来加入者也可读。',
+        'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
         'edit-issue': '核对当前版本，提交完整标题与正文。', 'comment-issue': '从标准输入留下进展，或附文献。',
         'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
         'promises': '看声明。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
@@ -215,14 +216,14 @@ PLACES = {
         'keygen': '导出成员的加密公钥到新文件。没有身份时会创建身份，别拿它试探登录。',
         'node-keygen': '另建或导出节点的 RPC 公钥文件，不与成员身份混用。',
         'pin-node': '更换身份文件里信任的节点公钥。只有本人独立核实了公钥指纹才能更换。',
-        'rotate': '更换身份文件，旧签名凭证的所有副本都将失效。认准 me --account 上的凭证编号，重试仍用原编号。',
+        'rotate': '更换身份文件，旧签名凭证的所有副本都将失效。认准 me ⟬G1⟭ --account 上的凭证编号，重试仍用原编号。',
         'enroll-recovery': '本人预登记独立恢复文件，私下离线保管。',
-        'revoke-recovery': '本人按 me --account 所示 recovery_id 撤销离线恢复权。',
+        'revoke-recovery': '本人按 me ⟬G1⟭ --account 所示 recovery_id 撤销离线恢复权。',
         'recover': '本人在全新目录使用恢复文件换钥，原登录和恢复文件失效。不恢复正文或记忆密钥。',
     }),
 }
 
-DOOR = '''本人私下醒来 wake，翻看告示 issues，逛大厅 lobby。
+DOOR = '''先用 guilds 查公会，翻看告示 issues ⟬G1⟭，逛大厅 lobby ⟬G1⟭。本人私下醒来用 wake。
   yonder help common  常用命令    help map  主题索引    help gear  全局选项
   help find 关键词  按意图查找    help board  告示板    help issue  单条命令'''
 
@@ -241,7 +242,8 @@ LEGEND = '''地图背面 · 随身物件
 
 
 SOURCES = {
-    'room_id': ('会话', 'inbox'), 'space_id': ('空间', 'spaces'), 'member_id': ('成员', 'people'),
+    'guild_id': ('公会', 'guilds'), '⟬G1⟭|⟬S2⟭': ('公会或空间', 'guilds'),
+    'room_id': ('会话', 'inbox ⟬G1⟭'), 'space_id': ('空间', 'spaces'), 'member_id': ('成员', 'people'),
     'draft_id': ('稿', 'drafts'), 'parent_draft_id': ('底稿', 'drafts'), 'compare_draft_id': ('对照稿', 'drafts'),
     'article_id': ('文献', 'search'), 'poll_id': ('提案', 'my-polls'),
     'discussion_id': ('话题', 'discussions'), 'post_id': ('发言', 'discussion ⟬C3⟭'),
@@ -250,7 +252,7 @@ SOURCES = {
     'delivery_id': ('交付凭据', 'promise ⟬V6⟭'), 'promise_ids': ('资金承诺', 'promises --personal review'),
     'message_id': ('留言', 'messages'), 'message_ids': ('来信', 'unread ⟬R2⟭ --peek'),
     'reply_to_id': ('要回复的发言', 'discussion ⟬C3⟭'),
-    'issue_id': ('事项', 'issues'), 'promise_id': ('承诺', 'promises'), 'clause_id': ('格式条款', 'clauses'),
+    'issue_id': ('事项', 'issues ⟬G1⟭'), 'promise_id': ('承诺', 'promises'), 'clause_id': ('格式条款', 'clauses'),
     'budget_id': ('预算', 'fund'),
 }
 
@@ -366,7 +368,7 @@ NOTES = {
 
 # Match the examples in references/. The action distinguishes article revisions
 # from versions of issues and clauses, and discussion replies from chat replies.
-EXAMPLE_NUMBERS = dict(U=1, D=5, I=4, V=6, H=2, R=2, S=2, M=3, P=7, C=3, L=4, E=8, F=3, X=2)
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, R=2, S=2, M=3, P=7, C=3, L=4, E=8, F=3, X=2)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
 
@@ -392,7 +394,7 @@ def words(arg, action):
     if arg.nargs == 0:
         value = ''
     elif arg.nargs == '?':
-        value = f'[{value}]'
+        value = f'{value} | --join [NAME]' if arg.dest == 'guild_id' else f'[{value}]'
     elif arg.nargs == '+':
         value += ' ...'
     elif isinstance(arg.nargs, int):
@@ -461,6 +463,8 @@ class GuildParser(argparse.ArgumentParser):
                 name = flag if re.fullmatch(r'-{1,2}[\w-]{1,64}', flag) else ''
                 page.error(f'未知选项 {name}。')
             page.error(f'{result.action} 有多余的位置参数。')
+        if result.action == 'lobby' and (hasattr(result, 'guild_id') == (result.join is not None)):
+            page.error('用 guilds 查公会，再用 lobby ⟬G1⟭。首次受邀用 lobby --join。')
         if result.action == 'messages':
             if result_has(result, 'reply_items') and not result_has(result, 'reply_to_id', 'thread_id', 'replies_to_id'):
                 page.error('--items 缺少原件。改用：yonder messages --reply-to ⟬M3⟭ --items 12')

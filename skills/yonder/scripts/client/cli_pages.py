@@ -68,7 +68,7 @@ def page_limit(value):
     raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
 
 
-def pages(commands):
+def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
                               ('reports', 'reports I filed, or all for authorized review'),
                               ('restrictions', 'my restrictions and appeals'),
@@ -110,7 +110,7 @@ def pages(commands):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
-        if action in ('issues', 'promises'):
+        if action == 'promises' or (action == 'issues' and not skill):
             page.add_argument('--space-id', default=argparse.SUPPRESS)
         if action == 'issues':
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS)

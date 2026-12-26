@@ -5,8 +5,6 @@ from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
 from functools import lru_cache
-import json
-from pathlib import Path
 from http.client import HTTPException
 import os
 import sys
@@ -14,7 +12,7 @@ from tempfile import TemporaryFile
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import text_refs
+from . import guilds, text_refs
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
@@ -43,19 +41,25 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     cli_member.membership(commands)
+    commands.add_parser('guilds', help='list guild references for the identities granted by the host')
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
     commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
     commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
-    cli_tasks.discovery(commands)
+    cli_tasks.discovery(commands, skill=skill)
     cli_social.conversations(commands)
     wait_client.command(commands)
     relay_client.command(commands)
     cli_social.publishing(commands)
     cli_member.economy(commands)
-    cli_pages.pages(commands)
+    cli_pages.pages(commands, skill=skill)
+    if skill:
+        for name in ('me', 'wallet', 'inbox'):
+            commands.choices[name].add_argument('guild_id')
+        commands.choices['lobby'].add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
+        commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'progress', 'message', 'messages', 'context',
@@ -123,6 +127,15 @@ def execute(data, view, after_output, text_output, resources):
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     target = brief.Target()
+    guilds.destination(target, data)
+    cli_tasks.prepare(action, data)
+    target.expand(data, action)
+    # Only a destination selects an identity. Attachments, citations and
+    # forms below must agree with it, but cannot redirect a public write.
+    destination = target.origin
+    mapped = 'YONDER_GUILD_KEYS' in os.environ
+    if action == 'guilds' and mapped:
+        return guilds.listing(guilds.keys('YONDER_GUILD_KEYS'))
     if action == 'write-draft' and 'citations' in data:
         data['citations'] = cli_request.draft_citations(data['citations'], target)
     if action == 'publish-article':
@@ -140,7 +153,6 @@ def execute(data, view, after_output, text_output, resources):
         data.setdefault('references', []).append(ref)
     if 'keyword' in data:
         data['keyword'] = text_refs.expand(data['keyword'])
-    cli_tasks.prepare(action, data)
     literal = data.pop('literal', False)
     if action == 'remember':
         data['literal'] = literal
@@ -152,8 +164,19 @@ def execute(data, view, after_output, text_output, resources):
     for field in ('source', 'clause', 'backing'):
         if isinstance(data.get(field), dict):
             target.expand(data[field], 'clause')
-    target.expand(data, action)
-    member = paths.load()
+    routed_read = mapped and action == 'read'
+    if routed_read:
+        member = None  # Each slot selects and verifies its own identity below.
+    elif destination and mapped:
+        paths, member = guilds.load(destination)
+        home, current = paths.home, paths.key
+        port = url = None  # A mapped key carries its own endpoint and pin.
+    else:
+        member = paths.load()
+    if action == 'guilds' and not member:
+        return guilds.listing([])
+    if target.origin and not member:
+        raise brief.WrongOrigin
     if action == 'pin-node':
         if not member or 'node_public_key' not in member.connection:
             raise ValueError('expected RPC identity')
@@ -179,35 +202,27 @@ def execute(data, view, after_output, text_output, resources):
         return client_rpc.send(port, origin, public, identity, action, data, key, **options)
 
     @lru_cache(maxsize=1)
+    def membership():
+        return send(member, 'me', {}, '')
+
     def current_origin():
         # A matching URL is not sufficient: the server behind it may have changed.
-        status, identity = send(member, 'me', {}, '')
-        if status != 200:
-            raise brief.WrongOrigin
-        return brief.origin_of(identity)
+        return guilds.verified(membership())
 
-    if member:
-        scope = private_scope(member, endpoint)
+    if action == 'guilds':
+        return guilds.listing([current_origin()])
+    if member or routed_read:
+        scope = private_scope(member, endpoint) if member else None
         if action in ('read', 'batch'):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
 
             @lru_cache(maxsize=None)
             def read_route(pair):
-                # Only host-authorized credentials, never paths or URLs from a letter.
-                name = ':'.join(f'{n:016x}' for n in pair)
-                selected = json.loads(os.environ.get('YONDER_READ_KEYS', '{}'))
-                if not isinstance(selected, dict):
-                    raise brief.WrongOrigin
-                if name not in selected:
+                selected = guilds.load(pair, reading=True)
+                if not selected:
                     return None
-                path = selected[name]
-                if not isinstance(path, str) or not Path(path).is_absolute():
-                    raise brief.WrongOrigin
-                other = MemberPaths.select(None, path)
-                who = other.load()
-                if not who or not ('origin' in who.connection or 'port' in who.connection):
-                    raise brief.WrongOrigin
+                other, who = selected
                 code, connection = client_rpc.connection(other, who.connection)
                 if code != 200:
                     raise brief.WrongOrigin
@@ -230,6 +245,8 @@ def execute(data, view, after_output, text_output, resources):
                     # An explicitly authorized read is independent of the default guild.
                     if route := read_route(slot.origin):
                         return route
+                if not member:
+                    raise brief.WrongOrigin
                 slot.check(endpoint, current_origin)
 
             status, result = cli_objects.execute(home, scope, expand_slot, member, send, items, after_output)
@@ -304,6 +321,8 @@ def execute(data, view, after_output, text_output, resources):
             return status, refs.unread_detail(result)
         return reply
 
+    if action == 'me' and target.origin:
+        return finish(membership())
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
     if action == 'wake' and check and member:

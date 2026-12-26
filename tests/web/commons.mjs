@@ -42,7 +42,8 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
   const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const skill = skillClient('A');
-  const [issue] = skill(['post-issue', 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
+  const [hall] = skill(['guilds']).match(/⟬G\d+⟭/);
+  const [issue] = skill(['post-issue', hall, 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
   skill(['chat', '--ref', issue], `See ${issue}, not @I999.`);
   await login('A');
   await click('#talk');

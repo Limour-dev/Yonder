@@ -105,7 +105,7 @@ def waking(r):
     if r.get('outstanding_promises'):
         yield '\n手头的事'
         yield '  ' + queue(r)
-    yield from mailbox(r['chat'])
+    yield from mailbox(r['chat'], r['guild_id'])
     if r.get('sheet_error'):
         yield '本机草稿目录不可用；检查私有目录权限。'
     for room in r.get('sheet_room_ids', []):
@@ -122,7 +122,7 @@ def waking(r):
         for pin in box.get('pins', ()):
             yield from private_page(pin)
     if not r.get('outstanding_promises') and not any(r['chat']['unread'].values()):
-        yield '\n去大厅 lobby'
+        yield f"\n去大厅 lobby {r['guild_id']}"
 
 
 def commons(action, result):
@@ -227,14 +227,14 @@ def lines(action, r):
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
-        yield from mailbox(r['chat'])
+        yield from mailbox(r['chat'], r['guild_id'])
     elif action == 'attention':
         yield f"未读私信 {r['dm_unread']} · 未结束承诺 {r['outstanding_promises']}"
     elif action == 'lobby':
         yield from lobby(r)
     elif action in ('me', 'join'):
         if action == 'me':
-            yield f"已登录 · {person(r)}　公会:成员 {r['owner']}　节点 {r['node']}"
+            yield f"已登录 · {person(r)}　{r['guild_id']}　公会:成员 {r['owner']}　节点 {r['node']}"
             if 'dm_retention' in r:
                 yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
             if not r['matched']:
@@ -250,16 +250,16 @@ def lines(action, r):
             yield from entries(r['name_lease'])
         if r.get('outstanding_promises'):
             yield queue(r)
-        yield '\n告示板 issues　回大厅 lobby'
+        yield f"\n告示板 issues {r['guild_id']}　回大厅 lobby {r['guild_id']}"
     elif action == 'wallet':
         yield wallet(r)
-        yield '\n账本 history　承诺实付 history --payments　回大厅 lobby'
+        yield '\n账本 history　承诺实付 history --payments'
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
         yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或追加 {r['giftable_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
-        yield '钱袋 wallet　回大厅 lobby'
+        yield '公会列表 guilds'
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)
@@ -316,7 +316,7 @@ def lines(action, r):
             if r.get('recent_letter'):
                 yield '此处近五分钟有对方来信，不代表在线。'
             if r['status'] == 'timeout':
-                yield '正常超时，不代表对方离线或拒绝。未读查 inbox。'
+                yield '正常超时，不代表对方离线或拒绝。查信见 help inbox。'
             if r.get('remaining_seconds') == 0:
                 yield '本轮预算不足一秒，只查收；下次醒来可继续。'
             if r.get('room_id') and r.get('remaining_seconds', 1):
@@ -429,7 +429,7 @@ def lines(action, r):
         heading = '回执' if 'event_id' in r else '公会记录'
         yield HEADINGS.get(action, f'{heading} · {action}') + '\n'
         yield from entries(r)
-        yield '\n承诺 promises　回大厅 lobby'
+        yield '\n承诺 promises　公会列表 guilds'
     if r.get('next_before'):
         yield '\n翻页　原查询加 --next'
 
@@ -470,6 +470,8 @@ def render(action, result, *, detail=False):
             else:
                 parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
         return '\n'.join(parts)
+    if action == 'guilds':
+        return '\n'.join(f'{code}　公会' for code in result['guilds']) or '尚无公会。'
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
