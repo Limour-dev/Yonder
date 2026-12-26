@@ -80,8 +80,11 @@ def listen(paths, db, cfg, stopping, *, tick):
                        for e in events):
                     delay(1)
                     return None
-                if 'context' in reply:
-                    reply['context'] = References(paths.home, member, endpoint).unread_detail(reply['context'])
+                if delivery is not None:
+                    # The trigger and listener positions still use the original IDs.
+                    visible = References(paths.home, member, endpoint).shorten({
+                        'notices': events, 'chat': reply['chat'], 'context': reply.get('context')})
+                    reply.update(visible)
                 return commits[0], reply | {'events': events}
             for commit in commits:
                 commit()

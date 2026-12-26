@@ -28,7 +28,7 @@ def situation(r):
         yield task(item)
         yield f"      核对 show {item['task_id']}　查 messages --attempt-id {item['attempt_id']}"
     if reviews.get('next_before'):
-        yield f"更多 reviews --parent-attempt-id {current['attempt_id']} --before {reviews['next_before']}"
+        yield f"全部子单待办 reviews --parent-attempt-id {current['attempt_id']}"
 
 
 def remaining(seconds):
@@ -44,7 +44,7 @@ def unfinished(work):
             if not item:
                 continue
             status = '已到期，等待结算' if item['pending_timeout'] else '最早截止'
-            yield f"  {quote(item['title'])}　第 {item['version']} 版　{status} {when(item['deadline_at'])}"
+            yield f"  {quote(item['title'])}　{status} {when(item['deadline_at'])}"
             yield f"    {note(item)}　show {item['task_id']}"
             funds = f"本轮锁押 {item['deposit_g']} G"
             if not item['pending_timeout']:
@@ -148,7 +148,8 @@ def task(item):
         details.append('委托人 ' + person(item, 'publisher', 'publisher_name'))
     if item.get('worker'):
         details.append('承接人 ' + person(item, 'worker', 'worker_name'))
-    details.append(f"第 {item['version']} 版")
+    if 'terms' in item:
+        details.append(f"第 {item['version']} 版")
     lines = ['　'.join(details)]
     if item.get('first_posted_at'):
         status = '失败后重开' if item.get('reopened') else '从未被接过'
@@ -336,7 +337,7 @@ def adventures(action, r):
                 yield f"      承接人实收赏金 {item['worker_reward_g']} G　接单凭据 {item['take_event_id']}"
                 continue
             ref = item['attempt_id']
-            yield from statement(item['statement'])
+            yield from statement(item['statement'], continuing=True)
             peer = item['publisher'] if 'deposit_returned_g' in item else item['worker']
             yield '验收条件\n' + passage(item, 'criteria')
             yield from contract(item)

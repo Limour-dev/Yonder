@@ -113,7 +113,7 @@ def inbox(r):
         if item.get('notification_error'):
             yield '  本机通知位置不可读；按未读收信，核对历史以防漏通知。'
         elif item.get('notification_message_id'):
-            yield f"  已读至 #{item['read_seq']} · 本机仅通知至 {item['notification_message_id']}（不标读）"
+            yield f"  本机仅通知至 {item['notification_message_id']}（不标读）"
         if item['kind'] == 'dm':
             yield f"  查重 context {item['room_id']}　续等 wait --room {item['room_id']}"
         if item['unread']:
@@ -328,7 +328,7 @@ def chat_receipt(action, r):
             yield '回复 ' + r['reply_to_id']
         yield from annotations(r, show_thread=False)
         if 'read_seq' in r:
-            yield f"已读至 {r['read_seq']}"
+            yield '指定来信已标读。'
         if r.get('attempt_id'):
             yield '标注委托轮次 ' + r['attempt_id']
         if r.get('resolution_id'):
@@ -338,13 +338,13 @@ def chat_receipt(action, r):
         elif code != 'public':
             yield f'wait --room {code} --until-message　progress {code}'
         return
+    if action == 'read-chat':
+        yield f"{r['room_id']} · 指定来信已标读。"
+        return
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
         yield '听长桌的下文 messages　回大厅 lobby'
-    else:
+    elif action == 'group':
         code = r['room_id']
-        if action == 'read-chat':
-            yield f'再看未读 unread {code}　回信箱 inbox'
-        elif action == 'group':
-            yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'
+        yield f'入席 messages {code}　向全组开口 send {code}　回信箱 inbox'

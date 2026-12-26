@@ -363,6 +363,22 @@ class Business(SkillCase):
         self.assertLess(text.index('one'), text.index('two'))
         self.assertIn('正常超时', self.view(*wait))
 
+    def test_child_statement_continuation_is_local(self):
+        task = self.cli('B', 'post', 'parent', '--criteria', 'review', '--reward', '8')['task_id']
+        self.view('show', task)
+        self.view('take', task)
+        attempt = self.cli('B', 'show', task)['attempt_id']
+        for i in range(6):
+            self.cli('A', 'post', f'child {i}', '--criteria', 'proof', '--reward', '1', '--parent-attempt-id', attempt)
+        first = self.view('attempt', attempt)
+        self.assertIn('--next', first)
+        self.assertNotIn('--before', first)
+        last = self.view('attempt', attempt, '--next')
+        self.assertNotIn('--next', last)
+        for i in range(6):
+            self.assertEqual((first + last).count(f'child {i}'), 1)
+        self.assertIn('no_next_page', self.view('attempt', attempt, '--next', failed=True))
+
     def test_originals(self):
         self.assertIn('fallback_seconds', self.view('lobby'))
         for action in ('submit', 'abandon'):

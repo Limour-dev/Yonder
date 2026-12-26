@@ -31,6 +31,8 @@ class Guide(unittest.TestCase):
                 page = self.guide.visit(topic)
                 self.assertTrue(page.strip())
                 self.assertNotRegex(page, r'--(?:full|detail|raw|verbose|json)\b')
+                if topic in self.guide.pages:
+                    self.assertNotRegex(page, r'--(?:retry|version|before|format|delivery|check|include-evidence)\b')
 
     def test_no_debug_in_workflows(self):
         from pathlib import Path

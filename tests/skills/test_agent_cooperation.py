@@ -45,11 +45,15 @@ wake_events = ["room:{room}:message"]
             def wake(expected):
                 self.listen_once('ok')
                 prompt = next(c[2]['message'] for c in reversed(calls) if c[0] == '/api/agent/new')
-                context = json.loads(prompt.split('\n', 1)[1])['context']
-                self.assertEqual(context['unread_ids'], [expected])
+                self.assertNotIn('unread_ids', prompt)
+                self.assertNotIn(expected, prompt)
+                self.assertNotIn(room, prompt)
+                self.assertIn('私信 @R_', prompt)
+                code, = [w for w in prompt.split() if w.startswith('@M_')]
+                self.assertEqual(self.cli(b, 'resolve', code)['ids'], [expected])
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)
-                item, = context['items']
-                return item['body']
+                body, = [line.removeprefix('    │ ') for line in prompt.splitlines() if line.startswith('    │ ')]
+                return body
 
             web.running = (200, web.idle)
             self.assertEqual(wake(question), 'Which tide?')

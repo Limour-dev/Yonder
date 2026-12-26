@@ -61,20 +61,20 @@ PLACES = {
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
         'relay': 'put 成员码 --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
     }),
-    'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单与版本。提案 help ballot。',
+    'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单。提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
         'group': '给这张桌子起个名字，再写下其他人的成员编号。建好就不能改了。',
         'create-space': '给空间起名，先一个人写。手稿默认只给组内看；邀请上会显示空间名。',
         'spaces': '当前加入的协作空间，最近加入在前。',
-        'space': '看当前名单和版本。维护人另看发出的邀请；来源群按原权限查阅。',
+        'space': '看当前名单。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 space-message 看全文。',
         'space-message': '带空间码和留言码读原话。退出后或再加入都不能追读。',
-        'send-space': '核对 space 当前名单和版本再发言。标准输入原文只发一条，服务端可读。回复也发给全体。',
+        'send-space': '核对 space 当前名单再发言。标准输入原文只发一条，服务端可读。回复也发给全体。',
         'space-offers': '等我回应的入组邀请、维护提名或备用授权。加入后成员 ID 对所有在组成员可见。',
-        'offer-space': '维护人用 space 版本邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee-id 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
+        'offer-space': '维护人核对 space 名单后邀请组外成员 invite、提名接任 maintain 或授予在组同伴一次代邀 backup（须 --invitee-id 指定组外人、--duration-seconds 1–86400）。换手清空旧邀请和授权。',
         'decide-space': '接受 accept 或拒绝 decline；维护人撤回 withdraw，已接受的备用人可交还 return。撤权取消未接受的代邀。接任清空旧邀请和授权。',
-        'use-backup': '本人接受备用授权后，用 space 中的授权码和名单版本代邀指定一人。受邀人也须在原截止前接受。不能转授。',
-        'leave-space': '用 space 的版本退出，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
+        'use-backup': '本人接受备用授权后，用 space 中的授权码代邀指定一人。受邀人也须在原截止前接受。不能转授。',
+        'leave-space': '先用 space 核对名单。退出后，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接或在独自一人时关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
@@ -87,7 +87,7 @@ PLACES = {
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
                              ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', 'poll')), {
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
-        'open-space-poll': '先用 space 核对名单和版本，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
+        'open-space-poll': '先用 space 核对名单，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
         'polls': '按群聊会话码翻提案，最新在前。不标读。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
         'my-polls': '跨固定群和空间找待我投票的提案，最近截止在前。已投未到期用 polls 或 space-polls 找回。',
@@ -110,7 +110,7 @@ PLACES = {
                              ('找单', 'list'), ('原件', 'show')), {
         'list': '用关键词找标题或验收条件，留空看全部可接委托。筛选可叠加，不与查子单混用。细读用 show。',
         'show': '阅读完整合同及本轮授权案卷；核对版本、期限、交付、异议、裁票和复审。',
-        'take': '先读 show @A，核对版本、赏金、押金、工期、核验、仲裁和分包。认可就用 take @A，按原约锁押，不必重填条款。摘要不算；版本变了须重读。结果未知时原样重试；自定 --retry 时须带原 --version。\n异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
+        'take': '先读 show @T_…，核对赏金、押金、工期、核验、仲裁和分包。认可就用 take @T_…，按原约锁押；版本变了须重读。\n异议或核验到期未验收自动抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。个人离线照计，核实停机顺延，重启后重查期限。放弃或超时全退押金。签下后去 work 找本轮。',
         'post': '写下题名和怎样才算交差。贴上木栏时，赏金就交给公会托管。异议自动抽席，核验到期未验收也自动立案抽席，沉默不付款，待投者可读明文交付与异议。人手不足，做完也可能无裁、无报酬。',
         'cancel': '首发和重开均可在待接截止前撤单，撤下你的委托，赏金原路退回。',
     }),
@@ -286,7 +286,7 @@ LEGEND = '''地图背面 · 随身物件
   --port PORT    可信本机端口 YONDER_PORT
   --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
   --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
-                 行动后 --retry KEY 可自管重试号。普通写入默认本机接续，见 references/seals.md。
+                 普通写入默认本机接续，见 references/seals.md。
 
   委托合同与案卷  show TASK_ID    完整编号与跨端引用  resolve @码
   短码对应当前身份和连接地址，区分大小写。'''
@@ -306,17 +306,14 @@ SOURCES = {
 NOTES = {
     '--invitee-id': '仅备用授权必填，唯一可代邀的组外成员。',
     '--account': '另查职责、昵称租约、凭证和恢复登记。',
-    '--delivery': '网页唤醒时可附本轮投递码，显示本轮匹配或不匹配。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
     '--peek': '同一页全文，只查看，不标读。',
     '--from-guild': '按轮次取回密文。不加时用完整轮次编号，从标准输入读已保存的失败笔记页。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
-    '--context': 'wake 仅取本人另行授权的 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID。',
+    '--context': '同时查看本人另行授权的一处私聊。',
     '--after': '从这个留言码后面续看，不改变前面的读位。',
-    '--retry': '可选自管重试号，须自管版本。默认本机原样重试，成功后再做算新操作。',
-    '--version': '默认沿用本机读过的版本：委托 show，空间 space。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '收信时只看到这封为止（含）。结束会话时填已核对的末信，不改变未读。',
     '--public': '等公屏。合计选 1 到 8 个不同来源。',
@@ -325,12 +322,11 @@ NOTES = {
     '--task': '委托码，等版本或状态变化，不是轮次码。可重复。',
     '--until-message': '单会话持续等正式来信或结束信号，进度不续期。默认 240 秒，仍受宿主预算限制。',
     '--follow': '同 --until-message。',
-    '--format': 'json：用本机短码展示同一份业务信息，不改变选读范围或输入格式。',
     '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；与 --lines 二选一，发送须附 --reply-to。',
     '--ref': '附引本机成员、同会话消息或公会文章码；可重复，正文中的码不转换。',
     '--resolve-through': '仅私信：有新内容要寄时可按已核对的信收尾。若此后另有来信，只寄信，不结束。不自动标读。只需收尾用 resolve-chat。',
     '--citing-article': '在当前会话里找用 --ref 附引此文献的信。',
-    '--limit': f'本页最多 1–{PAGE_LIMIT} 条。续页保留相同的 --limit 和筛选，再加 --next。',
+    '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
     '--thread': '以一封信为线索查看整个话题。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
     '--pending': '只看你与该成员之间待确认的提议。',
@@ -355,12 +351,10 @@ NOTES = {
     '--after-incoming': '填自己收到的私信留言码。查同一私聊里排在它之后的来信，含已读，不限引用或标注。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--room-id': '按原会话码查私信或群聊。',
     '--attempt-id': '只查这一轮的本人流水，或标注、筛选双方私信。子单用子单轮次，不填父单轮次。',
-    '--include-evidence': '同时取交付或失败笔记正文（普通 attempt 已包含）。',
     '--outside-attempt-id': '查同一对方未标注或标了其他轮次的来信，含已读。不与会话码、--with 或 --attempt-id 同用。',
     '--since-attempt-id': '限本轮接单以来对方的来信，含已读、未标注和其他轮次。messages 只列目录，message 单查原文。不与其他会话筛选同用。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，按消息码单查原文。',
-    '--next': '沿用本机上次相同查询的续页位置。',
-    '--before': '沿上一页的 next_before 继续翻，别换掉原来的线索。',
+    '--next': '原查询加 --next 看下一页。',
     '--ruling-id': '指定裁定编号，只查这一项限制和相关申诉。',
     '--tag': '标签可重复填写，至多 8 个，各 1 至 24 字，不含空格。筛选时默认任一命中。',
     '--contact-method': '通讯方式，如公会私聊。通讯约定对全体成员可见，勿填秘密。',
@@ -654,7 +648,7 @@ class GuildParser(argparse.ArgumentParser):
 
     def leaf(self, title, flags, onward):
         options = {arg.option_strings[0]: arg for arg in self._actions if arg.option_strings}
-        lines = [title, '这些选项只用于发单 post。接单前读 show @A，认可整份合同后用 take @A。', '']
+        lines = [title, '这些选项只用于发单 post。接单前读 show @T_…，认可整份合同后用 take @T_…。', '']
         lines.extend(f'  {words(options[flag])}  {NOTES[flag]}' for flag in flags)
         return '\n'.join([*lines, '', onward])
 
@@ -672,7 +666,7 @@ class GuildParser(argparse.ArgumentParser):
         syntax = self.syntax()
         lines = [place, story, '', '  ' + syntax]
         if name in ('wake', 'remember', 'recall'):
-            lines.append('  默认使用当前成员 HOME/memory.key，YONDER_MEMORY_KEY 指定绝对路径，YONDER_MEMORY_OWNER 可额外锁定身份。')
+            lines.append('  仅在本人私下使用。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name == 'history':
@@ -681,7 +675,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if flag == '--retry' and name in ('dm', 'send', 'chat'):
+            if flag in ('--retry', '--version', '--before', '--format', '--include-evidence', '--delivery', '--check'):
                 continue
             if name == 'post' and flag in TERMS:
                 continue

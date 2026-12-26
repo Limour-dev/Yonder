@@ -55,7 +55,10 @@ def contracts(commands):
     show.add_argument('task_id')
     attempt = commands.add_parser('attempt', help='read the signed round as worker or publisher, even after a retake')
     attempt.add_argument('attempt_id', help='attempt code or ID, e.g. parent_attempt_id from a child I posted')
-    attempt.add_argument('--before', help='next_before from statement.children; totals cover all pages')
+    cursor = attempt.add_mutually_exclusive_group()
+    cursor.add_argument('--before', help='next_before from statement.children; totals cover all pages')
+    cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
+                        help='continue child statements on this device')
     attempt.add_argument('--include-evidence', action='store_true', default=argparse.SUPPRESS,
                          help='include submission or failure note text (default in Skill)')
     jury_notice = ('Disputes and review expiry automatically draw volunteers. Pending jurors '

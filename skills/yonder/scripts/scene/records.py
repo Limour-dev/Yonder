@@ -117,7 +117,7 @@ def changes(item):
     return f"钱袋 {item['available_delta_g']:+} G　托管 {item['escrow_delta_g']:+} G"
 
 
-def statement(bill):
+def statement(bill, *, continuing=False):
     pool = bill['pool']
     ref = bill['attempt_id']
     yield '\n本轮结算单 · ' + ref
@@ -152,7 +152,7 @@ def statement(bill):
                    f"　实付 {item['spent_g']} G　托管 {item['escrow_g']} G")
             yield '      ' + row(item, 'funding_event_id', 'closing_event_id') + '　history --task-id ' + item['task_id']
         if costs['next_before']:
-            yield f"  更多子单 attempt {ref} --before {costs['next_before']}"
+            yield f'  更多子单 attempt {ref}' + (' --next' if continuing else '')
 
 
 def history(r):

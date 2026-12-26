@@ -29,7 +29,7 @@ class Waiting(SerialClientCase):
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
     def test_prefetch_keeps_large_originals_addressable_without_downloading(self):
-        from skills.yonder.scripts.residency import harness
+        from skills.yonder.scripts.scene import initial_mail
         mid = 'a' * 16
         ref = dict(owner='message', source='b' * 64, size=70000)
         context = dict(room=dict(room_id=self.room, unread=1), items=[dict(message_id=mid, body=ref)])
@@ -40,10 +40,13 @@ class Waiting(SerialClientCase):
             with patch.object(WaitSession, '_exchange', return_value=(200, page)):
                 _, snapshot = WaitSession(None, None).read({}, 0, action='snapshot')
             for reply in (desk, snapshot):
-                data = {}
-                harness.mail(data, reply)
-                self.assertEqual(data['context'], dict(room_id=self.room, items=[], remaining=1,
-                                                       unread_ids=[], next_message_id=mid))
+                text = '\n'.join(initial_mail(reply['context']))
+                self.assertIn('message ' + mid, text)
+                self.assertNotIn(ref['source'], text)
+        context['items'][0].update(sender=self.B, body='\n' * 3000)
+        text = '\n'.join(initial_mail(context))
+        self.assertIn('message ' + mid, text)
+        self.assertNotIn('│', text)
 
     def test_foreground_hint_is_released_even_on_interruption(self):
         home = self.root / 'B'

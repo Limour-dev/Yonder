@@ -106,7 +106,7 @@ def spaces(action, r):
                 if 'expires_at' in item:
                     yield f"  代邀入组截止 {when(item['expires_at'])}，撤权或换手即失效。"
     elif action == 'space':
-        yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}　名单版本 {r['version']}"
+        yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         yield f"  讨论 space-messages {r['space_id']}　发言 help send-space"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
@@ -125,7 +125,7 @@ def spaces(action, r):
             elif not b['accepted_at']:
                 yield '  等待备用人回应 space-offers'
             elif 'outgoing' not in r:
-                yield f"  发出邀请 use-backup {grant} --version {r['version']}"
+                yield f'  发出邀请 use-backup {grant}'
             else:
                 yield '  已接受，尚未代邀。'
             if 'outgoing' in r:

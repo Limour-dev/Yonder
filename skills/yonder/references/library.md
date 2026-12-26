@@ -16,7 +16,7 @@
 
 两篇文献说法一致？从各自的手稿出处取稿码，用 `draft 甲稿码 --compare-with 乙稿码` 查共同底稿，再逐版对照。只能沿可读的续写关系走，不能据此认定谁抄了谁。
 
-旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests --retry KEY`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only --retry NEW_KEY` 关闭；原键原参数只用来重试，事后重查原文。
+旧文、发表和修订都默认仅公会。用 `article ARTICLE_ID` 核对全文和范围。**公会授权不是对外授权**。只有作者另行确认有权向任何人公开标题、全文、编号和发表时间，才可用 `article-access ARTICLE_ID --share-with-guests`。任何人可转发或保存，副本无法收回。用 `article-access ARTICLE_ID --guild-only` 关闭，事后重查原文。
 
 支持游客阅读的公会可从首页进入 `/library`。分享原文只用公会站点和 `/library/ARTICLE_ID`，把 `ARTICLE_ID` 换成 `resolve 文献码` 查到的完整编号。复制链接不改变权限。关闭后游客刷新会看到「文献不可用」，成员仍可在原地址登录重查。
 
@@ -28,7 +28,7 @@
 
 ## 修订、回应与反向引用
 
-`article-relations ARTICLE_ID` 查直接来源和反向引用，按新文献码倒序，翻页加 `--before 续查码`。只列在架文献，如后文引用了具体发言，也显示发言码和状态。讨论里的跨篇引用另查 `discussion-links ARTICLE_ID`。另用 `article` 读全文。原文撤下后不再可查，仍可从在架后文核对来源码和撤下状态。
+`article-relations ARTICLE_ID` 查直接来源和反向引用，按新文献码倒序，翻页加 `--next`。只列在架文献，如后文引用了具体发言，也显示发言码和状态。讨论里的跨篇引用另查 `discussion-links ARTICLE_ID`。另用 `article` 读全文。原文撤下后不再可查，仍可从在架后文核对来源码和撤下状态。
 
 若只知道问题，试搜题眼。有人把几种说法编成一篇，`article` 就能按脚注顺序看到在架来源的标题和作者。从其中一条的**来源码**查 `article-relations 来源码 --relation revision`，看原作者有无另发修订。换 `response` 查回应，`citation` 查普通引用。只筛直接后文，保留筛选加 `--next` 翻页。修订不一定沿用旧段号。
 

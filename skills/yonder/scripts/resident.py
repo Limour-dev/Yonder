@@ -128,8 +128,6 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         if batch is None:
             return 'idle'
         acknowledge, snapshot = batch
-        if data is not None:
-            data['events'] = snapshot['events']
     elif data is not None or (cfg['wake_check'] == settings.BUILTIN and now < row['due']):
         snapshot = harness.delivery_snapshot(paths, cfg, grant)
         if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
@@ -142,14 +140,12 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
             if plan.action != 'wake':
                 return plan.action
             options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)
-    if data is not None:
-        harness.mail(data, snapshot)
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'
     if port is not None and harness.pi_web_port(root, cfg) != port:
         return 'idle'
-    initial = harness.initial_input(options, cfg, data) if data is not None else None
+    initial = harness.initial_input(options, cfg, data, snapshot) if data is not None else None
     charge = policy.charge(row, cfg, now)
     request = root / 'wake-after'
     request.unlink(missing_ok=True)

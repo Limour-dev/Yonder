@@ -212,6 +212,10 @@ class MailDelivery(ResidentCase):
                     wake = run('wake', '--delivery', receipt, env=web_env)
                     self.assertEqual(wake.returncode, 0, wake.stderr)
                     self.assertIn('触发记录匹配', wake.stdout.decode())
+                    check = run('wake', '--check', '--delivery', receipt, env=web_env)
+                    self.assertEqual(check.returncode, 0, check.stderr)
+                    self.assertEqual(check.stdout.decode().strip(), '投递核验通过 · 触发记录匹配。')
+                    self.assertNotEqual(run('wake', '--check', '--delivery', 'stale', env=web_env).returncode, 0)
                     self.assertNotEqual(run('wake', '--delivery', 'stale', env=web_env).returncode, 0)
                     matched = run('me', '--delivery', receipt)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
@@ -314,10 +318,10 @@ wake_events = ["room:{room}:message", "public:message"]
             prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
             self.assertNotIn('secret', prompt)
             self.assertNotIn(self.owner, prompt)
-            self.assertIn('身份匹配', prompt)
-            snapshot = json.loads(prompt.split('\n', 1)[1])
-            self.assertNotIn('unread', snapshot)
-            self.assertEqual([event['kind'] for event in snapshot['events']], ['public'])
+            self.assertIn('yonder wake --check --delivery ', prompt)
+            self.assertNotIn('私信', prompt)
+            self.assertRegex(prompt, '公屏留言　message @M_')
+            self.assertNotIn('seq', prompt)
 
 
 class InstalledResident(ResidentCLI):
@@ -549,14 +553,16 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         probe.write_text('''import json, os, sys
 from pathlib import Path
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
-wake = json.load(sys.stdin)
-assert wake['letter'] == 'synthetic'
-assert wake['collaboration']['bounty']['entry_count'] == 1
-assert wake['unread']['dm'] == 1 and 'context' not in wake
-assert 'private message' not in str(wake) and 'private entry' not in str(wake)
-assert 'owner' not in wake
+wake = sys.stdin.read()
+assert '│ synthetic' in wake
+assert '1 份投稿待评审' in wake and 'bounty @B_' in wake
+assert '未展开私信 1 条' in wake
+assert 'private message' not in wake and 'private entry' not in wake
+assert 'owner' not in wake and 'bounty_id' not in wake
 import subprocess
-Path('seen').write_bytes(subprocess.check_output([Path(os.environ['SKILL']) / 'yonder', 'me']))
+client = Path(os.environ['SKILL']) / 'yonder'
+assert 'yonder wake' not in sys.argv[-1]
+Path('seen').write_bytes(subprocess.check_output([client, 'me']))
 Path('prompt').write_text(sys.argv[-1])
 ''')
         command = json.dumps([sys.executable, '-I', str(probe)])

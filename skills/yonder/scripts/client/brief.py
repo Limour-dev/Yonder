@@ -77,6 +77,12 @@ def expand_ids(data, resolved, *, site=None, action=None):
     return result
 
 
+def continuation(action, result):
+    if action == 'attempt':
+        return result['statement'].get('children', {}).get('next_before')
+    return result.get('next_before')
+
+
 class NoNextPage(ValueError):
     pass
 
@@ -188,7 +194,7 @@ class References:
                 item['is_opening'] = item['post_id'] == item['discussion_id']
         result = summary(action, result, business=business)
         if page:
-            page(result.get('next_before'))
+            page(continuation(action, result))
         try:
             return self.shorten(result, action)
         except (OSError, ValueError):

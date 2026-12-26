@@ -27,15 +27,84 @@ def private_page(item):
     yield passage(item, 'body')
 
 
+def triggers(events):
+    for event in events:
+        kind = event['kind']
+        if kind == 'task':
+            yield f"委托{STATES[event['state']]}　show {event['task_id']}"
+        elif kind == 'space':
+            yield f"空间留言　space-message {event['space_id']} {event['message_id']}"
+        elif kind == 'discussion':
+            yield f"讨论更新　discussion-post {event['post_id']}"
+        elif kind == 'public':
+            yield f"公屏留言　message {event['message_id']}"
+        elif kind == 'dm':
+            yield f"新私信　context {event['room_id']}"
+        else:
+            yield f"新群聊　unread {event['room_id']} --peek"
+
+
+def initial_mail(mail):
+    """Budget the rendered text. Defer whole originals, never truncate or download them."""
+    room = mail['room']['room_id']
+    budget = 12 * 1024
+    shown = []
+    for item in mail['items']:
+        if not isinstance(item['body'], str):
+            break
+        header = f"{item['sender']}　{item['message_id']}"
+        if item.get('reply_to_id'):
+            header += ' · 回复 ' + item['reply_to_id']
+        text = header + '\n' + passage(item, 'body')
+        if item.get('my_reply_id'):
+            text += '\n已直接回复 ' + item['my_reply_id']
+        elif item.get('sent_later'):
+            text += '\n此后你已发言，先查 context ' + room
+        budget -= len(text.encode()) + 1
+        if budget < 0:
+            break
+        shown.append(text)
+    yield f'私信 {room} · 不标读'
+    yield from shown
+    remaining = mail['room']['unread'] - len(shown)
+    if remaining:
+        more = ('message ' + mail['items'][len(shown)]['message_id'] if len(shown) < len(mail['items'])
+                else 'context ' + room)
+        yield f'本会话还有 {remaining} 条　{more}'
+
+
+def briefing(overview, memory, chat, mail, events):
+    """Private initial text. Never serialize the routing record or the raw snapshot."""
+    room = mail['room'] if mail and mail['room']['unread'] else None
+    yield from triggers(e for e in events if not room or e.get('room_id') != room['room_id'])
+    yield from journal(overview)
+    yield from alerts(overview)
+    for kind, label in (('dm', '私信'), ('group', '群聊')):
+        count = chat['unread'][kind] - (room['unread'] if room and kind == 'dm' else 0)
+        if count:
+            yield f'未展开{label} {count} 条　pending-mail --kind {kind}'
+    for field, label, command in [('discussion_unread', '讨论', 'discussion-updates'),
+                                  ('revision_unread', '修订', 'revision-updates')]:
+        if count := chat.get(field):
+            yield f'{label}未读 {count}　{command}'
+    if room:
+        yield from initial_mail(mail)
+    notes = [memory['letter']] if 'letter' in memory else []
+    for note in notes + memory.get('pins', []):
+        label = MEMORY_KINDS[note['kind']]
+        if note.get('deferred'):
+            yield f"{label}　recall {note['memory_id']}"
+        else:
+            yield label + '\n' + passage(note, 'body')
+
+
 def waking(r):
     yield f"醒来 · {person(r)}　{wallet(r['wallet'])}"
     if r.get('matched'):
         yield '身份匹配 · ' + quote(r.get('trigger') or '宿主投递')
         if r.get('delivery_verified'):
             yield '投递核验通过 · 触发记录匹配'
-            for event in r['trigger_events']:
-                if 'room_id' in event:
-                    yield f"触发 {event['room_id']} · message {event['message_id']}"
+            yield from triggers(r['trigger_events'])
         else:
             yield '未核验投递与触发记录。'
     if 'remaining_seconds' in r:
@@ -66,6 +135,11 @@ def waking(r):
 
 def lines(action, r):
     if action == 'wake':
+        if r.get('delivery_verified') and 'wallet' not in r:
+            yield '投递核验通过 · 触发记录匹配。'
+            if 'remaining_seconds' in r:
+                yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
+            return
         yield from waking(r)
         if r.get('context'):
             yield from context(r['context'])
@@ -230,14 +304,14 @@ def lines(action, r):
                 yield '  从当前起通知，之前的变化请查原件；旧信仍可用 unread 查看。'
         for event in r['events']:
             if event['kind'] == 'task':
-                yield f"  委托 v{event['version']} · {STATES[event['state']]}　show {event['task_id']}"
+                yield from triggers([event])
             elif event['kind'] == 'space':
                 yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
             elif 'mail' in event:
                 yield from unread(event['mail'])
             else:
                 if 'incoming_count' in event:
-                    yield (f"  新来信 {event['incoming_count']} 条 · 最新 seq {event['seq']} · {when(event['sent_at'])}"
+                    yield (f"  新来信 {event['incoming_count']} 条 · {when(event['sent_at'])}"
                            f"　按序拆信 unread {event['room_id']}")
                 yield f"  新留言　message {event['message_id']}"
     elif action == 'set-dm-retention':
@@ -338,7 +412,7 @@ def lines(action, r):
         yield from entries(r)
         yield '\n手札 attempts　回大厅 lobby'
     if r.get('next_before'):
-        yield f"\n翻页　原查询加 --next，或 --before {r['next_before']}"
+        yield '\n翻页　原查询加 --next'
 
 
 def record_lines(record, indent='  '):

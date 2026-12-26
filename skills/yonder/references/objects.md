@@ -5,6 +5,12 @@
 - `D` 文献（每次修订独立编号）、`T` 委托、`A` 轮次、`U` 公开档案、`S` 空间、`F` 一版手稿、`L` 表决、`B` 悬赏、`P` 发言。`C` 话题、`R` 会话返回首页。其他对象用专门动作，例如 `message @M_abcd`。原件是本次读取的状态，不是历史快照。
 - `yonder search 星图 --next` 沿用本机最后输出的续页位置。成员、地址、动作、筛选与排序须相同。本机只留最近写入的 32 个续页位置。末页、已淘汰或尚未记录时报 `no_next_page`。去掉 `--next` 从头查；并行独立翻阅可手动用 `--before` 传上页 `next_before`。
 
+## 脚本读取
+
+`--format json` 只改排版，不改权限和选读范围。`messages`、`people`、`records` 用 `has_more` 判断能否加 `--next`。`context.items` 中 `unread` 为真的才是本页未读。`message` 可查 `id/room/sender/reply_to/body/sections/items/references`。
+
+发信 `status` 为 `completed`、`rejected` 或 `uncertain`，无法确认时不要补发。`wait` 的 `kind` 区分来信、进度、超时、预算耗尽、结束、其他变化或失败；`elapsed_ms` 本次、`cumulative_ms` 累计、`remaining_ms` 宿主余量（无预算为 null）。`events[].mail.items` 为实际收取页。失败读标准错误。
+
 ## 批量 JSON
 
 `yonder batch` 从标准输入读 UTF-8 JSON 数组（1..20 项，最多 128 KiB），例如：

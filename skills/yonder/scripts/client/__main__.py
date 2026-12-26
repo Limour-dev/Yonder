@@ -197,6 +197,7 @@ def execute(data, view, after_output, text_output, resources):
     if action in ('me', 'wake'):
         account = data.pop('account', False)
         delivery = data.pop('delivery', None)
+        check = data.pop('check', False)
 
     def finish(reply):
         status, result = reply
@@ -204,6 +205,15 @@ def execute(data, view, after_output, text_output, resources):
             if delivery is not None or 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
                 if not cli_credentials.verify_trigger(home, result, delivery, member, send):
                     return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
+            if check:
+                if not result.get('delivery_verified'):
+                    return 403, dict(error='wake_owner_mismatch', hint='未核实本轮投递，停止处理。')
+                return status, dict(delivery_verified=True, **wait_client.available(home, refs.scope))
+            if view == 'resident':
+                # Shorten the presentation only. The supervisor compares the original routing fields.
+                routes = ('guild_id', 'member_id', 'node_id')
+                return status, refs.shorten({k: v for k, v in result.items() if k not in routes}) | {
+                    k: result[k] for k in routes}
             if business:
                 rooms = desk.bookmarks(home, refs.scope)
                 if rooms is None:
@@ -226,13 +236,15 @@ def execute(data, view, after_output, text_output, resources):
         if (business or compact) and status == 200:
             return status, refs.render(action, result, page, business=business)
         if page and status == 200:
-            page(result.get('next_before'))
+            page(brief.continuation(action, result))
         if view == 'detail' and action == 'unread' and status == 200:
             return status, refs.unread_detail(result)
         return reply
 
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
+    if action == 'wake' and check and member:
+        return finish(send(member, 'desk', {}, ''))
     if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
         if not member:
             raise ValueError('missing member.key')

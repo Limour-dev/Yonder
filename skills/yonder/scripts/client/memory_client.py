@@ -38,8 +38,10 @@ def commands(parsers):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
     waking = parsers.add_parser('wake', help='lobby plus latest private letter in an opted-in owner environment')
-    waking.add_argument('--context', action='store_true',
-                        help='include one DM authorized by YONDER_WAKE_CONTEXT=GUILD_ID:MEMBER_ID:ROOM_ID')
+    mode = waking.add_mutually_exclusive_group()
+    mode.add_argument('--context', action='store_true',
+                      help='include one DM authorized by YONDER_WAKE_CONTEXT=GUILD_ID:MEMBER_ID:ROOM_ID')
+    mode.add_argument('--check', action='store_true', help='verify a preloaded resident wake without reopening memory')
     remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
     remember.add_argument('retry_file', type=Path, nargs='?', help='optional manual retry file instead of automatic recovery')
     remember.add_argument('--kind', choices=KINDS, help='wake: latest letter; pin: three latest pins; default story')

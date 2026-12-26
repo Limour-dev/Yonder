@@ -67,6 +67,8 @@ def waiting(result):
 
 
 def identity(action, result):
+    if action == 'wake' and 'wallet' not in result:
+        return fields(result, 'delivery_verified remaining_seconds')
     waking = result.get('expected') if action == 'me' else 'matched' in result
     out = fields(result, 'member_id name dm_retention')
     out.update(authenticated=True, mode='wake' if waking else 'active')
