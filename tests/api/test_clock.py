@@ -39,6 +39,23 @@ class SettlementClock(GuildTest):
         return dict(work_id=work['promise_id'], duration_seconds=5, statement='review', amount_g=5,
                     reviewer_ids=[self.read(self.a, 'me')['member_id']], recipient_id=bob)
 
+    def test_only_open_reservations_gain_time_after_a_later_outage(self):
+        terms = self.backing()
+        paid = self.call(self.a, 'back-promise', terms)['promise_id']
+        pending = self.call(self.a, 'back-promise', terms, 'other')['promise_id']
+        delivery = self.call(self.b, 'fulfil-promise', dict(promise_id=terms['work_id'], body='map'))
+        self.call(self.a, 'confirm-delivery', dict(delivery_id=delivery['event_id'], promise_ids=[paid]))
+        before = self.read(self.a, 'promise', promise_id=paid)
+        self.advance(15_000)
+        with store.connect(self.path) as db:
+            outages.record(db, epoch_ms(NOW), self.wall)
+        self.now = iso_time(self.wall)
+        self.assertEqual(self.read(self.a, 'promise', promise_id=paid), before)
+        invitation, = self.read(self.a, 'promises', personal='review')['items']
+        self.assertEqual(invitation['promise_id'], pending)
+        self.assertEqual(invitation['guarantee']['deadline_at'], iso_time(self.wall + 5000))
+        self.assert_ledger(2000)
+
     def test_slow_recovery_pauses_only_the_confirmed_interval(self):
         terms = self.backing()
         receipt = self.call(self.a, 'back-promise', terms)

@@ -57,6 +57,7 @@ PORTS = {
     'library': {'manuscripts': 'source_rows visible_sources require DERIVED VISIBLE'},
     'dashboard': {
         'notices': 'query',
+        'promises': 'outstanding',
         'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
         'polls': 'pending_count first_pending', 'spaces': 'pending_count first_pending',
         'inbox': 'preview dm_context dm_summary',

@@ -5,7 +5,6 @@ from functools import cached_property
 
 
 class Source(Enum):
-    TASK = auto()
     ROOM = auto()
     SPACE = auto()
     CREDENTIAL = auto()

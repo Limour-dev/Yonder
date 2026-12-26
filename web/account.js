@@ -45,7 +45,7 @@ function view(id, listing) {
   $('talk').classList.toggle('active', id === 'conversations' || id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('board').classList.toggle('active', id === 'listing' && listing === 'issues');
-  const jobs = ['promises', 'review', 'beneficiary', 'publicPromises', 'clauses', 'closed'];
+  const jobs = ['promises', 'outstanding', 'review', 'beneficiary', 'publicPromises', 'clauses', 'closed'];
   const current = id === 'listing' ? listing : null;
   $('myJobs').classList.toggle('active', jobs.includes(current));
   for (const tab of [...jobs, 'invites']) $(tab).classList.toggle('active', current === tab);
@@ -62,7 +62,7 @@ async function refreshAccount() {
 function renderAccount(me, funds) {
   $('name').textContent = me.name;
   renderReminders(me);
-  $('promises').textContent = `我的承诺（未结束 ${me.outstanding_promises}）`;
+  $('outstanding').textContent = `未结束 ${me.outstanding_promises}（含空间）`;
   $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
   if (!$('leases').hidden) renderLease(me);
   $('available').textContent = money(funds.available_g);

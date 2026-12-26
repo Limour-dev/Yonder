@@ -44,6 +44,38 @@ class Commons(GuildTest):
             self.reject('invalid_reference', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
         self.assert_ledger(2000)
 
+    def test_waking_queue_follows_current_membership_even_across_pages(self):
+        space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
+        secret = self.call(self.a, 'make-promise', dict(statement='studio', space_id=space))
+        self.call(self.b, 'make-promise', dict(statement='not mine'))
+        self.call(self.a, 'make-promise', dict(statement='public'), 'hall')
+        mine = dict(personal='issued', outstanding=True)
+        self.assertEqual(len(self.read(self.a, 'promises', **mine)['items']), 1)
+        self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 2)
+        query = dict(mine, include_spaces=True, page_size=1)
+        first = self.read(self.a, 'promises', **query)
+        self.assertEqual(first['items'][0]['statement'], 'public')
+        later = query | dict(before=first['next_before'])
+        item, = self.read(self.a, 'promises', **later)['items']
+        self.assertEqual(item['promise_id'], secret['promise_id'])
+        self.reject('invalid_fields', self.a, 'promises', query | dict(space_id=space), '')
+        self.reject('invalid_fields', self.a, 'promises', dict(include_spaces=True), '')
+        self.call(self.a, 'leave-space', dict(space_id=space, version=1))
+        self.assertFalse(self.read(self.a, 'promises', **later)['items'])
+        self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 1)
+
+    def test_withdrawn_work_ends_review_invitation_not_reservation(self):
+        work = self.call(self.b, 'make-promise', dict(statement='map'))['promise_id']
+        terms = dict(statement='check', amount_g=25, work_id=work, recipient_id=self.bob,
+                     reviewer_ids=[self.alice], duration_seconds=60)
+        ref = self.call(self.a, 'back-promise', terms)['promise_id']
+        self.assertEqual(self.read(self.a, 'promises', personal='review')['items'][0]['promise_id'], ref)
+        self.call(self.b, 'withdraw-promise', dict(promise_id=work))
+        self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
+        self.assertIsNone(self.read(self.a, 'promise', promise_id=ref)['outcome'])
+        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25, giftable=875)
+        self.assert_ledger(2000)
+
     def test_no_late_binding(self):
         c = self.call(self.a, 'create-clause', dict(title='review', template='Review {work} by {date}'))['clause_id']
         ref = dict(clause_id=c, revision_id=c)
@@ -117,10 +149,17 @@ class Commons(GuildTest):
         signed = self.call(self.c, 'confirm-delivery', batch)
         self.assertEqual(signed['paid_ids'], [ref])
         self.assertEqual(self.call(self.c, 'confirm-delivery', batch), signed)
-        self.assertEqual(self.read(self.a, 'promise', promise_id=other)['guarantee']['confirmed_by'], [david])
+        partial = self.read(self.a, 'promise', promise_id=other)
+        self.assertIsNone(partial['completed_at'])
+        self.assertEqual(partial['guarantee']['confirmations'],
+                         [dict(member_id=david, event_id=signed['event_id'], at=signed['at'])])
+        self.assertFalse(self.read(self.c, 'promises', personal='review')['items'])
+        invitation, = self.read(self.a, 'promises', personal='review')['items']
+        self.assertEqual(invitation['guarantee'], partial['guarantee'])
         self.assert_ledger(3000)
         self.now = deadline_after(self.now, 60)
         self.reject('state_changed', self.a, 'confirm-delivery', batch | dict(promise_ids=[other]))
+        self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
         self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers']['due_count'], 1)
         self.assertEqual(self.call(self.a, 'scan'), 1)
         self.assert_assets(self.a, 900, giftable=800)

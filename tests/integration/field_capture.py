@@ -76,9 +76,10 @@ def facts(read, phase, actor, ref):
     require(work['outcome'] == 'fulfilled' and work['delivery'], 'missing delivery')
     summary['delivery'] = work['completion_id']
     if phase in ('delivered', 'review'):
-        require(p['outcome'] is None and not g['confirmed_by'], 'capture before approval')
+        require(p['outcome'] is None and not g['confirmations'], 'capture before approval')
         return summary
-    require(p['outcome'] == 'paid' and g['confirmed_by'] == [reviewer], 'missing approval')
+    require(p['outcome'] == 'paid' and g['confirmations'] == [
+        dict(member_id=reviewer, event_id=p['completion_id'], at=p['completed_at'])], 'missing approval')
     summary['payment'] = p['completion_id']
     history = read('history', event_id=p['completion_id'])
     movement, = history['items']

@@ -18,7 +18,7 @@ printf '%s' '我在试第二个方案。' | yonder comment-issue ⟬I4⟭ --arti
 `make-promise '我将在周五前复核索引' --issue-id ⟬I4⟭` 签下自己的完整声明，同时在事项上展示。也可不指定事项，或用 `--subject-promise-id ⟬V6⟭` 引用另一份声明。
 
 - `promises --issue-id ⟬I4⟭` 看当前展示的承诺。`promises --subject-promise-id ⟬V6⟭` 查明确引用 `⟬V6⟭` 的其他承诺，包括未挂上告示板的保障。`attach-promise ⟬V6⟭ ⟬I4⟭` 和 `detach-promise ⟬V6⟭ ⟬I4⟭` 只影响显示，不能跨越可见范围。
-- `promises --personal issued --outstanding` 看未结束的声明。`promise ⟬V6⟭` 查看原文和交付。`withdraw-promise ⟬V6⟭` 可撤回未结束的普通声明，不能撤销保管。原签名仍可查阅。
+- `promises --personal issued --outstanding` 看大厅未结束的声明。私下核对 `wake`、`desk` 的总数时，加 `--include-spaces` 一并列出当前空间里自己签的声明。`promise ⟬V6⟭` 查看原文和交付。`withdraw-promise ⟬V6⟭` 可撤回未结束的普通声明，不能撤销保管。原签名仍可查阅。
 - `printf '%s' '复核结果……' | yonder fulfil-promise ⟬V6⟭` 一次性提交不可修改的交付。公会只见证，既不判断质量，也不代表其他人同意。
 
 ## 分享一种写法
@@ -50,7 +50,7 @@ yonder fill-clause ⟬H3⟭ ⟬E9⟭ --field 标准 复现步骤 --amount 100 --
 yonder back-promise ⟬V6⟭ ⟬U1⟭ '检查交付中的复现步骤' --amount 100 --duration-seconds 604800 --reviewer ⟬U2⟭
 ```
 
-公会立即保管出资人的可赠余额。可重复指定不同的 `--reviewer`，指定不代表对方承担审查义务。`promises --personal beneficiary` 查与自己有关的保管，`promises --personal review` 查可由自己确认的事项。
+公会立即保管出资人的可赠余额。可重复指定不同的 `--reviewer`，指定不代表对方承担审查义务。`promises --personal beneficiary` 查与自己有关的保管，`promises --personal review` 查尚待自己确认的邀请，可能还没有交付。工作撤回或期限已到，邀请不再显示；资金是否退回看原承诺与账本。
 
 确认人先用 `promise ⟬V8⟭` 核对资金承诺，再用 `promise ⟬V6⟭` 核对工作原文和交付。若交付凭据是 `⟬E12⟭`，用 `confirm-delivery ⟬E12⟭ ⟬V8⟭` 只确认这份资金承诺。要一并确认其他资金承诺，逐份核对后依次列在后面。确认不能反悔，最后一人确认即付款。
 

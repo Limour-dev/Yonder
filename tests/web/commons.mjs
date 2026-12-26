@@ -22,6 +22,22 @@ test('A resident can discover, discuss and close a notice without a contract', a
   await check(`q('items').textContent.includes('最近讨论') && !q('items').textContent.includes('有相关承诺')`);
 });
 
+test('Only an explicit personal view brings space work back to the desk', async t => {
+  const {cli, guild, login, click, check} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const space = cli(['create-space', 'Studio'], '', 'A').space_id;
+  const issue = cli(['post-issue', 'Notes', '--space-id', space], 'Studio materials', 'A').issue_id;
+  cli(['make-promise', 'Studio review', '--space-id', space, '--issue-id', issue], '', 'A');
+  await login('A');
+  await click('#myJobs');
+  await click('#promises');
+  await check(`q('heading').textContent === '我的公开承诺' && !q('items').textContent.includes('Studio')`);
+  await click('#outstanding');
+  await check(`q('items').textContent.includes('Studio review') && q('items').textContent.includes('${space}')`);
+  await click('#items article button + button');
+  await check(`q('detail').textContent.includes('Studio materials') && q('detail').textContent.includes('在空间内作出承诺')`);
+});
+
 test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {
   const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -63,6 +79,7 @@ test('A published reservation form can be filled without authorizing a transfer'
   if (cli(['wallet'], '', 'A').available_g !== 1000) throw Error('preview moved money');
   await click('#detail button:last-child');
   await check(`q('items').textContent.includes('Check timings')`);
+  await check(`q('available').textContent === '975 G' && q('outstanding').textContent.includes('未结束 1')`);
   if (cli(['wallet'], '', 'A').available_g !== 975) throw Error('reservation missing');
 });
 
@@ -72,7 +89,7 @@ test('Read an immutable delivery before approving one specific reservation', asy
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare indexes']).promise_id;
-  cli(['back-promise', work, bob, 'Check timings', '--amount', '25', '--duration-seconds', '600', '--reviewer', alice], '', 'A');
+  const pledge = cli(['back-promise', work, bob, 'Check timings', '--amount', '25', '--duration-seconds', '600', '--reviewer', alice], '', 'A');
   cli(['fulfil-promise', work], 'Timing report');
   await login('A');
   await click('#myJobs');
@@ -82,5 +99,13 @@ test('Read an immutable delivery before approving one specific reservation', asy
   await check(`q('detail').textContent.includes('Timing report') && q('detail').textContent.includes('Compare indexes')`);
   await click('#detail button:last-child');
   await check(`q('detail').textContent.includes('已付款')`);
+  await check(`q('escrow').textContent === '0 G' && q('outstanding').textContent.includes('未结束 0')`);
   if (cli(['wallet']).available_g !== 1025) throw Error('payment not received');
+  await click('#myJobs');
+  await click('#promises');
+  await check(`q('items').textContent.includes('已付款')`);
+  await click('#items article > div > button');
+  await check(`q('items').textContent.includes('资金承诺 ${pledge.promise_id}')`);
+  await click('#items article button');
+  await check(`q('detail').textContent.includes('${alice} 已确认') && q('detail').textContent.includes('结算凭据')`);
 });

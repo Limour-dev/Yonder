@@ -60,6 +60,7 @@ class Business(SkillCase):
 
         owner = code('U', self.view('me'))
         issue = code('I', self.view('post-issue', 'Index', body=b'Compare two methods'))
+        self.assertIn(f'issue {issue}', self.view('lobby'))
         revision = code('E', self.view('issue', issue))
         self.view('edit-issue', issue, revision, 'Index', body=b'Compare three methods')
         form = code('H', self.view('create-clause', 'Research', 'Compare {count} methods'))
@@ -89,9 +90,24 @@ class Business(SkillCase):
         confirmation = self.view('confirm-delivery', delivery, pledge)
         self.assertIn(f'确认交付 {delivery}', confirmation)
         self.assertIn(f'本次付款：{pledge}', confirmation)
+        settled = self.view('promise', pledge)
+        self.assertIn(f'已确认：{owner} · 凭据 {code("E", confirmation)}', settled)
+        self.assertIn(f'history --event-id {code("E", confirmation)}', settled)
+        self.assertIn(f'资金承诺 promise {pledge}', self.view('history', '--event-id', code('E', confirmation)))
         self.home = self.root / 'B'
         self.assertIn('已付款', self.view('promises', '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view('promise', code('V', self.view('promises', '--personal', 'issued'))))
+
+    def test_find_private_commitments_from_the_queue_without_publishing_them(self):
+        space = self.cli('A', 'create-space', 'atelier')['space_id']
+        self.view('make-promise', 'studio only', '--space-id', space)
+        self.assertNotIn('studio only', self.view('promises', '--personal', 'issued'))
+        for action in ('wake', 'desk'):
+            overview = self.view(action)
+            self.assertIn('未结束承诺 1', overview)
+            self.assertNotIn('studio only', overview)
+            command = re.search(r'promises --personal issued[^\n]+', overview)[0]
+            self.assertIn('studio only', self.view(*command.split()))
 
     def test_json_is_a_business_view(self):
         def call(*args, body=b''):

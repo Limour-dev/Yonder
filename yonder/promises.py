@@ -4,13 +4,24 @@ import json
 from . import clauses, notices, originals, references
 from .codes import ACTION
 from .notices import CHANGED, MISSING
+from .outages import tick
 from .store import FORBIDDEN, Problem
 
-PUBLICATION = '''SELECT p.*,e.created_at issued_at,e.action,e.result,c.action closing
+PUBLICATION = '''SELECT p.promise_id,p.issuer,p.space_id,p.subject_issue_id,p.subject_promise_id,
+                        p.clause_revision_id,p.statement,p.completion_id,p.delivery_bytes,
+                        e.created_at issued_at,e.action,e.result,c.action closing,c.created_at completed_at
                  FROM promises p JOIN events e ON e.id=p.promise_id
                  LEFT JOIN events c ON c.id=p.completion_id '''
 OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled', ACTION['withdraw-promise']: 'withdrawn',
            ACTION['confirm-delivery']: 'paid', ACTION['expire-promise']: 'refunded'}
+# The personal count and its drill-down must use exactly the same audience.
+MINE = '''p.issuer=? AND (p.space_id IS NULL OR p.space_id IN
+          (SELECT space_id FROM space_members WHERE member_id=?))'''
+
+
+def outstanding(db, actor):
+    return db.execute(f'SELECT count(*) FROM promises p WHERE {MINE} AND p.completion_id IS NULL',
+                      (actor, actor)).fetchone()[0]
 
 
 def visible(call, ref):
@@ -23,7 +34,6 @@ def visible(call, ref):
 
 def describe(db, row, detail=False):
     row['statement'] = references.render(db, row['promise_id'], 0, row['statement'])
-    del row['form_input']
     row['outcome'] = OUTCOME[row.pop('closing')]
     size = row.pop('delivery_bytes')
     if detail and size is not None:
@@ -31,10 +41,11 @@ def describe(db, row, detail=False):
     receipt = row.pop('result')
     if row.pop('action') == ACTION['back-promise']:
         terms = json.loads(receipt)
-        confirmed = db.execute('SELECT member_id FROM reviewers WHERE promise_id=? AND confirmation_id IS NOT NULL',
-                               (row['promise_id'],))
+        confirmed = db.execute('''SELECT r.member_id,e.id event_id,e.created_at at FROM reviewers r
+                                  JOIN events e ON e.id=r.confirmation_id
+                                  WHERE r.promise_id=? ORDER BY e.id''', (row['promise_id'],))
         row['guarantee'] = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
-        row['guarantee']['confirmed_by'] = [r[0] for r in confirmed]
+        row['guarantee']['confirmations'] = [dict(r) for r in confirmed]
     return row
 
 
@@ -42,9 +53,12 @@ def query(call):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'promise':
         return describe(db, visible(call, data['promise_id']), True)
+    before = data['before'] or (1 << 63) - 1
+    if data.get('include_spaces'):
+        return page(call, MINE + ' AND p.promise_id<?', (actor, actor, before))
     space = notices.audience(call, data.get('space_id'))
-    sql = PUBLICATION + 'WHERE p.space_id IS ? AND p.promise_id<? '
-    args = (space, data['before'] or (1 << 63) - 1)
+    sql = 'p.space_id IS ? AND p.promise_id<? '
+    args = (space, before)
     if 'issue_id' in data:
         issue = notices.visible(call, data['issue_id'])
         if issue['space_id'] != space:
@@ -56,21 +70,32 @@ def query(call):
             raise Problem(*MISSING)
         sql += 'AND p.subject_promise_id=? '
         args += (data['subject_promise_id'],)
-    if 'personal' in data:
-        sql += {'issued': 'AND p.issuer=? ',
-                'review': '''AND p.promise_id IN (SELECT promise_id FROM reviewers
-                             WHERE member_id=? AND confirmation_id IS NULL) AND p.completion_id IS NULL ''',
-                'beneficiary': '''AND p.subject_promise_id IN (SELECT promise_id FROM promises WHERE issuer=?)
-                                  AND e.action=? '''}[data['personal']]
+    personal = data.get('personal')
+    if personal == 'issued':
+        sql += 'AND p.issuer=?'
         args += (actor,)
-        if data['personal'] == 'beneficiary':
-            args += (ACTION['back-promise'],)
-    if data.get('outstanding'):
-        sql += 'AND p.completion_id IS NULL '
-    page = call.page(db, sql + 'ORDER BY p.promise_id DESC LIMIT ?', args, cursor='promise_id')
-    for row in page['items']:
-        describe(db, row)
-    return page
+    elif personal == 'beneficiary':
+        sql += 'AND p.subject_promise_id IN (SELECT promise_id FROM promises WHERE issuer=?) AND e.action=?'
+        args += (actor, ACTION['back-promise'])
+    elif personal == 'review':
+        # Withdrawal ends the invitation, not the hold. Only settlement moves funds.
+        sql += '''AND p.promise_id IN (
+                    SELECT r.promise_id FROM reviewers r JOIN reservations h USING(promise_id)
+                    JOIN promises w ON w.promise_id=h.work_id
+                    WHERE r.member_id=? AND r.confirmation_id IS NULL AND h.deadline_at>?
+                    AND (w.completion_id IS NULL OR w.delivery_bytes IS NOT NULL))'''
+        args += (actor, tick(db, call.now))
+    return page(call, sql, args)
+
+
+def page(call, where, args):
+    if call.data.get('outstanding'):
+        where += ' AND p.completion_id IS NULL'
+    sql = PUBLICATION + 'WHERE ' + where + ' ORDER BY p.promise_id DESC LIMIT ?'
+    result = call.page(call.db, sql, args, cursor='promise_id')
+    for row in result['items']:
+        describe(call.db, row)
+    return result
 
 
 def sign(call, event, subject=None):

@@ -64,17 +64,6 @@ class Duties(Projection):
     appeals: ID | None
 
 
-class ReviewCounts(Projection):
-    submitted: int
-    disputed: int
-
-
-class DisputeCounts(Projection):
-    incoming: int
-    outgoing: int
-    no_offer: int
-
-
 class Identity(Name):
     member_id: ID
     invited_by: ID | None

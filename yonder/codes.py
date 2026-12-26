@@ -33,10 +33,8 @@ TRANSFER = {0: 'fund', 1: 'return', 2: 'lock', 3: 'pay', 4: 'grant', 7: 'ubi', 8
             10: 'sponsor_refund', 11: 'release_budget', 12: 'bounty_fund', 13: 'bounty_pay', 14: 'bounty_refund',
             15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
-TASK = ('open', 'working', 'submitted', 'completed', 'cancelled')
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')
-PERMISSION = ('submit', 'extend')
 OFFER = ('invite', 'maintain', 'backup')
 RULE = ('survey', 'majority')
 CHOICE = ('yes', 'no', 'abstain')

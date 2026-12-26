@@ -173,7 +173,7 @@ def execute(data, view, after_output, text_output, resources):
 
     def send(identity, action, data, key, **options):
         if action == 'lobby' and (business or compact):
-            data = {'issue_limit': 0, **data}
+            data.setdefault('issue_limit', 3 if business else 0)
             if compact:
                 data.setdefault('chat_limit', 0)
         return client_rpc.send(port, origin, public, identity, action, data, key, **options)
@@ -495,7 +495,7 @@ def execute(data, view, after_output, text_output, resources):
             data['preview'] = True
     if 'before' in data and data['before'] is None:
         del data['before']
-    if (compact or business) and (page or action in ('discussion-unread', 'situation')):
+    if (compact or business) and (page or action == 'discussion-unread'):
         data.setdefault('page_size', data.get('sample', 5))
     return finish(send(member, action, data, key))
 

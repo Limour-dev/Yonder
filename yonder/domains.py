@@ -89,7 +89,10 @@ OPERATIONS = {
     'delete-clause': write(clauses, c.Edition, c.ClauseReceipt, 'Retire your form without revoking signatures.'),
     'fill-clause': read(clauses, c.Fill, c.Rendering, 'Fill any subset of blanks. Preview the statement and any backing separately. Copy both to specialize. Signing a backing form requires back-promise with all terms explicit.'),
     'make-promise': write(promises, c.Declare, c.PromiseReceipt, 'Witness your exact statement. Optional issue or promise subject; omit space_id for public. No financial effect.'),
-    'promises': read(promises, c.PromisePage, r.Page[c.Declaration], 'List public or space declarations, optionally by issue link, subject promise or personal relation. Beneficiary includes completed guarantees. Review lists pending confirmations. Add outstanding=true to omit completed declarations.'),
+    'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
+                     'List hall or space declarations. For your signatures across all current boards, use personal=issued with include_spaces=true. '
+                     'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
+                     'Set outstanding=true to omit completed declarations.'),
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
     'attach-promise': write(promises, c.Link, c.PromiseReceipt, 'Display your promise on an issue with the same audience.'),
     'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),

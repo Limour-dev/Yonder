@@ -166,6 +166,13 @@ class PromisePage(q.Page, total=False):
     outstanding: q.Flag
 
 
+class OwnSignatures(q.Page):
+    """An explicit cross-board read, never a wider audience for a single board."""
+    personal: Literal['issued']
+    include_spaces: q.Flag
+    outstanding: NotRequired[q.Flag]
+
+
 class PromiseReceipt(r.Receipt):
     promise_id: r.ID
 
@@ -185,11 +192,17 @@ class Confirmed(r.Receipt):
     paid_ids: list[r.ID]
 
 
+class Confirmation(r.Projection):
+    member_id: r.ID
+    event_id: r.ID
+    at: r.Time
+
+
 class Guarantee(r.Projection):
     amount_g: int
     recipient_id: r.ID
     reviewer_ids: list[r.ID]
-    confirmed_by: list[r.ID]
+    confirmations: list[Confirmation]
     deadline_at: r.Time
     duration_seconds: int
 
@@ -204,6 +217,7 @@ class Declaration(r.Projection):
     statement: str
     issued_at: r.Time
     completion_id: r.ID | None
+    completed_at: r.Time | None
     outcome: Literal['fulfilled', 'withdrawn', 'paid', 'refunded'] | None
     guarantee: NotRequired[Guarantee]
 

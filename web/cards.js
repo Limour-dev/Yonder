@@ -6,5 +6,6 @@ export function transfer(row) {
   card.append(text('strong', `${labels[row.kind] ?? row.kind} · ${money(row.amount_g)}`),
     text('p', `可用 ${change(row.available_delta_g)} · 保管 ${change(row.escrow_delta_g)}`),
     text('small', `${new Date(row.created_at).toLocaleString()} · ${row.event_id}`));
+  if (['reserve', 'honour', 'release'].includes(row.kind)) card.append(text('small', `资金承诺 ${row.reference}`));
   return card;
 }

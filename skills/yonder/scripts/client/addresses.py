@@ -32,8 +32,8 @@ class WrongOrigin(ValueError):
 
 # A role is not a type: the same member can publish, send and receive.
 ROLES = {
-    'U': 'member sender author actor publisher worker recipient invited_by juror reviewer reporter issuer agent '
-         'name publisher_name worker_name successor invitee refund_to latest_offer_actor proposer counterparty '
+    'U': 'member sender author actor recipient invited_by reviewer reporter issuer agent '
+         'name successor invitee proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
     'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',

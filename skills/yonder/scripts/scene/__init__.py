@@ -2,7 +2,7 @@
 
 from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
-from .home import library, lobby, mailbox, profiles, publication, relations
+from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
 from .social import records, resolved, terms, chat_receipt, context, conversation, inbox, messages, unread
 
@@ -71,7 +71,7 @@ def briefing(overview, memory, chat, mail, events):
     room = mail['room'] if mail and mail['room']['unread'] else None
     yield from triggers(e for e in events if not room or e.get('room_id') != room['room_id'])
     if overview.get('outstanding_promises'):
-        yield f"未结束承诺 {overview['outstanding_promises']} · promises --personal issued --outstanding"
+        yield queue(overview)
     for kind, label in (('dm', '私信'), ('group', '群聊')):
         count = chat['unread'][kind] - (room['unread'] if room and kind == 'dm' else 0)
         if count:
@@ -102,9 +102,9 @@ def waking(r):
             yield '未核验投递与触发记录。'
     if 'remaining_seconds' in r:
         yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
-    if notes := ([f"未结束承诺 {r['outstanding_promises']} · promises --personal issued --outstanding"] if r.get('outstanding_promises') else []):
+    if r.get('outstanding_promises'):
         yield '\n手头的事'
-        yield from ('  ' + line for line in notes)
+        yield '  ' + queue(r)
     yield from mailbox(r['chat'])
     if r.get('sheet_error'):
         yield '本机草稿目录不可用；检查私有目录权限。'
@@ -121,7 +121,7 @@ def waking(r):
             yield '  没有认出这把钥匙对应的醒来留言。'
         for pin in box.get('pins', ()):
             yield from private_page(pin)
-    if not notes and not any(r['chat']['unread'].values()):
+    if not r.get('outstanding_promises') and not any(r['chat']['unread'].values()):
         yield '\n去大厅 lobby'
 
 
@@ -148,6 +148,10 @@ def commons(action, result):
         yield inline(r['title']) + (' · 已关闭' if r.get('closed_at') else '')
     if r.get('revision_id'):
         yield f"版本 {r['revision_id']}"
+    if r.get('derived_from'):
+        yield f"源自条款版本 {r['derived_from']}"
+    if r.get('clause_revision_id'):
+        yield f"签署所用条款版本 {r['clause_revision_id']}"
     if r.get('author') or r.get('issuer'):
         yield f"署名 {r.get('author') or r['issuer']}"
     for field in ('body', 'template', 'statement'):
@@ -176,14 +180,17 @@ def commons(action, result):
             yield passage(r, 'delivery')
     elif r.get('outcome'):
         label = {'withdrawn': '已撤回', 'paid': '已付款', 'refunded': '已退回'}[r['outcome']]
-        yield f"{label} · 凭据 {r['completion_id']}"
+        yield f"{label} · 凭据 {r['completion_id']} · {r['completed_at']}"
+        if r.get('guarantee'):
+            yield f"核账 history --event-id {r['completion_id']}"
     if action == 'promise':
         yield f"查引用此声明的承诺 · promises --subject-promise-id {r['promise_id']}{space}"
     g = r.get('guarantee', r)
     if 'reviewer_ids' in g:
         yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"
         yield '须全部确认：' + '、'.join(g['reviewer_ids'])
-        yield '已确认：' + ('、'.join(g.get('confirmed_by', [])) or '无')
+        for confirmation in g.get('confirmations', ()):
+            yield f"已确认：{confirmation['member_id']} · 凭据 {confirmation['event_id']} · {confirmation['at']}"
     if 'paid_ids' in r:
         yield f"确认交付 {r['delivery_id']} · 仅限承诺 " + '、'.join(r['promise_ids'])
         yield '本次付款：' + ('、'.join(r['paid_ids']) or '无')
@@ -219,7 +226,7 @@ def lines(action, r):
         yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
-        yield f"未结束承诺 {r['outstanding_promises']} · promises --personal issued --outstanding"
+        yield queue(r)
         yield from mailbox(r['chat'])
     elif action == 'attention':
         yield f"未读私信 {r['dm_unread']} · 未结束承诺 {r['outstanding_promises']}"
@@ -242,7 +249,7 @@ def lines(action, r):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])
         if r.get('outstanding_promises'):
-            yield f"未结束承诺 {r['outstanding_promises']}"
+            yield queue(r)
         yield '\n告示板 issues　回大厅 lobby'
     elif action == 'wallet':
         yield wallet(r)

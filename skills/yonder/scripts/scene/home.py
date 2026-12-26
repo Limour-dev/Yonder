@@ -4,10 +4,14 @@ from .records import inline, passage, person, quote, wallet, when
 from .social import messages, response, terms
 
 
+def queue(summary):
+    return f"未结束承诺 {summary['outstanding_promises']}（含当前空间）· promises --personal issued --outstanding --include-spaces"
+
+
 def lobby(r):
     yield 'Yonder　·　公会大厅'
     yield f"  {person(r)}　{wallet(r['wallet'])}"
-    yield f"尚未结束的承诺 {r['outstanding_promises']}（含空间）· promises --personal issued --outstanding，用 --space-id 指定空间"
+    yield queue(r)
     yield from mailbox(r['chat'])
     if r['chat'].get('public'):
         yield '\n长桌旁 · 公屏摘录'

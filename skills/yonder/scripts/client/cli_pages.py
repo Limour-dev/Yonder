@@ -121,6 +121,8 @@ def pages(commands):
             page.add_argument('--subject-promise-id', default=argparse.SUPPRESS)
             page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
             page.add_argument('--outstanding', action='store_true', default=argparse.SUPPRESS)
+            page.add_argument('--include-spaces', action='store_true', default=argparse.SUPPRESS,
+                              help='with --personal issued: your own signatures in the hall and all current spaces')
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':

@@ -22,8 +22,6 @@ def kind_of(key, action=None):
         return 'E'
     if key in ('clause_revision_id', 'derived_from'):
         return 'E'
-    if key == 'confirmed_by':
-        return 'U'
     if key == 'reply_to_id':
         return 'P' if action in ('discussion', 'reply-discussion', 'discussion-post', 'search-discussions',
                                  'discussion-links', 'discussion-unread') else 'M'
@@ -32,7 +30,7 @@ def kind_of(key, action=None):
 
 
 def id_field(key):
-    return key.endswith(('_id', '_ids')) or key in ID_ROLES or key in ('confirmed_by', 'derived_from')
+    return key.endswith(('_id', '_ids')) or key in ID_ROLES
 
 
 def reference(value):
@@ -146,7 +144,7 @@ class References:
                 for i, v in enumerate(value):
                     seq.append(visit(key, v, seq, i))
                 return seq
-            if valid_id(value) and (id_field(key) or key in ('name', 'publisher_name', 'worker_name')):
+            if valid_id(value) and (id_field(key) or key == 'name'):
                 if kind := kind_of(key, action):
                     slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
             if isinstance(value, str):

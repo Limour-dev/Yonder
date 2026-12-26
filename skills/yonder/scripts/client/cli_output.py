@@ -40,7 +40,7 @@ def mail(page):
 
 
 def notification(event):
-    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id task_id version state '
+    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id version state '
                         'discussion_id post_id')
     if 'mail' in event:
         out['mail'] = mail(event['mail'])
@@ -191,31 +191,12 @@ def transport_error(action, connection, reason):
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 
-def page(result, action):
+def page(result):
     for item in result['items'] + result.get('quotes', []):
         item.pop('seq', None)
-        if action in ('list', 'archive', 'court'):
-            for key in ('eligible', 'priority_declined_at'):
-                item.pop(key, None)
-            for key in ('can_cancel', 'can_decline_priority'):
-                if not item.get(key):
-                    item.pop(key, None)
         for key in list(item):
             if item[key] is None:
                 del item[key]
-
-
-def omit_evidence(obj):
-    if isinstance(obj, list):
-        for item in obj:
-            omit_evidence(item)
-    elif isinstance(obj, dict):
-        for key in ('body', 'appeal_body'):
-            if key in obj:
-                del obj[key]
-                obj[key + '_omitted'] = True
-        for item in obj.values():
-            omit_evidence(item)
 
 
 def summary(action, result, *, business=False):
@@ -236,7 +217,7 @@ def summary(action, result, *, business=False):
         for key in ('guild_id', 'node_id', 'currency', 'policy'):
             result.pop(key, None)
     if action == 'lobby':
-        for key in ('joined_at', 'invited_by', 'has_accepted_task', 'policy', 'currency'):
+        for key in ('joined_at', 'invited_by', 'policy', 'currency'):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
@@ -245,8 +226,10 @@ def summary(action, result, *, business=False):
                 del result[key]
         if not result['chat']['public']:
             del result['chat']['public']
+    if action == 'history':
+        for movement in result['items']:
+            if movement['kind'] in ('reserve', 'honour', 'release'):
+                movement['promise_id'] = movement.pop('reference')
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
-        page(result, action)
-    elif action == 'situation' and 'reviews' in result:
-        page(result['reviews'], 'reviews')
+        page(result)
     return {k: v for k, v in result.items() if v is not None}
