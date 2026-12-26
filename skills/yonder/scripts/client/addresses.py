@@ -43,7 +43,7 @@ ROLES = {
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES)
-CODE = re.compile(r'@([' + KINDS + r'])([1-9][0-9]{0,18})')
+CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
 # Already published references name a particular endpoint, not a portable origin.
 SITE_REF = re.compile(r'([' + KINDS + ']):([0-9a-f]{16}):(' + ID.pattern + ')')
@@ -197,7 +197,7 @@ class AddressBook:
                         number = db.execute('INSERT INTO refs VALUES (NULL,?,?,?,?)', address).lastrowid
                     else:
                         continue
-                    result[address] = f'@{address.kind}{number}'
+                    result[address] = f'⟬{address.kind}{number}⟭'
                     del missing[address]
                 if not missing:
                     if writing:

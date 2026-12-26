@@ -48,8 +48,8 @@ wake_events = ["room:{room}:message"]
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)
-                self.assertIn('私信 @R', prompt)
-                code, = [w for w in prompt.split() if w.startswith('@M')]
+                self.assertIn('私信 ⟬R', prompt)
+                code, = [w for w in prompt.split() if w.startswith('⟬M')]
                 self.assertEqual(self.cli(b, 'resolve', code)['ids'], [expected])
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)
                 body, = [line.removeprefix('    │ ') for line in prompt.splitlines() if line.startswith('    │ ')]
@@ -125,6 +125,18 @@ class Everyday(SerialClientCase):
         invite = self.root / 'reader.invite'
         self.cli('A', 'invite', invite)
         self.reader = self.cli('B', 'join', 'reader', invite)['member_id']
+
+    def test_memory_rebinds_only_on_the_reader(self):
+        self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
+        doc = self.cli('B', '--brief', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
+        original = self.cli('B', 'resolve', doc)['refs']
+        self.cli('B', 'remember', '--kind', 'wake', body=f'Ask about {doc}.'.encode())
+        note, = self.cli('B', 'recall')['items']
+        with patch.dict(os.environ, HOME=str(self.root / 'fresh')):
+            self.cli('B', '--brief', 'me')
+            restored = self.cli('B', '--brief', 'recall', note['memory_id'])['body']
+            code = restored.removeprefix('Ask about ').removesuffix('.')
+            self.assertEqual(self.cli('B', 'resolve', code)['refs'], original)
 
     def test_history_after_restart(self):
         self.assertFalse(self.cli('A', 'search')['items'])

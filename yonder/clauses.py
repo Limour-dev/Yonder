@@ -2,6 +2,7 @@
 import json
 import re
 
+from . import originals, references
 from .notices import CHANGED, MISSING
 from .store import FORBIDDEN, Problem
 
@@ -10,7 +11,8 @@ BLANK = re.compile(r'\{(\w+)\}')
 PUBLICATION = 'SELECT c.*,e.result FROM clauses c JOIN events e ON e.id=c.revision_id '
 
 
-def describe(row):
+def describe(db, row):
+    row['template'] = references.render(db, row['revision_id'], 0, row['template'])
     receipt = json.loads(row.pop('result'))
     if 'backing' in receipt:
         row['backing'] = receipt['backing']
@@ -23,7 +25,7 @@ def edition(db, data):
         raise Problem(*MISSING)
     if 'revision_id' in data and row['revision_id'] != data['revision_id']:
         raise Problem(*CHANGED)
-    return describe(dict(row))
+    return describe(db, dict(row))
 
 
 def fill(form, fields, backing=None):
@@ -69,16 +71,20 @@ def query(call):
         page = call.page(call.db, PUBLICATION + 'WHERE c.clause_id<? ORDER BY c.clause_id DESC LIMIT ?',
                          (data['before'] or (1 << 63) - 1,), cursor='clause_id')
         for row in page['items']:
-            describe(row)
+            describe(call.db, row)
         return page
     form = edition(call.db, data)
     if call.action == 'fill-clause':
+        for blank in data['fields']:
+            references.check(call, blank['value'])
         return fill(form, data['fields'], data.get('backing'))
     return form
 
 
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
+    if 'template' in data:
+        data['template'] = originals.compact(db, event, data['template'])
     names = BLANK.findall(data.get('template', ''))
     if len(names) != len(set(names)):
         raise Problem('invalid_fields', 'give each blank its own name')
@@ -88,8 +94,10 @@ def mutate(call, event):
         db.execute('INSERT INTO clauses VALUES (?,?,?,?,?,?)', (ref, event, actor, data['title'], data['template'], source))
     else:
         ref = data['clause_id']
-        if edition(db, data)['author'] != actor:
+        current = edition(db, data)
+        if current['author'] != actor:
             raise Problem(*FORBIDDEN)
+        db.execute('DELETE FROM original_references WHERE event_id=?', (current['revision_id'],))
         if call.action == 'delete-clause':
             db.execute('DELETE FROM clauses WHERE clause_id=?', (ref,))
         else:

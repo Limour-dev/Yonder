@@ -1,0 +1,27 @@
+CREATE TABLE main.object_addresses (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(length(kind)=1),
+    node_id INTEGER NOT NULL CHECK(node_id>0),
+    guild_id INTEGER NOT NULL CHECK(guild_id>0),
+    object_id INTEGER NOT NULL CHECK(object_id>0),
+    UNIQUE(kind,node_id,guild_id,object_id)
+) STRICT;
+CREATE TABLE main.original_references (
+    event_id INTEGER NOT NULL,
+    offset INTEGER NOT NULL CHECK(offset>=0),
+    address_id INTEGER NOT NULL REFERENCES object_addresses(id),
+    PRIMARY KEY(event_id,offset)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX main.by_target ON original_references(address_id,event_id);
+CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id
+    FROM original_references JOIN object_addresses ON id=address_id;
+CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals WHEN OLD.offset=0 BEGIN
+    DELETE FROM original_references WHERE event_id=OLD.event_id;
+END;
+CREATE TRIGGER main.release_address AFTER DELETE ON original_references BEGIN
+    DELETE FROM object_addresses WHERE id=OLD.address_id AND NOT EXISTS (
+        SELECT 1 FROM original_references WHERE address_id=OLD.address_id);
+END;
+CREATE TRIGGER main.fixed_address BEFORE UPDATE ON object_addresses BEGIN
+    SELECT RAISE(ABORT,'immutable address');
+END;

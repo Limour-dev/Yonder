@@ -132,7 +132,7 @@ class Writes(SkillCase):
         receipt = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'A', *gift],
                                           cwd=self.root, timeout=10).decode()
         self.assertIn('接续', receipt)
-        event = re.search(r'@E[1-9][0-9]*', receipt)[0]
+        event = re.search(r'⟬E[1-9][0-9]*⟭', receipt)[0]
         recovered = self.cli('A', 'resolve', event)['ids'][0]
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1017)
         second = self.cli('A', *gift)
@@ -330,7 +330,7 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
         links = self.skill('B', 'work-links', self.a)
         self.assertIn('draft ' + code, links)
-        self.assertIn('article @D', links)
+        self.assertIn('article ⟬D', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
         self.assertNotIn('手稿出处', self.skill('B', 'article-relations', ref))
@@ -368,7 +368,7 @@ class Writes(SkillCase):
         self.assertIn('仅供试读', page)
         self.assertNotIn('write-draft', page)
         member = self.cli('A', '--brief', 'draft-grants', source)['items'][0]['member_id']
-        self.assertTrue(member.startswith('@U'))
+        self.assertTrue(member.startswith('⟬U'))
         self.assertIn(member, skill('A', 'draft-grants', source))
         self.assertIn('不向其他组员开放', skill('A', 'draft-grants', source))
         home = self.cli('B', 'create-space', 'New')['space_id']
@@ -407,7 +407,7 @@ class Writes(SkillCase):
         room = self.cli('C', 'create-space', 'A question')['space_id']
         versions = self.cli('C', '--brief', 'drafts', '--from', base)['items']
         right_code, left_code = [item['draft_id'] for item in versions]
-        self.assertTrue(right_code.startswith('@F'))
+        self.assertTrue(right_code.startswith('⟬F'))
         self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
         cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
         essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']

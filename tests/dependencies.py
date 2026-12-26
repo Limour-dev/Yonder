@@ -14,10 +14,10 @@ GROUPS = {
     'protocol': 'common secret_files api_generated',
     'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
-    'presentation': 'cli_output brief addresses',
-    'commands': 'desk cli_tasks cli_member cli_pages cli_social cli_request cli_writes cli_objects cli_credentials memory_client',
+    'presentation': 'cli_output brief addresses text_refs cli_request',
+    'commands': 'desk cli_tasks cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client',
-    'storage': 'store mailbox transaction codes outages originals parameters',
+    'storage': 'store mailbox transaction codes outages originals references parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
     'library': 'library discussion_inbox guest_library',
@@ -30,7 +30,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation projection contract commons_api responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
-    'lifecycle': 'genesis ownership inspection',
+    'lifecycle': 'genesis add_references ownership inspection',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}

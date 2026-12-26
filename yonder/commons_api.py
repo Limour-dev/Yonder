@@ -74,7 +74,7 @@ class BackingView(r.Projection, total=False):
 
 
 class Form(q.Title):
-    template: q.Text
+    template: q.Prose
     backing: NotRequired[Backing]
 
 
@@ -88,7 +88,7 @@ class Amend(Edition, Form):
 
 class Blank(q.Empty):
     name: q.Text
-    value: q.Text
+    value: q.Prose
 
 
 class Fill(Edition, q.ReadOptions):
@@ -122,7 +122,7 @@ class ClauseResult(Clause, r.Read):
 
 
 class Signature(q.Empty):
-    statement: q.Text
+    statement: q.Prose
     clause: NotRequired[Edition]
     fields: NotRequired[list[Blank]]
 

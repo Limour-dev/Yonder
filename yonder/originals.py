@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
-from . import mailbox, parameters
+from . import mailbox, parameters, references
 from .common import encode
 from .store import Problem, connect
 
@@ -31,13 +31,47 @@ class Source:
     mailbox: str | None = None
     owner: str | None = None
     position: int | None = None
+    compact_size: int | None = None
+
+    def chunks(self, directory):
+        position = 0
+        if self.compact_size is None:
+            while position < self.size:
+                raw = self.read(directory, position)
+                position += len(raw)
+                yield raw
+            return
+        # Materialize at most one bounded window; never pin a WAL snapshot across I/O.
+        end = self.start + self.compact_size
+        offset = self.start
+        while offset < end:
+            with connect(directory, readonly=True) as db:
+                if self.mailbox:
+                    db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
+                    db.executescript(mailbox.VIEWS)
+                    db.mailbox = self.mailbox
+                mailbox.snapshot(db)
+                raw = portion(db, self.event, end, offset, max(4, BLOCK // 16)).encode()
+                expanded = references.expand(db, self.event, offset, raw)
+            offset += len(raw)
+            position += len(expanded)
+            for index in range(0, len(expanded), parameters.STREAM_CHUNK_BYTES):
+                yield expanded[index:index + parameters.STREAM_CHUNK_BYTES]
+        if position != self.size:
+            raise Problem('storage_error', 'incomplete original', 503)
 
     @property
     def name(self):
-        digest = sha256(encode([self.event, self.start, self.size])).hexdigest()
+        digest = sha256(encode([self.event, self.start, self.compact_size or self.size])).hexdigest()
         return f'{self.position}.{digest}' if self.position is not None else digest
 
     def read(self, directory, position):
+        if self.compact_size is not None:
+            for chunk in self.chunks(directory):
+                if position < len(chunk):
+                    return chunk[position:]
+                position -= len(chunk)
+            raise Problem('invalid_offset', 'outside original')
         # One short read per block: slow receivers cannot pin a WAL snapshot.
         offset = self.start + position
         with connect(directory, readonly=True) as db:
@@ -68,12 +102,16 @@ def project(db, result, wanted=None):
     def visit(value):
         nonlocal selected, remaining
         if isinstance(value, Source):
+            count = references.count(db, value.event, value.start, value.size)
+            size = value.size + references.EXTRA * count
             if wanted == value.name:
-                selected = replace(value, mailbox=mailbox.original_store(db, value.event))
-            if wanted is None and value.size <= remaining:
-                remaining -= value.size
-                return portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
-            ref = dict(source=value.name, size=value.size)
+                selected = replace(value, mailbox=mailbox.original_store(db, value.event), size=size,
+                                   compact_size=value.size if count else None)
+            if wanted is None and size <= remaining:
+                remaining -= size
+                text = portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
+                return references.render(db, value.event, value.start, text)
+            ref = dict(source=value.name, size=size)
             if value.owner:
                 ref['owner'] = value.owner
             return ref
@@ -109,7 +147,7 @@ def stream_digest(data, field, size, blocks, expected=None):
             raw, pending = pending[:length], pending[length:]
             length -= len(raw)
             text = decoder.decode(raw, final=not length)
-            if '\x00' in text:
+            if '\x00' in text and field != 'body':
                 raise Problem(*INVALID)
             nonblank = nonblank or bool(text.strip())
             request.update(encode(text)[1:-1])
@@ -149,15 +187,25 @@ def verified_digest(data, field, upload):
     data[field] = source
     return result
 
+
+def wire_blocks(db, event):
+    start = 0
+    decoder = getincrementaldecoder('utf-8')()
+    expected = 0
+    for pos, block in db.execute('SELECT offset,content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+        if pos != expected:
+            raise Problem('invalid_original', 'missing original bytes')
+        expected += len(block)
+        raw = decoder.decode(block).encode()
+        if raw:
+            yield references.expand(db, event, start, raw)
+            start += len(raw)
+    decoder.decode(b'', final=True)
+
+
 def stored_digest(db, event, data, field):
-    def source():
-        pos = 0
-        for offset, raw in db.execute('SELECT offset,content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
-            if offset != pos:
-                raise Problem('invalid_original', 'missing original bytes')
-            yield raw
-            pos += len(raw)
-    return stream_digest(data, field, data[field], source())
+    size = data[field] + references.EXTRA * references.count(db, event, 0, data[field])
+    return stream_digest(data, field, size, wire_blocks(db, event))
 
 
 def save_terms(db, event, criteria, notes):
@@ -169,7 +217,7 @@ def save_terms(db, event, criteria, notes):
 def matches(db, event, body):
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
-        for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+        for raw in wire_blocks(db, event):
             if source.read(len(raw)) != raw:
                 return False
         return not source.read(1)
@@ -177,7 +225,18 @@ def matches(db, event, body):
         source.seek(0)
 
 
+def compact(db, event, text):
+    """Small inline originals use the same offset table as streamed originals."""
+    if '\0' not in text:
+        return text
+    result = bytearray()
+    references.save(db, event, BytesIO(text.encode()), BLOCK, lambda db, event, offset, raw: result.extend(raw))
+    return result.decode()
+
+
 def save(db, event, body, *, prefix=b''):
+    if not prefix:
+        return references.save(db, event, BytesIO(body.encode()) if isinstance(body, str) else body, BLOCK, mailbox.append_original)
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     size = 0
     while True:
@@ -268,12 +327,12 @@ def portion(db, event, size, offset, count):
 
 def preview(db, item, characters, *, ref='message_id'):
     text = portion(db, item[ref], item.pop('body_bytes'), 0, 4 * (characters + 1))
-    item.update(preview=text[:characters], truncated=len(text) > characters)
+    item.update(preview=references.render(db, item[ref], 0, text[:characters]), truncated=len(text) > characters)
 
 
 def excerpt_prefix(db, event, end, start=0):
     text = portion(db, event, end, start, 4 * (SEARCH_WINDOW_CHARS + 1))
-    return text[:SEARCH_WINDOW_CHARS], len(text) > SEARCH_WINDOW_CHARS
+    return references.render(db, event, start, text[:SEARCH_WINDOW_CHARS]), len(text) > SEARCH_WINDOW_CHARS
 
 
 def prefix(db, event, size, field):
@@ -312,42 +371,53 @@ def matching_page(rows, match, cursor='seq', *, limit=None):
     return dict(items=items, next_before=None)
 
 
-def _first(source, keyword, margin, *, byte_offset=False):
-    """Keep enough overlap for both a split match and its left context."""
-    pattern = re.compile(re.escape(keyword), re.I | re.ASCII)
-    tail, offset = '', 0
+def _first(db, event, source, keyword, margin):
+    """Match the compact text first, then compare only explicitly framed identities."""
+    parts = list(references.segments([keyword.encode()]))
+    needle = b''.join(raw for raw, address in parts).decode()
+    pattern = re.compile(re.escape(needle), re.I | re.ASCII)
+    tail, offset, position = '', 0, 0
     for block in source:
         text = tail + block
-        if hit := pattern.search(text):
-            return offset, hit
-        cut = max(0, len(text) - len(keyword) + 1 - margin)
-        offset += len(text[:cut].encode()) if byte_offset else cut
+        index = 0
+        while hit := pattern.search(text, index):
+            if '\ufffc' not in needle:
+                return offset, position, hit
+            start = position + len(text[:hit.start()].encode())
+            framed = references.render(db, event, start, hit[0])
+            if framed.encode().lower() == keyword.encode().lower():
+                return offset, position, hit
+            index = hit.start() + 1
+        cut = max(0, len(text) - len(needle) + 1 - margin)
+        offset += cut
+        position += len(text[:cut].encode())
         tail = text[cut:]
-    return offset, None
+    return offset, position, None
 
 
-def _window(source, offset, hit):
+def _window(db, event, source, offset, hit):
     text = hit.string
     start = max(0, hit.start() - LEFT_CONTEXT)
     end = start + max(SEARCH_WINDOW_CHARS, LEFT_CONTEXT + len(hit[0]))
     if len(text) <= end:
         text += next(source, '')
     if not offset and len(text) <= SEARCH_WINDOW_CHARS:
-        return text, False
+        return references.render(db, event, 0, text), False
     left = '…' if offset or start else ''
     right = '…' if len(text) > end else ''
-    return left + text[start:end] + right, True
+    offset += len(text[:start].encode())
+    return left + references.render(db, event, offset, text[start:end]) + right, True
 
 
 def find(db, event, keyword, *, excerpt=None, with_offset=False):
     """Return a position or an excerpt (optionally with its position) in one scan."""
     source = blocks(db, event)
-    offset, hit = _first(source, keyword, LEFT_CONTEXT if excerpt else 0)
+    offset, position, hit = _first(db, event, source, keyword, LEFT_CONTEXT if excerpt else 0)
     if not excerpt:
         return offset + hit.start() if hit else -1
     if not hit:
         return None if keyword else {excerpt: ''}
-    text, clipped = _window(source, offset, hit)
+    text, clipped = _window(db, event, source, position, hit)
     result = {excerpt + '_preview' if clipped else excerpt: text}
     if with_offset:
         result['match_offset'] = offset + hit.start()
@@ -357,12 +427,12 @@ def find(db, event, keyword, *, excerpt=None, with_offset=False):
 def passage(db, event, keyword, *, draft=False):
     """Locate the whole match in this edition's UTF-8 ranges, never just its first word."""
     source = blocks(db, event)
-    offset, hit = _first(source, keyword, LEFT_CONTEXT, byte_offset=True)
+    _, offset, hit = _first(db, event, source, keyword, LEFT_CONTEXT)
     if hit:
         start = offset + len(hit.string[:hit.start()].encode())
         end = start + len(hit[0].encode())
         kind = 'draft' if draft else 'article'
         row = db.execute(f'''SELECT paragraph FROM {kind}_paragraphs
                              WHERE {kind}_id=? AND start<=? AND end>=?''', (event, start, end)).fetchone()
-        text, _ = _window(source, offset, hit)
+        text, _ = _window(db, event, source, offset, hit)
         return dict(excerpt=text, matched_paragraph=row[0] if row else None)

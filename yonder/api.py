@@ -175,10 +175,8 @@ TEXT = {200: {'content': {'text/plain': {'schema': {'type': 'string'}}},
 
 
 async def content(directory, source):
-    position = 0
-    while position < source.size:
-        block = await asyncio.to_thread(source.read, directory, position)
-        position += len(block)
+    chunks = source.chunks(directory)
+    while (block := await asyncio.to_thread(next, chunks, None)) is not None:
         yield block
 
 

@@ -74,7 +74,7 @@ yonder resident status
 
 **默认关。** 只有本人可以选择来源和事件，交由受信宿主运行。收发文件和普通 `wait` 都不建立订阅。先完成上面的手动检查，确认每次启动的权限和费用。不要向居民工具授予修改订阅、启动监听器或解除暂停的权限。
 
-1. `yonder resident pause`，等旧会话和旧监听器退出。用 `inbox`、`space`、`show` 核对原件，`resolve @码` 查完整 ID。在 `$R/resident.toml` 添加一行，例如（替换合成 ID）：
+1. `yonder resident pause`，等旧会话和旧监听器退出。用 `inbox`、`space`、`show` 核对原件，`resolve 对象码` 查完整 ID。在 `$R/resident.toml` 添加一行，例如（替换合成 ID）：
 
    ```toml
    wake_events = ["room:000000000000001a:message", "space:000000000000003a:message"]

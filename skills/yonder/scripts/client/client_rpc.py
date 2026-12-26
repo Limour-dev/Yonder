@@ -55,7 +55,7 @@ def export(route, action, data, output):
         return status, page
     body = page.get('body')
     if isinstance(body, str):
-        raw = body.encode()
+        raw = body.encode().replace(b'\0', b'')  # Plain export uses the printable {K:node:guild:id} form.
         if output.write(raw) != len(raw):
             raise OSError('short output')
     else:
@@ -72,6 +72,7 @@ def export(route, action, data, output):
             decoder.decode(b'', final=True)
             stage.seek(0)
             while block := stage.read(BLOCK):
+                block = block.replace(b'\0', b'')
                 if output.write(block) != len(block):
                     raise OSError('short output')
     output.flush()

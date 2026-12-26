@@ -1,12 +1,13 @@
 """Local write intents. Persist before dispatch; never persist bodies or receipts."""
 from base64 import b64decode, b64encode
-from codecs import getincrementaldecoder
+from itertools import chain
 import hashlib
 from http.client import HTTPException
 import secrets
 from io import BytesIO
 
 from .brief import private_database
+from . import text_refs
 from .cli_request import InvalidRequest
 from .common import BLOCK, SEALED_PREFIX, encode, original_field, valid_id
 from .secret_files import read_input
@@ -102,30 +103,19 @@ def reserve(path, scope, action, data, intent, missing):
         return token, data | {'version': version} if missing else data, bool(row)
 
 
-def append_text(source, digest, raw, reader):
-    decoder = getincrementaldecoder('utf-8')()
+def spool(source, first, stream, data, field='body', *, literal=False):
+    digest = hashlib.sha256()
     nonblank = False
     try:
-        while raw:
-            text = decoder.decode(raw)
-            if '\x00' in text:
-                raise ValueError
-            nonblank = nonblank or bool(text.strip())
+        chunks = chain([first], iter(lambda: stream.read(BLOCK), b''))
+        for raw in text_refs.expand_chunks(chunks, verbatim=literal):
+            nonblank = nonblank or bool(raw.decode().strip())
             digest.update(raw)
             source.write(raw)
-            raw = reader.read(BLOCK)
-        decoder.decode(b'', final=True)
-        if not nonblank:
-            raise ValueError
-    except ValueError:
-        raise InvalidRequest('invalid_text', 'expected nonblank UTF-8 without NUL; nothing sent') from None
-
-
-
-
-def spool(source, first, stream, data, field='body'):
-    digest = hashlib.sha256()
-    append_text(source, digest, first, stream)
+    except UnicodeDecodeError:
+        raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
+    if not nonblank:
+        raise InvalidRequest('invalid_text', 'use nonblank text; nothing sent')
     data[field] = digest.hexdigest()
 
 

@@ -40,7 +40,8 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
-        db.executescript('BEGIN IMMEDIATE;\n' + Path(__file__).with_name('schema.sql').read_text(encoding='utf8'))
+        from .references import schema
+        db.executescript('BEGIN IMMEDIATE;\n' + Path(__file__).with_name('schema.sql').read_text(encoding='utf8') + schema('main'))
         db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
         install_guards(db)
         now = epoch_ms(clock())

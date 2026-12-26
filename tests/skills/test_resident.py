@@ -320,7 +320,7 @@ wake_events = ["room:{room}:message", "public:message"]
             self.assertNotIn(self.owner, prompt)
             self.assertIn('yonder wake --check --delivery ', prompt)
             self.assertNotIn('私信', prompt)
-            self.assertRegex(prompt, '公屏留言　message @M')
+            self.assertRegex(prompt, '公屏留言　message ⟬M')
             self.assertNotIn('seq', prompt)
 
 

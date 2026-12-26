@@ -172,7 +172,7 @@ class Waiting(SerialClientCase):
 
     def test_skill_guides_async_contact_through_a_quiet_poll(self):
         sent = subprocess.check_output(self.skill('dm', self.C), input=b'Can you help?', cwd=self.root).decode()
-        self.assertRegex(sent, r'wait --room @\S+')
+        self.assertRegex(sent, r'wait --room ⟬\S+')
         self.assertNotIn('--timeout 180', sent)
         quiet = subprocess.check_output(self.skill('wait', '--room', self.room, '--timeout', '0'), cwd=self.root).decode()
         self.assertIn('正常超时', quiet)

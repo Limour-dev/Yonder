@@ -10,6 +10,7 @@ import stat
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import text_refs
 from .api_generated import MEMORY_PREFIX
 from .brief import private_database
 from .cli_writes import deliver
@@ -233,7 +234,10 @@ def journal(action, data, stdin, member, send, home, scope, after_output):
     if data.get('memory_id') is not None:
         if data['before'] is not None or data.get('continue_page') or data['tag'] or data['find'] is not None:
             return 400, {'error': 'invalid_fields', 'hint': 'use filters only with the directory'}
-        return read_entry(member, send, me, cipher, data['memory_id'], index_key)
+        status, result = read_entry(member, send, me, cipher, data['memory_id'], index_key)
+        if status == 200:
+            result.update(node_id=me['node_id'], guild_id=me['guild_id'])
+        return status, result
     return selection(data, member, send, me, cipher, index_key, home, scope)
 
 
@@ -265,7 +269,7 @@ def remember(data, stdin, member, send, me, cipher, index_key, home, scope, afte
         return 400, {'error': 'invalid_fields', 'hint': 'omit the manual retry file for revisions'}
     if not valid_tags(data['tag'] or []):
         return 400, {'error': 'invalid_memory_tags', 'hint': 'use distinct printable labels'}
-    body = read_input(stdin)
+    body = text_refs.expand(read_input(stdin).decode(), private=True, verbatim=data.pop('literal', False)).encode()
     if not body.decode('utf8').strip():
         return 400, {'error': 'invalid_memory_size'}
     note = None
@@ -346,6 +350,8 @@ class SelectionCache:
 def selection(data, member, send, me, cipher, index_key, home, scope):
     waking = data is None
     tags, text = ([], None) if waking else (data['tag'] or [], data['find'])
+    if text:
+        text = text_refs.expand(text, private=True)
     if not valid_tags(tags) or text == '':
         return 400, {'error': 'invalid_memory_filter'}
     before = None if waking else data['before']

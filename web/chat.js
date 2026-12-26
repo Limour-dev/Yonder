@@ -1,5 +1,5 @@
-import {$, avatar, text} from './ui.js';
-import {active, api, full, hold, member, notice, pending, preview, remember, run, socialButton, write} from './runtime.js';
+import {$, avatar, prose, text} from './ui.js';
+import {active, api, full, hold, member, notice, objectFrame, pending, preview, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
@@ -87,7 +87,7 @@ function chatLine(item, origin, room) {
   if (room && item.body_preview !== undefined) {
     const open = socialButton('节选 · 阅读全文', async () => {
       const message = await full('message', {room_id: room.room_id, message_id});
-      content.textContent = message.body;
+      prose(content, message.body);
       passages(message.body);
       open.remove();
     });
@@ -369,6 +369,13 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('recipient').value = recipient;
   $('recipient').readOnly = Boolean(origin);
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
+  $('mentionInsert').onclick = () => {
+    const id = $('mentionId').value.trim();
+    if (!/^[0-7][0-9a-f]{15}$/.test(id) || /^0+$/.test(id)) return notice('请核对本会对象编号。');
+    const input = $('chatBody');
+    input.setRangeText(objectFrame($('mentionKind').value, id), input.selectionStart, input.selectionEnd, 'end');
+    input.focus();
+  };
   form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};

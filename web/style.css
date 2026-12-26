@@ -8,6 +8,9 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { max-width: 1080px; margin: auto; padding: 0 28px; overflow-wrap: anywhere; }
+.objectRef { display: inline; padding: .06em .35em; font: inherit; font-size: .9em; color: inherit; background: #649c9224; border: 1px solid #649c9277; border-radius: .4em; overflow-wrap: anywhere; }
+dialog:has(> pre) { max-width: min(90vw, 48rem); max-height: 80vh; overflow: auto; color: inherit; }
+dialog > pre { white-space: pre-wrap; }
 header, nav, .row, .banner, .brand, .funds { display: flex; gap: 14px; align-items: center; }
 header { min-height: 96px; }
 .brand { font: bold 32px Georgia, serif; gap: 10px; letter-spacing: -1px; margin-right: auto; }

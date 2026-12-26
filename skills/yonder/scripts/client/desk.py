@@ -92,13 +92,14 @@ def bounds(value):
 
 
 def passage(result, lines, outline):
+    from . import text_refs
     parts = result['body'].split('\n')
     total = len(parts)
     if outline:
         if lines:
             raise InvalidRequest('invalid_lines', '先看目录，再选行')
         starts = [i for i, line in enumerate(parts) if i == 0 or re.match(r'#{1,6} +', line)]
-        result['outline'] = [dict(first=i+1, last=j, heading=parts[i][:100], excerpt=len(parts[i]) > 100)
+        result['outline'] = [dict(first=i+1, last=j, heading=text_refs.clip(parts[i], 100), excerpt=len(parts[i]) > 100)
                              for i, j in zip(starts, starts[1:] + [total])]
         del result['body']
     else:
@@ -122,6 +123,7 @@ def bookmarks(home, scope):
         return None
 
 def sheet(home, scope, data, stdin):
+    from . import text_refs
     room = data['room_id']
     if not valid_id(room):
         raise InvalidRequest('invalid_fields', 'sheet ROOM [--save | --clear | --text]')
@@ -129,6 +131,7 @@ def sheet(home, scope, data, stdin):
         text = read_input(stdin).decode()
         if not text.strip() or '\x00' in text:
             raise InvalidRequest('invalid_text', '空白不会覆盖草稿；删除用 --clear')
+        text = text_refs.expand(text, private=True)
     with private_database(home / 'sheets.sqlite3') as db:
         db.execute('PRAGMA secure_delete=ON')
         db.execute('CREATE TABLE IF NOT EXISTS sheets (scope BLOB, room TEXT, updated TEXT, body TEXT, PRIMARY KEY(scope,room))')

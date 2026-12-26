@@ -80,6 +80,17 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.b, 'read-chat', room_id=first['room_id'], message_ids=[second['message_id']])
         self.assertEqual(self.live(self.b, 'pending-mail')['items'], [])
 
+    async def test_inline_mention_never_promotes_a_temporary_letter(self):
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        first = await self.write(self.a, 'send', member_id=self.peer, body='private')
+        await self.write(self.b, 'set-dm-retention', 'restore', dm_retention='persistent')
+        frame = '\0{M:%(node_id)s:%(guild_id)s:%(message_id)s}' % first
+        second = await self.write(self.a, 'send', 'mention', member_id=self.peer, body=frame)
+        self.assertEqual(second['retention'], 'temporary')
+        self.assertEqual(self.live(self.b, 'message', message_id=second['message_id'])['body'], frame)
+        with connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM object_addresses').fetchone())
+
     async def test_restart_and_opt_out_never_promote_an_uncertain_delivery(self):
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
         window = self.live(self.a, 'mail-window')

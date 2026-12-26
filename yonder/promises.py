@@ -1,7 +1,7 @@
 """A signature survives removal from the board. Only the signer can report delivery."""
 import json
 
-from . import clauses, notices, originals
+from . import clauses, notices, originals, references
 from .codes import ACTION
 from .notices import CHANGED, MISSING
 from .store import FORBIDDEN, Problem
@@ -22,6 +22,7 @@ def visible(call, ref):
 
 
 def describe(db, row, detail=False):
+    row['statement'] = references.render(db, row['promise_id'], 0, row['statement'])
     del row['form_input']
     row['outcome'] = OUTCOME[row.pop('closing')]
     size = row.pop('delivery_bytes')
@@ -85,7 +86,7 @@ def sign(call, event, subject=None):
         raise Problem(*MISSING)
     form = json.dumps({k: data[k] for k in ('clause', 'fields') if k in data}, ensure_ascii=False)
     db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-               (event, call.actor, space, issue, subject, revision, data['statement'], form))
+               (event, call.actor, space, issue, subject, revision, originals.compact(db, event, data['statement']), form))
     if issue:
         db.execute('INSERT INTO promise_links VALUES (?,?)', (issue, event))
     return event, dict(promise_id=event)

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from . import mailbox, originals
+from . import mailbox, originals, references
 from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
@@ -83,6 +83,13 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(db, call.actor):
         raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
     event = uid(db)
+    if call.action != 'send' and 'body' in call.data:
+        references.check(call, call.data['body'])
+    for field in ('statement', 'template'):
+        if field in call.data:
+            references.check(call, call.data[field])
+    for blank in call.data.get('fields', ()):
+        references.check(call, blank['value'])
     obj, receipt = write(call, event)
     result = origin | receipt | {'event_id': event, 'at': now}
     mailbox.record(db, event, scope, request_hash, encode(result).decode(), now, call.credential, obj)

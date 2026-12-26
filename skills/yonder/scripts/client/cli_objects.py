@@ -3,8 +3,8 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_writes
-from .cli_request import InvalidRequest, payload
+from . import brief, cli_writes, text_refs
+from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
 
 
@@ -15,6 +15,7 @@ inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send': {'room_id', 'body'},
           'gift': {'member_id', 'amount_g'}, 'publish-article': {'title', 'body'}}
 READERS = {
+    'M': ('message', 'message_id'),
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
     'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
@@ -45,11 +46,12 @@ def parse(raw):
 
 
 def original(home, scope, expand, member, send, ref, after_output):
-    if not (ref.startswith('@') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
-        return 400, dict(error='ambiguous_reference', hint='use a typed @code or a stable ref from resolve')
-    stable = brief.resolve([ref])['refs'][0] if ref.startswith('@') else ref
+    if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
+        return 400, dict(error='ambiguous_reference', hint='use a typed ⟬code⟭ or a stable ref from resolve')
+    stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
     args = {'object_id': stable}
-    expand(args)
+    if route := expand(args):
+        home, scope, member, send = route
     reader = READERS.get(stable[0])
     if not reader:
         return 400, dict(error='unsupported_reference')
@@ -85,9 +87,6 @@ class Batch:
         expand(data, action)
         if action == 'publish-article':
             data['share_with_guild'] = True
-        if 'body' in data:
-            raw = data.pop('body').encode()
-            data = payload(action, data, raw)
         status, result = cli_writes.dispatch(self.path, send, member, action, data, f'batch:{self.token}:{slot}')
         result.pop('retry', None)
         if status != 200:
@@ -108,6 +107,10 @@ class Batch:
 def execute(home, scope, expand, member, send, items, after_output):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
+    # Bind the retry intent to world identities, never to mutable presentation text.
+    for item in items:
+        if 'body' in item:
+            item['body'] = text_refs.expand(item['body'])
     batch = None
     if any(item['action'] != 'read' for item in items):
         try:

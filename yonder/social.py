@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals
+from . import correspondence, mailbox, originals, references
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, my_reply, quoted_messages, roster)
@@ -141,8 +141,11 @@ def filters(db, room_id, data, now, params):
             find_message(db, room_id, cited, now)
         sql += ''' AND (m.reply_to_id=? OR EXISTS (
                      SELECT 1 FROM letter_details d, json_each(d.header,'$.references') ref
-                     WHERE d.message_id=m.message_id AND json_extract(ref.value,?)=?))'''
-        params.extend((cited, '$.message_id' if cited else '$.article_id', cited or article))
+                     WHERE d.message_id=m.message_id AND json_extract(ref.value,?)=?) OR EXISTS (
+                     SELECT 1 FROM mentions r JOIN genesis g USING(node_id,guild_id)
+                     WHERE r.event_id=m.message_id AND r.kind=? AND r.object_id=?))'''
+        params.extend((cited, '$.message_id' if cited else '$.article_id', cited or article,
+                       'M' if cited else 'D', cited or article))
     return sql
 
 
@@ -223,10 +226,11 @@ def mutate(call, event):
         return room_id, {'room_id': room_id}
     room, peer = audience(db, actor, data)
     room_id = room['room_id']
+    temporary = action == 'send' and references.check(call, data['body'], room_id)
     if peer is not None:
         if action != 'read-chat':
             correspondence.require_open(db, actor, peer)
-        mailbox.address(db, room_id, data)
+        mailbox.address(db, room_id, data, temporary=temporary)
     if 'message_ids' in data:
         if room_id == PUBLIC_ROOM:
             raise Problem('invalid_fields', 'public chat has no unread queue')

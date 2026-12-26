@@ -1,4 +1,5 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
+from . import text_refs
 from .common import COMMAND_WRITES, encode
 
 
@@ -36,7 +37,7 @@ def mail(page):
             if not isinstance(item.get('body'), str):
                 item.pop('body', None)  # Deferred original, not a downloadable reference for the agent.
             elif not item['unread'] and len(item['body']) > 180:
-                item['body_preview'] = item.pop('body')[:180]
+                item['body_preview'] = text_refs.clip(item.pop('body'), 180)
     return out
 
 
@@ -178,7 +179,7 @@ def receipt_fallback(action, result):
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
     fields = ('event_id', 'message_id', 'room_id', 'issue_id', 'promise_id', 'clause_id', 'version', 'state', 'read_seq',
               'space_id', 'poll_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
-    keys = ' '.join(f'{k}={ascii(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
+    keys = ' '.join(f'{k}={repr(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'
     return f'{action} · 排版失败。{hint} {keys}\n'.encode()
 

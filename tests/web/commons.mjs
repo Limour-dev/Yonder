@@ -23,17 +23,25 @@ test('A resident can discover, discuss and close a notice without a contract', a
 });
 
 test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {
-  const {cli, guild, login, click, check, skillClient} = await trial(t);
+  const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const skill = skillClient('A');
-  const [issue] = skill(['post-issue', 'Index'], 'Compare two methods').match(/@I\d+/);
-  skill(['chat', '--ref', issue], 'See the attachment, not @I999.');
+  const [issue] = skill(['post-issue', 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
+  skill(['chat', '--ref', issue], `See ${issue}, not @I999.`);
   await login('A');
   await click('#talk');
   await check(`q('messages').textContent.includes('附引 · 事项')`);
   await click('#messages .chatLine > button.quiet:not(.reply)');
   await check(`q('messages').querySelector('aside pre')?.textContent === 'Compare two methods'`);
   await check(`q('messages').textContent.includes('@I999')`);
+  await click('#messages .objectRef');
+  await check(`document.querySelector('dialog pre')?.textContent === 'Compare two methods'`);
+  await click('dialog button');
+  await evaluate(`q('mentionKind').value = 'I'; q('mentionId').value = document.querySelector('#messages .objectRef').title.slice(-17, -1)`);
+  await click('#compose summary');
+  await click('#mentionInsert');
+  await click('#sendMessage');
+  await check(`document.querySelectorAll('#messages .objectRef').length === 2`);
 });
 
 test('A published reservation form can be filled without authorizing a transfer', async t => {

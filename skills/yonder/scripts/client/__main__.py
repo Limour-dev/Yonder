@@ -4,6 +4,9 @@ import argparse
 from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
+from functools import lru_cache
+import json
+from pathlib import Path
 from http.client import HTTPException
 import os
 import sys
@@ -11,6 +14,7 @@ from tempfile import TemporaryFile
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
+from . import text_refs
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
@@ -42,7 +46,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
     commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
-    commands.add_parser('read', help='fetch originals by typed @code or stable reference').add_argument('refs', nargs='+')
+    commands.add_parser('read', help='fetch originals by typed ⟬code⟭ or stable reference').add_argument('refs', nargs='+')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands)
@@ -64,6 +68,10 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
                              default=None, help='explicit request ID instead of local recovery; reuse on retries only')
+    for name in (cli_request.TEXT | {'poll-vote', 'remember', 'make-promise', 'back-promise', 'create-clause',
+                                     'edit-clause', 'fill-clause'}) & commands.choices.keys():
+        commands.choices[name].add_argument('--literal', action='store_true', default=argparse.SUPPRESS,
+                                           help='treat the entire prose input as literal text')
     for command in commands.choices.values():
         command.add_argument('--detail', dest='view', action='store_const', const='detail',
                              default=argparse.SUPPRESS, help=argparse.SUPPRESS)
@@ -73,7 +81,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
 
 
 def export_text(result, output):
-    raw = result['body'].encode()
+    raw = result['body'].replace('\0', '').encode()
     if output.write(raw) != len(raw):
         raise OSError('incomplete export')
     output.flush()
@@ -91,9 +99,9 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
     except brief.WrongType:
         return 400, {'error': 'wrong_reference_type', 'hint': 'use the typed code from the listing'}
     except brief.WrongOrigin:
-        return 400, {'error': 'wrong_reference_origin', 'hint': '核对公会与当前身份；一次操作只能引用同一公会。'}
+        return 400, {'error': 'wrong_reference_origin', 'hint': '核对操作目标所属公会和已授权的身份。'}
     except brief.UnknownReference:
-        return 400, {'error': 'unknown_reference', 'hint': 'refresh via inbox, messages, people or issues; never copy IDs from body text'}
+        return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的对象码，或双写括号表示普通文字。'}
 
 
 def execute(data, view, after_output, text_output, resources):
@@ -123,14 +131,24 @@ def execute(data, view, after_output, text_output, resources):
             field = 'draft_sources' if 'draft_id' in link else 'citations'
             data.setdefault(field, []).append(link)
     for code in data.pop('ref', ()):
-        kind = code[1:2] if code.startswith('@') else code[:1]
+        kind = code[1:2] if code.startswith('⟬') else code[:1]
         field = cli_objects.LETTER_REFS.get(kind)
         if not field:
             raise brief.WrongType
         ref = {field: code}
         target.expand(ref, action)
         data.setdefault('references', []).append(ref)
+    if 'keyword' in data:
+        data['keyword'] = text_refs.expand(data['keyword'])
     cli_tasks.prepare(action, data)
+    literal = data.pop('literal', False)
+    if action == 'remember':
+        data['literal'] = literal
+    for field in ('statement', 'template'):
+        if field in data:
+            data[field] = text_refs.expand(data[field], verbatim=literal)
+    for blank in data.get('fields', ()):
+        blank['value'] = text_refs.expand(blank['value'], verbatim=literal)
     for field in ('source', 'clause', 'backing'):
         if isinstance(data.get(field), dict):
             target.expand(data[field], 'clause')
@@ -160,6 +178,7 @@ def execute(data, view, after_output, text_output, resources):
                 data.setdefault('chat_limit', 0)
         return client_rpc.send(port, origin, public, identity, action, data, key, **options)
 
+    @lru_cache(maxsize=1)
     def current_origin():
         # A matching URL is not sufficient: the server behind it may have changed.
         status, identity = send(member, 'me', {}, '')
@@ -173,13 +192,42 @@ def execute(data, view, after_output, text_output, resources):
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
 
+            @lru_cache(maxsize=None)
+            def read_route(pair):
+                # Only host-authorized credentials, never paths or URLs from a letter.
+                name = ':'.join(f'{n:016x}' for n in pair)
+                selected = json.loads(os.environ.get('YONDER_READ_KEYS', '{}'))
+                path = selected.get(name) if isinstance(selected, dict) else None
+                if not isinstance(path, str) or not Path(path).is_absolute():
+                    raise brief.WrongOrigin
+                other = MemberPaths.select(None, path)
+                who = other.load()
+                if not who or not ('origin' in who.connection or 'port' in who.connection):
+                    raise brief.WrongOrigin
+                code, connection = client_rpc.connection(other, who.connection)
+                if code != 200:
+                    raise brief.WrongOrigin
+                other_port, site, pin, url_key = connection
+
+                def fetch(identity, command, query, key):
+                    code, reply = client_rpc.send(other_port, site, pin, identity, command, query, key)
+                    if code == 200 and brief.origin_of(reply) != pair:
+                        raise brief.WrongOrigin
+                    return code, reply
+
+                if fetch(who, 'me', {}, '')[0] != 200:
+                    raise brief.WrongOrigin
+                return other.home, private_scope(who, url_key), who, fetch
+
             def expand_slot(args, name=None):
                 slot = brief.Target()
                 slot.expand(args, name)
+                if name is None and slot.origin and slot.origin != current_origin():
+                    return read_route(slot.origin)
                 slot.check(endpoint, current_origin)
 
             status, result = cli_objects.execute(home, scope, expand_slot, member, send, items, after_output)
-            if business and status in (200, 207):
+            if (business or compact) and status in (200, 207):
                 for entry in result['items']:
                     if entry['status'] != 200:
                         continue
@@ -189,7 +237,7 @@ def execute(data, view, after_output, text_output, resources):
                         name = cli_objects.READERS[original['ref'][0]][0]
                     entry['command'] = name
                     refs = brief.References(brief.origin_of(original))
-                    entry['result'] = refs.render(name, original, business=True)
+                    entry['result'] = refs.render(name, original, business=business)
             return status, result
         target.check(endpoint, current_origin)
         if 'before' in data and (action != 'recall' or not data.get('memory_id')):
@@ -368,9 +416,11 @@ def execute(data, view, after_output, text_output, resources):
         data.pop('ciphertext_sha256', None)
         if action in ORIGINAL_WRITES and raw and len(raw) > BLOCK:
             with TemporaryFile() as source:
-                cli_writes.spool(source, raw, sys.stdin.buffer, data)
+                cli_writes.spool(source, raw, sys.stdin.buffer, data, literal=literal)
                 return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output, source))
         data = cli_request.payload(action, data, raw)
+        if raw is not None:
+            data['body'] = text_refs.expand(data['body'], verbatim=literal)
     except cli_request.InvalidRequest as err:
         if action == 'send':
             return finish((400, err.result))

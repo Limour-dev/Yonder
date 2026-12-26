@@ -90,7 +90,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
     const notice = skill(['wait', '--events-only', '--room', room_id, '--timeout', '1']);
-    assert.match(notice, /message @/);
+    assert.match(notice, /message ⟬M\d+⟭/);
     assert.doesNotMatch(notice, /private-/);
     assert.equal(worker(['unread', room_id]).items[0].body, 'private-ping');
     worker(['send', room_id, '--retry', 'reply'], report);

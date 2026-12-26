@@ -1,10 +1,11 @@
-"""Translate structured arguments and replies, never body text or retry keys."""
+"""Translate structured identities and prose only at the presentation boundary."""
 from contextlib import closing, contextmanager
 import hashlib
 import os
 import sqlite3
 import stat
 
+from . import text_refs
 from .addresses import (Address, AddressBook, BookUnavailable, SITE_REF, STABLE, TYPE, UnknownReference,
                         WrongOrigin, WrongType, origin_of)
 from .cli_output import summary
@@ -35,8 +36,8 @@ def id_field(key):
 
 
 def reference(value):
-    if not value.startswith('@'):
-        raise ValueError('expected @code')
+    if not value.startswith('⟬'):
+        raise ValueError('expected ⟬code⟭')
     return value
 
 
@@ -53,11 +54,11 @@ class Target:
     def expand(self, data, action=None):
         fields = [(k, v) for k, v in data.items() if id_field(k)]
         codes = {v for _, arg in fields for v in (arg if isinstance(arg, list) else [arg])
-                 if isinstance(v, str) and v.startswith('@')}
+                 if isinstance(v, str) and v.startswith('⟬')}
         resolved = AddressBook().lookup(codes)
 
         def expand(key, value):
-            if not isinstance(value, str) or not (value.startswith('@') or ':' in value):
+            if not isinstance(value, str) or not (value.startswith('⟬') or ':' in value):
                 return value
             if match := SITE_REF.fullmatch(value):
                 kind, site, target = match.groups()
@@ -65,7 +66,7 @@ class Target:
                     raise UnknownReference
                 self.site = site
             else:
-                address = resolved[value] if value.startswith('@') else Address.parse(value)
+                address = resolved[value] if value.startswith('⟬') else Address.parse(value)
                 if self.origin not in (None, address[:2]):
                     raise WrongOrigin
                 self.origin = address[:2]
@@ -132,6 +133,7 @@ class References:
         if not self.origin:
             return result
         slots = []
+        prose, frames = [], {}
 
         def visit(key, value, parent, index):
             if isinstance(value, dict):
@@ -147,14 +149,21 @@ class References:
             if valid_id(value) and (id_field(key) or key in ('name', 'publisher_name', 'worker_name')):
                 if kind := kind_of(key, action):
                     slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
+            if isinstance(value, str):
+                if '\0' in value:
+                    text_refs.collect(value, frames)
+                    prose.append((parent, index))
+                return text_refs.literal(value)
             return value
 
         try:
             output = visit('', result, None, None)
-            codes = AddressBook().intern(address for _, _, address in slots)
+            codes = AddressBook().intern([*frames.values(), *(address for _, _, address in slots)])
+            for parent, index in prose:
+                parent[index] = text_refs.render(parent[index], frames, codes)
             for parent, index, address in slots:
                 parent[index] = codes[address]
             return output
         except (OSError, ValueError, OverflowError):
             # A completed write must not look like a failed request.
-            return result | {'warning': WARNING}
+            return text_refs.diagnostic(result) | {'warning': WARNING}

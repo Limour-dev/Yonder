@@ -30,26 +30,27 @@ class Addresses(unittest.TestCase):
 
     def test_parallel_first_registration_and_read_only_hits(self):
         with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context('spawn')) as pool:
-            self.assertEqual(set(pool.map(register, range(10))), {'@U1'})
+            self.assertEqual(set(pool.map(register, range(10))), {'⟬U1⟭'})
         with closing(sqlite3.connect(self.path)) as db:
             def version():
                 return db.execute('PRAGMA data_version').fetchone()
             before = version()
-            self.assertEqual(self.book.intern([USER] * 200), {USER: '@U1'})
-            self.assertEqual(self.book.lookup(['@U1']), {'@U1': USER})
+            self.assertEqual(self.book.intern([USER] * 200), {USER: '⟬U1⟭'})
+            self.assertEqual(self.book.lookup(['⟬U1⟭']), {'⟬U1⟭': USER})
             self.assertEqual(version(), before)
-        self.assertEqual(register(10), '@U1')
-        self.assertEqual(self.book.lookup(['@M12'])['@M12'].object_id, 11)
+        self.assertEqual(register(10), '⟬U1⟭')
+        self.assertEqual(self.book.lookup(['⟬M12⟭'])['⟬M12⟭'].object_id, 11)
 
     def test_offline_scope_and_syntax(self):
         targets = [USER, USER._replace(node=4), USER._replace(guild=5), USER._replace(kind='R')]
         codes = self.book.intern(targets)
-        self.assertEqual(list(codes.values()), ['@U1', '@U2', '@U3', '@R4'])
+        self.assertEqual(list(codes.values()), ['⟬U1⟭', '⟬U2⟭', '⟬U3⟭', '⟬R4⟭'])
         with chdir(Path.home()), patch.object(MemberPaths, 'select', side_effect=AssertionError):
-            status, reply = run(dict(action='resolve', port=None, object_ids=['@R4', '@U1', '@R4']))
+            status, reply = run(dict(action='resolve', port=None, object_ids=['⟬R4⟭', '⟬U1⟭', '⟬R4⟭']))
             self.assertEqual(status, 200)
             self.assertEqual(reply['refs'], [targets[-1].stable, USER.stable, targets[-1].stable])
-        for code in ('@U_1234', '@R1', '@U0', '@U01', '@U-1', '@U１', '@u1', '@U5', '@U' + str(2**63), '@U' + '9'*5000):
+        for code in ('@U1', '⟬U_1234⟭', '⟬R1⟭', '⟬U0⟭', '⟬U01⟭', '⟬U-1⟭', '⟬U１⟭', '⟬u1⟭', '⟬U5⟭',
+                     f'⟬U{2**63}⟭', '⟬U' + '9'*5000 + '⟭'):
             with self.assertRaises(a.UnknownReference):
                 self.book.lookup([code])
 
@@ -67,9 +68,9 @@ class Addresses(unittest.TestCase):
             with self.assertRaises(a.BookUnavailable):
                 self.book.intern([USER._replace(guild=6)])
             with self.assertRaises(a.BookUnavailable):
-                self.book.lookup(['@U1'])
+                self.book.lookup(['⟬U1⟭'])
             if damaged is None:
                 self.assertFalse(path.exists())
             path.write_bytes(original)
             path.chmod(0o600)
-        self.assertEqual(self.book.lookup(['@U1']), {'@U1': USER})
+        self.assertEqual(self.book.lookup(['⟬U1⟭']), {'⟬U1⟭': USER})

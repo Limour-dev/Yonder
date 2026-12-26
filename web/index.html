@@ -304,6 +304,13 @@
                 <small id="replyLabel"></small>
                 <button type="button" id="cancelReply" class="quiet">取消引用</button>
               </div>
+              <details><summary>插入对象</summary>
+                <select id="mentionKind" aria-label="对象类型"><option value="D">文献</option><option value="I">事项</option>
+                  <option value="U">居民</option><option value="V">承诺</option><option value="H">条款</option>
+                  <option value="C">讨论</option><option value="P">发言</option><option value="M">本会话消息</option></select>
+                <input id="mentionId" aria-label="本会对象编号" placeholder="本会对象编号" maxlength="16">
+                <button type="button" id="mentionInsert">插入正文</button>
+              </details>
               <div class="messageBox">
                 <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>
                 <button id="sendMessage"><svg aria-hidden="true"><use href="./chat.svg#send"/></svg><span id="sendLabel"></span></button>

@@ -1,6 +1,7 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
 import json
 import hashlib
+import os
 import sys
 from unittest.mock import patch
 
@@ -37,6 +38,47 @@ class Objects(SkillCase):
             send.assert_not_called()
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1000)
 
+    def test_read_across_authorized_nodes_only(self):
+        local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
+        previous = self.server, self.port
+        other = self.root / 'other'
+        self.server_command('init', other, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
+        self.start(other)
+        try:
+            me = self.cli('C', 'join', 'C', other / 'root.invite')
+            article = self.cli('C', '--brief', 'publish-article', 'There', body=b'there')['article_id']
+            self.port = previous[1]
+            sent = self.cli('A', 'dm', self.b, body=f'{article}{local}'.encode())
+            self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], article + local)
+            keys = {me['node_id'] + ':' + me['guild_id']: str(self.root / 'C' / 'member.key')}
+            args = dict(home=self.home, port=int(self.port), action='read', refs=[article, local, article])
+            self.assertEqual(run(args)[1]['failed'], 2)
+            with patch.dict(os.environ, YONDER_READ_KEYS=json.dumps(keys)):
+                status, result = run(args)
+                self.assertEqual(status, 200, result)
+                self.assertEqual([row['result']['body'] for row in result['items']], ['there', 'here', 'there'])
+        finally:
+            self.stop()
+            self.server, self.port = previous
+
+    def test_cross_guild_prose_and_long_original(self):
+        book = AddressBook()
+        foreign = Address(100, 101, 'D', 8192)
+        code = book.intern([foreign])[foreign]
+        issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
+        text = f'⟬⟬D12⟭⟭ {code}{issue} {code} \ufffc {{{foreign.stable}}}'
+        for prefix in ('', 'a'*65534, 'b'*(65535 - len('⟬D12⟭ '.encode()))):
+            sent = self.cli('A', 'dm', self.b, body=(prefix + text).encode())
+            letter = self.cli('B', '--brief', 'message', sent['message_id'])
+            self.assertEqual(letter['body'], prefix + text)
+        self.cli('A', 'publish-article', 'Original', body=text.encode())
+        hit, = self.cli('B', '--brief', 'search', code)['items']
+        self.assertIn(code, hit['excerpt'])
+        self.cli('A', 'chat', body='⟬D99999⟭'.encode(), error='unknown_reference')
+        self.cli('A', 'chat', body='⟬D1'.encode(), error='invalid_reference')
+        sent = self.cli('A', 'dm', self.b, '--literal', body='⟬D1⟭'.encode())
+        self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], '⟬⟬D1⟭⟭')
+
     def test_completed_gift_with_missing_book(self):
         code = self.cli('B', '--brief', 'me')['member_id']
         (address_directory() / 'references.sqlite3').unlink()
@@ -50,8 +92,8 @@ class Objects(SkillCase):
         article = self.cli('A', '--brief', 'publish-article', 'text', body=b'abc' * 500)['article_id']
         task = self.cli('B', 'post-issue', 'task', body=b'test')['issue_id']
         code = self.cli('A', '--brief', 'issues')['items'][0]['issue_id']
-        self.assertRegex(article, r'^@D[1-9][0-9]*$')
-        self.assertRegex(code, r'^@I[1-9][0-9]*$')
+        self.assertRegex(article, r'^⟬D[1-9][0-9]*⟭$')
+        self.assertRegex(code, r'^⟬I[1-9][0-9]*⟭$')
         self.cli('A', 'gift', article, '--amount', '3', error='wrong_reference_type')
         link = self.cli('A', 'resolve', article)['refs'][0]
         self.cli('A', 'issue', link, error='wrong_reference_type')
@@ -135,12 +177,12 @@ class Objects(SkillCase):
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
 
     def test_skill_partial_receipts_and_strict_batch(self):
-        data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='@unknown')]
+        data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='⟬unknown')]
         for skipped in (False, True):
             reply = self.skill_command('--home', self.home, 'batch', body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
             text = reply.stdout.decode()
-            self.assertIn('@D', text)
+            self.assertIn('⟬D', text)
             self.assertEqual('未重发' in text, skipped)
             self.assertIn('unknown_reference', text)
         self.assertEqual(len(self.cli('A', 'search')['items']), 1)

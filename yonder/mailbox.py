@@ -59,6 +59,7 @@ CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT 
 CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL SELECT * FROM live.collaborations;
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW originals AS SELECT * FROM main.originals UNION ALL SELECT * FROM live.originals;
+CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
 CREATE TEMP VIEW letter_details AS SELECT * FROM main.letter_details UNION ALL SELECT * FROM live.letter_details;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
@@ -113,7 +114,7 @@ def retention(expires_at=None):
     return {'retention': 'temporary', 'expires_at': expires_at}
 
 
-def address(db, room, data):
+def address(db, room, data, *, temporary=False):
     opted = db.execute('''SELECT 1 FROM rooms r JOIN members m ON m.id IN (r.dm_low_id,r.dm_high_id)
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
@@ -121,7 +122,7 @@ def address(db, room, data):
     ids = [*data.get('message_ids', ()), data.get('reply_to_id'), data.get('resolve_through_id')]
     ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
     # A reply, reference or confirmation never promotes temporary mail to disk.
-    live = opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
+    live = temporary or opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
                                       (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
     db.bind_mail('live' if live else 'main')
 
@@ -266,7 +267,8 @@ def start(db):
 def attach(db, uri, *, initialize=False):
     db.execute('ATTACH DATABASE ? AS live', (uri,))
     if initialize:
-        db.executescript(SCHEMA)
+        from .references import schema
+        db.executescript(SCHEMA + schema('live'))
     db.executescript(VIEWS)
     db.mailbox = uri
 

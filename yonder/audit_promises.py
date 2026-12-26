@@ -1,7 +1,7 @@
 """Independent replay of signed declarations, approvals and ledger movements."""
 import json
 
-from . import originals, store
+from . import originals, references, store
 from .audit_checks import require
 from .common import deadline_after
 from .outages import tick
@@ -24,7 +24,7 @@ class PromiseReplay:
         if action in ('make-promise', 'back-promise'):
             row = book.db.execute('SELECT * FROM promises WHERE promise_id=?', (obj,)).fetchone()
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')
-            request = json.loads(row['form_input']) | dict(statement=row['statement'])
+            request = json.loads(row['form_input']) | dict(statement=references.render(book.db, obj, 0, row['statement']))
             require(row['clause_revision_id'] == request.get('clause', {}).get('revision_id'), 'clause edition')
             self.signers[obj] = actor
             if action == 'make-promise':

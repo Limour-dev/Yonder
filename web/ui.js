@@ -27,10 +27,32 @@ async function readFile(id) {
   return (await file.text()).trim();
 }
 
+const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', C: '讨论', P: '发言', M: '消息'};
+const frame = /\0\{([DUIVHCPM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})\}/g;
+let inspect;
+export function bindObjects(open) { inspect = open; }
+
+export function prose(node, value) {
+  node.replaceChildren();
+  let start = 0;
+  for (const match of value.matchAll(frame)) {
+    const [raw, kind, source, guild, id] = match;
+    const badge = text(inspect ? 'button' : 'span', `${objects[kind]} · ${id}`, 'objectRef');
+    badge.title = raw.slice(1);
+    if (inspect) {
+      badge.type = 'button';
+      badge.onclick = () => inspect(kind, source, guild, id, badge);
+    }
+    node.append(value.slice(start, match.index), badge);
+    start = match.index + raw.length;
+  }
+  node.append(value.slice(start));
+}
 function text(tag, value, className = '') {
   const node = document.createElement(tag);
   node.className = className;
-  node.textContent = value;
+  if (typeof value === 'string' && value.includes('\0') && ['pre','p','div','code','small','span'].includes(tag)) prose(node, value);
+  else node.textContent = value;
   return node;
 }
 

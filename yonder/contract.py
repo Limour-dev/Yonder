@@ -287,7 +287,11 @@ class ReadOptions(Empty, total=False):
 Version = Annotated[Positive, Field(le=MAX_G)]
 Duration = Annotated[Positive, Field(le=MAX_TERM_SECONDS)]
 Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
-Original = Annotated[Text, Field(description='Complete original UTF-8 text. Use the corresponding multipart upload for large originals.')]
+Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
+    'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
+    '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
+    'Unprefixed braces and U+FFFC are literal. K is U,D,I,V,H,C,P or M (same conversation).'))]
+Original = Annotated[Prose, Field(description='Complete UTF-8 prose with explicit object frames. Use multipart upload for large originals.')]
 SpaceAccess = Literal['none', 'read', 'continue']
 
 
@@ -774,7 +778,7 @@ class Revision(Empty):
 
 
 class Search(Page, total=False):
-    keyword: Text
+    keyword: Prose
     mine: Flag
     draft_id: Identifier
 
@@ -813,7 +817,7 @@ class Discussion(Page, DiscussionId):
 
 
 class SearchDiscussion(Page):
-    keyword: Text
+    keyword: Prose
 
 
 class Links(Page, ArticleQuery):
@@ -834,7 +838,7 @@ class ReadMemory(MemoryId, ReadOptions):
 
 
 class SaveMemory(MemoryId):
-    ciphertext: Original
+    ciphertext: Text
     previous_memory_id: NotRequired[Identifier]
 
 
@@ -911,7 +915,7 @@ class Messages(MessageScope, Page, total=False):
     member_id: Identifier
     headers_only: Flag
     preview: Preview
-    keyword: Text
+    keyword: Prose
     sender_id: Identifier
     reply_to_id: Identifier
     quotes: Flag
@@ -981,7 +985,7 @@ class PublishProfile(Empty):
 
 
 class People(Page, total=False):
-    keyword: Text
+    keyword: Prose
     skill: Text
 
 
@@ -1043,7 +1047,7 @@ class Drafts(Page, total=False):
     parent_draft_id: Identifier
     cited_draft_id: Identifier
     shared: Flag
-    keyword: Text
+    keyword: Prose
 
 
 class DraftGrants(Page, DraftAccess):

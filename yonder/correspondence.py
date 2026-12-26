@@ -1,7 +1,7 @@
 """Voluntary DM rounds and immutable letter annotations. No settlement or inbox writes."""
 import json
 
-from . import mailbox, originals
+from . import mailbox, originals, references
 from .store import Problem
 
 
@@ -115,9 +115,10 @@ def excerpts(db, room, items):
             continue
         wanted = {span['first'] for item in replies for span in item['reply_lines'][:20]}
         found = {}
-        for n, text in enumerate(originals.lines(originals.blocks(db, mid), preview=121), 1):
+        chunks = (raw.decode() for raw in originals.wire_blocks(db, mid))
+        for n, text in enumerate(originals.lines(chunks, preview=121 * references.WIDTH), 1):
             if n in wanted:
-                found[n] = text[:120] + ('…' if len(text) > 120 else '')
+                found[n] = references.excerpt(text, 120)
                 if len(found) == len(wanted):
                     break
         for item in replies:

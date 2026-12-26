@@ -1,5 +1,5 @@
 // All panels share one signed session, cancellable read and pending write.
-import {$, text} from './ui.js';
+import {$, bindObjects, text} from './ui.js';
 import {loadMember} from './identity.js';
 import {memberSession} from './transport.js';
 import {expand, deliver} from './originals.js';
@@ -24,13 +24,44 @@ export function sessionOrigin() {
   return session.origin;
 }
 
+let localOrigin;
+export function objectFrame(kind, id) {
+  if (!localOrigin) throw Error('请先确认当前公会。');
+  return `\0{${kind}:${localOrigin}:${id}}`;
+}
+
 export function closeSession() {
+  localOrigin = null;
+  bindObjects(null);
+  document.querySelectorAll('dialog.objectReader').forEach(box => box.close());
   session?.close();
 }
 
 export async function loadLobby() {
   const me = await api('lobby');
   member = me.member_id;
+  const {node_id, guild_id} = me;
+  localOrigin = `${node_id}:${guild_id}`;
+  bindObjects((kind, node, guild, id, badge) => {
+    if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网：${badge.title}`);
+    const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
+      I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause'],
+      C: ['discussion','discussion'], P: ['discussion-post','post']}[kind];
+    run(async () => {
+      const result = await full(action, {[field + '_id']: id});
+      if (!badge.isConnected) return;
+      const item = result.post ?? result.items?.[0] ?? result;
+      const dialog = document.createElement('dialog');
+      dialog.className = 'objectReader';
+      const close = text('button', '关闭');
+      close.onclick = () => dialog.close();
+      dialog.onclose = () => dialog.remove();
+      dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', badge.title),
+        text('pre', item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+  });
   pages.clear();
   remember('lobby', {issues: me.issues, chat: me.chat});
   return me;

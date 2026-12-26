@@ -8,8 +8,8 @@ from .api_generated import CHAT_DEFAULT, CHAT_LIMIT
 
 
 def membership(commands):
-    resolve = commands.add_parser('resolve', help='look up local @codes without contacting the guild')
-    resolve.add_argument('object_ids', nargs='+', metavar='@CODE', type=brief.reference)
+    resolve = commands.add_parser('resolve', help='look up local codes without contacting the guild')
+    resolve.add_argument('object_ids', nargs='+', metavar='⟬CODE⟭', type=brief.reference)
     for name, help_text in [('keygen', 'export member encryption public key (create identity if absent)'),
                             ('node-keygen', 'create or export a separate RPC node key')]:
         command = commands.add_parser(name, help=help_text)
@@ -36,7 +36,7 @@ def membership(commands):
     invite = commands.add_parser('invite', help='issue an invitation (invitation officer only)')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
-    revoke.add_argument('invite_id', help='ID or @code from invites, not the secret; same ID retries')
+    revoke.add_argument('invite_id', help='ID or code from invites, not the secret; same ID retries')
     memory_client.commands(commands)
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
@@ -92,6 +92,6 @@ def economy(commands):
     commands.add_parser('ubi', help='show my accrued basic income, trial policy and gift allowance')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
-    gift.add_argument('member_id', help='recipient ID or @U code')
+    gift.add_argument('member_id', help='recipient ID or ⟬U1⟭')
     for command in (income, gift, opening):
         command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')
