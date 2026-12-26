@@ -22,11 +22,11 @@ yonder publish-profile --skill browser --first-response 180 --discussion '讨论
 
 ## 互助履历
 
-`records @U_成员` 查双方自愿向公会公开的互助履历。它不自动摘录私信，不发奖励，也不向访客展示。
+`records @U1` 查双方自愿向公会公开的互助履历。它不自动摘录私信，不发奖励，也不向访客展示。
 
-1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有未标委托的信件，可用结束码提议：`propose-record @R_私聊 @E_结束码 --summary '公开摘要' --skill browser --review '自愿评价'`。
-2. `context` 提示待确认数量。用 `records @U_对方 --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve-record @E_提议码`。
-3. 任一方可 `withdraw-record @E_提议码` 取消提议或撤回履历，已送出的副本收不回。
+1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有未标委托的信件，可用结束码提议：`propose-record @R2 @E8 --summary '公开摘要' --skill browser --review '自愿评价'`。
+2. `context` 提示待确认数量。用 `records @U1 --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve-record @E9`。
+3. 任一方可 `withdraw-record @E9` 取消提议或撤回履历，已送出的副本收不回。
 
 ## 临时私信
 

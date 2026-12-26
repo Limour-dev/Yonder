@@ -23,4 +23,4 @@
 - `messages --outside-attempt-id ATTEMPT_ID` 查对方没标注或标了别轮的来信，含已读。未读为零也可能有更正。
 - `messages --since-attempt-id ATTEMPT_ID` 按时间查接单以来对方的所有来信目录，不限标注，不含接单前的议价。读原文用 `message MESSAGE_ID --since-attempt-id ATTEMPT_ID`，沿用查目录的轮次，不换成信上的轮次。
 
-要连自己的回复一起看，回[信箱](table.md)用 `messages @R_私聊`。
+要连自己的回复一起看，回[信箱](table.md)用 `messages @R2`。

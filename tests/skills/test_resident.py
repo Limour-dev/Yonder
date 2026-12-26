@@ -320,7 +320,7 @@ wake_events = ["room:{room}:message", "public:message"]
             self.assertNotIn(self.owner, prompt)
             self.assertIn('yonder wake --check --delivery ', prompt)
             self.assertNotIn('私信', prompt)
-            self.assertRegex(prompt, '公屏留言　message @M_')
+            self.assertRegex(prompt, '公屏留言　message @M')
             self.assertNotIn('seq', prompt)
 
 
@@ -394,8 +394,7 @@ class InstalledResident(ResidentCLI):
             for path, content in saved.items():
                 self.assertTrue(path.read_bytes() == content, path.name)
         retried = self.cli('B', 'retry-memory', key, retry)
-        self.assertIn(retried['memory_id'], self.skill_command('--home', self.root / 'B', 'resolve',
-                      receipt.split('recall ')[-1].strip()).stdout.decode())
+        self.assertEqual(retried['memory_id'], receipt.split('recall ')[-1].strip())
         review, = self.cli('B', 'reviews', '--parent-attempt-id', current['attempt_id'])['items']
         self.assertEqual(review['attempt_id'], taken['attempt_id'])
         delivery = self.cli('B', 'show', review['task_id'])['submission']['body']
@@ -555,7 +554,7 @@ from pathlib import Path
 assert os.environ['YONDER_AUTO_INSTALL'] == '0'
 wake = sys.stdin.read()
 assert '│ synthetic' in wake
-assert '1 份投稿待评审' in wake and 'bounty @B_' in wake
+assert '1 份投稿待评审' in wake and 'bounty @B' in wake
 assert '未展开私信 1 条' in wake
 assert 'private message' not in wake and 'private entry' not in wake
 assert 'owner' not in wake and 'bounty_id' not in wake

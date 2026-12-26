@@ -16,6 +16,7 @@ def listen(paths, db, cfg, stopping, *, tick):
     from ..client import wait_client
     from ..client.client_rpc import connection
     from ..client.transport import TransportError
+    from ..client.addresses import origin_of
     from ..client.brief import References
 
     root = paths.home / 'resident'
@@ -82,7 +83,8 @@ def listen(paths, db, cfg, stopping, *, tick):
                     return None
                 if delivery is not None:
                     # The trigger and listener positions still use the original IDs.
-                    visible = References(paths.home, member, endpoint).shorten({
+                    refs = References(origin_of(reply))
+                    visible = refs.shorten({
                         'notices': events, 'chat': reply['chat'], 'context': reply.get('context')})
                     reply.update(visible)
                 return commits[0], reply | {'events': events}

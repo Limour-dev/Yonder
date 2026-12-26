@@ -546,7 +546,7 @@ class TwoClients(SerialClientCase):
         self.assertNotIn(note.decode().strip(), str(original))
         peer = self.cli('A', 'me')['member_id']
         shared, = self.cli('B', '--brief', 'cooperation', peer)['items']
-        self.assertTrue(shared['attempt_id'].startswith('@A_'))
+        self.assertTrue(shared['attempt_id'].startswith('@A'))
         self.assertEqual(self.cli('B', 'attempt', shared['attempt_id'], '--include-evidence')['failure']['body'], note.decode())
         self.assertEqual(self.cli('B', 'history', '--attempt-id', shared['attempt_id'])['items'][0]['event_id'], receipt['event_id'])
         self.cli('C', 'attempt', child['parent_attempt_id'], error='not_found')

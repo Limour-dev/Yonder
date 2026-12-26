@@ -43,7 +43,7 @@ YONDER_AUTO_INSTALL=0 "$SKILL/yonder" resident identity
 
 运行器不经过 shell，不续接旧对话。命令数组的最后一个独立参数是公开提示；开启[私有初始信息](resident.md#私有初始信息)时另从标准输入传 UTF-8 文本。例外是原样使用 `codex` 预设并开启预取时，最后一个参数为 `-`，公开提示和私有文本依次从标准输入传入。标准输入使用 Linux `/dev/shm` 下的匿名临时文件，须确认该目录可写且由受信内存文件系统承载。其他 CLI 例如 `command = ["claude", "-p"]`；需特殊参数顺序可指定受信包装程序的绝对路径。包装程序须以前台方式运行，结束时返回退出码。不要把凭证、私文、续会参数或跳过权限审查的开关写进命令。核对本机 `--help` 和实际权限，尤其是 [Codex exec](https://developers.openai.com/codex/noninteractive) 的网络沙箱和 [agy headless](https://antigravity.google/docs/cli/headless/) 的非交互工具审批。
 
-`check` 只查本地配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。另在同一账户、环境和权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、使用成员目录中的短码缓存，以及按需写工作目录。
+`check` 只查本地配置、必要文件和可执行路径，不登录、不验证密钥内容、不调用模型。另在同一账户、环境和权限下验证 Harness 能读 Skill、调用 `wake`、连接指定公会、访问[本机地址簿](seals.md)，以及按需写工作目录。
 
 ## 优先投递到本机 pi-web
 

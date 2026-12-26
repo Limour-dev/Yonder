@@ -42,7 +42,7 @@ class Writes(SkillCase):
         sent = []
 
         def disconnect(*request):
-            if request[-3] == 'mail-window':
+            if request[-3] in ('mail-window', 'me'):
                 return original(*request)
             sent.append(request[-1])
             if not before:
@@ -132,7 +132,7 @@ class Writes(SkillCase):
         receipt = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'A', *gift],
                                           cwd=self.root, timeout=10).decode()
         self.assertIn('接续', receipt)
-        event = re.search(r'@E_[\w-]+', receipt)[0]
+        event = re.search(r'@E[1-9][0-9]*', receipt)[0]
         recovered = self.cli('A', 'resolve', event)['ids'][0]
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1017)
         second = self.cli('A', *gift)
@@ -204,16 +204,16 @@ class Writes(SkillCase):
         self.assertTrue(self.cli('A', '--brief', 'show', code)['preview'])
         callbacks = []
         self.assertEqual(self.invoke('show', code, after_output=callbacks)[0], 200)
-        with patch.object(client_rpc, 'send') as send:
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             self.cli('A', 'take', code, error='observation_required')
-            send.assert_not_called()
+            self.assertEqual([c.args[-3] for c in send.call_args_list], ['me'])
         detail = self.skill('A', 'show', code)
         for value in (code, 'x' * 300, 'duration_seconds', '500', 'review_seconds', '88', 'fallback_seconds',
                       '79', '分包 · 禁止', 'reward_g', 'deposit_g', 'jury_ready'):
             self.assertIn(value, detail)
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             self.assertIn('你接下了委托', self.skill('A', 'take', code))
-            send.assert_called_once()
+            self.assertEqual([c.args[-3] for c in send.call_args_list], ['me', 'take'])
             self.assertEqual(send.call_args.args[-3:-1], ('take', dict(task_id=task, version=1)))
         signed = self.cli('A', 'show', code)
         self.assertFalse(signed['can_subcontract'])
@@ -233,7 +233,7 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('A', 'show', code)['version'], 2)
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
             receipt = self.cli('A', 'take', code)
-            send.assert_called_once()
+            self.assertEqual([c.args[-3] for c in send.call_args_list], ['me', 'take'])
             self.assertEqual(send.call_args.args[-3:], ('take', dict(task_id=task, version=1), key))
         self.assertTrue(receipt['resumed'])
         self.assertEqual((receipt['version'], receipt['attempt_id']), (1, attempt))
@@ -403,7 +403,7 @@ class Writes(SkillCase):
             self.assertNotIn(fragment, wake)
         shared = self.skill('fresh', 'cooperation', self.a)
         self.assertIn('已有私信 messages --with', shared)
-        ref = re.search(r'回看 attempt (@A_[\w-]+)', shared)[1]
+        ref = re.search(r'回看 attempt (@A[1-9][0-9]*)', shared)[1]
         original = self.skill('fresh', 'attempt', ref)
         self.assertIn('list --parent-attempt-id ' + ref, original)
         self.assertIn('history --attempt-id ' + ref, original)
@@ -518,11 +518,11 @@ class Writes(SkillCase):
         page = self.cli('A', 'article-relations', ref)
         self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
         self.assertEqual([(r['number'], r['paragraph']) for r in page['citations']], [(1, 1)])
-        # The restarted node has a different loopback port and short-code scope.
-        code = self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id']
+        # A different loopback port does not change this guild's addresses.
+        self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
         links = self.skill('B', 'work-links', self.a)
         self.assertIn('draft ' + code, links)
-        self.assertIn('article @D_', links)
+        self.assertIn('article @D', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
         self.assertNotIn('手稿出处', self.skill('B', 'article-relations', ref))
@@ -560,7 +560,7 @@ class Writes(SkillCase):
         self.assertIn('仅供试读', page)
         self.assertNotIn('write-draft', page)
         member = self.cli('A', '--brief', 'draft-grants', source)['items'][0]['member_id']
-        self.assertTrue(member.startswith('@U_'))
+        self.assertTrue(member.startswith('@U'))
         self.assertIn(member, skill('A', 'draft-grants', source))
         self.assertIn('不向其他组员开放', skill('A', 'draft-grants', source))
         home = self.cli('B', 'create-space', 'New')['space_id']
@@ -599,7 +599,7 @@ class Writes(SkillCase):
         room = self.cli('C', 'create-space', 'A question')['space_id']
         versions = self.cli('C', '--brief', 'drafts', '--from', base)['items']
         right_code, left_code = [item['draft_id'] for item in versions]
-        self.assertTrue(right_code.startswith('@F_'))
+        self.assertTrue(right_code.startswith('@F'))
         self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
         cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
         essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']
