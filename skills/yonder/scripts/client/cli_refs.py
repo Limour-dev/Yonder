@@ -15,24 +15,34 @@ def object_arg(parser, field, *, skill, required=False, role=None, help=None):
         parser.add_argument(field, nargs='?', default=argparse.SUPPRESS, help=help)
 
 
-class PromiseRefs(argparse.Action):
+class TypedRefs(argparse.Action):
     """Bind only structured arguments. Target.expand still checks each address and origin."""
-    fields = {kind_of(key): key for key in ('space_id', 'issue_id', 'subject_promise_id')}
-
-    def __init__(self, option_strings, dest, *, signing, **kwargs):
-        self.signing = signing
-        subject = '[⟬I4⟭|⟬V6⟭]' if signing else '[⟬I4⟭] [⟬V6⟭]'
-        super().__init__(option_strings, dest, nargs='*', metavar=f'[⟬S2⟭] {subject}', **kwargs)
+    def __init__(self, option_strings, dest, *, fields, hint, **kwargs):
+        self.fields = {kind_of(key): key for key in fields}
+        self.hint = hint
+        super().__init__(option_strings, dest, **kwargs)
 
     def __call__(self, parser, namespace, values, option_string=None):
         for value in values:
             match = CODE.fullmatch(value) or STABLE.fullmatch(value) or SITE_REF.fullmatch(value)
             field = self.fields.get(match[1]) if match else None
             if not field:
-                parser.error('请给出空间、事项或承诺的引用。')
+                parser.error(self.hint)
             if hasattr(namespace, field):
                 parser.error('同一种引用只能指定一次。')
             setattr(namespace, field, value)
+
+
+class PromiseRefs(TypedRefs):
+    def __init__(self, option_strings, dest, *, signing, **kwargs):
+        self.signing = signing
+        subject = '[⟬I4⟭|⟬V6⟭]' if signing else '[⟬I4⟭] [⟬V6⟭]'
+        super().__init__(option_strings, dest, nargs='*', metavar=f'[⟬S2⟭] {subject}',
+                         fields=('space_id', 'issue_id', 'subject_promise_id'),
+                         hint='请给出空间、事项或承诺的引用。', **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        super().__call__(parser, namespace, values, option_string)
         if self.signing and hasattr(namespace, 'issue_id') and hasattr(namespace, 'subject_promise_id'):
             parser.error('一份声明只能指定一个对象：事项或另一份承诺。')
 

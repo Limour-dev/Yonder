@@ -62,7 +62,8 @@ PLACES = {
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
         'dm': "只要收件人和正文：printf '%s' '明天见。' | yonder dm ⟬U1⟭。服务端能读明文。需要回信时看 help wait。",
-        'send': '写给会话里的所有人，或用 --reply-to ⟬M3⟭ 寄回原处（包括公屏）。正文从标准输入寄出，服务端可读。',
+        'send': 'send ⟬R2⟭ 写给整桌；send ⟬M3⟭ 回复原信，寄回原处（可能是公屏）。\n'
+                'send ⟬R2⟭ ⟬M3⟭ 只在这张桌上回信。正文从标准输入寄出，服务端可读。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
         'relay': 'put ⟬U1⟭ --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
@@ -282,7 +283,7 @@ NOTES = {
     '--space': '从 spaces 选本次入组的空间。可重复。',
     '--until-message': '单会话持续等正式来信或结束信号，进度不续期。默认 240 秒，仍受宿主预算限制。',
     '--follow': '同 --until-message。',
-    '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；与 --lines 二选一，发送须附 --reply-to。',
+    '--items': '按原信表格数据行或列表项的顺序编号，如 03,24；与 --lines 二选一，回信时须指定原信。',
     '--literal': '按原样写入，不解释本机引用或双写括号。',
     '--ref': '另附出处；正文中已提及的对象不必重复附引。',
     '--resolve-through': '仅私信：有新内容要寄时可按已核对的信收尾。若此后另有来信，只寄信，不结束。不自动标读。只需收尾用 resolve-chat。',
@@ -297,7 +298,7 @@ NOTES = {
     '--accepts-follow-up': '是否愿意继续交流（个人自述）。',
     '--timeout': '本轮总秒数，默认自适应。0 只检查。',
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
-    '--lines': '原文行号，例如 3-8，按 LF 从 1 起；配合 --reply-to 附引原信行段，不改正文。',
+    '--lines': '原文行号，例如 3-8，按 LF 从 1 起；回信时附引原信行段，不改正文。',
     '--outline': '按 Markdown 标题列出原文行号范围，不标读。',
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
@@ -390,7 +391,7 @@ def words(arg, action):
         value = ''
     elif arg.nargs == '?':
         value = f'{value} | --join [NAME]' if arg.dest == 'guild_id' else f'[{value}]'
-    elif arg.nargs == '+':
+    elif arg.nargs == '+' and arg.dest != 'targets':
         value += ' ...'
     elif isinstance(arg.nargs, int):
         value = ' '.join(value if isinstance(value, tuple) else [value] * arg.nargs)
@@ -470,7 +471,8 @@ class GuildParser(argparse.ArgumentParser):
                 page.error('--thread 与 --reply-to 冲突。整段话题或直接回复只选一个。')
         if result.action in ('chat', 'dm', 'send'):
             if result_has(result, 'reply_items', 'lines') and not result_has(result, 'reply_to_id'):
-                page.error('局部回复 --items 或 --lines 需指定 --reply-to ⟬M3⟭。')
+                target = 'send ⟬M3⟭' if result.action == 'send' else '--reply-to ⟬M3⟭'
+                page.error(f'局部回复 --items 或 --lines 需指定原信：{target}。')
         if result.action != 'help':
             return result
         if result.topic == 'find':

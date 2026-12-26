@@ -273,11 +273,14 @@ class Business(SkillCase):
 
     def test_notes_references_and_private_review(self):
         body = b'Hello!\n\n{"goal":"Check this."}'
-        start = self.cli('A', 'dm', self.b, body=body)
+        start = self.cli('A', '--brief', 'dm', self.b, body=body)
         room = start['room_id']
         self.assertEqual(self.cli('B', 'message', start['message_id'])['body'], body.decode())
-        report = self.cli('B', 'send', '--reply-to', start['message_id'], body=b'- Alpha\n- Beta')['message_id']
-        sent = self.view('send', '--reply-to', report, '--items', '02', body=b'why?')
+        report = self.cli('B', '--brief', 'send', '--reply-to', start['message_id'], body=b'- Alpha\n- Beta')['message_id']
+        other = self.cli('A', '--brief', 'group', 'study', self.b)['room_id']
+        self.view('send', other, report, body=b'wrong table', failed=True)
+        self.assertEqual(self.cli('B', 'messages', other)['items'], [])
+        sent = self.view('send', room, report, '--items', '02', body=b'why?')
         self.assertIn('Beta', sent)
         self.assertNotIn('Alpha', sent)
         answer = self.cli('B', 'send', '--reply-to', report, '--items', '02',
@@ -298,7 +301,7 @@ class Business(SkillCase):
         self.assertIn('why?', self.view(*query, '--next'))
         self.assertIn('no_next_page', self.view(*query[:-1], '2', '--next', failed=True))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
-        end = self.view('send', '--reply-to', report, '--resolve-through', answer['message_id'],
+        end = self.view('send', report, '--resolve-through', answer['message_id'],
                         body=b'Final report updated: Beta confirmed, cause unknown.')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.assertIn('回看话题 messages --thread ⟬M', end)
@@ -382,7 +385,7 @@ class Business(SkillCase):
                 args = []
             else:
                 args = ['--read', mid]
-            sent = self.view('send', '--reply-to', mid, *args, body=f'answer {n}'.encode())
+            sent = self.view('send', mid, *args, body=f'answer {n}'.encode())
             self.assertNotRegex(sent, '首次|180 秒|--timeout 180')
             self.assertIn(mid, sent)
             self.assertLess(len(sent), 100)
@@ -449,11 +452,11 @@ class Business(SkillCase):
     def test_preview_later_unread_and_reset_notifications_independently(self):
         first = self.cli('B', 'dm', self.a, body=b'one')
         room = first['room_id']
-        last = self.cli('B', 'send', room, body=b'two')['message_id']
+        last = self.cli('B', '--brief', 'send', room, body=b'two')['message_id']
         later = self.cli('A', 'unread', room, '--after', first['message_id'], '--peek')
         self.assertEqual([item['body'] for item in later['items']], ['two'])
-        self.view('send', '--reply-to', last, '--read', room, body=b'wrong ID', failed=True)
-        self.view('send', '--reply-to', last, body=b'answered')
+        self.view('send', last, '--read', room, body=b'wrong ID', failed=True)
+        self.view('send', last, body=b'answered')
         text = self.view('context', room)
         self.assertIn('勿重复回复', text)
         wait = ('wait', '--room', room, '--timeout', '0')
@@ -490,7 +493,7 @@ class Business(SkillCase):
         self.assertIn('all clauses', self.view('issue', code))
 
     def test_failed_presentation(self):
-        first = self.cli('B', 'dm', self.a, body=b'original')
+        first = self.cli('B', '--brief', 'dm', self.a, body=b'original')
         room = first['room_id']
         with patch('skills.yonder.scripts.client.cli_output.structured', side_effect=RuntimeError):
             error = json.loads(self.view('wait', '--room', room, '--timeout', '0', '--format', 'json', failed=True))

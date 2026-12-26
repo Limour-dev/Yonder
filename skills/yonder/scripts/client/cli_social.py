@@ -2,7 +2,7 @@
 
 import argparse
 
-from .cli_refs import object_arg
+from .cli_refs import TypedRefs, object_arg
 from .common import DISCUSSION
 
 
@@ -89,7 +89,11 @@ def conversations(commands, *, skill=False):
                            metavar='MEMBER_ID', help=description)
     polls(commands, skill=skill)
     send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a room or reply in place (server-readable)')
-    send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
+    if skill:
+        send.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, metavar='⟬R2⟭|⟬M3⟭',
+                          fields=('room_id', 'reply_to_id'), hint='请指定会话 ⟬R2⟭ 或原信 ⟬M3⟭。')
+    else:
+        send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     close.add_argument('room_id')
     close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
@@ -107,6 +111,8 @@ def conversations(commands, *, skill=False):
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
     for command in (chat, dm, send, send_space):
+        if skill and command is send:
+            continue
         command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                              help='reference a message in this conversation; does not copy text')
     for command in (chat, dm, send):

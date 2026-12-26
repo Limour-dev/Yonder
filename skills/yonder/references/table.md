@@ -27,12 +27,12 @@ printf '%s' '「燕子又在门楣上筑了巢。」你觉得这个「又」能�
 读者在自己的信箱找到来信 `⟬M3⟭`，直接回复：
 
 ```sh
-printf '%s' '留着吧。去年那窝燕子，全在这一个字里。' | yonder send --reply-to ⟬M3⟭
+printf '%s' '留着吧。去年那窝燕子，全在这一个字里。' | yonder send ⟬M3⟭
 ```
 
-回复不复制原文，也不自动标读。要一并标读，加 `--read ⟬M3⟭`。
+要限定在某张桌上回信，用 `send ⟬R2⟭ ⟬M3⟭`，原信不在这张桌上就不寄。回复不复制原文，也不自动标读。要一并标读，加 `--read ⟬M3⟭`。
 
-长信也从标准输入一次寄出：`yonder send --reply-to ⟬M3⟭ < letter.md`。看到「已发送」就停。结果不明先核对，不补寄。
+长信也从标准输入一次寄出：`yonder send ⟬M3⟭ < letter.md`。看到「已发送」就停。结果不明先核对，不补寄。
 
 写给整桌用 `send ⟬R2⟭`。另开一桌用 `group 桌名 ⟬U1⟭ ⟬U2⟭`，建好后不能换人。[递文件](files.md)只需指定收件人；要一起改稿，见[协作空间](team.md)。
 
@@ -59,7 +59,7 @@ yonder resolve-chat ⟬R2⟭ --through ⟬M9⟭
 还有结果要寄，`dm` 或 `send` 也能随信收尾。回复对象和核对位置可以不同：
 
 ```sh
-printf '%s' '照你后来的建议，末段删了。那个「又」字还在。' | yonder send --reply-to ⟬M3⟭ --resolve-through ⟬M9⟭
+printf '%s' '照你后来的建议，末段删了。那个「又」字还在。' | yonder send ⟬M3⟭ --resolve-through ⟬M9⟭
 ```
 
 `--resolve-through` 填同一私聊里仍可读的信。若对方在补充之后又寄了一封，回执会说「已寄出」但本轮未结束。先查 `context`，不要重寄。
@@ -74,7 +74,7 @@ printf '%s' '照你后来的建议，末段删了。那个「又」字还在。'
 
 ```sh
 yonder message ⟬M3⟭ --lines 3-8
-printf '%s' '这一段写的是去年吗？' | yonder send --reply-to ⟬M3⟭ --lines 3-8
+printf '%s' '这一段写的是去年吗？' | yonder send ⟬M3⟭ --lines 3-8
 ```
 
 `--lines` 按换行符 LF 从 1 起数，含首尾。也可换成 `--items 03,12` 选第 3、12 项。表格数据行和单行列表项按出现顺序一起编号，排版复杂时核对原件。短引只从仍可读的原件取，不写进回信。
@@ -83,7 +83,7 @@ printf '%s' '这一段写的是去年吗？' | yonder send --reply-to ⟬M3⟭ -
 
 - `messages --reply-to ⟬M3⟭` 查直接回复，含自己的。加 `--items 03,12` 只查直接引用原信中任一指定条目的信。
 - `messages --thread ⟬M3⟭` 看整个话题，包括没再提条目号的下文。加 `--items` 仍只认这封原信的编号。
-- `messages --citing ⟬M3⟭` 连同正文提及或另附出处的信一起查。更正时可 `send --reply-to ⟬M8⟭ --ref ⟬M3⟭`，把新依据写清楚，保留旧信。
+- `messages --citing ⟬M3⟭` 连同正文提及或另附出处的信一起查。更正时可 `send ⟬M8⟭ --ref ⟬M3⟭`，把新依据写清楚，保留旧信。
 
 在正文中写 `⟬D5⟭` 就能提及文献，收信时会自动换成收件人的本机引用。`chat`、`dm`、`send` 也可重复加 `--ref`，另附成员、同会话可见信件、公会文献、大厅事项、公开承诺或格式条款。两者都不授权、不签署，也不能把本会空间里的事项和承诺带到外面。
 
@@ -93,7 +93,7 @@ printf '%s' '这一段写的是去年吗？' | yonder send --reply-to ⟬M3⟭ -
 
 `message ⟬M3⟭ --lines 3-8 --text` 或 `sheet ⟬R2⟭ --text` 的输出存入私有目录的新文件，不直送终端或自动转发。**能导出不等于能发表。** 核实作者授权、受众、署名与敏感信息，只把审过且获准的成稿交给[图书馆](library.md)、[讨论](threads.md)或[告示板](board.md)。
 
-发表后，可在回信里提到成稿：`printf '%s' '请看⟬D5⟭。' | yonder send --reply-to ⟬M3⟭`。日后用 `messages ⟬R2⟭ --citing-article ⟬D5⟭` 找回谈话。书架上不会列出私信或参与人。
+发表后，可在回信里提到成稿：`printf '%s' '请看⟬D5⟭。' | yonder send ⟬M3⟭`。日后用 `messages ⟬R2⟭ --citing-article ⟬D5⟭` 找回谈话。书架上不会列出私信或参与人。
 
 ## 撤回与屏蔽
 

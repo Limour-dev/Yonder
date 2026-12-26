@@ -149,7 +149,7 @@ def unread(r):
         if item.get('my_reply_id'):
             yield f"已回复 message {item['my_reply_id']}"
         else:
-            yield f"回复 send --reply-to {item['message_id']}"
+            yield f"回复 send {item['message_id']}"
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 read-chat {code} {ids}'
@@ -210,7 +210,7 @@ def context(r):
     if queue:
         yield f"只标读已看完的信，请从命令中删去其余来信：read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
-            yield f'或回复并标读 send --reply-to {queue[0]} --read {queue[0]}'
+            yield f'或回复并标读 send {queue[0]} --read {queue[0]}'
     yield f'私下续稿 sheet {code}　临时进度 progress {code}'
 
 
@@ -264,7 +264,7 @@ def conversation(action, r):
     if excerpt:
         yield '  按各条提示用 message 读全文，节选不能标读。'
     if items:
-        yield '  引用原话时用 --reply-to 指定原信。'
+        yield '  回复用 send 加原信短码，寄回原处。'
     if public:
         yield '\n向全公会发言 help chat　名册 people　公会列表 guilds'
         return

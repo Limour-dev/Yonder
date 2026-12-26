@@ -24,7 +24,7 @@ class Guide(unittest.TestCase):
                            ('messages --next --before 2', '冲突'), ('messages --headers-only --quotes', '冲突'),
                            ('messages --port 1234', '改用：yonder --port'), ('--limit 2 messages', '改用：yonder messages --limit'),
                            ('send --resolve-through', '缺少参数值'), ('dm U --items 3', '--reply-to'),
-                           ('chat --lines 2', '--reply-to ⟬M3⟭'), ('send --reply-to M --lines 1 --items 2', '冲突')]:
+                           ('chat --lines 2', '--reply-to ⟬M3⟭'), ('send ⟬M3⟭ --lines 1 --items 2', '冲突')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())
@@ -59,6 +59,9 @@ class Guide(unittest.TestCase):
         self.assertIn('restrictions [⟬X2⟭]', self.guide.visit('restrictions'))
 
     def test_typed_references(self):
+        args = self.guide.parse_args('send ⟬M3⟭ ⟬R2⟭ --read ⟬M5⟭ --ref ⟬M6⟭'.split())
+        self.assertEqual((args.room_id, args.reply_to_id, args.message_ids, args.ref),
+                         ('⟬R2⟭', '⟬M3⟭', ['⟬M5⟭'], ['⟬M6⟭']))
         self.assertEqual(self.guide.parse_args('comment-issue ⟬I4⟭ ⟬D5⟭'.split()).article_id, '⟬D5⟭')
         args = self.guide.parse_args('make-promise ⟬I4⟭ ⟬V6⟭ ⟬S2⟭'.split())
         self.assertEqual((args.statement, args.subject_promise_id, args.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
@@ -68,13 +71,14 @@ class Guide(unittest.TestCase):
         self.assertTrue(query.continue_page)
         for command in ('make-promise review ⟬I4⟭ ⟬V6⟭', 'make-promise review ⟬S2⟭ ⟬S3⟭',
                         'promises ⟬D5⟭', 'promises ⟬I0⟭', 'history ⟬E13⟭ --payments',
+                        'send', 'send ⟬U1⟭', 'send ⟬M3⟭ ⟬M4⟭', 'send ⟬R2⟭ --lines 2',
                         'message ⟬M3⟭ ⟬R2⟭ --replies-to ⟬M1⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(command.split())
 
     def test_reference_examples_follow_the_action_and_role(self):
         for action, example in [('edit-issue', 'edit-issue ⟬I4⟭ ⟬E7⟭'), ('fill-clause', 'fill-clause ⟬H2⟭ ⟬E8⟭'),
-                                ('mark-revision', 'mark-revision ⟬D9⟭'), ('send', '--reply-to ⟬M3⟭'),
+                                ('mark-revision', 'mark-revision ⟬D9⟭'), ('send', 'send ⟬M3⟭'),
                                 ('reply-discussion', 'reply-discussion ⟬C3⟭ ⟬P7⟭'), ('make-promise', '--clause ⟬H2⟭ ⟬E8⟭'),
                                 ('back-promise', 'back-promise ⟬V6⟭ ⟬U1⟭'), ('back-promise', '--reviewer ⟬U2⟭'),
                                 ('confirm-delivery', 'confirm-delivery ⟬E12⟭ ⟬V8⟭'), ('recall', '[MEMORY_ID]')]:

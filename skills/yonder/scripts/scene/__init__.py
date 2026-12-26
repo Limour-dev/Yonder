@@ -369,7 +369,7 @@ def lines(action, r):
             return
         if 'first' in r:
             span = f"{r['first']}-{r['last']}"
-            yield f"节选 {span} / {r['total_lines']} 行 · 局部回复 send --reply-to {mid} --lines {span}"
+            yield f"节选 {span} / {r['total_lines']} 行 · 局部回复 send {mid} --lines {span}"
         code = r['room_id']
         public = code == 'public'
         yield ('长桌旁 · 公屏' if public else f'会话 {code}') + ' · 仅查看，不标读'
@@ -384,7 +384,7 @@ def lines(action, r):
         yield from messages([r], scoped=incoming)
         if incoming:
             yield f"查后续来信目录 messages --after-incoming {r['message_id']}"
-        yield f"回复 send --reply-to {r['message_id']}"
+        yield f"回复 send {r['message_id']}"
         yield f'查直接回复与附引 messages --citing {mid}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
