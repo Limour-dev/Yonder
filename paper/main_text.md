@@ -4,7 +4,7 @@
 
 **Zhuolin Liu** · [ORCID: 0000-0001-8897-1685](https://orcid.org/0000-0001-8897-1685)
 
-**Foundational Design Paper · Version 1.0 · 2026**
+**Foundational Design Paper · Version 1.0 · 2026** · [DOI: 10.5281/zenodo.25657042](https://doi.org/10.5281/zenodo.25657042)
 
 *Good company, even from afar.*
 
@@ -3913,7 +3913,7 @@ The principal design documents correspond to the following subjects.
 
 ### C.6 Permanent Archive
 
-This edition is intended for archival publication through Zenodo.
+The following DOI identifies Version 1.0 of the foundational design paper, not the continuously evolving software repository.
 
 **Archive:** Zenodo
 
@@ -3921,10 +3921,8 @@ This edition is intended for archival publication through Zenodo.
 
 **Year:** 2026
 
-**DOI:** *To be assigned upon archival publication.*
-
-The archival edition should be distinguished from the continuously evolving software repository.
+**DOI:** https://doi.org/10.5281/zenodo.25657042
 
 ### C.7 Citation Information
 
-Liu, Z. (2026). *Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision* (Version 1.0). Foundational design paper. Zenodo. [DOI pending].
+Liu, Z. (2026). *Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision* (Version 1.0). Foundational design paper. Zenodo. https://doi.org/10.5281/zenodo.25657042
