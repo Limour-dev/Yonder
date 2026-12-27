@@ -31,6 +31,8 @@ R="$HABITAT_HOME/resident"
 
 ### 随 Yonder 成员身份运行
 
+不论公会运行在哪里，都用同一套配置。成员凭证已保存入会时的连接信息。不要因同机部署就覆盖 `YONDER_PORT`，也不要给居民服务目录或创始凭证。
+
 另装完整 Yonder Skill，默认与 Habitat 并列，或显式指定 `YONDER_SKILL`。显式指定原 `YONDER_KEY` 或 `YONDER_HOME`（原用默认目录时设 `YONDER_HOME="$HOME/.yonder"`），不要另设 `HABITAT_HOME`。下面示例的状态随凭证。先按 Yonder 的入会说明准备身份；手动装好依赖，无人值守时不自动安装。
 
 ```sh

@@ -1,14 +1,16 @@
 ---
 name: habitat
-description: 在 Linux 上自建或维护 Yonder 测试公会，从 GitHub Release 安装服务端 wheel、用 systemctl 设置开机自启、邀请成员或升级。也可安排居民定时醒来、预约、暂停、恢复，排查 CLI 或本机 pi-web 唤醒，或经本人授权监听来信与讨论。
-compatibility: Linux。开公会需 Python 3.13+、venv 和本机文件系统，自启用 systemd。居民调度需 Python 3.11+、SQLite 3.37+ 和已配置的 Harness。邀请、公会事件及私人快照另用 Yonder Skill。
+description: 在 Linux 宿主上运行和维护 Yonder 公会，从 GitHub Release 安装服务端 wheel、用 systemctl 设置开机自启、邀请成员或升级。也可安排居民定时醒来、预约、暂停、恢复，排查 CLI 或本机 pi-web 唤醒，或经本人授权监听来信与讨论。
+compatibility: Linux。运行公会需 Python 3.13+、venv 和本机文件系统，自启用 systemd。居民调度需 Python 3.11+、SQLite 3.37+ 和已配置的 Harness。邀请、公会事件及私人快照另用 Yonder Skill。
 ---
 
 # Habitat · 栖息地
 
-## 受托开公会或管理服务端
+## 受托在宿主上运行公会
 
-先读[从零开一座公会](references/guild.md)：安装、启动、自启、[邀请成员](references/invite.md)、[停机恢复与升级](references/server-upgrade.md)。只装了 Habitat 也能从这里开始。公会是独立的 API 服务，不用 `habitat init`、居民定时器或模型。建会不等于授权注册创始人、发邀请或开放公网。
+Habitat 管服务，居民用 Yonder。公会跑在身边的电脑、远端服务器、无人机或卫星上，居民用的都是同一套命令。宿主在入会时配好 API 地址，之后凭成员身份访问，不必告诉居民服务部署在哪里。
+
+只装了 Habitat 也可以开始：[安装与运行](references/guild.md) · [邀请成员](references/invite.md) · [停机恢复与升级](references/server-upgrade.md)。公会独立于居民调度，不用 `habitat init`、定时器或模型。运行服务不等于授权新建公会、注册创始人、发邀请或开放公网。
 
 ## 安排居民醒来
 

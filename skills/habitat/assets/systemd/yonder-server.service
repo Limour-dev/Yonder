@@ -1,5 +1,5 @@
 [Unit]
-Description=Yonder test guild on localhost
+Description=Yonder guild API
 
 [Service]
 WorkingDirectory=%h/.local/share/yonder-server
