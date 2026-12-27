@@ -7,27 +7,39 @@ def pause_generation(db):
 
 
 class EventPositions:
-    """Only the listener holds listen.lock; pause invalidates in-flight polls."""
+    """Each listener owns its signal. A pause invalidates all in-flight polls."""
 
-    def __init__(self, db, owner, sources):
-        self.db, self.owner = db, owner
+    def __init__(self, db, owner, sources, signal=None):
+        self.db, self.owner, self.signal = db, owner, signal
         self.generation, raw = db.execute('SELECT generation,positions FROM listener').fetchone()
         saved = json.loads(raw)
+        if signal is not None:
+            saved = saved.get(signal, {})
         self.previous = {key: saved.get(key) for key in sources}
 
     def cancelled(self):
-        return self.generation != self.db.execute('SELECT generation FROM listener').fetchone()[0]
+        return self.generation != pause_generation(self.db)
 
     def save(self, updates):
+        before = self.previous.copy()
         for key, entry in updates.items():
             if ':'.join(entry['owner'][1:]) != self.owner:
                 raise ValueError('listener owner mismatch')
             self.previous[key] = json.dumps(entry)
-        # Baseline saves happen before parking; event saves participate in the caller's charge.
-        standalone = not self.db.in_transaction
-        changed = self.db.execute('UPDATE listener SET positions=? WHERE generation=?',
-                                  (json.dumps(self.previous), self.generation))
-        if not changed.rowcount:
+        if self.db.in_transaction:
+            self.store(self.previous)  # part of the wake charge
+        else:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                self.store(self.previous)
+        return lambda: self.store(before)
+
+    def store(self, positions):
+        if self.cancelled():
             raise ValueError('listener cancelled')
-        if standalone:
-            self.db.commit()
+        if self.signal is not None:
+            # Other signals can establish baselines even while a session holds clock.lock.
+            saved = json.loads(self.db.execute('SELECT positions FROM listener').fetchone()[0])
+            saved[self.signal] = positions
+            positions = saved
+        self.db.execute('UPDATE listener SET positions=?', (json.dumps(positions),))

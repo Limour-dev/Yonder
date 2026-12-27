@@ -1,4 +1,5 @@
 """Real runner processes, isolated loopback guild and simulated pi-web; no model calls."""
+import argparse
 from contextlib import chdir, contextmanager, redirect_stdout
 from io import StringIO
 import json
@@ -39,12 +40,84 @@ class ResidentCLI(SkillCase):
     def init_resident(self, env, owner, work):
         with patch.dict(os.environ, env, clear=True):
             paths = settings.Paths.environment()
-            resident.init(paths, owner, str(work))
+            resident.init(paths, owner, str(work) if work else None)
         home = paths.home / 'resident'
         (home / 'resident.toml').chmod(0o600)
         (home / 'clock.db').chmod(0o600)
         return paths
 
+
+
+class HomeSignals(ResidentCLI):
+    def test_worlds_share_only_the_clock(self):
+        self.addCleanup(os.umask, os.umask(0o077))
+        home = self.root / 'home'
+        home.mkdir(mode=0o700)
+        env = {'HOME': str(self.root), 'HABITAT_HOME': str(home)}
+        paths = self.init_resident(env, 'standalone', None)
+        root = home / 'resident'
+        config = root / 'resident.toml'
+        db = sqlite3.connect(root / 'clock.db')
+        db.row_factory = sqlite3.Row
+        self.addCleanup(db.close)
+        with db:
+            db.execute('UPDATE clock SET paused=0')
+        for which in ('west', 'east'):
+            if which == 'east':
+                self.stop()
+                self.guild = self.root / 'another'
+                self.boot()
+            sender = which + '-sender'
+            self.cli(sender, 'join', 'publisher', self.guild / 'root.invite')
+            self.cli(sender, 'invite', self.root / which)
+            me = self.cli(which + '-member', 'join', 'reader', self.root / which)
+            owner = f"{me['guild_id']}:{me['member_id']}"
+            key = self.root / (which + '-member') / 'member.key'
+            with config.open('a') as f:
+                f.write(f'\n[signals.{which}]\nkey="{key}"\nowner="{owner}"\nevents=["public:message"]\n')
+            cfg = settings.config(root)
+            with db:
+                resident.life.schedule(db, cfg, argparse.Namespace(after=None, every=None, sleep=True,
+                                                                   on=list(cfg['signals']), quiet_until=0))
+            cache = resident.positions.EventPositions(db, owner, {'public'}, which)
+            for field in ('baseline', 'updates'):
+                reply = resident.harness.query(settings.Paths(key.parent, key, True), [], 'poll',
+                                                sources={'public': 'public'}, previous=cache.previous, seconds=0)
+                cache.save(reply[field])
+            self.cli(sender, 'chat', body=b'external text')
+            result = []
+
+            def once(*args, **kwargs):
+                result.append(resident.tick(*args, **kwargs))
+                return result[0]
+
+            with pi_web(root) as (_, calls):
+                deadline = time.monotonic() + 10
+                resident.listener.listen(paths, db, cfg, lambda: result or time.monotonic() >= deadline,
+                                         signal=which, tick=once)
+                self.assertEqual(result, ['ok'])
+                body, = [c[2] for c in calls if c[0] == '/api/agent/new']
+                self.assertEqual(body['cwd'], str(home))
+                for secret in ('external text', which, owner, str(key), 'yonder wake'):
+                    self.assertNotIn(secret, body['message'])
+                view = resident.life.conditions(db, cfg)
+                self.assertEqual(view['last_signal'], which)
+                self.assertNotIn(str(key), json.dumps(view))
+                self.assertNotIn(owner, json.dumps(view))
+                grant = cfg['signals'][which]
+                grant['events'] = ['discussion:notice']
+                self.assertNotIn(which, resident.life.conditions(db, cfg)['plan']['on'])
+                grant['events'] = ['public:message']
+            with db:
+                db.execute('UPDATE clock SET started=0')
+        self.assertEqual(set(json.loads(db.execute('SELECT positions FROM listener').fetchone()[0])), {'east', 'west'})
+        self.stop()
+        with db:
+            resident.life.put(db, 'plan', {})
+            db.execute('UPDATE clock SET due=0')
+        with pi_web(root), patch.object(resident.harness, 'query', side_effect=AssertionError):
+            self.assertEqual(resident.tick(paths, db, cfg, lambda: False), 'ok')
+        self.assertEqual(resident.clock.state(db)['used'], 3)
 
 
 class ResidentCase(ResidentCLI):

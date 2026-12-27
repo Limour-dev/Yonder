@@ -5,6 +5,7 @@ import json
 from typing import NamedTuple
 
 DAY = 86400
+NEVER = 253402300799  # End of year 9999; no timer while asleep.
 
 
 def daily_limit(cfg):
@@ -28,7 +29,7 @@ def daily_limit(cfg):
 def eligible(row, cfg, now, *, event=False):
     today = now // DAY
     used = row['used'] if today <= row['day'] else 0
-    due = max(row['started'] + cfg['minimum'], row['day'] * DAY)
+    due = max(row['started'] + cfg['minimum'], row['day'] * DAY, cfg.get('quiet_until', 0))
     if not event and not cfg['wake_check']:
         due = max(due, row['due'])
     if used >= cfg['daily_limit']:
@@ -134,7 +135,7 @@ def decide(row, cfg, now, *, event=False, check=None):
     if not can_start(row, cfg, now, event=event):
         return Plan('idle')
     if now >= row['due']:
-        trigger = '预约唤醒（上次的预约已到期）' if row['early'] else '定时唤醒'
+        trigger = '预约唤醒' if row['early'] else '定时唤醒'
         return Plan('wake', trigger + ('，订阅也有变化' if event else ''))
     if event:
         return Plan('wake', '事件唤醒（订阅有变化）')

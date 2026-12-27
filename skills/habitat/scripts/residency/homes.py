@@ -1,7 +1,10 @@
 """A home belongs to one resident. Only resident/ belongs to the host."""
+from contextlib import closing
+import sqlite3
 import subprocess
+import time
 
-from . import clock, harness, settings
+from . import clock, harness, life, settings
 
 
 def commands(subs):
@@ -66,6 +69,13 @@ def visit(paths, workspace):
     with clock.lock(root) as acquired:
         if not acquired:
             raise ValueError('busy')
+        database = root / 'clock.db'
+        if database.exists():
+            settings.private(database)
+            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+                if life.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
+                    print('quiet')
+                    return 1
         port = harness.pi_web_port(root)
         message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
         options = harness.web_args(paths, '--visit', str(port), message, cwd=work)

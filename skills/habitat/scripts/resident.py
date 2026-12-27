@@ -10,12 +10,14 @@ import time
 import tomllib
 
 from .residency.settings import Paths
-from .residency import clock, harness, homes, listener, policy, positions, settings
+from .residency import clock, harness, homes, life, listener, policy, positions, settings
 
 
 def init(paths, owner, work):
     root = paths.home / 'resident'
-    work = settings.workspace(paths, work)
+    if work is None and paths.key is not None:
+        raise ValueError('use HABITAT_HOME to wake at home; never start in a credential directory')
+    work = '' if work is None else settings.workspace(paths, work)
     extra = ['YONDER_PORT'] if paths.key is not None and 'YONDER_PORT' in os.environ else []
     harness.verify_owner(paths, owner, extra)
     root.mkdir(mode=0o700, exist_ok=paths.named)
@@ -74,7 +76,9 @@ def checked_plan(db, row, cfg, now, decision, reasons):
 
 def tick(paths, db, cfg, stopping, *, refresh=None):
     now = int(time.time())
-    row = clock.state(db)
+    host = cfg
+    selected = life.choices(db)
+    row, cfg = life.effective(clock.state(db), host, selected)
     event = refresh is not None
     if not policy.can_start(row, cfg, now, event=event) or stopping():
         return 'idle'
@@ -84,7 +88,8 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
     generation = positions.pause_generation(db)
 
     def cancelled():
-        return stopping() or positions.pause_generation(db) != generation or settings.config(root) != cfg
+        return (stopping() or positions.pause_generation(db) != generation or settings.config(root) != host
+                or life.choices(db) != selected)
 
     harness.verify_owner(paths, cfg['owner'], cfg['pass_env'])
     now = int(time.time())
@@ -133,20 +138,24 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
             return 'idle'
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
                               result=1, exit_code=NULL, early=0 WHERE paused=0''', charge)
+        if claimed.rowcount:
+            life.consume(db, selected, now)
+            if snapshot.get('signal') or life.get(db, 'last_signal'):
+                life.put(db, 'last_signal', snapshot.get('signal'))
         if claimed.rowcount and event:
-            previous = db.execute('SELECT positions FROM listener').fetchone()[0]
-            # Charge and consume the batch together, even on an ambiguous launch.
-            acknowledge()
+            undo_batch = acknowledge()
     if not claimed.rowcount:
         return 'idle'
     with harness.receipt(paths, cfg['owner'], plan.trigger, snapshot, options):
         result, code, _ = harness.session(db, options, cfg['timeout'], stopping)
     end = int(time.time())
     with db:
+        db.execute('BEGIN IMMEDIATE')
         if event and result == 'launch_error':
             # No child existed. Keep the charge but let a restarted listener
             # re-query this batch. Never do this after an uncertain delivery.
-            db.execute('UPDATE listener SET positions=? WHERE generation=?', (previous, generation))
+            if positions.pause_generation(db) == generation:
+                undo_batch()
         finished = db.execute('UPDATE clock SET result=?, exit_code=? WHERE result=1',
                               (clock.RESULTS.index(result), code))
         if not finished.rowcount:
@@ -163,6 +172,8 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
 def dispatch(args, paths, db, stopping):
     root = paths.home / 'resident'
     action = args.action
+    if action in ('self', 'request'):
+        return life.run(args, paths, db, settings.config(root))
     if action in ('pause', 'resume'):
         if action == 'resume':
             settings.config(root)  # Keep pause available even with a retired or broken config.
@@ -179,22 +190,26 @@ def dispatch(args, paths, db, stopping):
             db.execute("UPDATE listener SET generation=generation+1, positions='{}'")
         return 0
     if action == 'status':
-        row = clock.state(db)
-        cfg = settings.config(root)
+        row, cfg = life.effective(clock.state(db), settings.config(root), life.choices(db))
         due, used = policy.eligible(row, cfg, int(time.time()))
         print(json.dumps(dict(row, eligible_at=due, used_today=used, daily_limit=cfg['daily_limit'],
                               timeout=cfg['timeout'], wake_check_enabled=bool(cfg['wake_check']),
-                              wake_event_rules=len(cfg['wake_events']))))
+                              wake_event_rules=len(cfg['wake_events']) + sum(
+                                  len(s['events']) for s in cfg['signals'].values()))))
         return 0
     if action == 'check':
         cfg = settings.config(root)
         harness.environment(paths, cfg['pass_env'])
+        for work in cfg['projects'].values():
+            settings.workspace(paths, work)
         harness.launch_args(paths, cfg, harness.pi_web_port(root), '')
         if cfg['wake_check']:
             harness.check_args(paths, cfg)
         print('local configuration checked; pi-web not contacted')
         return 0
     lock_name = 'listen.lock' if action == 'listen' else 'clock.lock'
+    if action == 'listen' and args.signal:
+        lock_name = listener.lock_name(args.signal)
     with clock.lock(root, lock_name) as acquired:
         if not acquired:
             if action == 'tick':
@@ -202,7 +217,7 @@ def dispatch(args, paths, db, stopping):
                 return 0
             raise ValueError('another runner is active') from None
         if action == 'listen':
-            return listener.listen(paths, db, settings.config(root), stopping, tick=tick)
+            return listener.listen(paths, db, settings.config(root), stopping, tick=tick, signal=args.signal)
         if action == 'recover':
             (root / 'wake-after').unlink(missing_ok=True)
             (root / 'wake-trigger').unlink(missing_ok=True)
@@ -220,6 +235,7 @@ def run(argv):
                                             'YONDER_KEY for guild integration. See references/setup.md.')
     subs = parser.add_subparsers(dest='action', required=True)
     homes.commands(subs)
+    life.commands(subs)
     for name, help_text in {
         'identity': 'show online node and owner IDs for host setup only',
         'init': 'create a paused clock; verify owner when using Yonder',
@@ -234,8 +250,10 @@ def run(argv):
         'recover': 'after stopping orphaned processes, mark an interrupted clock paused',
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)
+        if name == 'listen':
+            sub.add_argument('--signal', help='host-approved signal in this resident’s home')
         if name == 'init':
-            sub.add_argument('--workspace', required=True, help='absolute project directory')
+            sub.add_argument('--workspace', help='authorized absolute directory; default: home')
             sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
     args = parser.parse_args(argv)
     os.umask(0o077)
@@ -244,7 +262,7 @@ def run(argv):
     if args.action in ('settle', 'residents', 'visit'):
         return homes.run(args)
     paths = Paths.environment()
-    if paths.key is None and args.action in ('identity', 'probe', 'listen', 'reset-events'):
+    if paths.key is None and args.action in ('identity', 'probe'):
         parser.error('this action needs a Yonder identity')
     settings.private(paths.home, directory=True)
     root = paths.home / 'resident'

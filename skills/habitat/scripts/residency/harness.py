@@ -103,7 +103,7 @@ def pi_web_port(root):
 
 
 def check_args(paths, cfg):
-    work = workspace(paths, cfg['workspace'])
+    work = workspace(paths, cfg['workspace']) if cfg['workspace'] else paths.home.resolve()
     env = environment(paths, cfg['pass_env'])
     if paths.key is not None:
         env['YONDER_MEMORY_OWNER'] = ''
@@ -128,13 +128,15 @@ def web_args(paths, *args, cwd):
 
 def greeting(paths, trigger):
     message = f'Habitat · {trigger} · {SKILL}/SKILL.md'
-    if paths.named:
+    if paths.key is None:
         message += f'\n你的家是 {json.dumps(str(paths.home), ensure_ascii=False)}。家里的 resident/ 由宿主管理。'
     return message
 
 
 def launch_args(paths, cfg, port, trigger):
-    work = workspace(paths, cfg['workspace'])
+    if not cfg['workspace'] and paths.key is not None:
+        raise ValueError('cannot launch in a member directory')
+    work = workspace(paths, cfg['workspace']) if cfg['workspace'] else paths.home
     message = greeting(paths, trigger)
     if paths.key is not None:
         if not (yonder() / 'scripts/host.py').is_file():

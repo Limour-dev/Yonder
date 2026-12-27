@@ -88,14 +88,14 @@ def workspace(paths, value):
     if not isinstance(value, str) or not Path(value).is_absolute() or not Path(value).is_dir():
         raise ValueError('workspace must be an existing absolute directory')
     work = Path(value).resolve()
-    protected = [paths.home.resolve(), SKILL]
-    if paths.named:
-        protected.append(paths.home.parent.resolve())
+    protected = [paths.home.resolve(), homes().resolve(), SKILL, yonder()]
     if paths.key is not None:
-        protected.extend((paths.key.parent.resolve(), yonder()))
+        protected.append(paths.key.parent.resolve())
     for directory in protected:
         if work.is_relative_to(directory) or directory.is_relative_to(work):
             raise ValueError('keep Skills and private homes separate from the workspace')
+    if work != Path(value):
+        raise ValueError('use the canonical workspace directory, not a link')
     return work
 
 
@@ -128,6 +128,8 @@ def config(root):
         cfg = tomllib.load(f)
     if type(cfg.get('format')) is not int or cfg['format'] != 3:
         raise ValueError('expected pi-web format = 3; keep the clock paused and see references/upgrade.md')
+    if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
+        raise ValueError('only resident homes can start without a workspace')
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN
@@ -135,12 +137,19 @@ def config(root):
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
+    cfg.setdefault('model', None)
+    cfg.setdefault('tools', [])
+    cfg.setdefault('access', [])
+    cfg.setdefault('post', False)
+    cfg.setdefault('projects', {})
+    cfg.setdefault('signals', {})
     if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
-                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
+                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
+                      'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')
     if cfg['owner'] == 'standalone':
         if cfg['pass_env'] or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
-            raise ValueError('guild features require a Yonder owner')
+            raise ValueError('select named signals for a resident home')
     elif not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from habitat identity')
     cfg['daily_limit'] = policy.daily_limit(cfg)
@@ -150,4 +159,28 @@ def config(root):
         if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
             raise ValueError(f'invalid {key}: expected string array')
     subscriptions(cfg['wake_events'])
+    if cfg['model'] is not None and not isinstance(cfg['model'], str):
+        raise ValueError('expected model description')
+    for field in ('tools', 'access'):
+        if not isinstance(cfg[field], list) or not all(isinstance(item, str) for item in cfg[field]):
+            raise ValueError(f'expected {field} descriptions')
+    if type(cfg['post']) is not bool:
+        raise ValueError('expected post boolean')
+    for field in ('projects', 'signals'):
+        if not isinstance(cfg[field], dict) or not all(k.isprintable() and k.strip() == k and k for k in cfg[field]):
+            raise ValueError(f'expected named {field}')
+    if (cfg['signals'] or cfg['projects'] or cfg['post']) and cfg['owner'] != 'standalone':
+        raise ValueError('use a resident home, not member credentials')
+    for path in cfg['projects'].values():
+        if not isinstance(path, str) or not Path(path).is_absolute():
+            raise ValueError('expected absolute project paths')
+    for name, signal in cfg['signals'].items():
+        if (name == 'check' or not isinstance(signal, dict) or
+                signal.keys() != {'key', 'owner', 'events'} or not isinstance(signal['key'], str)
+                or not Path(signal['key']).is_absolute() or not isinstance(signal['owner'], str)
+                or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', signal['owner'])
+                or not isinstance(signal['events'], list) or not signal['events']
+                or not all(isinstance(e, str) for e in signal['events'])):
+            raise ValueError('expected named signal with key, owner and events')
+        subscriptions(signal['events'])
     return cfg

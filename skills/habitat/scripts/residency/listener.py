@@ -1,21 +1,37 @@
 """Subscribe without consuming a pending wake before the clock charge."""
+import hashlib
+from pathlib import Path
 import sys
 import time
 
 from .clock import lock, state
 from .harness import query, verify_owner
+from . import life
 from .policy import eligible
 from .positions import EventPositions
-from .settings import config, subscriptions
+from .settings import Paths, config, subscriptions
 
 
-def listen(paths, db, cfg, stopping, *, tick):
+def lock_name(signal):
+    return 'listen-' + hashlib.sha256(signal.encode()).hexdigest() + '.lock'
+
+
+def listen(paths, db, cfg, stopping, *, tick, signal=None):
     root = paths.home / 'resident'
-    sources = subscriptions(cfg['wake_events'])
+    if signal is None and paths.key is not None:
+        member, owner = paths, cfg['owner']
+        sources = subscriptions(cfg['wake_events'])
+    else:
+        if signal not in cfg['signals'] or paths.key is not None:
+            raise ValueError('select one authorized --signal')
+        grant = cfg['signals'][signal]
+        key = Path(grant['key'])
+        member, owner = Paths(key.parent, key, True), grant['owner']
+        sources = subscriptions(grant['events'])
     if not sources or state(db)['paused']:
         print('idle')
         return 0
-    cache = EventPositions(db, cfg['owner'], sources)
+    cache = EventPositions(db, owner, sources, signal)
     extra = cfg['pass_env']
 
     def cancelled():
@@ -29,8 +45,10 @@ def listen(paths, db, cfg, stopping, *, tick):
 
     def poll(seconds=0):
         nonlocal status
-        reply = query(paths, extra, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
-        if cancelled():
+        if not interested():
+            return None
+        reply = query(member, extra, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
+        if cancelled() or not interested():
             return None
         if 'baseline' in reply:
             cache.save(reply['baseline'])  # Durable before the first long poll.
@@ -49,14 +67,26 @@ def listen(paths, db, cfg, stopping, *, tick):
             return None
         updates = reply.pop('updates')
         if reply['events']:
-            return lambda: cache.save(updates), reply
+            return lambda: cache.save(updates), dict(reply, signal=signal)
         if updates:
             cache.save(updates)
         return None
 
-    verify_owner(paths, cfg['owner'], extra)
+    def interested():
+        if signal is None:
+            return True
+        plan = life.get(db, 'plan', {})
+        return life.interested(plan, cfg, signal) and time.time() >= plan.get('quiet_until', 0)
+
+    verified = False
     retry, backoff, status = 1, 2, 200
     while not cancelled():
+        if not interested():
+            delay(1)
+            continue
+        if not verified:
+            verify_owner(member, owner, extra)
+            verified = True
         batch = poll(10)
         if batch:
             with lock(root) as acquired:

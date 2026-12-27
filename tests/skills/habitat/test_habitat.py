@@ -23,10 +23,98 @@ class Habitat(unittest.TestCase):
         self.env = dict(HOME=str(root), PATH=os.pathsep.join([str(root), str(Path(sys.executable).parent), os.defpath]))
         self.entry = installed / 'habitat'
 
-    def cli(self, *args, success=True):
-        result = subprocess.run([self.entry, *args], cwd=self.project, env=self.env, capture_output=True, timeout=15)
+    def cli(self, *args, success=True, body=b''):
+        result = subprocess.run([self.entry, *args], cwd=self.project, env=self.env, input=body,
+                                capture_output=True, timeout=15)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.strip()
+
+    def settle(self, name, grants=''):
+        home = Path(self.cli('settle', name).decode())
+        self.env['HABITAT_HOME'] = str(home)
+        self.cli('init')
+        with (home / 'resident/resident.toml').open('a') as cfg:
+            cfg.write(grants)
+        return home
+
+    def test_empty_home_and_a_day_off(self):
+        home = self.settle('Birch', 'model="local"\ntools=["reader"]\ndaily_limit=1\n')
+        (home / 'yesterday').write_text('first snow')
+        run = self.cli
+        now = json.loads(run('self', 'conditions'))['now']
+        run('resume')
+        seen = []
+
+        def arrive(body):
+            seen.append(Path(body['cwd'], 'yesterday').read_text())
+            run('self', 'plan', '--after', '5')
+
+        with pi_web(home / 'resident', arrive) as (_, calls):
+            run('self', 'plan', '--quiet-until', str(now + 600))
+            self.assertEqual(run('tick'), b'idle')
+            self.assertEqual(run('visit', 'Birch', success=False), b'quiet')
+            run('self', 'plan', '--sleep')
+            self.assertEqual(run('tick'), b'idle')
+            self.assertFalse(calls)
+            run('self', 'plan')
+            self.assertEqual(run('tick'), b'ok')
+            self.assertEqual(seen, ['first snow'])
+            prompt, = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
+            self.assertNotIn('snow', prompt)
+            self.assertNotIn('yesterday', prompt)
+        conditions = json.loads(run('self', 'conditions'))
+        self.assertEqual(conditions['tools'], ['reader'])
+        self.assertEqual(conditions['timer'], conditions['plan']['at'])
+        self.assertGreater(conditions['eligible_at'], conditions['timer'])
+        self.assertEqual(conditions['used_today'], 1)
+        self.assertEqual(run('tick'), b'idle')
+
+    def test_voluntary_return_address(self):
+        run = self.cli
+        alice = self.settle('Alice', 'post=true\n')
+        first, other = [json.loads(run('self', 'address')) for _ in range(2)]
+        self.assertNotEqual(first, other)
+        letter = (first['address'] + '\nfirst snow').encode()
+        bob = self.settle('Bob', 'post=true\n')
+        with pi_web(alice / 'resident') as (_, calls):
+            run('self', 'send', body=letter)
+            run('self', 'close', first['handle'], success=False)
+            self.assertEqual(json.loads(run('self', 'inbox')), [])
+            self.env['HABITAT_HOME'] = str(alice)
+            item, = json.loads(run('self', 'inbox'))
+            self.assertNotIn('snow', str(item))
+            run('self', 'close', first['handle'])
+            self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'first snow')
+            self.assertEqual(json.loads(run('self', 'addresses')), [other['handle']])
+            self.env['HABITAT_HOME'] = str(bob)
+            cfg = alice / 'resident/resident.toml'
+            run('self', 'send', body=letter, success=False)
+            cfg.write_text(cfg.read_text().replace('post=true', 'post=false'))
+            run('self', 'send', body=(other['address'] + '\ntest').encode(), success=False)
+            run('self', 'read', item['letter'], success=False)
+            self.assertFalse(calls)
+
+    def test_choice_not_a_grant(self):
+        run = self.cli
+        home = self.settle('Alice', f'[projects]\nsea="{self.project}"\n')
+        run('self', 'address', success=False)
+        run('self', 'plan', '--on', 'unlisted', success=False)
+        run('self', 'project', self.project, success=False)
+        run('self', 'request', body=b'Could Birch settle here?')
+        self.assertEqual(run('residents'), b'Alice')
+        self.assertEqual(json.loads(run('request')), 'Could Birch settle here?')
+        guest = Path(run('settle', 'Birch').decode())
+        self.assertFalse(list((guest / 'resident').iterdir()))
+        self.assertNotIn(str(self.project), run('self', 'conditions').decode())
+        run('self', 'project', 'sea')
+        run('resume')
+        with pi_web(home / 'resident') as (_, calls):
+            self.assertEqual(run('tick'), b'ok')
+            body, = [c[2] for c in calls if c[0] == '/api/agent/new']
+            self.assertEqual(body['cwd'], str(self.project))
+            self.assertNotIn('Birch', body['message'])
+        run('self', 'project')
+        self.assertIsNone(json.loads(run('self', 'conditions'))['project'])
 
     def test_settle_and_meet_again(self):
         run = self.cli

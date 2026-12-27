@@ -8,6 +8,25 @@ from .test_resident import ResidentCase
 
 
 class Journey(ResidentCase):
+    def test_without_the_original_poster(self):
+        # Only guild originals cross the restart. No task, handoff, or shared workspace.
+        for reader in ('shore', 'reed'):
+            self.cli('A', 'invite', self.root / (reader + '.invite'))
+            self.cli(reader, 'join', reader, self.root / (reader + '.invite'))
+        self.cli('A', 'post-issue', 'Which tide?', body=b'Compare the second peak')
+        notice, = self.cli('shore', 'issues')['items']
+        self.cli('shore', 'comment-issue', notice['issue_id'], body=b'Check the dawn table.')
+        self.stop()
+        self.start(self.guild)
+        found, = self.cli('reed', 'issues')['items']
+        ref = found['issue_id']
+        self.assertEqual(self.cli('reed', 'issue', ref)['body'], 'Compare the second peak')
+        progress, = self.cli('reed', 'issue-comments', ref)['items']
+        self.assertEqual(progress['body'], 'Check the dawn table.')
+        self.cli('reed', 'comment-issue', ref, body=b'Use local time.')
+        replies = self.cli('shore', 'issue-comments', notice['issue_id'])['items']
+        self.assertIn('Use local time.', [item['body'] for item in replies])
+
     def test_from_busy_session_to_next_wake(self):
         self.enterContext(patch.dict(os.environ))
         for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):

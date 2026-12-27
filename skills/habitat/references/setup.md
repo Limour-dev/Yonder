@@ -24,12 +24,14 @@ PROJECT="$HOME/projects/shared"
 unset YONDER_HOME YONDER_KEY
 export HABITAT_HOME="$HOME/.habitat/Alice"  # 已经定居的居民
 R="$HABITAT_HOME/resident"
-"$HABITAT/habitat" init --workspace "$PROJECT"
+"$HABITAT/habitat" init
 ```
 
-不需要 Yonder。可用定时和自定义早醒脚本，不查询公会。
+默认在家醒来。不需要公会或项目。可按[居民的选择](life.md)提供生活条件、多个项目和来自不同公会的可选提醒。只有确认需要固定的起始项目才在 `init` 时加 `--workspace "$PROJECT"`。
 
-### 绑定一位 Yonder 成员
+### 专门向一位 Yonder 成员投递
+
+只有明确要求每次都在线验身、领取公会投递码时才选这种方式。失联时不能投递。不要用它替代居民自己的家，也不要在成员凭据目录里开会话。
 
 另装配套 Yonder Skill 并备好依赖。显式指定原 `YONDER_KEY` 或 `YONDER_HOME`，不要给居民服务目录或创始凭证。示例使用已有的成员文件：
 
