@@ -1,6 +1,5 @@
 """One isolated operation on a host-selected session backend."""
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -27,11 +26,10 @@ def preflight(backend, sid, mode, cwd):
 
 
 def main(action, name, target, mode):
-    config_dir = Path(os.environ.pop('HABITAT_CONFIG_DIR'))
-    sid = os.environ.pop('HABITAT_SESSION', None)
-    message = os.environ.pop('HABITAT_PROMPT', None)
-    profile = os.environ.pop('HABITAT_MODEL', None)
-    model = Model(**json.loads(profile)) if profile else None
+    payload = json.load(sys.stdin.buffer)
+    config_dir = Path(payload['config_dir'])
+    sid, message = payload['session'], payload['message']
+    model = Model(**payload['model']) if payload['model'] else None
     backend = BACKENDS[name](config_dir)
     if backend.target != target or mode not in MODES:
         raise ValueError('invalid or changed destination')
@@ -57,8 +55,6 @@ def main(action, name, target, mode):
             raise ValueError('destination no longer ready')
         print(state)
         return
-    if action == 'visit':
-        message = sys.stdin.buffer.read().decode('utf8')
     if sid is None:
         sid = session_id(backend.create(cwd, message, model=model))
     else:

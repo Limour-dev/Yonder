@@ -28,20 +28,14 @@ class Destination(NamedTuple):
 
     def _options(self, action, *, cwd, prompt=None):
         # Keep messages, session IDs and one-time receipts off the command line.
-        env = {'HABITAT_CONFIG_DIR': str(self.config_dir)}
-        if self.session is not None:
-            env['HABITAT_SESSION'] = self.session
-        if self.model is not None:
-            env['HABITAT_MODEL'] = json.dumps(self.model)
-        if prompt is not None:
-            env['HABITAT_PROMPT'] = prompt
+        payload = dict(config_dir=str(self.config_dir), session=self.session, model=self.model, message=prompt)
         return dict(args=[sys.executable, '-I', '-B', WORKER, action, self.name, self.target, self.mode],
-                    env=env, cwd=cwd)
+                    input=json.dumps(payload).encode(), env={}, cwd=cwd)
 
     def sessions(self):
         options = self._options('sessions', cwd=self.config_dir)
         try:
-            data = subprocess.check_output(**options, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            data = subprocess.check_output(**options, stderr=subprocess.DEVNULL, timeout=10)
             return json.loads(data)
         except (subprocess.SubprocessError, ValueError):
             raise ValueError('cannot read session metadata; check the backend and session ID') from None
@@ -61,9 +55,9 @@ class Destination(NamedTuple):
         return harness.session(db, options, timeout, stopping)
 
     def visit(self, cwd, message):
-        options = self._options('visit', cwd=cwd)
+        options = self._options('visit', cwd=cwd, prompt=message)
         try:
-            data = subprocess.check_output(**options, input=message.encode('utf8'), stderr=subprocess.DEVNULL, timeout=10)
+            data = subprocess.check_output(**options, stderr=subprocess.DEVNULL, timeout=10)
         except subprocess.SubprocessError:
             data = None
         if data == b'accepted\n':

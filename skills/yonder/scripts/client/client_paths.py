@@ -17,14 +17,6 @@ def private_scope(member, endpoint):
     return hashlib.sha256(public + endpoint.encode()).digest()
 
 
-def default_member_key():
-    # A broken link is an error, not an absent key.
-    local = Path.cwd() / '.yonder' / 'member.key'
-    if mode_of(local) is not None:
-        return local, './.yonder'
-    return Path.home() / '.yonder' / 'member.key', '~/.yonder'
-
-
 def delivery_code(header, owner, trigger):
     # Public for one round only. Do not publish the session token, the
     # appointment file header itself or a stable identifier for the account.
@@ -72,18 +64,17 @@ class MemberPaths:
     key_source: str
 
     @classmethod
-    def select(cls, home, key, *, home_source='--home'):
+    def select(cls, home, key):
         if home == '' or key == '':
             raise StateConflict('empty path')
         if key is not None:
             key = Path(key).expanduser().absolute()
         if home is not None:
-            home = Path(home).expanduser().absolute()
+            home, home_source = Path(home).expanduser().absolute(), '--home'
         elif key is not None:
             home, home_source = key.parent, 'key parent'
         else:
-            default, home_source = default_member_key()
-            home = default.parent
+            raise StateConflict('use the installed bin/yonder or specify a member directory')
         if key is None:
             return cls(home, home / 'member.key', False, home_source, 'home/member.key')
         return cls(home, key, True, home_source, '--key')

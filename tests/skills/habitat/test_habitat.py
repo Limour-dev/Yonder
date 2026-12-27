@@ -35,14 +35,22 @@ class Habitat(unittest.TestCase):
         self.entry = installed / 'habitat'
 
     def cli(self, *args, success=True, body=b''):
-        result = subprocess.run([self.entry, *args], cwd=self.project, env=self.env, input=body,
+        named = args[0] in ('settle', 'visit', 'residents') or (
+            args[0] == 'sessions' and len(args) > 1 and not args[1].startswith('-'))
+        if args[0] == 'self':
+            cmd = [self.home / 'bin/habitat', *args]
+        elif named or args[0].startswith('--'):
+            cmd = [self.entry, *args]
+        else:
+            cmd = [self.entry, '--home', self.home, *args]
+        result = subprocess.run(cmd, cwd=self.project, env=self.env, input=body,
                                 capture_output=True, timeout=15)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.strip()
 
     def settle(self, name, grants=''):
         home = Path(self.cli('settle', name).decode())
-        self.env['HABITAT_HOME'] = str(home)
+        self.home = home
         self.cli('init')
         with (home / 'resident/resident.toml').open('a') as cfg:
             cfg.write(grants)
@@ -359,17 +367,18 @@ class Local:
         self.assertNotEqual(first, other)
         letter = (first['address'] + '\nfirst snow').encode()
         bob = self.settle('Bob', 'post=true\n')
+        self.env['HOME'] = str(self.project)  # Mail follows the two installed entries, not the caller.
         with pi_web(alice / 'resident') as (_, calls):
             run('self', 'send', body=letter)
             run('self', 'close', first['handle'], success=False)
             self.assertEqual(json.loads(run('self', 'inbox')), [])
-            self.env['HABITAT_HOME'] = str(alice)
+            self.home = alice
             item, = json.loads(run('self', 'inbox'))
             self.assertNotIn('snow', str(item))
             run('self', 'close', first['handle'])
             self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'first snow')
             self.assertEqual(json.loads(run('self', 'addresses')), [other['handle']])
-            self.env['HABITAT_HOME'] = str(bob)
+            self.home = bob
             cfg = alice / 'resident/resident.toml'
             run('self', 'send', body=letter, success=False)
             cfg.write_text(cfg.read_text().replace('post=true', 'post=false'))
@@ -399,6 +408,15 @@ class Local:
         run('self', 'project')
         self.assertIsNone(json.loads(run('self', 'conditions'))['project'])
 
+    def test_home_entry_only_accepts_self(self):
+        home = self.settle('海 风', 'model="local"\n')
+        self.env.update(HABITAT_HOME='/unavailable', YONDER_HOME='/unavailable', PATH='/unavailable')
+        self.assertEqual(json.loads(self.cli('self', 'conditions'))['model'], 'local')
+        for command in (['pause'], ['settle', 'Bob'], ['--home', str(home), 'self', 'conditions']):
+            result = subprocess.run([home / 'bin/habitat', *command], cwd=self.project, env={}, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((home / 'bin/yonder').exists())
+
     def test_settle_and_meet_again(self):
         run = self.cli
         base = self.root / '.habitat'
@@ -410,6 +428,8 @@ class Local:
         private = alice / 'resident'
         for directory in (base, alice, private):
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.home = alice
+        self.assertEqual(json.loads(run('self', 'conditions')), {'clock': None})
         self.assertEqual(list(private.iterdir()), [])
         letter = alice / '冬天' / '第一场雪'
         letter.parent.mkdir()
@@ -452,7 +472,7 @@ class Local:
     def test_visit_with_optional_clock(self):
         run = self.cli
         home = Path(run('settle', 'Alice').decode())
-        self.env['HABITAT_HOME'] = str(home)
+        self.home = home
         run('init', '--workspace', self.project)
         run('init', '--workspace', self.project, success=False)
         before = run('status')
@@ -481,10 +501,10 @@ class Local:
             self.assertIn(str(home), body['message'])
 
     def test_timer_without_yonder(self):
-        root, project, env, run = self.root, self.project, self.env, self.cli
+        root, project, run = self.root, self.project, self.cli
         home = root / 'private home'
         home.mkdir(mode=0o700)
-        env.update(HABITAT_HOME=str(home), YONDER_PORT='1234')
+        self.home = home
 
         run('init', '--workspace', project)
         private = home / 'resident'
@@ -509,8 +529,6 @@ class Local:
             self.assertNotIn('yonder', body['message'].lower())
             self.assertEqual(json.loads(run('status'))['used'], 1)
         run('listen', success=False)
-        env['YONDER_HOME'] = str(home)
-        run('tick', success=False)
-        del env['HABITAT_HOME']
-        run('init', '--workspace', project, success=False)
+        run('--home', home, '--member', home, 'tick', success=False)
+        run('--member', home, 'init', '--workspace', project, success=False)
         self.assertFalse((root / '.yonder').exists())

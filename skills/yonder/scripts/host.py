@@ -1,6 +1,5 @@
 """Read-only local host queries. Private JSON goes over pipes, never in argv."""
 from contextlib import closing
-import os
 from time import monotonic
 
 from .client import wait_client
@@ -29,8 +28,8 @@ class Positions:
             raise Baseline
 
 
-def poll(request, port):
-    paths = MemberPaths.select(os.environ['YONDER_HOME'], None)
+def poll(request, home, port):
+    paths = MemberPaths.select(home, None)
     member = paths.load()
     if member is None:
         raise ValueError('missing member')
@@ -76,7 +75,7 @@ def poll(request, port):
     return result
 
 
-def query(request):
+def query(request, home, port=None):
     action = request['action']
     if action == 'briefing':
         data, latest = request['data'], request['latest']
@@ -90,12 +89,11 @@ def query(request):
         lines = briefing(overview, data['private_memory'], latest['chat'],
                          latest.get('context'), latest.get('notices', ()))
         return '\n'.join(lines) + '\n'
-    port = int(os.environ['YONDER_PORT']) if 'YONDER_PORT' in os.environ else None
     if action == 'poll':
-        return poll(request, port)
+        return poll(request, home, port)
     if action not in ('me', 'attention', 'wake'):
         raise ValueError('unknown host query')
-    args = dict(action=action, port=port)
+    args = dict(action=action, port=port, home=home)
     status, result = run(args, view='resident')
     if status != 200:
         raise ValueError('host query failed')

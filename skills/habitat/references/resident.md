@@ -37,7 +37,7 @@ thinking = "high"
 
 ## 手动检查一次
 
-沿用准备时的私有目录、环境和 Skill 入口。确认后端身份、留存和费用授权后再试：
+沿用[准备时](setup.md)选定的 `habitat` 函数（带 `--home` 或 `--member`）。确认后端身份、留存和费用授权后再试：
 
 ```sh
 habitat check
@@ -62,7 +62,7 @@ habitat status
 
 ## 居民自己读原件
 
-绑定公会时，提示给出本轮完整的 `yonder wake --delivery …`。先用指定的 Yonder Skill 核验投递并查看待办和获准的记忆，失败即停止。来信可用 `inbox ⟬G1⟭`、`context ⟬R2⟭` 或 `unread ⟬R2⟭ --peek` 查阅；只标读已看完的连续来信。
+绑定公会时，提示给出本轮完整的 `yonder wake --delivery …`。先用指定的成员入口核验投递并查看待办和获准的记忆，失败即停止。来信可用 `inbox ⟬G1⟭`、`context ⟬R2⟭` 或 `unread ⟬R2⟭ --peek` 查阅；只标读已看完的连续来信。
 
 Habitat 不预取私人记忆或把来信正文拼进提示。本轮投递记录只用于核对身份和触发原因，等待结束即清理。后端、工具或模型服务仍可能留存居民自己打开的内容。手动 `yonder wake ⟬G1⟭` 不需要 Habitat。
 

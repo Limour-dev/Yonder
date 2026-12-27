@@ -23,9 +23,9 @@ class Trial(SkillCase):
     listener = None
 
     def prepare(self):
-        cli_parser(os.getenv('YONDER_PORT'), None)
+        cli_parser(None)
         routes(False)
-        cli_parser(None, GuildParser)
+        cli_parser(GuildParser)
 
     def init(self, guild, *policy):
         self.server_command('init', guild, '--grant', '1000', *policy)
@@ -85,9 +85,8 @@ class Trial(SkillCase):
         return json.loads(result.stdout)
 
     def skill(self, root, who, args, body):
-        env = dict(HOME=root, YONDER_HOME=f'{root}/{who}', YONDER_AUTO_INSTALL='0')
-        with patch.dict(os.environ, env, clear=True), chdir(root):
-            result = self.skill_command(*args, body=body.encode())
+        with patch.dict(os.environ, HOME=root, clear=True), chdir(root):
+            result = self.skill_command('--home', f'{root}/{who}', *args, body=body.encode())
         if result.returncode:
             raise ValueError(result.stderr.decode())
         return result.stdout.decode()
@@ -113,11 +112,9 @@ class Trial(SkillCase):
             self.assertTrue(self.listener.is_alive())
             return
 
-        def output(command, paths, extra):
+        def output(command, paths, port):
             from skills.yonder.scripts.host import query
-            env = resident.harness.environment(paths, extra)
-            with patch.dict(os.environ, env, clear=True), chdir(paths.home):
-                return json.dumps(query(command)).encode()
+            return json.dumps(query(command, paths.home, port)).encode()
 
         def on_prompt(body):
             guild = self.skill(root, 'B', ['guilds'], '').split()[0]
@@ -136,9 +133,9 @@ class Trial(SkillCase):
             wait_client.WaitSession.poll = baseline
             sys.stdout = stream
             with pi_web(Path(root) / 'B/resident', on_prompt):
-                resident.main(['listen'])
+                resident.main(['--member', f'{root}/B', 'listen'])
 
-        env = dict(HOME=root, PATH=root, YONDER_HOME=f'{root}/B', YONDER_AUTO_INSTALL='0')
+        env = dict(HOME=root, PATH=root)
         with (patch.dict(os.environ, env, clear=True), chdir(root),
               patch.object(resident.harness, 'client_output', output)):
             if action == 'listen':
@@ -151,7 +148,10 @@ class Trial(SkillCase):
             mask = os.umask(0o077)
             handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
             try:
-                result = self.command(lambda: resident.main([action, *args]))
+                if action == 'init':
+                    from skills.yonder.scripts.entry import install
+                    self.command(lambda: install(['--member', f'{root}/B']))
+                result = self.command(lambda: resident.main(['--member', f'{root}/B', action, *args]))
                 result.check_returncode()
                 return result.stdout.decode()
             finally:

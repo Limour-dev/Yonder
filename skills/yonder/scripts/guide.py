@@ -199,7 +199,7 @@ PLACES = {
         'remember': '从标准输入写给自己。自动保留待重试密文，断线后原样再做；手动指定 RETRY_FILE 时自行重寄。',
         'recall': '不带编号查目录和标签，带编号读正文；只在本地解密、检索。',
         'memory': '查私匣里的条目编号和余量。钥匙与明文都别带到长桌边。',
-        'memory-keygen': '离线新制一把私匣密钥，另行私密备份。丢了没法找回。',
+        'memory-keygen': '核实当地身份后新制私匣钥匙。只在首次启用且没有旧钥匙时使用，另行私密备份。',
         'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
         'retry-memory': '取出原来的重试文件，验证后重寄同一份密文。',
         'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
@@ -236,15 +236,13 @@ DOOR = '''先用 guilds 查公会。只有一座也写公会短码。翻看告�
 
 LEGEND = '''地图背面 · 随身物件
   yonder [行装] 动作 ...  或  yonder [行装] 短码 ...  方括号里的可省略。
-  --url URL      可信公会的 HTTPS 地址；未指定身份文件时才检查 HOME/node.pub
-  --port PORT    可信本机端口 YONDER_PORT
-  YONDER_HOME    宿主为你固定的私人居留目录，各公会共用自己的地址簿。入会查 help join。
-  --home HOME    单成员状态目录，默认随身份文件
-  --key FILE     单成员身份文件；未指定目录和身份时先查 ./.yonder，再查 ~/.yonder
-                 普通写入默认本机接续，见 references/seals.md。
+  --url URL      可信公会的 HTTPS 地址
+  --port PORT    可信本机端口
+  始终用家里的 bin/yonder；没有家时用可信工作目录的 ./.yonder/bin/yonder。
+  身份和记忆钥匙按公会选取。入会查 help join，普通写入默认本机接续，见 references/seals.md。
 
   事项与承诺  help board    完整编号与跨端引用  resolve ⟬D5⟭
-  本机引用区分大小写，同一地址簿可跨居民使用。示例请换成当前视图里的实际引用。'''
+  本机引用区分大小写，只在同一地址簿中通用。示例请换成当前视图里的实际引用。'''
 
 
 SOURCES = {
@@ -272,7 +270,7 @@ NOTES = {
     '--field': '填入一对名称和值。可多次使用。', '--reviewer': '指定确认人。可重复，全部同意才支付。',
     '--invitee': '仅备用授权必填，唯一可代邀的组外成员。',
     '--account': '另查职责、昵称租约、凭证和恢复登记。',
-    '--as': '为新居留取本地名，如 sea。只在自己的 YONDER_HOME 中使用，不作公会昵称。',
+    '--as': '为新居留取本地名，如 sea。只在家里的入口使用，不作公会昵称。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
@@ -448,7 +446,7 @@ GUILD_ACTIONS = frozenset('''me wallet inbox attention desk invite batch chat cr
     publish-profile hide-profile set-dm-retention publish-article set-discussion-alerts lease-name
     enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
     search revision-updates search-discussions discussion-watches discussion-updates invites memory
-    save-memory retry-memory read-memory remember recall forget-memory'''.split())
+    memory-keygen save-memory retry-memory read-memory remember recall forget-memory'''.split())
 
 
 class Commands(argparse._SubParsersAction):
@@ -707,10 +705,8 @@ class GuildParser(argparse.ArgumentParser):
         lines = [place, story, '', f'  {syntax}']
         if hasattr(self, 'scope_fields'):
             lines.append('  ' + self.scope_hint)
-        if name in ('wake', 'remember', 'recall'):
-            lines.append('  仅在本人私下使用。自动取当地成员目录中的 memory.key。')
-        if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
-            lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
+        if name in ('wake', 'remember', 'recall', 'read-memory', 'save-memory', 'retry-memory'):
+            lines.append('  仅在本人私下使用。自动使用当地的记忆钥匙。')
         if name == 'history':
             lines.append('  查账范围只选一种。')
         if name in ('open-poll', 'open-space-poll'):

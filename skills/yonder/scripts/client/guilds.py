@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, WrongOrigin, WrongType, origin_of
 from .brief import private_database
 from .client_paths import MemberPaths
 from .common import valid_id
-from .secret_files import StateConflict, check_directory, resident_home
+from .secret_files import StateConflict, check_directory
 
 
 def destination(target, data):
@@ -46,8 +46,8 @@ def local_name(name):
 
 
 class Roll:
-    def __init__(self):
-        self.root = resident_home()
+    def __init__(self, root):
+        self.root = root
 
     @contextmanager
     def database(self):

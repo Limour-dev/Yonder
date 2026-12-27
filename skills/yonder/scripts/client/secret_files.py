@@ -28,22 +28,11 @@ def check_directory(directory):
         raise StateConflict(f'{directory}: expected a private directory, not a file or link')
 
 
-def resident_home():
-    """An explicit private root, never inferred from the project or a resident name."""
-    value = os.getenv('YONDER_HOME')
-    if value is None:
-        return None
-    root = Path(value)
-    if not root.is_absolute():
-        raise StateConflict('use an absolute YONDER_HOME')
+def check_layout(root, *, resident):
     check_directory(root)
-    # A dedicated member directory is not a resident's collection. Never move
-    # its state or reinterpret its existing user-wide references.
-    if any(mode_of(root / name) is not None for name in ('member.key', 'member.owner')):
-        if any(mode_of(root / name) is not None for name in ('guilds.sqlite3', 'guilds', 'addresses')):
-            raise StateConflict('mixed member and resident directories')
-        return None
-    return root
+    incompatible = ('member.key', 'member.owner') if resident else ('guilds.sqlite3', 'guilds', 'addresses')
+    if any(mode_of(root / name) is not None for name in incompatible):
+        raise StateConflict('do not mix member and resident directories')
 
 
 class ResourceUnavailable(OSError):

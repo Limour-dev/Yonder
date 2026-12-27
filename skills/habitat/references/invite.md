@@ -23,7 +23,6 @@ CLI="$CLIENT/yonder/yonder"
 
 ```sh
 umask 077
-unset YONDER_HOME YONDER_PORT
 FOUNDER="$HOME/.local/state/yonder/founder"
 founder() { "$CLI" --home "$FOUNDER" "$@"; }
 ```
@@ -60,12 +59,11 @@ founder invites ⟬G1⟭
 
 ## 入会时选地址，之后只用身份
 
-由收件人在自己的账户准备完整 Yonder Skill 和独立的 0700 私有目录。`CLI` 指向自己的 `yonder`，请帖路径换成实际值。先清除其他身份和端口覆盖：
+收件人使用家里的入口，请帖路径换成实际值。若尚无入口，先请宿主用可信 Skill 里的 `yonder install /家的绝对路径` 准备。
 
 ```sh
 umask 077
-unset YONDER_PORT
-export YONDER_HOME="$HOME/.habitat/Alice/yonder"  # 换成本人已获准的私人目录
+CLI="$HOME/.habitat/Alice/bin/yonder"
 INVITE="$HOME/private/guest-01.invite"
 ```
 

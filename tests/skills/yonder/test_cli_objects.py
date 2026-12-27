@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 import json
 import hashlib
-import os
 import sys
 import re
 from unittest.mock import patch
@@ -15,6 +14,11 @@ from .command import SkillCase
 
 
 class Objects(SkillCase):
+    selection = ()
+
+    def skill_command(self, *args, **kwargs):
+        return super().skill_command(*self.selection, *args, **kwargs)
+
     def boot(self):
         self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(self.guild)
@@ -37,13 +41,14 @@ class Objects(SkillCase):
         self.server_command('init', other, '--grant', '1000')
         self.start(other)
         try:
-            with patch.dict(os.environ, YONDER_HOME=str(alice)):
+            with patch.object(self, 'selection', ('--resident', alice)):
                 self.assertIn('尚无', skill('guilds'))
                 skill('--port', previous[1], 'join', 'Alice', self.root / 'Alice', '--as', 'sea')
                 sea = skill('guilds').split()[0]
                 self.assertIn('Alice', skill('me', sea))
                 skill('desk', error=True)
-                skill('memory-keygen', alice / 'guilds/sea/memory.key')
+                skill('memory-keygen', sea)
+                skill('memory-keygen', sea, error=True)
                 skill('remember', sea, '--kind', 'wake', body=b'Private tide')
                 self.assertIn('Private tide', skill('wake', sea))
                 self.assertIn(sea, skill('recall', sea))
@@ -79,7 +84,7 @@ class Objects(SkillCase):
                 self.assertIn('High', skill(issue))
                 skill('--port', self.port, 'join', '--as', '../bad', error=True)
                 skill('--port', self.port, 'join', '--as', 'elsewhere', error=True)
-                with patch.dict(os.environ, YONDER_HOME=str(bob)):
+                with patch.object(self, 'selection', ('--resident', bob)):
                     self.assertIn('尚无', skill('guilds'))
                     skill('--port', previous[1], 'join', 'Bob2', self.root / 'Bob', '--as', 'sea')
                     self.assertIn('Bob2', skill('me', skill('guilds').split()[0]))
@@ -123,7 +128,7 @@ class Objects(SkillCase):
         address_directory().rename(root / 'addresses')
         folder = root / 'guilds'
         folder.mkdir(mode=0o700)
-        with patch.dict(os.environ, YONDER_HOME=str(root)):
+        with patch.object(self, 'selection', ('--resident', root)):
             for name, port in [('A', first_port), ('C', second_port)]:
                 (self.root / name).rename(folder / name)
                 reply = self.skill_command('--port', port, 'join', '--as', name)
@@ -146,6 +151,7 @@ class Objects(SkillCase):
             args = dict(port=None, action='read', refs=[article, local, article])
             self.assertEqual(run(args | dict(home=self.home))[1]['failed'], 2)
             with self.residences(self.port, other_port) as folder:
+                args['resident'] = folder.parent
                 status, result = run(args)
                 self.assertEqual(status, 200, result)
                 self.assertEqual([row['result']['body'] for row in result['items']], ['there', 'here', 'there'])
@@ -190,7 +196,7 @@ class Objects(SkillCase):
             other_port = self.port
             self.port = previous[1]
             first_code = self.cli('A', 'guilds')['guilds'][0]
-            with patch.dict(os.environ, YONDER_HOME=str(self.home)):
+            with patch.object(self, 'selection', ('--home', self.home)):
                 skill('post-issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
             with self.residences(self.port, other_port) as folder:
                 halls = skill('guilds')

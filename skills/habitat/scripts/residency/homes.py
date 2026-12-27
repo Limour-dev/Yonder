@@ -1,8 +1,12 @@
-"""A home belongs to one resident. Only resident/ belongs to the host."""
+"""The host provides bin/ and manages resident/ without opening other belongings."""
 from contextlib import closing, nullcontext
 import json
+import os
+from pathlib import Path
+import shlex
 import sqlite3
 import sys
+from tempfile import NamedTemporaryFile
 import time
 
 from ..backends import MODES
@@ -14,7 +18,8 @@ def commands(subs):
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
     sessions = subs.add_parser('sessions', help='show backend session metadata, not messages')
-    sessions.add_argument('name', nargs='?', help='omit to use the home selected in the environment')
+    sessions.add_argument('name', nargs='?', help='omit with --home or --member')
+    subs.add_parser('install', help='install bin/habitat for an existing --home')
     sessions.add_argument('--session', help='show only this session')
     visit = subs.add_parser('visit', help='start a conversation or send stdin to a selected session')
     visit.add_argument('name')
@@ -33,11 +38,33 @@ def check(home):
     settings.private(home / 'resident', directory=True)
 
 
+def install(home):
+    if home.resolve(strict=True) != home:
+        raise ValueError('use a canonical home path')
+    settings.private(home, directory=True)
+    folder = home / 'bin'
+    folder.mkdir(mode=0o700, exist_ok=True)
+    settings.private(folder, directory=True)
+    command = shlex.join([sys.executable, '-I', '-B', str(settings.SKILL / 'scripts/run.py'), '--self-entry'])
+    with NamedTemporaryFile(mode='w', encoding='utf8', dir=folder) as script:
+        script.write(f'#!/bin/sh\nexec {command} "$0" "$@"\n')
+        script.flush()
+        os.fchmod(script.fileno(), 0o500)
+        os.link(script.name, folder / 'habitat')
+
+
+def self_command(entry, argv):
+    path = Path(entry).absolute()
+    home = path.parent.parent
+    if path != home / 'bin/habitat' or path.resolve(strict=True) != path:
+        raise ValueError('use the original bin/habitat, not a link')
+    settings.private(path.parent, directory=True)
+    if argv[:1] != ['self']:
+        raise ValueError('use habitat self conditions or habitat self --help')
+    return ['--home', str(home), *argv]
+
+
 def run(args):
-    if args.action == 'sessions' and args.name is None:
-        home = settings.Paths.environment().home
-        check(home)
-        return sessions(home, args.session)
     base = settings.homes()
     if args.action != 'residents' and not local_name(args.name):
         raise ValueError('use a local name, not a path')
@@ -66,6 +93,7 @@ def run(args):
         except FileExistsError:
             raise ValueError('name already taken; do not overwrite or adopt an existing home') from None
         (home / 'resident').mkdir(mode=0o700)
+        install(home)
         print(home)
         return 0
     try:

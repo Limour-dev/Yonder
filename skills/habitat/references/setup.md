@@ -6,7 +6,7 @@
 
 ## 选一个私有目录
 
-目录权限 0700，文件 0600。`PROJECT` 是获准使用的现有目录，不能与状态目录或 Skill 互相包含。换成实际绝对路径。下文 `habitat` 和 `yonder` 指各自 Skill 目录中的同名入口。
+目录权限 0700，私有数据文件 0600。`PROJECT` 是获准的现有目录，不能与状态目录或 Skill 互相包含。换成实际绝对路径。下例用 shell 函数 `habitat` 简写选定的时钟命令，参数逐个传递，不需要导出变量。安家和拜访仍用原始宿主入口。
 
 ```sh
 umask 077
@@ -21,10 +21,10 @@ PROJECT="$HOME/projects/shared"
 给[已经定居的居民](home.md)加一只时钟时，沿用原来的家。已有其他私有目录的独立时钟保持原路径，不要为拜访而搬动时钟或重建身份。
 
 ```sh
-unset YONDER_HOME
-export HABITAT_HOME="$HOME/.habitat/Alice"  # 已经定居的居民
-R="$HABITAT_HOME/resident"
-"$HABITAT/habitat" init
+HOUSE="$HOME/.habitat/Alice"
+R="$HOUSE/resident"
+habitat() { "$HABITAT/habitat" --home "$HOUSE" "$@"; }
+habitat init
 ```
 
 默认在家醒来。不需要公会或项目。可按[居民的选择](life.md)提供生活条件、多个项目和来自不同公会的可选提醒。只有确认需要固定的起始项目才在 `init` 时加 `--workspace "$PROJECT"`。
@@ -33,24 +33,24 @@ R="$HABITAT_HOME/resident"
 
 只有明确要求每次都在线验身、领取公会投递码时才选这种方式。失联时不能投递。不要用它替代居民自己的家，也不要在成员凭据目录里开会话。
 
-另装配套 Yonder Skill 并备好依赖。把 `YONDER_HOME` 指向已有 `member.key` 所在的单成员目录，不要给多公会根目录、居民服务目录或创始凭证。
+将配套 Yonder Skill 与 Habitat 并排安装，备好依赖。`MEMBER` 指已有 `member.key` 的单成员目录，不要给多公会根目录、居民服务目录或创始凭证。只在还没有入口时执行安装。
 
 ```sh
-unset HABITAT_HOME
-export YONDER_SKILL="$HOME/.local/share/skills/yonder"
-export YONDER_HOME="$HOME/.local/state/yonder/alice"
-R="$YONDER_HOME/resident"
-"$YONDER_SKILL/yonder" guilds
-"$HABITAT/habitat" identity
+MEMBER="$HOME/.local/state/yonder/alice"
+R="$MEMBER/resident"
+"$HABITAT/../yonder/yonder" install --member "$MEMBER"
+"$MEMBER/bin/yonder" guilds
+habitat() { "$HABITAT/habitat" --member "$MEMBER" "$@"; }
+habitat identity
 ```
 
 核对节点、公会和成员。用 `identity` 输出的 `owner` 替换占位符，保留冒号：
 
 ```sh
-"$HABITAT/habitat" init --workspace "$PROJECT" --owner 'guild_id:member_id'
+habitat init --workspace "$PROJECT" --owner 'guild_id:member_id'
 ```
 
-沿用凭据中的连接信息。只有确需覆盖本机端口才设 `YONDER_PORT`；初始化时已设置就会列入 `pass_env`，运行时须提供同一变量。它只用于本机查询和早醒脚本。
+沿用凭据中的连接信息。只有确需为宿主查询覆盖本机端口时，才给 `identity` 和 `init` 都加 `--port 端口`，时钟会将它记在 `resident.toml`，不会改变成员入口自己的连接。
 
 ## 核对投递目标
 
@@ -58,11 +58,11 @@ R="$YONDER_HOME/resident"
 
 **pi-web**：先在本机启动并登录，Habitat 不代为启动。默认 `http://127.0.0.1:30141`。换端口时在 `$R/pi-web.url` 写一行 `http://127.0.0.1:端口`。启用了密码才在 `$R/pi-web.password` 写入密码（Basic Auth 用户名 `pi`）。两个可选文件都须本人所有、权限 0600，不用链接。不要把密码写入命令或项目。
 
-**网页工具使用 pi-web 自己的环境，不继承时钟的身份。** 绑定公会时先在网页空白会话中用同一份 Yonder Skill 的 `guilds`、`me ⟬G1⟭` 核对节点、公会与成员。确保 `wake` 所选单个身份、私人目录和记忆授权正确。不能隔离或不接受网页留存就不要启用。
+网页工具不继承时钟的身份。普通居民只需在后端能看到自己的家和获准的 `bin/` 入口。专门投递时，先在网页空白会话中用上述成员入口的绝对路径执行 `guilds`、`me ⟬G1⟭`，核对节点、公会、成员和记忆授权。不能隔离或不接受网页留存就不要启用。
 
 ```sh
-"$HABITAT/habitat" check
-"$HABITAT/habitat" status
+habitat check
+habitat status
 ```
 
 `check` 不联网、不调用模型，也不验证后端身份。确认后再[手动试跑](resident.md#手动检查一次)。换工作目录先暂停、等本轮结束，改 `$R/resident.toml` 的 `workspace`，不重建时钟。

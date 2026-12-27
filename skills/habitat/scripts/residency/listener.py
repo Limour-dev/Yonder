@@ -32,7 +32,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         print('idle')
         return 0
     cache = EventPositions(db, owner, sources, signal)
-    extra = cfg['pass_env']
+    port = cfg['port']
 
     def cancelled():
         return stopping() or cache.cancelled() or state(db)['paused'] or config(root) != cfg
@@ -47,7 +47,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         nonlocal status
         if not interested():
             return None
-        reply = query(member, extra, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
+        reply = query(member, port, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
         if cancelled() or not interested():
             return None
         if 'baseline' in reply:
@@ -85,7 +85,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
             delay(1)
             continue
         if not verified:
-            verify_owner(member, owner, extra)
+            verify_owner(member, owner, port)
             verified = True
         batch = poll(10)
         if batch:

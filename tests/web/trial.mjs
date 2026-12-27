@@ -7,9 +7,6 @@ import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 
-// Keep the trial independent of the developer's resident directory.
-delete process.env.YONDER_HOME;
-
 export async function until(condition) {
   const deadline = performance.now() + 5000;
   do {

@@ -27,14 +27,15 @@ PREFETCH = {'wake': 4096, 'pin': 1024}
 PINS = 3
 
 
-def commands(parsers):
-    keygen = parsers.add_parser('memory-keygen', help='create a new independent private memory key offline')
+def commands(parsers, *, skill):
+    keygen = parsers.add_parser('memory-keygen', help='create a new independent private memory key')
     save = parsers.add_parser('save-memory', help='encrypt UTF-8 stdin locally, persist retry file, then upload')
     retry = parsers.add_parser('retry-memory', help='verify and resend the exact saved ciphertext')
     read = parsers.add_parser('read-memory', help='decrypt one entry into a NEW private file, not stdout')
     read.add_argument('memory_id')
-    for parser in (keygen, save, retry, read):
-        parser.add_argument('secret', type=Path, help='private memory key file (not member.key)')
+    if not skill:
+        for parser in (keygen, save, retry, read):
+            parser.add_argument('secret', type=Path, help='private memory key file (not member.key)')
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
@@ -112,7 +113,7 @@ def run(action, data, stdin, member, send, home=None, *, scope=None, after_outpu
     try:
         if action in JOURNAL:
             return journal(action, data, stdin, member, send, home, scope, after_output)
-        cipher = AESGCM(load_key(data['secret']))
+        cipher = AESGCM(load_key(data['secret'] if 'secret' in data else home / 'memory.key'))
         status, me = send(member, 'me', {}, '')
         if status != 200:
             return status, me

@@ -29,9 +29,6 @@ class ClientCase(unittest.TestCase):
         return member.authorize(json.loads(reply)['challenge'], action, data, key)
 
     def setUp(self):
-        saved = os.environ.pop('YONDER_HOME', None)
-        if saved is not None:
-            self.addCleanup(os.environ.__setitem__, 'YONDER_HOME', saved)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -134,9 +131,8 @@ class ClientCase(unittest.TestCase):
             conn.close()
 
 
-@lru_cache(maxsize=4)
-def cli_parser(port, parser_class):
-    # YONDER_PORT is the only environment default captured by build_parser.
+@lru_cache(maxsize=2)
+def cli_parser(parser_class):
     from skills.yonder.scripts.client import __main__ as client
     if parser_class:
         return client.build_parser(skill=True, parser_class=parser_class)
@@ -168,10 +164,10 @@ class SerialClientCase(ClientCase):
         super().setUpClass()
         routes(False)
         routes(True)
-        cli_parser(os.getenv('YONDER_PORT'), None)
+        cli_parser(None)
 
     def setUp(self):
-        self.parser = cli_parser(os.getenv('YONDER_PORT'), None)
+        self.parser = cli_parser(None)
         super().setUp()
 
     def serve(self, guild, *options):
@@ -237,7 +233,7 @@ class SerialClientCase(ClientCase):
 
     def client_command(self, *args, body=b'', parser_class=None, scene=None):
         from skills.yonder.scripts.client import __main__ as client
-        parser = cli_parser(os.getenv('YONDER_PORT'), parser_class)
+        parser = cli_parser(parser_class)
         with patch.object(client, 'build_parser', lambda **kw: parser):
             return self.command(client.main, *args, body=body, scene=scene)
 

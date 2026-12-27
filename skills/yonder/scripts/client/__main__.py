@@ -6,7 +6,7 @@ from difflib import unified_diff
 from getpass import getpass
 from functools import lru_cache
 from http.client import HTTPException
-import os
+from pathlib import Path
 import sys
 from tempfile import TemporaryFile
 from typing import BinaryIO, Callable, NamedTuple
@@ -15,9 +15,10 @@ from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import guilds, text_refs
 from .cli_refs import INCOMING
+from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
-from .secret_files import ResourceUnavailable, invite_file, read_input
+from .secret_files import ResourceUnavailable, check_layout, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
 from .transport import TransportError
@@ -31,18 +32,15 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                         help='short IDs and summary JSON')
     output.add_argument('--full', dest='view', action='store_const', const='full',
                         help=argparse.SUPPRESS)
-    parser.add_argument('--home',
-                        help='private state (YONDER_HOME; defaults to KEY directory; looks for member.key in '
-                             './.yonder then ~/.yonder)')
-    parser.add_argument('--key', dest='member_file',
-                        help='portable member file (default HOME/member.key)')
-    parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
-                        help='trusted loopback port (YONDER_PORT)')
+    parser.add_argument('--resident', help='absolute private multi-guild directory')
+    parser.add_argument('--home', help='single member state (default: key directory)')
+    parser.add_argument('--key', dest='member_file', help='portable member file (default HOME/member.key)')
+    parser.add_argument('--port', type=int, help='trusted loopback port')
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
                                       'without explicit KEY, HOME/node.pub selects encrypted RPC')
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
-    cli_member.membership(commands)
+    cli_member.membership(commands, skill=skill)
     commands.add_parser('guilds', help='list guild references for the identities granted by the host')
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
@@ -115,7 +113,15 @@ class Session(NamedTuple):
 
 def run(data, *, view='json', after_output=None, text_output=None, resources=None):
     try:
-        return execute(data.copy(), Output(view, after_output, text_output, resources))
+        data = data.copy()
+        root = data.pop('resident', None)
+        if root is not None:
+            root = Path(root)
+            if not root.is_absolute() or data.get('home') is not None or data.get('member_file') is not None:
+                raise StateConflict('use an absolute --resident directory without --home or --key')
+            check_layout(root, resident=True)
+        with address_scope(root):
+            return execute(data, Output(view, after_output, text_output, resources), guilds.Roll(root))
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
@@ -163,25 +169,23 @@ def expand_fields(action, data, target):
     return literal
 
 
-def execute(data, output):
+def execute(data, output, roll):
     view, after_output = output.view, output.commits
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
     business, compact = view == 'scene', view == 'brief'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
-    paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'), key_arg,
-                               home_source='--home' if home_arg is not None else 'YONDER_HOME')
-    roll = guilds.Roll()
-    if roll.root and (home_arg is not None or key_arg is not None):
-        raise StateConflict('do not mix a resident YONDER_HOME with --home or --key')
+    paths = MemberPaths.select(roll.root or home_arg, key_arg)
     if data['action'] == 'doctor':
         if roll.root:
             return 200, {'resident': str(roll.root), 'hint': 'guilds lists local memberships; verify with me ⟬G1⟭'}
         return 200, paths.diagnose()
     home, current = paths.home, paths.key
+    if not roll.root:
+        check_layout(paths.home, resident=False)
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
-    if action == 'memory-keygen':
+    if action == 'memory-keygen' and 'secret' in data:
         return memory_client.generate(data['secret'])
     if roll.root and action in ('keygen', 'node-keygen', 'pin-node', 'open', 'recover'):
         raise StateConflict('use a dedicated member directory outside the resident root for key maintenance')
@@ -199,7 +203,7 @@ def execute(data, output):
     alias = data.pop('alias', None)
     joining = action == 'join' or (action == 'lobby' and data.get('join') is not None)
     if alias is not None and (not joining or not roll.root):
-        raise StateConflict('--as requires a private YONDER_HOME and a new invitation')
+        raise StateConflict('--as requires a resident entry and a new invitation')
     if joining and roll.root:
         if not alias or (url is None and port is None):
             raise StateConflict('specify --url or --port and join --as NAME')
@@ -259,6 +263,10 @@ def execute(data, output):
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
         target.check(endpoint, current_origin)
+        if action == 'memory-keygen':
+            if not target.origin:
+                raise brief.WrongOrigin
+            return memory_client.generate(home / 'memory.key')
         if action in ('read', 'batch'):
             slots = slot_resolver(roll, member, endpoint, current_origin)
             return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
@@ -570,14 +578,18 @@ def slot_resolver(roll, member, endpoint, current_origin):
     return expand
 
 
-def main(scene=None, parser_class=argparse.ArgumentParser):
+def main(scene=None, parser_class=argparse.ArgumentParser, *, binding=None):
     with ExitStack() as resources:
-        return command(scene, parser_class, resources)
+        return command(scene, parser_class, resources, binding)
 
 
-def command(scene, parser_class, resources):
+def command(scene, parser_class, resources, binding):
     parser = build_parser(skill=scene is not None, parser_class=parser_class)
     data = vars(parser.parse_args())
+    if binding:
+        if any(data.get(name) is not None for name in ('resident', 'home', 'member_file')):
+            parser.error('此入口已绑定身份，不能另选目录或成员。')
+        data.update(binding)
     view, action = data.pop('view'), data['action']
     structured = data.pop('output_format', None) == 'json'
     if structured:

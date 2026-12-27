@@ -51,7 +51,7 @@ class Journey(ResidentCase):
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)
-                self.assertIn('yonder wake --delivery ', prompt)
+                self.assertIn(' wake --delivery ', prompt)
                 self.assertNotIn('Which tide?', prompt)
                 self.assertNotIn('At dawn?', prompt)
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)

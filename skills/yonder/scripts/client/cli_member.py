@@ -8,7 +8,7 @@ from .api_generated import CHAT_DEFAULT, CHAT_LIMIT
 from .cli_refs import object_arg
 
 
-def membership(commands):
+def membership(commands, *, skill):
     resolve = commands.add_parser('resolve', help='look up local references without contacting the guild')
     resolve.add_argument('object_ids', nargs='+', metavar='⟬D5⟭', type=brief.reference)
     for name, help_text in [('keygen', 'export member encryption public key (create identity if absent)'),
@@ -38,7 +38,7 @@ def membership(commands):
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='ID or local reference from invites, not the secret; same ID retries')
-    memory_client.commands(commands)
+    memory_client.commands(commands, skill=skill)
     forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
     forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')

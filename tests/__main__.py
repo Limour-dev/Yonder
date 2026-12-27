@@ -25,7 +25,7 @@ GENERATED = 'tests.integration.test_openapi.Contract'
 # the launching test, not its dependents (e.g. other users of ResidentCase).
 LAUNCHERS = {
     f'{SCRIPTS}/run.py': {'tests/skills/habitat/test_resident.py', 'tests/skills/yonder/test_wait_client.py',
-                          'tests/skills/yonder/test_cli_writes.py'},
+                          'tests/skills/yonder/test_cli_writes.py', 'tests/skills/yonder/test_entry.py'},
     **{f'bridge/{name}': {'tests/bridge/test_calculator.py'} for name in (
         '__main__.py', 'requirements.txt', 'Dockerfile', '.dockerignore')},
     'bridge/generate_api.py': {'tests/integration/test_openapi.py'},

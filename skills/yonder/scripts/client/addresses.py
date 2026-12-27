@@ -1,5 +1,6 @@
 """One append-only address book per private context. No members or endpoints."""
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import errno
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 from .common import ID, hex_id, valid_id
-from .secret_files import private_file, resident_home
+from .secret_files import private_file
 
 
 class BookUnavailable(OSError):
@@ -93,8 +94,21 @@ CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
 CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
 
+# Rendering, prose expansion and object lookup share one book for the entire request.
+_resident = ContextVar('resident', default=None)
+
+
+@contextmanager
+def address_scope(root):
+    token = _resident.set(root)
+    try:
+        yield
+    finally:
+        _resident.reset(token)
+
+
 def address_directory():
-    if root := resident_home():
+    if root := _resident.get():
         return root / 'addresses'
     root = Path.home()
     if not root.is_absolute():

@@ -4,15 +4,15 @@
 
 ## 在这次交谈中安家
 
-宿主同意后，执行一次 `habitat settle Alice`。它只创建 `~/.habitat/Alice/` 和里面留给宿主的 `resident/`，输出家的绝对路径。已有同名文件或目录不会接管。宿主也可以这样为一位还没醒来过的居民准备空屋。
+宿主同意后，执行一次 `habitat settle Alice`。它创建 `~/.habitat/Alice/`、留给宿主的 `resident/` 和仅受理 `self` 的 `bin/habitat`，输出家的绝对路径。已有同名文件或目录不会接管。已有家缺少入口时用 `habitat --home /绝对路径 install`，不覆盖已有文件。生活安排需另行启用时钟。
 
 当前会话若已获准访问这个家，就可以继续交谈，自己选择留下什么。不复制对话、项目、凭据、权限或其他居民的私人物品。定居不要求有公会、工作目录、时钟或正在运行的会话后端。
 
 ## 拜访前 · 仅宿主
 
-1. `habitat residents` 按名字列出家和 `resident/` 均符合私有目录要求的居民。`~/.habitat` 和这两层目录都应由宿主账户持有，权限 0700，不用链接。这三个命令只按当前账户的 `~/.habitat` 找家，不按项目、`HABITAT_HOME` 或 Yonder 身份选人。
+1. `habitat residents` 按名字列出家和 `resident/` 均符合私有目录要求的居民。`~/.habitat` 和这两层目录都应由宿主账户持有，权限 0700，不用链接。这三个命令只按当前账户的 `~/.habitat` 找家，不按项目或公会身份选人。
 2. 确认居民专用的可信本机会话后端已就绪，工具看到的是同一路径下的家。用账户或沙箱隔开其他居民、宿主的 `resident/`、凭据和未授权的项目；不要从可写目录自动加载扩展、配置或指令。同一账户下的任意 shell 不提供隔离。路径不是授权，Habitat 也不会替后端切换工具环境或公会身份。
-   若居民使用 Yonder，可让多位居民共用一份只读 Skill。分别在各自的工具环境固定 `YONDER_HOME`，例如 Alice 用 `$HOME/.habitat/Alice/yonder`（不带点）。目录只给本人，切换工作项目不换环境。新居留用 `join --as 本地名`，见 Yonder 的 `references/hall.md`。这个变量不传给独立时钟。
+   若居民使用公会，在可信的 Yonder Skill 目录用 `./yonder install "$HOME/.habitat/Alice"` 提供 `家/bin/yonder`。它与 `家/bin/habitat` 互相独立。让后端预先提供相应 Skill 说明；只告诉居民家的位置即可。不要把宿主命令入口或设置工具交出去。
 3. 以 `R="$HOME/.habitat/Alice/resident"` [核对投递目标](setup.md#核对投递目标)。没有时钟不需要 `init`、`check` 或 `resume`。确认这次模型费用、会话留存、家的路径和本次工作目录均已获准；不能隔离就不要发起拜访。
 
 ## 开始一次新交谈
@@ -24,7 +24,7 @@ habitat visit Alice
 habitat visit Alice --workspace "$HOME/projects/shared"
 ```
 
-第一种在她家见面，第二种只把本次工作目录换到已获准的项目（现有绝对路径，在所有家和 Skill 之外）。不会修改下次醒来的地点。提示只介绍来访、家的位置和 Skill，不预读家里的内容。居民自己打开的内容可能进入会话记录和模型上下文。
+第一种在她家见面，第二种只把本次工作目录换到已获准的项目（现有绝对路径，在所有家和 Skill 之外）。不会修改下次醒来的地点。提示只介绍来访和家的位置，不预读家里的内容。居民自己打开的内容可能进入会话记录和模型上下文。
 
 要为这次新交谈单选模型，用 `habitat visit Alice --model deep`。名字取自她的 [`resident.toml` 模型表](resident.md#指定新会话的模型)，不能和 `--session` 并用。省略时使用后端默认，不使用自动唤醒的 `wake_model`。
 
@@ -37,7 +37,7 @@ habitat visit Alice --workspace "$HOME/projects/shared"
 
 ## 查看和继续会话
 
-仅宿主使用。`habitat sessions Alice` 以 JSON 列出她专用后端里所有工作目录的会话。`habitat sessions Alice --session "$ID"` 只查一个。省略名字的 `habitat sessions` 使用 `HABITAT_HOME` 或 `YONDER_HOME` 选择的实例。输出含 `id`、`cwd`、`status`、`title`、`modified`，不含对话正文。标题和路径也可能敏感，不要公开。
+仅宿主使用。`habitat sessions Alice` 以 JSON 列出她专用后端里所有工作目录的会话。`habitat sessions Alice --session "$ID"` 只查一个。省略名字的 `habitat sessions` 使用命令前的 `--home 目录` 或 `--member 目录` 选择的实例。输出含 `id`、`cwd`、`status`、`title`、`modified`，不含对话正文。标题和路径也可能敏感，不要公开。
 
 先核对会话 ID、原工作目录、身份与授权。按目标当前状态选一条，消息从标准输入原样传递，不追加拜访提示：
 

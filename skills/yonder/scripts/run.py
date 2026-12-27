@@ -24,7 +24,7 @@ def bootstrap():
     if Path(sys.prefix) == env:
         sys.exit('Cannot load cryptography in the Yonder cache. Rebuild the cached environment.')
     if not ready.is_file() or not python.is_file():
-        if os.getenv('YONDER_AUTO_INSTALL') == '0':
+        if sys.argv[1:] == ['host-query'] or os.getenv('YONDER_AUTO_INSTALL') == '0':
             sys.exit('Auto-install disabled. Use a private Python with scripts/requirements.txt.')
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Keep index/proxy settings, but don't let inherited pip destinations escape the venv.
@@ -53,11 +53,25 @@ except ImportError as exc:
     except (OSError, subprocess.CalledProcessError):
         sys.exit('Yonder setup failed. Check venv, cache permissions and wheel access for scripts/requirements.txt.')
 
-if sys.argv[1:] == ['host-query']:
+from scripts.entry import binding, install
+
+selected = None
+try:
+    if sys.argv[1:2] == ['install']:
+        sys.exit(install(sys.argv[2:]))
+    if sys.argv[1:2] in (['--resident-entry'], ['--member-entry']):
+        selected = binding(Path(sys.argv[2]).absolute(), sys.argv[1] == '--resident-entry')
+        del sys.argv[1:3]
+except (IndexError, OSError, ValueError) as exc:
+    sys.exit(f'Check Yonder entry: {exc}')
+
+if selected is None and sys.argv[1:] == ['host-query']:
     import json
     from scripts.host import query
     try:
-        print(json.dumps(query(json.load(sys.stdin.buffer)), ensure_ascii=False))
+        request = json.load(sys.stdin.buffer)
+        result = query(request, request['home'], request.get('port'))
+        print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, KeyError, TypeError, RecursionError):
         sys.exit('Host query failed; verify the selected identity, connection and request.')
     sys.exit(0)
@@ -65,4 +79,4 @@ if sys.argv[1:] == ['host-query']:
 from scripts.guide import GuildParser
 from scripts.scene import render
 
-sys.exit(main(scene=render, parser_class=GuildParser))
+sys.exit(main(scene=render, parser_class=GuildParser, binding=selected))

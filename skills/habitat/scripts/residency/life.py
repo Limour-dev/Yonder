@@ -199,7 +199,7 @@ def schedule(db, cfg, args):
 
 def run(args, paths, db, cfg):
     if paths.guild or cfg['owner'] != 'standalone':
-        raise ValueError('select a resident with HABITAT_HOME')
+        raise ValueError('select a resident with --home')
     if args.action == 'request':
         result = get(db, 'request')
     elif args.choice == 'conditions':
@@ -229,6 +229,6 @@ def run(args, paths, db, cfg):
     else:
         if not paths.named or not cfg['post']:
             raise ValueError('local post requires a named home and host permission')
-        result = post.run(args, db, paths.home.name)
+        result = post.run(args, db, paths.home)
     print(json.dumps(result, ensure_ascii=False))
     return 0

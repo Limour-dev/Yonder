@@ -17,24 +17,17 @@ class Paths(NamedTuple):
 
     @property
     def named(self):
-        return not self.guild and self.home.parent == homes()
+        return not self.guild and self.home.parent.name == '.habitat'
 
     @classmethod
-    def environment(cls):
-        home, standalone = os.getenv('YONDER_HOME'), os.getenv('HABITAT_HOME')
-        if any(p is not None and not Path(p).is_absolute() for p in (home, standalone)):
-            raise ValueError('use absolute paths for HABITAT_HOME and YONDER_HOME')
-        if standalone is not None:
-            if home:
-                raise ValueError('do not mix HABITAT_HOME and YONDER_HOME')
-            paths = cls(Path(standalone), guild=False)
-            if paths.named:
-                private(paths.home.parent, directory=True)
-            return paths
-        # Never select executable configuration from the working directory.
-        if not home:
-            raise ValueError('set HABITAT_HOME, or select a Yonder member with YONDER_HOME')
-        return cls(Path(home), guild=True)
+    def select(cls, args):
+        home = Path(args.home or args.member or '')
+        if not home.is_absolute() or home.resolve(strict=True) != home:
+            raise ValueError('select an absolute --home or --member directory without links')
+        paths = cls(home, guild=args.member is not None)
+        if paths.named:
+            private(paths.home.parent, directory=True)
+        return paths
 
 
 CONFIG = '''format = 3
@@ -60,18 +53,15 @@ timeout = 0
 # repeat_after = 1800
 # Optional host-only habitat listen subscriptions; use full IDs. See references/resident.md.
 # wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
-# Optional local port override for Yonder queries, never forwarded to a delivery backend.
-pass_env = {pass_env}
+# Optional loopback port override for queries by a dedicated member clock.
+{port}
 '''
 SKILL = Path(__file__).resolve().parents[2]
 BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/run.py'), 'probe']
 
 
 def yonder():
-    path = Path(os.getenv('YONDER_SKILL', SKILL.parent / 'yonder'))
-    if not path.is_absolute():
-        raise ValueError('use an absolute YONDER_SKILL directory')
-    return path.resolve()
+    return (SKILL.parent / 'yonder').resolve()
 
 
 def private(path, *, directory=False):
@@ -92,7 +82,8 @@ def workspace(paths, value):
     if not isinstance(value, str) or not Path(value).is_absolute() or not Path(value).is_dir():
         raise ValueError('workspace must be an existing absolute directory')
     work = Path(value).resolve()
-    protected = [paths.home.resolve(), homes().resolve(), SKILL, yonder()]
+    base = paths.home.parent if paths.named else homes()
+    protected = [paths.home.resolve(), base.resolve(), SKILL, yonder()]
     for directory in protected:
         if work.is_relative_to(directory) or directory.is_relative_to(work):
             raise ValueError('keep Skills and private homes separate from the workspace')
@@ -176,19 +167,20 @@ def config(root):
     cfg.setdefault('post', False)
     cfg.setdefault('projects', {})
     cfg.setdefault('signals', {})
+    cfg.setdefault('port', None)
     if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
                       'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
-                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
+                      'port', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
                       'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')
     if cfg['owner'] == 'standalone':
-        if cfg['pass_env'] or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
+        if cfg['port'] is not None or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
             raise ValueError('select named signals for a resident home')
     elif not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from habitat identity')
     cfg['daily_limit'] = policy.daily_limit(cfg)
-    if cfg['pass_env'] not in ([], ['YONDER_PORT']):
-        raise ValueError('only YONDER_PORT can be passed to local Yonder queries')
+    if cfg['port'] is not None and (type(cfg['port']) is not int or not 1 <= cfg['port'] <= 65535):
+        raise ValueError('invalid loopback port')
     for key in ('wake_check', 'wake_events'):
         if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
             raise ValueError(f'invalid {key}: expected string array')

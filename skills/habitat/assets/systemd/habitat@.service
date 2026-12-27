@@ -3,6 +3,4 @@ Description=Check whether Habitat resident %i is due to wake
 
 [Service]
 Type=oneshot
-Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-EnvironmentFile=%h/.config/habitat/%i.env
-ExecStart=/usr/bin/python3 -I -B ${HABITAT_RUN} tick
+ExecStart=/usr/bin/python3 -I -B %h/.local/share/skills/habitat/scripts/run.py --home "%h/.habitat/%I" tick

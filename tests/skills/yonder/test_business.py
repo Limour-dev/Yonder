@@ -313,17 +313,16 @@ class Business(SkillCase):
         self.assertIn('published', self.view('messages', room, '--citing-article', book))
         self.assertNotIn('published', self.view('messages', '--citing-article', book))
 
-    def test_interactive_workspace_needs_only_member_key(self):
+    def test_shared_skill_cannot_pick_a_workspace_identity(self):
         home = self.root / '.yonder'
         home.mkdir(mode=0o700)
         (self.home / 'member.key').rename(home / 'member.key')
         with chdir(self.root), patch.dict(os.environ, HOME=str(self.root / 'user'), clear=True):
-            guild = self.skill_command('guilds').stdout.decode().split()[0]
-            reply = self.skill_command('me', guild)
-            self.assertEqual(reply.returncode, 0, reply.stderr)
-            self.assertIn(self.a, reply.stdout.decode())
+            self.assertNotEqual(self.skill_command('guilds').returncode, 0)
+            self.assertFalse((home / 'member.owner').exists())
+            guild = self.skill_command('--home', home, 'guilds').stdout.decode().split()[0]
+            self.assertIn(self.a, self.skill_command('--home', home, 'me', guild).stdout.decode())
             self.assertTrue((home / 'member.owner').is_file())
-            self.assertEqual(self.skill_command('wallet', guild).returncode, 0)
 
     def test_active_session_and_unverified_delivery(self):
         self.cli('B', 'dm', self.a, body=b'wake up')

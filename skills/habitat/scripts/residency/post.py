@@ -30,8 +30,7 @@ def mailbox(clock):
         return token
 
 
-def accepting(name):
-    home = settings.homes() / name
+def accepting(home):
     try:
         settings.private(home, directory=True)
         settings.private(home / 'resident', directory=True)
@@ -40,14 +39,14 @@ def accepting(name):
         return False
 
 
-def run(args, clock, name):
+def run(args, clock, home):
     if args.choice == 'send':
         address, sep, body = sys.stdin.buffer.read().partition(b'\n')
         if not sep or not body:
             raise ValueError('expected address and a nonempty letter')
         body = body.decode('utf8')
     owner = mailbox(clock) if args.choice != 'send' else None
-    path = settings.homes().parent / '.habitat-post.db'
+    path = home.parent.parent / '.habitat-post.db'
     try:
         path.touch(mode=0o600, exist_ok=False)
     except FileExistsError:
@@ -61,7 +60,7 @@ def run(args, clock, name):
             token = secrets.token_urlsafe(32)
             handle = secrets.token_hex(8)
             db.execute('INSERT INTO addresses VALUES (?,?,?,?)',
-                       (handle, hashlib.sha256(token.encode()).digest(), owner, name))
+                       (handle, hashlib.sha256(token.encode()).digest(), owner, home.name))
             return dict(handle=handle, address=token)
         if args.choice == 'addresses':
             return [r[0] for r in db.execute('SELECT handle FROM addresses WHERE owner=?', (owner,))]
@@ -74,7 +73,7 @@ def run(args, clock, name):
             db.execute('BEGIN IMMEDIATE')
             route = db.execute('SELECT home,owner,handle FROM addresses WHERE digest=?',
                                (hashlib.sha256(address).digest(),)).fetchone()
-            if not route or not accepting(route[0]):
+            if not route or not accepting(home.parent / route[0]):
                 raise ValueError('address unavailable')
             db.execute('INSERT INTO letters VALUES (?,?,?,?)', (secrets.token_hex(16), route[1], route[2], body))
             return 'delivered'

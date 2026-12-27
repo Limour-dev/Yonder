@@ -13,18 +13,19 @@ from .residency.settings import Paths
 from .residency import clock, delivery, harness, homes, life, listener, policy, positions, settings
 
 
-def init(paths, owner, work):
+def init(paths, owner, work, port=None):
     root = paths.home / 'resident'
     if work is None and paths.guild:
-        raise ValueError('use HABITAT_HOME to wake at home; never start in a credential directory')
+        raise ValueError('use --home to wake at home; never start in a credential directory')
     work = '' if work is None else settings.workspace(paths, work)
-    extra = ['YONDER_PORT'] if paths.guild and 'YONDER_PORT' in os.environ else []
-    harness.verify_owner(paths, owner, extra)
+    if port is not None and (not paths.guild or not 1 <= port <= 65535):
+        raise ValueError('use a valid loopback port with --member')
+    harness.verify_owner(paths, owner, port)
     root.mkdir(mode=0o700, exist_ok=paths.named)
     settings.private(root, directory=True)
     if os.path.lexists(root / 'clock.db'):
         raise ValueError('clock already exists; do not repeat init')
-    text = settings.CONFIG.format(owner=json.dumps(owner), pass_env=json.dumps(extra),
+    text = settings.CONFIG.format(owner=json.dumps(owner), port=f'port = {port}' if port else '# port = 8787',
                                   workspace=json.dumps(str(work), ensure_ascii=False))
     with (root / 'resident.toml').open('x', encoding='utf8') as stream:
         stream.write(text)
@@ -91,7 +92,7 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         return (stopping() or positions.pause_generation(db) != generation or settings.config(root) != host
                 or life.choices(db) != selected)
 
-    harness.verify_owner(paths, cfg['owner'], cfg['pass_env'])
+    harness.verify_owner(paths, cfg['owner'], cfg['port'])
     now = int(time.time())
     plan = policy.decide(row, cfg, now, event=event)
     if stopping():
@@ -118,7 +119,7 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
             return 'idle'
         acknowledge, snapshot = batch
     elif cfg['wake_check'] == settings.BUILTIN and now < row['due']:
-        summary = harness.query(paths, cfg['pass_env'], 'attention')
+        summary = harness.query(paths, cfg['port'], 'attention')
         reasons = policy.wake_reasons(summary)
         plan = checked_plan(db, row, cfg, int(time.time()), 'wake' if reasons else 'idle', reasons)
         if plan.action != 'wake':
@@ -206,7 +207,7 @@ def dispatch(args, paths, db, stopping):
         return 0
     if action == 'check':
         cfg = settings.config(root)
-        harness.environment(paths, cfg['pass_env'])
+        harness.environment(paths)
         for work in cfg['projects'].values():
             settings.workspace(paths, work)
         destination = delivery.wake_target(root, cfg)
@@ -239,9 +240,12 @@ def dispatch(args, paths, db, stopping):
 
 
 def run(argv):
-    parser = argparse.ArgumentParser(prog='habitat', description=__doc__,
-                                     epilog='Set HABITAT_HOME for standalone scheduling, or YONDER_HOME '
-                                            'for guild integration. See references/setup.md.')
+    if argv[:1] == ['--self-entry'] and len(argv) >= 2:
+        argv = homes.self_command(argv[1], argv[2:])
+    parser = argparse.ArgumentParser(prog='habitat', description=__doc__, allow_abbrev=False)
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument('--home', help='absolute resident home')
+    target.add_argument('--member', help='absolute single-member directory for dedicated Yonder delivery')
     subs = parser.add_subparsers(dest='action', required=True)
     homes.commands(subs)
     life.commands(subs)
@@ -261,6 +265,8 @@ def run(argv):
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'listen':
             sub.add_argument('--signal', help='host-approved signal in this resident’s home')
+        if name in ('identity', 'init'):
+            sub.add_argument('--port', type=int, help='override the member loopback port')
         if name == 'init':
             sub.add_argument('--workspace', help='authorized absolute directory; default: home')
             sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
@@ -268,35 +274,49 @@ def run(argv):
     os.umask(0o077)
     if os.name != 'posix':
         parser.error('resident needs a POSIX host (e.g. Linux)')
-    if args.action in ('settle', 'residents', 'sessions', 'visit'):
+    if args.action in ('settle', 'residents', 'visit') or (args.action == 'sessions' and args.name is not None):
+        if args.home is not None or args.member is not None:
+            parser.error('named commands do not accept a second home')
         return homes.run(args)
-    paths = Paths.environment()
+    paths = Paths.select(args)
+    if args.action == 'install':
+        if paths.guild:
+            parser.error('install requires --home')
+        homes.install(paths.home)
+        return 0
+    if args.action == 'sessions':
+        homes.check(paths.home)
+        return homes.sessions(paths.home, args.session)
     if not paths.guild and args.action in ('identity', 'probe'):
         parser.error('this action needs a Yonder identity')
     settings.private(paths.home, directory=True)
     root = paths.home / 'resident'
     if args.action in ('identity', 'probe'):
-        extra = ['YONDER_PORT'] if 'YONDER_PORT' in os.environ else []
         if args.action == 'identity':
-            me = harness.query(paths, extra, 'me')
+            me = harness.query(paths, args.port, 'me')
             print(f"node {me['node_id']}\nowner {me['guild_id']}:{me['member_id']}")
             return 0
+        port = None
         if root.exists():
             settings.private(root, directory=True)
             cfg = settings.config(root)
-            extra = cfg['pass_env']
-            harness.verify_owner(paths, cfg['owner'], extra)
-        reasons = policy.wake_reasons(harness.query(paths, extra, 'attention'))
+            port = cfg['port']
+            harness.verify_owner(paths, cfg['owner'], port)
+        reasons = policy.wake_reasons(harness.query(paths, port, 'attention'))
         print(json.dumps({'wake': True, 'reasons': reasons} if reasons else False, ensure_ascii=False))
         return 0
     if not hasattr(os, 'waitid') or not hasattr(os, 'WNOWAIT'):
         parser.error('resident needs waitid with WNOWAIT (e.g. Linux)')
     if args.action == 'init':
         if (not paths.guild and args.owner is not None) or (paths.guild and not args.owner):
-            parser.error('use HABITAT_HOME alone, or a Yonder member with --owner from habitat identity')
-        init(paths, args.owner or 'standalone', args.workspace)
+            parser.error('use --home alone, or --member with --owner from habitat identity')
+        init(paths, args.owner or 'standalone', args.workspace, args.port)
         return 0
     settings.private(root, directory=True)
+    if (not paths.guild and args.action == 'self' and args.choice == 'conditions'
+            and not os.path.lexists(root / 'clock.db') and not os.path.lexists(root / 'resident.toml')):
+        print(json.dumps({'clock': None}))
+        return 0
     stopped = False
 
     def stop(*_):
