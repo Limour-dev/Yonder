@@ -16,7 +16,11 @@ class Form:
     flags: tuple = ()
 
     def matches(self, kind, flags):
-        return (not self.kinds or bool(kind) and kind in self.kinds) and all(f in flags for f in self.flags)
+        return (not self.kinds or bool(kind) and kind in self.kinds) and flags.issuperset(self.flags)
+
+    @property
+    def specificity(self):
+        return len(self.flags), bool(self.kinds)
 
 
 FORMS = {
@@ -80,6 +84,9 @@ def kind_of_ref(value):
     return match[1] if match else ''
 
 
+DECISIONS = {'accept': 'accept', 'decline': 'decline', 'return': 'return', 'withdraw offer': 'withdraw'}
+
+
 def form(action):
     return FORMS.get(action) or Form(action)
 
@@ -93,16 +100,18 @@ def route(parser, argv):
     if CODE.fullmatch(argv[0]):
         argv = ['read', *argv]
     head, *args = argv
-    if args and (forms(parser.pages, head + ' ' + args[0]) or (head == 'withdraw' and args[0] == 'offer')):
-        head += ' ' + args.pop(0)
     if head in ('help', 'relay'):
         return argv
+    if args:
+        phrase = head + ' ' + args[0]
+        if phrase in DECISIONS or forms(parser.pages, phrase):
+            head, args = phrase, args[1:]
     if args in (['--help'], ['-h']):
         return ['help', *head.split()]
-    if head in ('accept', 'decline', 'return', 'withdraw offer'):
+    if head in DECISIONS:
         if not args or kind_of_ref(args[0]) != 'X':
             parser.error('请从 list offers ⟬G1⟭ 或空间名单中选择邀请。')
-        return ['decide-space', args[0], head.split()[0], *args[1:]]
+        return ['decide-space', args[0], DECISIONS[head], *args[1:]]
     prefix = args[:args.index('--')] if '--' in args else args
     flags = {s.partition('=')[0] for s in prefix if s.startswith('--')}
     kind = kind_of_ref(args[0]) if args else ''
@@ -119,10 +128,18 @@ def route(parser, argv):
             parser.error('请用 list messages ⟬R2⟭ --unread。')
     if head == 'send' and kind == 'G' and '--public' not in flags:
         parser.error('全公会可见。确认要公开请用 send ⟬G1⟭ --public。')
-    candidates = [name for name in forms(parser.pages, head) if form(name).matches(kind, flags) and name != 'read']
+    actions = forms(parser.pages, head)
+    candidates = [name for name in actions if name != 'read' and form(name).matches(kind, flags)]
     if not candidates:
         if head == 'send' and not kind:
-            return ['send', *args]  # Report missing arguments and option values at the send page.
-        parser.error('请核对动作、宾语和目标短码。用 yonder help 动作 查看用法。')
-    action = max(candidates, key=lambda name: (len(form(name).flags), bool(form(name).kinds)))
-    return [action, *args]
+            return ['send', *args]  # The destination parser diagnoses missing option values.
+        if actions:
+            parser.error(f'请核对目标短码和必填选项。用 yonder help {head} 查看用法。')
+        parser.error('请核对动作和宾语。用 yonder help map 查看各处用法。')
+    # A selector refines a less specific form. Incomparable refinements are
+    # conflicting requests, not a choice to be decided by registration order.
+    best = max(form(name).specificity for name in candidates)
+    matches = [name for name in candidates if form(name).specificity == best]
+    if len(matches) != 1:
+        parser.error(f'筛选条件冲突。请用 yonder help {head} 核对可用的组合。')
+    return [matches[0], *args]

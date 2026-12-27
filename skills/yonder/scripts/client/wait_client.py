@@ -10,7 +10,7 @@ from time import monotonic, sleep
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
 from .cli_refs import TypedRefs
-from .common import digest, encode, unique_fields, valid_id
+from .common import digest, encode, hex_id, unique_fields, valid_id
 from .transport import TransportError, encrypted_request, request
 
 CACHE_ERROR = {'error': 'wait_cache_unavailable', 'hint': '检查本地私有目录权限和空间；用 list chats 核对未读，不要重置'}
@@ -590,21 +590,30 @@ def recovery(result, data, origin, current, *, skill):
     if result.get('error') not in ('cursor_lost', 'wait_cache_damaged', 'source_changed'):
         return result
     try:
-        data = References(origin or current()).shorten(data)
+        pair = origin or current()
+        data = References(pair).shorten(dict(data, guild_id=hex_id(pair[1])) if skill else data)
     except (OSError, ValueError, TransportError):
-        pass  # Preserve the original diagnosis when the guild is unreachable.
-    checks, options = ['me'], []
+        return result
+    if skill and not data['guild_id'].startswith('⟬'):
+        return result  # No usable local addresses; don't propose a reset with raw IDs.
+    guild = ' ' + data['guild_id'] if skill else ''
+    checks, options = ['me' + guild], []
     if data['public']:
-        checks.append('messages')
-        options.append('--public')
-    for field, command in [('room', 'messages'), ('space', 'space')]:
+        checks.append('list messages' + guild if skill else 'messages')
+    for field, command in [('room', 'list messages' if skill else 'messages'), ('space', 'read' if skill else 'space')]:
         if field == 'room' and reads_rooms(data):
             continue  # A mixed wait has no room notification position to reset.
         for ref in data[field + '_ids']:
             checks.append(f'{command} {ref}')
             options.append(ref if skill else f'--{field} {ref}')
             if field == 'room':
-                checks.append(f'unread {ref} --peek')
+                checks.append(f'read {ref} --unread' if skill else f'unread {ref} --peek')
+            elif skill:
+                checks.append(f'list messages {ref}')
+    if data['public']:
+        if skill and not options:
+            options.append(data['guild_id'])
+        options.append('--public')
     if data.get('reply_to_id'):
         options.append('--reply-to ' + data['reply_to_id'])
     return result | dict(hint='可能漏通知。核对：' + '；'.join(checks) + '。仅确认已处理后才放弃旧通知（不清未读）：wait '

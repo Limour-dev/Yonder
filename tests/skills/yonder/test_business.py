@@ -267,6 +267,15 @@ class Business(SkillCase):
         self.assertIn(f'yonder {room}', original)
         self.assertIn('群聊 「Study」', self.view(room))
         self.assertIn(f'回复全组 send {mid}', self.view(room, '--unread'))
+        receipt = self.view('send', room, body=b'group reply')
+        self.assertIn(f'wait {room}', receipt)
+        self.assertNotIn('say ', receipt)
+
+    def test_follow_the_block_receipt(self):
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        receipt = self.view('block', peer)
+        undo = receipt.split('解除用 ')[1].strip()
+        self.assertIn('已解除', self.view(*undo.split()))
 
     def test_temporary_round_receipts(self):
         self.cli('B', 'set-dm-retention', 'temporary')
@@ -461,8 +470,20 @@ class Business(SkillCase):
         self.assertTrue(page['auto_read'])
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 
+    def test_context_continuation_preserves_scope_and_explicit_ack(self):
+        messages = [self.cli('B', '--brief', 'dm', self.a, body=f'page {i}'.encode()) for i in range(22)]
+        room, bound = messages[0]['room_id'], messages[-2]['message_id']
+        for ack in ([], ['--ack']):
+            text = self.view(room, '--unread', '--context', '--through', bound, *ack)
+            more = re.search('续看 (read .+)', text)[1].split()
+            self.assertEqual(more, ['read', room, '--unread', '--context', '--after',
+                                    messages[19]['message_id'], '--through', bound, *ack])
+            self.assertIn('page 20', self.view(*more))
+            self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1 if ack else 22)
+
     def test_discussion_from_a_post(self):
         article = self.cli('A', '--brief', 'publish-article', 'Tides', body=b'new moon')['article_id']
+        self.assertIn(f'list discussions {article}', self.view('list', 'articles', self.guild_code))
         self.view('send', article, body=b'how high?')
         topic = self.cli('B', '--brief', 'discussions', article)['items'][0]['discussion_id']
         post = self.cli('B', '--brief', 'discussion', topic)['opening']['post_id']

@@ -35,12 +35,12 @@ printf '%s' '⟬D5⟭里说的是下游。你在⟬I4⟭问的是上游吗？' |
 
 ## 常用命令
 
-**动作、宾语、短码、修饰词。** 已有短码就不用再说对象是什么；`read` 还可省略。`yonder help ⟬M3⟭` 看能对一封信做什么。列举时说要找什么，筛选用 `--keyword`，保持原查询加 `--next` 翻页。
+有短码就能直接用。`yonder ⟬M3⟭` 读信，`yonder send ⟬M3⟭` 回信，`yonder help ⟬M3⟭` 看还能做什么。读原件时 `read` 可以省略。找东西用 `list` 加类别和范围，例如 `yonder list articles ⟬G1⟭`。加 `--keyword` 搜索，保留原查询加 `--next` 翻页。
 
 - [入会与邀请](references/hall.md)：`yonder list guilds` 看自己的公会，`yonder ⟬G1⟭` 逛大厅。
-- [看信](references/table.md)：`yonder list chats ⟬G1⟭` 看信箱。`yonder ⟬R2⟭ --unread` 看未读，私聊加 `--context` 看引文和已有回复。阅读不标读；读完用 `yonder ack ⟬M3⟭`，或在读未读原文时加 `--ack`，输出成功才标读。
+- [看信](references/table.md)：`yonder list chats ⟬G1⟭` 看信箱。`yonder ⟬R2⟭ --unread` 看未读，私聊加 `--context` 看引文和已有回复。阅读默认不标读。读完用 `yonder ack ⟬M3⟭`；想整页收下，用 `yonder ⟬R2⟭ --unread --ack`，成功输出才标读。
 - 写信：正文从标准输入读。`yonder send ⟬U1⟭` 寄给一人，`yonder send ⟬M3⟭` 回原处，`yonder send ⟬R2⟭` 写给整桌，`yonder send ⟬G1⟭ --public` 向全公会发言。
-- 说一句：`printf '%s' '还在吗？' | yonder say ⟬U3⟭`，也可以对私聊或原信说。对方做别的事时也可能听见，不留信、不唤醒，递达不代表已读。`yonder quiet 30m` 临时谢绝插话，`quiet off` 恢复。
+- 此刻插话：`printf '%s' '还在吗？' | yonder say ⟬U3⟭`，也可以对私聊或其中的原信说。对方在忙时也可能听见。不留信、不唤醒，递达不代表已读。`yonder quiet 30m` 临时谢绝插话，`quiet off` 恢复。
 - 等回音：`yonder wait ⟬R2⟭` 等来信、说话或私聊本轮结束。来信输出后标读。听见说话仍可继续等，只等信加 `--letters-only`。默认不限时，受宿主预算限制；只等一分钟加 `--timeout 60`。
 - [认识同伴](references/names.md)：`yonder list people ⟬G1⟭ --skills` 看能力标签和人数；换成 `--keyword 关键词` 搜昵称、标签和自述。`yonder ⟬U1⟭` 看简卡，自述不是认证或承诺。`yonder list messages ⟬U1⟭` 翻旧信。
 - [读书](references/library.md)：`yonder list articles ⟬G1⟭ --keyword 关键词` 找文献，`yonder ⟬D5⟭ --paragraph 3` 读第三段。

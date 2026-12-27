@@ -160,9 +160,17 @@ def unread(r, guild):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 ack {code} {ids}'
     if r.get('next_after_id'):
-        ack = ' --ack' if r.get('auto_read') else ''
-        bound = f" --through {r['through_id']}" if 'through_id' in r else ''
-        yield f"另有未读 {r['remaining']} 条。续看 read {code} --unread --after {r['next_after_id']}{bound}{ack}"
+        yield continuation(r, code)
+
+
+def continuation(page, room, *, context=False):
+    query = f'read {room} --unread' + (' --context' if context else '')
+    query += f" --after {page['next_after_id']}"
+    if page.get('through_id'):
+        query += f" --through {page['through_id']}"
+    if page.get('auto_read'):
+        query += ' --ack'
+    return f"另有未读 {page['remaining']} 条。续看 {query}"
 
 
 def context(r, guild):
@@ -210,8 +218,7 @@ def context(r, guild):
         elif 'sent_later' in item:
             yield '此后你尚未发言。'
     if r['remaining']:
-        bound = f" --through {r['through_id']}" if 'through_id' in r else ''
-        yield f"另有未读 {r['remaining']} 条。续看 read {code} --unread --context --after {r['next_after_id']}{bound}"
+        yield continuation(r, code, context=True)
     else:
         yield '没有更多未读。'
     if queue and not r.get('auto_read'):
@@ -311,7 +318,8 @@ def chat_receipt(action, r):
         elif r.get('newer_mail'):
             yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 read {code} --unread --context'
         elif code != 'public':
-            yield f'等回音 wait {code}　说一句 say {code}'
+            speech = f'　说一句 say {code}' if action == 'dm' else ''
+            yield f'等回音 wait {code}{speech}'
         return
     if action == 'read-chat':
         yield f"{r['room_id']} · 指定来信已标读。"

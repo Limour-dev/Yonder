@@ -202,6 +202,14 @@ class Waiting(SerialClientCase):
         self.cli('C', 'send', self.room, body=b'still pending')
         for _ in range(2):
             self.cli('B', *args, '--events-only', error='cursor_lost')
+        room = self.cli('B', '--brief', 'inbox')['items'][0]['room_id']
+        failed = subprocess.run(self.skill('wait', room, '--events-only', '--timeout', '0'),
+                                cwd=self.root, capture_output=True)
+        self.assertNotEqual(failed.returncode, 0)
+        hint = failed.stderr.decode()
+        self.assertIn(f'list messages {room}', hint)
+        self.assertIn(f'read {room} --unread', hint)
+        self.assertIn(f'wait {room} --reset --timeout 0', hint)
         self.assertEqual(self.cli('B', *args)['events'][0]['mail']['items'][0]['body'], 'still pending')
         self.cli('B', *args, '--reset')
         self.assertFalse(self.cli('B', *args, '--events-only')['events'])

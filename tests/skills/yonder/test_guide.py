@@ -67,6 +67,7 @@ class Guide(unittest.TestCase):
             'list messages ⟬R2⟭ --keyword --literal-text': None,
             'list discussions ⟬G1⟭ --keyword=--unread': 'search-discussions',
             'list discussions ⟬G1⟭ --unread': 'discussion-updates', 'list posts ⟬C1⟭ --unread': 'discussion-unread',
+            'list discussions ⟬G1⟭ --unread --keyword moon': None,
             'block ⟬U1⟭ --off': 'unblock', 'watch ⟬X2⟭ --off': 'drop-discussion-watch',
             'watch ⟬D1⟭': 'watch-article', 'watch ⟬C1⟭': 'watch-discussion',
             'send ⟬U1⟭ --live': None, 'send ⟬G1⟭ -- --public': None, 'send ⟬M3⟭ ⟬U1⟭': None,
@@ -81,6 +82,23 @@ class Guide(unittest.TestCase):
                     args = self.guide.parse_args(command.split())
                     self.assertEqual(args.action, operation)
                     self.assertNotIn('selectors', vars(args))
+
+    def test_help_follows_the_object_not_only_overloaded_verbs(self):
+        for code, actions in {'⟬G9⟭': ('list chats', 'list people', 'list articles', 'list issues'),
+                              '⟬S9⟭': ('list issues', 'list messages', 'list drafts', 'wait'),
+                              '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
+                              '⟬R9⟭': ('wait', 'list messages', 'send'),
+                              '⟬I9⟭': ('list comments', 'list promises'),
+                              '⟬D9⟭': ('list discussions', 'watch')}.items():
+            page = self.guide.visit(code)
+            for action in actions:
+                command = f'{action} {code}'
+                self.assertIn('  yonder ' + command, page.splitlines())
+                self.guide.parse_args(command.split())
+        self.assertIn('yonder wait ⟬G9⟭ --public', self.guide.visit('⟬G9⟭'))
+        self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
+        self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
+        self.assertIn('help table', self.guide.find('messages'))
 
     def test_option_notes_belong_to_live_commands(self):
         for flag, note in NOTES.items():

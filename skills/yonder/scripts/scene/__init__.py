@@ -435,7 +435,7 @@ def lines(action, r):
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):
-        yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 unblock {r['member_id']}" if r['blocked']
+        yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 block {r['member_id']} --off" if r['blocked']
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages', 'space-message'):

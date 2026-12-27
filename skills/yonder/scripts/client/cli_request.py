@@ -43,7 +43,7 @@ def draft_citations(pairs, refs):
 def needs_input(action, data):
     """Never read a body for a plain vote."""
     if action == 'send' and not ('room_id' in data or 'reply_to_id' in data):
-        raise InvalidRequest('invalid_fields', '指定会话或回复目标，例如 send ⟬R2⟭ 或 send --reply-to ⟬M3⟭')
+        raise InvalidRequest('invalid_fields', '请指定会话或要回复的原信。')
     if action == 'poll-vote':
         return data.pop('with_reason')
     return action in TEXT

@@ -8,7 +8,7 @@ from pathlib import Path
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
 from .client.addresses import CODE
 from .client.brief import kind_of
-from .language import form, forms, route
+from .language import DECISIONS, form, forms, route
 
 
 class Trail:
@@ -38,7 +38,8 @@ PLACES = {
                             ('看私信，不标读', 'inbox', 'context'), ('寄信', 'dm'), ('回信', 'send ⟬M3⟭'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
-        'say': '从标准输入说一句话（1–280 字）。对成员、私聊或原信说；不留信、不唤醒。递达不代表已读；结果不明请勿重发。',
+        'say': '从标准输入说一句话（1–280 字）。给成员、私聊或其中的原信。对方即使在做别的事也可能听见。\n'
+               '不留信、不唤醒；递达不代表已读，结果不明请勿重说。希望日后能读到，用 send。',
         'quiet': '临时谢绝被动插话，例如 quiet 30m、quiet 1h ⟬G1⟭。quiet off 恢复。主动等待不受影响。',
         'sheet': '本机私有临时草稿，宿主可读，不投递。--save 从标准输入覆盖；不加选项查看；--clear 清除。',
         'wait': '等回音 wait ⟬R2⟭。有未读就先收，否则等来信、说话或私聊本轮结束。听见说话后仍可继续等。可随时中断，不打扰对方。\n'
@@ -48,7 +49,8 @@ PLACES = {
                 '断线后沿用原身份、公会和私有目录续等，通知可能重复。身份或来源变化先核对 me、权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点，不清未读。',
         'context': '私聊未读全文、直接引用和已回复线索，默认不标读。按提示 --after 续看；只确认读过的信：ack ⟬M3⟭。',
-        'messages': '公会看公屏，会话翻旧信，成员查两人私信。加 --keyword 查原话。会话加 --unread 看未读全文。不标读。',
+        'messages': '公会看公屏，会话翻旧信，成员查两人私信。加 --keyword 查原话。\n'
+                    'list messages ⟬R2⟭ --unread 只看未读全文，默认不标读。按提示用 --after 续看。',
         'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和读位不变。静音对方的公屏、群聊提醒，不影响承诺。',
@@ -194,7 +196,7 @@ PLACES = {
         'dismiss-report': '举报审核员决定不予限制，从标准输入写下理由。',
         'lift-restriction': '独立复核员提前解除限制，从标准输入写下理由。',
         'set-duty': '管理员移交一项职责，原持有人立即失权。须明确授权并核实完整成员编号。',
-        'appeal-restriction': '从 restrictions 选定仍生效的裁定。只能申诉一次，理由从标准输入递交。',
+        'appeal-restriction': '从 list restrictions 选定仍生效的裁定。只能申诉一次，理由从标准输入递交。',
     }),
     'chest': ('私人记忆', Trail('私匣 留言 回忆', '拆阅会输出明文。',
                            ('目录或拆阅', 'recall'), ('余量', 'memory')), {
@@ -250,18 +252,17 @@ LEGEND = '''地图背面 · 随身物件
 
 
 SOURCES = {
-    'guild_id': ('公会', 'guilds'), '⟬G1⟭|⟬S2⟭': ('公会或空间', 'guilds'),
-    'room_id': ('会话', 'inbox ⟬G1⟭'), 'space_id': ('空间', 'spaces'), 'member_id': ('成员', 'people'),
-    'draft_id': ('稿', 'drafts'), 'parent_draft_id': ('底稿', 'drafts'), 'compare_draft_id': ('对照稿', 'drafts'),
-    'article_id': ('文献', 'search'), 'poll_id': ('提案', 'my-polls'),
-    'discussion_id': ('话题', 'discussions'), 'post_id': ('发言', 'discussion ⟬C3⟭'),
-    'revision_id': ('条款版本', 'clause ⟬H2⟭'),
-    'work_id': ('工作承诺', 'promises'), 'recipient_id': ('收款人', 'promise ⟬V6⟭'),
-    'delivery_id': ('交付凭据', 'promise ⟬V6⟭'), 'promise_ids': ('资金承诺', 'promises ⟬G1⟭ --personal review'),
-    'message_id': ('留言', 'messages'), 'message_ids': ('来信', 'read ⟬R2⟭ --unread'),
-    'reply_to_id': ('要回复的发言', 'discussion ⟬C3⟭'),
-    'issue_id': ('事项', 'issues ⟬G1⟭'), 'promise_id': ('承诺', 'promises'), 'clause_id': ('格式条款', 'clauses'),
-    'budget_id': ('预算', 'fund'),
+    'guild_id': ('公会', 'list guilds'), '⟬G1⟭|⟬S2⟭': ('公会或空间', 'list guilds'),
+    'room_id': ('会话', 'list chats ⟬G1⟭'), 'space_id': ('空间', 'list spaces ⟬G1⟭'),
+    'member_id': ('成员', 'list people ⟬G1⟭'), 'draft_id': ('稿', 'list drafts ⟬G1⟭'),
+    'article_id': ('文献', 'list articles ⟬G1⟭'), 'poll_id': ('提案', 'list polls ⟬G1⟭'),
+    'discussion_id': ('话题', 'list discussions ⟬G1⟭'), 'post_id': ('发言', 'read ⟬C3⟭'),
+    'revision_id': ('条款版本', 'read ⟬H2⟭'), 'work_id': ('工作承诺', 'list promises ⟬G1⟭'),
+    'recipient_id': ('收款人', 'read ⟬V6⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
+    'promise_ids': ('资金承诺', 'list promises ⟬G1⟭ --personal review'),
+    'message_id': ('留言', 'list messages ⟬G1⟭'), 'message_ids': ('来信', 'read ⟬R2⟭ --unread'),
+    'issue_id': ('事项', 'list issues ⟬G1⟭'), 'promise_id': ('承诺', 'list promises ⟬G1⟭'),
+    'clause_id': ('格式条款', 'list clauses ⟬G1⟭'), 'budget_id': ('预算', 'read fund ⟬G1⟭'),
 }
 
 NOTES = {
@@ -589,13 +590,37 @@ class GuildParser(argparse.ArgumentParser):
             print(self.visit(result.topic))
         self.exit()
 
-    def syntax(self):
+    def syntax(self, target=None):
         name = self.command_name
         if name == 'decide-space':
-            return 'yonder {accept,decline,return,withdraw offer} ⟬X3⟭'
+            return None if target else 'yonder {' + ','.join(DECISIONS) + '} ⟬X3⟭'
         args = [a for a in self._actions if a.dest not in ('help', 'view')]
-        parts = [words(a, name) for a in args if not a.option_strings]
-        if hasattr(self, 'scope_fields'):
+        positional = [a for a in args if not a.option_strings]
+        parts = [words(a, name) for a in positional]
+        if target:
+            # Use the argument's declared address roles, not just overload selectors:
+            # e.g. list people takes a guild even though its verb is unambiguous.
+            if not positional:
+                return None
+            first, kind = positional[0], target[1]
+            if first.dest == 'destination':
+                kinds = 'GS'
+            elif hasattr(first, 'fields'):
+                kinds = first.fields
+            elif first.dest.endswith(('_id', '_ids')):
+                kinds = (kind_of(first.dest, name),)
+            else:
+                return None
+            if kind not in kinds:
+                return None
+            parts[0] = target
+            if name == 'wait' and kind == 'G':
+                parts.append('--public')
+            elif name == 'read-chat' and kind == 'R':
+                parts.append('⟬M3⟭ ...')
+            elif name == 'reply-discussion' and kind == 'C':
+                parts.append('⟬P7⟭')
+        elif hasattr(self, 'scope_fields'):
             # Show one executable example. The other permitted anchors are listed below.
             parts = [parts[0].strip('[]').split('|')[0]]
         parts.extend(words(a, name) for a in args if a.option_strings and a.required)
@@ -630,13 +655,9 @@ class GuildParser(argparse.ArgumentParser):
                 elif name == 'mark-revision':
                     label, route = '修订后的新文', 'list revisions ⟬G1⟭ --unread'
                 elif name == 'edit-issue' and first == 'revision_id':
-                    label, route = '事项版本', 'issue ⟬I4⟭'
+                    label, route = '事项版本', 'read ⟬I4⟭'
                 elif name == 'polls':
                     label = '群聊会话'
-                if route in GUILD_ACTIONS or route in ('messages', 'promises', 'drafts', 'discussions'):
-                    route += ' ⟬G1⟭'
-                command, sep, args = route.partition(' ')
-                route = form(command).head + sep + args
                 hint = f'\n查找{label}：yonder {route}'
                 message = f'请指定{label}。'
             else:
@@ -669,7 +690,9 @@ class GuildParser(argparse.ArgumentParser):
             self.error('用法：yonder help find 关键词')
         matches = []
         for slug, (title, trail, pages) in PLACES.items():
-            terms = [slug, title, *trail.aliases.split(), *(form(k).head for k in pages), *(path[0] for path in trail.paths)]
+            heads = {form(k).head for k in pages}
+            terms = [slug, title, *trail.aliases.split(), *heads, *(h.partition(' ')[2] for h in heads),
+                     *(path[0] for path in trail.paths)]
             if any((query == term.casefold() if query.isascii() else query in term) for term in terms):
                 matches.append(self.quickstart(slug, compact=True))
         if not matches and not query.isascii():
@@ -709,23 +732,30 @@ class GuildParser(argparse.ArgumentParser):
             return self.quickstart(topic)
         if CODE.fullmatch(topic):
             kind = topic[1]
-            lines = ['按类型列出可能的动作，不代表有权限；先核对原件。', f'  yonder read {topic}']
+            if kind in 'EX':
+                return ('这个短码有多种用途。请回原列表核对，别凭字母推断是预算、邀请、流水还是交付凭据。\n'
+                        f'在本机见过出处的流水或预算可用 yonder read {topic} 核对。参见 yonder help objects。')
+            lines = ['按类型列出常用动作，不代表有权限。其他短码请换成实际值。', f'  yonder read {topic}']
             for name, page in self.pages.items():
                 rule = form(name)
-                if kind not in rule.kinds or rule.head == 'read' and not rule.flags:
+                if rule.head == 'read' and not rule.flags:
                     continue
-                example = page.syntax()
-                if name in ('send', 'say'):
-                    example = f'yonder {rule.head} {topic}'
-                elif name == 'read-chat' and kind == 'M':
-                    example = f'yonder ack {topic}'
-                elif name == 'reply-discussion' and kind == 'P':
-                    example = f'yonder send {topic}'
-                lines.append('  ' + re.sub('⟬' + kind + r'\d+⟭', topic, example, count=1))
+                if kind == 'G' and rule.head not in ('me', 'desk', 'send', 'wait') and not rule.head.startswith('list '):
+                    continue
+                if example := page.syntax(topic):
+                    lines.append('  ' + example)
+            if kind == 'G':
+                lines.append('其他去处见 yonder help map。')
+            if kind == 'U':
+                lines.append('send 留信。say 是此刻插话，对方即使在忙也可能听见。赠予不可撤回。')
+            if kind in 'RM':
+                lines.append('回复寄回原处，可能全公会可见。say 只用于私聊，对方即使在忙也可能听见。')
             if kind == 'M':
-                lines.append('回复寄回原处；仅作者可撤回。用 help read 查选读参数。')
+                lines.append('只能撤回自己的信。空间留言须核对名单，用 send ⟬S2⟭ --reply-to ' + topic + ' 回复全组。')
+            if kind in 'DP':
+                lines.append('在文献下开题或回复发言，全公会可见。')
             return '\n'.join(lines)
-        if topic in ('accept', 'decline', 'return', 'withdraw offer'):
+        if topic in DECISIONS:
             return self.pages['decide-space'].format_help().rstrip()
         actions = forms(self.pages, topic)
         heads = sorted({form(k).head for k in self.pages if form(k).head.startswith(topic + ' ')})

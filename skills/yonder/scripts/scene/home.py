@@ -108,7 +108,7 @@ def library(action, r):
             yield '    游客可读' if item['guest_readable'] else '    仅公会'
         if 'discussion_count' in item:
             recent = '　最近 ' + when(item['last_discussion_at']) if item.get('last_discussion_at') else ''
-            yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　discussions {ref}"
+            yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　list discussions {ref}"
         if 'paragraph_count' in item:
             scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
             yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
