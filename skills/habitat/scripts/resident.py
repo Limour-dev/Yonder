@@ -105,7 +105,7 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         plan = checked_plan(db, row, cfg, now, decision, reasons)
     if plan.action != 'wake':
         return plan.action
-    destination = delivery.select(root, cfg['wake_session'], cfg['wake_mode'])
+    destination = delivery.wake_target(root, cfg)
     work = harness.wake_directory(paths, cfg)
     decision = destination.probe(db, cancelled, row['result'], work)
     if decision != 'ready':
@@ -127,10 +127,13 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'
-    if (delivery.select(root, cfg['wake_session'], cfg['wake_mode']) != destination
+    if (delivery.wake_target(root, cfg) != destination
             or harness.wake_directory(paths, cfg) != work):
         return 'idle'
     message = harness.wake_prompt(paths, plan.trigger)
+    if handoff := cfg.get('handoff'):
+        note = json.dumps(handoff['file'], ensure_ascii=False)
+        message += f'\n这是你为自己开启的新会话。交接笔记在家中，相对路径为 {note}。'
     charge = policy.charge(row, cfg, now)
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
@@ -141,7 +144,7 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
                               result=1, exit_code=NULL, early=0 WHERE paused=0''', charge)
         if claimed.rowcount:
-            life.consume(db, selected, now)
+            life.consume(db, selected, cfg, now)
             if snapshot.get('signal') or life.get(db, 'last_signal'):
                 life.put(db, 'last_signal', snapshot.get('signal'))
         if claimed.rowcount and event:
@@ -196,6 +199,7 @@ def dispatch(args, paths, db, stopping):
         row, cfg = life.effective(clock.state(db), host, life.choices(db))
         timing = life.timing(row, cfg, int(time.time()))
         print(json.dumps(dict(row, due=timing['timer'], host_interval=host['interval'], **timing,
+                              wake_model=cfg['wake_model'], handoff_pending=bool(cfg.get('handoff')),
                               wake_check_enabled=bool(cfg['wake_check']),
                               wake_event_rules=len(cfg['wake_events']) + sum(
                                   len(s['events']) for s in cfg['signals'].values()))))
@@ -205,7 +209,7 @@ def dispatch(args, paths, db, stopping):
         harness.environment(paths, cfg['pass_env'])
         for work in cfg['projects'].values():
             settings.workspace(paths, work)
-        destination = delivery.select(root, cfg['wake_session'], cfg['wake_mode'])
+        destination = delivery.wake_target(root, cfg)
         harness.wake_directory(paths, cfg)
         harness.wake_prompt(paths, '')
         if cfg['wake_check']:

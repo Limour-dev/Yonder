@@ -24,12 +24,15 @@ class Destination(NamedTuple):
     target: str
     session: str | None
     mode: str
+    model: dict | None
 
     def _options(self, action, *, cwd, prompt=None):
         # Keep messages, session IDs and one-time receipts off the command line.
         env = {'HABITAT_CONFIG_DIR': str(self.config_dir)}
         if self.session is not None:
             env['HABITAT_SESSION'] = self.session
+        if self.model is not None:
+            env['HABITAT_MODEL'] = json.dumps(self.model)
         if prompt is not None:
             env['HABITAT_PROMPT'] = prompt
         return dict(args=[sys.executable, '-I', '-B', WORKER, action, self.name, self.target, self.mode],
@@ -70,8 +73,15 @@ class Destination(NamedTuple):
         raise ValueError('uncertain visit; check the backend before trying again')
 
 
-def select(config_dir, session=None, mode='prompt'):
+def wake_target(config_dir, cfg):
+    model = cfg['models'].get(cfg['wake_model'])
+    return select(config_dir, cfg['wake_session'], cfg['wake_mode'], model=model)
+
+
+def select(config_dir, session=None, mode='prompt', *, model=None):
     check_route(session, mode)
+    if session is not None and model is not None:
+        raise ValueError('model selection requires a new session')
     path = config_dir / 'backend'
     try:
         private(path)
@@ -86,4 +96,4 @@ def select(config_dir, session=None, mode='prompt'):
     target = BACKENDS[name](config_dir).target
     if not isinstance(target, str) or '\0' in target:
         raise ValueError('invalid delivery target')
-    return Destination(config_dir, name, target, session, mode)
+    return Destination(config_dir, name, target, session, mode, model)

@@ -21,6 +21,7 @@ def commands(subs):
     visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
     visit.add_argument('--session', help='existing session ID; read a message from stdin instead of opening a session')
     visit.add_argument('--mode', choices=MODES, default='prompt', help='delivery to an existing session')
+    visit.add_argument('--model', help='named model from resident.toml for this new session only')
 
 
 def local_name(name):
@@ -84,7 +85,12 @@ def sessions(home, session):
 
 def visit(paths, args):
     root = paths.home / 'resident'
-    destination = delivery.select(root, args.session, args.mode)
+    model = None
+    if args.model is not None:
+        model = settings.config(root)['models'].get(args.model)
+        if model is None:
+            raise ValueError('choose a model from resident.toml')
+    destination = delivery.select(root, args.session, args.mode, model=model)
     if args.session is None:
         message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
     else:

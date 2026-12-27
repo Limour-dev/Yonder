@@ -20,6 +20,13 @@ def check_route(sid, mode):
 
 
 @dataclass(frozen=True)
+class Model:
+    provider: str
+    id: str
+    thinking: str | None = None
+
+
+@dataclass(frozen=True)
 class Session:
     id: str
     cwd: str
@@ -40,7 +47,7 @@ class SessionBackend(Protocol):
     def get_session(self, session_id: str) -> Session: ...
 
     # Submit exactly once; return on acceptance and raise on uncertainty.
-    def create(self, cwd: Path, message: str) -> str: ...
+    def create(self, cwd: Path, message: str, *, model: Model | None = None) -> str: ...
     def prompt(self, session_id: str, message: str) -> None: ...
     def steer(self, session_id: str, message: str) -> None: ...
     def follow_up(self, session_id: str, message: str) -> None: ...

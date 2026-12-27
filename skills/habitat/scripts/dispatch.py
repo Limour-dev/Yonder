@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.backends import MODES, session_id
+from scripts.backends import MODES, Model, session_id
 from scripts.residency.delivery import BACKENDS
 
 
@@ -30,6 +30,8 @@ def main(action, name, target, mode):
     config_dir = Path(os.environ.pop('HABITAT_CONFIG_DIR'))
     sid = os.environ.pop('HABITAT_SESSION', None)
     message = os.environ.pop('HABITAT_PROMPT', None)
+    profile = os.environ.pop('HABITAT_MODEL', None)
+    model = Model(**json.loads(profile)) if profile else None
     backend = BACKENDS[name](config_dir)
     if backend.target != target or mode not in MODES:
         raise ValueError('invalid or changed destination')
@@ -58,7 +60,7 @@ def main(action, name, target, mode):
     if action == 'visit':
         message = sys.stdin.buffer.read().decode('utf8')
     if sid is None:
-        sid = session_id(backend.create(cwd, message))
+        sid = session_id(backend.create(cwd, message, model=model))
     else:
         send = {'prompt': backend.prompt, 'steer': backend.steer, 'follow_up': backend.follow_up}
         if send[mode](sid, message) is not None:

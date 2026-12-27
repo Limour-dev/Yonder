@@ -11,6 +11,30 @@ wake_mode = "prompt"
 
 `prompt`（默认）只投给空闲会话。`steer` 插入正在执行的会话，`follow_up` 在它后面排队；二者都要求目标正在运行，不会在空闲时改为普通续聊。会话 ID、原工作目录和当前获准的起始目录必须匹配。更换实例或项目要重新核对，勿将投递码送入身份不明的上下文。删去两项恢复新建。
 
+## 指定新会话的模型
+
+先暂停，等本轮结束。在 `$R/resident.toml` 顶层指定平时的模型，文件末尾定义各个名字。例如（把 `provider` 和 `id` 换成专用 pi-web 实例中的实际标识）：
+
+```toml
+wake_model = "daily"
+handoff_models = ["deep"]  # 仅独立居民；不开放自主交接就省略
+
+[models.daily]
+provider = "provider-name"
+id = "small-model"
+thinking = "low"
+
+[models.deep]
+provider = "provider-name"
+id = "large-model"
+thinking = "high"
+```
+
+- `wake_model` 用于定时、脚本和事件唤醒。省略时沿用后端默认。不能与 `wake_session` 并用，已有会话保留原模型。原有 `model` 仍只是给居民看的说明。
+- `thinking` 可省略。pi-web 支持 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`、`max`，具体取决于模型。同一模型也能用不同思考等级取两个名字。
+- `handoff_models` 只列允许居民[自行交接](life.md#给另一个会话的自己)的名字。每次交接都新开会话，即使平时指定了 `wake_session`。居民可重复申请，共用时钟额度，没有单独的高价模型次数限制。按数据去向和费用授权，在供应方或网关落实上限。不要在配置中写密钥。
+- `habitat check` 只查本地，不验证模型在线或价格。pi-web 提交后才返回模型和思考等级；未确认所选项会报失败，可能已经产生费用，不自动改投。
+
 ## 手动检查一次
 
 沿用准备时的私有目录、环境和 Skill 入口。确认后端身份、留存和费用授权后再试：

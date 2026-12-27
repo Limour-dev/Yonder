@@ -110,8 +110,16 @@ class PiWeb:
                 return item
         raise ValueError('session not found')
 
-    def create(self, cwd, message):
-        reply = self._request('/api/agent/new', dict(cwd=str(cwd), type='prompt', message=message))
+    def create(self, cwd, message, *, model=None):
+        payload = dict(cwd=str(cwd), type='prompt', message=message)
+        if model is not None:
+            payload.update(provider=model.provider, modelId=model.id)
+            if model.thinking is not None:
+                payload['thinkingLevel'] = model.thinking
+        reply = self._request('/api/agent/new', payload)
+        if model is not None and (reply.get('model') != {'provider': model.provider, 'modelId': model.id}
+                                  or model.thinking is not None and reply.get('thinkingLevel') != model.thinking):
+            raise ValueError('pi-web did not confirm the selected model')
         return checked_id(reply.get('sessionId'))
 
     def _send(self, sid, mode, message):

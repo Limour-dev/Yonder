@@ -6,10 +6,21 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+import time
 import unittest
 
 from skills.habitat.scripts.residency.settings import SKILL
 from tests.skills.habitat.web import pi_web
+
+MODELS = '''handoff_models = ["deep"]
+[models.daily]
+provider = "local"
+id = "small"
+[models.deep]
+provider = "remote"
+id = "reasoning/v2"
+thinking = "high"
+'''
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
@@ -58,7 +69,8 @@ class Local:
             return 'ready'
         return self.target
 
-    def create(self, cwd, message):
+    def create(self, cwd, message, *, model=None):
+        assert model is None
         assert self.target == 'ready'
         assert not {'YONDER_DELIVERY', 'YONDER_HOME', 'HABITAT_PROMPT', 'UNRELATED'} & os.environ.keys()
         with (self.config_dir / 'turns').open('a') as stream:
@@ -188,6 +200,100 @@ class Local:
             self.assertEqual((post[0], post[2]['type']), ('/api/agent/test', 'steer'))
             self.assertIn('定时唤醒', post[2]['message'])
             self.assertEqual(json.loads(run('status'))['used'], 1)
+
+    def test_handoff_from_active_wake(self):
+        home = self.settle('Ada', 'wake_model="daily"\n' + MODELS)
+        config = home / 'resident/resident.toml'
+        config.write_text(config.read_text().replace('minimum = 300', 'minimum = 1'))
+        run = self.cli
+        note = '换个角度.md'
+        (home / note).write_text('private working notes')
+        conditions = json.loads(run('self', 'conditions'))
+        self.assertEqual(conditions['wake_model'], 'daily')
+        self.assertEqual(conditions['handoff_models'], ['deep'])
+        run('resume')
+        with pi_web(home / 'resident') as (web, calls):
+            def prepare(_):
+                # The current wake still holds clock.lock. Queue, don't start a nested session.
+                run('self', 'plan', '--sleep', '--after', '2d')
+                run('self', 'handoff', 'deep', note)
+
+            web.on_prompt = prepare
+            web.acceptance['model'] = {'provider': 'local', 'modelId': 'small'}
+            self.assertEqual(run('tick'), b'ok')
+            web.on_prompt = None
+            pending = json.loads(run('self', 'conditions'))
+            self.assertTrue(pending['handoff']['active'])
+            self.assertGreater(pending['plan']['at'], pending['timer'])
+            self.assertEqual(pending['used_today'], 1)
+            time.sleep(max(0, pending['eligible_at'] - time.time()))
+            web.authenticated = False
+            self.assertEqual(run('tick'), b'backend_unknown')
+            self.assertTrue(json.loads(run('status'))['handoff_pending'])
+            web.authenticated = True
+            web.acceptance.update(model={'provider': 'remote', 'modelId': 'reasoning/v2'}, thinkingLevel='high')
+            self.assertEqual(run('tick'), b'ok')
+            first, second = [c[2] for c in calls if len(c) == 3]
+            self.assertEqual((first['provider'], first['modelId']), ('local', 'small'))
+            self.assertNotIn('thinkingLevel', first)
+            self.assertEqual((second['provider'], second['modelId'], second['thinkingLevel']),
+                             ('remote', 'reasoning/v2', 'high'))
+            self.assertIn(note, second['message'])
+            self.assertNotIn('private working notes', second['message'])
+            after = json.loads(run('self', 'conditions'))
+            self.assertIsNone(after['handoff'])
+            self.assertEqual(after['timer'], pending['plan']['at'])
+            self.assertEqual(json.loads(run('status'))['wake_model'], 'daily')
+            self.assertEqual(run('tick'), b'idle')
+
+    def test_handoff_grant_and_once_only_delivery(self):
+        home = self.settle('Ada', 'wake_session="old"\nwake_mode="steer"\n' + MODELS)
+        root = home / 'resident'
+        run = self.cli
+        for model, note in [('daily', 'ok'), ('deep', '/tmp/note'), ('deep', 'resident/key'), ('deep', '../note')]:
+            run('self', 'handoff', model, note, success=False)
+        run('self', 'handoff', 'deep', 'notes/one')
+        run('self', 'handoff', '--cancel')
+        self.assertIsNone(json.loads(run('self', 'conditions'))['handoff'])
+        run('self', 'handoff', 'deep', 'notes/two')
+        config = root / 'resident.toml'
+        config.write_text(config.read_text().replace('reasoning/v2', 'another'))
+        self.assertFalse(json.loads(run('self', 'conditions'))['handoff']['active'])
+        run('self', 'handoff', 'deep', 'notes/three')
+        run('self', 'plan', '--quiet-until', '2038-01-01T00:00Z')
+        run('resume')
+        with pi_web(root) as (web, calls):
+            self.assertEqual(run('tick'), b'idle')
+            self.assertFalse(calls)
+            run('self', 'plan', '--quiet-until', '0')
+            web.acceptance.update(model={'provider': 'remote', 'modelId': 'wrong'}, thinkingLevel='high')
+            self.assertEqual(run('tick', success=False), b'failed')
+            post, = [c for c in calls if len(c) == 3]
+            self.assertEqual((post[0], post[2]['type'], post[2]['modelId']), ('/api/agent/new', 'prompt', 'another'))
+            self.assertIn('notes/three', post[2]['message'])
+            after = json.loads(run('self', 'conditions'))
+            self.assertIsNone(after['handoff'])
+            self.assertEqual(after['used_today'], 1)
+
+    def test_model_selection_only_for_new_sessions(self):
+        home = self.settle('Ada', MODELS)
+        run = self.cli
+        root = home / 'resident'
+        config = root / 'resident.toml'
+        original = config.read_text()
+        for bad in ['wake_model="unknown"\n' + MODELS, 'wake_model="daily"\nwake_session="existing"\n' + MODELS,
+                    'handoff_models=["unknown"]\n', '[models.test]\nprovider="local"\n',
+                    '[models.test]\nprovider="local"\nid="test"\nthinking="higher"\n']:
+            config.write_text(original.removesuffix(MODELS) + bad)
+            run('check', success=False)
+        config.write_text(original)
+        with pi_web(root) as (web, calls):
+            run('visit', 'Ada', '--model', 'unknown', success=False)
+            run('visit', 'Ada', '--model', 'daily', '--session', 'old', body=b'hello', success=False)
+            self.assertFalse(calls)
+            web.acceptance['model'] = {'provider': 'local', 'modelId': 'small'}
+            self.assertEqual(run('visit', 'Ada', '--model', 'daily'), b'accepted')
+            self.assertEqual(calls[-1][2]['modelId'], 'small')
 
     def test_independent_plans(self):
         self.settle('Dawn', 'wake_check=["/usr/bin/false"]\n')

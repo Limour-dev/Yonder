@@ -43,6 +43,9 @@ workspace = {workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
 # wake_session = "SESSION_ID"
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
+# For new sessions only; define [models.daily] etc. at the end (references/resident.md).
+# wake_model = "daily"
+# handoff_models = ["deep"]  # optional one-shot choices for a standalone resident
 interval = 3600
 minimum = 300
 # Session timeout in seconds: 0 waits for completion or host cancellation.
@@ -121,6 +124,31 @@ def subscriptions(rules):
     return sources
 
 
+def validate_models(cfg):
+    models = cfg['models']
+    if not isinstance(models, dict):
+        raise ValueError('expected named models')
+    for name, profile in models.items():
+        if (not name or name.startswith('-') or not name.isprintable() or name.strip() != name
+                or not isinstance(profile, dict) or profile.keys() - {'provider', 'id', 'thinking'}):
+            raise ValueError('expected [models.NAME] with provider, id and optional thinking')
+        for field in ('provider', 'id'):
+            value = profile.get(field)
+            if not isinstance(value, str) or not value or not value.isprintable() or value.strip() != value:
+                raise ValueError(f'expected model {field}')
+        if profile.get('thinking') not in (None, 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+            raise ValueError('invalid model thinking level')
+    default = cfg['wake_model']
+    if default is not None:
+        if not isinstance(default, str) or default not in models or cfg['wake_session'] is not None:
+            raise ValueError('wake_model requires a named model and a new session')
+    offered = cfg['handoff_models']
+    if not isinstance(offered, list) or not all(isinstance(name, str) and name in models for name in offered):
+        raise ValueError('expected handoff_models to list named models')
+    if offered and cfg['owner'] != 'standalone':
+        raise ValueError('handoff requires a resident home')
+
+
 def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
@@ -140,13 +168,16 @@ def config(root):
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
     cfg.setdefault('model', None)
+    cfg.setdefault('models', {})
+    cfg.setdefault('wake_model', None)
+    cfg.setdefault('handoff_models', [])
     cfg.setdefault('tools', [])
     cfg.setdefault('access', [])
     cfg.setdefault('post', False)
     cfg.setdefault('projects', {})
     cfg.setdefault('signals', {})
     if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
-                      'wake_session', 'wake_mode',
+                      'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
                       'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
                       'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')
@@ -162,6 +193,7 @@ def config(root):
         if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
             raise ValueError(f'invalid {key}: expected string array')
     subscriptions(cfg['wake_events'])
+    validate_models(cfg)
     if cfg['model'] is not None and not isinstance(cfg['model'], str):
         raise ValueError('expected model description')
     for field in ('tools', 'access'):

@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime
 import json
+from pathlib import PurePosixPath
 import re
 import sys
 import time
@@ -38,6 +39,11 @@ def commands(subs):
     actions.add_parser('request', help='replace a private note to the host from stdin; empty withdraws')
     project = actions.add_parser('project', help='choose where to wake; omit the name to return home')
     project.add_argument('name', nargs='?')
+    handoff = actions.add_parser('handoff', help='wake once in a new session with a model and a note left at home',
+                                 allow_abbrev=False)
+    handoff.add_argument('model', nargs='?', help='one of handoff_models in conditions')
+    handoff.add_argument('file', nargs='?', help='note path relative to your home; Habitat never opens it')
+    handoff.add_argument('--cancel', action='store_true', help='withdraw a pending handoff')
     plan = actions.add_parser('plan', help='change only the specified choices; no arguments restores host defaults',
                               allow_abbrev=False)
     rhythm = plan.add_mutually_exclusive_group()
@@ -64,7 +70,7 @@ def put(db, key, value):
 
 
 def choices(db):
-    return get(db, 'plan', {}), get(db, 'project')
+    return get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff')
 
 
 def signals(cfg):
@@ -83,8 +89,8 @@ def destination(cfg, project):
 
 
 def effective(row, cfg, selected):
-    plan, project = selected
-    if not plan and project is None:
+    plan, project, handoff = selected
+    if not plan and project is None and not handoff:
         return row, cfg
     cfg = dict(cfg, quiet_until=plan.get('quiet_until', 0))
     if project is not None:
@@ -98,11 +104,18 @@ def effective(row, cfg, selected):
             row = dict(row, due=plan['at'], early=1)
         elif plan['sleep']:
             row = dict(row, due=policy.NEVER, early=0)
+    # A new grant with the same name must not redirect a pending handoff.
+    if (handoff and handoff['model'] in cfg['handoff_models']
+            and handoff['profile'] == cfg['models'][handoff['model']]):
+        cfg.update(wake_session=None, wake_mode='prompt', wake_model=handoff['model'], handoff=handoff)
+        row = dict(row, due=handoff['at'], early=1)
     return row, cfg
 
 
-def consume(db, selected, now):
-    plan, _ = selected
+def consume(db, selected, cfg, now):
+    plan, _, _ = selected
+    if cfg.get('handoff'):
+        put(db, 'handoff', None)
     if plan.get('at') and plan['at'] <= now:
         put(db, 'plan', dict(plan, at=None))
 
@@ -118,14 +131,33 @@ def conditions(db, cfg):
     selected = choices(db)
     row, current = effective(clock.state(db), cfg, selected)
     now = int(time.time())
-    plan, project = selected
+    plan, project, handoff = selected
+    pending = None
+    if handoff:
+        pending = dict(model=handoff['model'], file=handoff['file'], active=bool(current.get('handoff')))
     active = [name for name in signals(cfg) if interested(plan, cfg, name)]
     if not plan and cfg['wake_check']:
         active.append('check')
     return dict(model=cfg['model'], tools=cfg['tools'], access=cfg['access'], post=cfg['post'],
+                wake_model=cfg['wake_model'], handoff_models=cfg['handoff_models'], handoff=pending,
                 projects=list(cfg['projects']), project=destination(cfg, project),
                 signals=list(signals(cfg)), plan=dict(plan, on=active), last_signal=get(db, 'last_signal'),
                 host_interval=cfg['interval'], paused=bool(row['paused']), now=now, **timing(row, current, now))
+
+
+def queue_handoff(db, cfg, args):
+    if args.cancel:
+        if args.model is not None or args.file is not None:
+            raise ValueError('use handoff --cancel alone')
+        put(db, 'handoff', None)
+        return
+    if args.model not in cfg['handoff_models']:
+        raise ValueError('choose a model from handoff_models in conditions')
+    path = PurePosixPath(args.file or '')
+    if (not path.parts or path.is_absolute() or '..' in path.parts or path.parts[0] == 'resident'
+            or not args.file.isprintable()):
+        raise ValueError('provide a note path relative to your home, outside resident/')
+    put(db, 'handoff', dict(model=args.model, profile=cfg['models'][args.model], file=str(path), at=int(time.time())))
 
 
 def schedule(db, cfg, args):
@@ -177,11 +209,13 @@ def run(args, paths, db, cfg):
         with db:
             put(db, 'request', note or None)
         return 0
-    elif args.choice in ('project', 'plan'):
+    elif args.choice in ('project', 'plan', 'handoff'):
         with db:
             db.execute('BEGIN IMMEDIATE')
             if args.choice == 'plan':
                 schedule(db, cfg, args)
+            elif args.choice == 'handoff':
+                queue_handoff(db, cfg, args)
             else:
                 if args.name is not None:
                     if args.name not in cfg['projects']:

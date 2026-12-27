@@ -136,6 +136,8 @@ def decide(row, cfg, now, *, event=False, check=None):
         return Plan('idle')
     if now >= row['due']:
         trigger = '预约唤醒' if row['early'] else '定时唤醒'
+        if cfg.get('handoff'):
+            trigger = '交接唤醒'
         return Plan('wake', trigger + ('，订阅也有变化' if event else ''))
     if event:
         return Plan('wake', '事件唤醒（订阅有变化）')
