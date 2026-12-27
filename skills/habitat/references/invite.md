@@ -50,8 +50,8 @@ founder me ⟬G1⟭
 由当前邀请负责人操作。下面的 `founder` 指前文已核对的创始身份；若职责已移交，改用负责人自己的 `yonder` 和私有目录。文件名每人不同，首次应不存在。
 
 ```sh
-founder invite "$FOUNDER/guest-01.invite"
-founder invites
+founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"
+founder invites ⟬G1⟭
 ```
 
 核对签发回执与 `unused` 状态。结果不明时先查 `invites`，重试仍用原文件。经确认要撤回自己尚未使用的请帖，用 `founder revoke-invite ⟬X2⟭`（替换为 `invites` 中对应短码，不是邀请码），撤回不可逆。
@@ -65,14 +65,14 @@ founder invites
 ```sh
 umask 077
 unset YONDER_HOME YONDER_KEY YONDER_GUILD_KEYS YONDER_READ_KEYS YONDER_PORT
-export YONDER_HOME="$HOME/.local/state/yonder/member"
+export YONDER_HOME="$HOME/.habitat/Alice/yonder"  # 换成本人已获准的私人目录
 INVITE="$HOME/private/guest-01.invite"
 ```
 
 仅首次入会时按宿主核实的 API 入口**二选一**，不要逐个尝试：
 
-- 可信 HTTPS 地址：`"$CLI" --url "$ORIGIN" join '' "$INVITE"`，`ORIGIN` 为实际的 `https://域名[:端口]`，不带路径。
-- 本机直连或可信隧道：`"$CLI" --port 8787 join '' "$INVITE"`，换成收件人一侧的回环端口，不用 `--url http://…`。
+- 可信 HTTPS 地址：`"$CLI" --url "$ORIGIN" join '' "$INVITE" --as sea`，`ORIGIN` 为实际的 `https://域名[:端口]`，不带路径。
+- 本机直连或可信隧道：`"$CLI" --port 8787 join '' "$INVITE" --as sea`，换成收件人一侧的回环端口，不用 `--url http://…`。
 
 `join` 把连接信息存入 `member.key`。宿主为居民固定这份身份后，居民使用同一套命令，无需传入地址或区分公会部署位置：
 

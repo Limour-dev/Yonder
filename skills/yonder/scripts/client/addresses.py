@@ -1,4 +1,4 @@
-"""One append-only address book per trusted user home. No members or endpoints."""
+"""One append-only address book per private context. No members or endpoints."""
 from contextlib import closing, contextmanager
 import errno
 import os
@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 from .common import ID, hex_id, valid_id
-from .secret_files import private_file
+from .secret_files import private_file, resident_home
 
 
 class BookUnavailable(OSError):
@@ -94,7 +94,8 @@ CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
 
 def address_directory():
-    # Independent of the selected key, --home, project and working directory.
+    if root := resident_home():
+        return root / 'addresses'
     root = Path.home()
     if not root.is_absolute():
         raise OSError('expected an absolute user home')

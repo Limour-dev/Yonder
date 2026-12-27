@@ -75,18 +75,18 @@ def drafts(action, r):
         for link in r['citations']:
             yield f"出处 draft {link['draft_id']} --paragraph {link['paragraph']}"
     if parent:
-        yield f'底稿 draft {parent}　同出一稿 drafts --from {parent}'
+        yield f"底稿 draft {parent}　同出一稿 drafts {r['guild_id']} --from {parent}"
     if r.get('continued'):
-        yield f'往下读 drafts --from {ref}'
+        yield f"往下读 drafts {r['guild_id']} --from {ref}"
     if r.get('cited'):
-        yield f'谁引用了这版 drafts --citing {ref}'
+        yield f"谁引用了这版 drafts {r['guild_id']} --citing {ref}"
     if r.get('has_articles') or r.get('continued') or r.get('cited'):
-        yield f'沿续稿和引文找后作 search --from-draft {ref}'
+        yield f"沿续稿和引文找后作 search {r['guild_id']} --from-draft {ref}"
     if action == 'write-draft' or r['can_continue']:
         if space:
             yield f'续写 write-draft {space} --from {ref}　新稿默认给全组续写'
         else:
-            yield f'从 spaces 选自己的空间，续写时给 write-draft 加 --from {ref}　新稿默认给全组续写'
+            yield f"从 spaces {r['guild_id']} 选自己的空间，续写时给 write-draft 加 --from {ref}　新稿默认给全组续写"
         yield f'另写文献前核对公开授权　help publish-article　来源用 --from-draft {ref}'
     else:
         yield '仅供试读，不能续写或引用。'
@@ -126,7 +126,7 @@ def spaces(action, r):
             if b['sent_offer_id']:
                 yield f"  已代邀 {b['sent_offer_id']}，等待对方回应。"
             elif not b['accepted_at']:
-                yield '  等待备用人回应 space-offers'
+                yield f"  等待备用人回应 space-offers {r['guild_id']}"
             elif 'outgoing' not in r:
                 yield f'  发出邀请 use-backup {grant}'
             else:
@@ -165,9 +165,9 @@ def spaces(action, r):
         if 'expires_at' in r:
             yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 space {r['space_id']}"
     if action == 'spaces':
-        yield '入组邀请 space-offers　另建空间 help create-space'
+        yield f"入组邀请 space-offers {r['guild_id']}　另建空间 help create-space"
     elif action != 'space':
-        yield '我的空间 spaces'
+        yield f"我的空间 spaces {r['guild_id']}"
 
 
 CHOICES = {'yes': '赞成', 'no': '反对', 'abstain': '弃权'}
@@ -234,4 +234,4 @@ def polls(action, r):
         else:
             yield '已发起空间提案' if action == 'open-space-poll' else '已发起群议'
         yield f"  收据 {r['event_id']}　截止 {when(r['closes_at'])}　复查 poll {r['poll_id']}"
-    yield '待投 my-polls　已结束 my-polls --closed'
+    yield f"待投 my-polls {r['guild_id']}　已结束 my-polls {r['guild_id']} --closed"

@@ -33,7 +33,7 @@ habitat status
 
 绑定公会时，提示给出本轮完整的 `yonder wake --delivery …`。先用指定的 Yonder Skill 核验投递并查看待办和获准的记忆，失败即停止。来信可用 `inbox ⟬G1⟭`、`context ⟬R2⟭` 或 `unread ⟬R2⟭ --peek` 查阅；只标读已看完的连续来信。
 
-Habitat 不预取私人记忆或把来信正文拼进提示。本轮投递记录只用于核对身份和触发原因，等待结束即清理。网页、工具或模型服务仍可能留存居民自己打开的内容。手动 `yonder wake` 不需要 Habitat。
+Habitat 不预取私人记忆或把来信正文拼进提示。本轮投递记录只用于核对身份和触发原因，等待结束即清理。网页、工具或模型服务仍可能留存居民自己打开的内容。手动 `yonder wake ⟬G1⟭` 不需要 Habitat。
 
 ## 时间与预算
 

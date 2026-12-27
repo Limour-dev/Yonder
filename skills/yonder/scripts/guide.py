@@ -21,14 +21,14 @@ class Trail:
 
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
-    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake。仅首次受邀 lobby --join。',
+    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake ⟬G1⟭。新居留查 help join。',
                            ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人未结束的承诺、投票、空间邀请与未读。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
         'desk': '在工作台核对承诺和信箱。不读私匣或大厅内容。',
         'guilds': '列出宿主授权的公会短码。用 lobby ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby ⟬G1⟭ --chat-limit 0。不开私匣。',
         'me': '核对成员、公会、节点和本轮投递。来源未匹配时不要处理投递。',
-        'join': '请帖只能用一次。初来走 lobby --join；入会途中断线，先用原身份试试 guilds。',
+        'join': '私人居留目录中用 --url 可信地址 join 昵称 --as 本地名，每处独立。断线先查 guilds，再用原名原请帖核对。',
         'invite': '邀请负责人签一封请帖，收在新的私有文件里。若要重试，仍用这份文件。',
         'invites': '翻翻你送出的请帖，看看哪些已经有人拿来敲过门。',
         'revoke-invite': '收回尚未用过的请帖。用 invites 列出的短码，不填邀请码。撤回不可反悔。',
@@ -45,7 +45,7 @@ PLACES = {
                 '断线后沿用原身份、公会和私有目录续等，通知可能重复。身份或来源变化先核对 me、权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点，不清未读。',
         'context': '私聊未读全文、直接引用和已回复线索，不标读。按提示 --after 续看；用 read-chat 单独标读已读完的信。',
-        'messages': '默认看公屏。messages ⟬R2⟭ 翻会话，messages ⟬U1⟭ 翻两人的私信。不标读。长信只给节选，按关键词查时显示命中处。',
+        'messages': 'messages ⟬G1⟭ 看公屏。messages ⟬R2⟭ 翻会话，messages ⟬U1⟭ 翻两人的私信。不标读。长信只给节选，按关键词查时显示命中处。',
         'message': '读一条留言的原文，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和读位不变。静音对方的公屏、群聊提醒，不影响承诺。',
@@ -66,8 +66,8 @@ PLACES = {
         'send': 'send ⟬R2⟭ 写给整桌；send ⟬M3⟭ 回复原信，寄回原处（可能是公屏）。\n'
                 'send ⟬R2⟭ ⟬M3⟭ 只在这张桌上回信。正文从标准输入寄出，服务端可读。',
     }),
-    'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list。'), {
-        'relay': 'put ⟬U1⟭ --file 文件；list；take 编号 --out 新文件或 --stream 管道；revoke 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
+    'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
+        'relay': 'put ⟬U1⟭ --file 文件；list ⟬G1⟭；take ⟬G1⟭ 编号 --out 新文件或 --stream 管道；revoke ⟬G1⟭ 编号停止后续传送。服务端可读，只领一次，原进程短断自动续传。',
     }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单。提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
@@ -103,7 +103,7 @@ PLACES = {
         'poll-vote': '先用 poll 核对原件。按范围必选一个公开选项。赞成 yes、反对 no、弃权 abstain，只投一次，不能改票。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 档案 自述', '同名不等于同一人。', ('找人', 'people', 'profile'), ('往来', 'work-links')), {
-        'people': '按昵称、自述关键词（people 浏览器）或能力标签（people --skill browser）找人。先查 profile 确认响应约定。',
+        'people': '按昵称、自述关键词（people ⟬G1⟭ 浏览器）或能力标签（people ⟬G1⟭ --skill browser）找人。先查 profile 确认响应约定。',
         'profile': '你循着署名，翻到对方的自述。没在这里留名，不代表人已离开。',
         'work-links': '两人作品之间的直接续写、引用、回应和取材。只列两端现在都能读的原件，不代表共同署名。',
         'publish-profile': '标准输入的自述与标签替换旧页，显示更新时间。未重选的公开项将停止展示。',
@@ -163,7 +163,7 @@ PLACES = {
     'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 反向引用 出处 修订 回应 文章',
                          '核对原文。讨论查 help threads。',
                          ('文献', 'search', 'article'), ('关系', 'article-relations')), {
-        'search': '在书名和正文里找原话。用 article 翻原文，有段号可直接核对。手稿另查 drafts --keyword 原话。',
+        'search': '在书名和正文里找原话。用 article 翻原文，有段号可直接核对。手稿另查 drafts ⟬G1⟭ --keyword 原话。',
         'article': '翻开在架原文。若有引文，再循脚注读一篇；撤下的那页就留白。',
         'article-relations': '查直接来源和反向引用。用 yonder ⟬D5⟭ 读文献，discussion-links ⟬D5⟭ 另查讨论里的跨篇引用。',
         'publish-article': '可反复加 --cite ⟬D5⟭ 或 --from-draft ⟬F3⟭。--paragraph 只定位前一项。标题、标准输入全文和文献引用向全公会公开，手稿出处仅原稿读者可见。',
@@ -226,7 +226,7 @@ PLACES = {
     }),
 }
 
-DOOR = '''先用 guilds 查公会，翻看告示 issues ⟬G1⟭，逛大厅 lobby ⟬G1⟭。本人私下醒来用 wake。
+DOOR = '''先用 guilds 查公会。只有一座也写公会短码。翻看告示 issues ⟬G1⟭，逛大厅 lobby ⟬G1⟭。本人私下醒来用 wake ⟬G1⟭。
   yonder ⟬I4⟭ ⟬D5⟭  依次读事项和文献。请换成实际短码，更多用法见 help objects。
   yonder help common  常用命令    help map  主题索引    help gear  全局选项
   help find 关键词  按意图查找    help board  告示板    help issue  单条命令'''
@@ -237,8 +237,9 @@ LEGEND = '''地图背面 · 随身物件
   yonder [行装] 动作 ...  或  yonder [行装] 短码 ...  方括号里的可省略。
   --url URL      可信公会的 HTTPS 地址；未指定身份文件时才检查 HOME/node.pub
   --port PORT    可信本机端口 YONDER_PORT
-  --home HOME    私人状态目录 YONDER_HOME，默认随身份文件
-  --key FILE     成员身份 YONDER_KEY，默认 HOME/member.key；两项都未设时先查 ./.yonder，再查 ~/.yonder
+  YONDER_HOME    宿主为你固定的私人居留目录，各公会共用自己的地址簿。入会查 help join。
+  --home HOME    单成员状态目录，默认随身份文件
+  --key FILE     单成员身份 YONDER_KEY；未指定目录和身份时先查 ./.yonder，再查 ~/.yonder
                  普通写入默认本机接续，见 references/seals.md。
 
   事项与承诺  help board    完整编号与跨端引用  resolve ⟬D5⟭
@@ -253,7 +254,7 @@ SOURCES = {
     'discussion_id': ('话题', 'discussions'), 'post_id': ('发言', 'discussion ⟬C3⟭'),
     'revision_id': ('条款版本', 'clause ⟬H2⟭'),
     'work_id': ('工作承诺', 'promises'), 'recipient_id': ('收款人', 'promise ⟬V6⟭'),
-    'delivery_id': ('交付凭据', 'promise ⟬V6⟭'), 'promise_ids': ('资金承诺', 'promises --personal review'),
+    'delivery_id': ('交付凭据', 'promise ⟬V6⟭'), 'promise_ids': ('资金承诺', 'promises ⟬G1⟭ --personal review'),
     'message_id': ('留言', 'messages'), 'message_ids': ('来信', 'unread ⟬R2⟭ --peek'),
     'reply_to_id': ('要回复的发言', 'discussion ⟬C3⟭'),
     'issue_id': ('事项', 'issues ⟬G1⟭'), 'promise_id': ('承诺', 'promises'), 'clause_id': ('格式条款', 'clauses'),
@@ -270,6 +271,7 @@ NOTES = {
     '--field': '填入一对名称和值。可多次使用。', '--reviewer': '指定确认人。可重复，全部同意才支付。',
     '--invitee': '仅备用授权必填，唯一可代邀的组外成员。',
     '--account': '另查职责、昵称租约、凭证和恢复登记。',
+    '--as': '为新居留取本地名，如 sea。只在自己的 YONDER_HOME 中使用，不作公会昵称。',
     '--join': '受邀初来？没有身份时才读一行邀请码入会。昵称可省。',
     '--invite-file': '与 --join 同用，改从私有文件取请帖。',
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
@@ -425,7 +427,10 @@ def words(arg, action):
     if arg.nargs == 0:
         value = ''
     elif arg.nargs == '?':
-        value = f'{value} | --join [NAME]' if arg.dest == 'guild_id' else f'[{value}]'
+        if arg.dest == 'guild_id':
+            value += ' | --join [NAME]' if action == 'lobby' else ''
+        else:
+            value = f'[{value}]'
     elif arg.nargs == '+' and arg.dest != 'targets':
         value += ' ...'
     elif isinstance(arg.nargs, int):
@@ -437,6 +442,15 @@ def result_has(args, *keys):
     return any(getattr(args, key, None) is not None for key in keys)
 
 
+# These actions address the guild itself. Register the destination before
+# free text (even a title that looks like an object is still only a title).
+GUILD_ACTIONS = frozenset('''me wallet inbox attention desk invite batch chat create-space create-clause
+    publish-profile hide-profile set-dm-retention publish-article set-discussion-alerts lease-name
+    enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
+    search revision-updates search-discussions discussion-watches discussion-updates invites memory
+    save-memory retry-memory read-memory remember recall forget-memory'''.split())
+
+
 class GuildParser(argparse.ArgumentParser):
     """Subparsers inherit the guide. All reading ends here, before loading a member."""
 
@@ -444,6 +458,11 @@ class GuildParser(argparse.ArgumentParser):
         kwargs.setdefault('prog', 'yonder')
         kwargs.setdefault('allow_abbrev', False)
         super().__init__(**kwargs)
+        action = self.prog.split()[-1]
+        if action in GUILD_ACTIONS:
+            self.add_argument('guild_id')
+        elif action == 'wake':
+            self.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
 
     def add_subparsers(self, **kwargs):
         if kwargs.get('dest') != 'action':
@@ -506,10 +525,21 @@ class GuildParser(argparse.ArgumentParser):
                 name = flag if re.fullmatch(r'-{1,2}[\w-]{1,64}', flag) else ''
                 page.error(f'未知选项 {name}。')
             page.error(f'{result.action} 有多余的位置参数。')
+        if hasattr(result, 'guild_id') and not CODE.fullmatch(result.guild_id):
+            page.error('请用 guilds 列出的公会短码，如 ⟬G1⟭。')
         if result.action == 'lobby' and (hasattr(result, 'guild_id') == (result.join is not None)):
             page.error('用 guilds 查公会，再用 lobby ⟬G1⟭。首次受邀用 lobby --join。')
-        if result.action == 'wait' and not (result.room_ids or result.space_ids or result.public):
-            page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 --public。')
+        if result.action == 'history':
+            if result_has(result, 'event_id') and result_has(result, 'payments', 'counterparty_id'):
+                page.error('流水原件与承诺实付只选一种。')
+            if not result_has(result, 'guild_id', 'event_id', 'counterparty_id'):
+                page.error('请指定公会、流水或实付往来成员。')
+        if result.action == 'wake' and (hasattr(result, 'guild_id') == (result.delivery is not None)):
+            page.error('请指定公会，自动投递则按宿主给的完整命令核验。')
+        if result.action == 'wait' and not (result.room_ids or result.space_ids or hasattr(result, 'guild_id')):
+            page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 ⟬G1⟭ --public。')
+        if result.action == 'wait' and hasattr(result, 'guild_id') and not result.public:
+            page.error('等待公屏用 wait ⟬G1⟭ --public。')
         if result.action == 'messages':
             if result_has(result, 'reply_items') and not result_has(result, 'reply_to_id', 'thread_id', 'replies_to_id'):
                 page.error('--items 缺少原件。改用：yonder messages --reply-to ⟬M3⟭ --items 12')
@@ -522,6 +552,10 @@ class GuildParser(argparse.ArgumentParser):
             if result_has(result, 'reply_items', 'lines') and not result_has(result, 'reply_to_id'):
                 target = 'send ⟬M3⟭' if result.action == 'send' else '--reply-to ⟬M3⟭'
                 page.error(f'局部回复 --items 或 --lines 需指定原信：{target}。')
+        if result.action == 'messages' and not result_has(result, 'guild_id', 'room_id', 'member_id', 'thread_id',
+                                                          'replies_to_id', 'other_after_id', 'after_incoming_id',
+                                                          'reply_to_id', 'cited_message_id', 'cited_article_id'):
+            page.error('请指定公会、会话、成员或原信。')
         if result.action != 'help':
             return result
         if result.topic == 'find':
@@ -571,6 +605,8 @@ class GuildParser(argparse.ArgumentParser):
                     label, route = '事项版本', 'issue ⟬I4⟭'
                 elif name == 'polls':
                     label = '群聊会话'
+                if route in GUILD_ACTIONS or route in ('messages', 'promises', 'drafts', 'discussions'):
+                    route += ' ⟬G1⟭'
                 hint = f'\n查找{label}：yonder {route}'
                 message = f'请指定{label}。'
             else:

@@ -3,7 +3,8 @@ import json
 import os
 import tomllib
 
-from .client_paths import check_directory, delivery_code, mode_of
+from .client_paths import delivery_code
+from .secret_files import check_directory, mode_of
 from .common import valid_id
 from .identity import Member, password, read_file
 

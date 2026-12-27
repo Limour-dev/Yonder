@@ -30,8 +30,8 @@ def command(commands, *, skill):
     if skill:
         parser.set_defaults(room_ids=[], space_ids=[])
         parser.add_argument('targets', action=TypedRefs, nargs='*', default=argparse.SUPPRESS,
-                            metavar='[⟬R2⟭|⟬S2⟭ ...]', fields=('room_ids', 'space_ids'),
-                            hint='请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 --public。')
+                            metavar='⟬G1⟭|⟬R2⟭|⟬S2⟭ ...', fields=('guild_id', 'room_ids', 'space_ids'),
+                            hint='请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或空间 ⟬S2⟭。')
     else:
         for source in ('room', 'space'):
             parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',

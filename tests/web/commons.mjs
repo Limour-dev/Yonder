@@ -44,7 +44,7 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
   const skill = skillClient('A');
   const [hall] = skill(['guilds']).match(/⟬G\d+⟭/);
   const [issue] = skill(['post-issue', hall, 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
-  skill(['chat', '--ref', issue], `See ${issue}, not @I999.`);
+  skill(['chat', hall, '--ref', issue], `See ${issue}, not @I999.`);
   await login('A');
   await click('#talk');
   await check(`q('messages').textContent.includes('附引 · 事项')`);

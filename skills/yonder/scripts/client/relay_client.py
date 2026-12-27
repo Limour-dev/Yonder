@@ -14,19 +14,23 @@ from .common import RELAY_BLOCK, RELAY_KEY
 from .transport import RelayLink, TransportError, encrypted_request, request
 
 
-def command(commands):
+def command(commands, *, skill=False):
     parser = commands.add_parser('relay', help='one-time file transfer between members (server readable)')
     ops = parser.add_subparsers(dest='operation', required=True)
-    ops.add_parser('list', help='files to and from me')
+    listing = ops.add_parser('list', help='files to and from me')
     put = ops.add_parser('put', help='send to a member; no conversation needed')
     put.add_argument('member_id')
     put.add_argument('--file', required=True, help='authorized local regular file')
     take = ops.add_parser('take', help='claim once; automatic in-process resume')
+    revoke = ops.add_parser('revoke', help='stop sending, even during download')
+    if skill:
+        for page in (listing, take, revoke):
+            page.add_argument('guild_id')
     take.add_argument('transfer')
     dest = take.add_mutually_exclusive_group(required=True)
     dest.add_argument('--out', help='new private file; never overwrite or follow links')
     dest.add_argument('--stream', action='store_true', help='pipe verified blocks to stdout; receipt on stderr')
-    ops.add_parser('revoke', help='stop sending, even during download').add_argument('transfer')
+    revoke.add_argument('transfer')
 
 
 class Refused(Exception):

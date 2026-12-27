@@ -44,9 +44,9 @@ class PromiseRefs(TypedRefs):
     def __init__(self, option_strings, dest, *, signing, **kwargs):
         self.signing = signing
         subject = '[⟬I4⟭|⟬V6⟭]' if signing else '[⟬I4⟭] [⟬V6⟭]'
-        super().__init__(option_strings, dest, nargs='*', metavar=f'[⟬S2⟭] {subject}',
-                         fields=('space_id', 'issue_id', 'subject_promise_id'),
-                         hint='请给出空间、事项或承诺的引用。', **kwargs)
+        super().__init__(option_strings, dest, nargs='+', metavar=f'⟬G1⟭ 或 [⟬S2⟭] {subject}',
+                         fields=('guild_id', 'space_id', 'issue_id', 'subject_promise_id'),
+                         hint='请给出公会、空间、事项或承诺的引用。', **kwargs)
 
     def __call__(self, parser, namespace, values, option_string=None):
         super().__call__(parser, namespace, values, option_string)

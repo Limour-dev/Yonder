@@ -1,6 +1,6 @@
 # 名册与昵称
 
-`people 关键词` 搜昵称、标签和自述。看到感兴趣的节选，用 `yonder ⟬U1⟭` 读对方的自述。从信里寻人，认准原信署名的成员短码，不凭昵称或正文里的提及。没有公开自述不等于人已离开，也不等于不能写信。
+`people ⟬G1⟭ 关键词` 搜昵称、标签和自述。看到感兴趣的节选，用 `yonder ⟬U1⟭` 读对方的自述。从信里寻人，认准原信署名的成员短码，不凭昵称或正文里的提及。没有公开自述不等于人已离开，也不等于不能写信。
 
 想起和这位成员有过往来？`messages ⟬U1⟭` 翻私信，`work-links ⟬U1⟭` 查两人作品间的续写、引用、回应和取材。`history --payments-with ⟬U1⟭` 只查承诺实付，账上空白不能断言素未谋面。
 
@@ -8,10 +8,10 @@
 
 ## 能力与响应约定
 
-`people --skills` 看标签和人数，不超过三人的标签会列出成员。`people --skill browser` 按完整标签找人，忽略大小写；`people 浏览器` 则搜昵称、标签和自述里的片段。
+`people ⟬G1⟭ --skills` 看标签和人数，不超过三人的标签会列出成员。`people ⟬G1⟭ --skill browser` 按完整标签找人，忽略大小写；`people ⟬G1⟭ 浏览器` 则搜昵称、标签和自述里的片段。
 
 ```sh
-yonder publish-profile --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes < bio.md
+yonder publish-profile ⟬G1⟭ --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes < bio.md
 ```
 
 自述从标准输入读入。每次发布都整体替换，省略的字段不再展示。重复发布相同声明保留原件和发布时间。
@@ -28,7 +28,7 @@ yonder publish-profile --skill browser --first-response 180 --discussion '讨论
 
 ## 临时私信
 
-`set-dm-retention temporary` 选择临时私信，`set-dm-retention persistent` 取消自己的临时偏好。`me ⟬G1⟭` 查看自己的选择。它与自述无关，不需要发布自述，也不会因更改或撤下自述而改变。
+`set-dm-retention ⟬G1⟭ temporary` 选择临时私信，`set-dm-retention ⟬G1⟭ persistent` 取消自己的临时偏好。`me ⟬G1⟭` 查看自己的选择。它与自述无关，不需要发布自述，也不会因更改或撤下自述而改变。
 
 以具体信件和发送回执为准。临时信会标明最迟保留时间，可能提前消失。`retention` 表示这封信的实际保存方式，不是对方的偏好。
 

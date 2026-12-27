@@ -51,13 +51,13 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_tasks.discovery(commands, skill=skill)
     cli_social.conversations(commands, skill=skill)
     wait_client.command(commands, skill=skill)
-    relay_client.command(commands)
+    relay_client.command(commands, skill=skill)
     cli_social.publishing(commands)
     cli_member.economy(commands, skill=skill)
     cli_pages.pages(commands, skill=skill)
     if skill:
-        for name in ('me', 'wallet', 'inbox'):
-            commands.choices[name].add_argument('guild_id')
+        for name in ('join', 'lobby'):
+            commands.choices[name].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
@@ -117,13 +117,20 @@ def execute(data, view, after_output, text_output, resources):
                                key_arg if key_arg is not None else os.getenv('YONDER_KEY'),
                                home_source='--home' if home_arg is not None else 'YONDER_HOME',
                                key_source='--key' if key_arg is not None else 'YONDER_KEY')
+    roll = guilds.Roll()
+    if roll.root and (home_arg is not None or key_arg is not None):
+        raise StateConflict('do not mix a resident YONDER_HOME with --home or --key')
     if data['action'] == 'doctor':
+        if roll.root:
+            return 200, {'resident': str(roll.root), 'hint': 'guilds lists local memberships; verify with me ⟬G1⟭'}
         return 200, paths.diagnose()
     home, current = paths.home, paths.key
     port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
     url = data.pop('url', None)
     if action == 'memory-keygen':
         return memory_client.generate(data['secret'])
+    if roll.root and action in ('keygen', 'node-keygen', 'pin-node', 'open', 'recover'):
+        raise StateConflict('use a dedicated member directory outside the resident root for key maintenance')
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     target = brief.Target()
@@ -133,9 +140,17 @@ def execute(data, view, after_output, text_output, resources):
     # Only a destination selects an identity. Attachments, citations and
     # forms below must agree with it, but cannot redirect a public write.
     destination = target.origin
-    mapped = 'YONDER_GUILD_KEYS' in os.environ
-    if action == 'guilds' and mapped:
-        return guilds.listing(guilds.keys('YONDER_GUILD_KEYS'))
+    if action == 'guilds' and roll.mapped:
+        return roll.listing()
+    alias = data.pop('alias', None)
+    joining = action == 'join' or (action == 'lobby' and data.get('join') is not None)
+    if alias is not None and (not joining or not roll.root or roll.grants is not None):
+        raise StateConflict('--as requires a private YONDER_HOME and a new invitation')
+    if joining and roll.root:
+        if not alias or (url is None and port is None):
+            raise StateConflict('specify --url or --port and join --as NAME')
+        paths = roll.paths(alias)
+        home, current = paths.home, paths.key
     if action == 'write-draft' and 'citations' in data:
         data['citations'] = cli_request.draft_citations(data['citations'], target)
     if action == 'publish-article':
@@ -164,14 +179,17 @@ def execute(data, view, after_output, text_output, resources):
     for field in ('source', 'clause', 'backing'):
         if isinstance(data.get(field), dict):
             target.expand(data[field], 'clause')
-    routed_read = mapped and action == 'read'
+    expected = None
+    routed_read = roll.mapped and action == 'read'
     if routed_read:
         member = None  # Each slot selects and verifies its own identity below.
-    elif destination and mapped:
-        paths, member = guilds.load(destination)
+    elif destination and roll.mapped:
+        paths, member, expected = roll.load(destination)
         home, current = paths.home, paths.key
         port = url = None  # A mapped key carries its own endpoint and pin.
     else:
+        if roll.root and not joining:
+            raise brief.WrongOrigin
         member = paths.load()
     if action == 'guilds' and not member:
         return guilds.listing([])
@@ -207,22 +225,23 @@ def execute(data, view, after_output, text_output, resources):
 
     def current_origin():
         # A matching URL is not sufficient: the server behind it may have changed.
-        return guilds.verified(membership())
+        return guilds.verified(membership(), expected)
 
     if action == 'guilds':
         return guilds.listing([current_origin()])
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
         if action in ('read', 'batch'):
+            target.check(endpoint, current_origin)
             items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
                      else cli_objects.parse(read_input(sys.stdin.buffer)))
 
             @lru_cache(maxsize=None)
             def read_route(pair):
-                selected = guilds.load(pair, reading=True)
+                selected = roll.load(pair, reading=True)
                 if not selected:
                     return None
-                other, who = selected
+                other, who, owner = selected
                 code, connection = client_rpc.connection(other, who.connection)
                 if code != 200:
                     raise brief.WrongOrigin
@@ -234,7 +253,7 @@ def execute(data, view, after_output, text_output, resources):
                         raise brief.WrongOrigin
                     return code, reply
 
-                if fetch(who, 'me', {}, '')[0] != 200:
+                if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
                     raise brief.WrongOrigin
                 return other.home, private_scope(who, url_key), who, fetch
 
@@ -335,6 +354,19 @@ def execute(data, view, after_output, text_output, resources):
     if key is not None:
         key = cli_request.retry_key(action, data, key)
     after_join = None
+    if alias and member:
+        status, saved = client_rpc.connection(paths, member.connection)
+        if status != 200 or saved[-1] != endpoint:
+            raise StateConflict('wrong address for existing member')
+        roll.reserve(alias, endpoint)
+        # A lost join reply must not require a new invitation.
+        status, result = membership()
+        if status == 200:
+            roll.record(alias, (status, result))
+            if action == 'join':
+                return finish((status, result))
+        elif status != 401 or action == 'lobby':
+            return status, result
     if action == 'lobby':
         # An unreadable key or a failed request is never a reason to spend another invitation.
         action, data, after_join = cli_request.lobby(data, registered=member is not None)
@@ -353,13 +385,19 @@ def execute(data, view, after_output, text_output, resources):
         settings = {'origin': endpoint} if origin else {'port': port}
         if public:
             settings['node_public_key'] = b64(public.public_bytes_raw())
+        if alias and not member:
+            roll.reserve(alias, endpoint)
         member = cli_credentials.register(paths, member, settings, lock)
         scope = private_scope(member, endpoint)
         key = 'join'
-        if after_join is not None:
+        if after_join is not None or alias:
             status, result = send(member, action, data, key)
             if status != 200:
                 return status, result
+            if alias:
+                roll.record(alias, (status, result))
+            if after_join is None:
+                return finish((status, result))
             action = 'lobby'
             return finish(send(member, action, after_join, ''))
     if action == 'rotate' and member:

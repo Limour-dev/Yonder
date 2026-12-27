@@ -100,7 +100,7 @@ def notices(action, r):
         if r['items']:
             yield '阅读后只确认指定修订，查 help mark-revision。'
     elif action == 'mark-revision':
-        yield f"已读回执 {r['event_id']}　只确认修订 {r['revision_id']}　复查 revision-updates"
+        yield f"已读回执 {r['event_id']}　只确认修订 {r['revision_id']}　复查 revision-updates {r['guild_id']}"
     elif action == 'discussion-unread':
         topic = r['discussion_id']
         yield f'文献讨论 · 话题 discussion {topic}　待确认发言从早到晚'

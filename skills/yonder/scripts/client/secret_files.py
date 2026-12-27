@@ -3,8 +3,47 @@
 import os
 from pathlib import Path
 import secrets
+import shlex
+import stat
 
 from .common import INVITE_ALPHABET, parse_invite
+
+
+class StateConflict(ValueError):
+    pass
+
+
+def mode_of(path):
+    try:
+        return path.lstat().st_mode
+    except FileNotFoundError:
+        return None
+
+
+def check_directory(directory):
+    mode = mode_of(directory)
+    if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
+        if stat.S_ISDIR(mode):
+            raise StateConflict(f'{directory}: {stat.S_IMODE(mode):03o}, expected 700; chmod 700 {shlex.quote(str(directory))}; member.key: 600')
+        raise StateConflict(f'{directory}: expected a private directory, not a file or link')
+
+
+def resident_home():
+    """An explicit private root, never inferred from the project or a resident name."""
+    value = os.getenv('YONDER_HOME')
+    if value is None or 'YONDER_KEY' in os.environ:
+        return None
+    root = Path(value)
+    if not root.is_absolute():
+        raise StateConflict('use an absolute YONDER_HOME')
+    check_directory(root)
+    # A dedicated member directory is not a resident's collection. Never move
+    # its state or reinterpret its existing user-wide references.
+    if any(mode_of(root / name) is not None for name in ('member.key', 'member.owner')):
+        if any(mode_of(root / name) is not None for name in ('guilds.sqlite3', 'guilds', 'addresses')):
+            raise StateConflict('mixed member and resident directories')
+        return None
+    return root
 
 
 class ResourceUnavailable(OSError):

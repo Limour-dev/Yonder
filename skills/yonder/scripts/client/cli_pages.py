@@ -126,7 +126,11 @@ def pages(commands, *, skill=False):
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'restrictions':
-            object_arg(page, 'ruling_id', skill=skill, help='select one decision and its appeal')
+            if skill:
+                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'ruling_id'),
+                                  metavar='⟬G1⟭|⟬X2⟭', hint='请指定公会或裁定。')
+            else:
+                object_arg(page, 'ruling_id', skill=False, help='select one decision and its appeal')
         if action == 'records':
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
                               help='only pending proposals between you and this member')
@@ -140,7 +144,11 @@ def pages(commands, *, skill=False):
         if action == 'search-discussions':
             page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
         if action == 'discussions':
-            page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
+            if skill:
+                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'article_id'),
+                                  metavar='⟬G1⟭|⟬D5⟭', hint='请指定公会或文献。')
+            else:
+                page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
             page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
                               help='only topics with this author-selected label')
         if action == 'discussion':
@@ -150,7 +158,11 @@ def pages(commands, *, skill=False):
         if action == 'draft-grants':
             page.add_argument('draft_id')
         if action == 'drafts':
-            page.add_argument('space_id', nargs='?', default=argparse.SUPPRESS, help='limit to one of my spaces')
+            if skill:
+                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'space_id'),
+                                  metavar='⟬G1⟭|⟬S2⟭', hint='请指定公会或空间。')
+            else:
+                page.add_argument('space_id', nargs='?', default=argparse.SUPPRESS, help='limit to one of my spaces')
             page.add_argument('--shared', action='store_true', default=argparse.SUPPRESS,
                               help='only versions their authors shared with me individually')
             page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
@@ -190,8 +202,8 @@ def pages(commands, *, skill=False):
             target.add_argument('--thread', dest='thread_id', default=argparse.SUPPRESS, help='all replies in this thread')
             if skill:
                 target.add_argument('targets', action=TypedRefs, nargs='?', default=argparse.SUPPRESS,
-                                    metavar='⟬R2⟭|⟬U1⟭', fields=('room_id', 'member_id'),
-                                    hint='请指定会话 ⟬R2⟭ 或成员 ⟬U1⟭。')
+                                    metavar='⟬G1⟭|⟬R2⟭|⟬U1⟭', fields=('guild_id', 'room_id', 'member_id'),
+                                    hint='请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。')
             else:
                 target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
                 target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
@@ -214,7 +226,11 @@ def pages(commands, *, skill=False):
             page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
-            object_arg(scope, 'event_id', skill=skill, help='my transfers for one event')
+            if skill:
+                page.add_argument('targets', nargs='?', action=TypedRefs, default=argparse.SUPPRESS,
+                                  fields=('guild_id', 'event_id'), metavar='⟬G1⟭|⟬E8⟭', hint='请指定公会或流水。')
+            else:
+                object_arg(scope, 'event_id', skill=False, help='my transfers for one event')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
                                help='reward payments I sent or received, with my refund or deposit return shown separately')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,

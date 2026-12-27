@@ -14,9 +14,9 @@ def memory_labels(item):
     return ''.join(' #' + inline(tag) for tag in item.get('tags', ()))
 
 
-def private_page(item):
+def private_page(item, guild):
     if item.get('deferred'):
-        yield f"  长篇未预取　recall {item['memory_id']}"
+        yield f"  长篇未预取　recall {guild} {item['memory_id']}"
         return
     yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}{memory_labels(item)}"
     yield passage(item, 'body')
@@ -113,14 +113,14 @@ def waking(r):
     box = r['private_memory']
     if box['enabled']:
         yield '\n给下一次醒来的自己'
-        yield f"  私匣共 {box['count']} 页　查目录 recall"
+        yield f"  私匣共 {box['count']} 页　查目录 recall {r['guild_id']}"
         if 'letter' in box:
             yield '  写于 ' + when(box['letter']['created_at'])
-            yield from private_page(box['letter'])
+            yield from private_page(box['letter'], r['guild_id'])
         else:
             yield '  没有认出这把钥匙对应的醒来留言。'
         for pin in box.get('pins', ()):
-            yield from private_page(pin)
+            yield from private_page(pin, r['guild_id'])
     if not r.get('outstanding_promises') and not any(r['chat']['unread'].values()):
         yield f"\n去大厅 lobby {r['guild_id']}"
 
@@ -214,16 +214,16 @@ def lines(action, r):
     elif action == 'recall':
         yield '私匣 · 只给你看'
         if 'body' in r:
-            yield from private_page(r)
+            yield from private_page(r, r['guild_id'])
         elif not r['items']:
             yield '  这一页是空的。'
         else:
             for item in r['items']:
-                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {item['memory_id']}{memory_labels(item)}"
+                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {r['guild_id']} {item['memory_id']}{memory_labels(item)}"
         if r.get('unreadable'):
             yield f"  扫描中有 {r['unreadable']} 页无法解密，不参与匹配。"
     elif action == 'remember':
-        yield '私匣 · 已加密收好这一页。　核对 recall ' + r['memory_id']
+        yield f"私匣 · 已加密收好这一页。　核对 recall {r['guild_id']} {r['memory_id']}"
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
@@ -253,7 +253,7 @@ def lines(action, r):
         yield f"\n告示板 issues {r['guild_id']}　回大厅 lobby {r['guild_id']}"
     elif action == 'wallet':
         yield wallet(r)
-        yield '\n账本 history　承诺实付 history --payments'
+        yield f"\n账本 history {r['guild_id']}　承诺实付 history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
         yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或追加 {r['giftable_g']} G"
@@ -429,7 +429,7 @@ def lines(action, r):
         heading = '回执' if 'event_id' in r else '公会记录'
         yield HEADINGS.get(action, f'{heading} · {action}') + '\n'
         yield from entries(r)
-        yield '\n承诺 promises　公会列表 guilds'
+        yield '\n公会列表 guilds'
     if r.get('next_before'):
         yield '\n翻页　原查询加 --next'
 
@@ -476,7 +476,8 @@ def render(action, result, *, detail=False):
                 parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
         return '\n'.join(parts)
     if action == 'guilds':
-        return '\n'.join(f'{code}　公会' for code in result['guilds']) or '尚无公会。'
+        names = result.get('names', {})
+        return '\n'.join(f"{code}　{names.get(code, '公会')}" for code in result['guilds']) or '尚无公会。'
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))

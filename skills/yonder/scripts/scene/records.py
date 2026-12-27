@@ -87,7 +87,7 @@ def history(r):
             yield f"    资金承诺 promise {item['promise_id']}"
         if item.get('counterparty_id'):
             yield f"    另一方 {item['counterparty_id']}"
-    yield '\n承诺付款 history --payments'
+    yield f"\n承诺付款 history {r['guild_id']} --payments"
     yield '公会列表 guilds'
 
 

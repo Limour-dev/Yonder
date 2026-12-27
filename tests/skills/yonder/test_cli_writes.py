@@ -288,7 +288,7 @@ class Writes(SkillCase):
         # A newcomer knows the question, not the answer, author, workspace or ID.
         hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: ?')['items']
         base = hit['draft_id']
-        self.assertIn(f'draft {base} --paragraph 2', self.skill('B', 'drafts', '--keyword', 'watch: ?'))
+        self.assertIn(f'draft {base} --paragraph 2', self.skill('B', 'drafts', self.cli('B', 'guilds')['guilds'][0], '--keyword', 'watch: ?'))
         branch, = self.cli('B', '--brief', 'drafts', '--from', base)['items']
         later = branch['draft_id']
         diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
@@ -299,9 +299,10 @@ class Writes(SkillCase):
         self.cli('C', 'join', 'visitor', self.root / 'visitor')
         # A different reader has only the original draft, not the continuation or article.
         start = self.cli('C', '--brief', 'draft', first)['draft_id']
-        self.assertIn('search --from-draft ' + start, self.skill('C', 'draft', start))
+        guild = self.cli('C', 'guilds')['guilds'][0]
+        self.assertIn(f'search {guild} --from-draft {start}', self.skill('C', 'draft', start))
         book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
-        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('C', 'search', 'watch'))
+        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('C', 'search', guild, 'watch'))
         self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
         article = self.cli('C', 'article', book['article_id'])
         self.assertIn('Lin appears only', article['body'])
@@ -313,12 +314,13 @@ class Writes(SkillCase):
         old = self.cli('A', 'publish-article', 'Log', body=b'four days earlier')['article_id']
         self.cli('A', 'draft-access', source, '--continue', self.b)
         code = self.cli('B', '--brief', 'draft', source)['draft_id']
-        self.skill('B', 'publish-article', 'The empty line', '--from-draft', code, '--paragraph', '2',
+        self.skill('B', 'publish-article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', code, '--paragraph', '2',
                    '--cite', old, '--paragraph', '1', '--from-draft', code, body=b'unresolved')
         self.stop()
         self.start(self.guild, '--resume-timers')
         reader = self.cli('A', '--brief', 'draft', source)['draft_id']
-        self.assertIn('search --from-draft ' + reader, self.skill('A', 'draft', reader))
+        guild = self.cli('A', 'guilds')['guilds'][0]
+        self.assertIn(f'search {guild} --from-draft {reader}', self.skill('A', 'draft', reader))
         work, = self.cli('A', 'search', '--from-draft', reader)['items']
         self.assertEqual(work['title'], 'The empty line')
         ref = work['article_id']
@@ -340,7 +342,7 @@ class Writes(SkillCase):
         book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
         log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
         code = self.cli('B', '--brief', 'article', book)['article_id']
-        receipt = self.skill('B', 'publish-article', 'A new reading', '--cite', log, '--relation', 'revision',
+        receipt = self.skill('B', 'publish-article', self.cli('B', 'guilds')['guilds'][0], 'A new reading', '--cite', log, '--relation', 'revision',
                              '--cite', code, '--paragraph', '2', '--relation', 'response', body=b'compare')
         self.assertIn('修订', receipt)
         self.assertIn(f'{code} --paragraph 2', receipt)

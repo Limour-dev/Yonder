@@ -102,9 +102,9 @@ def room(item):
 def inbox(r):
     yield f"门边 · 信箱　未读 {r['total_unread']}"
     if r.get('discussion_unread'):
-        yield f"另有文献讨论未读 {r['discussion_unread']}　discussion-updates"
+        yield f"另有文献讨论未读 {r['discussion_unread']}　discussion-updates {r['guild_id']}"
     if r.get('revision_unread'):
-        yield f"另有文献修订未读 {r['revision_unread']}　revision-updates"
+        yield f"另有文献修订未读 {r['revision_unread']}　revision-updates {r['guild_id']}"
     if not r['items']:
         yield '  这一格没有信笺，也没有围桌的名帖。'
     for item in r['items']:
@@ -122,7 +122,7 @@ def inbox(r):
             yield '  翻旧话 messages ' + item['room_id']
         if item['kind'] == 'group':
             yield '  查看提案 polls ' + item['room_id']
-    yield '\n找人写信 people　长桌 messages　公会列表 guilds'
+    yield f"\n找人写信 people {r['guild_id']}　长桌 messages {r['guild_id']}　公会列表 guilds"
 
 
 def letter(item):
@@ -266,7 +266,7 @@ def conversation(action, r):
     if items:
         yield '  回复用 send 加原信短码，寄回原处。'
     if public:
-        yield '\n向全公会发言 help chat　名册 people　公会列表 guilds'
+        yield f"\n向全公会发言 help chat　名册 people {r['guild_id']}　公会列表 guilds"
         return
     code = place['room_id']
     if place['unread']:
@@ -312,7 +312,7 @@ def chat_receipt(action, r):
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
-        yield '听长桌的下文 messages　公会列表 guilds'
+        yield f"听长桌的下文 messages {r['guild_id']}　公会列表 guilds"
     elif action == 'group':
         code = r['room_id']
         yield f'入席 messages {code}　向全组开口 send {code}'

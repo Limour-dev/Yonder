@@ -5,7 +5,11 @@ from .social import messages, response, terms
 
 
 def queue(summary):
-    return f"未结束承诺 {summary['outstanding_promises']}（含当前空间）· promises --personal issued --outstanding --include-spaces"
+    line = f"未结束承诺 {summary['outstanding_promises']}（含当前空间）"
+    guild = summary.get('guild_id')
+    if guild and guild.startswith('⟬'):
+        line += f' · promises {guild} --personal issued --outstanding --include-spaces'
+    return line
 
 
 def lobby(r):
@@ -20,10 +24,11 @@ def lobby(r):
         progress = f" · 最近讨论 {item['last_comment_at']}" if item.get('last_comment_at') else ''
         yield f"  {inline(item['title'])} · issue {item['issue_id']}{progress}"
     yield '\n往哪走？'
-    yield f"  门边　信箱 inbox {r['guild_id']}　议事 my-polls　已结束 my-polls --closed"
-    yield f"  告示板 issues {r['guild_id']}　承诺 promises　格式条款 clauses"
-    yield '  厅内　长桌 messages　名册 people'
-    yield '  楼上　书架 search　讨论 discussions'
+    guild = r['guild_id']
+    yield f'  门边　信箱 inbox {guild}　议事 my-polls {guild}　已结束 my-polls {guild} --closed'
+    yield f'  告示板 issues {guild}　承诺 promises {guild}　格式条款 clauses {guild}'
+    yield f'  厅内　长桌 messages {guild}　名册 people {guild}'
+    yield f'  楼上　书架 search {guild}　讨论 discussions {guild}'
 
 
 def mailbox(chat, guild):
@@ -45,9 +50,9 @@ def mailbox(chat, guild):
                 yield (f"    共 {room['unread']} 条　unread {room['room_id']} --peek"
                        + (f"　查重 context {room['room_id']}" if kind == 'dm' else ''))
     if count := chat['discussion_unread']:
-        yield f"  {count} 条讨论未读　discussion-updates　discussion-unread {chat['first_discussion_id']}"
+        yield f"  {count} 条讨论未读　discussion-updates {guild}　discussion-unread {chat['first_discussion_id']}"
     if count := chat['revision_unread']:
-        yield f"  {count} 篇修订未读　revision-updates　article {chat['first_revision_id']}"
+        yield f"  {count} 篇修订未读　revision-updates {guild}　article {chat['first_revision_id']}"
 
 
 
@@ -123,7 +128,7 @@ def library(action, r):
         yield f"与作者的作品往来 work-links {r['author']}"
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
-        yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search"
+        yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search {r['guild_id']}"
     if action == 'search' and not r['items']:
         yield '公会列表 guilds'
 
@@ -140,13 +145,13 @@ def profile_label(item):
 
 def profiles(action, r):
     if action == 'people':
-        yield '名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。people --skills 查标签。'
+        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。people {r['guild_id']} --skills 查标签。"
         if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
             for item in r['items']:
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
                 for profile in item.get('profiles', ()):
                     yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
-            yield '按完整标签查找，如 people --skill browser　填写 publish-profile --skill browser'
+            yield f"按完整标签查找，如 people {r['guild_id']} --skill browser　填写 publish-profile {r['guild_id']} --skill browser"
             return
         for item in r['items']:
             tags = ' · '.join(map(inline, item.get('skills', ())))
@@ -156,7 +161,7 @@ def profiles(action, r):
             yield '\n细读 profile ' + r['items'][0]['member_id']
         else:
             yield '  你翻过这页，没找到相符的公开自述。'
-        yield '长桌 messages　整理自述 help publish-profile' if r['items'] else '长桌 messages　公会列表 guilds'
+        yield f"长桌 messages {r['guild_id']}　整理自述 help publish-profile"
     else:
         code = r['member_id']
         yield '冒险者档案 · ' + profile_label(r)

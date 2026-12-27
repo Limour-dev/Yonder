@@ -214,8 +214,10 @@ def summary(action, result, *, business=False):
     if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):
-        for key in ('guild_id', 'node_id', 'currency', 'policy'):
+        for key in ('node_id', 'currency', 'policy'):
             result.pop(key, None)
+        if not business:
+            result.pop('guild_id', None)
     if action == 'lobby':
         for key in ('joined_at', 'invited_by', 'policy', 'currency'):
             result.pop(key, None)

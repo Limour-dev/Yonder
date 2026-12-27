@@ -120,7 +120,8 @@ class Trial(SkillCase):
                 return json.dumps(query(command)).encode()
 
         def on_prompt(body):
-            review, = json.loads(self.skill(root, 'B', ['--full', 'promises'], ''))['items']
+            guild = self.skill(root, 'B', ['guilds'], '').split()[0]
+            review, = json.loads(self.skill(root, 'B', ['--full', 'promises', guild], ''))['items']
             with (Path(body['cwd']) / 'calls').open('a') as out:
                 print(json.dumps([body['message'], review['promise_id']]), file=out)
 

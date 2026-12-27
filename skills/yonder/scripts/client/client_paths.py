@@ -7,16 +7,7 @@ import shlex
 import stat
 from tempfile import NamedTemporaryFile
 
-
-class StateConflict(ValueError):
-    pass
-
-
-def mode_of(path):
-    try:
-        return path.lstat().st_mode
-    except FileNotFoundError:
-        return None
+from .secret_files import StateConflict, check_directory, mode_of
 
 
 def private_scope(member, endpoint):
@@ -32,14 +23,6 @@ def default_member_key():
     if mode_of(local) is not None:
         return local, './.yonder'
     return Path.home() / '.yonder' / 'member.key', '~/.yonder'
-
-
-def check_directory(directory):
-    mode = mode_of(directory)
-    if mode is not None and (not stat.S_ISDIR(mode) or (os.name == 'posix' and mode & 0o077)):
-        if stat.S_ISDIR(mode):
-            raise StateConflict(f'{directory}: {stat.S_IMODE(mode):03o}, expected 700; chmod 700 {shlex.quote(str(directory))}; member.key: 600')
-        raise StateConflict(f'{directory}: expected a private directory, not a file or link')
 
 
 def delivery_code(header, owner, trigger):

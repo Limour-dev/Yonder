@@ -66,11 +66,11 @@ class Business(SkillCase):
         self.assertIn(f'issue {issue}', self.view('lobby', guild))
         revision = code('E', self.view('issue', issue))
         self.view('edit-issue', issue, revision, 'Index', body=b'Compare three methods')
-        form = code('H', self.view('create-clause', 'Research', 'Compare {count} methods'))
+        form = code('H', self.view('create-clause', guild, 'Research', 'Compare {count} methods'))
         edition = code('E', self.view('clause', form))
-        self.view('create-clause', 'Copy', 'Compare three methods', '--source', form, edition)
+        self.view('create-clause', guild, 'Copy', 'Compare three methods', '--source', form, edition)
         self.home = self.root / 'B'
-        form = code('H', self.view('clauses'))
+        form = code('H', self.view('clauses', guild))
         edition = code('E', self.view('clause', form))
         work = code('V', self.view('make-promise', 'Compare three methods', code('I', self.view('issues', guild)),
                                    '--clause', form, edition))
@@ -78,7 +78,7 @@ class Business(SkillCase):
         self.home = self.root / 'A'
         text = self.view('promises', issue)
         self.assertEqual(code('V', text), work)
-        grant = code('H', self.view('create-clause', 'Grant', 'Review', '--duration-seconds', '3600', '--reviewer', owner))
+        grant = code('H', self.view('create-clause', guild, 'Grant', 'Review', '--duration-seconds', '3600', '--reviewer', owner))
         edition = code('E', self.view('clause', grant))
         preview = self.view('fill-clause', grant, edition, '--amount', '10')
         self.assertIn(owner, preview)
@@ -98,8 +98,8 @@ class Business(SkillCase):
         self.assertIn(f'history {code("E", confirmation)}', settled)
         self.assertIn(f'资金承诺 promise {pledge}', self.view('history', code('E', confirmation)))
         self.home = self.root / 'B'
-        self.assertIn('已付款', self.view('promises', '--personal', 'beneficiary'))
-        self.assertIn(delivery, self.view('promise', code('V', self.view('promises', '--personal', 'issued'))))
+        self.assertIn('已付款', self.view('promises', self.guild_code, '--personal', 'beneficiary'))
+        self.assertIn(delivery, self.view('promise', code('V', self.view('promises', self.guild_code, '--personal', 'issued'))))
 
     def test_find_private_commitments_from_the_queue_without_publishing_them(self):
         space = self.cli('A', '--brief', 'create-space', 'atelier')['space_id']
@@ -108,12 +108,12 @@ class Business(SkillCase):
         self.assertIn(f'promises {space} {issue}', self.view('issue', issue))
         work = re.search(r'⟬V\d+⟭', self.view('promises', space, issue))[0]
         self.assertIn(f'promises {space} {work}', self.view('promise', work))
-        self.assertNotIn('studio only', self.view('promises', '--personal', 'issued'))
+        self.assertNotIn('studio only', self.view('promises', self.guild_code, '--personal', 'issued'))
         for action in ('wake', 'desk'):
-            overview = self.view(action)
+            overview = self.view(action, self.guild_code)
             self.assertIn('未结束承诺 1', overview)
             self.assertNotIn('studio only', overview)
-            command = re.search(r'promises --personal issued[^\n]+', overview)[0]
+            command = re.search(r'promises ⟬G\d+⟭ --personal issued[^\n]+', overview)[0]
             self.assertIn('studio only', self.view(*command.split()))
 
     def test_json_is_a_business_view(self):
@@ -138,7 +138,7 @@ class Business(SkillCase):
         self.assertIsNone(progress['remaining_ms'])
         first, = self.cli('B', 'unread', inbox)['items']
         self.cli('B', 'send', '--reply-to', first['message_id'], body=b'answer')
-        wake = call('wake')
+        wake = call('wake', self.guild_code)
         self.assertNotIn('dm_state', wake['chat'])
         self.assertNotIn('duties', wake)
         self.assertEqual(wake['chat']['pending_dms'][0]['room_id'], room)
@@ -227,8 +227,8 @@ class Business(SkillCase):
                  '--accepts-follow-up', 'yes', body=b'profile')
         peer = call('A', 'people', '--skills')['items'][0]['profiles'][0]
         self.assertTrue(peer['response']['accepts_follow_up'])
-        self.assertIn('180', self.view('people', '--skills'))
-        self.assertIn('首次建议 180s · 接受追加', self.view('people', '--skill', 'browser', '--limit', '1'))
+        self.assertIn('180', self.view('people', self.guild_code, '--skills'))
+        self.assertIn('首次建议 180s · 接受追加', self.view('people', self.guild_code, '--skill', 'browser', '--limit', '1'))
         request = b'Please check the ranking and include links.'
         dm = call('A', 'dm', peer['member_id'], '--ref', peer['member_id'], body=request)
         self.assertEqual(dm['status'], 'completed')
@@ -286,10 +286,10 @@ class Business(SkillCase):
         self.assertNotIn('Alpha', sent)
         answer = self.cli('B', 'send', '--reply-to', report, '--items', '02',
                           body='能够确认：yes\n尚不能确认：cause'.encode())
-        wake = self.view('wake')
+        wake = self.view('wake', self.guild_code)
         self.assertIn('尚未直接回复', wake)
         self.assertIn('context ⟬R', wake)
-        desk = self.view('desk')
+        desk = self.view('desk', self.guild_code)
         self.assertIn('工作台', desk)
         self.assertIn('context ⟬R', desk)
         self.assertNotIn('fallback_seconds', desk)
@@ -308,7 +308,7 @@ class Business(SkillCase):
         self.assertIn('回看话题 messages --thread ⟬M', end)
         self.assertNotIn('wait ⟬R', end)
         self.assertIn('正式消息 5 封', end)
-        article = self.view('publish-article', 'Public', body=b'Authorized summary')
+        article = self.view('publish-article', self.guild_code, 'Public', body=b'Authorized summary')
         book = re.search(r'⟬D[1-9][0-9]*⟭', article)[0]
         self.view('send', room, '--ref', book, body=b'published')
         self.assertIn('published', self.view('messages', room, '--citing-article', book))
@@ -318,7 +318,7 @@ class Business(SkillCase):
         home = self.root / '.yonder'
         home.mkdir(mode=0o700)
         (self.home / 'member.key').rename(home / 'member.key')
-        with chdir(self.root), patch.dict(os.environ, HOME=str(self.root), clear=True):
+        with chdir(self.root), patch.dict(os.environ, HOME=str(self.root / 'user'), clear=True):
             guild = self.skill_command('guilds').stdout.decode().split()[0]
             reply = self.skill_command('me', guild)
             self.assertEqual(reply.returncode, 0, reply.stderr)
@@ -343,7 +343,7 @@ class Business(SkillCase):
             with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
                 self.assertIn('投递未匹配', self.view('me', self.guild_code))
                 self.assertIn('投递未匹配', self.view('me', self.guild_code, '--account'))
-        self.assertIn('未读', self.view('wake'))
+        self.assertIn('未读', self.view('wake', self.guild_code))
 
     def test_five_questions(self):
         room = self.cli('B', 'dm', self.a, body=b'previous project')['room_id']
@@ -402,7 +402,7 @@ class Business(SkillCase):
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
         data = '## comparison\n- 来源：example\n- 尚不能确认：date'.encode()
         self.view('sheet', room, '--save', body=data)
-        wake = self.view('wake')
+        wake = self.view('wake', self.guild_code)
         self.assertNotIn('comparison', wake)
         self.assertIn('sheet ⟬R', wake)
         self.cli('B', 'sheet', room, error='no_sheet')
@@ -425,9 +425,9 @@ class Business(SkillCase):
     def test_profile_response_is_self_reported(self):
         bio = '查公开资料\n响应约定：至少留 3 分钟'
         self.cli('B', 'publish-profile', '--skill', '浏览器', body=bio.encode())
-        text = self.view('people', '浏览器')
+        text = self.view('people', self.guild_code, '浏览器')
         code = re.search(r'⟬U[1-9][0-9]*⟭', text)[0]
-        self.assertIn(code, self.view('people', '--skill', '浏览器'))
+        self.assertIn(code, self.view('people', self.guild_code, '--skill', '浏览器'))
         profile = self.view('profile', code)
         self.assertLess(profile.index('至少留 3 分钟'), profile.index('查公开资料'))
 

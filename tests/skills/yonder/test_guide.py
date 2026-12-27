@@ -17,7 +17,8 @@ class Guide(unittest.TestCase):
         cls.guide = build_parser(skill=True, parser_class=GuildParser)
 
     def test_explicit_destinations_even_with_one_identity(self):
-        for action in ('me', 'lobby', 'issues', 'wallet', 'inbox', 'post-issue Title', 'lobby ⟬G1⟭ --join'):
+        for action in ('me', 'desk', 'wake', 'search', 'search keyword', 'people', 'people keyword', 'chat', 'history', 'promises', 'remember', 'recall',
+                       'wait --public', 'lobby', 'issues', 'wallet', 'inbox', 'post-issue Title', 'lobby ⟬G1⟭ --join'):
             with self.subTest(action=action), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(action.split())
         self.assertEqual(self.guide.parse_args(['lobby', '--join']).join, '')
@@ -28,7 +29,7 @@ class Guide(unittest.TestCase):
                            ('messages --next --before 2', '冲突'), ('messages --headers-only --quotes', '冲突'),
                            ('messages --port 1234', '改用：yonder --port'), ('--limit 2 messages', '改用：yonder messages --limit'),
                            ('send --resolve-through', '缺少参数值'), ('dm U --items 3', '--reply-to'),
-                           ('chat --lines 2', '--reply-to ⟬M3⟭'), ('send ⟬M3⟭ --lines 1 --items 2', '冲突')]:
+                           ('chat ⟬G1⟭ --lines 2', '--reply-to ⟬M3⟭'), ('send ⟬M3⟭ --lines 1 --items 2', '冲突')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())
@@ -76,16 +77,16 @@ class Guide(unittest.TestCase):
         self.assertIn('post-issue ⟬G1⟭|⟬S2⟭ TITLE', self.guide.visit('post-issue'))
         self.assertIn('--field', self.guide.visit('fill-clause'))
         self.assertIn('--personal', self.guide.visit('promises'))
-        self.assertIn('restrictions [⟬X2⟭]', self.guide.visit('restrictions'))
+        self.assertIn('restrictions ⟬G1⟭|⟬X2⟭', self.guide.visit('restrictions'))
 
     def test_short_codes_as_originals_and_sources(self):
         parse = self.guide.parse_args
         codes = ['⟬D5⟭', '⟬I4⟭']
         self.assertEqual(parse(['--home', '⟬U1⟭', *codes]), parse(['--home', '⟬U1⟭', 'read', *codes]))
-        self.assertEqual(parse(['search', '⟬D5⟭']).action, 'search')
+        self.assertEqual(parse(['search', '⟬G1⟭', '⟬D5⟭']).action, 'search')
         wait = parse('wait ⟬R2⟭ ⟬S3⟭ ⟬R4⟭ --public'.split())
         self.assertEqual((wait.room_ids, wait.space_ids, wait.public), (['⟬R2⟭', '⟬R4⟭'], ['⟬S3⟭'], True))
-        self.assertEqual(parse(['wait', '--public']).room_ids, [])
+        self.assertEqual(parse(['wait', '⟬G1⟭', '--public']).room_ids, [])
         for command in ('⟬D5⟭ send ⟬M3⟭', '⟬D5⟭ ⟬I0⟭', 'wait', 'wait ⟬U1⟭',
                         'messages ⟬M3⟭', 'messages ⟬U1⟭ --thread ⟬M3⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):

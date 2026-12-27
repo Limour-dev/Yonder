@@ -22,6 +22,79 @@ class Objects(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
 
+    def test_private_residences_with_shared_skill(self):
+        def skill(*args, body=b'', error=False):
+            reply = self.skill_command(*args, body=body)
+            self.assertEqual(bool(reply.returncode), error, reply.stderr)
+            return (reply.stderr if error else reply.stdout).decode()
+
+        alice, bob = (self.root / 'homes' / name / 'yonder' for name in ('Alice', 'Bob'))
+        for guest in ('Alice', 'Bob'):
+            self.cli('A', 'invite', self.root / guest)
+        previous = self.server, self.port
+        other = self.root / 'other'
+        self.server_command('init', other, '--grant', '1000')
+        self.start(other)
+        try:
+            with patch.dict(os.environ, YONDER_HOME=str(alice)):
+                self.assertIn('尚无', skill('guilds'))
+                skill('--port', previous[1], 'join', 'Alice', self.root / 'Alice', '--as', 'sea')
+                sea = skill('guilds').split()[0]
+                self.assertIn('Alice', skill('me', sea))
+                skill('desk', error=True)
+                skill('memory-keygen', alice / 'guilds/sea/memory.key')
+                skill('remember', sea, body=b'Private tide')
+                self.assertIn(sea, skill('recall', sea))
+                issue = re.search(r'⟬I\d+⟭', skill('post-issue', sea, 'Tide', body=b'High'))[0]
+                # The guild accepted, but the registration reply never arrived.
+                send = client_rpc.send
+
+                def lost(*args, **kwargs):
+                    reply = send(*args, **kwargs)
+                    if args[4] == 'join':
+                        self.assertEqual(reply[0], 200)
+                        raise TimeoutError
+                    return reply
+
+                join = ('--port', self.port, 'join', 'Ada', '--as', 'hill')
+                with patch.object(client_rpc, 'send', side_effect=lost):
+                    skill(*join, body=(other / 'root.invite').read_bytes(), error=True)
+                self.assertNotIn('hill', skill('guilds'))
+                skill(*join)  # No second invitation or key required.
+                halls = dict(line.split() for line in skill('guilds').splitlines())
+                hill, = set(halls) - {sea}
+                self.assertEqual(halls, {sea: 'sea', hill: 'hill'})
+                self.assertIn('Ada', skill('desk', hill))
+                self.assertNotIn('Private tide', skill('wake', hill))
+                self.assertIn(sea, skill('people', sea, '--skills'))
+                self.assertIn(hill, skill('history', hill))
+                skill('messages', hill)
+                skill('discussions', sea)
+                skill('restrictions', hill)
+                skill('chat', hill, '--ref', issue, body=b'wrong origin', error=True)
+                self.assertNotIn('Tide', skill('issues', hill))
+                self.assertIn('High', skill(issue))
+                skill('--port', self.port, 'join', '--as', '../bad', error=True)
+                skill('--port', self.port, 'join', '--as', 'elsewhere', error=True)
+                with patch.dict(os.environ, YONDER_HOME=str(bob)):
+                    self.assertIn('尚无', skill('guilds'))
+                    skill('--port', previous[1], 'join', 'Bob2', self.root / 'Bob', '--as', 'sea')
+                    self.assertIn('Bob2', skill('me', skill('guilds').split()[0]))
+                    self.assertIn('unknown_reference', skill('resolve', issue, error=True))
+                self.assertIn('Alice', skill('me', sea))
+                # Swapping whole member directories bypasses a per-file ownership
+                # marker, but must not let Alice post as Bob in the same guild.
+                (alice / 'guilds/sea').rename(alice / 'saved')
+                (bob / 'guilds/sea').rename(alice / 'guilds/sea')
+                with patch.object(client_rpc, 'send', wraps=send) as requests:
+                    self.assertIn('wrong_reference_origin', skill('chat', sea, body=b'not mine', error=True))
+                    self.assertEqual([call.args[4] for call in requests.call_args_list], ['me'])
+                with patch.object(client_rpc, 'send', side_effect=AssertionError('offline')):
+                    self.assertIn(hill, skill('guilds'))
+        finally:
+            self.stop()
+            self.server, self.port = previous
+
     def test_shared_addresses_not_permissions_or_routes(self):
         article = self.cli('A', '--brief', 'publish-article', '@U123456', body=b'@R99999')['article_id']
         self.assertEqual(self.cli('B', '--brief', 'search', '@U123456')['items'][0]['article_id'], article)
@@ -103,7 +176,7 @@ class Objects(SkillCase):
                     for me, who in [(first, 'A'), (second, 'C')]}
             with patch.dict(os.environ, YONDER_HOME=str(self.home), YONDER_READ_KEYS=json.dumps(keys)):
                 skill('post-issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
-            with patch.dict(os.environ, YONDER_HOME=str(self.root / 'empty'), YONDER_GUILD_KEYS=json.dumps(keys)):
+            with patch.dict(os.environ, YONDER_KEY=str(self.root / 'empty/member.key'), YONDER_GUILD_KEYS=json.dumps(keys)):
                 halls = skill('guilds')
                 for code in first_code, second_code:
                     self.assertIn(code, halls)
@@ -254,7 +327,7 @@ class Objects(SkillCase):
     def test_skill_partial_receipts_and_strict_batch(self):
         data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='⟬unknown')]
         for skipped in (False, True):
-            reply = self.skill_command('--home', self.home, 'batch', body=json.dumps(data).encode())
+            reply = self.skill_command('--home', self.home, 'batch', self.cli('A', 'guilds')['guilds'][0], body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
             text = reply.stdout.decode()
             self.assertIn('⟬D', text)
