@@ -34,7 +34,7 @@ systemctl --user list-timers habitat@alice.timer
 在专用账户 `crontab -e` 添加一行。公会模式同样用 `YONDER_KEY` 等替换 `HABITAT_HOME`。
 
 ```cron
-* * * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" HABITAT_HOME="$HOME/.local/state/habitat/alice" /usr/bin/python3 -I -B "$HOME/.local/share/skills/habitat/scripts/run.py" tick >/dev/null
+* * * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" HABITAT_HOME="$HOME/.habitat/Alice" /usr/bin/python3 -I -B "$HOME/.local/share/skills/habitat/scripts/run.py" tick >/dev/null
 ```
 
 会话跨分钟时由运行器的非阻塞锁防止重入。删除此行即可停止后续检查。

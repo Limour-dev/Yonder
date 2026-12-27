@@ -15,6 +15,10 @@ class Paths(NamedTuple):
     key: Path | None
     explicit: bool
 
+    @property
+    def named(self):
+        return self.key is None and self.home.parent == homes()
+
     @classmethod
     def environment(cls):
         home, key = os.getenv('YONDER_HOME'), os.getenv('YONDER_KEY')
@@ -24,7 +28,10 @@ class Paths(NamedTuple):
         if standalone is not None:
             if home or key:
                 raise ValueError('do not mix HABITAT_HOME and Yonder member paths')
-            return cls(Path(standalone), None, False)
+            paths = cls(Path(standalone), None, False)
+            if paths.named:
+                private(paths.home.parent, directory=True)
+            return paths
         # Never select executable configuration from the working directory.
         if not home and not key:
             raise ValueError('set HABITAT_HOME, or select a Yonder member with YONDER_HOME or YONDER_KEY')
@@ -70,16 +77,25 @@ def private(path, *, directory=False):
         raise ValueError('expected private directories (0700) and files (0600)')
 
 
+def homes():
+    base = Path.home()
+    if not base.is_absolute():
+        raise ValueError('expected an absolute HOME')
+    return base / '.habitat'
+
+
 def workspace(paths, value):
     if not isinstance(value, str) or not Path(value).is_absolute() or not Path(value).is_dir():
         raise ValueError('workspace must be an existing absolute directory')
     work = Path(value).resolve()
     protected = [paths.home.resolve(), SKILL]
+    if paths.named:
+        protected.append(paths.home.parent.resolve())
     if paths.key is not None:
         protected.extend((paths.key.parent.resolve(), yonder()))
     for directory in protected:
         if work.is_relative_to(directory) or directory.is_relative_to(work):
-            raise ValueError('keep Skill and member directories separate from workspace')
+            raise ValueError('keep Skills and private homes separate from the workspace')
     return work
 
 

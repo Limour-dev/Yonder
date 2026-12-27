@@ -1,4 +1,4 @@
-"""Wake a resident in local pi-web on a timer or explicitly subscribed events."""
+"""Settle and visit residents in local pi-web, or schedule independent wake-ups."""
 import argparse
 from contextlib import closing
 import json
@@ -10,7 +10,7 @@ import time
 import tomllib
 
 from .residency.settings import Paths
-from .residency import clock, harness, listener, policy, positions, settings
+from .residency import clock, harness, homes, listener, policy, positions, settings
 
 
 def init(paths, owner, work):
@@ -18,10 +18,15 @@ def init(paths, owner, work):
     work = settings.workspace(paths, work)
     extra = ['YONDER_PORT'] if paths.key is not None and 'YONDER_PORT' in os.environ else []
     harness.verify_owner(paths, owner, extra)
-    root.mkdir(mode=0o700)
+    root.mkdir(mode=0o700, exist_ok=paths.named)
+    settings.private(root, directory=True)
+    if os.path.lexists(root / 'clock.db'):
+        raise ValueError('clock already exists; do not repeat init')
     text = settings.CONFIG.format(owner=json.dumps(owner), pass_env=json.dumps(extra),
                                   workspace=json.dumps(str(work), ensure_ascii=False))
-    (root / 'resident.toml').write_text(text, encoding='utf8')
+    with (root / 'resident.toml').open('x', encoding='utf8') as stream:
+        stream.write(text)
+    (root / 'clock.db').touch(exist_ok=False)
     with closing(sqlite3.connect(root / 'clock.db')) as db, db:
         db.executescript('''
             BEGIN IMMEDIATE;
@@ -189,15 +194,9 @@ def dispatch(args, paths, db, stopping):
             harness.check_args(paths, cfg)
         print('local configuration checked; pi-web not contacted')
         return 0
-    try:
-        import fcntl
-    except ImportError:
-        raise ValueError('resident needs POSIX file locking (e.g. Linux)') from None
     lock_name = 'listen.lock' if action == 'listen' else 'clock.lock'
-    with (root / lock_name).open('a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    with clock.lock(root, lock_name) as acquired:
+        if not acquired:
             if action == 'tick':
                 print('busy')
                 return 0
@@ -220,6 +219,7 @@ def run(argv):
                                      epilog='Set HABITAT_HOME for standalone scheduling, or YONDER_HOME or '
                                             'YONDER_KEY for guild integration. See references/setup.md.')
     subs = parser.add_subparsers(dest='action', required=True)
+    homes.commands(subs)
     for name, help_text in {
         'identity': 'show online node and owner IDs for host setup only',
         'init': 'create a paused clock; verify owner when using Yonder',
@@ -238,12 +238,14 @@ def run(argv):
             sub.add_argument('--workspace', required=True, help='absolute project directory')
             sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
     args = parser.parse_args(argv)
-    paths = Paths.environment()
-    if paths.key is None and args.action in ('identity', 'probe', 'listen', 'reset-events'):
-        parser.error('this action needs a Yonder identity')
     os.umask(0o077)
     if os.name != 'posix':
         parser.error('resident needs a POSIX host (e.g. Linux)')
+    if args.action in ('settle', 'residents', 'visit'):
+        return homes.run(args)
+    paths = Paths.environment()
+    if paths.key is None and args.action in ('identity', 'probe', 'listen', 'reset-events'):
+        parser.error('this action needs a Yonder identity')
     settings.private(paths.home, directory=True)
     root = paths.home / 'resident'
     if args.action in ('identity', 'probe'):

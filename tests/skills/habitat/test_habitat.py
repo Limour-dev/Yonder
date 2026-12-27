@@ -9,26 +9,109 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from skills.habitat.scripts.residency.settings import SKILL
+from tests.skills.habitat.web import pi_web
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
 class Habitat(unittest.TestCase):
-    def test_timer_without_yonder(self):
-        from tests.skills.habitat.web import pi_web
-        root = Path(self.enterContext(TemporaryDirectory()))
+    def setUp(self):
+        self.root = root = Path(self.enterContext(TemporaryDirectory()))
         installed = root / 'skills' / 'habitat'
         shutil.copytree(SKILL, installed, ignore=shutil.ignore_patterns('__pycache__'))
-        home, project = root / 'private home', root / 'project'
-        home.mkdir(mode=0o700)
-        project.mkdir()
-        env = dict(HOME=str(root), HABITAT_HOME=str(home), PATH=os.pathsep.join(
-            [str(root), str(Path(sys.executable).parent), os.defpath]), YONDER_PORT='1234')
+        self.project = root / 'project'
+        self.project.mkdir()
+        self.env = dict(HOME=str(root), PATH=os.pathsep.join([str(root), str(Path(sys.executable).parent), os.defpath]))
+        self.entry = installed / 'habitat'
 
-        def run(*args, success=True):
-            result = subprocess.run([installed / 'habitat', *args], cwd=project, env=env,
-                                    capture_output=True, timeout=10)
-            self.assertEqual(result.returncode == 0, success, result.stderr)
-            return result.stdout.strip()
+    def cli(self, *args, success=True):
+        result = subprocess.run([self.entry, *args], cwd=self.project, env=self.env, capture_output=True, timeout=15)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout.strip()
+
+    def test_settle_and_meet_again(self):
+        run = self.cli
+        base = self.root / '.habitat'
+        self.assertEqual(run('residents'), b'')
+        self.assertFalse(base.exists())
+        self.env.update(YONDER_KEY='/unavailable/member.key', HABITAT_HOME='/unavailable', YONDER_DELIVERY='stale')
+        alice = base / '白桦'
+        self.assertEqual(run('settle', '白桦').decode(), str(alice))
+        private = alice / 'resident'
+        for directory in (base, alice, private):
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(list(private.iterdir()), [])
+        letter = alice / '冬天' / '第一场雪'
+        letter.parent.mkdir()
+        letter.write_text('给明天的我')
+        run('settle', '白桦', success=False)
+        run('settle', 'Bob 🌙')
+        self.assertEqual(run('residents').decode().splitlines(), ['Bob 🌙', '白桦'])
+        with pi_web(private) as (web, calls):
+            web.turn = []  # Wait only for acceptance; the visitor continues in the web UI.
+            for where, args in [(self.project, ('--workspace', self.project)), (alice, ())]:
+                self.assertEqual(run('visit', '白桦', *args), b'accepted')
+                _, auth, body = calls[-1]
+                self.assertEqual(auth, 'Basic cGk6dGVzdA==')
+                self.assertEqual(body['cwd'], str(where))
+                self.assertIn(str(alice), body['message'])
+                for secret in ('冬天', '给明天的我', 'bob', 'stale', 'yonder'):
+                    self.assertNotIn(secret, body['message'].lower())
+        self.assertFalse((private / 'clock.db').exists())
+        self.assertEqual(letter.read_text(), '给明天的我')
+
+    def test_keep_homes_separate(self):
+        run = self.cli
+        base = self.root / '.habitat'
+        base.symlink_to(self.project)
+        run('settle', 'Alice', success=False)
+        base.unlink()
+        for bad in ('..', '../escape', 'Alice/Bob', str(self.root / 'escape')):
+            run('settle', bad, success=False)
+        run('settle', 'Alice')
+        home = base / 'Alice'
+        (base / 'Bob').symlink_to(home)
+        with pi_web(home / 'resident') as (web, calls):
+            run('visit', 'Bob', success=False)
+            run('visit', 'Alice', '--workspace', base / 'Bob', success=False)
+            home.chmod(0o755)
+            self.assertEqual(run('residents'), b'')
+            run('visit', 'Alice', success=False)
+            self.assertFalse(calls)
+
+    def test_visit_with_optional_clock(self):
+        run = self.cli
+        home = Path(run('settle', 'Alice').decode())
+        self.env['HABITAT_HOME'] = str(home)
+        run('init', '--workspace', self.project)
+        run('init', '--workspace', self.project, success=False)
+        before = run('status')
+        with pi_web(home / 'resident') as (web, calls):
+            import fcntl
+            with (home / 'resident/clock.lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                run('visit', 'Alice', success=False)
+                self.assertFalse(calls)
+            web.running = (200, web.idle | {'runningSessionIds': ['manual']})
+            self.assertEqual(run('visit', 'Alice', success=False), b'web_busy')
+            web.running = (200, web.idle)
+            web.acceptance = {'success': True}  # Ambiguous; don't resubmit or guess success.
+            run('visit', 'Alice', success=False)
+            self.assertEqual(sum(c[0] == '/api/agent/new' for c in calls), 1)
+        with pi_web(home / 'resident') as (web, calls):
+            self.assertEqual(run('visit', 'Alice'), b'accepted')
+        self.assertEqual(run('status'), before)
+        with pi_web(home / 'resident') as (web, calls):
+            run('resume')
+            self.assertEqual(run('tick'), b'ok')
+            body, = [c[2] for c in calls if c[0] == '/api/agent/new']
+            self.assertEqual(body['cwd'], str(self.project))
+            self.assertIn(str(home), body['message'])
+
+    def test_timer_without_yonder(self):
+        root, project, env, run = self.root, self.project, self.env, self.cli
+        home = root / 'private home'
+        home.mkdir(mode=0o700)
+        env.update(HABITAT_HOME=str(home), YONDER_PORT='1234')
 
         run('init', '--workspace', project)
         private = home / 'resident'

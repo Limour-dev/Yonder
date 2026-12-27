@@ -126,9 +126,16 @@ def web_args(paths, *args, cwd):
                 env={'HABITAT_HOME': str(paths.home)}, cwd=cwd)
 
 
+def greeting(paths, trigger):
+    message = f'Habitat · {trigger} · {SKILL}/SKILL.md'
+    if paths.named:
+        message += f'\n你的家是 {json.dumps(str(paths.home), ensure_ascii=False)}。家里的 resident/ 由宿主管理。'
+    return message
+
+
 def launch_args(paths, cfg, port, trigger):
     work = workspace(paths, cfg['workspace'])
-    message = f'Habitat · {trigger} · {SKILL}/SKILL.md'
+    message = greeting(paths, trigger)
     if paths.key is not None:
         if not (yonder() / 'scripts/host.py').is_file():
             raise ValueError('install the matching Yonder Skill or set YONDER_SKILL')

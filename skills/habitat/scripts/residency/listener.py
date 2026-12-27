@@ -2,7 +2,7 @@
 import sys
 import time
 
-from .clock import state
+from .clock import lock, state
 from .harness import query, verify_owner
 from .policy import eligible
 from .positions import EventPositions
@@ -10,7 +10,6 @@ from .settings import config, subscriptions
 
 
 def listen(paths, db, cfg, stopping, *, tick):
-    import fcntl
     root = paths.home / 'resident'
     sources = subscriptions(cfg['wake_events'])
     if not sources or state(db)['paused']:
@@ -60,13 +59,8 @@ def listen(paths, db, cfg, stopping, *, tick):
     while not cancelled():
         batch = poll(10)
         if batch:
-            with (root / 'clock.lock').open('a') as lock:
-                try:
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    result = 'busy'
-                else:
-                    result = tick(paths, db, cfg, cancelled, refresh=poll)
+            with lock(root) as acquired:
+                result = tick(paths, db, cfg, cancelled, refresh=poll) if acquired else 'busy'
         if cancelled():
             break
         if status == 429 or 500 <= status < 600:

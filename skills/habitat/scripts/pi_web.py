@@ -72,8 +72,6 @@ def active_sessions(port, auth):
 
 
 def wait_turn(port, auth, session_id):
-    if not isinstance(session_id, str) or not session_id.strip():
-        raise ValueError('missing pi-web session ID')
     # A new session may not be visible yet. Only its own active -> idle
     # transition ends the turn. The resident supervises timeout and pause.
     started = False
@@ -85,7 +83,7 @@ def wait_turn(port, auth, session_id):
         time.sleep(0.5)
 
 
-def deliver(port, message):
+def deliver(port, message, *, visit=False):
     # Direct loopback only: no proxy, redirects or automatic POST retries.
     auth = headers()
     body = json.dumps(dict(cwd=os.getcwd(), type='prompt', message=message)).encode('utf8')
@@ -99,15 +97,24 @@ def deliver(port, message):
         if (response.status != 200 or reply.get('success') is not True
                 or reply.get('accepted', True) is not True or reply.get('error')):
             raise ValueError('uncertain pi-web delivery')
-    wait_turn(port, auth, reply.get('sessionId'))
+    session_id = reply.get('sessionId')
+    if not isinstance(session_id, str) or not session_id.strip():
+        raise ValueError('missing pi-web session ID')
+    if not visit:
+        wait_turn(port, auth, session_id)
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == '--probe':
+    if sys.argv[1] in ('--probe', '--visit'):
+        port = int(sys.argv[2])
         try:
-            print(probe(int(sys.argv[2])))
+            state = probe(port)
         except (OSError, HTTPException, ValueError, RecursionError):
-            print('web_unknown')
+            state = 'web_unknown'
+        if state == 'ready' and sys.argv[1] == '--visit':
+            deliver(port, sys.argv[3], visit=True)
+            state = 'accepted'
+        print(state)
         sys.exit(0)
     port, prompt = sys.argv[1:]
     if delivery := os.getenv('YONDER_DELIVERY'):
