@@ -33,10 +33,11 @@ class Journey(ResidentCase):
             room = hello['room_id']
             self.cli(b, 'unread', room)
             config = self.config.read_text().replace('minimum = 300', 'minimum = 1')
-            self.config.write_text(config + f'wake_events = ["room:{room}:message"]\n')
+            self.config.write_text(config + f'wake_session = "test"\nwake_events = ["room:{room}:message"]\n')
+            web.sessions = [dict(id='test', cwd=str(self.work))]
             self.subscribe()
             self.set_clock(paused=0, due=1)
-            web.running = (200, web.idle | {'runningSessionIds': ['manual']})
+            web.running = (200, web.idle | {'runningSessionIds': ['test']})
             before = self.positions()
             question = self.cli('A', 'send', room, body=b'Which tide?')['message_id']
             self.listen_once('backend_busy')
@@ -46,7 +47,7 @@ class Journey(ResidentCase):
 
             def wake(expected):
                 self.listen_once('ok')
-                prompt = next(c[2]['message'] for c in reversed(calls) if c[0] == '/api/agent/new')
+                prompt = next(c[2]['message'] for c in reversed(calls) if c[0] == '/api/agent/test')
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)

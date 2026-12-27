@@ -1,8 +1,11 @@
 """A home belongs to one resident. Only resident/ belongs to the host."""
-from contextlib import closing
+from contextlib import closing, nullcontext
+import json
 import sqlite3
+import sys
 import time
 
+from ..backends import MODES
 from . import clock, delivery, harness, life, settings
 
 
@@ -10,9 +13,14 @@ def commands(subs):
     subs.add_parser('residents', help='list local residents without opening their belongings')
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
-    visit = subs.add_parser('visit', help='invite a resident to a fresh local conversation')
+    sessions = subs.add_parser('sessions', help='show backend session metadata, not messages')
+    sessions.add_argument('name', nargs='?', help='omit to use the home selected in the environment')
+    sessions.add_argument('--session', help='show only this session')
+    visit = subs.add_parser('visit', help='start a conversation or send stdin to a selected session')
     visit.add_argument('name')
     visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
+    visit.add_argument('--session', help='existing session ID; read a message from stdin instead of opening a session')
+    visit.add_argument('--mode', choices=MODES, default='prompt', help='delivery to an existing session')
 
 
 def local_name(name):
@@ -25,6 +33,10 @@ def check(home):
 
 
 def run(args):
+    if args.action == 'sessions' and args.name is None:
+        home = settings.Paths.environment().home
+        check(home)
+        return sessions(home, args.session)
     base = settings.homes()
     if args.action != 'residents' and not local_name(args.name):
         raise ValueError('use a local name, not a path')
@@ -59,13 +71,29 @@ def run(args):
         check(home)
     except FileNotFoundError:
         raise ValueError('no such home; check habitat residents') from None
-    return visit(settings.Paths(home, guild=False), args.workspace)
+    if args.action == 'sessions':
+        return sessions(home, args.session)
+    return visit(settings.Paths(home, guild=False), args)
 
 
-def visit(paths, workspace):
+def sessions(home, session):
+    items = delivery.select(home / 'resident', session).sessions()
+    print(json.dumps(items, ensure_ascii=False))
+    return 0
+
+
+def visit(paths, args):
     root = paths.home / 'resident'
-    work = paths.home if workspace is None else settings.workspace(paths, workspace)
-    with clock.lock(root) as acquired:
+    destination = delivery.select(root, args.session, args.mode)
+    if args.session is None:
+        message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
+    else:
+        message = sys.stdin.buffer.read().decode('utf8')
+        if not message.strip():
+            raise ValueError('provide a non-empty message on stdin')
+    # A wake holds clock.lock for its entire turn. It must still be possible to
+    # steer that turn, without opening a second one or changing the clock.
+    with (clock.lock(root) if args.mode == 'prompt' else nullcontext(True)) as acquired:
         if not acquired:
             raise ValueError('busy')
         database = root / 'clock.db'
@@ -75,7 +103,11 @@ def visit(paths, workspace):
                 if life.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
                     print('quiet')
                     return 1
-        message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
-        state = delivery.select(root).visit(work, message)
+        work = args.workspace
+        if args.session is not None and work is None:
+            item, = destination.sessions()
+            work = item['cwd']
+        cwd = paths.home if work in (None, str(paths.home)) else settings.workspace(paths, work)
+        state = destination.visit(cwd, message)
     print(state)
     return int(state != 'accepted')

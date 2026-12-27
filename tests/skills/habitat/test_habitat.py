@@ -41,31 +41,36 @@ class Habitat(unittest.TestCase):
         # A non-HTTP backend in the test Skill copy knows neither the worker
         # protocol nor how a greeting or receipt is assembled.
         scripts = self.entry.parent / 'scripts'
-        (scripts / 'local.py').write_text('''
+        (scripts / 'backends/local.py').write_text('''
 import json
 import os
 
 
-def configure(root):
-    return (root / 'destination').read_text()
+class Local:
+    def __init__(self, config_dir):
+        self.config_dir = config_dir
+        self.target = (config_dir / 'destination').read_text()
 
+    def probe(self):
+        assert 'HABITAT_PROMPT' not in os.environ
+        if self.target == 'move':
+            (self.config_dir / 'destination').write_text('ready')
+            return 'ready'
+        return self.target
 
-def probe(root, target):
-    assert 'HABITAT_PROMPT' not in os.environ
-    if target == 'move':
-        (root / 'destination').write_text('ready')
-        return 'ready'
-    return target
+    def create(self, cwd, message):
+        assert self.target == 'ready'
+        assert not {'YONDER_DELIVERY', 'YONDER_HOME', 'HABITAT_PROMPT', 'UNRELATED'} & os.environ.keys()
+        with (self.config_dir / 'turns').open('a') as stream:
+            print(json.dumps([str(cwd), message]), file=stream)
+        return 'started'
 
-
-def deliver(root, target, *, cwd, prompt, wait):
-    assert target == 'ready'
-    assert not {'YONDER_DELIVERY', 'YONDER_HOME', 'HABITAT_PROMPT', 'UNRELATED'} & os.environ.keys()
-    with (root / 'turns').open('a') as stream:
-        print(json.dumps([str(cwd), prompt, wait]), file=stream)
+    def wait(self, session_id):
+        with (self.config_dir / 'turns').open('a') as stream:
+            print(json.dumps(session_id), file=stream)
 ''')
         with (scripts / 'residency/delivery.py').open('a') as registry:
-            registry.write("\nfrom .. import local\nBACKENDS['local'] = local\n")
+            registry.write("\nfrom ..backends.local import Local\nBACKENDS['local'] = Local\n")
         home = self.settle('Alice')
         root = home / 'resident'
         selector = root / 'backend'
@@ -89,12 +94,13 @@ def deliver(root, target, *, cwd, prompt, wait):
             self.assertEqual(run('status'), before)
             self.assertEqual(run('tick'), b'ok')
             self.assertFalse(calls)
-        visit, wake = map(json.loads, turns.read_text().splitlines())
-        self.assertEqual((visit[0], visit[2]), (str(self.project), False))
-        self.assertEqual((wake[0], wake[2]), (str(home), True))
+        visit, wake, waited = map(json.loads, turns.read_text().splitlines())
+        self.assertEqual(waited, 'started')
+        self.assertEqual(visit[0], str(self.project))
+        self.assertEqual(wake[0], str(home))
         self.assertIn('拜访', visit[1])
         self.assertIn('定时唤醒', wake[1])
-        for _, prompt, _ in (visit, wake):
+        for _, prompt in (visit, wake):
             self.assertIn(str(home), prompt)
             self.assertNotIn('stale', prompt)
 
@@ -117,6 +123,71 @@ def deliver(root, target, *, cwd, prompt, wait):
             selector.symlink_to(decoy)
             self.cli('visit', 'Alice', success=False)
             self.assertFalse(calls)
+
+    def test_sessions_and_targeted_messages(self):
+        import fcntl
+        run = self.cli
+        home = self.settle('Alice')
+        root = home / 'resident'
+        before = run('status')
+        with pi_web(root) as (web, calls):
+            web.sessions = [dict(id='idle', cwd=str(home), firstMessage='private', path='private'),
+                            dict(id='active', cwd=str(self.project), name='Workshop', modified='2026-01-01T00:00:00Z'),
+                            dict(id='input', cwd=str(self.project)), dict(id='child', cwd=str(home))]
+            web.running = (200, dict(runningSessionIds=['active', 'input'], awaitingInputSessionIds=['input'],
+                                     subagentsActiveSessionIds=['child']))
+            items = json.loads(run('sessions', 'Alice'))
+            self.assertEqual([r['status'] for r in items], ['idle', 'running', 'awaiting_input', 'subagents'])
+            self.assertNotIn('private', str(items))
+            self.assertEqual(items[1]['title'], 'Workshop')
+            self.assertEqual(json.loads(run('sessions', '--session', 'active')), [items[1]])
+            self.assertFalse(web.received.is_set())
+            web.acceptance = {'success': True, 'data': None}
+            visit = ('visit', 'Alice', '--session')
+            for sid, mode in [('idle', 'steer'), ('active', 'prompt'), ('input', 'steer'), ('child', 'prompt')]:
+                self.assertEqual(run(*visit, sid, '--mode', mode, body=b'test', success=False), b'backend_busy')
+            for sid in ('unknown', '../new', 'new'):
+                run(*visit, sid, body=b'test', success=False)
+            run(*visit, 'idle', '--workspace', self.project, body=b'test', success=False)
+            run(*visit, 'idle', success=False)
+            self.assertFalse(web.received.is_set())
+            self.assertEqual(run(*visit, 'idle', body=b'continue'), b'accepted')
+            self.assertEqual(calls[-1][0], '/api/agent/idle')
+            self.assertEqual(calls[-1][2], {'type': 'prompt', 'message': 'continue'})
+            # An automatic wake may hold the clock while the host steers its session.
+            with (root / 'clock.lock').open('a') as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                for mode in ('steer', 'follow_up'):
+                    web.received.clear()
+                    message = '换个方向\n保留上下文。'
+                    self.assertEqual(run(*visit, 'active', '--mode', mode, body=message.encode()), b'accepted')
+                    self.assertEqual(calls[-1][0], '/api/agent/active')
+                    self.assertEqual(calls[-1][2], {'type': mode, 'message': message})
+            web.received.clear()
+            web.acceptance = {'success': True, 'data': {'accepted': False}}
+            run(*visit, 'idle', body=b'once', success=False)
+            self.assertEqual([c[0] for c in calls if len(c) == 3],
+                             ['/api/agent/idle', '/api/agent/active', '/api/agent/active', '/api/agent/idle'])
+            self.assertEqual(run('status'), before)
+
+    def test_wake_steers_only_matching_session(self):
+        home = self.settle('Alice', 'wake_session="test"\nwake_mode="steer"\n')
+        run = self.cli
+        run('resume')
+        with pi_web(home / 'resident') as (web, calls):
+            web.sessions = [dict(id='test', cwd=str(self.project))]
+            self.assertEqual(run('tick'), b'backend_unknown')
+            web.sessions[0]['cwd'] = str(home)
+            self.assertEqual(run('tick'), b'backend_busy')
+            self.assertEqual(json.loads(run('status'))['used'], 0)
+            self.assertFalse(web.received.is_set())
+            web.running = (200, web.idle | {'runningSessionIds': ['test', 'other']})
+            web.after = (200, web.idle | {'runningSessionIds': ['other']})
+            self.assertEqual(run('tick'), b'ok')
+            post, = [c for c in calls if len(c) == 3]
+            self.assertEqual((post[0], post[2]['type']), ('/api/agent/test', 'steer'))
+            self.assertIn('定时唤醒', post[2]['message'])
+            self.assertEqual(json.loads(run('status'))['used'], 1)
 
     def test_empty_home_and_a_day_off(self):
         home = self.settle('Birch', 'model="local"\ntools=["reader"]\ndaily_limit=1\n')
@@ -261,12 +332,14 @@ def deliver(root, target, *, cwd, prompt, wait):
                 run('visit', 'Alice', success=False)
                 self.assertFalse(calls)
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
-            self.assertEqual(run('visit', 'Alice', success=False), b'backend_busy')
-            web.running = (200, web.idle)
+            web.sessions = [dict(id='manual', cwd=str(home))]
+            self.assertEqual(run('visit', 'Alice', '--session', 'manual', body=b'hello', success=False), b'backend_busy')
+            # An unrelated active session must not prevent creating another.
             web.acceptance = {'success': True}  # Ambiguous; don't resubmit or guess success.
             run('visit', 'Alice', success=False)
             self.assertEqual(sum(c[0] == '/api/agent/new' for c in calls), 1)
         with pi_web(home / 'resident') as (web, calls):
+            web.running = (200, web.idle | {'runningSessionIds': ['manual']})
             self.assertEqual(run('visit', 'Alice'), b'accepted')
         self.assertEqual(run('status'), before)
         with pi_web(home / 'resident') as (web, calls):

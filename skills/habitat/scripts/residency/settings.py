@@ -7,6 +7,7 @@ import sys
 import tomllib
 from typing import NamedTuple
 
+from ..backends import check_route
 from . import policy
 
 
@@ -39,6 +40,9 @@ class Paths(NamedTuple):
 CONFIG = '''format = 3
 owner = {owner}
 workspace = {workspace}
+# Omit to open a new session. Existing sessions must match the effective workspace.
+# wake_session = "SESSION_ID"
+# wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
 interval = 3600
 minimum = 300
 # Session timeout in seconds: 0 waits for completion or host cancellation.
@@ -125,6 +129,9 @@ def config(root):
         raise ValueError('expected resident.toml format = 3; keep the clock paused and see references/upgrade.md')
     if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
         raise ValueError('only resident homes can start without a workspace')
+    cfg.setdefault('wake_session', None)
+    cfg.setdefault('wake_mode', 'prompt')
+    check_route(cfg['wake_session'], cfg['wake_mode'])
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN
@@ -139,6 +146,7 @@ def config(root):
     cfg.setdefault('projects', {})
     cfg.setdefault('signals', {})
     if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
+                      'wake_session', 'wake_mode',
                       'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
                       'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')

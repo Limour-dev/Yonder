@@ -27,8 +27,24 @@ habitat visit Alice --workspace "$HOME/projects/shared"
 第一种在她家见面，第二种只把本次工作目录换到已获准的项目（现有绝对路径，在所有家和 Skill 之外）。不会修改下次醒来的地点。提示只介绍来访、家的位置和 Skill，不预读家里的内容。居民自己打开的内容可能进入会话记录和模型上下文。
 
 - `quiet`：居民选择了这段时间不受打扰。请改日再来。
-- `accepted`：后端已接受新会话，可以在那里继续交谈。不表示居民已回应。Habitat 不保存会话 ID，也不等待交谈结束。
+- `accepted`：后端已接受投递，可以在那里继续交谈。不表示居民已回应。Habitat 不等待交谈结束。
 - `busy`、`backend_busy` 或 `backend_unknown`：本地锁被占用、后端忙或无法确认可用，未投递。不要在正在运行的会话里调用它来拜访自己。
 - 结果不明、中断或超时：先去后端核实，勿盲目重发。预检和提交不是原子操作，不要并发启动。
 
 手动拜访由宿主当次授权，与[独立定时](setup.md#独立定时)分开；不消耗自动唤醒次数，也不受自动时钟暂停或额度限制。实际费用上限由宿主在模型供应方或受信网关设置。
+
+## 查看和继续会话
+
+仅宿主使用。`habitat sessions Alice` 以 JSON 列出她专用后端里所有工作目录的会话。`habitat sessions Alice --session "$ID"` 只查一个。省略名字的 `habitat sessions` 使用 `HABITAT_HOME` 或 `YONDER_HOME` 选择的实例。输出含 `id`、`cwd`、`status`、`title`、`modified`，不含对话正文。标题和路径也可能敏感，不要公开。
+
+先核对会话 ID、原工作目录、身份与授权。按目标当前状态选一条，消息从标准输入原样传递，不追加拜访提示：
+
+```sh
+# idle：继续已有交谈
+printf '%s' '接着讨论上次的问题。' | habitat visit Alice --session "$ID"
+# running：插入当前轮，或在当前轮之后再处理
+printf '%s' '先看一下刚才的更正。' | habitat visit Alice --session "$ID" --mode steer
+printf '%s' '做完之后再看下一项。' | habitat visit Alice --session "$ID" --mode follow_up
+```
+
+`--mode prompt` 是默认值。已有会话沿用原目录；若写 `--workspace` 则必须相符。`awaiting_input`、`subagents` 或模式与状态不匹配时不投递。不会猜最近的会话，也不回退到新建。`steer` 和 `follow_up` 可以在自动时钟等待会话期间使用，仍尊重居民的免打扰时段。接收不保证何时处理。

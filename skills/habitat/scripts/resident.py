@@ -105,8 +105,9 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         plan = checked_plan(db, row, cfg, now, decision, reasons)
     if plan.action != 'wake':
         return plan.action
-    destination = delivery.select(root)
-    decision = destination.probe(db, cancelled, row['result'])
+    destination = delivery.select(root, cfg['wake_session'], cfg['wake_mode'])
+    work = harness.wake_directory(paths, cfg)
+    decision = destination.probe(db, cancelled, row['result'], work)
     if decision != 'ready':
         return decision
     snapshot = {}
@@ -126,9 +127,10 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'
-    if delivery.select(root) != destination:
+    if (delivery.select(root, cfg['wake_session'], cfg['wake_mode']) != destination
+            or harness.wake_directory(paths, cfg) != work):
         return 'idle'
-    work, message = harness.wake_prompt(paths, cfg, plan.trigger)
+    message = harness.wake_prompt(paths, plan.trigger)
     charge = policy.charge(row, cfg, now)
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
@@ -202,8 +204,9 @@ def dispatch(args, paths, db, stopping):
         harness.environment(paths, cfg['pass_env'])
         for work in cfg['projects'].values():
             settings.workspace(paths, work)
-        destination = delivery.select(root)
-        harness.wake_prompt(paths, cfg, '')
+        destination = delivery.select(root, cfg['wake_session'], cfg['wake_mode'])
+        harness.wake_directory(paths, cfg)
+        harness.wake_prompt(paths, '')
         if cfg['wake_check']:
             harness.check_args(paths, cfg)
         print(f'local configuration checked; {destination.name} not contacted')
@@ -260,7 +263,7 @@ def run(argv):
     os.umask(0o077)
     if os.name != 'posix':
         parser.error('resident needs a POSIX host (e.g. Linux)')
-    if args.action in ('settle', 'residents', 'visit'):
+    if args.action in ('settle', 'residents', 'sessions', 'visit'):
         return homes.run(args)
     paths = Paths.environment()
     if not paths.guild and args.action in ('identity', 'probe'):

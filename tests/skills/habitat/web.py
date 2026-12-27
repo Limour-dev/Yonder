@@ -19,6 +19,8 @@ class Handler(BaseHTTPRequestHandler):
         web.calls.append((self.path, self.headers.get('Authorization')))
         if self.path == '/api/web-auth':
             self.reply(200, {'enabled': True, 'authenticated': web.authenticated})
+        elif self.path == '/api/sessions?summary=1':
+            self.reply(200, {'sessions': web.sessions})
         elif self.path == '/api/agent/running':
             if not web.received.is_set():
                 self.reply(*web.running)
@@ -32,7 +34,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if self.path != '/api/agent/new':
+        if not self.path.startswith('/api/agent/'):
             return self.send_error(404)
         web = self.server
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -51,6 +53,7 @@ def pi_web(home, on_prompt=None):
         web.calls = []
         web.authenticated = True
         web.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
+        web.sessions = []
         web.running = (200, web.idle)
         web.received = threading.Event()
         web.acceptance = {'success': True, 'sessionId': 'test'}

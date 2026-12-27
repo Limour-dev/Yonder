@@ -1,54 +1,51 @@
-"""One fresh conversation, independent of the host's clock and identity."""
+"""Pin one backend and session across isolated probes and deliveries."""
+from collections.abc import Callable
+import json
 from pathlib import Path
 import subprocess
 import sys
-from typing import Literal, NamedTuple, Protocol
+from typing import NamedTuple
 
-from .. import pi_web
+from ..backends import SessionBackend, check_route
+from ..backends.pi_web import PiWeb
 from . import harness
 from .settings import SKILL, private
 
-
-class Backend(Protocol):
-    def configure(self, root: Path) -> str:
-        """Validate local files only. Return a stable, non-secret destination."""
-        ...
-
-    def probe(self, root: Path, target: str) -> Literal['ready', 'busy', 'unknown']:
-        """Read-only. No prompt, session creation or model call."""
-        ...
-
-    def deliver(self, root: Path, target: str, *, cwd: Path, prompt: str, wait: bool) -> None:
-        """Submit once. Return on confirmed acceptance or, if wait, turn completion.
-
-        Raise on failure or uncertainty. Never reopen, retry or switch targets.
-        """
-        ...
-
-
-# Only installed code. A resident's configuration can name a backend, not import one.
-BACKENDS: dict[str, Backend] = {'pi-web': pi_web}
+# Only installed code. Configuration can name a backend, never import one.
+BACKENDS: dict[str, Callable[[Path], SessionBackend]] = {'pi-web': PiWeb}
 WORKER = SKILL / 'scripts/dispatch.py'
 _DEFER = {b'busy\n': 'backend_busy', b'unknown\n': 'backend_unknown'}
 DEFERRED = _DEFER.values()
 
 
 class Destination(NamedTuple):
-    root: Path
+    config_dir: Path
     name: str
     target: str
+    session: str | None
+    mode: str
 
     def _options(self, action, *, cwd, prompt=None):
-        # Neither prompt nor receipt belongs on the process command line.
-        env = {'HABITAT_ROOT': str(self.root)}
+        # Keep messages, session IDs and one-time receipts off the command line.
+        env = {'HABITAT_CONFIG_DIR': str(self.config_dir)}
+        if self.session is not None:
+            env['HABITAT_SESSION'] = self.session
         if prompt is not None:
             env['HABITAT_PROMPT'] = prompt
-        return dict(args=[sys.executable, '-I', '-B', WORKER, action, self.name, self.target],
+        return dict(args=[sys.executable, '-I', '-B', WORKER, action, self.name, self.target, self.mode],
                     env=env, cwd=cwd)
 
-    def probe(self, db, stopping, previous):
+    def sessions(self):
+        options = self._options('sessions', cwd=self.config_dir)
+        try:
+            data = subprocess.check_output(**options, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            return json.loads(data)
+        except (subprocess.SubprocessError, ValueError):
+            raise ValueError('cannot read session metadata; check the backend and session ID') from None
+
+    def probe(self, db, stopping, previous, cwd):
         # Bound even a trickling response without claiming a clock slot.
-        options = self._options('probe', cwd=self.root)
+        options = self._options('probe', cwd=cwd)
         result, _, data = harness.session(db, options, 5, stopping, checking=True, expected=previous)
         if result == 'stopped':
             return 'idle'
@@ -60,10 +57,10 @@ class Destination(NamedTuple):
         options = self._options('wake', cwd=cwd, prompt=prompt)
         return harness.session(db, options, timeout, stopping)
 
-    def visit(self, cwd, prompt):
-        options = self._options('visit', cwd=cwd, prompt=prompt)
+    def visit(self, cwd, message):
+        options = self._options('visit', cwd=cwd)
         try:
-            data = subprocess.check_output(**options, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            data = subprocess.check_output(**options, input=message.encode('utf8'), stderr=subprocess.DEVNULL, timeout=10)
         except subprocess.SubprocessError:
             data = None
         if data == b'accepted\n':
@@ -73,8 +70,9 @@ class Destination(NamedTuple):
         raise ValueError('uncertain visit; check the backend before trying again')
 
 
-def select(root):
-    path = root / 'backend'
+def select(config_dir, session=None, mode='prompt'):
+    check_route(session, mode)
+    path = config_dir / 'backend'
     try:
         private(path)
     except FileNotFoundError:
@@ -85,7 +83,7 @@ def select(root):
         raise ValueError('unknown delivery backend; check resident/backend')
     if not WORKER.is_file():
         raise ValueError('missing bundled dispatch.py')
-    target = BACKENDS[name].configure(root)
+    target = BACKENDS[name](config_dir).target
     if not isinstance(target, str) or '\0' in target:
         raise ValueError('invalid delivery target')
-    return Destination(root, name, target)
+    return Destination(config_dir, name, target, session, mode)
