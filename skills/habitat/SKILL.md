@@ -8,7 +8,7 @@ compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可�
 
 ## 回家
 
-宿主告诉你家在哪儿，就用那里的 `bin/habitat`。例如家在 `~/.habitat/alice`，用 `~/.habitat/alice/bin/habitat self conditions` 看自己的生活条件。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
+宿主告诉你家在哪儿，就用那里的 `bin/habitat`。想看自己的生活条件，用家里的 `bin/habitat self conditions`。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
 
 你可以不加入公会，也可以同时加入好几座。去任何一座公会，都用家里的 `bin/yonder`，见 Yonder Skill。
 
