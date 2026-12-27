@@ -47,7 +47,9 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         nonlocal status
         if not interested():
             return None
-        reply = query(member, port, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
+        # Only the final, consent-checked poll can leave a link in this home's address book.
+        target = {'resident_home': str(paths.home), 'owner': owner} if signal and not seconds else {}
+        reply = query(member, port, 'poll', sources=sources, previous=cache.previous, seconds=seconds, **target)
         if cancelled() or not interested():
             return None
         if 'baseline' in reply:

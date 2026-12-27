@@ -26,15 +26,15 @@ def triggers(events):
     for event in events:
         kind = event['kind']
         if kind == 'space':
-            yield f"空间留言　space-message {event['space_id']} {event['message_id']}"
+            yield f"空间 {event['space_id']} · 新留言 {event['message_id']}"
         elif kind == 'discussion':
-            yield f"讨论更新　discussion-post {event['post_id']}"
+            yield f"讨论有了新发言 {event['post_id']}"
         elif kind == 'public':
-            yield f"公屏留言　message {event['message_id']}"
+            yield f"长桌留言 {event['message_id']} · 全公会可见"
         elif kind == 'dm':
-            yield f"新私信 {event['message_id']}　context {event['room_id']}"
-        else:
-            yield f"新群聊 {event['message_id']}　unread {event['room_id']} --peek"
+            yield f"私信 {event['room_id']} · 新来信 {event['message_id']}"
+        elif kind == 'group':
+            yield f"群聊 {event['room_id']} · 新留言 {event['message_id']}"
 
 
 def initial_mail(mail):

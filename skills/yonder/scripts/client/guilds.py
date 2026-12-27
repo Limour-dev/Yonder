@@ -89,13 +89,16 @@ class Roll:
             if not changed.rowcount:
                 raise StateConflict('membership already recorded; check guilds, do not rejoin')
 
-    def load(self, pair):
+    def registration(self, pair):
         with self.database() as db:
             row = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
         if not row or not valid_id(row[1]):
             raise WrongOrigin
         name, expected = row
-        paths = self.paths(name)
+        return self.paths(name), expected
+
+    def load(self, pair):
+        paths, expected = self.registration(pair)
         member = paths.load()
         if not member or not ('origin' in member.connection or 'port' in member.connection):
             raise WrongOrigin

@@ -1,15 +1,19 @@
 """Read-only local host queries. Private JSON goes over pipes, never in argv."""
 from contextlib import closing
+from pathlib import Path
 from time import monotonic
 
-from .client import wait_client
+from .client import cli_objects, wait_client
 from .client.__main__ import run
-from .client.addresses import origin_of
+from .client.addresses import address_scope, origin_of
 from .client.brief import References
-from .client.client_paths import MemberPaths
+from .client.client_paths import MemberPaths, private_scope
 from .client.client_rpc import connection
+from .client.common import valid_id
+from .client.guilds import Roll
 from .client.transport import TransportError
-from .scene import briefing
+from .entry import binding
+from .scene import briefing, triggers
 
 
 class Baseline(Exception):
@@ -28,6 +32,33 @@ class Positions:
             raise Baseline
 
 
+def doorstep(request, paths, reply, scope):
+    """A signal is not a membership. Link only originals this home's own entry can address."""
+    root = Path(request['resident_home'])
+    if paths.home.parent != root / 'yonder/guilds' or request['owner'] != f"{reply['guild_id']}:{reply['member_id']}":
+        return None
+    state = binding(root / 'bin/yonder', resident=True)['resident']
+    pair = origin_of(reply)
+    registered, expected = Roll(state).registration(pair)
+    if registered.key != paths.key or expected != reply['member_id']:
+        return None
+    # Only typed addresses cross into the greeting. No text, cursors or raw IDs, even on failure.
+    fields = {'public': ('message_id',), 'discussion': ('post_id',), 'space': ('space_id', 'message_id'),
+              'dm': ('room_id', 'message_id'), 'group': ('room_id', 'message_id')}
+    events = []
+    for event in reply['events']:
+        ids = {key: event[key] for key in fields[event['kind']]}
+        if not all(map(valid_id, ids.values())):
+            return None
+        events.append(dict(kind=event['kind'], **ids))
+    with address_scope(state):
+        envelope = References(pair).shorten(dict(guild_id=reply['guild_id'], events=events))
+    if 'warning' in envelope:
+        return None
+    cli_objects.observe(paths.home, scope, 'wait', events, None, 'scene')
+    return '\n'.join([f"公会 {envelope['guild_id']}", *triggers(envelope['events'])])
+
+
 def poll(request, home, port):
     paths = MemberPaths.select(home, None)
     member = paths.load()
@@ -36,7 +67,7 @@ def poll(request, home, port):
     status, resolved = connection(paths, member.connection, port)
     if status != 200:
         raise ValueError('check connection')
-    port, origin, public, _ = resolved
+    port, origin, public, endpoint = resolved
     cache = Positions(request['previous'])
     delivery = request.get('delivery')
     if delivery is not None and (not isinstance(delivery, dict) or delivery.keys() - {
@@ -72,6 +103,11 @@ def poll(request, home, port):
     elif events and delivery is not None:
         result.update(References(origin_of(reply)).shorten({
             'notices': events, 'chat': reply['chat'], 'context': reply.get('context')}))
+    elif events and request.get('resident_home'):
+        try:
+            result['notice'] = doorstep(request, paths, reply, private_scope(member, endpoint))
+        except (OSError, ValueError, KeyError):
+            pass  # A missing entry or unavailable address book must not silence an ordinary signal.
     return result
 
 

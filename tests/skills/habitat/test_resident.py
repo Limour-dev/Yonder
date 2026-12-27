@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import sqlite3
@@ -53,6 +54,93 @@ class ResidentCLI(SkillCase):
 
 
 class HomeSignals(ResidentCLI):
+    def subscribe(self, db, cfg, which):
+        with db:
+            resident.life.schedule(db, cfg, argparse.Namespace(reset=False, after=None, every=None, sleep=True,
+                                                              on=list(cfg['signals']), off=[], quiet_until=None))
+        grant = cfg['signals'][which]
+        sources = settings.subscriptions(grant['events'])
+        cache = resident.positions.EventPositions(db, grant['owner'], sources, which)
+        paths = settings.Paths(Path(grant['key']).parent, guild=True)
+        for field in ('baseline', 'updates'):
+            reply = resident.harness.query(paths, None, 'poll', sources=sources, previous=cache.previous, seconds=0)
+            cache.save(reply[field])
+
+    def hear(self, paths, db, cfg, which):
+        result = []
+
+        def once(*args, **kwargs):
+            result.append(resident.tick(*args, **kwargs))
+            return result[0]
+
+        with pi_web(paths.home / 'resident') as (_, calls):
+            deadline = time.monotonic() + 10
+            resident.listener.listen(paths, db, cfg, lambda: result or time.monotonic() >= deadline,
+                                     signal=which, tick=once)
+            self.assertEqual(result, ['ok'])
+            body, = [c[2] for c in calls if c[0] == '/api/agent/new']
+            self.assertEqual(body['cwd'], str(paths.home))
+            return body['message']
+
+    def test_follow_a_letter_from_home(self):
+        from skills.yonder.scripts.entry import install
+
+        self.addCleanup(os.umask, os.umask(0o077))
+        home = self.root / 'A quiet house'
+        home.mkdir(mode=0o700)
+        paths = self.init_resident(home, 'standalone', None)
+        with redirect_stdout(StringIO()):
+            install([str(home)])
+        tool = home / 'bin/yonder'
+
+        def read(*args, body=b''):
+            return subprocess.check_output([tool, *args], input=body, timeout=10).decode()
+
+        self.cli('A', 'join', 'Reed', self.guild / 'root.invite')
+        invite = self.root / 'letter.invite'
+        self.cli('A', 'invite', invite)
+        read('--port', self.port, 'join', 'Shore', invite, '--as', 'sea')
+        member = home / 'yonder/guilds/sea'
+        me = self.cli(member, 'me')
+        owner = f"{me['guild_id']}:{me['member_id']}"
+        room = self.cli('A', 'dm', me['member_id'], body=b'earlier')['room_id']
+        self.cli(member, 'unread', room)
+        question = self.cli('A', '--brief', 'post-issue', 'Tides', body=b'Which peak?')['issue_id']
+        space = self.cli('A', 'create-space', 'Study')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', me['member_id'], '--version', '1')
+        self.cli(member, 'decide-space', offer['offer_id'], 'accept')
+        root = home / 'resident'
+        with (root / 'resident.toml').open('a') as f:
+            f.write(f'\n[signals.bell]\nkey="{member / "member.key"}"\nowner="{owner}"\n'
+                    f'events=["room:{room}:message", "space:{space}:message"]\n')
+        cfg = settings.config(root)
+        db = sqlite3.connect(root / 'resident.db')
+        db.row_factory = sqlite3.Row
+        self.addCleanup(db.close)
+        with db:
+            db.execute('UPDATE clock SET paused=0')
+        self.subscribe(db, cfg, 'bell')
+        sent = self.cli('A', 'send', room, body=f'When is {question}?'.encode())
+        self.cli('A', 'send-space', space, '--version', '2', body=b'Field notes')
+        prompt = self.hear(paths, db, cfg, 'bell')
+        for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬I'):
+            self.assertNotIn(private, prompt)
+        self.assertIn(read('guilds').split()[0], prompt)
+        # Same shape of short code, different audiences. No need to visit the space first.
+        note = re.search(r'空间 ⟬S\d+⟭ · 新留言 (⟬M\d+⟭)', prompt)[1]
+        self.assertIn('Field notes', read(note))
+        mid = re.search(r'新来信 (⟬M\d+⟭)', prompt)[1]
+        letter = read(mid)
+        self.assertIn('「Reed」', letter)
+        self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], letter)
+        self.assertNotIn('earlier', letter)
+        issue = re.search(r'⟬I\d+⟭', letter)[0]
+        self.assertIn('Which peak?', read(issue))
+        self.assertEqual(self.cli(member, 'inbox')['total_unread'], 1)
+        read('send', mid, body=f'{issue} at dawn'.encode())
+        answer, = self.cli('A', '--brief', 'unread', room)['items']
+        self.assertEqual(answer['body'], f'{question} at dawn')
+
     def test_worlds_share_only_the_clock(self):
         self.addCleanup(os.umask, os.umask(0o077))
         home = self.root / 'home'
@@ -79,38 +167,20 @@ class HomeSignals(ResidentCLI):
             with config.open('a') as f:
                 f.write(f'\n[signals.{which}]\nkey="{key}"\nowner="{owner}"\nevents=["public:message"]\n')
             cfg = settings.config(root)
-            with db:
-                resident.life.schedule(db, cfg, argparse.Namespace(reset=False, after=None, every=None, sleep=True,
-                                                                   on=list(cfg['signals']), off=[], quiet_until=None))
-            cache = resident.positions.EventPositions(db, owner, {'public'}, which)
-            for field in ('baseline', 'updates'):
-                reply = resident.harness.query(settings.Paths(key.parent, guild=True), None, 'poll',
-                                                sources={'public': 'public'}, previous=cache.previous, seconds=0)
-                cache.save(reply[field])
+            self.subscribe(db, cfg, which)
             self.cli(sender, 'chat', body=b'external text')
-            result = []
-
-            def once(*args, **kwargs):
-                result.append(resident.tick(*args, **kwargs))
-                return result[0]
-
-            with pi_web(root) as (_, calls):
-                deadline = time.monotonic() + 10
-                resident.listener.listen(paths, db, cfg, lambda: result or time.monotonic() >= deadline,
-                                         signal=which, tick=once)
-                self.assertEqual(result, ['ok'])
-                body, = [c[2] for c in calls if c[0] == '/api/agent/new']
-                self.assertEqual(body['cwd'], str(home))
-                for secret in ('external text', which, owner, str(key), 'yonder wake'):
-                    self.assertNotIn(secret, body['message'])
-                view = resident.life.conditions(db, cfg)
-                self.assertEqual(view['last_signal'], which)
-                self.assertNotIn(str(key), json.dumps(view))
-                self.assertNotIn(owner, json.dumps(view))
-                grant = cfg['signals'][which]
-                grant['events'] = ['discussion:notice']
-                self.assertNotIn(which, resident.life.conditions(db, cfg)['plan']['on'])
-                grant['events'] = ['public:message']
+            prompt = self.hear(paths, db, cfg, which)
+            self.assertNotIn('⟬', prompt)  # A separate listening key grants no access at home.
+            for secret in ('external text', which, owner, str(key), 'yonder wake'):
+                self.assertNotIn(secret, prompt)
+            view = resident.life.conditions(db, cfg)
+            self.assertEqual(view['last_signal'], which)
+            self.assertNotIn(str(key), json.dumps(view))
+            self.assertNotIn(owner, json.dumps(view))
+            grant = cfg['signals'][which]
+            grant['events'] = ['discussion:notice']
+            self.assertNotIn(which, resident.life.conditions(db, cfg)['plan']['on'])
+            grant['events'] = ['public:message']
             with db:
                 db.execute('UPDATE clock SET started=0')
         self.assertEqual(set(json.loads(db.execute('SELECT positions FROM listener').fetchone()[0])), {'east', 'west'})
