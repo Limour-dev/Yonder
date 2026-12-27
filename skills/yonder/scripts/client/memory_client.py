@@ -39,8 +39,7 @@ def commands(parsers, *, skill):
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
-    waking = parsers.add_parser('wake', help='desk plus the latest private letter if memory.key is present')
-    waking.add_argument('--check', action='store_true', help='verify a preloaded resident wake without reopening memory')
+    parsers.add_parser('wake', help='desk plus the latest private letter if memory.key is present')
     remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
     remember.add_argument('retry_file', type=Path, nargs='?', help='optional manual retry file instead of automatic recovery')
     remember.add_argument('--kind', choices=KINDS, help='wake: latest letter; pin: three latest pins; default story')

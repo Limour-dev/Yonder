@@ -7,8 +7,12 @@ import {trial, until} from './trial.mjs';
 function subscribe(root, owner, room, host) {
   const workspace = `${root}/work`;
   mkdirSync(workspace);
-  host('init', '--owner', owner, '--workspace', workspace);
-  appendFileSync(`${root}/B/resident/resident.toml`, `wake_events = ["room:${room}:message"]\n`);
+  const home = `${root}/house`;
+  mkdirSync(home, {mode: 0o700});
+  host('init', '--workspace', workspace);
+  appendFileSync(`${home}/resident/resident.toml`,
+    `[signals.bell]\nkey = "${root}/B/member.key"\nowner = "${owner}"\nevents = ["room:${room}:message"]\n`);
+  host('self', 'plan', '--on', 'bell');
   host('resume');
   host('listen');
   return {

@@ -110,7 +110,7 @@ Habitat 不预取私人记忆，也不把来信正文拼进提示。居民自己
 先完成本地核验，确认本人授权。把配套的 Yonder Skill 与 Habitat 并排安装，备好依赖。宿主管理监听器和配置，居民[自己选择](life.md)接受哪些提醒。订阅不表示同意执行来信。
 
 1. 用家里的 `bin/yonder list guilds` 查公会短码和本地名。以本地名 `hill` 为例，用同一入口执行 `me ⟬G1⟭`，核对节点和成员，把「公会:成员」后的完整值记作 `owner`。从 `list chats ⟬G1⟭` 和 `list spaces ⟬G1⟭` 选定会话与空间，用 `resolve ⟬R2⟭ ⟬S2⟭` 查完整 ID。
-2. 宿主执行 `habitat pause`，等旧会话和监听器退出。在 `$R/resident.toml` 末尾添加下表，换成实际的绝对路径、`owner` 和会话或空间 ID。这里的 `owner` 只核对这一路提醒的来源，不改文件顶层的 `owner = "standalone"`。
+2. 宿主执行 `habitat pause`，等旧会话和监听器退出。在 `$R/resident.toml` 末尾添加下表，换成实际的绝对路径、`owner` 和会话或空间 ID。这里的 `owner` 只核对这一路提醒的来源。
 
    ```toml
    [signals.hill]

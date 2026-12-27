@@ -9,10 +9,9 @@ from . import settings
 VERSION = 4
 
 
-def create(root, owner='standalone', workspace='', port=None):
-    text = settings.CONFIG.format(owner=json.dumps(owner), port=f'port = {port}' if port else '# port = 8787',
-                                  workspace=f'workspace = {json.dumps(str(workspace), ensure_ascii=False)}'
-                                  if workspace else '# workspace = ""')
+def create(root, workspace=''):
+    work = f'workspace = {json.dumps(str(workspace), ensure_ascii=False)}' if workspace else '# workspace = ""'
+    text = settings.CONFIG.format(workspace=work)
     with (root / 'resident.toml').open('x', encoding='utf8') as stream:
         stream.write(text)
     path = root / 'resident.db'

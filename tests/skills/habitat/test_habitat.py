@@ -703,6 +703,4 @@ class Local:
             self.assertNotIn('yonder', body['message'].lower())
             self.assertEqual(json.loads(run('status'))['used'], 1)
         run('listen', success=False)
-        run('--home', home, '--member', home, 'tick', success=False)
-        run('--member', home, 'init', '--workspace', project, success=False)
         self.assertFalse((root / '.yonder').exists())

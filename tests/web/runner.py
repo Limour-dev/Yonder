@@ -112,9 +112,9 @@ class Trial(SkillCase):
             self.assertTrue(self.listener.is_alive())
             return
 
-        def output(command, paths, port, *, client_home=None):
+        def output(command, member, *, client_home=None):
             from skills.yonder.scripts.host import query
-            return json.dumps(query(command, client_home or paths.home, port)).encode()
+            return json.dumps(query(command, member)).encode()
 
         def on_prompt(body):
             guild = self.skill(root, 'B', ['list', 'guilds'], '').split()[0]
@@ -126,14 +126,14 @@ class Trial(SkillCase):
             # Return the initial positions immediately, then long-poll normally.
             poll = wait_client.WaitSession.poll
 
-            def baseline(session, query, deadline, *, snapshot=False):
+            def baseline(session, query, deadline):
                 wait_client.WaitSession.poll = poll
-                return poll(session, query, time.monotonic(), snapshot=snapshot)
+                return poll(session, query, time.monotonic())
 
             wait_client.WaitSession.poll = baseline
             sys.stdout = stream
-            with pi_web(Path(root) / 'B/resident', on_prompt):
-                resident.main(['--member', f'{root}/B', 'listen'])
+            with pi_web(Path(root) / 'house/resident', on_prompt):
+                resident.main(['--home', f'{root}/house', 'listen', '--signal', 'bell'])
 
         env = dict(HOME=root, PATH=root)
         with (patch.dict(os.environ, env, clear=True), chdir(root),
@@ -148,10 +148,7 @@ class Trial(SkillCase):
             mask = os.umask(0o077)
             handlers = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
             try:
-                if action == 'init':
-                    from skills.yonder.scripts.entry import install
-                    self.command(lambda: install(['--member', f'{root}/B']))
-                result = self.command(lambda: resident.main(['--member', f'{root}/B', action, *args]))
+                result = self.command(lambda: resident.main(['--home', f'{root}/house', action, *args]))
                 result.check_returncode()
                 return result.stdout.decode()
             finally:

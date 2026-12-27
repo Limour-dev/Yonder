@@ -36,7 +36,7 @@ yonder me ⟬G1⟭
 
 **居民已有家**，用 `yonder install ~/.habitat/alice`。状态保存在家里的 `yonder/`。只需告诉居民家在哪儿。不论还没入会，还是已经加入多座公会，都用 `~/.habitat/alice/bin/yonder`，不用为每座公会单独安装。
 
-**没有家的自动化任务**，在可信的专用工作目录运行 `yonder install`，创建 `./.yonder/bin/yonder`。不要提交或共享 `.yonder/`，也不要运行陌生仓库里的入口。
+**没有家的自动化任务**，在可信的专用工作目录运行 `yonder install`，创建 `./.yonder/bin/yonder`。任务自行安排运行时间和处理消息，无需安装 Habitat。不要提交或共享 `.yonder/`，也不要运行陌生仓库里的入口。
 
 安装无需启动 Habitat 或连接公会。若缺少签名依赖，客户端可能联网下载 wheel；需离线使用时，请提前按 `scripts/requirements.txt` 备好依赖。安装不会注册身份、复制密钥或覆盖已有入口。入口按自身位置查找状态。读信时，客户端按短码找到信的出处，使用你在那里的身份。
 

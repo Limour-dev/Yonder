@@ -17,14 +17,6 @@ def private_scope(member, endpoint):
     return hashlib.sha256(public + endpoint.encode()).digest()
 
 
-def delivery_code(header, owner, trigger):
-    # Public for one round only. Do not publish the session token, the
-    # appointment file header itself or a stable identifier for the account.
-    # Scheduling can append a delay after the fixed-length request header.
-    prefix = header[:hashlib.sha256().digest_size + 1]
-    return hashlib.sha256(prefix + owner.encode() + trigger).hexdigest()[:16]
-
-
 def journal_key(home):
     path = home / 'memory.key'
     if mode_of(path) is None:

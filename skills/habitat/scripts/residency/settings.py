@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import re
 import stat
-import sys
 from tempfile import NamedTemporaryFile
 import tomllib
 from typing import NamedTuple
@@ -14,25 +13,23 @@ from . import policy
 
 class Paths(NamedTuple):
     home: Path
-    guild: bool
 
     @property
     def named(self):
-        return not self.guild and self.home.parent.name == '.habitat'
+        return self.home.parent.name == '.habitat'
 
     @classmethod
     def select(cls, args):
-        home = Path(args.home or args.member or '')
+        home = Path(args.home or '')
         if not home.is_absolute() or home.resolve(strict=True) != home:
-            raise ValueError('select an absolute --home or --member directory without links')
-        paths = cls(home, guild=args.member is not None)
+            raise ValueError('select an absolute --home directory without links')
+        paths = cls(home)
         if paths.named:
             private(paths.home.parent, directory=True)
         return paths
 
 
 CONFIG = '''format = 3
-owner = {owner}
 {workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
 # wake_session = "⟬T1⟭"  # use the code from list sessions for this home
@@ -53,14 +50,10 @@ timeout = 0
 # check_timeout = 15
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
-# Resident homes (--home): add [signals.NAME] tables at the end, then listen --signal NAME.
+# Add [signals.NAME] tables at the end, then listen --signal NAME.
 # See references/resident.md for the member key, owner, full IDs and resident opt-in.
-# Dedicated --member clocks only: wake_check = "builtin", wake_events and port.
-# wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
-{port}
 '''
 SKILL = Path(__file__).resolve().parents[2]
-BUILTIN = [sys.executable, '-I', '-B', str(SKILL / 'scripts/run.py'), 'probe']
 
 
 def yonder():
@@ -107,14 +100,14 @@ def subscriptions(rules):
         parts = rule.split(':')
         if (len(parts) != 3 or parts[0] not in ('room', 'space') or
                 not re.fullmatch('[0-7][0-9a-f]{15}', parts[1]) or not int(parts[1], 16)):
-            raise ValueError('invalid wake_events source; use full IDs')
+            raise ValueError('invalid events source; use full IDs')
         kind, ref, event = parts
         field = kind + '_id'
         sources[field + ':' + ref] = {field: ref}
         if event != 'message':
-            raise ValueError('expected message in wake_events')
+            raise ValueError('expected message in events')
     if len(rules) != len(set(rules)):
-        raise ValueError('use distinct wake_events')
+        raise ValueError('use distinct events')
     return sources
 
 
@@ -139,8 +132,6 @@ def validate_models(cfg):
     offered = cfg['handoff_models']
     if not isinstance(offered, list) or not all(isinstance(name, str) and name in models for name in offered):
         raise ValueError('expected handoff_models to list named models')
-    if offered and cfg['owner'] != 'standalone':
-        raise ValueError('handoff requires a resident home')
 
 
 def reference_number(code, kind):
@@ -175,8 +166,8 @@ def config(root):
     if type(cfg.get('format')) is not int or cfg['format'] != 3:
         raise ValueError('expected resident.toml format = 3')
     cfg.setdefault('workspace', '')
-    if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
-        raise ValueError('only resident homes can start without a workspace')
+    if not isinstance(cfg['workspace'], str):
+        raise ValueError('expected a workspace path')
     cfg.setdefault('wake_session', None)
     cfg.setdefault('wake_mode', 'prompt')
     cfg.setdefault('interruption_limit', 12)
@@ -184,12 +175,9 @@ def config(root):
         raise ValueError('expected interruption_limit between 0 and 120')
     check_route(cfg['wake_session'], cfg['wake_mode'])
     cfg.setdefault('wake_check', [])
-    if cfg['wake_check'] == 'builtin':
-        cfg['wake_check'] = BUILTIN
     cfg.setdefault('daily_limit', None)
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
-    cfg.setdefault('wake_events', [])
     cfg.setdefault('model', None)
     cfg.setdefault('models', {})
     cfg.setdefault('wake_model', None)
@@ -199,24 +187,15 @@ def config(root):
     cfg.setdefault('post', False)
     cfg.setdefault('projects', {})
     cfg.setdefault('signals', {})
-    cfg.setdefault('port', None)
-    if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
+    if cfg.keys() != {'format', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
                       'interruption_limit', 'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
-                      'port', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
+                      'wake_check', 'check_timeout', 'repeat_after',
                       'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')
-    if cfg['owner'] == 'standalone':
-        if cfg['port'] is not None or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
-            raise ValueError('select named signals for a resident home')
-    elif not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
-        raise ValueError('expected owner = "guild_id:member_id" from habitat identity')
     cfg['daily_limit'] = policy.daily_limit(cfg)
-    if cfg['port'] is not None and (type(cfg['port']) is not int or not 1 <= cfg['port'] <= 65535):
-        raise ValueError('invalid loopback port')
-    for key in ('wake_check', 'wake_events'):
-        if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
-            raise ValueError(f'invalid {key}: expected string array')
-    subscriptions(cfg['wake_events'])
+    argv = cfg['wake_check']
+    if not isinstance(argv, list) or not all(isinstance(s, str) and s and '\0' not in s for s in argv):
+        raise ValueError('invalid wake_check: expected string array')
     validate_models(cfg)
     if cfg['model'] is not None and not isinstance(cfg['model'], str):
         raise ValueError('expected model description')
@@ -228,8 +207,6 @@ def config(root):
     for field in ('projects', 'signals'):
         if not isinstance(cfg[field], dict) or not all(k.isprintable() and k.strip() == k and k for k in cfg[field]):
             raise ValueError(f'expected named {field}')
-    if (cfg['signals'] or cfg['projects'] or cfg['post']) and cfg['owner'] != 'standalone':
-        raise ValueError('use a resident home, not member credentials')
     for path in cfg['projects'].values():
         if not isinstance(path, str) or not Path(path).is_absolute():
             raise ValueError('expected absolute project paths')

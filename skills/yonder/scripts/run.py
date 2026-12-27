@@ -70,7 +70,7 @@ if selected is None and sys.argv[1:] == ['host-query']:
     from scripts.host import query
     try:
         request = json.load(sys.stdin.buffer)
-        result = query(request, request['home'], request.get('port'))
+        result = query(request, request['home'])
         print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, KeyError, TypeError, RecursionError):
         sys.exit('Host query failed; verify the selected identity, connection and request.')

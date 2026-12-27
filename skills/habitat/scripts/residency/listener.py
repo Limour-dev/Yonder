@@ -9,30 +9,24 @@ from .harness import query, verify_owner
 from . import delivery, life
 from .policy import eligible
 from .positions import EventPositions
-from .settings import Paths, config, subscriptions
+from .settings import config, subscriptions
 
 
 def lock_name(signal):
     return 'listen-' + hashlib.sha256(signal.encode()).hexdigest() + '.lock'
 
 
-def listen(paths, db, cfg, stopping, *, tick, signal=None):
+def listen(paths, db, cfg, stopping, *, tick, signal):
     root = paths.home / 'resident'
-    if signal is None and paths.guild:
-        member, owner = paths, cfg['owner']
-        sources = subscriptions(cfg['wake_events'])
-    else:
-        if signal not in cfg['signals'] or paths.guild:
-            raise ValueError('select one authorized --signal')
-        grant = cfg['signals'][signal]
-        key = Path(grant['key'])
-        member, owner = Paths(key.parent, guild=True), grant['owner']
-        sources = subscriptions(grant['events'])
-    if not sources or state(db)['paused']:
+    if signal not in cfg['signals']:
+        raise ValueError('select one authorized --signal')
+    grant = cfg['signals'][signal]
+    member, owner = Path(grant['key']).parent, grant['owner']
+    sources = subscriptions(grant['events'])
+    if state(db)['paused']:
         print('idle')
         return 0
     cache = EventPositions(db, owner, sources, signal)
-    port = cfg['port']
 
     def cancelled():
         return stopping() or cache.cancelled() or state(db)['paused'] or config(root) != cfg
@@ -48,8 +42,8 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         if not interested():
             return None
         # Only the final, consent-checked poll can leave a link in this home's address book.
-        target = {'resident_home': str(paths.home), 'owner': owner} if signal and not seconds else {}
-        reply = query(member, port, 'poll', sources=sources, previous=cache.previous, seconds=seconds, **target)
+        target = {'resident_home': str(paths.home), 'owner': owner} if not seconds else {}
+        reply = query(member, 'poll', sources=sources, previous=cache.previous, seconds=seconds, **target)
         if cancelled() or not interested():
             return None
         if 'baseline' in reply:
@@ -75,8 +69,6 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         return None
 
     def interested():
-        if signal is None:
-            return True
         plan = life.get(db, 'plan', {})
         return life.interested(plan, cfg, signal) and time.time() >= plan.get('quiet_until', 0)
 
@@ -87,7 +79,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
             delay(1)
             continue
         if not verified:
-            verify_owner(member, owner, port)
+            verify_owner(member, owner)
             verified = True
         batch = poll(10)
         if batch:

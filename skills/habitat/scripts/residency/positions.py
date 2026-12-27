@@ -9,12 +9,10 @@ def pause_generation(db):
 class EventPositions:
     """Each listener owns its signal. A pause invalidates all in-flight polls."""
 
-    def __init__(self, db, owner, sources, signal=None):
+    def __init__(self, db, owner, sources, signal):
         self.db, self.owner, self.signal = db, owner, signal
         self.generation, raw = db.execute('SELECT generation,positions FROM listener').fetchone()
-        saved = json.loads(raw)
-        if signal is not None:
-            saved = saved.get(signal, {})
+        saved = json.loads(raw).get(signal, {})
         self.previous = {key: saved.get(key) for key in sources}
 
     def cancelled(self):
@@ -37,9 +35,7 @@ class EventPositions:
     def store(self, positions):
         if self.cancelled():
             raise ValueError('listener cancelled')
-        if self.signal is not None:
-            # Other signals can establish baselines even while a session holds clock.lock.
-            saved = json.loads(self.db.execute('SELECT positions FROM listener').fetchone()[0])
-            saved[self.signal] = positions
-            positions = saved
-        self.db.execute('UPDATE listener SET positions=?', (json.dumps(positions),))
+        # Other signals can establish baselines even while a session holds clock.lock.
+        saved = json.loads(self.db.execute('SELECT positions FROM listener').fetchone()[0])
+        saved[self.signal] = positions
+        self.db.execute('UPDATE listener SET positions=?', (json.dumps(saved),))

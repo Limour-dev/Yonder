@@ -13,7 +13,7 @@ from .client.common import valid_id
 from .client.guilds import Roll
 from .client.transport import TransportError
 from .entry import binding
-from .scene import briefing, triggers
+from .scene import triggers
 
 
 class Baseline(Exception):
@@ -59,12 +59,12 @@ def doorstep(request, paths, reply, scope):
     return '\n'.join([f"公会 {envelope['guild_id']}", *triggers(envelope['events'])])
 
 
-def poll(request, home, port):
+def poll(request, home):
     paths = MemberPaths.select(home, None)
     member = paths.load()
     if member is None:
         raise ValueError('missing member')
-    status, resolved = connection(paths, member.connection, port)
+    status, resolved = connection(paths, member.connection, None)
     if status != 200:
         raise ValueError('check connection')
     port, origin, public, endpoint = resolved
@@ -80,29 +80,23 @@ def poll(request, home, port):
         speech = reply['speech']
         if speech['room_id'] not in request['rooms'] or not valid_id(speech['sender']):
             raise ValueError('unexpected speech')
-        root = request.get('resident_home')
-        state = binding(Path(root) / 'bin/yonder', resident=True)['resident'] if root else None
+        state = binding(Path(request['resident_home']) / 'bin/yonder', resident=True)['resident']
         pair = origin_of(reply)
-        if state:
-            registered, expected = Roll(state).registration(pair)
-            if registered.key != paths.key or expected != reply['member_id']:
-                raise ValueError('changed registration')
+        registered, expected = Roll(state).registration(pair)
+        if registered.key != paths.key or expected != reply['member_id']:
+            raise ValueError('changed registration')
         with address_scope(state):
             envelope = References(pair).shorten(dict(speech, guild_id=reply['guild_id']))
         if 'warning' in envelope:
             raise ValueError('unavailable address book')
         return dict(ticket=reply['ticket'], speech=envelope)
     cache = Positions(request['previous'])
-    delivery = request.get('delivery')
-    if delivery is not None and (not isinstance(delivery, dict) or delivery.keys() - {
-            'context_guild_id', 'context_member_id', 'context_room_id'}):
-        raise ValueError('invalid delivery fields')
     commits = []
     with closing(wait_client.WaitSession(member, port, origin, public)) as session:
         try:
             status, reply = wait_client.resume(session, cache, request['sources'], False,
                                                monotonic() + request['seconds'], commits,
-                                               latest_incoming=True, delivery=delivery)
+                                               latest_incoming=True)
         except Baseline:
             return {'baseline': cache.updates}
         except wait_client.Damaged:
@@ -124,9 +118,6 @@ def poll(request, home, port):
     if events and all(e['kind'] in ('dm', 'group') and wait_client.active_reader(paths.home, e['room_id'])
                       for e in events):
         result['reading'] = True
-    elif events and delivery is not None:
-        result.update(References(origin_of(reply)).shorten({
-            'notices': events, 'chat': reply['chat'], 'context': reply.get('context')}))
     elif events and request.get('resident_home'):
         try:
             result['notice'] = doorstep(request, paths, reply, private_scope(member, endpoint))
@@ -135,37 +126,13 @@ def poll(request, home, port):
     return result
 
 
-def query(request, home, port=None):
+def query(request, home):
     action = request['action']
-    if action == 'briefing':
-        data, latest = request['data'], request['latest']
-        pair = origin_of(data)
-        if not pair:
-            raise ValueError('missing briefing origin')
-        overview = data | latest if 'work' in latest else data.copy()
-        overview['guild_id'] = References(pair).shorten({'guild_id': data['guild_id']})['guild_id']
-        if not overview['guild_id'].startswith('⟬'):
-            raise ValueError('unavailable address book')
-        lines = briefing(overview, data['private_memory'], latest['chat'],
-                         latest.get('context'), latest.get('notices', ()))
-        return '\n'.join(lines) + '\n'
     if action in ('poll', 'hear', 'heard'):
-        return poll(request, home, port)
-    if action not in ('me', 'attention', 'wake'):
+        return poll(request, home)
+    if action != 'me':
         raise ValueError('unknown host query')
-    args = dict(action=action, port=port, home=home)
-    status, result = run(args, view='resident')
+    status, result = run(dict(action=action, home=home, port=None))
     if status != 200:
         raise ValueError('host query failed')
-    if action == 'attention':
-        keys = ('dm_unread', 'dm_state', 'outstanding_promises')
-        return {k: result[k] for k in keys if k in result}
-    keys = ['node_id', 'guild_id', 'member_id']
-    if action == 'wake':
-        keys.extend(('private_memory', 'outstanding_promises', 'pending_poll_count', 'pending_space_count',
-                     'collaboration', 'context'))
-    fields = {k: result[k] for k in keys if k in result}
-    if 'chat' in result:
-        fields['chat'] = {k: result['chat'][k] for k in ('unread', 'dm_state', 'discussion_unread', 'revision_unread')
-                          if k in result['chat']}
-    return fields
+    return {k: result[k] for k in ('guild_id', 'member_id')}

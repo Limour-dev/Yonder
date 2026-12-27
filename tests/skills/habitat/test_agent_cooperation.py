@@ -29,15 +29,15 @@ class Journey(ResidentCase):
 
     def test_from_busy_session_to_next_wake(self):
         with self.pi_web() as (web, calls):
-            b = 'pi-web user'
+            b = self.member
             hello = self.cli('A', 'dm', self.owner.split(':')[1], body=b'hello')
             room = hello['room_id']
             self.cli(b, 'unread', room)
             config = self.config.read_text().replace('minimum = 300', 'minimum = 1')
             web.sessions = [dict(id='test', cwd=str(self.work))]
             code = delivery.select(self.home).sessions()[0]['code']
-            self.config.write_text(config + f'wake_session = "{code}"\nwake_events = ["room:{room}:message"]\n')
-            self.subscribe()
+            self.config.write_text(config + f'wake_session = "{code}"\n')
+            self.subscribe(f'room:{room}:message')
             self.set_clock(paused=0, due=1)
             web.running = (200, web.idle | {'runningSessionIds': ['test']})
             before = self.positions()
@@ -53,7 +53,7 @@ class Journey(ResidentCase):
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)
-                self.assertIn(' wake --delivery ', prompt)
+                self.assertRegex(prompt, r'新来信 ⟬M\d+⟭')
                 self.assertNotIn('Which tide?', prompt)
                 self.assertNotIn('At dawn?', prompt)
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)

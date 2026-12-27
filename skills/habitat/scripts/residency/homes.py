@@ -19,7 +19,7 @@ def commands(subs):
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
     sessions = listing.add_parser('sessions', help='list conversation codes and metadata, not messages')
-    sessions.add_argument('name', nargs='?', help='omit with --home or --member')
+    sessions.add_argument('name', nargs='?', help='omit with --home')
     subs.add_parser('install', help='install bin/habitat for an existing --home')
     sessions.add_argument('--session', metavar='CODE', help='show only this conversation')
     visit = subs.add_parser('visit', help='start a new conversation, or use --session to send a message from stdin; either may incur model charges')
@@ -104,7 +104,7 @@ def run(args):
         raise ValueError('no such home; check habitat list residents') from None
     if args.action == 'sessions':
         return sessions(home, args.session)
-    return visit(settings.Paths(home, guild=False), args)
+    return visit(settings.Paths(home), args)
 
 
 def sessions(home, session):

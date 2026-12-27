@@ -125,7 +125,6 @@ class Business(SkillCase):
         self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name', 'dm_retention'})
         self.assertEqual(me['mode'], 'active')
         self.assertIn('credential_id', call('me', self.guild_code, '--account'))
-        self.assertFalse(call('me', self.guild_code, '--delivery', 'stale')['matched'])
 
         sent = call('send', self.cli('B', '--brief', 'me')['member_id'], body=b'question')
         self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
@@ -399,8 +398,6 @@ class Business(SkillCase):
         me = self.cli('A', 'me')
         self.assertIn(f"{me['guild_id']}:{self.a}", self.view('me', self.guild_code))
         self.assertIn('凭证', self.view('me', self.guild_code, '--account'))
-        for options in ([], ['--account']):
-            self.assertIn('投递未匹配', self.view('me', self.guild_code, '--delivery', 'stale', *options))
         self.assertIn('未读', self.view('wake', self.guild_code))
 
     def test_five_questions(self):

@@ -55,27 +55,6 @@ def charge(row, cfg, now):
     return Charge(now // DAY, used + 1, now, now + cfg['interval'])
 
 
-def wake_reasons(summary):
-    """Keep the mail identity private. Only labels and counts enter the prompt."""
-    counts = (
-        ('dm', '未读私信', summary['dm_unread']),
-        ('promises', '未结束承诺', summary['outstanding_promises']),
-    )
-    reasons = {}
-    for kind, label, count in counts:
-        if type(count) is not int or count < 0:
-            raise ValueError('invalid attention count')
-        if not count:
-            continue
-        key = count
-        if kind == 'dm':
-            key = summary.get('dm_state')
-            if not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key):
-                raise ValueError('invalid unread DM digest')
-        reasons[f'{kind}:{key}'] = f'{label} {count}'
-    return reasons
-
-
 def parse_check(data):
     invalid = 'check_invalid_output', None
     if len(data) > 1024:
@@ -123,7 +102,6 @@ class Plan:
     action: str
     trigger: str = ''
     reminders: tuple[bytes, ...] = ()
-    from_check: bool = False
 
 
 def decide(row, cfg, now, *, event=False, check=None, handoff=False):
@@ -148,4 +126,4 @@ def decide(row, cfg, now, *, event=False, check=None, handoff=False):
     if not reason:
         return Plan('idle')
     trigger = '脚本唤醒 · ' + json.dumps(reason, ensure_ascii=False)
-    return Plan('wake', trigger, reminders, from_check=True)
+    return Plan('wake', trigger, reminders)

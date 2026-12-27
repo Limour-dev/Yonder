@@ -454,7 +454,7 @@ def result_has(args, *keys):
 
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
-GUILD_ACTIONS = frozenset('''me wallet inbox attention desk invite batch chat create-space create-clause
+GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article set-discussion-alerts lease-name
     enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
     search revision-updates search-discussions discussion-watches discussion-updates invites memory
@@ -474,8 +474,6 @@ class Commands(argparse._SubParsersAction):
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS)
         if name in GUILD_ACTIONS:
             page.add_argument('guild_id')
-        elif name == 'wake':
-            page.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
         return page
 
 
@@ -568,8 +566,6 @@ class GuildParser(argparse.ArgumentParser):
         if result.action == 'history':
             if result_has(result, 'event_id') and result_has(result, 'payments', 'counterparty_id'):
                 page.error('流水原件与承诺实付只选一种。')
-        if result.action == 'wake' and (hasattr(result, 'guild_id') == (result.delivery is not None)):
-            page.error('请指定公会，自动投递则按宿主给的完整命令核验。')
         if result.action == 'wait' and not (result.room_ids or result.space_ids or hasattr(result, 'guild_id')):
             page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 ⟬G1⟭ --public。')
         if result.action == 'wait' and hasattr(result, 'guild_id') and not result.public:
@@ -803,7 +799,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if flag in ('--retry', '--version', '--before', '--format', '--include-evidence', '--delivery', '--check'):
+            if flag in ('--retry', '--version', '--before', '--format', '--include-evidence'):
                 continue
             if arg.required and flag not in NOTES:
                 continue

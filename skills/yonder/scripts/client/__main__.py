@@ -44,7 +44,6 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('guilds', help='list guild references for the identities granted by the host')
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
-    commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
     read = commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference')
     read.add_argument('refs', nargs='+')
     read.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS)
@@ -62,7 +61,6 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages', 'context',
                  'chat', 'unread', 'read-chat', 'mark-discussion', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
@@ -280,42 +278,26 @@ def execute(data, output, roll):
         # Never pass transfer data through short codes or receipt rendering.
         return relay_client.run(member, port, origin, public, data)
 
-    if action in ('me', 'wake'):
+    if action == 'me':
         account = data.pop('account', False)
-        delivery = data.pop('delivery', None)
-        check = data.pop('check', False)
 
     def finish(reply):
         status, result = reply
         if status != 200:
             return reply
         refs = brief.References(brief.origin_of(result) or target.origin)
-        if action == 'wake':
-            if delivery is not None and not cli_credentials.verify_trigger(home, result, delivery, member, send):
-                return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
-            if check:
-                if not result.get('delivery_verified'):
-                    return 403, dict(error='wake_owner_mismatch', hint='未核实本轮投递，停止处理。')
-                return status, dict(delivery_verified=True, **wait_client.available(home, scope))
-            if view == 'resident':
-                # Shorten the presentation only. The supervisor compares the original routing fields.
-                routes = ('guild_id', 'member_id', 'node_id')
-                return status, refs.shorten({k: v for k, v in result.items() if k not in routes}) | {
-                    k: result[k] for k in routes}
-            if business:
-                rooms = desk.bookmarks(home, scope)
-                if rooms is None:
-                    result['sheet_error'] = True
-                elif rooms:
-                    result['sheet_room_ids'] = rooms
+        if business and action == 'wake':
+            rooms = desk.bookmarks(home, scope)
+            if rooms is None:
+                result['sheet_error'] = True
+            elif rooms:
+                result['sheet_room_ids'] = rooms
         if business and action in ('wake', 'dm'):
             result.update(wait_client.available(home, scope))
         if action == 'inbox' and business:
             wait_client.describe(home, scope, result['items'])
         if business and action == 'me':
-            return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
-        if action == 'me' and delivery is not None:
-            result['matched'] = cli_credentials.wake_matches(home, result, delivery)
+            return cli_credentials.membership(result, refs, account=account)
         # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
         if business and action == 'issue-comments':
             result['issue_id'] = data['issue_id']
@@ -336,8 +318,6 @@ def execute(data, output, roll):
         return finish(membership())
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
-    if action == 'wake' and check and member:
-        return finish(send(member, 'desk', {}, ''))
     if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
         if not member:
             raise ValueError('missing member.key')

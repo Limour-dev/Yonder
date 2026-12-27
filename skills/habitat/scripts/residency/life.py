@@ -217,8 +217,6 @@ def schedule(db, cfg, args):
 
 
 def run(args, paths, db, cfg):
-    if paths.guild or cfg['owner'] != 'standalone':
-        raise ValueError('select a resident with --home')
     if args.action == 'request':
         result = get(db, 'request')
     elif viewing(args):

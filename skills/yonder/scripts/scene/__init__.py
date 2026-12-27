@@ -38,59 +38,6 @@ def triggers(events):
             yield f"群聊 {event['room_id']} · 新留言 {event['message_id']}"
 
 
-def initial_mail(mail):
-    """Budget the rendered text. Defer whole originals, never truncate or download them."""
-    room = mail['room']['room_id']
-    budget = 12 * 1024
-    shown = []
-    for item in mail['items']:
-        if not isinstance(item['body'], str):
-            break
-        text = '\n'.join(letter(item))
-        if item.get('my_reply_id'):
-            text += '\n已直接回复 ' + item['my_reply_id']
-        elif item.get('sent_later'):
-            text += '\n此后你已发言，先查 read ' + room + ' --unread --context'
-        budget -= len(text.encode()) + 1
-        if budget < 0:
-            break
-        shown.append(text)
-    yield f'私信 {room} · 不标读'
-    yield from shown
-    remaining = mail['room']['unread'] - len(shown)
-    if remaining:
-        more = ('yonder ' + mail['items'][len(shown)]['message_id'] if len(shown) < len(mail['items'])
-                else 'read ' + room + ' --unread --context')
-        yield f'本会话还有 {remaining} 条　{more}'
-
-
-def briefing(overview, memory, chat, mail, events):
-    """Private initial text. Never serialize the routing record or the raw snapshot."""
-    guild = overview['guild_id']
-    yield f'公会 {guild}'
-    room = mail['room'] if mail and mail['room']['unread'] else None
-    yield from triggers(e for e in events if not room or e.get('room_id') != room['room_id'])
-    if overview.get('outstanding_promises'):
-        yield queue(overview)
-    yield from decisions(overview)
-    for kind, label in (('dm', '私信'), ('group', '群聊')):
-        count = chat['unread'][kind] - (room['unread'] if room and kind == 'dm' else 0)
-        if count:
-            yield f'未展开{label} {count} 条　list chats {guild} --unread --kind {kind}'
-    for field, label, noun in [('discussion_unread', '讨论', 'discussions'), ('revision_unread', '修订', 'revisions')]:
-        if count := chat.get(field):
-            yield f'{label}未读 {count}　list {noun} {guild} --unread'
-    if room:
-        yield from initial_mail(mail)
-    notes = [memory['letter']] if 'letter' in memory else []
-    for note in notes + memory.get('pins', []):
-        label = MEMORY_KINDS[note['kind']]
-        if note.get('deferred'):
-            yield f"{label}　recall {guild} {note['memory_id']}"
-        else:
-            yield label + '\n' + passage(note, 'body')
-
-
 def decisions(r):
     for field, title, command in (('pending_poll_count', '待投', 'list polls'),
                                   ('pending_space_count', '空间邀请与提名', 'list offers')):
@@ -100,13 +47,6 @@ def decisions(r):
 
 def waking(r):
     yield f"醒来 · {person(r)}　公会 {r['guild_id']}　{wallet(r['wallet'])}"
-    if r.get('matched'):
-        yield '身份匹配 · ' + quote(r.get('trigger') or '宿主投递')
-        if r.get('delivery_verified'):
-            yield '投递核验通过 · 触发记录匹配'
-            yield from triggers(r['trigger_events'])
-        else:
-            yield '未核验投递与触发记录。'
     if 'remaining_seconds' in r:
         yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
     if r.get('outstanding_promises'):
@@ -231,11 +171,6 @@ def lines(action, r):
         yield from commons(action, r)
         return
     if action == 'wake':
-        if r.get('delivery_verified') and 'wallet' not in r:
-            yield '投递核验通过 · 触发记录匹配。'
-            if 'remaining_seconds' in r:
-                yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
-            return
         yield from waking(r)
         if r.get('context'):
             yield from context(r['context'], r['guild_id'])
@@ -268,8 +203,6 @@ def lines(action, r):
             yield f"已登录 · {person(r)}　{r['guild_id']}　公会:成员 {r['owner']}　节点 {r['node']}"
             if 'dm_retention' in r:
                 yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
-            if not r['matched']:
-                yield '投递未匹配，停止处理并核对成员目录、投递凭据与有效期。' if r['expected'] else '身份有效 · 当前为主动使用，无需投递凭据。'
             if not r.get('account'):
                 return
         else:
@@ -535,6 +468,4 @@ def render(action, result, *, detail=False):
         text = '已接续上次请求。\n' + text
     if result.get('warning'):
         text += '\n\n本机地址簿不可用，这次显示完整编号。'
-    if action == 'me' and result.get('matched'):
-        text += '\n身份匹配。'
     return text

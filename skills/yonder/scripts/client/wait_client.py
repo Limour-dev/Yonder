@@ -121,16 +121,16 @@ class WaitSession:
             # Subscription snapshots are prefetches. Never expand off-page originals here.
             return status, result
 
-    def poll(self, query, deadline, *, snapshot=False):
+    def poll(self, query, deadline):
         while True:
-            status, result = self.read(query, deadline, action='snapshot' if snapshot else 'wait')
+            status, result = self.read(query, deadline)
             if status == 200:
                 if not valid_poll(result, query):
                     return INVALID
                 if self.owner and identity(result) != self.owner:
                     return LOST
                 self.owner = identity(result)
-            if snapshot or status != 200 or result['status'] != 'timeout':
+            if status != 200 or result['status'] != 'timeout':
                 return status, result
             remaining = deadline - monotonic()
             if self.renew and remaining <= (60 if query.get('hearing') == 'listen' else 0):
@@ -264,7 +264,7 @@ def valid_poll(result, query):
 
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           reply_to=None, read_rooms=False, delivery=None, hearing=None):
+           reply_to=None, read_rooms=False, hearing=None):
     try:
         prior = load_positions(cache, sources)
     except Damaged:
@@ -299,11 +299,11 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     for key, source in sources.items():
         cursor = {'after': 'start'} if read_rooms and 'room_id' in source else saved[key]['cursor']
         watches.append(subscription(source, cursor, latest_incoming, reply_to))
-    query = dict(delivery or {}, sources=watches)
+    query = dict(sources=watches)
     if hearing:
         query['hearing'] = hearing
     session.owner = next(iter(saved.values()))['owner']
-    status, result = session.poll(query, deadline, snapshot=delivery is not None)
+    status, result = session.poll(query, deadline)
     if status != 200:
         return status, result
     owner = identity(result)
@@ -333,7 +333,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
 @contextmanager
 def foreground(home, room, *, probe=False):
     """Same-home hint for the POSIX resident. Process exit releases it, even before read marks."""
-    if os.name != 'posix' or not valid_id(room) or not (home / 'resident').is_dir():
+    if (os.name != 'posix' or not valid_id(room) or home.parent.parts[-2:] != ('yonder', 'guilds')
+            or not (home.parents[2] / 'resident').is_dir()):
         yield False
         return
     import fcntl

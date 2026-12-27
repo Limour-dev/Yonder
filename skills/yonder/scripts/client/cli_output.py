@@ -64,13 +64,8 @@ def waiting(result):
 
 
 def identity(action, result):
-    if action == 'wake' and 'wallet' not in result:
-        return fields(result, 'delivery_verified remaining_seconds')
-    waking = result.get('expected') if action == 'me' else 'matched' in result
     out = fields(result, 'member_id name dm_retention')
-    out.update(authenticated=True, mode='wake' if waking else 'active')
-    if waking:
-        out.update(fields(result, 'matched trigger delivery_verified'))
+    out.update(authenticated=True, mode='active')
     if result.get('account'):
         out.update(fields(result, 'duties credential_id recovery_id'))
     if lease := result.get('name_lease'):
@@ -80,8 +75,6 @@ def identity(action, result):
                           'remaining_seconds sheet_room_ids sheet_error'))
         if result['private_memory']['enabled']:
             out['private_memory'] = fields(result['private_memory'], 'count letter pins')
-        if 'trigger_events' in result:
-            out['trigger_events'] = [notification(event) for event in result['trigger_events']]
         chat = result['chat']
         out['chat'] = fields(chat, 'unread discussion_unread revision_unread first_discussion_id first_revision_id')
         for queue in ('pending_dms', 'pending_groups'):

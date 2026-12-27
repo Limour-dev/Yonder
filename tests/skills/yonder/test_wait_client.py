@@ -30,7 +30,6 @@ class Waiting(SerialClientCase):
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
     def test_prefetch_keeps_large_originals_addressable_without_downloading(self):
-        from skills.yonder.scripts.scene import initial_mail
         mid = 'a' * 16
         ref = dict(owner='message', source='b' * 64, size=70000)
         context = dict(room=dict(room_id=self.room, unread=1), items=[dict(message_id=mid, body=ref)])
@@ -41,23 +40,12 @@ class Waiting(SerialClientCase):
             with patch.object(WaitSession, '_exchange', return_value=(200, page)):
                 _, snapshot = WaitSession(None, None).read({}, 0, action='snapshot')
             for reply in (desk, snapshot):
-                text = '\n'.join(initial_mail(reply['context']))
-                self.assertIn('yonder ' + mid, text)
-                self.assertNotIn(ref['source'], text)
-        context['items'][0].update(sender='⟬U1⟭', body='Which peak?', references=[dict(issue_id='⟬I4⟭')])
-        text = '\n'.join(initial_mail(context))
-        self.assertIn('来自 ⟬U1⟭', text)
-        self.assertIn('附引 · 事项 ⟬I4⟭', text)
-        self.assertIn('Which peak?', text)
-        context['items'][0].update(sender=self.B, body='\n' * 3000)
-        text = '\n'.join(initial_mail(context))
-        self.assertIn('yonder ' + mid, text)
-        self.assertNotIn('│', text)
-        self.assertNotIn('⟬I4⟭', text)
+                self.assertEqual(reply['context']['items'], [dict(message_id=mid, body=ref)])
 
     def test_foreground_hint_is_released_even_on_interruption(self):
-        home = self.root / 'B'
-        (home / 'resident').mkdir(mode=0o700)
+        home = self.root / 'house/yonder/guilds/b'
+        home.mkdir(parents=True, mode=0o700)
+        (self.root / 'house/resident').mkdir(mode=0o700)
         with self.assertRaises(InterruptedError), wait_client.foreground(home, self.room):
             self.assertTrue(wait_client.active_reader(home, self.room))
             self.assertFalse(wait_client.active_reader(self.root / 'C', self.room))
@@ -433,7 +421,7 @@ class Waiting(SerialClientCase):
         args = ['wait', '--room', self.room, '--public', '--room', group, '--space', space]
         # Only public and space need durable positions before parking. Mail
         # already has a server queue, even in a mixed subscription.
-        def interrupt(*_, snapshot=False):
+        def interrupt(*_):
             self.assertFalse(sys.stdout.buffer.getvalue())
             raise KeyboardInterrupt
 

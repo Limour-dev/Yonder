@@ -16,7 +16,7 @@ def reserve(root, cfg, signal):
         db.execute('BEGIN IMMEDIATE')
         plan = store.get(db, 'plan', {})
         if (plan.get('quiet_until', 0) > time.time() or not cfg['interruption_limit'] or
-                signal and not life.interested(plan, cfg, signal)):
+                not life.interested(plan, cfg, signal)):
             return 'quiet'
         now = time.time()
         recent = [t for t in store.get(db, 'interruptions', []) if now - 300 < t <= now]
@@ -50,26 +50,24 @@ def interrupt(root, cfg, signal, backend, sid, cwd, speech):
 def listen(root, name, target, sid, cwd, route):
     cfg = settings.config(root)
     signal = route['signal']
-    grant = cfg['signals'][signal] if signal else cfg
-    if grant['owner'] != route['owner']:
+    grant = cfg['signals'].get(signal)
+    if not grant or grant['owner'] != route['owner']:
         return
-    member = settings.Paths(Path(grant['key']).parent if signal else root.parent, guild=True)
-    fields = dict(client_home=route['home'], owner=route['owner'], node=route['node'])
-    if signal:
-        fields['resident_home'] = str(root.parent)
+    member = Path(grant['key']).parent
+    fields = dict(client_home=route['home'], owner=route['owner'], node=route['node'], resident_home=str(root.parent))
     backend = BACKENDS[name](root)
     if backend.target != target:
         return
     while settings.config(root) == cfg:
         try:
-            offer = harness.query(member, cfg['port'], 'hear', rooms=route['rooms'], **fields)
+            offer = harness.query(member, 'hear', rooms=route['rooms'], **fields)
             if not offer:
                 continue
             try:
                 result = interrupt(root, cfg, signal, backend, sid, cwd, offer['speech'])
             except (OSError, ValueError, sqlite3.Error, HTTPException):
                 result = 'faded'
-            harness.query(member, cfg['port'], 'heard', ticket=offer['ticket'], outcome=result, **fields)
+            harness.query(member, 'heard', ticket=offer['ticket'], outcome=result, **fields)
         except (OSError, ValueError, sqlite3.Error):
             time.sleep(2)  # Reconnect at the live edge only.
 
