@@ -9,7 +9,7 @@ import re
 import time
 from urllib.parse import quote
 
-from . import Session, session_id
+from . import THINKING_LEVELS, Session, session_id
 from ..residency.settings import private
 
 
@@ -25,6 +25,50 @@ def checked_id(value):
     if session_id(value) in ('.', '..', 'new', 'debug', 'running') or '/' in value or '\\' in value:
         raise ValueError('invalid pi-web session ID')
     return value
+
+
+def enabled_models(enabled, visible):
+    """Intersect explicit grants with the picker for this cwd. Never echo raw settings or errors."""
+    if enabled.get('modelError') or visible.get('modelError') or visible.get('missingCwd'):
+        raise ValueError('cannot confirm model scope')
+    picker = {(m['provider'], m['id']): m for m in visible['modelList']}
+    levels = visible.get('thinkingLevels', {})
+    default = visible.get('defaultModel')
+    result = []
+    for group in enabled['providers']:
+        provider = group['id']
+        for row in group['models']:
+            if row['enabled'] is not True:
+                continue
+            mid = row['id']
+            if not all(isinstance(v, str) and v.isprintable() and v.strip() == v and v for v in (provider, mid)):
+                raise ValueError('invalid model identifier')
+            item = picker.get((provider, mid))
+            if item is None:
+                raise ValueError('inconsistent model scope')
+            model = dict(provider=provider, id=mid)
+            if isinstance(row.get('name'), str):
+                model['name'] = row['name']
+            window = row.get('contextWindow')
+            if type(window) is int and window > 0:
+                model['contextWindow'] = window
+            if isinstance(item.get('input'), list):
+                model['input'] = [kind for kind in item['input'] if kind in ('text', 'image')]
+            supported = levels.get(f'{provider}:{mid}')
+            if isinstance(supported, list):
+                model['thinkingLevels'] = [level for level in THINKING_LEVELS if level in supported]
+            if 'thinkingPin' in row:
+                if row['thinkingPin'] not in THINKING_LEVELS:
+                    raise ValueError('unknown thinking pin')
+                model['thinkingPin'] = row['thinkingPin']
+            if default and (provider, mid) == (default['provider'], default['modelId']):
+                model['default'] = True
+                if visible.get('defaultThinkingLevel') in THINKING_LEVELS:
+                    model['defaultThinkingLevel'] = visible['defaultThinkingLevel']
+            result.append(model)
+    if len(result) != enabled['enabledTotal']:
+        raise ValueError('inconsistent enabled models')
+    return dict(models=result, scopeWarning=bool(enabled.get('stalePatterns') or visible.get('modelScopeWarnings')))
 
 
 class PiWeb:
@@ -72,6 +116,12 @@ class PiWeb:
         if state.get('authenticated') is not True or state.get('enabled') is not ('Authorization' in self.auth):
             return 'unknown'
         return 'ready'
+
+    def discover_models(self, cwd):
+        query = '?cwd=' + quote(str(cwd), safe='')
+        enabled = self._request('/api/models/enabled' + query, limit=16 * 1024 * 1024)
+        visible = self._request('/api/models' + query, limit=16 * 1024 * 1024)
+        return enabled_models(enabled, visible)
 
     def _activity(self):
         state = self._request('/api/agent/running')

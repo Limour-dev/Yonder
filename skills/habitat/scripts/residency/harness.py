@@ -108,8 +108,22 @@ def wake_directory(paths, cfg):
     return workspace(paths, cfg['workspace']) if cfg['workspace'] else paths.home
 
 
-def wake_prompt(paths, trigger, handoff=None):
+def model_hint(cfg):
+    def label(name):
+        profile = cfg['models'][name]
+        level = ' · ' + profile['thinking'] if 'thinking' in profile else ''
+        return f"{name}（{profile['provider']}/{profile['id']}{level}）"
+
+    current = label(cfg['wake_model']) if cfg['wake_model'] else ('原会话模型' if cfg['wake_session'] else '后端默认')
+    choices = '、'.join(map(label, cfg['handoff_models']))
+    return (f'本轮：{current}。遇到难题可交接给：{choices}。'
+            '在家留好笔记，用家里的 bin/habitat self handoff 名字 笔记相对路径 预约新会话。')
+
+
+def wake_prompt(paths, trigger, cfg, handoff=None):
     message = greeting(paths, trigger)
+    if cfg['handoff_models']:
+        message += '\n' + model_hint(cfg)
     if handoff:
         note = json.dumps(handoff['file'], ensure_ascii=False)
         message += f'\n这是你为自己开启的新会话。交接笔记在家中，相对路径为 {note}。'

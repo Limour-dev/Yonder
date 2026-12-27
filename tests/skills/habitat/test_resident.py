@@ -27,6 +27,7 @@ from skills.habitat.scripts.residency import policy, settings
 class ResidentCLI(SkillCase):
     def setUp(self):
         super().setUp()
+        self.addCleanup(os.umask, os.umask(0o077))  # Same private files as resident.run().
         # Exercise the host protocol in-process; the delivery worker still runs.
         def output(args, paths, port):
             from skills.yonder.scripts.host import query
@@ -41,9 +42,6 @@ class ResidentCLI(SkillCase):
         if paths.guild:
             self.install_entry(home)
         resident.init(paths, owner, str(work) if work else None)
-        home = paths.home / 'resident'
-        (home / 'resident.toml').chmod(0o600)
-        (home / 'resident.db').chmod(0o600)
         return paths
 
     def install_entry(self, home):
@@ -85,7 +83,6 @@ class HomeSignals(ResidentCLI):
     def test_follow_a_letter_from_home(self):
         from skills.yonder.scripts.entry import install
 
-        self.addCleanup(os.umask, os.umask(0o077))
         home = self.root / 'A quiet house'
         home.mkdir(mode=0o700)
         paths = self.init_resident(home, 'standalone', None)
@@ -153,7 +150,6 @@ class HomeSignals(ResidentCLI):
         self.assertEqual(answer['body'], f'{question} at dawn')
 
     def test_worlds_share_only_the_clock(self):
-        self.addCleanup(os.umask, os.umask(0o077))
         home = self.root / 'home'
         home.mkdir(mode=0o700)
         paths = self.init_resident(home, 'standalone', None)
@@ -339,7 +335,6 @@ class MailDelivery(ResidentCase):
             self.assertEqual(self.status()['used'], 1)
 
     def test_web_uncertainty_never_redelivers_to_cli(self):
-        self.addCleanup(os.umask, os.umask(0o077))
         with self.pi_web() as (web, calls), patch.dict(os.environ, self.env, clear=True):
             self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 5'))
             accepted = dict(web.acceptance, accepted=True)
@@ -361,7 +356,6 @@ class MailDelivery(ResidentCase):
                     self.assertFalse((self.home / 'wake-after').exists())
 
     def test_web_timeout_and_pause_revoke_delivery(self):
-        self.addCleanup(os.umask, os.umask(0o077))
         with self.pi_web() as (web, calls), patch.dict(os.environ, self.env, clear=True):
             self.config.write_text(self.config.read_text().replace('timeout = 0', 'timeout = 1'))
             web.turn = []  # No sign of this session: don't guess that it finished.
@@ -456,7 +450,6 @@ class InstalledResident(ResidentCLI):
         self.cli('A', 'invite', self.root / 'invite')
         self.cli('B', 'join', 'two', self.root / 'invite')
 
-        self.addCleanup(os.umask, os.umask(0o077))
         self.enterContext(patch.object(resident, 'signal'))
 
         def run(who, *args):

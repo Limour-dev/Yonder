@@ -34,11 +34,15 @@ def main(action):
     backend = BACKENDS[name](config_dir)
     if backend.target != target or mode not in MODES:
         raise ValueError('invalid or changed destination')
-    if action == 'sessions':
+    if action in ('sessions', 'models'):
         if backend.probe() != 'ready':
             raise ValueError('backend unavailable')
-        items = backend.list_sessions() if sid is None else [backend.get_session(sid)]
-        print(json.dumps([metadata(item) for item in items]))
+        if action == 'models':
+            # Optional host-only capability, never part of a wake preflight.
+            print(json.dumps(backend.discover_models(Path.cwd())))
+        else:
+            items = backend.list_sessions() if sid is None else [backend.get_session(sid)]
+            print(json.dumps([metadata(item) for item in items]))
         return
     if action not in ('probe', 'visit', 'wake'):
         raise ValueError('invalid delivery action')

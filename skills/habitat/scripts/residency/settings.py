@@ -8,7 +8,7 @@ from tempfile import NamedTemporaryFile
 import tomllib
 from typing import NamedTuple
 
-from ..backends import MODES
+from ..backends import MODES, THINKING_LEVELS
 from . import policy
 
 
@@ -128,7 +128,7 @@ def validate_models(cfg):
             value = profile.get(field)
             if not isinstance(value, str) or not value or not value.isprintable() or value.strip() != value:
                 raise ValueError(f'expected model {field}')
-        if profile.get('thinking') not in (None, 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'):
+        if profile.get('thinking') not in (None, *THINKING_LEVELS):
             raise ValueError('invalid model thinking level')
     default = cfg['wake_model']
     if default is not None:

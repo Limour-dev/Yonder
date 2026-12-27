@@ -117,7 +117,7 @@ def tick(paths, db, host, stopping, *, refresh=None):
         return 'idle'
     if delivery.wake_route(paths, cfg) != (destination, work):
         return 'idle'
-    message = harness.wake_prompt(paths, plan.trigger, handoff)
+    message = harness.wake_prompt(paths, plan.trigger, cfg, handoff)
     # Commit all effects together before spawning. An ambiguous start still spends a slot.
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -140,6 +140,11 @@ def dispatch(args, paths, db, stopping):
     action = args.action
     if action in ('self', 'request'):
         return life.run(args, paths, db, settings.config(root))
+    if action == 'models':
+        cfg = life.effective(None, settings.config(root), life.choices(db)).settings
+        work = harness.wake_directory(paths, cfg)
+        print(json.dumps(delivery.select(root).inspect('models', work), ensure_ascii=False))
+        return 0
     if action != 'check' and not clock.installed(db):
         raise ValueError('no clock installed; use init to add a paused clock')
     if action == 'resume':
@@ -171,7 +176,7 @@ def dispatch(args, paths, db, stopping):
         selected = life.choices(db)._replace(handoff=None)
         regular = life.effective(None, cfg, selected).settings
         destination, _ = delivery.wake_route(paths, regular)
-        harness.wake_prompt(paths, '')
+        harness.wake_prompt(paths, '', regular)
         if cfg['wake_check']:
             harness.check_args(paths, cfg)
         print(f'local configuration checked; {destination.name} not contacted')
@@ -212,6 +217,7 @@ def run(argv):
         'init': 'create a paused clock; verify owner when using Yonder',
         'probe': 'query Yonder attention counts without a model or scheduler',
         'check': 'validate local files and configuration without contacting the backend',
+        'models': 'read enabled models from the selected backend for the current wake directory (host only)',
         'status': 'show clock and usage',
         'pause': 'pause wake-ups and stop local waiting, not the backend itself',
         'resume': 'allow future wake-ups',
@@ -279,7 +285,7 @@ def run(argv):
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    readonly = args.action in ('status', 'check', 'request') or (args.action == 'self' and life.viewing(args))
+    readonly = args.action in ('status', 'models', 'check', 'request') or (args.action == 'self' and life.viewing(args))
     with store.open_home(root, readonly=readonly) as db:
         return dispatch(args, paths, db, lambda: stopped)
 

@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 import time
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 from skills.habitat.scripts.backends.pi_web import PiWeb
 from skills.habitat.scripts.residency.settings import SKILL
@@ -122,6 +123,7 @@ class Local:
         self.assertEqual(wake[0], str(home))
         self.assertIn('拜访', visit[1])
         self.assertIn('定时唤醒', wake[1])
+        self.assertNotIn('handoff', wake[1])
         for _, prompt in (visit, wake):
             self.assertIn(str(home), prompt)
             self.assertNotIn('stale', prompt)
@@ -266,6 +268,35 @@ class Local:
             self.assertIn('定时唤醒', post[2]['message'])
             self.assertEqual(json.loads(run('status'))['used'], 1)
 
+    def test_model_discovery(self):
+        run = self.cli
+        home = self.settle('Ada', f'[projects]\nsea="{self.project}"\n')
+        run('self', 'project', 'sea')
+        before = run('status')
+        query = '?cwd=' + quote(str(self.project), safe='')
+        grants, picker = '/api/models/enabled' + query, '/api/models' + query
+        with pi_web(home / 'resident') as (web, calls):
+            web.authenticated = False
+            self.assertFalse(run('models', success=False))
+            self.assertEqual(len(calls), 1)
+            web.authenticated = True
+            web.model_routes[grants] = (200, dict(enabledTotal=1, settingsPath='private', providers=[
+                dict(id='p', name='Label', models=[dict(id='a/b', enabled=False)]),
+                dict(id='q', models=[dict(id='a/b', name='Example', enabled=True, contextWindow=4096,
+                                          thinkingPin='low', apiKey='private')])]))
+            self.assertFalse(run('models', success=False))  # missing picker, no fallback to all models
+            web.model_routes[picker] = (200, dict(
+                modelList=[dict(provider='p', id='a/b'), dict(provider='q', id='a/b', input=['text'])],
+                defaultModel=dict(provider='q', modelId='a/b'), defaultThinkingLevel='low',
+                thinkingLevels={'p:a/b': ['max'], 'q:a/b': ['low', 'high']}))
+            calls.clear()
+            self.assertEqual(json.loads(run('models')), dict(scopeWarning=False, models=[
+                dict(provider='q', id='a/b', name='Example', contextWindow=4096, input=['text'],
+                     thinkingLevels=['low', 'high'], thinkingPin='low', default=True, defaultThinkingLevel='low')]))
+            self.assertEqual(calls, [(path, 'Basic cGk6dGVzdA==') for path in ('/api/web-auth', grants, picker)])
+            self.assertEqual(run('status'), before)
+            self.assertFalse(web.received.is_set())
+
     def test_handoff_from_active_wake(self):
         home = self.settle('Ada', 'wake_model="daily"\n' + MODELS)
         config = home / 'resident/resident.toml'
@@ -303,6 +334,10 @@ class Local:
             self.assertNotIn('thinkingLevel', first)
             self.assertEqual((second['provider'], second['modelId'], second['thinkingLevel']),
                              ('remote', 'reasoning/v2', 'high'))
+            self.assertIn('本轮：daily（local/small）', first['message'])
+            self.assertIn('交接给：deep', first['message'])
+            self.assertIn('bin/habitat self handoff', first['message'])
+            self.assertIn('本轮：deep（remote/reasoning/v2 · high）', second['message'])
             self.assertIn(note, second['message'])
             self.assertNotIn('private working notes', second['message'])
             after = json.loads(run('self', 'conditions'))

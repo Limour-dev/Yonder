@@ -1,6 +1,6 @@
 # 可选早醒 · 仅宿主
 
-`habitat` 和 `$R` 沿用[准备时的定义](setup.md)，先完成[手动试跑](resident.md#手动检查一次)。
+`habitat` 和 `$R` 沿用[准备时的定义](setup.md)，先完成[本地核验](resident.md#变更与验收)。
 
 ## 用自己的脚本提前醒来
 

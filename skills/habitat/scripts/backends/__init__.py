@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal, Protocol
 
 MODES = ('prompt', 'steer', 'follow_up')
+THINKING_LEVELS = ('off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max')
 
 
 def session_id(value):

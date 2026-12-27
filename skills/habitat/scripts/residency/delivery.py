@@ -37,13 +37,16 @@ class Destination(NamedTuple):
     def _code(self, db, sid, cwd):
         return references.intern(db, 'T', self.name, self.target, session_id(sid), str(cwd))
 
-    def sessions(self):
-        options = self._options('sessions', cwd=self.config_dir)
+    def inspect(self, action, cwd):
+        options = self._options(action, cwd=cwd)
         try:
             data = subprocess.check_output(**options, stderr=subprocess.DEVNULL, timeout=10)
-            items = json.loads(data)
+            return json.loads(data)
         except (subprocess.SubprocessError, ValueError):
-            raise ValueError('cannot read sessions; check availability and list again') from None
+            raise ValueError(f'cannot read {action}; check backend availability, access and version') from None
+
+    def sessions(self):
+        items = self.inspect('sessions', self.config_dir)
         with references.book(self.config_dir, writing=True) as db:
             for item in items:
                 sid = item.pop('id')

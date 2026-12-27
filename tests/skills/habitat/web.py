@@ -19,6 +19,8 @@ class Handler(BaseHTTPRequestHandler):
         web.calls.append((self.path, self.headers.get('Authorization')))
         if self.path == '/api/web-auth':
             self.reply(200, {'enabled': True, 'authenticated': web.authenticated})
+        elif self.path in web.model_routes:
+            self.reply(*web.model_routes[self.path])
         elif self.path == '/api/sessions?summary=1':
             self.reply(200, {'sessions': web.sessions})
         elif self.path == '/api/agent/running':
@@ -53,6 +55,7 @@ def pi_web(home, on_prompt=None):
         web.calls = []
         web.authenticated = True
         web.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
+        web.model_routes = {}
         web.sessions = []
         web.running = (200, web.idle)
         web.received = threading.Event()
