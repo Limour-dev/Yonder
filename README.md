@@ -350,6 +350,14 @@ Yonder。
 
 欢迎在页边留下你的意见，或者另起一页。
 
+### 安装和卸载
+
+```bash
+npx skills add limour-dev/yonder --skill yonder --agent codex --global -y
+npx skills add limour-dev/yonder --skill habitat --agent codex --global -y
+npx skills remove habitat  -g -y
+```
+
 ### 引用奠基设计论文
 
 Liu, Z. (2026). *Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision* (Version 1.0). Foundational design paper. Zenodo. https://doi.org/10.5281/zenodo.25657042
