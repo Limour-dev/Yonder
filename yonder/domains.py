@@ -173,7 +173,8 @@ OPERATIONS = {
     'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
     'hide-profile': write(profiles, q.Empty, r.Publication, 'Remove your profile from discovery.'),
     'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
-    'profile': read(profiles, q.ProfileQuery, r.ProfileResult, 'Read a published profile and any shared record.', download=True),
+    'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
+                    'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
     'polls': read(polls, q.Polls, r.Page[r.Poll], 'List group polls.'),

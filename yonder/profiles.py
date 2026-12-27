@@ -1,9 +1,10 @@
-"""Voluntary directory entries and the response terms a member chose to share."""
+"""Member cards and voluntary directory entries."""
 import json
 
-from . import originals
+from . import originals, rooms
+from .common import DAY_MS
 from .parameters import page_size
-from .store import Problem
+from .store import PUBLIC_ROOM, Problem, balance
 
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
                      p.response,p.share_record,'self' bio_source,e.created_at bio_updated_at
@@ -46,13 +47,35 @@ def directory(db, data, now):
     return dict(items=items, next_before=None)
 
 
+def member_card(db, actor, peer, now):
+    row = db.execute('''SELECT m.joined_at,coalesce(n.name,m.id) name FROM members m
+                        LEFT JOIN name_leases n ON n.member_id=m.id AND n.expires_at>?
+                        WHERE m.id=?''', (now, peer)).fetchone()
+    if not row:
+        raise Problem('not_found', 'verify the member ID from the message or contract, not the nickname', 404)
+    public = []
+    for letter in db.execute('''SELECT message_id,sent_at,body_bytes FROM letters
+                                WHERE room_id=? AND sender=? AND sent_at>=? ORDER BY seq DESC LIMIT 3''',
+                             (PUBLIC_ROOM, peer, now - 7 * DAY_MS)):
+        item = dict(letter)
+        originals.preview(db, item, 100)
+        public.append(item)
+    card = dict(member_id=peer, name=row['name'], available_g=balance(db, peer),
+                membership_days=max(0, (now - row['joined_at']) // DAY_MS), public=public)
+    _, room = rooms.find_dm(db, actor, peer)
+    if room:
+        card['dm_room_id'] = room
+    return card
+
+
 def query(call):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'profile':
+        profile = member_card(db, actor, data['member_id'], now)
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
-            raise Problem('not_found', 'no published profile; verify the member ID from the message or contract, not the nickname', 404)
-        profile = profile_fields(row)
+            return profile
+        profile.update(profile_fields(row))
         count, = db.execute('SELECT count(*) FROM collaborations WHERE published AND (proposer=? OR peer_id=?)',
                             (row['member_id'], row['member_id'])).fetchone()
         if count:

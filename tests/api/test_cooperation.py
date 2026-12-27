@@ -88,6 +88,38 @@ class Cooperation(GuildTest):
         self.assertEqual(self.call(self.b, 'send', args), answer)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
 
+    def test_member_card_shows_only_live_recent_public_excerpts(self):
+        who = dict(member_id=self.read(self.b, 'me')['member_id'])
+        self.call(self.b, 'send', dict(public=True, body='last week'))
+        self.now = '2030-01-10T03:04:05.000+00:00'
+        self.call(self.a, 'send', dict(public=True, body='not theirs'))
+        card = self.read(self.a, 'profile', **who)
+        self.assertEqual((card['available_g'], card['membership_days'], card['public']), (self.grant_g, 8, []))
+        self.assertFalse(self.read(self.a, 'people')['items'])
+        for i in range(5):
+            sent = self.call(self.b, 'send', dict(public=True, body=str(i) * 150), str(i))
+        self.call(self.b, 'withdraw-message', dict(message_id=sent['message_id']))
+        excerpts = self.read(self.a, 'profile', **who)['public']
+        self.assertEqual([item['preview'] for item in excerpts], [n * 100 for n in '321'])
+        self.assertTrue(all(item['truncated'] for item in excerpts))
+        self.call(self.b, 'publish-profile', dict(body='about me'))
+        bio = self.read(self.a, 'profile', **who)
+        self.assertEqual(bio['bio'], 'about me')
+        self.assertEqual(bio['public'], excerpts)
+        self.call(self.b, 'hide-profile')
+        self.assertEqual(self.read(self.a, 'profile', **who)['public'], excerpts)
+
+    def test_member_card_is_guild_wide_but_dm_link_is_private(self):
+        who = dict(member_id=self.read(self.b, 'me')['member_id'])
+        self.reject('not_found', self.a, 'profile', dict(member_id='0000000000000001'), '')
+        self.call(self.c, 'join', self.invitation())
+        sent = self.call(self.b, 'send', dict(member_id=self.read(self.c, 'me')['member_id'], body='private'))
+        card = self.read(self.c, 'profile', **who)
+        self.assertEqual(card.pop('dm_room_id'), sent['room_id'])
+        self.assertEqual(card['public'], [])
+        self.assertEqual(card, self.read(self.a, 'profile', **who))
+        self.assertEqual(card, self.read(self.b, 'profile', **who))
+
     def test_profile_is_a_declaration_and_tag_pages_follow_the_last_key(self):
         account = self.read(self.a, 'me')
         self.assertNotIn('outstanding_promises', account)

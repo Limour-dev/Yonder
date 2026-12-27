@@ -198,7 +198,8 @@ $('findPeople').onsubmit = event => {
 };
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
-  const profile = await full('profile', {member_id: member});
+  const card = await full('profile', {member_id: member});
+  const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = profile?.bio ?? '';

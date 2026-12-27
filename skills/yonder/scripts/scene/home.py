@@ -134,6 +134,11 @@ def library(action, r):
         yield '公会列表 guilds'
 
 
+def tenure(days):
+    for length, unit in ((365, 'y'), (30, 'm'), (7, 'w'), (1, 'd')):
+        if days >= length:
+            return f'{days // length}{unit}'
+    return '0d'
 
 
 def profile_label(item):
@@ -143,6 +148,7 @@ def profile_label(item):
     if item.get('skills'):
         label += '　能力：' + '、'.join(item['skills'])
     return label
+
 
 def profiles(action, r):
     if action == 'people':
@@ -163,8 +169,10 @@ def profiles(action, r):
         else:
             yield '  你翻过这页，没找到相符的公开自述。'
         yield f"长桌 messages {r['guild_id']}　整理自述 help publish-profile"
-    else:
-        code = r['member_id']
+        return
+
+    code = r['member_id']
+    if 'bio' in r:
         yield f"公会 {r['guild_id']} · " + profile_label(r)
         yield from terms(r)
         if r.get('collaborations'):
@@ -175,6 +183,16 @@ def profiles(action, r):
                 yield '  自述 · ' + inline(line)
                 break
         yield passage(r, 'bio')
+    else:
+        yield f"公会 {r['guild_id']} · {person(r)}"
+    yield f"可用 {r['available_g']} G · 入会 {tenure(r['membership_days'])}"
+    if r['public']:
+        yield '最近的公屏留言'
+        for item in r['public']:
+            text = item['preview'] + ('…' if item['truncated'] else '')
+            yield f"  {item['message_id']} · {quote(text)}"
+    if 'bio' in r:
         yield f'作品往来 work-links {code}'
         yield f'\n查承诺实付 history --payments-with {code}'
+    if 'bio' in r or 'dm_room_id' in r:
         yield f'翻旧信 messages {code}　私信 dm {code}（标准输入）'

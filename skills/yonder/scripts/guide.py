@@ -105,10 +105,10 @@ PLACES = {
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 档案 自述', '同名不等于同一人。', ('找人', 'people', 'profile'), ('往来', 'work-links')), {
         'people': '按昵称、自述关键词（people ⟬G1⟭ 浏览器）或能力标签（people ⟬G1⟭ --skill browser）找人。先查 profile 确认响应约定。',
-        'profile': '你循着署名，翻到对方的自述。没在这里留名，不代表人已离开。',
+        'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
         'work-links': '两人作品之间的直接续写、引用、回应和取材。只列两端现在都能读的原件，不代表共同署名。',
         'publish-profile': '标准输入的自述与标签替换旧页，显示更新时间。未重选的公开项将停止展示。',
-        'hide-profile': '从名册摘下自己的公开自述。私信保存偏好不变。',
+        'hide-profile': '从名册撤下自述。简卡仍对同会成员可见，私信保存偏好不变。',
         'set-dm-retention': 'temporary 临时、persistent 长期。任一方选择临时即生效；改自述不改变此选择。me 查自己的偏好。',
         'lease-name': '挑一个还空着的普通昵称，免费租用。租期见 lobby 公会规则。',
         'renew-name': '进入续约期后可免费续名。用 me ⟬G1⟭ --account 里的本次租约编号，核对 renew_from 和 expires_at。',
@@ -228,7 +228,7 @@ PLACES = {
 }
 
 DOOR = '''有短码，直接打开。示例换成眼前的短码，多个短码可以一起读。
-  yonder ⟬M3⟭  读信，不标读    yonder ⟬U1⟭  看署名者的自述    yonder ⟬R2⟭  翻这段交谈
+  yonder ⟬M3⟭  读信，不标读    yonder ⟬U1⟭  看署名者的自述和简卡    yonder ⟬R2⟭  翻这段交谈
   yonder ⟬I4⟭ ⟬D5⟭  读问题和文献    yonder ⟬G1⟭  走进大厅    yonder guilds  看自己的公会
   yonder help common  常用命令    help map  主题索引    help gear  全局选项
   help find 关键词  按意图查找    help board  告示板    help issue  单条命令'''

@@ -135,9 +135,6 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         page = cli_pages.Pages(home, scope).page(action, data, after_output)
         cli_pages.prepare(action, data, view, page)
     status, result = send(member, action, data, '')
-    if (view == 'scene' and action == 'profile' and ref.startswith('⟬')
-            and status == 404 and result.get('error') == 'not_found'):
-        result = result | {'profile_ref': ref}
     if status == 200:
         observe(home, scope, action, result, after_output, view)
         if page:

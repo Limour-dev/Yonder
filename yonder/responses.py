@@ -215,8 +215,30 @@ class TagPage(Read):
 Directory = TypeAliasType('Directory', Page[Profile] | TagPage)
 
 
-class ProfileResult(Read, Profile):
+class PublicExcerpt(Projection):
+    message_id: ID
+    sent_at: Time
+    preview: str
+    truncated: bool
+
+
+class CardDetails(Read):
+    available_g: int
+    membership_days: Annotated[int, Field(ge=0)]
+    public: Annotated[list[PublicExcerpt], Field(max_length=3)]
+    dm_room_id: NotRequired[ID]
+
+
+class MemberCard(CardDetails):
+    member_id: ID
+    name: DisplayName
+
+
+class PublishedProfile(CardDetails, Profile):
     pass
+
+
+ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard)
 
 
 class Publication(MemberReceipt, total=False):

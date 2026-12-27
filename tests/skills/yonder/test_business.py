@@ -194,6 +194,31 @@ class Business(SkillCase):
         for args in (('--items', '1'), ('--lines', '2'), ('--outline',)):
             self.assertNotIn('second', self.view(*message, *args))
 
+    def test_member_card_before_the_first_letter(self):
+        code = self.cli('B', '--brief', 'me')['member_id']
+        first = self.view(code)
+        self.assertIn('「Bob」', first)
+        self.assertIn('1000 G · 入会 0d', first)
+        self.assertNotRegex(first, '公屏|not_found|旧信|作品往来')
+        mid = self.cli('B', '--brief', 'chat', body=b'hello')['message_id']
+        card = self.view('profile', code)
+        self.assertEqual(card, self.view(code))
+        self.assertIn(f'{mid} · 「hello」', card)
+        self.assertIn('hello', self.view(mid))
+        data = json.loads(self.view('profile', code, '--format', 'json'))
+        self.assertEqual(data['public'][0]['message_id'], mid)
+        self.assertEqual(data['available_g'], 1000)
+        self.cli('A', 'gift', code, '--amount', '17')
+        self.cli('B', 'publish-profile', body=b'about me')
+        signed = self.view(code)
+        self.assertLess(signed.index('about me'), signed.index('1017 G'))
+        self.assertLess(signed.index('1017 G'), signed.index('「hello」'))
+
+    def test_membership_duration_uses_whole_units(self):
+        for days, expected in [(5, '5d'), (7, '1w'), (22, '3w'), (30, '1m'), (241, '8m'), (365, '1y'), (2192, '6y')]:
+            card = dict(guild_id='⟬G1⟭', member_id='⟬U1⟭', available_g=0, membership_days=days, public=[])
+            self.assertIn('0 G · 入会 ' + expected, scene.render('profile', card))
+
     def test_private_mail_without_a_profile(self):
         peer = self.cli('B', 'me')['member_id']
         self.cli('B', 'set-dm-retention', 'temporary')
@@ -216,10 +241,10 @@ class Business(SkillCase):
         self.assertNotIn('later', letter)
         sender = re.search(r'⟬U\d+⟭', letter)[0]
         self.assertIn(f'messages {sender}', letter)
-        # Even a single failed original is a per-item read result on stdout.
-        profile = self.skill_command('--home', self.home, '--port', self.port, sender)
-        self.assertEqual(profile.returncode, 1)
-        self.assertIn(f'messages {sender}', profile.stdout.decode())
+        profile = self.view(sender)
+        self.assertIn(f'messages {sender}', profile)
+        self.assertIn('1000 G · 入会 0d', profile)
+        self.assertNotRegex(profile, 'not_found|letter|later')
         room = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertIn('later', self.view(room))
         for page in (self.view('context', room), self.view('unread', room, '--peek')):

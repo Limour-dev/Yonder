@@ -413,7 +413,7 @@ def lines(action, r):
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
         yield from letter(r)
         if r.get('profile_published') is False:
-            yield f"署名者没有公开自述。翻你们的旧信 messages {r['sender']}"
+            yield f"看署名者的简卡 yonder {r['sender']}　翻旧信 messages {r['sender']}"
         if after:
             yield f'查后续来信目录 messages --after-incoming {mid}'
         if public:
@@ -489,10 +489,6 @@ def render(action, result, *, detail=False):
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
-        if action == 'read' and result['error'] == 'not_found' and result.get('profile_ref'):
-            code = inline(result['profile_ref'])
-            return (f'没有找到 {code} 的公开自述。以原件署名为准，不凭昵称认人。\n'
-                    f'翻旧信 messages {code}　作品往来 work-links {code}')
         fields = ('connection', 'reason', 'elapsed_ms', 'remaining_seconds', 'hint', 'field', 'retry_after', 'version', 'event_id', 'issue_id', 'promise_id')
         return '\n'.join([f"{action} · {inline(result['error'])}",
                           *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])
