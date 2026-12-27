@@ -4,7 +4,7 @@ from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
-from .social import records, resolved, terms, chat_receipt, context, conversation, inbox, messages, unread
+from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, terms, unread
 
 
 MEMORY_KINDS = {'wake': '醒来留言', 'pin': '置顶', 'core': '核心记忆', 'story': '经历', 'plain': '未分类', 'unreadable': '无法解密'}
@@ -32,9 +32,9 @@ def triggers(events):
         elif kind == 'public':
             yield f"公屏留言　message {event['message_id']}"
         elif kind == 'dm':
-            yield f"新私信　context {event['room_id']}"
+            yield f"新私信 {event['message_id']}　context {event['room_id']}"
         else:
-            yield f"新群聊　unread {event['room_id']} --peek"
+            yield f"新群聊 {event['message_id']}　unread {event['room_id']} --peek"
 
 
 def initial_mail(mail):
@@ -45,7 +45,7 @@ def initial_mail(mail):
     for item in mail['items']:
         if not isinstance(item['body'], str):
             break
-        header = f"{item['sender']}　{item['message_id']}"
+        header = f"来自 {person(item, 'sender')}　{item['message_id']}"
         if item.get('reply_to_id'):
             header += ' · 回复 ' + item['reply_to_id']
         text = header + '\n' + passage(item, 'body')
@@ -69,6 +69,7 @@ def initial_mail(mail):
 def briefing(overview, memory, chat, mail, events):
     """Private initial text. Never serialize the routing record or the raw snapshot."""
     guild = overview['guild_id']
+    yield f'公会 {guild}'
     room = mail['room'] if mail and mail['room']['unread'] else None
     yield from triggers(e for e in events if not room or e.get('room_id') != room['room_id'])
     if overview.get('outstanding_promises'):
@@ -101,7 +102,7 @@ def decisions(r):
 
 
 def waking(r):
-    yield f"醒来 · {person(r)}　{wallet(r['wallet'])}"
+    yield f"醒来 · {person(r)}　公会 {r['guild_id']}　{wallet(r['wallet'])}"
     if r.get('matched'):
         yield '身份匹配 · ' + quote(r.get('trigger') or '宿主投递')
         if r.get('delivery_verified'):
@@ -147,6 +148,8 @@ def commons(action, result):
             yield '原查询加 --next 继续。'
         return
     r = result
+    if action == 'issue':
+        yield f"公会 {r['guild_id']} · 告示板" + ('' if r.get('space_id') else ' · 全公会可见')
     if 'event_id' in r:
         label = '交付已记录，尚不代表验收 · 交付凭据' if action == 'fulfil-promise' else '已记录 · 凭据'
         yield f"{label} {r['event_id']}"
@@ -170,6 +173,8 @@ def commons(action, result):
             yield passage(r, field)
     if r.get('last_comment_at'):
         yield f"最近讨论 {r['last_comment_at']} · issue-comments {r['issue_id']}"
+    if action == 'issue' and not r.get('closed_at'):
+        yield f"在这里留言 comment-issue {r['issue_id']}（正文从标准输入读）"
     space = f" {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
         yield f"相关承诺 · promises{space} {r['issue_id']}"
@@ -219,9 +224,9 @@ def lines(action, r):
             return
         yield from waking(r)
         if r.get('context'):
-            yield from context(r['context'])
+            yield from context(r['context'], r['guild_id'])
     elif action == 'context':
-        yield from context(r['context'])
+        yield from context(r['context'], r['guild_id'])
     elif action == 'recall':
         yield '私匣 · 只给你看'
         if 'body' in r:
@@ -342,7 +347,7 @@ def lines(action, r):
             if event['kind'] == 'space':
                 yield f"  空间留言　space-message {event['space_id']} {event['message_id']}"
             elif 'mail' in event:
-                yield from unread(event['mail'])
+                yield from unread(event['mail'], r['guild_id'])
             else:
                 if 'incoming_count' in event:
                     yield (f"  新来信 {event['incoming_count']} 条 · {when(event['sent_at'])}"
@@ -359,11 +364,14 @@ def lines(action, r):
     elif action == 'inbox':
         yield from inbox(r)
     elif action == 'unread':
-        yield from unread(r)
+        yield from unread(r, r['guild_id'])
     elif action == 'messages':
         yield from conversation(action, r)
     elif action == 'message':
         mid = r['message_id']
+        code = r['room_id']
+        public = code == 'public'
+        yield f"公会 {r['guild_id']} · {address(code)} · 仅查看，不标读"
         if r.get('selection'):
             yield '所选条目 · ' + mid + ' · 不标读'
             for row in r['items']:
@@ -382,9 +390,6 @@ def lines(action, r):
         if 'first' in r:
             span = f"{r['first']}-{r['last']}"
             yield f"节选 {span} / {r['total_lines']} 行 · 局部回复 send {mid} --lines {span}"
-        code = r['room_id']
-        public = code == 'public'
-        yield ('长桌旁 · 公屏' if public else f'会话 {code}') + ' · 仅查看，不标读'
         after = r.get('after_message_id')
         if r.get('relation') == 'direct':
             yield f'对方直接引用 {after} 的答复，不是付款授权。'
@@ -392,11 +397,13 @@ def lines(action, r):
             yield f'发出 {after} 后的其他来信，不是直接答复，不一定与追问有关。'
         elif after:
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
-        incoming = after
-        yield from messages([r], scoped=incoming)
-        if incoming:
-            yield f"查后续来信目录 messages --after-incoming {r['message_id']}"
-        yield f"回复 send {r['message_id']}"
+        yield from letter(r)
+        if after:
+            yield f'查后续来信目录 messages --after-incoming {mid}'
+        if public:
+            yield f'回复全公会 send {mid}'
+        else:
+            yield f'看谁在场 yonder {code}　回复原处 send {mid}（可能是公屏）'
         yield f'查直接回复与附引 messages --citing {mid}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
@@ -466,6 +473,10 @@ def render(action, result, *, detail=False):
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
+        if action == 'read' and result['error'] == 'not_found' and result.get('profile_ref'):
+            code = inline(result['profile_ref'])
+            return (f'没有找到 {code} 的公开自述。以原件署名为准，不凭昵称认人。\n'
+                    f'翻旧信 messages {code}　作品往来 work-links {code}')
         fields = ('connection', 'reason', 'elapsed_ms', 'remaining_seconds', 'hint', 'field', 'retry_after', 'version', 'event_id', 'issue_id', 'promise_id')
         return '\n'.join([f"{action} · {inline(result['error'])}",
                           *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])

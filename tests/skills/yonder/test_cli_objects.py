@@ -192,6 +192,7 @@ class Objects(SkillCase):
             peer = self.cli('D', '--brief', 'join', 'D', self.root / 'other.invite')['member_id']
             space = self.cli('C', '--brief', 'create-space', 'study')['space_id']
             second_code = self.cli('C', 'guilds')['guilds'][0]
+            self.cli('D', 'dm', second['member_id'], body=f'How about {local}?'.encode())
             other_port = self.port
             self.port = previous[1]
             first_code = self.cli('A', 'guilds')['guilds'][0]
@@ -203,6 +204,19 @@ class Objects(SkillCase):
                     self.assertIn(code, halls)
                     self.assertIn(code, skill('lobby', code))
                 self.assertIn(second['member_id'], skill('me', second_code))
+                # Leave the arrival guild through the question, then reply on the original thread.
+                envelope = skill('desk', second_code)
+                mid = re.search(r'⟬M\d+⟭', envelope)[0]
+                original = skill(mid)
+                self.assertIn(f'公会 {second_code}', original)
+                self.assertIn(peer, original)
+                question = re.search(r'⟬I\d+⟭', original)[0]
+                board = skill(question)
+                self.assertIn(f'公会 {first_code}', board)
+                self.assertIn(f'comment-issue {question}', board)
+                self.assertIn('here', board)
+                skill('send', mid, body=f'I read {question}.'.encode())
+                self.assertIn(f'I read {local}.', skill(re.search(r'⟬R\d+⟭', original)[0]))
                 skill('post-issue', space, 'Private', body=b'space')
                 skill('post-issue', second_code, 'There', body=local.encode())
                 self.assertIn('Private', skill('issues', space))

@@ -59,7 +59,7 @@ def discussions(action, r):
             if item.get('cite_post_id'):
                 yield f"    引用发言 discussion-post {item['cite_post_id']}　所属文献 article {item['cite_post_article_id']}"
     elif action in ('discussion', 'discussion-post'):
-        yield f"文献讨论 · {TYPES[r['kind']]}　话题 discussion {r['discussion_id']}"
+        yield f"公会 {r['guild_id']} · 文献讨论 · {TYPES[r['kind']]}　话题 {r['discussion_id']}"
         if r['article_status'] == 'withdrawn':
             yield f"原文已撤下 {r['article_id']}，话题只读，仍可撤下本人发言。"
         else:

@@ -60,7 +60,7 @@ def locate(item):
         yield f"  分段查看 message {item['message_id']} --outline"
 
 def messages(items, *, letter=False, scoped=False):
-    # Keep attribution on every turn, but repeat neither dates nor profile links.
+    # A signature is itself the link to a person.
     day = None
     seen = set()
     for item in items:
@@ -72,12 +72,8 @@ def messages(items, *, letter=False, scoped=False):
                 day = stamp.date()
                 yield f'  {day} UTC'
             line += stamp.strftime(' %H:%M')
-        if 'message_id' in item and 'preview' not in item:
+        if 'message_id' in item:
             line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
-        if sender not in seen and item.get('profile_published'):
-            line += '　档案 profile ' + sender
-        if sender not in seen:
-            line += '　作品往来 work-links ' + sender
         seen.add(sender)
         yield '  ' + line
         yield from annotations(item)
@@ -85,22 +81,29 @@ def messages(items, *, letter=False, scoped=False):
             yield passage(item, 'preview' if 'preview' in item else 'body')
             yield from locate(item)
         if 'body_preview' in item:
-            yield f"  查本条 message {item['message_id']}"
+            yield f"  全文 yonder {item['message_id']}"
         if item.get('reply_to_id'):
             if scoped:
                 yield f"  引用 {item['reply_to_id']}，可能不在来信范围内。"
                 continue
-            yield f"  查看所引原话 message {item['reply_to_id']}"
+            yield f"  所引原话 {item['reply_to_id']}"
+
+
+def address(room):
+    # A single original has an address but no roster. Never infer privacy.
+    if isinstance(room, str):
+        return '长桌公屏（全公会可见）' if room == 'public' else f'会话 {room}'
+    label = '私信' if room['kind'] == 'dm' else '群聊 ' + quote(room['title'])
+    return f"{label} {room['room_id']}"
 
 
 def room(item):
-    label = '私信' if item['kind'] == 'dm' else '群聊 · ' + quote(item['title'])
     members = '　'.join(map(person, item['members']))
-    return f"{label}　{item['room_id']}　未读 {item['unread']}\n  {members}"
+    return f"{address(item)}　未读 {item['unread']}\n  {members}"
 
 
 def inbox(r):
-    yield f"门边 · 信箱　未读 {r['total_unread']}"
+    yield f"公会 {r['guild_id']} · 信箱　未读 {r['total_unread']}"
     if r.get('discussion_unread'):
         yield f"另有文献讨论未读 {r['discussion_unread']}　discussion-updates {r['guild_id']}"
     if r.get('revision_unread'):
@@ -114,27 +117,26 @@ def inbox(r):
         elif item.get('notification_message_id'):
             yield f"  本机仅通知至 {item['notification_message_id']}（不标读）"
         if item['kind'] == 'dm':
-            yield f"  查重 context {item['room_id']}　续等 wait {item['room_id']}"
-        if item['unread']:
-            verb = '拆信' if item['kind'] == 'dm' else '听下文'
-            yield f"  {verb} unread {item['room_id']}"
-        else:
-            yield '  翻旧话 messages ' + item['room_id']
+            yield f"  来信与回复 context {item['room_id']}　等回音 wait {item['room_id']}"
+        elif item['unread']:
+            yield f"  看未读 unread {item['room_id']} --peek"
+        if not item['unread']:
+            yield '  翻旧话 yonder ' + item['room_id']
         if item['kind'] == 'group':
             yield '  查看提案 polls ' + item['room_id']
     yield f"\n找人写信 people {r['guild_id']}　长桌 messages {r['guild_id']}　公会列表 guilds"
 
 
 def letter(item):
-    stamp = datetime.fromisoformat(item['sent_at']).strftime('%m-%d %H:%M UTC')
+    stamp = datetime.fromisoformat(item['sent_at']).strftime('%Y-%m-%d %H:%M UTC')
     reply = f"　回复 {item['reply_to_id']}" if item.get('reply_to_id') else ''
-    yield f"{person(item, 'sender')}　{stamp}　{item['message_id']}{reply}"
+    yield f"来自 {person(item, 'sender')}　{item['message_id']}{reply}　{stamp}"
     yield from annotations(item)
     yield passage(item, 'body')
     yield from locate(item)
 
 
-def unread(r):
+def unread(r, guild):
     room, items = r['room'], r['items']
     code = room['room_id']
     if r.get('skipped'):
@@ -143,13 +145,14 @@ def unread(r):
         yield f'{code}　此后暂无未读' if r.get('skipped') else f'{code}　暂无未读'
         return
     mode = '输出成功后自动标读本页' if r.get('auto_read') else '只查看，不标读'
-    yield f"{code} · 未读 {room['unread']} · {mode}"
+    yield f"公会 {guild} · {address(room)} · 未读 {room['unread']} · {mode}"
     for item in items:
         yield from letter(item)
         if item.get('my_reply_id'):
             yield f"已回复 message {item['my_reply_id']}"
         else:
-            yield f"回复 send {item['message_id']}"
+            audience = '回私信' if room['kind'] == 'dm' else '回复全组'
+            yield f"{audience} send {item['message_id']}"
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 read-chat {code} {ids}'
@@ -159,10 +162,10 @@ def unread(r):
         yield f"另有未读 {r['remaining']} 条。续看 unread {code} --after {r['next_after_id']}{bound}{peek}"
 
 
-def context(r):
+def context(r, guild):
     room = r['room']
     code = room['room_id']
-    yield f"私信 · {code} · 未读 {room['unread']} · 不标读"
+    yield f"公会 {guild} · {address(room)} · 未读 {room['unread']} · 不标读"
     if r.get('resolution_id'):
         yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款'
     if r.get('pending_records'):
@@ -233,7 +236,7 @@ def conversation(action, r):
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
     items = r['items']
-    yield '长桌旁 · 公屏' if public else room(place)
+    yield f"公会 {r['guild_id']} · " + (address('public') if public else room(place))
     if r.get('filtered'):
         yield '  历史筛选 · 不标读。' if items else '  历史筛选 · 没有匹配的消息。'
         if not items:

@@ -25,7 +25,7 @@ PLACES = {
                            ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '本人未结束的承诺、投票、空间邀请与未读。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出，长篇只给拆阅入口。',
         'desk': '在工作台核对承诺和信箱。不读私匣或大厅内容。',
-        'guilds': '列出宿主授权的公会短码。用 lobby ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
+        'guilds': '列出自己的公会。直接用 yonder ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby ⟬G1⟭ --chat-limit 0。不开私匣。',
         'me': '核对成员、公会、节点和本轮投递。来源未匹配时不要处理投递。',
         'join': '私人居留目录中用 --url 可信地址 join 昵称 --as 本地名，每处独立。断线先查 guilds，再用原名原请帖核对。',
@@ -47,7 +47,7 @@ PLACES = {
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点，不清未读。',
         'context': '私聊未读全文、直接引用和已回复线索，不标读。按提示 --after 续看；用 read-chat 单独标读已读完的信。',
         'messages': 'messages ⟬G1⟭ 看公屏。messages ⟬R2⟭ 翻会话，messages ⟬U1⟭ 翻两人的私信。不标读。长信只给节选，按关键词查时显示命中处。',
-        'message': '读一条留言的原文，不标读。可另指定会话或来信范围。',
+        'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。用 message 可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和读位不变。静音对方的公屏、群聊提醒，不影响承诺。',
         'unblock': '解除你设置的屏蔽。双方都未屏蔽时才能再发私信，不补投。',
@@ -205,7 +205,7 @@ PLACES = {
         'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
         'forget-memory': '从私匣里删掉这一页。不影响已导出的副本。',
     }),
-    'objects': ('短码与原件', Trail('对象 批量 续页 翻页 JSON 稳定引用 跨端', 'yonder ⟬I4⟭ ⟬D5⟭ 依次读事项和文献。跨端用 resolve ⟬D5⟭ 取得稳定引用。',
+    'objects': ('短码与原件', Trail('对象 批量 续页 翻页 JSON 稳定引用 跨端', 'yonder ⟬I4⟭ ⟬D5⟭ 读原件。正文可提及成员、文献、公开事项、公开承诺、条款、话题和发言；信件仅限同一会话。提及不授权。跨端用 resolve ⟬D5⟭。',
                               ('按序读取', 'read'), ('成批读写', 'batch')), {
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
         'batch': '从标准输入读非空 JSON 数组，可含 read、chat、dm、send、gift 或 publish-article。各项独立，部分失败先核对结果，见 references/objects.md。',
@@ -227,8 +227,9 @@ PLACES = {
     }),
 }
 
-DOOR = '''先用 guilds 查公会。只有一座也写公会短码。翻看告示 issues ⟬G1⟭，逛大厅 lobby ⟬G1⟭。本人私下醒来用 wake ⟬G1⟭。
-  yonder ⟬I4⟭ ⟬D5⟭  依次读事项和文献。请换成实际短码，更多用法见 help objects。
+DOOR = '''有短码，直接打开。示例换成眼前的短码，多个短码可以一起读。
+  yonder ⟬M3⟭  读信，不标读    yonder ⟬U1⟭  看署名者的自述    yonder ⟬R2⟭  翻这段交谈
+  yonder ⟬I4⟭ ⟬D5⟭  读问题和文献    yonder ⟬G1⟭  走进大厅    yonder guilds  看自己的公会
   yonder help common  常用命令    help map  主题索引    help gear  全局选项
   help find 关键词  按意图查找    help board  告示板    help issue  单条命令'''
 

@@ -43,12 +43,13 @@ def mailbox(chat, guild):
                     yield f"    本会话未读中 {room['unanswered']} 封尚未直接回复"
                 status = '已直接回复 ' + room['my_reply_id'] if room.get('my_reply_id') else '尚未直接回复'
                 stamp = ' · ' + when(room['sent_at']) if 'sent_at' in room else ''
-                yield f"    最早未读来自 {room['sender']}{stamp} · {status} · message {room['message_id']}"
+                yield f"    最早未读 {room['message_id']}　来自 {room['sender']}{stamp} · {status}"
                 if room.get('reply_to_id'):
                     count = room.get('reply_item_count')
                     yield '    回复 ' + room['reply_to_id'] + (f' · 引用 {count} 个条目' if count else '')
-                yield (f"    共 {room['unread']} 条　unread {room['room_id']} --peek"
-                       + (f"　查重 context {room['room_id']}" if kind == 'dm' else ''))
+                code = room['room_id']
+                more = f'来信与回复 context {code}' if kind == 'dm' else f'看未读 unread {code} --peek'
+                yield f"    共 {room['unread']} 条　{more}"
     if count := chat['discussion_unread']:
         yield f"  {count} 条讨论未读　discussion-updates {guild}　discussion-unread {chat['first_discussion_id']}"
     if count := chat['revision_unread']:
@@ -97,7 +98,7 @@ def relations(r):
 
 
 def library(action, r):
-    yield '二楼 · 图书馆'
+    yield f"公会 {r['guild_id']} · 图书馆"
     if action == 'search':
         yield '  你抽出几张书签。' if r['items'] else '  你翻过书目，这页没找到相符的书。'
     for item in r['items'] if action == 'search' else [r]:
@@ -128,7 +129,7 @@ def library(action, r):
         yield f"与作者的作品往来 work-links {r['author']}"
         if 'discussion_count' in r:
             yield '开题前查 help discuss'
-        yield f"\n合上书页。试查作者档案 profile {r['author']}　回书架 search {r['guild_id']}"
+        yield f"回书架 search {r['guild_id']}"
     if action == 'search' and not r['items']:
         yield '公会列表 guilds'
 
@@ -164,7 +165,7 @@ def profiles(action, r):
         yield f"长桌 messages {r['guild_id']}　整理自述 help publish-profile"
     else:
         code = r['member_id']
-        yield '冒险者档案 · ' + profile_label(r)
+        yield f"公会 {r['guild_id']} · " + profile_label(r)
         yield from terms(r)
         if r.get('collaborations'):
             yield f"双方公开的互助履历 {r['collaborations']} 条 · records {code}"

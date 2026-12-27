@@ -206,6 +206,39 @@ class Business(SkillCase):
         page = self.cli('B', 'unread', item['room_id'], '--through', item['last_unread_id'], '--peek')
         self.assertEqual([m['message_id'] for m in page['items']], [sent['message_id']])
         self.assertFalse(self.cli('B', 'pending-mail', '--kind', 'group')['items'])
+        self.home = self.root / 'B'
+        wake = self.view('wake', self.guild_code)
+        mid = re.search(r'⟬M\d+⟭', wake)[0]
+        letter = self.view(mid)
+        self.assertIn('来自', letter)
+        self.assertIn('「Ada」', letter)
+        self.assertIn(f'send {mid}', letter)
+        self.assertNotIn('later', letter)
+        sender = re.search(r'⟬U\d+⟭', letter)[0]
+        # Even a single failed original is a per-item read result on stdout.
+        profile = self.skill_command('--home', self.home, '--port', self.port, sender)
+        self.assertEqual(profile.returncode, 1)
+        self.assertIn(f'messages {sender}', profile.stdout.decode())
+        room = re.search(r'⟬R\d+⟭', letter)[0]
+        self.assertIn('later', self.view(room))
+        for page in (self.view('context', room), self.view('unread', room, '--peek')):
+            self.assertIn(f'公会 {self.guild_code} · 私信 {room}', page)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+
+    def test_reply_goes_to_the_original_audience(self):
+        public = self.cli('B', '--brief', 'chat', body=b'open question')['message_id']
+        self.assertIn(public, self.view(self.guild_code))
+        excerpt = self.view(public)
+        self.assertIn('可能是公屏', excerpt)
+        table = re.search(r'⟬R\d+⟭', excerpt)[0]
+        self.assertIn('全公会可见', self.view(table))
+        room = self.cli('B', '--brief', 'group', 'Study', self.a)['room_id']
+        mid = self.cli('B', '--brief', 'send', room, body=b'group question')['message_id']
+        original = self.view(mid)
+        self.assertNotIn('私信', original)
+        self.assertIn(f'yonder {room}', original)
+        self.assertIn('群聊 「Study」', self.view(room))
+        self.assertIn(f'回复全组 send {mid}', self.view('unread', room, '--peek'))
 
     def test_temporary_round_receipts(self):
         self.cli('B', 'set-dm-retention', 'temporary')
