@@ -1,9 +1,7 @@
-"""Real runner processes, isolated loopback guild and fake Harness; no model calls."""
+"""Real runner processes, isolated loopback guild and simulated pi-web; no model calls."""
 from contextlib import chdir, contextmanager, redirect_stdout
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import StringIO
 import json
-import multiprocessing
 import os
 from pathlib import Path
 import shutil
@@ -16,6 +14,7 @@ import time
 import unittest
 from unittest.mock import patch
 
+from tests.skills.habitat.web import pi_web
 from tests.skills.yonder.command import SkillCase
 from skills.habitat.scripts import resident
 from skills.habitat.scripts.residency import policy, settings
@@ -26,19 +25,21 @@ class ResidentCLI(SkillCase):
     def setUp(self):
         super().setUp()
         # Exercise the Yonder host queries against this guild, with exactly the
-        # environment the supervisor selected. External harnesses still run.
-        def output(args, paths, extra, *, overrides=None):
-            env = resident.harness.environment(paths, extra) | (overrides or {})
+        # environment the supervisor selected. The pi-web dispatcher still runs.
+        def output(args, paths, extra):
+            self.assertIn(args['action'], ('me', 'attention', 'poll'))
+            self.assertNotIn('delivery', args)
+            env = resident.harness.environment(paths, extra)
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
                 from skills.yonder.scripts.host import query
                 return json.dumps(query(args)).encode()
 
         self.enterContext(patch.object(resident.harness, 'client_output', output))
 
-    def init_resident(self, env, harness, owner, work):
+    def init_resident(self, env, owner, work):
         with patch.dict(os.environ, env, clear=True):
             paths = settings.Paths.environment()
-            resident.init(paths, harness, owner, str(work))
+            resident.init(paths, owner, str(work))
         home = paths.home / 'resident'
         (home / 'resident.toml').chmod(0o600)
         (home / 'clock.db').chmod(0o600)
@@ -59,18 +60,18 @@ class ResidentCase(ResidentCLI):
         pi.write_text('#!/bin/sh\ntouch calls\n')
         pi.chmod(0o700)
 
-    def setup_home(self, harness):
-        invite = self.base / ('invite-' + harness)
+    def setup_home(self):
+        invite = self.base / 'invite'
         self.cli('A', 'invite', invite)
-        me = self.cli(harness + ' user', 'join', harness, invite)
+        me = self.cli('pi-web user', 'join', 'test', invite)
         self.owner = f"{me['guild_id']}:{me['member_id']}"
-        member = self.base / (harness + ' user')
+        member = self.base / 'pi-web user'
         self.env['YONDER_KEY'] = str(member / 'member.key')
         self.home = member / 'resident'
-        self.work = self.base / ('workspace ' + harness)
+        self.work = self.base / 'workspace'
         self.work.mkdir()
         self.config = self.home / 'resident.toml'
-        self.paths = self.init_resident(self.env, harness, self.owner, self.work)
+        self.paths = self.init_resident(self.env, self.owner, self.work)
         self.clock = sqlite3.connect(self.home / 'clock.db')
         self.clock.row_factory = sqlite3.Row
         self.addCleanup(self.clock.close)
@@ -79,12 +80,6 @@ class ResidentCase(ResidentCLI):
         return resident.clock.state(self.clock)
 
     def listen_once(self, expected):
-        from skills.habitat.scripts import pi_web
-
-        def probe(paths, db, port, stopping, previous):
-            with patch.dict(os.environ, {'YONDER_HOME': str(paths.home)}, clear=True):
-                return pi_web.probe(port)
-
         # Stop at the first real decision, before the listener backs off or parks again.
         result = []
         deadline = time.monotonic() + 5
@@ -95,7 +90,6 @@ class ResidentCase(ResidentCLI):
 
         # Poll child exit promptly; keep the real monotonic deadline and process status.
         with (patch.dict(os.environ, self.env),
-              patch.object(resident.harness, 'web_probe', probe),
               patch.object(resident.harness, 'time', wraps=time) as timer):
             timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
             resident.listener.listen(self.paths, self.clock, settings.config(self.home),
@@ -107,65 +101,9 @@ class ResidentCase(ResidentCLI):
             fields = ', '.join(f'{name}=?' for name in values)
             self.clock.execute('UPDATE clock SET ' + fields, tuple(values.values()))
 
-    @contextmanager
     def pi_web(self):
-        self.setup_home('pi-web')
-        calls = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def reply(self, status, body):
-                self.send_response(status)
-                self.end_headers()
-                self.wfile.write(body if isinstance(body, bytes) else json.dumps(body).encode())
-
-            def do_GET(self):
-                calls.append((self.path, self.headers.get('Authorization')))
-                if self.path == '/api/web-auth':
-                    self.reply(200, {'enabled': True, 'authenticated': self.server.authenticated})
-                elif self.path == '/api/agent/running':
-                    if not self.server.received.is_set():
-                        self.reply(*self.server.running)
-                    elif (state := next(self.server.activity, None)) is not None:
-                        self.reply(200, state)
-                    else:
-                        self.server.tracked.set()
-                        if self.server.after is not None:  # None drops the connection.
-                            self.reply(*self.server.after)
-                else:
-                    self.send_error(404)
-
-            def do_POST(self):
-                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-                calls.append((self.path, self.headers.get('Authorization'), body))
-                self.server.activity = iter(self.server.turn)
-                self.server.received.set()
-                self.reply(200, self.server.acceptance)
-
-        with HTTPServer(('127.0.0.1', 0), Handler) as server:
-            server.authenticated = True
-            server.idle = dict(runningSessionIds=[], awaitingInputSessionIds=[], subagentsActiveSessionIds=[])
-            server.running = (200, server.idle)
-            server.received = threading.Event()
-            server.acceptance = {'success': True, 'sessionId': 'test'}
-            server.turn = [server.idle | {'runningSessionIds': ['test']}]
-            server.tracked = threading.Event()
-            server.after = (200, server.idle)
-            url = self.home / 'pi-web.url'
-            url.write_text(f'http://127.0.0.1:{server.server_port}/\n')
-            url.chmod(0o600)
-            password = self.home / 'pi-web.password'
-            password.write_text('test\n')
-            password.chmod(0o600)
-            thread = threading.Thread(target=server.serve_forever, args=(0.002,))
-            thread.start()
-            try:
-                yield server, calls
-            finally:
-                server.shutdown()
-                thread.join()
+        self.setup_home()
+        return pi_web(self.home)
 
     def subscribe(self):
         sources = settings.subscriptions(settings.config(self.home)['wake_events'])
@@ -184,14 +122,13 @@ class ResidentCase(ResidentCLI):
 
 class MailDelivery(ResidentCase):
     def test_timer_checks_recipient_before_delivery(self):
-        self.setup_home('pi')
+        self.setup_home()
         guild, recipient = self.owner.split(':')
         self.cli('A', 'dm', recipient, body=b'wake up')
         sender = self.cli('A', 'me')['member_id']
         with patch.dict(os.environ, YONDER_PORT=self.port):
-            cfg = dict(owner=self.owner, pass_env=['YONDER_PORT'])
-            delivery = resident.harness.delivery_snapshot(self.paths, cfg, None)
-            self.assertEqual(sum(delivery['chat']['unread'].values()), 1)
+            delivery = resident.harness.query(self.paths, ['YONDER_PORT'], 'attention')
+            self.assertEqual(delivery['dm_unread'], 1)
             with self.assertRaisesRegex(ValueError, 'owner mismatch'):
                 resident.harness.verify_owner(self.paths, f'{guild}:{sender}', ['YONDER_PORT'])
 
@@ -257,7 +194,7 @@ class MailDelivery(ResidentCase):
                 ({'success': True}, (200, web.idle), 'failed'),
                 (accepted, None, 'failed'),
                 (accepted, (200, {'runningSessionIds': []}), 'failed'),
-                ({'accepted': False}, None, 'ok'),
+                ({'accepted': False}, None, 'failed'),
             ]:
                 with self.subTest(reply=reply, after=after):
                     calls.clear()
@@ -267,7 +204,7 @@ class MailDelivery(ResidentCase):
                     result = resident.tick(self.paths, self.clock, settings.config(self.home), lambda: False)
                     self.assertEqual(result, expected)
                     self.assertEqual(sum(c[0] == '/api/agent/new' for c in calls), 1)
-                    self.assertEqual((self.work / 'calls').exists(), expected == 'ok')
+                    self.assertFalse((self.work / 'calls').exists())
                     self.assertFalse((self.home / 'wake-after').exists())
 
     def test_web_timeout_and_pause_revoke_delivery(self):
@@ -297,28 +234,25 @@ class MailDelivery(ResidentCase):
             self.assertFalse((self.home / 'wake-after').exists())
             self.assertFalse((self.work / 'calls').exists())
 
-    def test_withdraw_during_prefetch(self):
+    def test_withdraw_during_web_probe(self):
         with self.pi_web() as (web, calls):
             peer = self.owner.split(':')[1]
             room = self.cli('A', 'dm', peer, body=b'hello')['room_id']
             self.cli('pi-web user', 'unread', room)
-            self.env['YONDER_WAKE_CONTEXT'] = f'{self.owner}:{room}'
-            config = self.config.read_text().replace('pass_env = []', 'pass_env = ["YONDER_WAKE_CONTEXT"]')
-            self.config.write_text(config + f'''
-initial = "{self.owner}:{web.server_port}"
+            self.config.write_text(self.config.read_text() + f'''
 wake_events = ["room:{room}:message", "public:message"]
 ''')
             self.set_clock(paused=0, due=int(time.time()) + 3600)
             self.subscribe()
-            prefetch = resident.harness.prefetch
+            probe = resident.harness.web_probe
 
             def change_mind(*args):
-                data = prefetch(*args)
+                decision = probe(*args)
                 with patch.dict(os.environ, YONDER_KEY=str(self.base / 'A/member.key')):
                     self.cli('A', 'withdraw-message', mid)
-                return data
+                return decision
 
-            with patch.object(resident.harness, 'prefetch', change_mind):
+            with patch.object(resident.harness, 'web_probe', change_mind):
                 mid = self.cli('A', 'send', room, body=b'first secret')['message_id']
                 self.listen_once('idle')
                 self.assertEqual(self.status()['used'], 0)
@@ -329,9 +263,9 @@ wake_events = ["room:{room}:message", "public:message"]
             prompt, = [call[2]['message'] for call in calls if call[0] == '/api/agent/new']
             self.assertNotIn('secret', prompt)
             self.assertNotIn(self.owner, prompt)
-            self.assertIn('yonder wake --check --delivery ', prompt)
+            self.assertIn('yonder wake --delivery ', prompt)
             self.assertNotIn('私信', prompt)
-            self.assertRegex(prompt, '公屏留言　message ⟬M')
+            self.assertNotIn('⟬M', prompt)
             self.assertNotIn('seq', prompt)
 
 
@@ -359,45 +293,12 @@ class InstalledResident(ResidentCLI):
             (work / name).write_text('300' if name == 'wake-after' else 'decoy')
         (work / 'pi').chmod(0o700)
         original = {p: p.read_bytes() for p in work.iterdir()}
-        # Both Harnesses have to reach the same project concurrently, but only
-        # authorized outputs go there. The appointment commands inherit their session.
-        harness = self.root / 'pi'
-        harness.write_text(f'#!{sys.executable} -IB\n' + '''import json, os, sys, time
-from contextlib import redirect_stdout
-from io import StringIO
-from pathlib import Path
-sys.path.insert(0, os.environ['HABITAT_SKILL'])
-from scripts import resident
+        # Two dedicated pi-web instances reach the same project concurrently.
+        both = threading.Barrier(2, timeout=8)
 
-def refused(*args):
-    try:
-        resident.main(args)
-    except SystemExit as exc:
-        assert exc.code
-    else:
-        raise AssertionError(args)
-
-with redirect_stdout(StringIO()) as out:
-    assert resident.run(['status']) == 0
-assert json.loads(out.getvalue())['result'] == 'running'
-refused('pause')
-refused('schedule', '299')
-refused('schedule', '3600')
-assert resident.run(['schedule', '900']) == 0
-session = os.environ['HABITAT_SESSION']
-os.environ['HABITAT_SESSION'] = 'stale'
-refused('cancel')
-os.environ['HABITAT_SESSION'] = session
-who = Path(os.environ['YONDER_HOME']).name
-if who == 'B':
-    assert resident.run(['cancel']) == 0
-Path(who + '.out').touch()
-deadline = time.monotonic() + 5
-while not (Path('A.out').exists() and Path('B.out').exists()):
-    assert time.monotonic() < deadline
-    time.sleep(.005)
-''')
-        harness.chmod(0o700)
+        def rendezvous(body):
+            self.assertEqual(body['cwd'], str(work))
+            both.wait()
         env = dict(os.environ, HOME=str(self.root), PATH=os.pathsep.join(['.', str(work), str(self.root), os.defpath]))
         env.pop('YONDER_HOME', None)
         self.cli('A', 'join', 'one', self.guild / 'root.invite')
@@ -406,8 +307,6 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
 
         self.addCleanup(os.umask, os.umask(0o077))
         self.enterContext(patch.object(resident, 'signal'))
-        timer = self.enterContext(patch.object(resident.harness, 'time', wraps=time))
-        timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
 
         def run(who, *args):
             member = dict(env, YONDER_KEY=str(self.root / who / 'member.key'))
@@ -424,26 +323,18 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
                 credential = me['credential_id']
             owner = f"{me['guild_id']}:{me['member_id']}"
             self.assertEqual(run(who, 'identity'), f"node {me['node_id']}\nowner {owner}")
-            run(who, 'init', '--workspace', work, '--owner', owner, '--harness', 'pi')
+            run(who, 'init', '--workspace', work, '--owner', owner)
+            self.enterContext(pi_web(self.root / who / 'resident', rendezvous))
             run(who, 'resume')
 
-        def tick(who):
-            self.assertEqual(run(who, 'tick'), 'ok')
-
-        other = multiprocessing.get_context('fork').Process(target=tick, args=('A',))
-        other.start()
-        try:
-            tick('B')
-            other.join(10)
-            self.assertEqual(other.exitcode, 0)
-        finally:
-            if other.is_alive():
-                other.kill()
-                other.join()
-            other.close()
+        children = [self.enterContext(subprocess.Popen(
+            [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'tick'], cwd=work,
+            env=dict(env, YONDER_KEY=str(self.root / who / 'member.key')), stdout=subprocess.PIPE)) for who in 'AB']
+        for child in children:
+            self.assertEqual(child.communicate(timeout=12)[0], b'ok\n')
         a, b = status('A'), status('B')
-        self.assertEqual((a['early'], b['early'], a['used'], b['used']), (1, 0, 1, 1))
-        self.assertEqual({p: p.read_bytes() for p in work.iterdir() if p.suffix != '.out'}, original)
+        self.assertEqual((a['used'], b['used']), (1, 1))
+        self.assertEqual({p: p.read_bytes() for p in work.iterdir()}, original)
         run('A', 'pause')
         self.assertEqual(status('B'), b)
         self.cli('A', 'rotate', '--credential-id', credential)
@@ -484,35 +375,22 @@ while not (Path('A.out').exists() and Path('B.out').exists()):
         me = self.cli(who, 'join', who, self.root / 'invite')
         self.assertFalse(home.exists())
         owner = f"{me['guild_id']}:{me['member_id']}"
-        self.init_resident(env, 'pi', owner, work)
+        self.init_resident(env, owner, work)
         key = self.root / 'memory.key'
         self.cli(who, 'memory-keygen', key)
         env.update(YONDER_MEMORY_OWNER=owner, YONDER_MEMORY_KEY=str(key))
         with patch.dict(os.environ, env, clear=True):
             self.cli(who, 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=b'synthetic')
-        probe = self.root / 'probe.py'
-        probe.write_text('''import json, os, sys
-from pathlib import Path
-assert os.environ['YONDER_AUTO_INSTALL'] == '0'
-wake = sys.stdin.read()
-assert '│ synthetic' in wake
-assert 'public note' not in wake
-assert '未展开私信 1 条' in wake
-assert 'private message' not in wake and 'private entry' not in wake
-assert 'owner' not in wake and 'bounty_id' not in wake
-import subprocess
-client = Path(os.environ['YONDER_SKILL']) / 'yonder'
-assert 'yonder wake' not in sys.argv[-1]
-guild = subprocess.check_output([client, 'guilds']).decode().split()[0]
-Path('seen').write_bytes(subprocess.check_output([client, 'me', guild]))
-Path('prompt').write_text(sys.argv[-1])
-''')
-        command = json.dumps([sys.executable, '-I', str(probe)])
-        cfg = (home / 'resident.toml').read_text().replace('["pi", "--no-session", "-p"]', command)
-        cfg = cfg.replace('pass_env = ["YONDER_PORT"]',
-                          'pass_env = ["YONDER_PORT", "YONDER_MEMORY_OWNER", "YONDER_MEMORY_KEY"]')
-        cfg += 'initial = "stdin"\nrepeat_after = 1800\n'
-        (home / 'resident.toml').write_text(cfg.replace('# wake_check = ', 'wake_check = '))
+        seen = []
+
+        def read_own_letter(body):
+            receipt = body['message'].split('yonder wake --delivery ')[1].strip()
+            cmd = [skill.parent / 'yonder/yonder', 'wake', '--delivery', receipt]
+            seen.append(subprocess.check_output(cmd, env=env, cwd=work, timeout=10).decode())
+
+        _, calls = self.enterContext(pi_web(home, read_own_letter))
+        config = home / 'resident.toml'
+        config.write_text(config.read_text() + 'wake_check = "builtin"\nrepeat_after = 1800\n')
         # A future timer leaves only the unread DM eligible to wake the resident.
         db = sqlite3.connect(home / 'clock.db')
         self.addCleanup(db.close)
@@ -532,8 +410,11 @@ Path('prompt').write_text(sys.argv[-1])
         self.assertEqual(json.loads(output), {'wake': True, 'reasons': {'dm:' + event: '未读私信 1'}})
         output = subprocess.check_output([*client, 'tick'], cwd=self.root, env=env, timeout=15)
         self.assertEqual(output.strip(), b'ok')
-        self.assertIn('身份匹配。', (work / 'seen').read_text())
-        prompt = (work / 'prompt').read_text()
+        letter, = seen
+        self.assertIn('synthetic', letter)
+        self.assertNotIn('private message', letter)
+        self.assertNotIn('public note', letter)
+        prompt, = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
         self.assertIn('脚本唤醒', prompt)
         self.assertIn('未读私信 1', prompt)
         self.assertIn(str(skill / 'SKILL.md'), prompt)

@@ -3,7 +3,7 @@ import sys
 import time
 
 from .clock import state
-from .harness import check_env, query, verify_owner
+from .harness import query, verify_owner
 from .policy import eligible
 from .positions import EventPositions
 from .settings import config, subscriptions
@@ -17,7 +17,7 @@ def listen(paths, db, cfg, stopping, *, tick):
         print('idle')
         return 0
     cache = EventPositions(db, cfg['owner'], sources)
-    extra = check_env(cfg)
+    extra = cfg['pass_env']
 
     def cancelled():
         return stopping() or cache.cancelled() or state(db)['paused'] or config(root) != cfg
@@ -28,10 +28,9 @@ def listen(paths, db, cfg, stopping, *, tick):
                 break
             time.sleep(1)
 
-    def poll(seconds=0, *, delivery=None):
+    def poll(seconds=0):
         nonlocal status
-        reply = query(paths, extra, 'poll', sources=sources, previous=cache.previous,
-                      seconds=seconds, delivery=delivery)
+        reply = query(paths, extra, 'poll', sources=sources, previous=cache.previous, seconds=seconds)
         if cancelled():
             return None
         if 'baseline' in reply:
@@ -67,7 +66,7 @@ def listen(paths, db, cfg, stopping, *, tick):
                 except BlockingIOError:
                     result = 'busy'
                 else:
-                    result = tick(paths, db, cfg, cancelled, acknowledge=batch[0], refresh=poll)
+                    result = tick(paths, db, cfg, cancelled, refresh=poll)
         if cancelled():
             break
         if status == 429 or 500 <= status < 600:

@@ -1,22 +1,13 @@
 import assert from 'node:assert/strict';
-import {appendFileSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {appendFileSync, mkdirSync, readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 
-// Only the test double is on PATH. Its sole action is a fresh read, never an acceptance.
-function subscribe(root, owner, room, host, python) {
+// The simulated pi-web reads the offer once, never accepts it.
+function subscribe(root, owner, room, host) {
   const workspace = `${root}/work`;
   mkdirSync(workspace);
-  writeFileSync(`${root}/pi`, `#!${python} -I
-import json, os, subprocess, sys
-from pathlib import Path
-prompt = sys.argv[-1]
-args = [sys.executable, '-I', '-B', Path(os.environ['YONDER_SKILL']) / 'scripts/run.py', '--full', 'promises']
-review, = json.loads(subprocess.check_output(args))['items']
-with open('calls', 'a') as out:
-    print(json.dumps([prompt, review['promise_id']]), file=out)
-`, {mode: 0o700});
-  host('init', '--harness', 'pi', '--owner', owner, '--workspace', workspace);
+  host('init', '--owner', owner, '--workspace', workspace);
   appendFileSync(`${root}/B/resident/resident.toml`, `wake_events = ["room:${room}:message"]\n`);
   host('resume');
   host('listen');
@@ -61,7 +52,7 @@ test('Scrolling up prepends older messages without moving the current reading po
 });
 
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
-  const {root, guild, cli, skillClient, resident, python, login, click, evaluate, check, stop, start} = await trial(t);
+  const {root, guild, cli, skillClient, resident, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
   cli(['invite', `${root}/worker.invite`]);
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
@@ -74,7 +65,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   const {room_id} = worker(['dm', member_id, '--retry', 'hello'], 'private-hello');
   const [room] = skill(['context', room_id]).match(/⟬R\d+⟭/);
   const [issue] = preview.match(/⟬I\d+⟭/);
-  const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, room_id, resident, python);
+  const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, room_id, resident);
   let attempt;
   const report = 'private-pong\n## Sources\n| rank | value |\n| --- | --- |\n| 1 | data |';
   try {

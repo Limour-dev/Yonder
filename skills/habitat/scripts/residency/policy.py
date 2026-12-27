@@ -54,17 +54,6 @@ def charge(row, cfg, now):
     return Charge(now // DAY, used + 1, now, now + cfg['interval'])
 
 
-def valid_delay(raw, cfg):
-    return 1 <= len(raw) <= 5 and raw.isdigit() and cfg['minimum'] <= int(raw) < cfg['interval']
-
-
-def next_due(regular, end, delay):
-    due = regular if delay is None else min(regular, end + delay)
-    return due, int(due < regular)
-
-
-
-
 def wake_reasons(summary):
     """Keep the mail identity private. Only labels and counts enter the prompt."""
     counts = (

@@ -4,6 +4,7 @@ from contextlib import chdir
 import json
 import multiprocessing
 import os
+from pathlib import Path
 from select import select
 import signal
 import sys
@@ -101,6 +102,7 @@ class Trial(SkillCase):
 
     def resident(self, root, action, *args):
         from skills.habitat.scripts import resident
+        from tests.skills.habitat.web import pi_web
         from skills.yonder.scripts.client import wait_client
 
         if action == 'stop':
@@ -111,11 +113,16 @@ class Trial(SkillCase):
             self.assertTrue(self.listener.is_alive())
             return
 
-        def output(command, paths, extra, *, overrides=None):
+        def output(command, paths, extra):
             from skills.yonder.scripts.host import query
-            env = resident.harness.environment(paths, extra) | (overrides or {})
+            env = resident.harness.environment(paths, extra)
             with patch.dict(os.environ, env, clear=True), chdir(paths.home):
                 return json.dumps(query(command)).encode()
+
+        def on_prompt(body):
+            review, = json.loads(self.skill(root, 'B', ['--full', 'promises'], ''))['items']
+            with (Path(body['cwd']) / 'calls').open('a') as out:
+                print(json.dumps([body['message'], review['promise_id']]), file=out)
 
         def listen(stream):
             # Return the initial positions immediately, then long-poll normally.
@@ -127,8 +134,7 @@ class Trial(SkillCase):
 
             wait_client.WaitSession.poll = baseline
             sys.stdout = stream
-            with patch.object(resident.harness, 'time', wraps=time) as timer:
-                timer.sleep.side_effect = lambda delay: time.sleep(min(delay, .005))
+            with pi_web(Path(root) / 'B/resident', on_prompt):
                 resident.main(['listen'])
 
         env = dict(HOME=root, PATH=root, YONDER_HOME=f'{root}/B', YONDER_AUTO_INSTALL='0')

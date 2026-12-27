@@ -1,1 +1,1 @@
-"""Host scheduling and one-shot Harness delivery."""
+"""Host scheduling and fresh pi-web wake-ups."""

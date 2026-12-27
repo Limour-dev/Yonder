@@ -32,19 +32,9 @@ class Paths(NamedTuple):
         return cls(root, Path(key) if key else root / 'member.key', key is not None)
 
 
-PRESETS = {
-    'codex': ['codex', 'exec', '--ephemeral', '--skip-git-repo-check'],
-    'agy': ['agy', '-p'],
-    'pi': ['pi', '--no-session', '-p'],
-    'pi-web': 'pi-web',  # Built-in dispatcher, not the pi-web server executable.
-}
-CONFIG = '''# Trusted argv prefix, or "pi-web" for local web delivery with headless pi fallback.
-format = 2
-command = {command}
+CONFIG = '''format = 3
 owner = {owner}
 workspace = {workspace}
-# Yonder only: private snapshot: pi/codex default to stdin. Other commands require opt-in.
-# initial = "stdin"  # pi-web instead requires "GUILD_ID:MEMBER_ID:PORT" and a password.
 interval = 3600
 minimum = 300
 # Session timeout in seconds: 0 waits for completion or host cancellation.
@@ -59,7 +49,7 @@ timeout = 0
 # repeat_after = 1800
 # Optional host-only habitat listen subscriptions; use full IDs. See references/resident.md.
 # wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
-# Names only. Use a dedicated service environment, not a developer login.
+# Optional local port override for Yonder queries, never forwarded to pi-web.
 pass_env = {pass_env}
 '''
 SKILL = Path(__file__).resolve().parents[2]
@@ -120,8 +110,8 @@ def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
-    if type(cfg.get('format')) is not int or cfg['format'] != 2:
-        raise ValueError('expected format = 2 in resident.toml')
+    if type(cfg.get('format')) is not int or cfg['format'] != 3:
+        raise ValueError('expected pi-web format = 3; keep the clock paused and see references/upgrade.md')
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
         cfg['wake_check'] = BUILTIN
@@ -129,29 +119,19 @@ def config(root):
     cfg.setdefault('check_timeout', 15)
     cfg.setdefault('repeat_after', 0)
     cfg.setdefault('wake_events', [])
-    stdin = cfg.get('owner') != 'standalone' and cfg.get('command') in (PRESETS['pi'], PRESETS['codex'])
-    cfg.setdefault('initial', 'stdin' if stdin else '')
-    if cfg.keys() != {'format', 'owner', 'workspace', 'command', 'interval', 'minimum', 'timeout', 'daily_limit',
-                      'initial', 'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
+    if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
+                      'pass_env', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events'}:
         raise ValueError('check resident.toml fields')
     if cfg['owner'] == 'standalone':
-        if cfg['initial'] or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
+        if cfg['pass_env'] or cfg['wake_check'] == BUILTIN or cfg['wake_events']:
             raise ValueError('guild features require a Yonder owner')
     elif not isinstance(cfg['owner'], str) or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', cfg['owner']):
         raise ValueError('expected owner = "guild_id:member_id" from habitat identity')
     cfg['daily_limit'] = policy.daily_limit(cfg)
-    for key in ('command', 'wake_check', 'wake_events', 'pass_env'):
-        if key == 'command' and cfg[key] == 'pi-web':
-            continue
+    if cfg['pass_env'] not in ([], ['YONDER_PORT']):
+        raise ValueError('only YONDER_PORT can be passed to local Yonder queries')
+    for key in ('wake_check', 'wake_events'):
         if not isinstance(cfg[key], list) or not all(isinstance(s, str) and s and '\0' not in s for s in cfg[key]):
             raise ValueError(f'invalid {key}: expected string array')
-    if not cfg['command'] or any(not name.isidentifier() for name in cfg['pass_env']):
-        raise ValueError('check command and pass_env')
-    initial = cfg['initial']
-    if cfg['command'] == 'pi-web':
-        if not isinstance(initial, str) or (initial and not re.fullmatch(cfg['owner'] + r':[1-9][0-9]{0,4}', initial)):
-            raise ValueError('pi-web initial requires the same guild_id:member_id and port')
-    elif initial not in ('', 'stdin'):
-        raise ValueError('use initial = "stdin" or an empty string')
     subscriptions(cfg['wake_events'])
     return cfg

@@ -1,4 +1,4 @@
-"""A Habitat resident resumes a conversation across sessions."""
+"""Find a conversation again from guild originals, without carrying the previous prompt."""
 import os
 from unittest.mock import patch
 
@@ -17,12 +17,8 @@ class Journey(ResidentCase):
             hello = self.cli('A', 'dm', self.owner.split(':')[1], body=b'hello')
             room = hello['room_id']
             self.cli(b, 'unread', room)
-            self.env['YONDER_WAKE_CONTEXT'] = f'{self.owner}:{room}'
             config = self.config.read_text().replace('minimum = 300', 'minimum = 1')
-            self.config.write_text(config.replace('pass_env = []', 'pass_env = ["YONDER_WAKE_CONTEXT"]') + f'''
-initial = "{self.owner}:{web.server_port}"
-wake_events = ["room:{room}:message"]
-''')
+            self.config.write_text(config + f'wake_events = ["room:{room}:message"]\n')
             self.subscribe()
             self.set_clock(paused=0, due=1)
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
@@ -39,12 +35,13 @@ wake_events = ["room:{room}:message"]
                 self.assertNotIn('unread_ids', prompt)
                 self.assertNotIn(expected, prompt)
                 self.assertNotIn(room, prompt)
-                self.assertIn('私信 ⟬R', prompt)
-                code, = [w for w in prompt.split() if w.startswith('⟬M')]
-                self.assertEqual(self.cli(b, 'resolve', code)['ids'], [expected])
+                self.assertIn('yonder wake --delivery ', prompt)
+                self.assertNotIn('Which tide?', prompt)
+                self.assertNotIn('At dawn?', prompt)
                 self.assertEqual(self.positions()['room_id:' + room]['after'], expected)
-                body, = [line.removeprefix('    │ ') for line in prompt.splitlines() if line.startswith('    │ ')]
-                return body
+                mail, = self.cli(b, 'unread', room, '--peek')['items']
+                self.assertEqual(mail['message_id'], expected)
+                return mail['body']
 
             web.running = (200, web.idle)
             self.assertEqual(wake(question), 'Which tide?')

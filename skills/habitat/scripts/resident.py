@@ -1,9 +1,8 @@
-"""Run a resident CLI on a timer or on explicitly subscribed events."""
+"""Wake a resident in local pi-web on a timer or explicitly subscribed events."""
 import argparse
 from contextlib import closing
 import json
 import os
-import secrets
 import signal
 import sqlite3
 import sys
@@ -14,14 +13,14 @@ from .residency.settings import Paths
 from .residency import clock, harness, listener, policy, positions, settings
 
 
-def init(paths, preset, owner, work):
+def init(paths, owner, work):
     root = paths.home / 'resident'
     work = settings.workspace(paths, work)
     extra = ['YONDER_PORT'] if paths.key is not None and 'YONDER_PORT' in os.environ else []
     harness.verify_owner(paths, owner, extra)
     root.mkdir(mode=0o700)
-    text = settings.CONFIG.format(command=json.dumps(settings.PRESETS[preset]), owner=json.dumps(owner),
-                                  pass_env=json.dumps(extra), workspace=json.dumps(str(work), ensure_ascii=False))
+    text = settings.CONFIG.format(owner=json.dumps(owner), pass_env=json.dumps(extra),
+                                  workspace=json.dumps(str(work), ensure_ascii=False))
     (root / 'resident.toml').write_text(text, encoding='utf8')
     with closing(sqlite3.connect(root / 'clock.db')) as db, db:
         db.executescript('''
@@ -44,7 +43,7 @@ def init(paths, preset, owner, work):
 
 
 def check_wake(paths, db, cfg, stopping, row, now):
-    options = harness.launch_args(paths, cfg, checking=True)
+    options = harness.check_args(paths, cfg)
     with db:
         if not db.execute("UPDATE clock SET result=2 WHERE paused=0").rowcount:
             return 'idle', None
@@ -68,21 +67,21 @@ def checked_plan(db, row, cfg, now, decision, reasons):
     return policy.decide(row, cfg, now, check=(decision, reason, reminders))
 
 
-def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
+def tick(paths, db, cfg, stopping, *, refresh=None):
     now = int(time.time())
     row = clock.state(db)
-    event = acknowledge is not None
+    event = refresh is not None
     if not policy.can_start(row, cfg, now, event=event) or stopping():
         return 'idle'
     root = paths.home / 'resident'
     # A pause followed by resume invalidates even an otherwise eligible tick
-    # while owner verification, a predicate or private prefetch is in flight.
+    # while owner verification, a predicate or the pi-web probe is in flight.
     generation = positions.pause_generation(db)
 
     def cancelled():
         return stopping() or positions.pause_generation(db) != generation or settings.config(root) != cfg
 
-    harness.verify_owner(paths, cfg['owner'], harness.check_env(cfg))
+    harness.verify_owner(paths, cfg['owner'], cfg['pass_env'])
     now = int(time.time())
     plan = policy.decide(row, cfg, now, event=event)
     if stopping():
@@ -96,62 +95,31 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
         plan = checked_plan(db, row, cfg, now, decision, reasons)
     if plan.action != 'wake':
         return plan.action
-    fallback, port = False, None
-    if cfg['command'] == 'pi-web':
-        port = harness.pi_web_port(root, cfg)
-        decision = harness.web_probe(paths, db, port, cancelled, row['result'])
-        if decision not in ('ready', 'cli'):
-            return decision
-        fallback = decision == 'cli'
-    if cancelled():
-        return 'idle'
-    options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)
-    data = harness.prefetch(paths, cfg, options['env']) if cfg['initial'] else None
-    if data is not None and port is not None:
-        # A directory scan may take seconds. Don't rely on a stale idle or
-        # connection-refused observation when choosing the delivery route.
-        current = harness.web_probe(paths, db, port, cancelled, row['result'])
-        if current != decision:
-            return current if current in ('web_busy', 'web_unknown') else 'idle'
-    grant = options['env'].get('YONDER_WAKE_CONTEXT') if data is not None else None
+    port = harness.pi_web_port(root)
+    decision = harness.web_probe(paths, db, port, cancelled, row['result'])
+    if decision != 'ready':
+        return decision
     snapshot = {}
-    if refresh is not None:
-        # The final poll delivers events and permitted mail from one snapshot.
-        delivery = {} if data is not None else None
-        if grant is not None:
-            guild, member, room = grant.split(':')
-            if f'{guild}:{member}' != cfg['owner']:
-                raise ValueError('check YONDER_WAKE_CONTEXT owner')
-            delivery.update(context_guild_id=guild, context_member_id=member, context_room_id=room)
-        batch = refresh(delivery=delivery)
+    if event:
+        # Recheck from the same cursor: the resident may have read the mail meanwhile.
+        batch = refresh()
         if batch is None:
             return 'idle'
         acknowledge, snapshot = batch
-    elif data is not None or (cfg['wake_check'] == settings.BUILTIN and now < row['due']):
-        snapshot = harness.delivery_snapshot(paths, cfg, grant)
-        if cfg['wake_check'] == settings.BUILTIN and now < row['due']:
-            reasons = policy.wake_reasons(dict(
-                dm_unread=snapshot['chat']['unread']['dm'], dm_state=snapshot['chat'].get('dm_state'),
-                outstanding_promises=snapshot['outstanding_promises']))
-            now = int(time.time())
-            plan = checked_plan(db, row, cfg, now, 'wake' if reasons else 'idle', reasons)
-            if plan.action != 'wake':
-                return plan.action
-            options = harness.launch_args(paths, cfg, trigger=plan.trigger, fallback=fallback, port=port)
+    elif cfg['wake_check'] == settings.BUILTIN and now < row['due']:
+        summary = harness.query(paths, cfg['pass_env'], 'attention')
+        reasons = policy.wake_reasons(summary)
+        plan = checked_plan(db, row, cfg, int(time.time()), 'wake' if reasons else 'idle', reasons)
+        if plan.action != 'wake':
+            return plan.action
+        snapshot = {'chat': summary}
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'
-    if port is not None and harness.pi_web_port(root, cfg) != port:
+    if harness.pi_web_port(root) != port:
         return 'idle'
-    initial = harness.initial_input(paths, options, cfg, data, snapshot) if data is not None else None
+    options = harness.launch_args(paths, cfg, port, plan.trigger)
     charge = policy.charge(row, cfg, now)
-    request = root / 'wake-after'
-    request.unlink(missing_ok=True)
-    token = secrets.token_hex(32)
-    options['env']['HABITAT_SESSION'] = token
-    if paths.key is not None:
-        options['env']['YONDER_WAIT_SCOPE'] = secrets.token_hex(16)
-        options['env']['YONDER_WAKE_REASON'] = plan.trigger
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
     with db:
@@ -160,39 +128,22 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
             return 'idle'
         claimed = db.execute('''UPDATE clock SET day=?, used=?, started=?, due=?,
                               result=1, exit_code=NULL, early=0 WHERE paused=0''', charge)
-        if claimed.rowcount and acknowledge is not None:
+        if claimed.rowcount and event:
             previous = db.execute('SELECT positions FROM listener').fetchone()[0]
             # Charge and consume the batch together, even on an ambiguous launch.
             acknowledge()
     if not claimed.rowcount:
         return 'idle'
-    header = clock.request_header(token)
-    # Bind only verified routing metadata, never preloaded letters or memory, to this one delivery.
-    trigger = json.dumps(dict(reason=plan.trigger, events=snapshot.get('events', []),
-                              dm_state=snapshot.get('chat', {}).get('dm_state'), node_id=snapshot.get('node_id'))).encode()
-    if paths.key is not None:
-        options['env']['YONDER_DELIVERY'] = harness.delivery_code(header, cfg['owner'], trigger)
-    record = root / 'wake-trigger'
-    record.unlink(missing_ok=True)
-    try:
-        with record.open('xb') as stream:
-            stream.write(trigger)
-        with request.open('xb') as stream:
-            stream.write(header)
-        result, code, _ = harness.session(db, options, cfg['timeout'], stopping, initial=initial)
-        delay = clock.appointment(request, cfg, token) if result == 'ok' else None
-    finally:
-        request.unlink(missing_ok=True)
-        record.unlink(missing_ok=True)
+    with harness.receipt(paths, cfg['owner'], plan.trigger, snapshot, options):
+        result, code, _ = harness.session(db, options, cfg['timeout'], stopping)
     end = int(time.time())
-    due, early = policy.next_due(charge.due, end, delay)
     with db:
         if event and result == 'launch_error':
             # No child existed. Keep the charge but let a restarted listener
             # re-query this batch. Never do this after an uncertain delivery.
             db.execute('UPDATE listener SET positions=? WHERE generation=?', (previous, generation))
-        finished = db.execute("UPDATE clock SET due=?, result=?, exit_code=?, early=? WHERE result=1",
-                              (due, clock.RESULTS.index(result), code, early))
+        finished = db.execute('UPDATE clock SET result=?, exit_code=? WHERE result=1',
+                              (clock.RESULTS.index(result), code))
         if not finished.rowcount:
             # A pause won the race with a clean exit. Keep the original charge and due time.
             db.execute("UPDATE clock SET result=4")
@@ -207,9 +158,6 @@ def tick(paths, db, cfg, stopping, *, acknowledge=None, refresh=None):
 def dispatch(args, paths, db, stopping):
     root = paths.home / 'resident'
     action = args.action
-    if action in ('schedule', 'cancel'):
-        clock.change_request(root, db, getattr(args, 'seconds', None))
-        return 0
     if action in ('pause', 'resume'):
         if action == 'resume':
             settings.config(root)  # Keep pause available even with a retired or broken config.
@@ -235,10 +183,11 @@ def dispatch(args, paths, db, stopping):
         return 0
     if action == 'check':
         cfg = settings.config(root)
-        harness.launch_args(paths, cfg)
+        harness.environment(paths, cfg['pass_env'])
+        harness.launch_args(paths, cfg, harness.pi_web_port(root), '')
         if cfg['wake_check']:
-            harness.launch_args(paths, cfg, checking=True)
-        print('local files and executable found; no session started')
+            harness.check_args(paths, cfg)
+        print('local configuration checked; pi-web not contacted')
         return 0
     try:
         import fcntl
@@ -275,12 +224,10 @@ def run(argv):
         'identity': 'show online node and owner IDs for host setup only',
         'init': 'create a paused clock; verify owner when using Yonder',
         'probe': 'query Yonder attention counts without a model or scheduler',
-        'schedule': 'request an earlier wake after this successful session',
-        'cancel': 'withdraw this session’s request',
-        'check': 'validate local files, clock configuration and executable without probing or launching',
-        'status': 'show clock, appointment and usage',
-        'pause': 'pause and request cancellation of an active session',
-        'resume': 'allow future ticks to launch sessions',
+        'check': 'validate local files and configuration without contacting pi-web',
+        'status': 'show clock and usage',
+        'pause': 'pause wake-ups and stop local waiting, not pi-web itself',
+        'resume': 'allow future wake-ups',
         'tick': 'check once; pi-web defers without charge on web_busy or web_unknown',
         'listen': 'watch subscribed Yonder events until paused or interrupted (host only)',
         'reset-events': 'while paused, discard listener positions after rechecking originals',
@@ -288,16 +235,9 @@ def run(argv):
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'init':
-            sub.add_argument('--harness', required=True, choices=settings.PRESETS,
-                             help='pi-web prefers a trusted local web session, falling back to headless pi')
             sub.add_argument('--workspace', required=True, help='absolute project directory')
             sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
-        if name == 'schedule':
-            sub.add_argument('seconds')
     args = parser.parse_args(argv)
-    if 'HABITAT_SESSION' in os.environ and args.action not in (
-            'status', 'schedule', 'cancel', 'probe'):
-        parser.error('host action unavailable in a resident session')
     paths = Paths.environment()
     if paths.key is None and args.action in ('identity', 'probe', 'listen', 'reset-events'):
         parser.error('this action needs a Yonder identity')
@@ -315,7 +255,7 @@ def run(argv):
         if root.exists():
             settings.private(root, directory=True)
             cfg = settings.config(root)
-            extra = harness.check_env(cfg)
+            extra = cfg['pass_env']
             harness.verify_owner(paths, cfg['owner'], extra)
         reasons = policy.wake_reasons(harness.query(paths, extra, 'attention'))
         print(json.dumps({'wake': True, 'reasons': reasons} if reasons else False, ensure_ascii=False))
@@ -325,7 +265,7 @@ def run(argv):
     if args.action == 'init':
         if (paths.key is None and args.owner is not None) or (paths.key is not None and not args.owner):
             parser.error('use HABITAT_HOME alone, or a Yonder member with --owner from habitat identity')
-        init(paths, args.harness, args.owner or 'standalone', args.workspace)
+        init(paths, args.owner or 'standalone', args.workspace)
         return 0
     settings.private(root, directory=True)
     stopped = False
@@ -338,7 +278,7 @@ def run(argv):
     signal.signal(signal.SIGINT, stop)
     database = root / 'clock.db'
     settings.private(database)
-    mode = 'ro' if args.action in ('status', 'schedule', 'cancel', 'check') else 'rw'
+    mode = 'ro' if args.action in ('status', 'check') else 'rw'
     with closing(sqlite3.connect(database.as_uri() + '?mode=' + mode, uri=True)) as db:
         db.row_factory = sqlite3.Row
         if db.execute('PRAGMA user_version').fetchone()[0] != clock.CLOCK_VERSION:
