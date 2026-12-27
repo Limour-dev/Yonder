@@ -285,12 +285,6 @@ def execute(data, output, roll):
         status, result = reply
         if status != 200:
             return reply
-        if action in ('dm', 'send') and result.get('room_id') and (route := turns.current(home)):
-            # Affinity is not part of a durable write or its retry identity.
-            try:
-                send(member, 'hear', dict(route=route, mode='focus', rooms=[result['room_id']]), '')
-            except (OSError, ValueError, HTTPException, EOFError):
-                pass  # A lost live hint must never obscure a successful receipt.
         refs = brief.References(brief.origin_of(result) or target.origin)
         if business and action == 'wake':
             rooms = desk.bookmarks(home, scope)
@@ -390,7 +384,15 @@ def execute(data, output, roll):
     session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
     if action == 'wait':
         return finish(wait_for_mail(session, data, output))
+    # Capture the sending turn before the write; a slow upload can outlive it.
+    route = turns.current(home) if action in ('dm', 'send') else None
     reply = perform(action, data, key, literal, session, output, page)
+    if route and reply[0] == 200 and (room := reply[1].get('room_id')):
+        # A transient hint is neither part of a durable write nor its retry identity.
+        try:
+            send(member, 'hear', dict(route=route, mode='focus', rooms=[room]), '')
+        except (OSError, ValueError, HTTPException, EOFError):
+            pass  # Never obscure a successful receipt.
     return reply if output.text is not None else finish(reply)
 
 

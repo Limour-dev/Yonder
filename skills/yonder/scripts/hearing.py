@@ -4,6 +4,7 @@ from http.client import HTTPException
 import json
 from pathlib import Path
 from queue import Empty, Queue
+import sqlite3
 from threading import Event, Thread
 from time import monotonic
 
@@ -16,18 +17,18 @@ from .client.guilds import Roll
 from .entry import binding
 
 
-ERRORS = (OSError, ValueError, KeyError, TypeError, HTTPException, EOFError)
+ERRORS = (OSError, ValueError, KeyError, TypeError, sqlite3.Error, HTTPException, EOFError)
 
 
 class Ear:
-    def __init__(self, roll, pair, seed, wake):
+    def __init__(self, roll, pair, turn, wake):
         self.roll, self.pair = roll, pair
         self.paths, member, self.owner = roll.load(pair)
         code, resolved = connection(self.paths, member.connection)
         if code != 200:
             raise ValueError('check connection')
         self.link = *resolved[:3], member
-        self.route = turns.route(seed, self.paths.home.name)
+        self.route = turns.route(turn, self.paths.home.name)
         self.answers = Queue()
         self.stop = Event()
         self.initial = {}
@@ -57,18 +58,20 @@ class Ear:
     def run(self, output):
         while not self.stop.is_set():
             try:
-                initial, self.initial = self.initial, {}
-                reply = self.call('hear', route=self.route, **initial)
+                reply = self.call('hear', route=self.route, **self.initial)
+                self.initial.clear()
                 if reply['outcome'] != 'offer' or self.stop.is_set():
                     continue
                 ticket = reply['ticket']
+                deadline = monotonic() + 8
                 outcome = 'faded'
                 try:
                     speech = self.envelope(reply)
-                    output.write(encode(dict(route=self.route, ticket=ticket, speech=speech)) + b'\n')
+                    offer = dict(route=self.route, ticket=ticket, speech=speech, deadline=deadline)
+                    output.write(encode(offer) + b'\n')
                     output.flush()
                     while True:
-                        answer = self.answers.get(timeout=8)
+                        answer = self.answers.get(timeout=max(0, deadline - monotonic()))
                         if answer['ticket'] == ticket:
                             outcome = answer['outcome']
                             break
@@ -92,18 +95,17 @@ def listen(request, incoming, output):
     with roll.database() as db:
         pairs = db.execute('SELECT node,guild FROM stays WHERE member IS NOT NULL').fetchall()
     ears = {}
-    with turns.listening(root, request['session']) as seed:
-        for pair in pairs:
-            with suppress(*ERRORS):
-                ear = Ear(roll, pair, seed, request.get('wake', {}))
-                ears[ear.route] = ear
-                Thread(target=ear.run, args=(output,), daemon=True).start()
-        if not ears:
-            return
-        for line in incoming:
-            answer = json.loads(line)
-            ears[answer['route']].answers.put(answer)
-    # EOF revokes the local turn immediately. Bound best-effort remote cleanup.
+    for pair in pairs:
+        with suppress(*ERRORS):
+            ear = Ear(roll, pair, request['turn'], request.get('wake', {}))
+            ears[ear.route] = ear
+            Thread(target=ear.run, args=(output,), daemon=True).start()
+    if not ears:
+        return
+    for line in incoming:
+        answer = json.loads(line)
+        ears[answer['route']].answers.put(answer)
+    # The turn is over. Bound best-effort remote cleanup.
     deadline = monotonic() + 1
     closers = [Thread(target=ear.close, daemon=True) for ear in ears.values()]
     for worker in closers:

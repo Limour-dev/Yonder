@@ -1,52 +1,31 @@
-"""Map a local backend turn to unrelated, ephemeral per-guild route names."""
-from contextlib import contextmanager
+"""Scope Habitat's opaque turn ID to one guild. No backend or session knowledge."""
 import os
-from secrets import token_hex
+from pathlib import Path
+import re
+import subprocess
+import sys
 
 from .common import digest
 
 
-def marker(root, sid):
-    return root / ('listening-' + digest(sid))
-
-
-def route(seed, name):
-    return digest(seed + ':' + name)
-
-
-@contextmanager
-def listening(root, sid):
-    import fcntl
-    path = marker(root, sid)
-    fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        seed = token_hex(32)
-        os.ftruncate(fd, 0)
-        os.write(fd, seed.encode())
-        try:
-            yield seed
-        finally:
-            path.unlink(missing_ok=True)
-    finally:
-        os.close(fd)
+def route(turn, name):
+    return digest(turn + ':' + name)
 
 
 def current(home):
-    """No guessing from the cwd or the most recent session. A stale file grants nothing."""
-    sid = os.getenv('PI_SESSION_ID')
-    if not sid or os.name != 'posix' or home.parent.parts[-2:] != ('yonder', 'guilds'):
+    if os.name != 'posix' or home.parent.parts[-2:] != ('yonder', 'guilds'):
         return None
-    import fcntl
+    # Only the adjacent installed Skill can resolve a turn. Never execute a
+    # program from a resident's home or the current project.
+    worker = Path(__file__).resolve().parents[3] / 'habitat/scripts/dispatch.py'
+    root = home.parents[2] / 'resident'
     try:
-        path = marker(home.parent.parent, sid)
-        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
-            except BlockingIOError:
-                seed = stream.read(65).decode()
-                if len(seed) == 64:
-                    return route(seed, home.name)
-    except (OSError, ValueError):
-        pass
+        if not worker.is_file() or not root.is_dir():
+            return None
+        turn = subprocess.check_output([sys.executable, '-I', '-B', worker, 'turn'], cwd=root,
+                                       stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+        if re.fullmatch(rb'[0-9a-f]{64}\n', turn):
+            return route(turn.rstrip().decode('ascii'), home.name)
+    except (OSError, subprocess.SubprocessError):
+        pass  # Missing affinity never prevents speaking, writing or waiting.
     return None

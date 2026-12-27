@@ -19,7 +19,7 @@ from unittest.mock import patch
 from tests.skills.habitat.web import pi_web
 from tests.skills.yonder.command import SkillCase
 from skills.habitat.scripts import resident
-from skills.habitat.scripts.residency import perception, settings
+from skills.habitat.scripts.residency import perception, settings, turns
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
@@ -378,6 +378,28 @@ class MailDelivery(ResidentCase):
             self.assertEqual(self.status()['result'], 'stopped')
             self.assertFalse((self.work / 'calls').exists())
 
+    def test_live_route_is_scoped_to_instance_turn_and_guild(self):
+        from skills.yonder.scripts.client import turns as client
+        self.setup_home()
+        sid = 'local-backend-id'
+        target = resident.delivery.select(self.home).target
+        with patch.dict(os.environ, PI_SESSION_ID=sid):
+            with turns.active(self.home, 'pi-web', target, sid) as turn:
+                route = client.current(self.member)
+                self.assertEqual(route, client.route(turn, 'sea'))
+                self.assertNotEqual(route, client.current(self.member.with_name('hill')))
+                with self.assertRaises(BlockingIOError), turns.active(self.home, 'pi-web', target, sid):
+                    self.fail('duplicate listener')
+                self.assertEqual(turns.current(self.home), turn)
+            # Neither leftover local state nor another instance with the same
+            # backend session name can claim a reply.
+            path = turns.marker(self.home, 'pi-web', target, sid)
+            path.write_text(turn)
+            with turns.active(self.home, 'pi-web', 'different', sid):
+                self.assertIsNone(client.current(self.member))
+            with turns.active(self.home, 'pi-web', target, sid):
+                self.assertNotEqual(route, client.current(self.member))
+
     def test_timer_hears_unsubscribed_dm_only_during_turn(self):
         with self.pi_web() as (web, calls):
             peer = self.owner.split(':')[1]
@@ -408,10 +430,9 @@ class MailDelivery(ResidentCase):
             self.assertEqual(outcomes, ['steer'])
             self.assertEqual(self.status()['used'], 1)
             self.assertEqual([c[2]['type'] for c in calls if c[0] == '/api/agent/test'], ['steer'])
-            self.assertFalse(list((self.paths.home / 'yonder').glob('listening-*')))
+            self.assertFalse(list(self.home.glob('listening-*')))
 
     def test_visit_reply_returns_to_sender_instead_of_newer_session(self):
-        from skills.yonder.scripts.client import turns
         with self.pi_web() as (web, calls):
             tool = self.paths.home / 'bin/yonder'
             guild = subprocess.check_output([tool, 'list', 'guilds']).decode().split()[0]
@@ -427,7 +448,8 @@ class MailDelivery(ResidentCase):
                     web.acceptance['sessionId'] = sid
                     state, _ = resident.delivery.select(self.home).visit(self.work, 'hello')
                     self.assertEqual(state, 'accepted')
-                    marker = turns.marker(self.paths.home / 'yonder', sid)
+                    destination = resident.delivery.select(self.home)
+                    marker = turns.marker(self.home, destination.name, destination.target, sid)
                     markers.append(marker)
                     deadline = time.monotonic() + 4
                     while not marker.exists() and time.monotonic() < deadline:

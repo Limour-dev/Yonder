@@ -88,6 +88,10 @@ class PiWeb:
         self.target = str(int(match[1]))
         self.auth = {'Accept': 'application/json', 'Content-Type': 'application/json'}
 
+    @staticmethod
+    def tool_session():
+        return os.getenv('PI_SESSION_ID')
+
     def _request(self, path, payload=None, *, limit=65536):
         body = None if payload is None else json.dumps(payload).encode('utf8')
         with closing(HTTPConnection('127.0.0.1', int(self.target), timeout=2 if body is None else 30)) as web:

@@ -7,7 +7,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.backends import MODES, Model, session_id
 from scripts.residency.delivery import BACKENDS
-from scripts.residency import perception
+from scripts.residency import perception, turns
 
 
 def metadata(item):
@@ -28,6 +28,9 @@ def preflight(backend, sid, mode, cwd):
 
 
 def main(action):
+    if action == 'turn':
+        print(turns.current(Path.cwd()) or '')
+        return
     payload = json.load(sys.stdin.buffer)
     config_dir = Path(payload['config_dir'])
     name, target, mode = payload['name'], payload['target'], payload['mode']

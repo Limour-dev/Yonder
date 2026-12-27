@@ -241,7 +241,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         first = await hear('first', 7)
         second = await hear('second')
         await speak(first, 1, 7)  # wake affinity, not the newer turn
-        first = await hear('first')
+        first = await hear('first', 8)  # repeating the initial hint cannot claim a new DM
         await speak(second, 3, 8)  # renewing first did not make it newer
         second = await hear('second')
         third = await hear('third')
@@ -252,6 +252,43 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await waits.hear(None, dict(member_id=2, rooms=[]), None, dict(route='first', mode='close'))
         await speak(third, 3, 8)
         self.assertFalse(waits.active)
+
+    async def test_disconnect_preserves_focus_but_never_buffers_speech(self):
+        waits = self.waits
+        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
+        disconnected = asyncio.Event()
+        disconnected.set()
+        reader = Reader()
+        reader.receive = disconnected.wait
+        await waits.hear(reader, dict(member_id=2, rooms=[7]), None, dict(route='first'))
+        new = Route()
+        new.poll = asyncio.get_running_loop().create_future()
+        waits.passive[2]['new'] = new
+        speech = dict(sender=1, room_id=7)
+        self.assertEqual(await waits.say(2, speech), dict(outcome='busy'))
+        self.assertTrue(new.ready)
+        self.assertFalse(waits.offers)
+        clock.return_value += 6
+        waits.sweep()
+        self.assertEqual(list(waits.passive[2]), ['new'])
+        self.assertTrue(new.ready)
+
+    async def test_moving_focus_during_authorization_cancels_the_old_offer(self):
+        waits = self.waits
+
+        async def authorize(room):
+            waits.focus(2, 'new', [room], next(waits.order))
+            return dict(member_id=2, rooms=[room])
+
+        old = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[7]), authorize, dict(route='old')))
+        await asyncio.sleep(0)
+        new = Route()
+        new.poll = asyncio.get_running_loop().create_future()
+        waits.passive[2]['new'] = new
+        self.assertEqual(await waits.say(2, dict(sender=1, room_id=7)), dict(outcome='faded'))
+        self.assertEqual((await old)['outcome'], 'timeout')
+        self.assertTrue(new.ready)
+        self.assertIn(7, new.rooms)
 
     async def test_wait_opens_while_the_passive_route_is_being_checked(self):
         waits = self.waits

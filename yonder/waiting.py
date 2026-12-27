@@ -21,7 +21,8 @@ class Wake(asyncio.Event):
 
 
 class Listening:
-    def __init__(self, member, mode, deadline, wake):
+    def __init__(self, member, mode, deadline, wake, route=None):
+        self.route = route
         self.member, self.mode, self.deadline, self.wake = member, mode, deadline, wake
         self.limit = deadline
         if mode == 'listen':
@@ -49,6 +50,10 @@ class Route:
         self.poll = None
         self.expires = 0
         self.rooms = {}
+
+    @property
+    def ready(self):
+        return self.poll is not None and not self.poll.done()
 
 
 class Waits:
@@ -83,6 +88,8 @@ class Waits:
         return turns
 
     def focus(self, actor, key, rooms, order):
+        if not key or not rooms:
+            return
         turns = self.routes(actor, monotonic())
         if key not in turns:
             return
@@ -143,7 +150,7 @@ class Waits:
         if data.get('mode') == 'close':
             if route:
                 del turns[key]
-                if route.poll and not route.poll.done():
+                if route.ready:
                     route.poll.set_result(None)
             return dict(result, outcome='ready')
         if data.get('mode') == 'focus':
@@ -154,12 +161,15 @@ class Waits:
         if not route and len(turns) >= max(1, self.limit // 8):
             raise Problem('wait_limit', 'close another listener', 429)
         self.admit(actor)
-        if not route:
+        first_poll = route is None
+        if first_poll:
             self.passive[actor] = turns
             route = turns[key] = Route()
         disconnected = asyncio.create_task(reader.receive())
         future = route.poll = asyncio.get_running_loop().create_future()
-        self.focus(actor, key, rooms, next(self.order))
+        if first_poll:
+            # A repeated wake hint after a broken poll must not steal the DM back.
+            self.focus(actor, key, rooms, next(self.order))
         try:
             await asyncio.wait((future, disconnected), timeout=10, return_when=asyncio.FIRST_COMPLETED)
             if not future.done() or disconnected.done() or future.result() is None:
@@ -168,11 +178,15 @@ class Waits:
             # Recheck the credential and DM after parking, before releasing any text.
             checked = await authorize(speech['room_id'])
             permitted = (turns.get(key) is route and checked['member_id'] == actor and
-                         speech['room_id'] in checked['rooms'])
+                         speech['room_id'] in checked['rooms'] and not disconnected.done())
             if ticket not in self.offers:
                 return dict(result, outcome='timeout')
             # A foreground wait (or a refusal) may have arrived during reauthorization.
             outcome = self.foreground(actor, speech, monotonic()) if permitted else 'faded'
+            # A newer outgoing message may have moved the conversation while
+            # we checked access. Do not deliver to the old turn or try twice.
+            if not outcome and any(r is not route and speech['room_id'] in r.rooms for r in turns.values()):
+                outcome = 'faded'
             if outcome:
                 ack = self.offers[ticket][2]
                 if not ack.done():
@@ -181,20 +195,22 @@ class Waits:
             return dict(result, outcome='offer', ticket=ticket, speech=speech)
         finally:
             route.poll = None
-            # Bridge normal HTTP renewals and the offer/ack round trip, not sleep.
-            route.expires = monotonic() + (10 if future.done() else 2)
-            if disconnected.done() and turns.get(key) is route:
-                del turns[key]
+            # A broken HTTP request is not an explicit close. Keep the same
+            # turn through the client's 2s reconnect delay, never the speech.
+            route.expires = monotonic() + (10 if future.done() else 5)
             self.release(actor)
             disconnected.cancel()
             await asyncio.gather(disconnected, return_exceptions=True)
 
     def foreground(self, peer, speech, now):
-        targets = (s for s in self.listeners.values() if s.member == peer and
+        targets = (s for s in reversed(self.listeners.values()) if s.member == peer and
                    speech['room_id'] in s.rooms and s.deadline > now)
         target = min(targets, key=lambda s: ('listen', 'letters', 'view').index(s.mode), default=None)
         if target:
-            return target.accept(speech, now)
+            outcome = target.accept(speech, now)
+            if outcome == 'wait':
+                self.focus(peer, target.route, [speech['room_id']], next(self.order))
+            return outcome
         if self.quiet.get(peer, 0) > now:
             return 'quiet'
 
@@ -221,11 +237,11 @@ class Waits:
             key = next((k for k, r in turns.items() if room in r.rooms), None)
             if key is None:
                 # Registration order is stable across poll renewals.
-                key = next((k for k in reversed(turns) if turns[k].poll and not turns[k].poll.done()), None)
+                key = next((k for k in reversed(turns) if turns[k].ready), None)
             if key is None:
                 return dict(outcome='faded')
             route = turns[key]
-            if not route.poll or route.poll.done():
+            if not route.ready:
                 return dict(outcome='busy')
             ticket = token_hex(32)
             ack = asyncio.get_running_loop().create_future()
@@ -277,9 +293,9 @@ class Waits:
                     self.admit(result['member_id'])
                     member = result['member_id']
                     subscribe(member)
-                    listener = Listening(member, data.get('hearing'), deadline, signal)
+                    listener = Listening(member, data.get('hearing'), deadline, signal, data.get('route'))
                     self.listeners[signal] = listener
-                    self.focus(member, data.get('route'), rooms, next(self.order))
+                    self.focus(member, listener.route, rooms, next(self.order))
                 listener.rooms = rooms
                 if signal.is_set():
                     if not final:

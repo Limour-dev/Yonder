@@ -104,10 +104,7 @@ def wake_target(config_dir, cfg):
     return select(config_dir, cfg['wake_session'], cfg['wake_mode'], model=model)
 
 
-def select(config_dir, session=None, mode='prompt', *, model=None):
-    check_route(session, mode)
-    if session is not None and model is not None:
-        raise ValueError('model selection requires a new session')
+def configured_backend(config_dir):
     path = config_dir / 'backend'
     try:
         private(path)
@@ -117,15 +114,23 @@ def select(config_dir, session=None, mode='prompt', *, model=None):
         name = path.read_text(encoding='utf8').strip()
     if name not in BACKENDS:
         raise ValueError('unknown delivery backend; check resident/backend')
+    backend = BACKENDS[name](config_dir)
+    if not isinstance(backend.target, str) or '\0' in backend.target:
+        raise ValueError('invalid delivery target')
+    return name, backend
+
+
+def select(config_dir, session=None, mode='prompt', *, model=None):
+    check_route(session, mode)
+    if session is not None and model is not None:
+        raise ValueError('model selection requires a new session')
     if not WORKER.is_file():
         raise ValueError('missing bundled dispatch.py')
-    target = BACKENDS[name](config_dir).target
-    if not isinstance(target, str) or '\0' in target:
-        raise ValueError('invalid delivery target')
+    name, backend = configured_backend(config_dir)
     sid = directory = None
     if session is not None:
-        sid, directory = references.lookup(config_dir, session, 'T', name, target)
+        sid, directory = references.lookup(config_dir, session, 'T', name, backend.target)
         session_id(sid)
         if not isinstance(directory, str) or not Path(directory).is_absolute():
             raise ValueError('invalid session directory')
-    return Destination(config_dir, name, target, sid, directory, mode, model)
+    return Destination(config_dir, name, backend.target, sid, directory, mode, model)
