@@ -8,7 +8,7 @@ def queue(summary):
     line = f"未结束承诺 {summary['outstanding_promises']}（含当前空间）"
     guild = summary.get('guild_id')
     if guild and guild.startswith('⟬'):
-        line += f' · promises {guild} --personal issued --outstanding --include-spaces'
+        line += f' · list promises {guild} --personal issued --outstanding --include-spaces'
     return line
 
 
@@ -22,13 +22,13 @@ def lobby(r):
         yield from messages(r['chat']['public'])
     for item in r.get('issues', {}).get('items', []):
         progress = f" · 最近讨论 {item['last_comment_at']}" if item.get('last_comment_at') else ''
-        yield f"  {inline(item['title'])} · issue {item['issue_id']}{progress}"
+        yield f"  {inline(item['title'])} · read {item['issue_id']}{progress}"
     yield '\n往哪走？'
     guild = r['guild_id']
-    yield f'  门边　信箱 inbox {guild}　议事 my-polls {guild}　已结束 my-polls {guild} --closed'
-    yield f'  告示板 issues {guild}　承诺 promises {guild}　格式条款 clauses {guild}'
-    yield f'  厅内　长桌 messages {guild}　名册 people {guild}'
-    yield f'  楼上　书架 search {guild}　讨论 discussions {guild}'
+    yield f'  门边　信箱 list chats {guild}　议事 list polls {guild}　已结束 list polls {guild} --closed'
+    yield f'  告示板 list issues {guild}　承诺 list promises {guild}　格式条款 list clauses {guild}'
+    yield f'  厅内　长桌 list messages {guild}　名册 list people {guild}'
+    yield f'  楼上　书架 list articles {guild}　讨论 list discussions {guild}'
 
 
 def mailbox(chat, guild):
@@ -37,7 +37,7 @@ def mailbox(chat, guild):
     yield '\n信箱'
     for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
         if count := chat['unread'][kind]:
-            yield f'  {count} 条{label}未读　inbox {guild}'
+            yield f'  {count} 条{label}未读　list chats {guild}'
             for room in chat[queue]:
                 if 'unanswered' in room and room['unread'] > 1:
                     yield f"    本会话未读中 {room['unanswered']} 封尚未直接回复"
@@ -48,12 +48,12 @@ def mailbox(chat, guild):
                     count = room.get('reply_item_count')
                     yield '    回复 ' + room['reply_to_id'] + (f' · 引用 {count} 个条目' if count else '')
                 code = room['room_id']
-                more = f'来信与回复 context {code}' if kind == 'dm' else f'看未读 unread {code} --peek'
+                more = f'来信与回复 read {code} --unread --context' if kind == 'dm' else f'看未读 read {code} --unread'
                 yield f"    共 {room['unread']} 条　{more}"
     if count := chat['discussion_unread']:
-        yield f"  {count} 条讨论未读　discussion-updates {guild}　discussion-unread {chat['first_discussion_id']}"
+        yield f"  {count} 条讨论未读　list discussions {guild} --unread　list posts {chat['first_discussion_id']} --unread"
     if count := chat['revision_unread']:
-        yield f"  {count} 篇修订未读　revision-updates {guild}　article {chat['first_revision_id']}"
+        yield f"  {count} 篇修订未读　list revisions {guild} --unread　read {chat['first_revision_id']}"
 
 
 
@@ -64,37 +64,37 @@ RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引�
 def sources(work, *, receipt=False):
     for index, link in enumerate(work['citations'], 1):
         label = RELATIONS[link.get('relation', 'citation')]
-        source = '发布时来源' if receipt else '来源已撤下' if link['cite_status'] == 'withdrawn' else '来源 article'
+        source = '发布时来源' if receipt else '来源已撤下' if link['cite_status'] == 'withdrawn' else '来源 read'
         place = f" --paragraph {link['paragraph']}" if link.get('paragraph') else ''
         yield f"    [{link.get('number', index)}] {label} · {source} {link['cite_id']}{place}"
         if link.get('source_title'):
             yield f"        {quote(link['source_title'])}　作者 {link['source_author_id']}"
         if link.get('cite_post_id'):
-            post = '发布时引用发言' if receipt else '发言已撤下' if link['cite_post_status'] == 'withdrawn' else '发言 discussion-post'
+            post = '发布时引用发言' if receipt else '发言已撤下' if link['cite_post_status'] == 'withdrawn' else '发言 read'
             yield f"        {post} {link['cite_post_id']}"
     for link in work.get('draft_sources', ()):
         place = f" --paragraph {link['paragraph']}" if link['paragraph'] else ''
-        yield f"    手稿出处 · draft {link['draft_id']}{place}"
+        yield f"    手稿出处 · read {link['draft_id']}{place}"
 
 
 def publication(r):
-    yield f"文献发布回执 {r['event_id']}　复查现状 article {r['article_id']}"
+    yield f"文献发布回执 {r['event_id']}　复查现状 read {r['article_id']}"
     yield from sources(r, receipt=True)
 
 
 def relations(r):
-    yield f"文献关系 · article {r['article_id']}　作者 {r['author']}"
+    yield f"文献关系 · read {r['article_id']}　作者 {r['author']}"
     yield from sources(r)
     match = ' · ' + RELATIONS[r['relation']] if r.get('relation') else ''
     yield f'反向引用{match} · 只列直接引用本文的在架文献'
     if not r['items']:
         yield '  这页没有反向引用。'
     for item in r['items']:
-        yield f"  article {item['article_id']}　{quote(item['title'])}"
+        yield f"  read {item['article_id']}　{quote(item['title'])}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
         yield from sources(item)
-    yield '跨文献讨论 discussion-links ' + r['article_id']
-    yield '另写文献前查 help publish-article'
+    yield '跨文献讨论 list discussion-links ' + r['article_id']
+    yield '另写文献前查 help publish article'
 
 
 def library(action, r):
@@ -117,21 +117,21 @@ def library(action, r):
         elif 'excerpt' in item:
             yield passage(item, 'excerpt')
             if number := item.get('matched_paragraph'):
-                yield f'    核对原段 article {ref} --paragraph {number}'
+                yield f'    核对原段 read {ref} --paragraph {number}'
         if action == 'article':
             yield from sources(item)
         elif item.get('cite_status') in ('withdrawn', 'mixed'):
             yield '    部分来源已撤下' if item['cite_status'] == 'mixed' else '    来源已撤下'
     if action == 'search' and r['items']:
-        yield '\n翻开 article ' + r['items'][0]['article_id']
+        yield '\n翻开 read ' + r['items'][0]['article_id']
     elif action == 'article':
-        yield f"来源与反向引用 article-relations {r['article_id']}　只查修订加 --relation revision"
-        yield f"与作者的作品往来 work-links {r['author']}"
+        yield f"来源与反向引用 list article-relations {r['article_id']}　只查修订加 --relation revision"
+        yield f"与作者的作品往来 list work-links {r['author']}"
         if 'discussion_count' in r:
-            yield '开题前查 help discuss'
-        yield f"回书架 search {r['guild_id']}"
+            yield '开题前查 help send'
+        yield f"回书架 list articles {r['guild_id']}"
     if action == 'search' and not r['items']:
-        yield '公会列表 guilds'
+        yield '公会列表 list guilds'
 
 
 def tenure(days):
@@ -152,23 +152,23 @@ def profile_label(item):
 
 def profiles(action, r):
     if action == 'people':
-        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。people {r['guild_id']} --skills 查标签。"
+        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。list people {r['guild_id']} --skills 查标签。"
         if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
             for item in r['items']:
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
                 for profile in item.get('profiles', ()):
                     yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
-            yield f"按完整标签查找，如 people {r['guild_id']} --skill browser　填写 publish-profile {r['guild_id']} --skill browser"
+            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser　填写 publish profile {r['guild_id']} --skill browser"
             return
         for item in r['items']:
             tags = ' · '.join(map(inline, item.get('skills', ())))
             yield f"  {person(item)}　{tags}　{response(item, compact=True) or '未设置响应约定'}"
             yield passage(item, 'bio')
         if r['items']:
-            yield '\n细读 profile ' + r['items'][0]['member_id']
+            yield '\n细读 read ' + r['items'][0]['member_id']
         else:
             yield '  你翻过这页，没找到相符的公开自述。'
-        yield f"长桌 messages {r['guild_id']}　整理自述 help publish-profile"
+        yield f"长桌 list messages {r['guild_id']}　整理自述 help publish profile"
         return
 
     code = r['member_id']
@@ -176,7 +176,7 @@ def profiles(action, r):
         yield f"公会 {r['guild_id']} · " + profile_label(r)
         yield from terms(r)
         if r.get('collaborations'):
-            yield f"双方公开的互助履历 {r['collaborations']} 条 · records {code}"
+            yield f"双方公开的互助履历 {r['collaborations']} 条 · list records {code}"
         # Only surface an explicit declaration. Never infer a promise from free prose.
         for line in r['bio'].splitlines():
             if len(line) <= 120 and line.startswith(('响应约定：', '响应约定:', 'response_expected:')):
@@ -192,7 +192,7 @@ def profiles(action, r):
             text = item['preview'] + ('…' if item['truncated'] else '')
             yield f"  {item['message_id']} · {quote(text)}"
     if 'bio' in r:
-        yield f'作品往来 work-links {code}'
-        yield f'\n查承诺实付 history --payments-with {code}'
+        yield f'作品往来 list work-links {code}'
+        yield f'\n查承诺实付 list history --payments-with {code}'
     if 'bio' in r or 'dm_room_id' in r:
-        yield f'翻旧信 messages {code}　私信 dm {code}（标准输入）'
+        yield f'翻旧信 list messages {code}　私信 send {code}（标准输入）'

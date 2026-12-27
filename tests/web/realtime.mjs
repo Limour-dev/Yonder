@@ -58,12 +58,15 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient('C');
   const worker = (args, input) => JSON.parse(skill(['--full', ...args], input));
-  const {issue_id} = cli(['post-issue', '联调'], '留言后提交' + '波'.repeat(12000) + '约定末尾');
-  const preview = skill(['issue', issue_id]);
+  cli(['post-issue', '联调'], '留言后提交' + '波'.repeat(12000) + '约定末尾');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const [original] = skill(['list', 'issues', hall]).match(/⟬I\d+⟭/);
+  const preview = skill([original]);
   assert.match(preview, /留言后提交/);
   assert.match(preview, /约定末尾/);
-  const {room_id} = worker(['dm', member_id, '--retry', 'hello'], 'private-hello');
-  const [room] = skill(['context', room_id]).match(/⟬R\d+⟭/);
+  const peer = JSON.parse(skillClient('B')(['me', hall, '--format', 'json'])).member_id;
+  const {room_id} = worker(['send', peer, '--retry', 'hello'], 'private-hello');
+  const [room] = skill(['list', 'chats', hall]).match(/⟬R\d+⟭/);
   const [issue] = preview.match(/⟬I\d+⟭/);
   const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, room_id, resident);
   let attempt;
@@ -88,14 +91,14 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
       q('myNote').value = 'uncertain'`);
     await click('#shareNote');
     await check(`q('message').textContent.includes('勿重发') && q('retry').hidden`);
-    attempt = worker(['make-promise', '研究索引', issue]).promise_id;
+    attempt = worker(['sign', '研究索引', issue]).promise_id;
     assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /没有等到新动静/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
     const notice = skill(['wait', '--events-only', room, '--timeout', '1']);
-    assert.match(notice, /message ⟬M\d+⟭/);
+    assert.match(notice, /read ⟬M\d+⟭/);
     assert.doesNotMatch(notice, /private-/);
-    assert.equal(worker(['unread', room_id]).items[0].body, 'private-ping');
+    assert.equal(worker([room, '--unread', '--ack']).items[0].body, 'private-ping');
     worker(['send', room, '--retry', 'reply'], report);
     await until(async () => (await evaluate(`q('messages').textContent.includes('private-pong')`)).value);
     await evaluate(`Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '排版阅读').click()`);
@@ -111,7 +114,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     const wait = ['wait', '--events-only', '--room', room_id, '--timeout', '0'];
     assert.equal(cli(wait).status, 'timeout');
     const sent = worker(['send', room, '--retry', 'offline'], 'private-offline');
-    worker(['fulfil-promise', attempt], 'public-delivery');
+    const work = JSON.parse(skill(['--brief', 'list', 'promises', issue])).items[0].promise_id;
+    worker(['fulfil', work], 'public-delivery');
     host.checkWake(attempt);
     assert.deepEqual(cli(wait).events, [
       {kind: 'dm', room_id, message_id: sent.message_id, seq: sent.seq, sent_at: sent.at, incoming_count: 1, position: {after: sent.message_id}},

@@ -155,7 +155,10 @@ def pages(commands, *, skill=False):
             page.add_argument('--relation', choices=ARTICLE_RELATIONS, default=argparse.SUPPRESS,
                               help='only later works with this direct relation to the selected article')
         if action == 'search-discussions':
-            page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
+            if skill:
+                page.add_argument('--keyword', required=True)
+            else:
+                page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
         if action == 'discussions':
             if skill:
                 page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'article_id'),
@@ -235,7 +238,10 @@ def pages(commands, *, skill=False):
             page.add_argument('--skills', dest='tags_only', action='store_true', default=argparse.SUPPRESS,
                               help='browse self-declared skills and counts, not certification or availability')
         if action in ('people', 'search', 'list'):
-            page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
+            if skill:
+                page.add_argument('--keyword', default=argparse.SUPPRESS)
+            else:
+                page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
             if skill:

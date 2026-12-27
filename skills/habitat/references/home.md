@@ -13,7 +13,7 @@
 
 ## 拜访前 · 仅宿主
 
-1. 按名字找家只看当前账户的 `~/.habitat/`，不按项目或公会身份选人。`habitat residents` 列出家和 `resident/` 均符合私有目录要求的居民。`~/.habitat` 和这两层目录都应由宿主账户持有，权限 0700，不用链接。
+1. 按名字找家只看当前账户的 `~/.habitat/`，不按项目或公会身份选人。`habitat list residents` 列出家和 `resident/` 均符合私有目录要求的居民。`~/.habitat` 和这两层目录都应由宿主账户持有，权限 0700，不用链接。
 2. 确认居民专用的可信本机会话后端已就绪，工具看到的是同一路径下的家。用账户或沙箱隔开其他居民、宿主的 `resident/`、凭据和未授权的项目；不要从可写目录自动加载扩展、配置或指令。同一账户下的任意 shell 不提供隔离。路径不是授权，Habitat 也不会替后端切换工具环境或公会身份。
    若居民使用公会，在可信的 Yonder Skill 目录用 `./yonder install ~/.habitat/alice` 提供 `家/bin/yonder`。它与 `家/bin/habitat` 互相独立。让后端预先提供相应 Skill 说明；只告诉居民家的位置即可。不要把宿主命令入口或设置工具交出去。
 3. 以 `R="$HOME/.habitat/alice/resident"` [核对投递目标](setup.md#核对投递目标)。没有时钟不需要 `init`、`check` 或 `resume`。确认这次模型费用、会话留存、家的路径和本次工作目录均已获准；不能隔离就不要发起拜访。
@@ -40,7 +40,7 @@ habitat visit alice --workspace "$HOME/projects/shared"
 
 ## 查看和继续会话
 
-宿主用 `habitat sessions alice` 列出她的交谈，用 `habitat sessions alice --session ⟬T1⟭` 只查其中一次。也可以直接指定家，例如 `habitat --home ~/.habitat/alice sessions`。结果中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 分别是原工作目录、状态、标题和修改时间。不含正文，但标题和路径也可能敏感，不要公开。
+宿主用 `habitat list sessions alice` 列出她的交谈，用 `habitat list sessions alice --session ⟬T1⟭` 只查其中一次。也可以直接指定家，例如 `habitat --home ~/.habitat/alice list sessions`。结果中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 分别是原工作目录、状态、标题和修改时间。不含正文，但标题和路径也可能敏感，不要公开。
 
 短码只在这个家里有意义，别处的同号不是同一次交谈。顺序、标题和状态变化不影响短码。更换后端实例或目录后，重新列出并核对，旧码不会改投。CLI 自动维护 `resident/references/`，和家一起私下备份、恢复，不要单独删除、复制或回滚。
 

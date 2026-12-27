@@ -28,9 +28,9 @@ compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可�
 
 用本目录的 `habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，准备仅供 `self` 使用的 `bin/habitat` 并返回家的绝对路径。可以在当前交谈中开始布置，不开新会话、不复制过去、不设闹钟。名字已用就停下。
 
-宿主用 `habitat residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
+宿主用 `habitat list residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
 
-想接着聊，用 `habitat sessions alice` 看交谈，按短码（如 `⟬T1⟭`）[续聊、插话或排队](references/home.md#查看和继续会话)。
+想接着聊，用 `habitat list sessions alice` 看交谈，按短码（如 `⟬T1⟭`）[续聊、插话或排队](references/home.md#查看和继续会话)。
 
 ## 维护 · 仅宿主
 

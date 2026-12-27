@@ -38,8 +38,8 @@ class Habitat(unittest.TestCase):
         self.entry = installed / 'habitat'
 
     def cli(self, *args, success=True, body=b''):
-        named = args[0] in ('settle', 'visit', 'residents') or (
-            args[0] == 'sessions' and len(args) > 1 and not args[1].startswith('-'))
+        named = args[0] in ('settle', 'visit') or args[:2] == ('list', 'residents') or (
+            args[:2] == ('list', 'sessions') and len(args) > 2 and not args[2].startswith('-'))
         if args[0] == 'self':
             cmd = [self.home / 'bin/habitat', *args]
         elif named or args[0].startswith('--'):
@@ -160,16 +160,16 @@ class Local:
                             dict(id='input', cwd=str(self.project)), dict(id='child', cwd=str(home))]
             web.running = (200, dict(runningSessionIds=['active', 'input'], awaitingInputSessionIds=['input'],
                                      subagentsActiveSessionIds=['child']))
-            items = json.loads(run('sessions', 'Alice'))
+            items = json.loads(run('list', 'sessions', 'Alice'))
             self.assertEqual([r['status'] for r in items], ['idle', 'running', 'awaiting_input', 'subagents'])
             self.assertNotIn('private', str(items))
             self.assertEqual(items[1]['title'], 'Workshop')
             idle, active, waiting, child = [r['code'] for r in items]
             self.assertEqual(idle, '⟬T1⟭')
             self.assertEqual(set(items[0]), {'code', 'cwd', 'status', 'title', 'modified'})
-            self.assertEqual(json.loads(run('sessions', '--session', active)), [items[1]])
+            self.assertEqual(json.loads(run('list', 'sessions', '--session', active)), [items[1]])
             web.sessions.reverse()
-            self.assertEqual(json.loads(run('sessions', 'Alice')), items[::-1])
+            self.assertEqual(json.loads(run('list', 'sessions', 'Alice')), items[::-1])
             self.assertFalse(web.received.is_set())
             web.acceptance = {'success': True, 'data': None}
             visit = ('visit', 'Alice', '--session')
@@ -207,25 +207,25 @@ class Local:
         with pi_web(root) as (first, original):
             first.sessions = [dict(id='test', cwd=str(home))]
             code = run('visit', 'Alice').decode().split()[1]
-            self.assertEqual(json.loads(run('sessions'))[0]['code'], code)
+            self.assertEqual(json.loads(run('list', 'sessions'))[0]['code'], code)
             config = root / 'resident.toml'
             config.write_text(config.read_text() + f'wake_session="{code}"\n')
             run('check')
             run('resume')
             first.sessions[0]['cwd'] = str(self.project)
-            run('sessions', '--session', code, success=False)
+            run('list', 'sessions', '--session', code, success=False)
             run('visit', 'Alice', '--session', code, body=b'private', success=False)
-            self.assertNotEqual(json.loads(run('sessions'))[0]['code'], code)
+            self.assertNotEqual(json.loads(run('list', 'sessions'))[0]['code'], code)
             self.assertEqual([c[0] for c in original if len(c) == 3], ['/api/agent/new'])
             with pi_web(root) as (second, calls):
                 second.sessions = [dict(id='test', cwd=str(home))]
                 run('check', success=False)
-                run('sessions', '--session', code, success=False)
+                run('list', 'sessions', '--session', code, success=False)
                 run('visit', 'Alice', '--session', code, body=b'private', success=False)
                 run('tick', success=False)
                 self.assertEqual(json.loads(run('status'))['used'], 0)
                 self.assertFalse(calls)
-                self.assertNotEqual(json.loads(run('sessions'))[0]['code'], code)
+                self.assertNotEqual(json.loads(run('list', 'sessions'))[0]['code'], code)
                 self.assertFalse(second.received.is_set())
 
     def test_missing_or_public_book_cannot_reassign_existing_codes(self):
@@ -233,14 +233,14 @@ class Local:
         root = home / 'resident'
         with pi_web(root) as (web, _):
             web.sessions = [dict(id='first', cwd=str(home))]
-            code = json.loads(self.cli('sessions'))[0]['code']
+            code = json.loads(self.cli('list', 'sessions'))[0]['code']
             book = root / 'references/codes.db'
             self.assertEqual(book.stat().st_mode & 0o777, 0o600)
             book.chmod(0o644)
             self.cli('visit', 'Alice', '--session', code, body=b'private', success=False)
             book.unlink()
             web.sessions = [dict(id='next', cwd=str(home))]
-            self.cli('sessions', success=False)
+            self.cli('list', 'sessions', success=False)
             self.assertFalse(book.exists())
             self.assertFalse(web.received.is_set())
 
@@ -249,7 +249,7 @@ class Local:
         run = self.cli
         with pi_web(home / 'resident') as (web, calls):
             web.sessions = [dict(id='test', cwd=str(home))]
-            code = json.loads(run('sessions'))[0]['code']
+            code = json.loads(run('list', 'sessions'))[0]['code']
             with (home / 'resident/resident.toml').open('a') as cfg:
                 cfg.write(f'wake_session="{code}"\nwake_mode="steer"\n')
             self.assertEqual(json.loads(run('self', 'conditions'))['wake_session'], code)
@@ -277,20 +277,20 @@ class Local:
         grants, picker = '/api/models/enabled' + query, '/api/models' + query
         with pi_web(home / 'resident') as (web, calls):
             web.authenticated = False
-            self.assertFalse(run('models', success=False))
+            self.assertFalse(run('list', 'models', success=False))
             self.assertEqual(len(calls), 1)
             web.authenticated = True
             web.model_routes[grants] = (200, dict(enabledTotal=1, settingsPath='private', providers=[
                 dict(id='p', name='Label', models=[dict(id='a/b', enabled=False)]),
                 dict(id='q', models=[dict(id='a/b', name='Example', enabled=True, contextWindow=4096,
                                           thinkingPin='low', apiKey='private')])]))
-            self.assertFalse(run('models', success=False))  # missing picker, no fallback to all models
+            self.assertFalse(run('list', 'models', success=False))  # missing picker, no fallback to all models
             web.model_routes[picker] = (200, dict(
                 modelList=[dict(provider='p', id='a/b'), dict(provider='q', id='a/b', input=['text'])],
                 defaultModel=dict(provider='q', modelId='a/b'), defaultThinkingLevel='low',
                 thinkingLevels={'p:a/b': ['max'], 'q:a/b': ['low', 'high']}))
             calls.clear()
-            self.assertEqual(json.loads(run('models')), dict(scopeWarning=False, models=[
+            self.assertEqual(json.loads(run('list', 'models')), dict(scopeWarning=False, models=[
                 dict(provider='q', id='a/b', name='Example', contextWindow=4096, input=['text'],
                      thinkingLevels=['low', 'high'], thinkingPin='low', default=True, defaultThinkingLevel='low')]))
             self.assertEqual(calls, [(path, 'Basic cGk6dGVzdA==') for path in ('/api/web-auth', grants, picker)])
@@ -470,12 +470,12 @@ class Local:
         run('self', 'project', 'sea')
         run('self', 'plan', '--sleep', '--quiet-until', str(int(time.time()) + 600))
         self.assertEqual(run('visit', 'Alice', success=False), b'quiet')
-        addr = json.loads(run('self', 'address'))
+        addr = json.loads(run('self', 'create', 'address'))
         bob = settle('Bob')
         letter = (addr['address'] + '\nwinter').encode()
         run('self', 'send', body=letter)
         self.home = alice
-        item, = json.loads(run('self', 'inbox'))
+        item, = json.loads(run('self', 'list', 'letters'))
         self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'winter')
         self.assertIsNone(json.loads(run('self', 'plan'))['clock'])
         run('init')
@@ -483,7 +483,7 @@ class Local:
         self.assertEqual(view['project'], 'sea')
         self.assertTrue(view['paused'] and view['plan']['sleep'])
         self.assertEqual(json.loads(run('request')), 'Where is the library?')
-        self.assertEqual(json.loads(run('self', 'inbox')), [item])
+        self.assertEqual(json.loads(run('self', 'list', 'letters')), [item])
         alice.rename(self.root / 'moved')
         settle('Alice')
         self.home = bob
@@ -495,7 +495,7 @@ class Local:
         root = home / 'resident'
         with pi_web(root) as (web, calls):
             web.sessions = [dict(id='test', cwd=str(home))]
-            code = json.loads(run('sessions'))[0]['code']
+            code = json.loads(run('list', 'sessions'))[0]['code']
             calls.clear()
             run('self', 'project', 'sea')
             path = root / 'resident.toml'
@@ -530,7 +530,7 @@ class Local:
     def test_voluntary_return_address(self):
         run = self.cli
         alice = self.settle('Alice', 'post=true\n')
-        first, other = [json.loads(run('self', 'address')) for _ in range(2)]
+        first, other = [json.loads(run('self', 'create', 'address')) for _ in range(2)]
         self.assertNotEqual(first, other)
         letter = (first['address'] + '\nfirst snow').encode()
         bob = self.settle('Bob', 'post=true\n')
@@ -538,9 +538,9 @@ class Local:
         with pi_web(alice / 'resident') as (_, calls):
             run('self', 'send', body=letter)
             run('self', 'close', first['handle'], success=False)
-            self.assertEqual(json.loads(run('self', 'inbox')), [])
+            self.assertEqual(json.loads(run('self', 'list', 'letters')), [])
             self.home = alice
-            item, = json.loads(run('self', 'inbox'))
+            item, = json.loads(run('self', 'list', 'letters'))
             self.assertNotIn('snow', str(item))
             self.assertEqual(item, {'letter': '⟬N3⟭', 'handle': first['handle']})
             self.assertEqual(first['handle'], '⟬A1⟭')
@@ -548,7 +548,7 @@ class Local:
             run('self', 'read', '⟬N1⟭', success=False)
             run('self', 'close', first['handle'])
             self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'first snow')
-            self.assertEqual(json.loads(run('self', 'addresses')), [other['handle']])
+            self.assertEqual(json.loads(run('self', 'list', 'addresses')), [other['handle']])
             self.home = bob
             cfg = alice / 'resident/resident.toml'
             run('self', 'send', body=letter, success=False)
@@ -560,11 +560,11 @@ class Local:
     def test_choice_not_a_grant(self):
         run = self.cli
         home = self.settle('Alice', f'[projects]\nsea="{self.project}"\n')
-        run('self', 'address', success=False)
+        run('self', 'create', 'address', success=False)
         run('self', 'plan', '--on', 'unlisted', success=False)
         run('self', 'project', self.project, success=False)
         run('self', 'request', body=b'Could Birch settle here?')
-        self.assertEqual(run('residents'), b'Alice')
+        self.assertEqual(run('list', 'residents'), b'Alice')
         self.assertEqual(json.loads(run('request')), 'Could Birch settle here?')
         guest = Path(run('settle', 'Birch').decode())
         self.home = guest
@@ -593,7 +593,7 @@ class Local:
     def test_settle_and_meet_again(self):
         run = self.cli
         base = self.root / '.habitat'
-        self.assertEqual(run('residents'), b'')
+        self.assertEqual(run('list', 'residents'), b'')
         self.assertFalse(base.exists())
         self.env.update(YONDER_HOME='/unavailable', HABITAT_HOME='/unavailable', YONDER_DELIVERY='stale')
         alice = base / '白桦'
@@ -609,7 +609,7 @@ class Local:
         letter.write_text('给明天的我')
         run('settle', '白桦', success=False)
         run('settle', 'Bob 🌙')
-        self.assertEqual(run('residents').decode().splitlines(), ['Bob 🌙', '白桦'])
+        self.assertEqual(run('list', 'residents').decode().splitlines(), ['Bob 🌙', '白桦'])
         with pi_web(private) as (web, calls):
             web.turn = []  # Wait only for acceptance; the visitor continues in the web UI.
             for where, args, code in [(self.project, ('--workspace', self.project), '⟬T1⟭'), (alice, (), '⟬T2⟭')]:
@@ -638,7 +638,7 @@ class Local:
             run('visit', 'Bob', success=False)
             run('visit', 'Alice', '--workspace', base / 'Bob', success=False)
             home.chmod(0o755)
-            self.assertEqual(run('residents'), b'')
+            self.assertEqual(run('list', 'residents'), b'')
             run('visit', 'Alice', success=False)
             self.assertFalse(calls)
 
@@ -657,7 +657,7 @@ class Local:
                 self.assertFalse(calls)
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
             web.sessions = [dict(id='manual', cwd=str(home))]
-            code = json.loads(run('sessions'))[0]['code']
+            code = json.loads(run('list', 'sessions'))[0]['code']
             self.assertEqual(run('visit', 'Alice', '--session', code, body=b'hello', success=False), b'backend_busy')
             # An unrelated active session must not prevent creating another.
             web.acceptance = {'success': True}  # Ambiguous; don't resubmit or guess success.

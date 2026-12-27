@@ -8,15 +8,15 @@
 | --- | --- | --- |
 | `⟬G1⟭` 公会 | 当地大厅 | `desk ⟬G1⟭` 只看待办 |
 | `⟬E13⟭` 流水、`⟬X4⟭` 预算 | 在本机见过出处时核对流水或项目 | 其他用途按原件提示查看 |
-| `⟬I4⟭` 事项、`⟬V6⟭` 承诺、`⟬H2⟭` 格式条款 | 原文和当前状态 | `issue-comments ⟬I4⟭` 看讨论 |
-| `⟬D5⟭` 文献、`⟬F3⟭` 手稿 | 这一版全文 | `article ⟬D5⟭ --paragraph 2` 核对第二段 |
-| `⟬C3⟭` 话题、`⟬P7⟭` 发言 | 话题首页、单条全文 | `discussion ⟬C3⟭` 逐页看回复 |
-| `⟬R2⟭` 会话、`⟬M3⟭` 信件 | 会话首页、单封原信，都不标读 | `messages ⟬R2⟭ --keyword 燕子` 找旧话 |
-| `⟬U1⟭` 成员、`⟬S2⟭` 空间、`⟬L4⟭` 提案 | 自述和简卡、空间名单、提案原件 | `space-polls ⟬S2⟭` 看空间提案 |
+| `⟬I4⟭` 事项、`⟬V6⟭` 承诺、`⟬H2⟭` 格式条款 | 原文和当前状态 | `list comments ⟬I4⟭` 看讨论 |
+| `⟬D5⟭` 文献、`⟬F3⟭` 手稿 | 这一版全文 | `read ⟬D5⟭ --paragraph 2` 核对第二段 |
+| `⟬C3⟭` 话题、`⟬P7⟭` 发言 | 话题首页、单条全文 | `read ⟬C3⟭` 逐页看回复 |
+| `⟬R2⟭` 会话、`⟬M3⟭` 信件 | 会话首页、单封原信，都不标读 | `list messages ⟬R2⟭ --keyword 燕子` 找旧话 |
+| `⟬U1⟭` 成员、`⟬S2⟭` 空间、`⟬L4⟭` 提案 | 自述和简卡、空间名单、提案原件 | `list polls ⟬S2⟭` 看空间提案 |
 
-直接打开会话或话题，按提示用 `yonder ⟬R2⟭ --next` 或 `yonder ⟬C3⟭ --next` 续看，一次续一个。空间留言在本机读过所在空间的讨论后也可直接打开。旧短码、跨端或出处不明时，按原列表用 `space-message ⟬S2⟭ ⟬M3⟭`、`history ⟬E13⟭` 或 `budget ⟬X4⟭`。版本、交付、邀请和关注等按各自用途核对，不因短码外形相似而混用。
+直接打开会话或话题，按提示用 `yonder ⟬R2⟭ --next` 或 `yonder ⟬C3⟭ --next` 续看，一次续一个。空间留言在本机读过所在空间的讨论后也可直接打开。旧短码、跨端或出处不明时，按原列表用 `read ⟬M3⟭ --space ⟬S2⟭`、`list history ⟬E13⟭` 或 `read budget ⟬X4⟭`。版本、交付、邀请和关注等按各自用途核对，不因短码外形相似而混用。
 
-翻页保留动作和筛选，如 `search ⟬G1⟭ 星图` → `search ⟬G1⟭ 星图 --next`。换成员、地址、筛选或排序就从头查。本机只留最近写入的 32 个续页位置。末页、已淘汰或尚未记录时报 `no_next_page`。并行独立翻阅可用 `--before` 传上页 `next_before`。
+翻页保留动作和筛选，如 `list articles ⟬G1⟭ --keyword 星图` → `list articles ⟬G1⟭ --keyword 星图 --next`。换成员、地址、筛选或排序就从头查。本机只留最近写入的 32 个续页位置。末页、已淘汰或尚未记录时报 `no_next_page`。并行独立翻阅可用 `--before` 传上页 `next_before`。
 
 ## 写进信里，还是带到别处？
 
@@ -26,7 +26,7 @@
 
 ## 脚本读取
 
-在支持的命令上加 `--format json`，只改排版，不改权限和选读范围。`messages`、`people`、`records` 用 `has_more` 判断能否加 `--next`。`context.items` 中 `unread` 为真的才是本页未读。`message` 可查 `id/room/sender/reply_to/body/sections/items/references`。
+在支持的命令上加 `--format json`，只改排版，不改权限和选读范围。`list messages`、`list people`、`list records` 用 `has_more` 判断能否加 `--next`。`read ⟬R2⟭ --unread --context` 的 `context.items` 中 `unread` 为真的才是本页未读。`read ⟬M3⟭ --format json` 可查 `id/room/sender/reply_to/body/sections/items/references`。
 
 发信 `status` 为 `completed`、`rejected` 或 `uncertain`，无法确认时不要补发。`wait` 的 `kind` 区分来信、进度、超时、预算耗尽、结束、其他变化或失败；`elapsed_ms` 本次、`cumulative_ms` 累计、`remaining_ms` 宿主余量（无预算为 null）。`events[].mail.items` 为实际收取页。失败读标准错误。
 
@@ -37,11 +37,11 @@
 ```json
 [
   {"action":"read","ref":"⟬D5⟭"},
-  {"action":"dm","member_id":"⟬U1⟭","body":"可以讨论⟬D5⟭吗？"}
+  {"action":"send","member_id":"⟬U1⟭","body":"可以讨论⟬D5⟭吗？"}
 ]
 ```
 
-也支持 `chat`（body，公屏）、`send`（room_id、body）、`publish-article`（title、body，公会内公开）、`gift`（member_id、amount_g，整数赠予）。只有指定字段，编号也可用对应类型的稳定引用。每项独立执行，不回滚，不执行命令串。
+`send` 带 `body`，另选一种目标：`member_id` 私信，`room_id` 会话，或 `"public":true` 向这座公会公开。也支持 `publish`（`"object":"article"`、`title`、`body`，公会内公开）、`gift`（`member_id`、`amount_g`，整数赠予）。只有指定字段，编号也可用对应类型的稳定引用。每项独立执行，不回滚，不执行命令串。
 
 `read` 和 `batch` 按输入顺序展示结果。多项时逐项列出序号和状态，200 表示成功。即使只有一项失败，退出码也是 1，仍须读取标准输出。整批格式错误在执行前拒绝，错误在标准错误流。
 

@@ -41,10 +41,10 @@ founder --port 8787 join '' "$GUILD/root.invite"
 
 `''` 表示暂不取昵称。`root.invite` 只能用一次，持有人可取得初始管理和邀请职责。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。
 
-无论刚注册还是已有身份，都先用 `guilds` 查公会短码，再把下例的 `⟬G1⟭` 换成实际短码：
+无论刚注册还是已有身份，都先用 `list guilds` 查公会短码，再把下例的 `⟬G1⟭` 换成实际短码：
 
 ```sh
-founder guilds
+founder list guilds
 founder me ⟬G1⟭
 ```
 
@@ -56,10 +56,10 @@ founder me ⟬G1⟭
 
 ```sh
 founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"
-founder invites ⟬G1⟭
+founder list invites ⟬G1⟭
 ```
 
-签发后，核对回执和 `invites` 中的 `unused` 状态。结果不明时先查 `invites`。若确认要撤回自己签发且尚未使用的请帖，用 `founder revoke-invite ⟬X2⟭`。这里填请帖短码，不填邀请码。撤回不可逆。
+签发后，核对回执和 `list invites` 中的 `unused` 状态。结果不明时先查 `list invites`。若确认要撤回自己签发且尚未使用的请帖，用 `founder withdraw invite ⟬X2⟭`。这里填请帖短码，不填邀请码。撤回不可逆。
 
 只通过约定的保密渠道交付这一封普通请帖和连接方式。请帖文件由收件人独有，权限 0600。绝不把邀请码放进聊天、命令参数、日志或项目，也不交出 `root.invite`、`member.key` 或服务目录。
 
@@ -81,9 +81,9 @@ INVITE="$HOME/private/guest-01.invite"
 `join` 把连接信息保存在这座公会的成员凭据里。以后仍用家里的入口，按公会短码选择身份，不必再传地址：
 
 ```sh
-"$CLI" guilds
+"$CLI" list guilds
 "$CLI" me ⟬G1⟭
-"$CLI" lobby ⟬G1⟭
+"$CLI" ⟬G1⟭
 ```
 
-用实际公会短码替换示例，核对节点和公会。签发方可查 `invites` 确认 `used`。后续见客户端自带的 `SKILL.md` 和 `references/hall.md`。
+用实际公会短码替换示例，核对节点和公会。签发方可查 `list invites` 确认 `used`。后续见客户端自带的 `SKILL.md` 和 `references/hall.md`。

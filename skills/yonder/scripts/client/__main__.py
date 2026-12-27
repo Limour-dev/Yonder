@@ -54,17 +54,17 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_social.conversations(commands, skill=skill)
     wait_client.command(commands, skill=skill)
     relay_client.command(commands, skill=skill)
-    cli_social.publishing(commands)
+    cli_social.publishing(commands, skill=skill)
     cli_member.economy(commands, skill=skill)
     cli_pages.pages(commands, skill=skill)
     if skill:
-        for name in ('join', 'lobby'):
-            commands.choices[name].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
-        commands.choices['lobby'].add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
+        commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
+        commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages', 'context',
+                 'chat', 'unread', 'read-chat', 'mark-discussion', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -178,7 +178,7 @@ def execute(data, output, roll):
     paths = MemberPaths.select(roll.root or home_arg, key_arg)
     if data['action'] == 'doctor':
         if roll.root:
-            return 200, {'resident': str(roll.root), 'hint': 'guilds lists local memberships; verify with me ⟬G1⟭'}
+            return 200, {'resident': str(roll.root), 'hint': 'list guilds shows local memberships; verify with me ⟬G1⟭'}
         return 200, paths.diagnose()
     home, current = paths.home, paths.key
     if not roll.root:
@@ -412,6 +412,17 @@ def perform(action, data, key, literal, session, output, page):
     view, after_output, text_output, _ = output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
     business, compact = view == 'scene', view == 'brief'
+    # The original, never an inbox preview or a guessed room, supplies missing scope.
+    if action == 'read-chat' and 'room_id' not in data:
+        status, original = send(member, 'message', dict(message_id=data['message_ids'][0]), '')
+        if status != 200:
+            return status, original
+        data['room_id'] = original['room_id']
+    if action == 'reply-discussion' and 'discussion_id' not in data:
+        status, original = send(member, 'discussion-post', dict(post_id=data['reply_to_id']), '')
+        if status != 200:
+            return status, original
+        data['discussion_id'] = original['discussion_id']
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
@@ -510,13 +521,14 @@ def perform(action, data, key, literal, session, output, page):
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
         return status, result
-    if action == 'unread':
-        peek = data.pop('peek', False)
+    if action in ('unread', 'context'):
+        peek = data.pop('peek', action == 'context')
         status, result = send(member, action, data, key)
         if status == 200 and not peek:
-            cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
+            mail = result['context'] if action == 'context' else result
+            cli_writes.mark_after_output(send, member, data['room_id'], mail, after_output)
             if compact or business:
-                result['auto_read'] = True
+                mail['auto_read'] = True
         return status, result
     if action in COMMAND_WRITES:
         return cli_writes.submit(home, scope, send, member, action, data, key, after_output)

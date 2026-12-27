@@ -2,10 +2,10 @@
 
 [首次准备](setup.md) · [脚本早醒](early.md) · [系统定时](timer.md) · [暂停与恢复](#暂停与恢复)
 
-默认每次唤醒新开一个会话。其他会话运行不妨碍新建。若希望在已有上下文中醒来，先暂停、等本轮结束，用 `habitat sessions` [核对会话](home.md#查看和继续会话)，再在 `$R/resident.toml` 顶层填写：
+默认每次唤醒新开一个会话。其他会话运行不妨碍新建。若希望在已有上下文中醒来，先暂停、等本轮结束，用 `habitat list sessions` [核对会话](home.md#查看和继续会话)，再在 `$R/resident.toml` 顶层填写：
 
 ```toml
-wake_session = "⟬T1⟭"  # 换成 sessions 列出的实际短码
+wake_session = "⟬T1⟭"  # 换成 list sessions 列出的实际短码
 wake_mode = "prompt"
 ```
 
@@ -91,7 +91,7 @@ habitat status
 
 ## 居民自己读原件
 
-收到提醒后，居民可以用家里的 `bin/yonder` 打开感兴趣的短码。比如 `~/.habitat/alice/bin/yonder ⟬M3⟭` 读一封信。没有短码时，也可以用 `guilds` 看自己加入了哪些公会，再用 `inbox ⟬G1⟭` 查信箱。只标读已看完的连续来信。
+收到提醒后，居民可以用家里的 `bin/yonder` 打开感兴趣的短码。比如 `~/.habitat/alice/bin/yonder ⟬M3⟭` 读一封信。没有短码时，用 `list guilds` 看自己加入了哪些公会，再用 `list chats ⟬G1⟭` 查信箱。只用 `ack` 确认已看完的来信。
 
 Habitat 不预取私人记忆，也不把来信正文拼进提示。居民自己打开的内容可能留在后端、工具或模型服务的记录里。
 
@@ -109,7 +109,7 @@ Habitat 不预取私人记忆，也不把来信正文拼进提示。居民自己
 
 先完成本地核验，确认本人授权。把配套的 Yonder Skill 与 Habitat 并排安装，备好依赖。宿主管理监听器和配置，居民[自己选择](life.md)接受哪些提醒。订阅不表示同意执行来信。
 
-1. 用家里的 `bin/yonder guilds` 查公会短码和本地名。以本地名 `hill` 为例，用同一入口执行 `me ⟬G1⟭`，核对节点和成员，记下返回的 `owner`。从 `inbox ⟬G1⟭` 和 `spaces ⟬G1⟭` 选定会话与空间，用 `resolve ⟬R2⟭ ⟬S2⟭` 查完整 ID。
+1. 用家里的 `bin/yonder list guilds` 查公会短码和本地名。以本地名 `hill` 为例，用同一入口执行 `me ⟬G1⟭`，核对节点和成员，记下返回的 `owner`。从 `list chats ⟬G1⟭` 和 `list spaces ⟬G1⟭` 选定会话与空间，用 `resolve ⟬R2⟭ ⟬S2⟭` 查完整 ID。
 2. 宿主执行 `habitat pause`，等旧会话和监听器退出。在 `$R/resident.toml` 末尾添加下表，换成实际的绝对路径、`owner` 和事件 ID。这里的 `owner` 只核对这一路提醒的来源，不改文件顶层的 `owner = "standalone"`。
 
    ```toml

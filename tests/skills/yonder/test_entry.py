@@ -22,8 +22,8 @@ class Entries(SerialClientCase):
         self.assertEqual(call(*installer, alice), str(tool))
         call(*installer, alice, success=False)
         call(tool, '--port', self.port, 'join', 'Alice', self.guild / 'root.invite', '--as', 'sea')
-        guild = call(tool, 'guilds').split()[0]
-        call(tool, 'memory-keygen', guild)
+        guild = call(tool, 'list', 'guilds').split()[0]
+        call(tool, 'create', 'memory-key', guild)
         call(tool, 'invite', guild, 'guest')
         self.assertTrue((work / 'guest').is_file())
         self.assertTrue((alice / 'yonder/guilds/sea/memory.key').is_file())
@@ -31,16 +31,16 @@ class Entries(SerialClientCase):
         automation = './.yonder/bin/yonder'
         env = dict(HOME=str(self.root), YONDER_HOME=str(alice / 'yonder'), YONDER_PORT='invalid')
         call(automation, '--port', self.port, 'join', 'Bot', 'guest', env=env)
-        code = call(automation, 'guilds', env=env).split()[0]
+        code = call(automation, 'list', 'guilds', env=env).split()[0]
         self.assertIn('Bot', call(automation, 'me', code, env=env))
         moved = alice.rename(self.root / 'moved')
         tool = moved / 'bin/yonder'
         for cwd in (work, self.root):
             self.assertIn('Alice', call(tool, 'me', guild, cwd=cwd, env=env))
         for flag in ('--home', '--key', '--resident'):
-            call(tool, flag, work / '.yonder', 'guilds', success=False)
+            call(tool, flag, work / '.yonder', 'list', 'guilds', success=False)
         (moved / 'yonder').rename(moved / 'away')
-        call(tool, 'guilds', env=env, success=False)
+        call(tool, 'list', 'guilds', env=env, success=False)
         self.assertFalse((moved / 'yonder').exists())
 
     def test_never_install_through_a_link(self):

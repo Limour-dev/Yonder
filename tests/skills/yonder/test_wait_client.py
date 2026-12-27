@@ -224,7 +224,7 @@ class Waiting(SerialClientCase):
         return [sys.executable, '-I', '-B', SCRIPTS / 'run.py', '--home', self.root / 'B', *args]
 
     def test_skill_guides_async_contact_through_a_quiet_poll(self):
-        sent = subprocess.check_output(self.skill('dm', self.C), input=b'Can you help?', cwd=self.root).decode()
+        sent = subprocess.check_output(self.skill('send', self.cli('C', '--brief', 'me')['member_id']), input=b'Can you help?', cwd=self.root).decode()
         code = sent.split('wait ')[1].split()[0]
         self.assertRegex(code, r'^⟬R\d+⟭$')
         self.assertNotIn('--timeout 180', sent)
@@ -251,7 +251,7 @@ class Waiting(SerialClientCase):
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
 
     def test_wait_reads_backlog_in_whole_pages_and_never_marks_the_tail(self):
-        batch = [dict(action='dm', member_id=self.B, body=f'{i}: ' + 'p' * 1000) for i in range(20)]
+        batch = [dict(action='send', member_id=self.B, body=f'{i}: ' + 'p' * 1000) for i in range(20)]
         sent = self.cli('C', 'batch', body=json.dumps(batch).encode())
         ids = [row['result']['message_id'] for row in sent['items']]
         ids.append(self.cli('C', 'dm', self.B, body=b'tail')['message_id'])
@@ -323,7 +323,7 @@ class Waiting(SerialClientCase):
     def test_skill_returns_whole_group_message_and_batch_preserves_originals(self):
         group = self.cli('C', 'group', 'table', self.B, self.cli('A', 'me')['member_id'])['room_id']
         body = 'x' * 65534 + '原话🌏\r\n' + 'y' * 34000 + 'ending'
-        batch = [dict(action='chat', body='公' * 1001), dict(action='send', room_id=group, body=body)]
+        batch = [dict(action='send', public=True, body='公' * 1001), dict(action='send', room_id=group, body=body)]
         public, sent = self.cli('C', 'batch', body=json.dumps(batch).encode())['items']
         message, = self.cli('B', 'messages')['items']
         self.assertEqual((message['message_id'], message['body']), (public['result']['message_id'], batch[0]['body']))

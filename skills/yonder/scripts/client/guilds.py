@@ -75,7 +75,7 @@ class Roll:
             db.execute('INSERT OR IGNORE INTO stays(name,endpoint) VALUES (?,?)', (name, endpoint))
             row = db.execute('SELECT member FROM stays WHERE name=? AND endpoint=?', (name, endpoint)).fetchone()
             if not row or row[0] is not None:
-                raise StateConflict('name or endpoint already used; check guilds before joining')
+                raise StateConflict('name or endpoint already used; check list guilds before joining')
         (self.root / 'guilds').mkdir(mode=0o700, exist_ok=True)
 
     def record(self, name, reply):
@@ -87,7 +87,7 @@ class Roll:
             changed = db.execute('''UPDATE OR IGNORE stays SET node=?,guild=?,member=?
                                     WHERE name=? AND member IS NULL''', (node, guild, member, name))
             if not changed.rowcount:
-                raise StateConflict('membership already recorded; check guilds, do not rejoin')
+                raise StateConflict('membership already recorded; check list guilds, do not rejoin')
 
     def registration(self, pair):
         with self.database() as db:

@@ -27,7 +27,7 @@ class Writes(SkillCase):
 
     def test_board_pages_are_explicit(self):
         for count in ('6', '20'):
-            self.skill('A', 'issues', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
+            self.skill('A', 'list', 'issues', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
             self.cli('A', '--brief', 'issues', '--limit', count)
 
     def invoke(self, *args, body=b'', after_output=None):
@@ -72,7 +72,7 @@ class Writes(SkillCase):
 
         body = b'one complete letter\n' * 10000
         with patch.object(client_rpc, 'request', side_effect=disconnect):
-            receipt = self.skill('A', 'dm', self.b, body=body)
+            receipt = self.skill('A', 'send', self.cli('B', '--brief', 'me')['member_id'], body=body)
         self.assertIn('已发送', receipt)
         first, second = sent
         self.assertEqual(first, second)
@@ -100,16 +100,20 @@ class Writes(SkillCase):
         self.assertIn('请勿重复插话', error['hint'])
 
     def test_unconfirmed_mail_stops_without_suggesting_a_resend(self):
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        check = client_rpc.request
         def refuse(port, member, action, *args, **kwargs):
+            if action == 'me':
+                return check(port, member, action, *args, **kwargs)
             if action == 'mail-window':
                 return 200, dict(member_id=self.a, guild_id=self.a, mail_epoch='a' * 64)
             return 408, dict(error='timeout', recovery='retry', outcome='unknown')
 
         with patch.object(client_rpc, 'request', side_effect=refuse) as request:
             reply = self.skill_command('--home', self.root / 'A', '--port', self.port,
-                                       'dm', self.b, '--format', 'json', body=b'hello')
+                                       'send', peer, '--format', 'json', body=b'hello')
         self.assertNotEqual(reply.returncode, 0)
-        self.assertEqual(request.call_count, 3)
+        self.assertEqual(sum(c.args[2] != 'me' for c in request.call_args_list), 3)
         error = json.loads(reply.stderr)
         self.assertEqual(error['status'], 'uncertain')
         self.assertEqual(set(error), {'status', 'error', 'hint'})
@@ -285,9 +289,9 @@ class Writes(SkillCase):
         start, middle, tip = page['path_draft_ids']
         self.assertEqual((start, tip), (page['common_draft_id'], left))
         self.assertEqual(page['compare_path_draft_ids'], [start, right])
-        scene = self.skill('B', *compare)
+        scene = self.skill('B', *compare[1:])
         self.assertIn(f'{start} → {middle} → {left}', scene)
-        self.assertIn(f'draft {right} --compare-with {start}', scene)
+        self.assertIn(f'read {right} --compare-with {start}', scene)
         self.assertIn('-____\n+[Lin]', self.cli('B', 'draft', middle, '--compare-with', start, '--paragraph', '2')['diff'])
         self.assertIn('-[Lin]\n+Lin', self.cli('B', 'draft', left, '--compare-with', middle)['diff'])
         def descendants():
@@ -296,7 +300,7 @@ class Writes(SkillCase):
         self.assertEqual(descendants(), works[::-1])
         self.cli('A', 'draft-access', guess, '--space-only')
         self.assertEqual(descendants(), works[1:])
-        scene = self.skill('B', *compare)
+        scene = self.skill('B', *compare[1:])
         self.assertNotIn(middle, scene)
         self.assertIn('不能据此断定两稿独立', scene)
 
@@ -307,7 +311,7 @@ class Writes(SkillCase):
         # A newcomer knows the question, not the answer, author, workspace or ID.
         hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: ?')['items']
         base = hit['draft_id']
-        self.assertIn(f'draft {base} --paragraph 2', self.skill('B', 'drafts', self.cli('B', 'guilds')['guilds'][0], '--keyword', 'watch: ?'))
+        self.assertIn(f'read {base} --paragraph 2', self.skill('B', 'list', 'drafts', self.cli('B', 'guilds')['guilds'][0], '--keyword', 'watch: ?'))
         branch, = self.cli('B', '--brief', 'drafts', '--from', base)['items']
         later = branch['draft_id']
         diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
@@ -319,9 +323,9 @@ class Writes(SkillCase):
         # A different reader has only the original draft, not the continuation or article.
         start = self.cli('C', '--brief', 'draft', first)['draft_id']
         guild = self.cli('C', 'guilds')['guilds'][0]
-        self.assertIn(f'search {guild} --from-draft {start}', self.skill('C', 'draft', start))
+        self.assertIn(f'list articles {guild} --from-draft {start}', self.skill('C', start))
         book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
-        self.assertIn(f"article {book['article_id']} --paragraph 2", self.skill('C', 'search', guild, 'watch'))
+        self.assertIn(f"read {book['article_id']} --paragraph 2", self.skill('C', 'list', 'articles', guild, '--keyword', 'watch'))
         self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
         article = self.cli('C', 'article', book['article_id'])
         self.assertIn('Lin appears only', article['body'])
@@ -333,47 +337,47 @@ class Writes(SkillCase):
         old = self.cli('A', 'publish-article', 'Log', body=b'four days earlier')['article_id']
         self.cli('A', 'draft-access', source, '--continue', self.b)
         code = self.cli('B', '--brief', 'draft', source)['draft_id']
-        self.skill('B', 'publish-article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', code, '--paragraph', '2',
+        self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', code, '--paragraph', '2',
                    '--cite', old, '--paragraph', '1', '--from-draft', code, body=b'unresolved')
         self.stop()
         self.start(self.guild, '--resume-timers')
         reader = self.cli('A', '--brief', 'draft', source)['draft_id']
         guild = self.cli('A', 'guilds')['guilds'][0]
-        self.assertIn(f'search {guild} --from-draft {reader}', self.skill('A', 'draft', reader))
-        work, = self.cli('A', 'search', '--from-draft', reader)['items']
+        self.assertIn(f'list articles {guild} --from-draft {reader}', self.skill('A', reader))
+        work, = self.cli('A', '--brief', 'search', '--from-draft', reader)['items']
         self.assertEqual(work['title'], 'The empty line')
         ref = work['article_id']
-        self.assertIn(f'draft {reader} --paragraph 2', self.skill('A', 'article', ref))
+        self.assertIn(f'read {reader} --paragraph 2', self.skill('A', ref))
         page = self.cli('A', 'article-relations', ref)
         self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
         self.assertEqual([(r['number'], r['paragraph']) for r in page['citations']], [(1, 1)])
         # A different loopback port does not change this guild's addresses.
         self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
-        links = self.skill('B', 'work-links', self.a)
-        self.assertIn('draft ' + code, links)
-        self.assertIn('article ⟬D', links)
+        links = self.skill('B', 'list', 'work-links', self.a)
+        self.assertIn('read ' + code, links)
+        self.assertIn('read ⟬D', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
-        self.assertNotIn('手稿出处', self.skill('B', 'article-relations', ref))
-        self.assertNotIn(code, self.skill('B', 'work-links', self.a))
+        self.assertNotIn('手稿出处', self.skill('B', 'list', 'article-relations', ref))
+        self.assertNotIn(code, self.skill('B', 'list', 'work-links', self.a))
 
     def test_footnotes_from_a_second_reader(self):
         book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
         log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
         code = self.cli('B', '--brief', 'article', book)['article_id']
-        receipt = self.skill('B', 'publish-article', self.cli('B', 'guilds')['guilds'][0], 'A new reading', '--cite', log, '--relation', 'revision',
+        receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading', '--cite', log, '--relation', 'revision',
                              '--cite', code, '--paragraph', '2', '--relation', 'response', body=b'compare')
         self.assertIn('修订', receipt)
         self.assertIn(f'{code} --paragraph 2', receipt)
-        findings = self.skill('A', 'article-relations', book)
+        findings = self.skill('A', 'list', 'article-relations', book)
         self.assertIn('A new reading', findings)
         self.assertIn('[2] 回应', findings)
         self.assertNotIn('修订', findings)
         guide, = self.cli('A', 'search', 'A new reading')['items']
-        read = self.skill('A', 'article', guide['article_id'])
+        read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
         self.assertLess(read.index('Log'), read.index('Watch'))
-        self.assertIn('A new reading', self.skill('A', 'article-relations', log, '--relation', 'revision'))
-        self.assertNotIn('A new reading', self.skill('A', 'article-relations', book, '--relation', 'revision'))
+        self.assertIn('A new reading', self.skill('A', 'list', 'article-relations', log, '--relation', 'revision'))
+        self.assertNotIn('A new reading', self.skill('A', 'list', 'article-relations', book, '--relation', 'revision'))
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
@@ -385,16 +389,16 @@ class Writes(SkillCase):
 
         items = self.cli('B', '--brief', 'drafts', '--shared')['items']
         code, = [item['draft_id'] for item in items]
-        page = skill('B', 'draft', code)
+        page = skill('B', code)
         self.assertIn('仅供试读', page)
-        self.assertNotIn('write-draft', page)
+        self.assertNotIn('create draft', page)
         member = self.cli('A', '--brief', 'draft-grants', source)['items'][0]['member_id']
         self.assertTrue(member.startswith('⟬U'))
-        self.assertIn(member, skill('A', 'draft-grants', source))
-        self.assertIn('不向其他组员开放', skill('A', 'draft-grants', source))
+        self.assertIn(member, skill('A', 'list', 'grants', source))
+        self.assertIn('不向其他组员开放', skill('A', 'list', 'grants', source))
         home = self.cli('B', 'create-space', 'New')['space_id']
         self.cli('B', 'write-draft', home, '--from', code, body=b'new', error='forbidden')
-        self.assertIn('可续写', skill('A', 'draft-access', source, '--continue', member))
+        self.assertIn('可续写', skill('A', 'access', code, '--continue', member))
         child = self.cli('B', 'write-draft', home, '--from', code, body=b'new')['draft_id']
         self.cli('A', 'draft-access', source, '--revoke', member)
         self.cli('B', 'draft', code, error='not_found')
@@ -431,12 +435,12 @@ class Writes(SkillCase):
         self.assertTrue(right_code.startswith('⟬F'))
         self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
         cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
-        essay = self.cli('C', *cmd, body=b'the two endings')['draft_id']
-        scene = self.skill('C', 'draft', essay)
-        self.assertIn(f'draft {left_code} --paragraph 2', scene)
+        essay = self.cli('C', '--brief', *cmd, body=b'the two endings')['draft_id']
+        scene = self.skill('C', 'read', essay)
+        self.assertIn(f'read {left_code} --paragraph 2', scene)
         self.stop()
         self.start(self.guild, '--resume-timers')
-        backlinks = self.cli('B', 'drafts', '--citing', left)['items']
+        backlinks = self.cli('B', '--brief', 'drafts', '--citing', left)['items']
         self.assertEqual([row['draft_id'] for row in backlinks], [essay])
         links = self.cli('B', 'draft', essay)['citations']
         self.assertEqual(links, [dict(draft_id=right, paragraph=1), dict(draft_id=left, paragraph=2)])

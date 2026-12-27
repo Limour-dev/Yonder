@@ -112,13 +112,13 @@ class Trial(SkillCase):
             self.assertTrue(self.listener.is_alive())
             return
 
-        def output(command, paths, port):
+        def output(command, paths, port, *, client_home=None):
             from skills.yonder.scripts.host import query
-            return json.dumps(query(command, paths.home, port)).encode()
+            return json.dumps(query(command, client_home or paths.home, port)).encode()
 
         def on_prompt(body):
-            guild = self.skill(root, 'B', ['guilds'], '').split()[0]
-            review, = json.loads(self.skill(root, 'B', ['--full', 'promises', guild], ''))['items']
+            guild = self.skill(root, 'B', ['list', 'guilds'], '').split()[0]
+            review, = json.loads(self.skill(root, 'B', ['--full', 'list', 'promises', guild], ''))['items']
             with (Path(body['cwd']) / 'calls').open('a') as out:
                 print(json.dumps([body['message'], review['promise_id']]), file=out)
 

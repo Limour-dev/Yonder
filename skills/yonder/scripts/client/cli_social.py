@@ -23,6 +23,8 @@ class Citation(argparse.Action):
 def conversations(commands, *, skill=False):
     context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
     context.add_argument('room_id')
+    if skill:
+        context.add_argument('--ack', dest='peek', action='store_false')
     context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
                          help='inspect the next unread page after next_after_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
@@ -37,7 +39,10 @@ def conversations(commands, *, skill=False):
     nominate = commands.add_parser('offer-space', help='invite a nonmember, nominate a successor or authorize one timed invitation')
     leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')
     space_message = commands.add_parser('space-message', help='read one message from your current membership')
-    space_message.add_argument('space_id')
+    if skill:
+        space_message.add_argument('--space', dest='space_id', required=True)
+    else:
+        space_message.add_argument('space_id')
     space_message.add_argument('message_id')
     send_space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
     for command in (nominate, leave, send_space):
@@ -123,25 +128,32 @@ def conversations(commands, *, skill=False):
         command.add_argument('--ref', action='append', default=argparse.SUPPRESS,
                              help='cite a member, same-room message, article, public issue, public promise or clause')
     for command in (dm, send):
-        command.add_argument('--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
+        command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                              help='end this DM round unless new mail arrived after this reviewed message')
     message = commands.add_parser('message', help='read one message in its conversation without marking read')
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
-    object_arg(source, 'room_id', skill=skill, help='require this conversation')
+    object_arg(source, 'room_id', skill=skill, role='--room', help='require this conversation')
     incoming(source)
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
-    unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
+    if skill:
+        unread.add_argument('--ack', dest='peek', action='store_false')
+    else:
+        unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
     unread.add_argument('--after', dest='after_id', default=argparse.SUPPRESS, help='only mail after this message ID')
     for command in (unread, context):
         command.add_argument('--through', dest='through_id', default=argparse.SUPPRESS,
                              help='stop at the last_unread_id from pending-mail, inclusive')
     mark = commands.add_parser('read-chat', help='acknowledge selected incoming message IDs in any order')
-    mark.add_argument('room_id')
-    mark.add_argument('message_ids', nargs='+')
+    if skill:
+        mark.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, fields=('room_id', 'message_ids'),
+                          metavar='[⟬R2⟭] ⟬M3⟭ ...', hint='请列出同一会话中已看过的来信。')
+    else:
+        mark.add_argument('room_id')
+        mark.add_argument('message_ids', nargs='+')
 
 
 def polls(commands, *, skill):
@@ -170,7 +182,7 @@ def polls(commands, *, skill):
                           help='confirm remaining original voters see your ID, choice and reason at normal close')
 
 
-def publishing(commands):
+def publishing(commands, *, skill=False):
     publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin',
         description='Self-report only; date of publication shown. Do not list host policies, installed tools or credentials.')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
@@ -216,7 +228,10 @@ def publishing(commands):
     unread.add_argument('discussion_id')
     mark = commands.add_parser('mark-discussion', help='acknowledge my notices through a reviewed post in this topic')
     mark.add_argument('discussion_id')
-    mark.add_argument('post_id', help='pending post from discussion-unread; also confirms all earlier notices in this topic')
+    if skill:
+        mark.add_argument('--through', dest='post_id', required=True)
+    else:
+        mark.add_argument('post_id', help='pending post from discussion-unread; also confirms all earlier notices in this topic')
     notice = ('Send the entire post once on UTF-8 stdin. This post stays public to the guild '
               'even if the article is withdrawn. Reuse the same key and input only for a retry.')
     discuss = commands.add_parser('discuss', help='open a topic on a published article', description=notice,
@@ -226,8 +241,12 @@ def publishing(commands):
                          help='topic label (default: general)')
     reply = commands.add_parser('reply-discussion', help='reply to a visible post in this topic', description=notice,
                                 allow_abbrev=False)
-    reply.add_argument('discussion_id')
-    reply.add_argument('reply_to_id', help='post ID in this topic, including the opening post')
+    if skill:
+        reply.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, fields=('discussion_id', 'post_id'),
+                           metavar='[⟬C3⟭] ⟬P7⟭', hint='请指定原发言。')
+    else:
+        reply.add_argument('discussion_id')
+        reply.add_argument('reply_to_id', help='post ID in this topic, including the opening post')
     for command in (article, discuss, reply):
         command.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, metavar='N',
                              help='read or annotate paragraph N of the original article (1-based, separated by blank lines)')

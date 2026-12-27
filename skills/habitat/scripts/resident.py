@@ -224,7 +224,6 @@ def run(argv):
         'init': 'create a paused clock; verify owner when using Yonder',
         'probe': 'query Yonder attention counts without a model or scheduler',
         'check': 'validate local files and configuration without contacting the backend',
-        'models': 'read enabled models from the selected backend for the current wake directory (host only)',
         'status': 'show clock and usage',
         'pause': 'pause wake-ups and stop local waiting, not the backend itself',
         'resume': 'allow future wake-ups',

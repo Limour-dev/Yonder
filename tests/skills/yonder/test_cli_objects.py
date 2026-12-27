@@ -41,17 +41,17 @@ class Objects(SkillCase):
         self.start(other)
         try:
             with patch.object(self, 'selection', ('--resident', alice)):
-                self.assertIn('尚无', skill('guilds'))
+                self.assertIn('尚无', skill('list', 'guilds'))
                 skill('--port', previous[1], 'join', 'Alice', self.root / 'Alice', '--as', 'sea')
-                sea = skill('guilds').split()[0]
+                sea = skill('list', 'guilds').split()[0]
                 self.assertIn('Alice', skill('me', sea))
                 skill('desk', error=True)
-                skill('memory-keygen', sea)
-                skill('memory-keygen', sea, error=True)
+                skill('create', 'memory-key', sea)
+                skill('create', 'memory-key', sea, error=True)
                 skill('remember', sea, '--kind', 'wake', body=b'Private tide')
                 self.assertIn('Private tide', skill('wake', sea))
                 self.assertIn(sea, skill('recall', sea))
-                issue = re.search(r'⟬I\d+⟭', skill('post-issue', sea, 'Tide', body=b'High'))[0]
+                issue = re.search(r'⟬I\d+⟭', skill('publish', 'issue', sea, 'Tide', body=b'High'))[0]
                 # The guild accepted, but the registration reply never arrived.
                 send = client_rpc.send
 
@@ -65,28 +65,28 @@ class Objects(SkillCase):
                 join = ('--port', self.port, 'join', 'Ada', '--as', 'hill')
                 with patch.object(client_rpc, 'send', side_effect=lost):
                     skill(*join, body=(other / 'root.invite').read_bytes(), error=True)
-                self.assertNotIn('hill', skill('guilds'))
+                self.assertNotIn('hill', skill('list', 'guilds'))
                 skill(*join)  # No second invitation or key required.
-                halls = dict(line.split() for line in skill('guilds').splitlines())
+                halls = dict(line.split() for line in skill('list', 'guilds').splitlines())
                 hill, = set(halls) - {sea}
                 self.assertEqual(halls, {sea: 'sea', hill: 'hill'})
                 self.assertIn('Ada', skill('desk', hill))
                 self.assertNotIn('Private tide', skill('wake', hill))
                 self.assertIn('memory_not_enabled', skill('remember', hill, body=b'no key', error=True))
-                self.assertIn(sea, skill('people', sea, '--skills'))
-                self.assertIn(hill, skill('history', hill))
-                skill('messages', hill)
-                skill('discussions', sea)
-                skill('restrictions', hill)
-                skill('chat', hill, '--ref', issue, body=b'wrong origin', error=True)
-                self.assertNotIn('Tide', skill('issues', hill))
+                self.assertIn(sea, skill('list', 'people', sea, '--skills'))
+                self.assertIn(hill, skill('list', 'history', hill))
+                skill('list', 'messages', hill)
+                skill('list', 'discussions', sea)
+                skill('list', 'restrictions', hill)
+                skill('send', hill, '--public', '--ref', issue, body=b'wrong origin', error=True)
+                self.assertNotIn('Tide', skill('list', 'issues', hill))
                 self.assertIn('High', skill(issue))
                 skill('--port', self.port, 'join', '--as', '../bad', error=True)
                 skill('--port', self.port, 'join', '--as', 'elsewhere', error=True)
                 with patch.object(self, 'selection', ('--resident', bob)):
-                    self.assertIn('尚无', skill('guilds'))
+                    self.assertIn('尚无', skill('list', 'guilds'))
                     skill('--port', previous[1], 'join', 'Bob2', self.root / 'Bob', '--as', 'sea')
-                    self.assertIn('Bob2', skill('me', skill('guilds').split()[0]))
+                    self.assertIn('Bob2', skill('me', skill('list', 'guilds').split()[0]))
                     self.assertIn('unknown_reference', skill('resolve', issue, error=True))
                 self.assertIn('Alice', skill('me', sea))
                 # Swapping whole member directories bypasses a per-file ownership
@@ -94,10 +94,10 @@ class Objects(SkillCase):
                 (alice / 'guilds/sea').rename(alice / 'saved')
                 (bob / 'guilds/sea').rename(alice / 'guilds/sea')
                 with patch.object(client_rpc, 'send', wraps=send) as requests:
-                    self.assertIn('wrong_reference_origin', skill('chat', sea, body=b'not mine', error=True))
+                    self.assertIn('wrong_reference_origin', skill('send', sea, '--public', body=b'not mine', error=True))
                     self.assertEqual([call.args[4] for call in requests.call_args_list], ['me'])
                 with patch.object(client_rpc, 'send', side_effect=AssertionError('offline')):
-                    self.assertIn(hill, skill('guilds'))
+                    self.assertIn(hill, skill('list', 'guilds'))
         finally:
             self.stop()
             self.server, self.port = previous
@@ -197,12 +197,12 @@ class Objects(SkillCase):
             self.port = previous[1]
             first_code = self.cli('A', 'guilds')['guilds'][0]
             with patch.object(self, 'selection', ('--home', self.home)):
-                skill('post-issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
+                skill('publish', 'issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
             with self.residences(self.port, other_port) as folder:
-                halls = skill('guilds')
+                halls = skill('list', 'guilds')
                 for code in first_code, second_code:
                     self.assertIn(code, halls)
-                    self.assertIn(code, skill('lobby', code))
+                    self.assertIn(code, skill(code))
                 self.assertIn(second['member_id'], skill('me', second_code))
                 # Leave the arrival guild through the question, then reply on the original thread.
                 envelope = skill('desk', second_code)
@@ -213,34 +213,34 @@ class Objects(SkillCase):
                 question = re.search(r'⟬I\d+⟭', original)[0]
                 board = skill(question)
                 self.assertIn(f'公会 {first_code}', board)
-                self.assertIn(f'comment-issue {question}', board)
+                self.assertIn(f'send {question}', board)
                 self.assertIn('here', board)
                 skill('send', mid, body=f'I read {question}.'.encode())
                 self.assertIn(f'I read {local}.', skill(re.search(r'⟬R\d+⟭', original)[0]))
-                skill('post-issue', space, 'Private', body=b'space')
-                skill('post-issue', second_code, 'There', body=local.encode())
-                self.assertIn('Private', skill('issues', space))
-                public = skill('issues', second_code)
+                skill('publish', 'issue', space, 'Private', body=b'space')
+                skill('publish', 'issue', second_code, 'There', body=local.encode())
+                self.assertIn('Private', skill('list', 'issues', space))
+                public = skill('list', 'issues', second_code)
                 self.assertNotIn('Private', public)
                 self.assertIn('There', public)
-                self.assertNotIn('There', skill('issues', first_code))
+                self.assertNotIn('There', skill('list', 'issues', first_code))
                 issue = re.search(r'⟬I\d+⟭', public)[0]
-                self.assertIn(local, skill('issue', issue))
+                self.assertIn(local, skill(issue))
                 self.assertIn('There', skill(local, issue))
-                skill('comment-issue', issue, body=b'progress')
-                self.assertIn('progress', skill('issue-comments', issue))
-                letter = skill('dm', peer, body=local.encode())
+                skill('send', issue, body=b'progress')
+                self.assertIn('progress', skill('list', 'comments', issue))
+                letter = skill('send', peer, body=local.encode())
                 room = re.search(r'⟬R\d+⟭', letter)[0]
-                self.assertIn(room, skill('inbox', second_code))
-                self.assertNotIn(room, skill('inbox', first_code))
+                self.assertIn(room, skill('list', 'chats', second_code))
+                self.assertNotIn(room, skill('list', 'chats', first_code))
                 skill('send', room, body=b'follow up')
-                skill('context', room)
-                skill('dm', peer, '--ref', local, body=b'no', error='wrong_reference_origin')
-                skill('wallet', issue, error='wrong_reference_type')
-                skill('post-issue', local, 'Wrong', body=b'no', error='wrong_reference_type')
+                skill(room, '--unread', '--context')
+                skill('send', peer, '--ref', local, body=b'no', error='wrong_reference_origin')
+                skill('read', 'wallet', issue, error='wrong_reference_type')
+                skill('publish', 'issue', local, 'Wrong', body=b'no', error='wrong_reference_type')
                 (folder / 'C').rename(folder / 'backup')
                 (folder / 'A').rename(folder / 'C')
-                skill('comment-issue', issue, body=b'no', error='wrong_reference_origin')
+                skill('send', issue, body=b'no', error='wrong_reference_origin')
         finally:
             self.stop()
             self.server, self.port = previous
@@ -330,7 +330,7 @@ class Objects(SkillCase):
 
     def test_resume_skips_confirmed_slots_after_middle_commit(self):
         gift = dict(action='gift', member_id=self.b, amount_g=7)
-        body = json.dumps([gift, gift, dict(action='dm', member_id=self.b, body='private batch text')]).encode()
+        body = json.dumps([gift, gift, dict(action='send', member_id=self.b, body='private batch text')]).encode()
         original = client_rpc.send
         keys = []
 
@@ -356,7 +356,7 @@ class Objects(SkillCase):
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
 
     def test_skill_partial_receipts_and_strict_batch(self):
-        data = [dict(action='publish-article', title='draft', body='text'), dict(action='read', ref='⟬unknown')]
+        data = [dict(action='publish', object='article', title='draft', body='text'), dict(action='read', ref='⟬unknown')]
         for skipped in (False, True):
             reply = self.skill_command('--home', self.home, 'batch', self.cli('A', 'guilds')['guilds'][0], body=json.dumps(data).encode())
             self.assertEqual((reply.returncode, reply.stderr), (1, b''))
@@ -365,8 +365,8 @@ class Objects(SkillCase):
             self.assertEqual('未重发' in text, skipped)
             self.assertIn('unknown_reference', text)
         self.assertEqual(len(self.cli('A', 'search')['items']), 1)
-        for bad in (b'[]', b'[{"action":"chat","body":"a","body":"b"}]', b'[{"action":"batch"}]',
-                    b'[{"action":"chat","body":"send nothing"},{"action":"read","ref":"@a","home":"x"}]',
+        for bad in (b'[]', b'[{"action":"send","public":true,"body":"a","body":"b"}]', b'[{"action":"batch"}]',
+                    b'[{"action":"send","public":true,"body":"send nothing"},{"action":"read","ref":"@a","home":"x"}]',
                     b' ' * 131073):
             self.cli('A', 'batch', body=bad, error='invalid_batch')
         self.assertFalse(self.cli('B', 'messages')['items'])

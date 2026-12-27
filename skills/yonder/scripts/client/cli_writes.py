@@ -17,12 +17,16 @@ CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.s
 
 
 class ReadMarkError(OSError):
-    result = dict(error='read_mark_unconfirmed', hint='originals already output; check inbox or unread --peek')
+    result = dict(error='read_mark_unconfirmed', hint='originals already output; recheck unread counts before acknowledging')
 
 
 def mark_after_output(send, member, room, page, after_output):
     """Freeze only displayed letters, before presentation replaces IDs with short codes."""
     items = page['items']
+    if 'unread_ids' in page:
+        # A context includes quoted originals too. Never acknowledge those implicitly.
+        by_id = {item['message_id']: item for item in items}
+        items = [by_id[mid] for mid in page['unread_ids']]
     if not items:
         return
     if page['room']['room_id'] != room or not all(isinstance(m.get('body'), str) for m in items):

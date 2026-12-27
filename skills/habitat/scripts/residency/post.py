@@ -9,11 +9,12 @@ from . import references, settings, store
 
 
 def commands(actions):
-    actions.add_parser('address', help='issue an independent local address')
-    actions.add_parser('addresses', help='list open address codes, not their secrets')
+    create = actions.add_parser('create', help='issue an independent local address')
+    create.add_argument('object', choices=('address',))
+    listing = actions.add_parser('list', help='list local letters or open address codes without their secrets')
+    listing.add_argument('object', choices=('letters', 'addresses'))
     actions.add_parser('close', help='close one address').add_argument('handle', metavar='CODE')
     actions.add_parser('send', help='stdin: address on its own line, then letter')
-    actions.add_parser('inbox', help='list local letters without opening them')
     actions.add_parser('read', help='open a local letter').add_argument('letter', metavar='CODE')
 
 
@@ -50,14 +51,14 @@ def run(args, resident, home):
             handle TEXT PRIMARY KEY, digest BLOB UNIQUE, owner TEXT, home TEXT) STRICT''')
         db.execute('CREATE TABLE IF NOT EXISTS letters(id TEXT PRIMARY KEY, owner TEXT, handle TEXT, body TEXT) STRICT')
         db.execute('CREATE INDEX IF NOT EXISTS recipient ON letters(owner)')
-        if args.choice == 'address':
+        if args.choice == 'create':
             token = secrets.token_urlsafe(32)
             handle = secrets.token_hex(8)
             db.execute('INSERT INTO addresses VALUES (?,?,?,?)',
                        (handle, hashlib.sha256(token.encode()).digest(), owner, home.name))
             with references.book(root, writing=True) as book:
                 return dict(handle=references.intern(book, 'A', owner, handle), address=token)
-        if args.choice == 'addresses':
+        if args.choice == 'list' and args.object == 'addresses':
             with references.book(root, writing=True) as book:
                 return [references.intern(book, 'A', owner, h) for h, in db.execute(
                     'SELECT handle FROM addresses WHERE owner=?', (owner,))]
@@ -74,7 +75,7 @@ def run(args, resident, home):
                 raise ValueError('address unavailable')
             db.execute('INSERT INTO letters VALUES (?,?,?,?)', (secrets.token_hex(16), route[1], route[2], body))
             return 'delivered'
-        if args.choice == 'inbox':
+        if args.choice == 'list':
             with references.book(root, writing=True) as book:
                 return [dict(letter=references.intern(book, 'N', owner, i), handle=references.intern(book, 'A', owner, h))
                         for i, h in db.execute('SELECT id,handle FROM letters WHERE owner=? ORDER BY rowid', (owner,))]

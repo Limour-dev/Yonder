@@ -149,19 +149,19 @@ class HomeSignals(ResidentCLI):
         prompt = self.hear(paths, db, cfg, 'bell', speech=(room, f'See {question}'))
         for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬I'):
             self.assertNotIn(private, prompt)
-        self.assertIn(read('guilds').split()[0], prompt)
+        self.assertIn(read('list', 'guilds').split()[0], prompt)
         # Same shape of short code, different audiences. No need to visit the space first.
         note = re.search(r'空间 ⟬S\d+⟭ · 新留言 (⟬M\d+⟭)', prompt)[1]
         discussion = read(note)
         self.assertIn('Field notes', discussion)
         studio = re.search(r'空间 (⟬S\d+⟭)', discussion)[1]
-        board = re.search(r'issues ⟬S\d+⟭', read(studio))[0]
+        board = re.search(r'list issues ⟬S\d+⟭', read(studio))[0]
         empty = read(*board.split())
         self.assertIn('现在和以后加入的成员可见', empty)
-        post = re.search(r'post-issue ⟬S\d+⟭', empty)[0]
+        post = re.search(r'publish issue ⟬S\d+⟭', empty)[0]
         follow = re.search(r'⟬I\d+⟭', read(*post.split(), 'New peak?', body=b'Compare mornings'))[0]
         self.assertIn(board, read(follow))
-        self.assertNotIn('New peak?', read('issues', read('guilds').split()[0]))
+        self.assertNotIn('New peak?', read('list', 'issues', read('list', 'guilds').split()[0]))
         mid = re.search(r'新来信 (⟬M\d+⟭)', prompt)[1]
         letter = read(mid)
         self.assertIn('「Reed」', letter)
@@ -172,8 +172,8 @@ class HomeSignals(ResidentCLI):
         self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], self.voice)
         self.assertNotIn('When is', self.voice)
         self.assertIn('Which peak?', read(issue))
-        read('comment-issue', issue, body=b'At dawn.')
-        self.assertIn(issue, read('issue-comments', issue))
+        read('send', issue, body=b'At dawn.')
+        self.assertIn(issue, read('list', 'comments', issue))
         self.assertEqual(self.cli(member, 'inbox')['total_unread'], 1)
         read('send', mid, body=f'{issue} at dawn'.encode())
         answer, = self.cli('A', '--brief', 'unread', room)['items']
@@ -328,7 +328,7 @@ class MailDelivery(ResidentCase):
             def run(*args, entry=client):
                 return subprocess.run([entry, *args], env=self.env, capture_output=True, timeout=10)
 
-            guild = run('guilds').stdout.decode().split()[0]
+            guild = run('list', 'guilds').stdout.decode().split()[0]
             with subprocess.Popen(tick_cmd, env=self.env, stdout=subprocess.PIPE) as tick:
                 try:
                     self.assertTrue(web.tracked.wait(10))

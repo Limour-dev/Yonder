@@ -84,11 +84,11 @@ def history(r):
         kind = TRANSFERS.get(item['kind'], item['kind'])
         yield f"\n  {kind} {item['amount_g']} G　{changes(item)}　凭据 {item['event_id']}"
         if item.get('promise_id'):
-            yield f"    资金承诺 promise {item['promise_id']}"
+            yield f"    资金承诺 read {item['promise_id']}"
         if item.get('counterparty_id'):
             yield f"    另一方 {item['counterparty_id']}"
-    yield f"\n承诺付款 history {r['guild_id']} --payments"
-    yield '公会列表 guilds'
+    yield f"\n承诺付款 list history {r['guild_id']} --payments"
+    yield '公会列表 list guilds'
 
 
 def entries(record, indent='  '):

@@ -140,6 +140,8 @@ def structured(action, status, result):
         for key in ('items', 'quotes'):
             if key in result:
                 out[key] = [fields(item, LETTER) for item in result[key]]
+    elif action == 'unread':
+        out = mail(result)
     elif action == 'context':
         out = dict(context=mail(result['context']))
     elif action in ('me', 'wake'):
@@ -192,7 +194,7 @@ def transport_error(action, connection, reason):
              'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
              'gateway': 'gateway failure; retry later, do not reset',
              'tls': 'check the guild hostname, certificate and trusted CAs'}
-    retry = '; retry same key/input' if action in COMMAND_WRITES else f'; retry {action} with the same arguments'
+    retry = '; retry same key/input' if action in COMMAND_WRITES else '; retry with the same arguments'
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 

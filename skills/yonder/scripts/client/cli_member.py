@@ -48,9 +48,10 @@ def membership(commands, *, skill):
     lobby.add_argument('--issue-limit', type=int, default=argparse.SUPPRESS, help='number of notices; 0 skips the board')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
                        help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
-    lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
-                       help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
-    lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
+    if not skill:
+        lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
+                           help='if no member file exists, join first using a single-use code on stdin (optional nickname)')
+        lobby.add_argument('--invite-file', type=Path, help='with --join, read a private invitation file instead of stdin')
 
 
 def economy(commands, *, skill=False):

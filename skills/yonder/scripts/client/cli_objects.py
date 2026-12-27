@@ -10,11 +10,10 @@ from .secret_files import read_input
 
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
-read ref; chat body; dm member_id body; send room_id body; gift member_id amount_g;
-publish-article title body (guild only). Independent, not atomic. Partial failure:
+read ref; send member_id/room_id/public body; gift member_id amount_g;
+publish article title body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
-FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send': {'room_id', 'body'},
-          'gift': {'member_id', 'amount_g'}, 'publish-article': {'title', 'body'}}
+FIELDS = {'read': {'ref'}, 'gift': {'member_id', 'amount_g'}, 'publish': {'object', 'title', 'body'}}
 READERS = {
     'G': ('lobby', None), 'E': ('history', 'event_id'), 'X': ('budget', 'budget_id'),
     'M': ('message', 'message_id'),
@@ -36,11 +35,29 @@ def parse(raw):
         for item in items:
             if not isinstance(item, dict) or not isinstance(item.get('action'), str):
                 raise ValueError
+            if item['action'] == 'send':
+                targets = item.keys() - {'action', 'body'}
+                if targets not in ({'member_id'}, {'room_id'}, {'public'}) or not isinstance(item.get('body'), str):
+                    raise ValueError
+                target, = targets
+                if target == 'public':
+                    if item.pop(target) is not True:
+                        raise ValueError
+                    item['action'] = 'chat'
+                elif not isinstance(item[target], str):
+                    raise ValueError
+                elif target == 'member_id':
+                    item['action'] = 'dm'
+                continue
             fields = FIELDS.get(item['action'])
             if not fields or item.keys() != fields | {'action'}:
                 raise ValueError
             if any(type(item[k]) is not (int if k == 'amount_g' else str) for k in fields):
                 raise ValueError
+            if item['action'] == 'publish':
+                if item.pop('object') != 'article':
+                    raise ValueError
+                item['action'] = 'publish-article'
         encode(items)  # Reject unpaired surrogates before dispatching anything.
         return items
     except (ValueError, RecursionError):
@@ -50,10 +67,10 @@ def parse(raw):
 PAGED = {'messages', 'discussion', 'history', 'budget'}
 # Only evidence from a structured reply, never from prose. Keep these hints
 # private to a membership; the shared address book knows nothing of its rooms.
-ROLES = {'invite_id': '请从 invites 查请帖。', 'offer_id': '请从 space-offers 或空间名单核对邀请。',
-         'watch_id': '请从 discussion-watches 核对关注。', 'ruling_id': '用 restrictions 加裁定短码核对。',
+ROLES = {'invite_id': '请从 list invites 查请帖。', 'offer_id': '请从 list offers 或空间名单核对邀请。',
+         'watch_id': '请从 list watches 核对关注。', 'ruling_id': '用 list restrictions 加裁定短码核对。',
          'revision_id': '请从事项或条款原件核对版本。', 'delivery_id': '请从承诺原件核对交付。',
-         'credential_id': '请用 me 的 --account 核对凭证。', 'record_id': '请从 records 核对履历。'}
+         'credential_id': '请用 me 的 --account 核对凭证。', 'record_id': '请从 list records 核对履历。'}
 
 
 def observe(home, scope, action, result, after_output, view):
@@ -124,7 +141,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if kind == 'M' and valid_id(source):
             action, data['space_id'] = 'space-message', source
         elif kind in 'EX' and source != field:
-            return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 history，预算用 budget。'))
+            return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。'))
     if kind == 'G':
         data.update(chat_limit=2, issue_limit=3)
     if resume and action not in PAGED:
@@ -205,6 +222,12 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
             entry['result'] = refs.render(name, original, business=view == 'scene')
             if view == 'scene' and name in PAGED and original.get('next_before'):
                 entry['result']['continue_ref'] = items[entry['index']]['ref']
+    if action == 'batch':
+        for entry in result.get('items', ()):
+            if entry['action'] in ('chat', 'dm'):
+                entry['action'] = 'send'
+            elif entry['action'] == 'publish-article':
+                entry.update(action='publish', object='article')
     return status, result
 
 

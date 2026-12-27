@@ -35,7 +35,7 @@ CONFIG = '''format = 3
 owner = {owner}
 {workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
-# wake_session = "⟬T1⟭"  # copy the code from habitat sessions
+# wake_session = "⟬T1⟭"  # copy the code from habitat list sessions
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
 # interruption_limit = 12  # across guilds per five minutes, zero declines passive speech
 # For new sessions only; define [models.daily] etc. at the end (references/resident.md).
