@@ -6,17 +6,10 @@ from .cli_refs import TypedRefs, incoming, object_arg
 from .common import DISCUSSION
 
 
-class Source(argparse.Action):
+class ArticleRelation(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
-        links = vars(namespace).setdefault('sources', [])
-        if self.dest == 'draft_id':
-            links.append(dict(draft_id=values))
-        elif self.dest == 'paragraph':
-            if not links or 'draft_id' not in links[-1] or 'paragraph' in links[-1]:
-                raise argparse.ArgumentError(self, 'place once after --from-draft')
-            links[-1]['paragraph'] = values
-        else:
-            links.append(dict(source_article_id=values, relation=self.const))
+        links = vars(namespace).setdefault('relations', [])
+        links.append(dict(source_article_id=values, relation=self.const))
 
 
 def conversations(commands, *, skill=False):
@@ -74,7 +67,7 @@ def conversations(commands, *, skill=False):
                        help='continue a version open to continuation, even from another space; no text or permissions copied')
     write.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
                        help='share this version and your ID with the entire guild, not guests')
-    write.add_argument('--source-draft', dest='citations', action='append', nargs=2, metavar=('DRAFT_ID', 'PARAGRAPH'),
+    write.add_argument('--source-draft', dest='draft_sources', action='append', metavar='⟬F3:2⟭',
                        default=argparse.SUPPRESS, help='link to an exact paragraph; repeat for more sources')
     access = commands.add_parser('draft-access', allow_abbrev=False, help='change access to one version I wrote')
     access.add_argument('draft_id')
@@ -202,12 +195,10 @@ def publishing(commands, *, skill=False):
                                 allow_abbrev=False)
     share.add_argument('title')
     for flag, relation in (('--revision-of', 'revision'), ('--response-to', 'response')):
-        share.add_argument(flag, action=Source, const=relation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
+        share.add_argument(flag, action=ArticleRelation, const=relation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
                            help=f'declare a formal {relation} to a published work; repeatable')
-    share.add_argument('--from-draft', dest='draft_id', action=Source, default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                       help='link a draft you may continue; repeatable, visible only to its readers; never copies text')
-    share.add_argument('--paragraph', type=int, action=Source, default=argparse.SUPPRESS, metavar='N',
-                       help='pin the preceding --from-draft to paragraph N of that edition (1-based)')
+    share.add_argument('--from-draft', dest='draft_sources', action='append', default=argparse.SUPPRESS, metavar='⟬F3:2⟭',
+                       help='link a draft or paragraph you may continue; repeatable, visible only to its readers')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
     commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')

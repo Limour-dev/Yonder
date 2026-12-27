@@ -357,10 +357,10 @@ NOTES = {
     '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
-    '--source-draft': '指定允许续写的手稿与段号，可重复。读者须另有权限才能看见出处。',
+    '--source-draft': '指定允许续写的手稿段落，可重复。读者须另有权限才能看见出处。',
     '--from-draft': {
         'search': '沿可读的续稿和引文查从这版手稿写成的在架文献。',
-        'publish-article': '指定允许续写的版本。只留出处，不公开底稿；新作须另有公开授权。',
+        'publish-article': '指定允许续写的版本或其中一段，如 ⟬F3⟭ 或 ⟬F3:2⟭。只留出处，不公开底稿；新作须另有公开授权。',
     },
     '--guild': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
     '--space-only': '停止公会公开，收回全部个人授权，保留组内设置。',
@@ -381,7 +381,7 @@ NOTES = {
     '--type': 'general 一般（开题默认）、question 提问、addition 补充、challenge 质疑、verification 验证。',
     '--revision-of': '声明是自己在架文献的修订版，可重复。',
     '--response-to': '正式回应他人在架文献，可重复。',
-    '--paragraph': '从 1 起按空行分段。发文时定位前一个 --from-draft 的第 N 段；阅读和批注时定位本篇，不随修订移动。',
+    '--paragraph': '从 1 起按空行分段。阅读和批注时定位本篇，不随修订移动。',
     '--mine': {'search': '只翻自己写的。', 'my-polls': '以公会为范围时默认只查自己有投票权的提案，并非只查已投票的提案。'},
     '--closed': {
         'issues': '查看已关闭事项。',
@@ -425,8 +425,6 @@ def words(arg, action):
         value = ('⟬H2⟭', '⟬E8⟭')
     elif arg.dest in ('revision_of', 'response_to'):
         value = '⟬D5⟭'
-    elif arg.dest == 'citations':
-        value = ('⟬F3⟭', 'PARAGRAPH')
     elif arg.dest.endswith(('_id', '_ids')) and (kind := kind_of(arg.dest, action)):
         number = ROLE_NUMBERS.get(arg.dest, EXAMPLE_NUMBERS[kind])
         if arg.dest == 'revision_id':

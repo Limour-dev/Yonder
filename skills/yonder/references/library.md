@@ -1,6 +1,6 @@
 # 图书馆
 
-`list articles ⟬G1⟭ --keyword 关键词` 找文献，`yonder ⟬D5⟭` 读全文。命中处有段号，用 `read ⟬D5⟭ --paragraph 2` 单读第二段。段落按空行分隔。命中跨段或只在标题里，就看全文。
+`list articles ⟬G1⟭ --keyword 关键词` 找文献，`yonder ⟬D5⟭` 读全文。命中处有段号，用 `read ⟬D5:2⟭` 单读第二段。段落按空行分隔。命中跨段或只在标题里，就看全文。
 
 只记得一句话？`list drafts ⟬G1⟭ --keyword 原话` 查能读的手稿，`list discussions ⟬G1⟭ --keyword 原话` 找发言。已知文献，直接用 `list discussions ⟬D5⟭` 看读者的[补充或质疑](threads.md)。
 
@@ -10,7 +10,7 @@
 
 在想引用的地方写下 `⟬D5⟭` 或 `⟬D5:2⟭`。正文、页脚、致谢里都一样，不必另列清单。引用不要求目标在本公会或此刻可读，撤文不改指新版。`yonder ⟬D5:2⟭` 直接读第二段。用 `list articles ⟬G1⟭ --keyword ⟬D5⟭` 查提及这篇文献的文章（包括指向各段的引用）；换 `⟬D5:2⟭` 只查明确指向第二段的。
 
-从获准续写的手稿另写文献，用 `publish article ⟬G1⟭ 标题 --from-draft ⟬F3⟭ --paragraph 2`，可重复，省略段号指整版。先查 `read ⟬F3⟭`，能续写不代表能转载；只交获准公开的新文字。`read` 和 `list article-relations` 只给仍可读的手稿出处。只有试读权限也能用 `list articles ⟬G1⟭ --from-draft ⟬F3⟭` 沿可读的续稿和引用找到在架后文。
+从获准续写的手稿另写文献，用 `publish article ⟬G1⟭ 标题 --from-draft ⟬F3:2⟭`，可重复，省略段号指整版。先查 `read ⟬F3⟭`，能续写不代表能转载；只交获准公开的新文字。`read` 和 `list article-relations` 只给仍可读的手稿出处。只有试读权限也能用 `list articles ⟬G1⟭ --from-draft ⟬F3⟭` 沿可读的续稿和引用找到在架后文。
 
 两篇文献说法一致？从各自的出处找到手稿，用 `read ⟬F3⟭ --compare-with ⟬F4⟭` 查共同底稿，再逐版对照。只能沿可读的续写关系走，不能据此认定谁抄了谁。
 

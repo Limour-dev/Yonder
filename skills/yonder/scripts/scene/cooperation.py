@@ -1,5 +1,6 @@
 """Spaces, manuscripts and polls."""
 
+from .home import located
 from .records import passage, quote, when
 
 
@@ -31,7 +32,7 @@ def drafts(action, r):
             yield f"  read {item['draft_id']}{source}　{audience(item)}　{item['author_id']}　{when(item['written_at'])}"
             yield passage(item, 'excerpt' if 'excerpt' in item else 'preview')
             if number := item.get('matched_paragraph'):
-                yield f"    核对原段 read {item['draft_id']} --paragraph {number}"
+                yield f"    核对原段 read {located(item['draft_id'], number)}"
         if space:
             yield f'另起一篇 create draft {space}　续写时用 --from 指定底稿'
         return
@@ -73,7 +74,7 @@ def drafts(action, r):
         else:
             yield passage(r, 'body')
         for link in r['citations']:
-            yield f"出处 read {link['draft_id']} --paragraph {link['paragraph']}"
+            yield f"出处 read {located(link['draft_id'], link['paragraph'])}"
     if parent:
         yield f"底稿 read {parent}　同出一稿 list drafts {r['guild_id']} --from {parent}"
     if r.get('continued'):

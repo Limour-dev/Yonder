@@ -7,6 +7,7 @@ import re
 from itertools import islice
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 from .codes import ACTION
 from .store import MAX_G, Problem
@@ -16,6 +17,23 @@ FRAME = re.compile(rb'\x00\{([UDIVHMCP]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})
 WIDTH = 55
 MAX_WIDTH = WIDTH + 1 + len(str(MAX_G))
 INVALID = ('invalid_reference', 'check the object address and audience')
+
+
+class Reference(NamedTuple):
+    address: tuple[str, int, int, int]
+    paragraph: int | None
+
+    def wire(self):
+        kind, node, guild, target = self.address
+        suffix = f':{self.paragraph}' if self.paragraph else ''
+        return f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()
+
+
+def matches(ref: Reference | None, query: Reference | None):
+    # A literal U+FFFC matches only another literal. An unlocated query accepts any paragraph.
+    if ref is None or query is None:
+        return ref is query
+    return ref.address == query.address and (query.paragraph is None or ref.paragraph == query.paragraph)
 
 
 def schema(store):
@@ -42,7 +60,7 @@ def segments(chunks):
             paragraph = int(locator) if locator else None
             if not all(address) or (paragraph and (kind != b'D' or paragraph > MAX_G)):
                 raise Problem(*INVALID)
-            yield MARK, (address, paragraph)
+            yield MARK, Reference(address, paragraph)
             start = match.end()
         else:
             if start < len(raw):
@@ -58,12 +76,12 @@ def addresses(body, block):
         if '\0' in body:
             for _, ref in segments([body.encode()]):
                 if ref:
-                    yield ref[0]
+                    yield ref.address
     else:
         try:
             for _, ref in segments(iter(lambda: body.read(block), b'')):
                 if ref:
-                    yield ref[0]
+                    yield ref.address
         finally:
             body.seek(0)
 
@@ -154,11 +172,7 @@ def positions(db, event, start, raw):
         at = pos - start
         if not raw.startswith(MARK, at):
             raise Problem('storage_error', 'invalid object position', 503)
-        yield at, ((kind, node, guild, target), paragraph)
-
-
-def matches(ref, query):
-    return ref == query or bool(ref and query and query[1] is None and ref[0] == query[0])
+        yield at, Reference((kind, node, guild, target), paragraph)
 
 
 def expand(db, event, start, raw):
@@ -166,9 +180,8 @@ def expand(db, event, start, raw):
         return raw
     parts = []
     last = 0
-    for at, ((kind, node, guild, target), paragraph) in positions(db, event, start, raw):
-        suffix = f':{paragraph}' if paragraph else ''
-        parts.extend((raw[last:at], f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()))
+    for at, ref in positions(db, event, start, raw):
+        parts.extend((raw[last:at], ref.wire()))
         last = at + len(MARK)
     return b''.join((*parts, raw[last:]))
 
@@ -177,9 +190,9 @@ def search_pattern(keyword):
     """A literal object character requires the absence of an address at that byte."""
     raw = bytearray()
     targets = {}
-    for part, address in segments([keyword.encode()]):
-        if address:
-            targets[len(raw)] = address
+    for part, ref in segments([keyword.encode()]):
+        if ref:
+            targets[len(raw)] = ref
         raw.extend(part)
     checks = [(m.start(), targets.get(m.start())) for m in re.finditer(MARK, raw)]
     return raw.decode(), checks

@@ -25,19 +25,17 @@ export function sessionOrigin() {
 }
 
 let localOrigin;
-export function objectFrame(kind, id) {
-  if (!localOrigin) throw Error('请先确认当前公会。');
-  return `\0{${kind}:${localOrigin}:${id}}`;
-}
-
-// The browser uses full local IDs, not another resident's address book.
+// Full IDs in the editor are local unless a copied reference carries its origin.
+const object = /⟬⟬|⟭⟭|⟬([DUIVHCPM])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([1-9][0-9]{0,15}))?⟭|[⟬⟭\0]/g;
 export function proseInput(value) {
-  return value.replace(/⟬⟬|⟭⟭|⟬([DUIVHCP])([0-7][0-9a-f]{15}(?::[1-9][0-9]{0,15})?)⟭|[⟬⟭]/g,
-    (raw, kind, target) => {
-      if (kind) return objectFrame(kind, target);
-      if (raw.length === 2) return raw[0];
+  return value.replace(object, (raw, kind, origin, id, paragraph) => {
+    if (raw.length === 2) return raw[0];
+    if (!kind || /^0{16}$/.test(id) || (paragraph && (kind !== 'D' || Number(paragraph) > 1e15))) {
       throw Error('请核对引用的完整编号与段号。原样写出括号请双写。');
-    });
+    }
+    if (!localOrigin) throw Error('请先确认当前公会。');
+    return `\0{${kind}:${origin ?? localOrigin}:${id}${paragraph ? ':' + paragraph : ''}}`;
+  });
 }
 
 export function closeSession() {
@@ -53,7 +51,8 @@ export async function loadLobby() {
   const {node_id, guild_id} = me;
   localOrigin = `${node_id}:${guild_id}`;
   bindObjects((kind, node, guild, id, badge, paragraph) => {
-    if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网：${badge.title}`);
+    const reference = badge.title;
+    if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${reference}`);
     const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
       I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause'],
       C: ['discussion','discussion'], P: ['discussion-post','post']}[kind];
@@ -63,14 +62,14 @@ export async function loadLobby() {
       const result = await full(action, query);
       if (!result) return '原件不可用。';
       if (!badge.isConnected) return;
-      const item = result.post ?? result.items?.[0] ?? result;
+      const item = result.post ?? result.opening ?? result.items?.[0] ?? result;
       const dialog = document.createElement('dialog');
       dialog.className = 'objectReader';
       const close = text('button', '关闭');
       close.onclick = () => dialog.close();
       dialog.onclose = () => dialog.remove();
-      dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', badge.title),
-        text('pre', item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+      dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', `转引：${reference}`),
+        text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
       document.body.append(dialog);
       dialog.showModal();
     });

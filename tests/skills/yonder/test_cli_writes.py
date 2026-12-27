@@ -276,8 +276,11 @@ class Writes(SkillCase):
         guess = version(b'[Lin]', '--from', base)
         clean = version(b'Lin', '--from', guess)
         log = version(b'Lin', '--from', base)
-        works = [self.cli('A', 'publish-article', title, '--from-draft', ref, '--paragraph', '2',
-                          body=b'Lin')['article_id'] for title, ref in [('Roster', clean), ('Oil', log)]]
+        works = []
+        for title, ref in [('Roster', clean), ('Oil', log)]:
+            code = self.cli('A', '--brief', 'draft', ref)['draft_id']
+            book = self.cli('A', 'publish-article', title, '--from-draft', f'{code[:-1]}:2⟭', body=b'Lin')
+            works.append(book['article_id'])
         refs = [self.cli('A', '--brief', 'article', work)['article_id'] for work in works]
         self.cli('A', 'publish-article', 'Who kept watch?', body=' '.join(refs).encode())
         hit, = self.cli('B', 'search', 'watch')['items']
@@ -311,12 +314,12 @@ class Writes(SkillCase):
         # A newcomer knows the question, not the answer, author, workspace or ID.
         hit, = self.cli('B', '--brief', 'drafts', '--keyword', 'WATCH: ?')['items']
         base = hit['draft_id']
-        self.assertIn(f'read {base} --paragraph 2', self.skill('B', 'list', 'drafts', self.cli('B', 'guilds')['guilds'][0], '--keyword', 'watch: ?'))
+        self.assertIn(f'read {base[:-1]}:2⟭', self.skill('B', 'list', 'drafts', self.cli('B', 'guilds')['guilds'][0], '--keyword', 'watch: ?'))
         branch, = self.cli('B', '--brief', 'drafts', '--from', base)['items']
         later = branch['draft_id']
         diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
         self.assertIn('-watch: ?\n+watch: [Lin]', diff['diff'])
-        self.cli('B', 'publish-article', 'Roster watch', '--from-draft', later, '--paragraph', '2',
+        self.cli('B', 'publish-article', 'Roster watch', '--from-draft', f'{later[:-1]}:2⟭',
                  body=b'notes\n\nThe watch was left blank. Lin appears only in the later copy.')
         self.cli('A', 'invite', self.root / 'visitor')
         self.cli('C', 'join', 'visitor', self.root / 'visitor')
@@ -337,7 +340,7 @@ class Writes(SkillCase):
         old = self.cli('A', 'publish-article', 'Log', body=b'four days earlier')['article_id']
         self.cli('A', 'draft-access', source, '--continue', self.b)
         code = self.cli('B', '--brief', 'draft', source)['draft_id']
-        self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', code, '--paragraph', '2',
+        self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', f'{code[:-1]}:2⟭',
                    '--response-to', old, '--from-draft', code, body=b'unresolved')
         self.stop()
         self.start(self.guild, '--resume-timers')
@@ -406,8 +409,8 @@ class Writes(SkillCase):
 
     def test_long_bibliography_and_body_share_one_receipt(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
-        source = self.cli('A', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']
-        links = [arg for i in range(1, 101) for arg in ('--source-draft', source, str(i))]
+        source = self.cli('A', '--brief', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']
+        links = [arg for i in range(1, 101) for arg in ('--source-draft', f'{source[:-1]}:{i}⟭')]
         args = ('write-draft', space, '--retry', 'long', *links)
         body = b'text\n' * 15000
         work = self.cli('A', *args, body=body)['draft_id']
@@ -433,11 +436,13 @@ class Writes(SkillCase):
         versions = self.cli('C', '--brief', 'drafts', '--from', base)['items']
         right_code, left_code = [item['draft_id'] for item in versions]
         self.assertTrue(right_code.startswith('⟬F'))
-        self.cli('C', 'write-draft', room, '--source-draft', left_code, '3', body=b'test', error='invalid_paragraph')
-        cmd = ('write-draft', room, '--guild', '--source-draft', right_code, '1', '--source-draft', left_code, '2', '--retry', 'review')
+        self.cli('C', 'write-draft', room, '--source-draft', left_code, body=b'test', error='invalid_reference')
+        self.cli('C', 'write-draft', room, '--source-draft', f'{left_code[:-1]}:3⟭', body=b'test', error='invalid_paragraph')
+        cmd = ('write-draft', room, '--guild', '--source-draft', f'{right_code[:-1]}:1⟭',
+               '--source-draft', f'{left_code[:-1]}:2⟭', '--retry', 'review')
         essay = self.cli('C', '--brief', *cmd, body=b'the two endings')['draft_id']
         scene = self.skill('C', 'read', essay)
-        self.assertIn(f'read {left_code} --paragraph 2', scene)
+        self.assertIn(f'read {left_code[:-1]}:2⟭', scene)
         self.stop()
         self.start(self.guild, '--resume-timers')
         backlinks = self.cli('B', '--brief', 'drafts', '--citing', left)['items']

@@ -120,6 +120,8 @@ def route(parser, argv):
             if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg != '--next'):
                 parser.error('请指定原件短码或稳定引用。')
             return ['read', *args]
+        if args:
+            kind = kind_of_ref(split_location(args[0])[0])
         if kind == 'R' and '--unread' not in flags:
             return ['messages', *args]
     if head == 'list messages' and '--unread' in flags:

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 import {collaborate} from './journey/collaboration.mjs';
@@ -97,6 +98,23 @@ test('Discussion posts and replies open as complete Markdown, together or separa
 });
 
 
+test('An editor can carry a remote paragraph through a profile without interpreting literal brackets', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  await login('A');
+  const address = '⟬D:0000000000000001:0000000000000002:0000000000000003:7⟭';
+  await click('#editBio');
+  await evaluate(`q('bio').value = '⟬⟬D5⟭⟭ 与 ${address}'`);
+  await click('#bioForm button');
+  await click('#editBio');
+  await check(`q('bio').value === '⟬⟬D5⟭⟭ 与 ${address}'`);
+  await evaluate(`q('keyword').value = '${address}'`);
+  await click('#findPeople button');
+  await check(`q('people').querySelectorAll('.objectRef').length === 1`);
+  await click('#people .objectRef');
+  await check(`q('message').textContent.includes('未联网') && q('message').textContent.includes('${address}')`);
+});
+
 test('A handwritten note opens only the named paragraph', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -114,6 +132,14 @@ test('A handwritten note opens only the named paragraph', async t => {
   await check(`q('reader').textContent.includes('灯塔') && q('reader').textContent.includes('第 2 段')`);
   await click('#reader .articleBody p:last-child .objectRef');
   await check(`document.querySelector('.objectReader pre').textContent === '[阿澄] <img src=x>' && !document.querySelector('dialog img')`);
+  const address = (await evaluate(`document.querySelector('.objectReader small').textContent.split('：')[1]`)).value;
+  assert.ok(address.endsWith(`:${first}:2⟭`));
+  await click('.objectReader button');
+  await click('#talk');
+  await evaluate(`q('chatBody').value = '再看 ${address}。'`);
+  await click('#sendMessage');
+  await click('#messages .objectRef');
+  await check(`document.querySelector('.objectReader pre').textContent === '[阿澄] <img src=x>'`);
 });
 
 

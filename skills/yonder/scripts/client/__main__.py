@@ -136,13 +136,20 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
 
 def expand_fields(action, data, target):
     """Resolve attachments and prose after freezing the destination."""
-    if action == 'write-draft' and 'citations' in data:
-        data['citations'] = cli_request.draft_citations(data['citations'], target)
-    if action == 'publish-article':
-        for link in data.pop('sources', ()):
-            target.expand(link, action)
-            field = 'draft_sources' if 'draft_id' in link else 'relations'
-            data.setdefault(field, []).append(link)
+    for link in data.get('relations', ()):
+        target.expand(link, action)
+    if drafts := data.pop('draft_sources', None):
+        refs = [text_refs.split_location(code) for code in drafts]
+        ids = dict(draft_ids=[base for base, _ in refs])
+        target.expand(ids)
+        field = 'citations' if action == 'write-draft' else 'draft_sources'
+        for draft, (_, suffix) in zip(ids['draft_ids'], refs, strict=True):
+            source = dict(draft_id=draft)
+            if suffix:
+                source['paragraph'] = int(suffix[1:])
+            elif action == 'write-draft':
+                raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
+            data.setdefault(field, []).append(source)
     for code in data.pop('ref', ()):
         kind = code[1:2] if code.startswith('⟬') else code[:1]
         field = cli_objects.LETTER_REFS.get(kind)

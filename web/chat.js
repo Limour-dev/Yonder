@@ -1,5 +1,5 @@
-import {$, avatar, prose, text} from './ui.js';
-import {active, api, full, hold, member, notice, objectFrame, pending, preview, remember, run, socialButton, write} from './runtime.js';
+import {$, avatar, editable, prose, text} from './ui.js';
+import {active, api, full, hold, member, notice, pending, preview, proseInput, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
@@ -69,7 +69,7 @@ function chatLine(item, origin, room) {
     range.oninput = () => {
       const [a,b = a] = range.value.split('-').map(Number);
       cite.disabled = !/^\d+(-\d+)?$/.test(range.value) || a < 1 || b < a || b > rows.length;
-      excerpt.textContent = cite.disabled ? '请核对行号' : rows.slice(a-1, b).join('\n');
+      prose(excerpt, cite.disabled ? '请核对行号' : rows.slice(a-1, b).join('\n'));
       cite.onclick = () => selectReply(item, `[L${a}-${b}]`);
     };
     const sections = document.createElement('select');
@@ -182,7 +182,10 @@ async function findPeople(keyword = '', before, mode = 'keyword') {
     $('people').replaceChildren();
     $('morePeople').hidden = true;
   }
-  const page = await api('people', mode === 'tags' ? {tags_only: true, before} : keyword ? {[mode]: keyword, before} : {before});
+  const query = {before};
+  if (mode === 'tags') query.tags_only = true;
+  else if (keyword) query[mode] = mode === 'keyword' ? proseInput(keyword) : keyword;
+  const page = await api('people', query);
   $('people').append(...page.items.map(item => mode === 'tags'
     ? socialButton(`${item.skill} · ${item.members} 人`, () => findPeople(item.skill, undefined, 'skill'))
     : profileCard(item)));
@@ -202,7 +205,7 @@ $('editBio').onclick = () => run(async () => {
   const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
-  $('bio').value = profile?.bio ?? '';
+  $('bio').value = editable(profile?.bio ?? '');
   $('shareRecord').checked = Boolean(profile?.share_record);
   $('hideBio').hidden = !profile;
   view('community');
@@ -214,17 +217,20 @@ function publishProfile(event, profile) {
   event.preventDefault();
   const share = $('shareRecord').checked;
   // A change to tags or consent alone must not rewrite a CLI author's line endings.
-  const value = $('bio').value;
-  const data = {body: profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value};
+  const data = {};
   if (share) data.share_record = true;
   const tags = $('bioSkills').value.trim();
   if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
-  run(() => write('publish-profile', data, async receipt => {
-    $('bioForm').reset();
-    $('bioForm').onsubmit = null;
-    await findPeople();
-    return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开。`;
-  }));
+  run(async () => {
+    const value = proseInput($('bio').value);
+    data.body = profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value;
+    return write('publish-profile', data, async receipt => {
+      $('bioForm').reset();
+      $('bioForm').onsubmit = null;
+      await findPeople();
+      return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开。`;
+    });
+  });
 }
 $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
   $('bioForm').reset();
@@ -372,10 +378,10 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   $('mentionInsert').onclick = () => {
     const id = $('mentionId').value.trim();
-    if (!/^[0-7][0-9a-f]{15}(?::[1-9][0-9]{0,15})?$/.test(id) || /^0{16}/.test(id) ||
-        (id.includes(':') && $('mentionKind').value !== 'D')) return notice('请核对本会对象编号和文献段号。');
+    const ref = `⟬${$('mentionKind').value}${id}⟭`;
+    try { proseInput(ref); } catch (error) { return notice(error.message); }
     const input = $('chatBody');
-    input.setRangeText(objectFrame($('mentionKind').value, id), input.selectionStart, input.selectionEnd, 'end');
+    input.setRangeText(ref, input.selectionStart, input.selectionEnd, 'end');
     input.focus();
   };
   form.onsubmit = event => {
@@ -390,6 +396,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'chat') data.public = true;
     run(async () => {
       if (!data.public) data.mail_epoch = (await api('mail-window', {})).mail_epoch;
+      data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';
         selectReply(null);

@@ -19,7 +19,7 @@ def post_lines(post, article):
         yield '    发言已撤下'
         return
     if post.get('paragraph'):
-        yield f"    核对原段 read {article['article_id']} --paragraph {post['paragraph']}"
+        yield f"    核对原段 read {located(article['article_id'], post['paragraph'])}"
     yield passage(post, 'body')
     yield from sources(post)
 
@@ -44,8 +44,8 @@ def discussions(action, r):
         for item in r['items']:
             role = '首帖' if item.get('is_opening', item['post_id'] == item['discussion_id']) else '回复'
             yield f"\n  {TYPES[item['kind']]} · {role}　来自 {byline(item['author'], item)}　{when(item['posted_at'])}"
-            place = f" --paragraph {item['paragraph']}" if item.get('paragraph') else ''
-            yield f"  单条 read {item['post_id']}　话题 read {item['discussion_id']}　原文 read {item['article_id']}{place}"
+            place = located(item['article_id'], item.get('paragraph'))
+            yield f"  单条 read {item['post_id']}　话题 read {item['discussion_id']}　原文 read {place}"
             if not links:
                 yield passage(item, 'excerpt')
                 continue

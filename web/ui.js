@@ -25,6 +25,11 @@ const frame = /\0\{([DUIVHCPM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0
 let inspect;
 export function bindObjects(open) { inspect = open; }
 
+// Escape literal brackets before turning the original's frames into editable addresses.
+export function editable(value) {
+  return value.replace(/[⟬⟭]/g, '$&$&').replace(frame, raw => `⟬${raw.slice(2, -1)}⟭`);
+}
+
 export function prose(node, value) {
   node.replaceChildren();
   let start = 0;
@@ -32,7 +37,7 @@ export function prose(node, value) {
     const [raw, kind, source, guild, id, paragraph] = match;
     const place = paragraph ? ` · 第 ${paragraph} 段` : '';
     const badge = text(inspect ? 'button' : 'span', `${objects[kind]} · ${id}${place}`, 'objectRef');
-    badge.title = raw.slice(1);
+    badge.title = editable(raw);
     if (inspect) {
       badge.type = 'button';
       badge.onclick = () => inspect(kind, source, guild, id, badge, paragraph);

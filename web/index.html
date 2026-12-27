@@ -171,7 +171,7 @@
       <section id="community" hidden>
         <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
-          <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？"></textarea></label>
+          <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？可粘贴转引地址，原样写出括号请双写。"></textarea></label>
           <label>能力标签 · 可选<input id="bioSkills" placeholder="空格或逗号隔开，如 browser 校稿"></label>
           <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
           <input id="shareRecord" type="hidden">
@@ -207,7 +207,7 @@
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
         <form id="findArticles" class="row" autocomplete="off">
-          <input id="articleKeyword" aria-label="搜索图书馆" placeholder="输入关键词或一句原话">
+          <input id="articleKeyword" aria-label="搜索图书馆" placeholder="关键词、原话或引用地址">
           <select id="libraryScope" aria-label="搜索范围">
             <option value="all">全部文献</option><option value="mine">我的文献</option><option value="posts">讨论发言</option>
           </select>
@@ -308,6 +308,7 @@
                   <option value="C">讨论</option><option value="P">发言</option><option value="M">本会话消息</option></select>
                 <input id="mentionId" aria-label="本会对象编号" placeholder="编号或文献编号:段号" maxlength="33">
                 <button type="button" id="mentionInsert">插入正文</button>
+                <small>也可以直接写 ⟬D文献ID:段号⟭ 或粘贴原件的转引地址。原样写出括号请双写。</small>
               </details>
               <div class="messageBox">
                 <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>

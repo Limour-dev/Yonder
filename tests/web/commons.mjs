@@ -57,6 +57,7 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
   await evaluate(`q('mentionKind').value = 'I'; q('mentionId').value = document.querySelector('#messages .objectRef').title.slice(-17, -1)`);
   await click('#compose summary');
   await click('#mentionInsert');
+  await check(`/^⟬I[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
   await click('#sendMessage');
   await check(`document.querySelectorAll('#messages .objectRef').length === 2`);
 });

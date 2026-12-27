@@ -25,13 +25,15 @@ POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
 
 def historical_hit(db, event, keyword):
     # A detached note can match one frame, never adjacent prose or a body position.
-    if not keyword.startswith('\0') or not references.FRAME.fullmatch(keyword.encode()):
+    if not keyword.startswith('\0') or not references.FRAME.fullmatch(raw := keyword.encode()):
         return False
-    _, (address, paragraph) = next(references.segments([keyword.encode()]))
-    return db.execute('''SELECT 1 FROM mentions WHERE event_id=? AND note_number IS NOT NULL
+    _, query = next(references.segments([raw]))
+    # As on read, a withdrawn source no longer discloses its old paragraph.
+    return db.execute('''SELECT 1 FROM mentions WHERE event_id=? AND offset IS NULL
         AND (kind,node_id,guild_id,object_id)=(?,?,?,?)
         AND (? IS NULL OR (paragraph=? AND object_id IN (SELECT article_id FROM articles)))''',
-        (event, *address, paragraph, paragraph)).fetchone() is not None
+        (event, *query.address, query.paragraph, query.paragraph)).fetchone() is not None
+
 
 def excerpt(db, event, keyword=''):
     """Search results always label the text as an excerpt, even for a short post."""
@@ -176,7 +178,7 @@ def historical_notes(db, event):
         FROM mentions m LEFT JOIN articles a ON a.article_id=m.object_id
         LEFT JOIN discussion_posts p ON p.post_id=m.object_id AND p.withdrawn_id IS NULL
         LEFT JOIN article_relations r ON r.article_id=m.event_id AND r.position=m.note_number-1
-        WHERE m.event_id=? AND m.note_number IS NOT NULL ORDER BY m.note_number''', (event,)):
+        WHERE m.event_id=? AND m.offset IS NULL ORDER BY m.note_number''', (event,)):
         note = notes.setdefault(number, {})
         if kind == 'D':
             note.update(article_id=target, article_status='published' if article else 'withdrawn')
@@ -191,16 +193,16 @@ def historical_notes(db, event):
     return list(notes.values())
 
 
-def sources(db, article, *, cited=None, revisions=False, identify=False):
+def sources(db, article, *, source_id=None, revisions=False, identify=False):
     details = 's.title source_title,s.author source_author_id,' if identify else ''
     sql = f'''SELECT c.source_id source_article_id,c.relation,{details}
                      CASE WHEN s.article_id IS NULL THEN 'withdrawn' ELSE 'published' END source_status
               FROM article_relations c LEFT JOIN articles s ON s.article_id=c.source_id
               WHERE c.article_id=?'''
     params = [article]
-    if cited is not None:
+    if source_id is not None:
         sql += ' AND c.source_id=?'
-        params.append(cited)
+        params.append(source_id)
     if revisions:
         sql += " AND c.relation='revision'"
     return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
@@ -208,7 +210,7 @@ def sources(db, article, *, cited=None, revisions=False, identify=False):
 
 def work_links(db, actor, data, page):
     # Both kinds of work use immutable event IDs. Resolve both endpoints from
-    # live views; a withdrawn citation target or revoked grant leaves no stub.
+    # live views; a withdrawn source or revoked grant leaves no stub.
     sql = manuscripts.VISIBLE + ''', works(id,author,title) AS NOT MATERIALIZED (
         SELECT draft_id,author_id,NULL FROM visible WHERE author_id IN (?1,?2)
         UNION ALL SELECT article_id,author,title FROM articles WHERE author IN (?1,?2)
@@ -260,7 +262,7 @@ def article_relations(db, actor, data, page):
     if relation:
         result['relation'] = relation
     for item in result['items']:
-        item['relations'] = sources(db, item['article_id'], cited=article)
+        item['relations'] = sources(db, item['article_id'], source_id=article)
     return dict(article_id=article, author=author, relations=sources(db, article, identify=True),
                 historical_notes=historical_notes(db, article),
                 draft_sources=manuscripts.visible_sources(db, actor, article)) | result
@@ -377,7 +379,7 @@ def add_post(db, actor, data, event, now):
             raise Problem('not_found', 'reply to a visible post in this discussion', 404)
         article = row['article_id']
 
-    # Resolve against the topic's live article, never a citation, receipt or newer edition.
+    # Resolve against the topic's live article, never a mention, receipt or newer edition.
     paragraph = data.get('paragraph')
     checked_article(db, article)
     if paragraph is not None:
