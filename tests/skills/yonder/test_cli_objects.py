@@ -370,3 +370,53 @@ class Objects(SkillCase):
                     b' ' * 131073):
             self.cli('A', 'batch', body=bad, error='invalid_batch')
         self.assertFalse(self.cli('B', 'messages')['items'])
+
+
+class CrossGuildMentions(SkillCase):
+    def skill(self, who, *args, body='', failed=False):
+        result = self.skill_command('--resident', self.root / who, *args, body=body.encode())
+        self.assertEqual(result.returncode, int(failed), result.stderr or result.stdout)
+        return result.stdout.decode()
+
+    def boot(self):
+        self.halls = {}
+        for guild, members in [('x', 'A'), ('y', 'AB'), ('z', 'BC'), ('q', 'CA')]:
+            path = self.root / guild
+            self.server_command('init', path, '--grant', '1000')
+            # Keep all four servers live; unwind stop() against each in reverse order.
+            self.enterContext(patch.object(self, 'server', None))
+            self.addCleanup(self.stop)
+            self.start(path)
+            invite = path / 'root.invite'
+            for who in members:
+                if who != members[0]:
+                    invite = self.root / f'{guild}.invite'
+                    self.skill(members[0], 'invite', self.halls[members[0], guild], invite)
+                joined = self.skill(who, '--port', self.port, 'join', who, invite, '--as', guild)
+                self.halls[who, guild] = re.search(r'⟬G\d+⟭', joined)[0]
+
+    def test_mention_returns_to_its_original_through_two_nonmembers(self):
+        published = self.skill('A', 'publish', 'article', self.halls['A', 'x'], 'Tide', body='Only on x')
+        original = code = re.search(r'⟬D\d+⟭', published)[0]
+        # Give each address book a different history before the first mention arrives.
+        for who, guild in [('B', 'y'), ('C', 'z'), ('C', 'q')]:
+            self.skill(who, 'publish', 'article', self.halls[who, guild], 'Local', body='Unrelated')
+        codes = {original}
+        for sender, guild, reader in [('A', 'y', 'B'), ('B', 'z', 'C'), ('C', 'q', 'A')]:
+            self.skill(reader, 'publish', 'profile', self.halls[reader, guild], body=reader)
+            people = self.skill(sender, 'list', 'people', self.halls[sender, guild], '--keyword', reader)
+            peer = re.search(r'⟬U\d+⟭', people)[0]
+            self.skill(sender, 'send', peer, body=f'See {code}.')
+            desk = self.skill(reader, 'desk', self.halls[reader, guild])
+            letter = self.skill(reader, re.search(r'⟬M\d+⟭', desk)[0])
+            self.assertNotIn('Only on x', letter)
+            code = re.search(r'See (⟬D\d+⟭)\.', letter)[1]
+            if reader != 'A':
+                with patch.object(client_rpc, 'send', side_effect=AssertionError('no local membership')):
+                    refusal = self.skill(reader, code, failed=True)
+                self.assertIn('wrong_reference_origin', refusal)
+                self.assertIn(f'正文里提及 {code}', refusal)
+                codes.add(code)
+        self.assertEqual(len(codes), 3)
+        self.assertEqual(code, original)
+        self.assertIn('Only on x', self.skill('A', code))

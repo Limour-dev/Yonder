@@ -45,6 +45,10 @@ def local_name(name):
     return name
 
 
+class MissingMembership(WrongOrigin):
+    """The origin is known, but this resident has no identity there."""
+
+
 class Roll:
     def __init__(self, root):
         self.root = root
@@ -92,7 +96,9 @@ class Roll:
     def registration(self, pair):
         with self.database() as db:
             row = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
-        if not row or not valid_id(row[1]):
+        if not row:
+            raise MissingMembership
+        if not valid_id(row[1]):
             raise WrongOrigin
         name, expected = row
         return self.paths(name), expected

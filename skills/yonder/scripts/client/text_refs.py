@@ -6,6 +6,7 @@ from .addresses import Address, AddressBook, CODE, UnknownReference
 from .cli_request import InvalidRequest
 
 
+CROSS_GUILD = 'UDIVHCP'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})\}')
 
@@ -49,7 +50,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
         if codes:
             resolved = AddressBook().lookup(codes)
             for code, address in resolved.items():
-                if not private and address.kind not in 'UDIVHMCP':
+                if not private and address.kind not in CROSS_GUILD + 'M':
                     raise InvalidRequest('invalid_reference', f'{code} 不能作为公开提及。尚未发送。')
                 codes[code] = '\0{' + address.stable + '}'
         yield ''.join(codes.get(p, p) for p in parts).encode()

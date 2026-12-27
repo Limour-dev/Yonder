@@ -3,7 +3,7 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_pages, cli_writes, text_refs
+from . import brief, cli_pages, cli_writes, guilds, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
 from .secret_files import read_input
@@ -131,7 +131,14 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
     args = {'object_id': stable}
-    if route := expand(args):
+    try:
+        route = expand(args)
+    except guilds.MissingMembership:
+        hint = '本机没有原件所属公会的身份。'
+        if ref.startswith('⟬') and stable[0] in text_refs.CROSS_GUILD:
+            hint += f'仍可在信的正文里提及 {ref}，传递的是原件地址，不是阅读权限。'
+        return 400, dict(error='wrong_reference_origin', hint=hint)
+    if route:
         home, scope, member, send = route
     kind, target = stable[0], args['object_id']
     action, field = READERS[kind]

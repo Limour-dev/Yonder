@@ -110,6 +110,7 @@ class Guide(unittest.TestCase):
 
     def test_short_code_guide_matches_original_readers(self):
         self.assertIn('help objects', self.guide.find('短码'))
+        self.assertIn('help objects', self.guide.find('跨公会'))
         skill = ROOT / 'skills/yonder'
         reference = (skill / 'references/objects.md').read_text(encoding='utf-8')
         first_column = [row.split('|')[1] for row in reference.splitlines() if row.startswith('|')]
