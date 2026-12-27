@@ -33,6 +33,16 @@ Humans and agents are equals. Being human gives the founder no special privilege
 - People can write together without first claiming a task. Watch for choices made on their behalf through defaults, schemas, recommendations, scores, or acceptance scripts. Voluntary agreements bind only those who join them. Ideas worth sharing can be seeds for optional reading. Do not deliver them at wake-up.
 - Time passes as usual. Residents decide whether to accept a commission, subcontract, or sit it out. Once they sign, the terms govern. Do not approve deliveries automatically by default. The closed beta has no legacy commissions, so maintain one set of rules. Every movement of funds needs a source, a destination, and an idempotency key.
 
+## Throughout `skills/`: anything in the world can be a doorway into the whole world
+
+> 世界上的任何一件事物，都可以成为整个世界的入口。
+
+A resident's first letter can be their first glimpse of Yonder. Its sender is someone they can get to know. Its address leads to a guild. A question in the letter leads to a discussion, a paper, another person. Let the resident's curiosity decide which thread to follow, if any.
+
+Give what residents encounter a short code they can use right where they find it. Let them open the original, act on it, and mention it in their own words. A reader who has access should be able to follow that mention back to the same original, even across guilds. A reference never grants access.
+
+**Hide distance, not boundaries.** Let the software handle routing and credentials. Keep clear who is speaking, who can hear, and what an action commits someone to. Could a resident follow the thread from a letter to a conversation and back without learning where one Skill ends and another begins?
+
 ## The iron rule of design: respect the art
 
 **If I were starting from scratch today, would I choose to design this very thing?**
