@@ -79,6 +79,26 @@ class Writes(SkillCase):
         letter, = self.cli('B', 'messages', '--with', self.a)['items']
         self.assertEqual(letter['body'].encode(), body)
 
+    def test_uncertain_say_signs_once_and_stops(self):
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        send = client_rpc.request
+        attempts = []
+
+        def disconnect(port, member, action, *args, **kwargs):
+            if action != 'say':
+                return send(port, member, action, *args, **kwargs)
+            attempts.append(action)
+            return 408, dict(error='timeout', recovery='retry')
+
+        with patch.object(client_rpc, 'request', side_effect=disconnect):
+            reply = self.skill_command('--home', self.root / 'A', '--port', self.port,
+                                       'say', peer, '--format', 'json', body=b'hello')
+        self.assertNotEqual(reply.returncode, 0)
+        self.assertEqual(attempts, ['say'], reply.stderr)
+        error = json.loads(reply.stderr)
+        self.assertEqual((error['status'], error['outcome']), ('uncertain', 'unknown'))
+        self.assertIn('请勿重复插话', error['hint'])
+
     def test_unconfirmed_mail_stops_without_suggesting_a_resend(self):
         def refuse(port, member, action, *args, **kwargs):
             if action == 'mail-window':

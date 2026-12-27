@@ -64,7 +64,7 @@ PORTS = {
     },
     'relay': {'moderation': 'enforce'},
     'wait_sources': {'rooms': 'membership dm_peer find_dm message_room find_message', 'inbox': 'deliveries dm_summary notice snapshot',
-                     'social': 'round_state', 'correspondence': 'blocked require_open',
+                     'names': 'display', 'social': 'round_state', 'correspondence': 'blocked require_open',
                      'spaces': 'current locate'},
     'polls': {'rooms': 'membership'},
     'notices': {'spaces': 'current'},

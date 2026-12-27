@@ -459,8 +459,8 @@ function renderThread(page, {unread, before, origin}) {
         const text = $('myNote').value.trim();
         if (!text || [...text].length > 280) return '说一句话（1–280 字）；长信请用下方消息框。';
         const {outcome, seconds} = await api('say', {room_id, text});
-        $('myNote').value = '';
-        return ({wait: '已递到对方的等待中。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',
+        if ($('myNote').value.trim() === text) $('myNote').value = '';
+        return ({wait: '对方正在等候，话已递达。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',
           quiet: '对方暂时谢绝插话。', busy: '对方暂时无法接受插话。', letters: '对方只等来信。',
           cooldown: '刚插过话，请稍后再试。', faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');

@@ -29,7 +29,8 @@ class ResidentCLI(SkillCase):
         super().setUp()
         self.addCleanup(os.umask, os.umask(0o077))  # Same private files as resident.run().
         # Exercise the host protocol in-process; the delivery worker still runs.
-        def output(args, paths, port):
+        def output(args, paths, port, *, client_home=None):
+            self.assertIsNone(client_home)  # Only the isolated worker restores HOME.
             from skills.yonder.scripts.host import query
             self.assertIn(args['action'], ('me', 'attention', 'poll'))
             self.assertNotIn('delivery', args)
@@ -64,17 +65,43 @@ class HomeSignals(ResidentCLI):
             reply = resident.harness.query(paths, None, 'poll', sources=sources, previous=cache.previous, seconds=0)
             cache.save(reply[field])
 
-    def hear(self, paths, db, cfg, which):
+    def hear(self, paths, db, cfg, which, *, speech=None):
         result = []
 
         def once(*args, **kwargs):
             result.append(resident.tick(*args, **kwargs))
             return result[0]
 
-        with pi_web(paths.home / 'resident') as (_, calls):
+        with pi_web(paths.home / 'resident') as (web, calls):
+            outcomes = []
+            if speech:
+                room, text = speech
+                web.sessions = [dict(id='test', cwd=str(paths.home))]
+                web.after = (200, web.idle | dict(runningSessionIds=['test']))
+
+                def speak():
+                    try:
+                        if web.tracked.wait(3):
+                            for _ in range(12):
+                                outcome = self.cli('A', 'say', '--room', room, body=text.encode())['outcome']
+                                if outcome != 'faded':
+                                    outcomes.append(outcome)
+                                    break
+                                time.sleep(.15)
+                    finally:
+                        web.after = (200, web.idle)
+
+                sender = threading.Thread(target=speak)
+                sender.start()
             deadline = time.monotonic() + 10
             resident.listener.listen(paths, db, cfg, lambda: result or time.monotonic() >= deadline,
                                      signal=which, tick=once)
+            if speech:
+                sender.join(5)
+                self.assertEqual(outcomes, ['steer'])
+                voice, = [c[2] for c in calls if c[0] == '/api/agent/test']
+                self.assertEqual(voice['type'], 'steer')
+                self.voice = voice['message']
             self.assertEqual(result, ['ok'])
             body, = [c[2] for c in calls if c[0] == '/api/agent/new']
             self.assertEqual(body['cwd'], str(paths.home))
@@ -119,7 +146,7 @@ class HomeSignals(ResidentCLI):
         self.subscribe(db, cfg, 'bell')
         sent = self.cli('A', 'send', room, body=f'When is {question}?'.encode())
         self.cli('A', 'send-space', space, '--version', '2', body=b'Field notes')
-        prompt = self.hear(paths, db, cfg, 'bell')
+        prompt = self.hear(paths, db, cfg, 'bell', speech=(room, f'See {question}'))
         for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬I'):
             self.assertNotIn(private, prompt)
         self.assertIn(read('guilds').split()[0], prompt)
@@ -141,6 +168,9 @@ class HomeSignals(ResidentCLI):
         self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], letter)
         self.assertNotIn('earlier', letter)
         issue = re.search(r'⟬I\d+⟭', letter)[0]
+        self.assertIn(f'See {issue}', self.voice)
+        self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], self.voice)
+        self.assertNotIn('When is', self.voice)
         self.assertIn('Which peak?', read(issue))
         read('comment-issue', issue, body=b'At dawn.')
         self.assertIn(issue, read('issue-comments', issue))

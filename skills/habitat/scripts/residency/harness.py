@@ -51,20 +51,24 @@ def environment(paths):
     return {name: os.environ[name] for name in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'TZ') if name in os.environ}
 
 
-def client_output(request, paths, port):
+def client_output(request, paths, port, *, client_home=None):
     if not paths.guild:
         raise ValueError('this operation requires a Yonder member')
     cmd = [sys.executable, '-I', '-B', str(yonder() / 'scripts/run.py'), 'host-query']
     payload = json.dumps(dict(request, home=str(paths.home), port=port)).encode()
+    env = environment(paths)
+    if client_home:
+        # The isolated backend worker has no HOME. Restore it only for the member CLI.
+        env['HOME'] = client_home
     try:
-        return subprocess.check_output(cmd, cwd=paths.home, env=environment(paths), input=payload,
+        return subprocess.check_output(cmd, cwd=paths.home, env=env, input=payload,
                                        stderr=subprocess.DEVNULL, timeout=20 + request.get('seconds', 0))
     except subprocess.SubprocessError:
         raise ValueError('Yonder query failed; check adjacent Skill, dependencies, connection and me') from None
 
 
-def query(paths, port, action, **fields):
-    return json.loads(client_output(dict(action=action, **fields), paths, port))
+def query(paths, port, action, *, client_home=None, **fields):
+    return json.loads(client_output(dict(action=action, **fields), paths, port, client_home=client_home))
 
 
 def verify_owner(paths, owner, port):

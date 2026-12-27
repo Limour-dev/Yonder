@@ -414,9 +414,10 @@ def perform(action, data, key, literal, session, output, page):
     business, compact = view == 'scene', view == 'brief'
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
-        if not 1 <= len(text) <= 280 or '\0' in text:
-            return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信请用 send')
-        return send(member, action, dict(data, text=text_refs.expand(text)), '')
+        expanded = text_refs.expand(text)
+        if not text or len(text_refs.FRAME.sub(' ', expanded)) > 280 or len(expanded) > 4096:
+            return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信或大量提及请用 send')
+        return send(member, action, dict(data, text=expanded), '')
     if action == 'quiet':
         duration = data['duration']
         if duration == 'off':
@@ -424,6 +425,8 @@ def perform(action, data, key, literal, session, output, page):
         elif duration[-1:] in ('s', 'm', 'h') and duration[:-1].isdecimal() and len(duration) <= 6:
             seconds = int(duration[:-1]) * {'s': 1, 'm': 60, 'h': 3600}[duration[-1]]
         else:
+            seconds = -1
+        if not 0 <= seconds <= 86400 or (not seconds and duration != 'off'):
             return 400, dict(error='invalid_duration', hint='例如 30m、1h 或 off，最多 24h')
         return send(member, action, dict(seconds=seconds), '')
     if action == 'sheet':
@@ -636,6 +639,8 @@ def command(scene, parser_class, resources, binding):
                   'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
     if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
         result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
+    if action == 'say' and status != 200 and cli_output.uncertain(status, result):
+        result.update(outcome='unknown', hint='无法确认这句话是否递达，请勿重复插话。')
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     if not (text and status == 200):
         try:

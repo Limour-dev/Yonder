@@ -210,6 +210,49 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
                 window.accept(50, 50)
                 self.assertEqual(window.deadline, 60)
 
+    def test_idle_renewal_does_not_split_a_phrase(self):
+        with patch('yonder.waiting.monotonic', return_value=0):
+            window = Listening(1, 'listen', 120, asyncio.Event())
+        self.assertEqual(window.deadline, 60)
+        window.accept('one', 59)
+        window.accept('two', 68)
+        self.assertEqual(window.deadline, 83)
+
+    async def test_wait_opens_while_the_passive_route_is_being_checked(self):
+        waits = self.waits
+        listener = Listening(2, 'listen', float('inf'), asyncio.Event())
+        listener.rooms = {7}
+        waits.cooldown[2, 1] = float('inf')
+
+        async def authorize():
+            waits.listeners[1] = listener
+            return dict(rooms=[7])
+
+        hearing = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[7]), authorize))
+        await asyncio.sleep(0)
+        speech = dict(sender=1, room_id=7)
+        self.assertEqual(await waits.say(2, speech), dict(outcome='wait'))
+        self.assertEqual((await hearing)['outcome'], 'timeout')
+        self.assertEqual(listener.speech, [speech])
+        self.assertNotIn((1, 2), waits.cooldown)
+        self.assertFalse(waits.offers)
+
+    async def test_late_ack_does_not_turn_a_reply_into_another_invitation(self):
+        waits = self.waits
+        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
+        route = asyncio.get_running_loop().create_future()
+        waits.passive[route] = 2, [7]
+        first = asyncio.create_task(waits.say(2, dict(sender=1, room_id=7)))
+        ticket, _ = await route
+        waits.listeners[1] = listener = Listening(1, 'listen', 60, asyncio.Event())
+        listener.rooms = {7}
+        self.assertEqual(await waits.say(1, dict(sender=2, room_id=7)), dict(outcome='wait'))
+        clock.return_value += 1
+        waits.offers[ticket][2].set_result('steer')
+        await first
+        self.assertTrue(waits.permitted(1, 2, 300))
+        self.assertFalse(waits.permitted(2, 1, 300))
+
     async def test_wait_precedes_steer_and_permission_is_directional(self):
         waits = self.waits
         clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))

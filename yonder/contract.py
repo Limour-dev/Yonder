@@ -603,7 +603,7 @@ PollSource = Annotated[WaitSource | ResolutionSource, Field(discriminator='kind'
 
 
 class WaitPoll(ReadOptions):
-    """Speech is live only, separate from resumable events. Listen collects 15s of silence (60s max); view returns immediately."""
+    """Speech is live only, separate from resumable events. Listen returns after 60s idle or 15s of silence after speech (at most 60s from the first word). The request deadline always wins. View returns immediately."""
     hearing: NotRequired[Literal['listen', 'letters', 'view']]
     sources: Annotated[list[PollSource], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
     timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]

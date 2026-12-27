@@ -79,6 +79,15 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await click('#shareNote');
     await until(async () => (await evaluate(`q('myNote').value === ''`)).value);
     assert.equal(worker(['wait', room, '--timeout', '0']).kind, 'timeout');
+    await evaluate(`const sendOnce = window.fetch;
+      window.fetch = (url, init) => {
+        if (!String(url).endsWith('/say')) return sendOnce(url, init);
+        window.fetch = sendOnce;
+        return Promise.resolve(Response.json({}, {status: 503}));
+      };
+      q('myNote').value = 'uncertain'`);
+    await click('#shareNote');
+    await check(`q('message').textContent.includes('勿重发') && q('retry').hidden`);
     attempt = worker(['make-promise', '研究索引', issue]).promise_id;
     assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /没有等到新动静/);
     await evaluate(`q('chatBody').value = 'private-ping'`);

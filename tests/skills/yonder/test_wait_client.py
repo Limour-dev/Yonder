@@ -81,7 +81,7 @@ class Waiting(SerialClientCase):
                 self.cli('C', 'send', self.room, body=b'done')
             status, result = exchange(session, action, dict(data, timeout_seconds=0), timeout)
             if not result['events']:
-                clock[0] += calls[-1]
+                clock[0] += min(60, calls[-1])  # idle renewal, no speech
             return status, result
 
         with patch.object(WaitSession, '_exchange', step), patch.object(wait_client, 'sleep'), patch.object(
@@ -89,7 +89,7 @@ class Waiting(SerialClientCase):
             os.environ.pop('YONDER_WAIT_BUDGET', None)
             result = self.cli('B', 'wait', '--room', self.room, '--format', 'json')
         self.assertEqual((result['kind'], result['elapsed_ms']), ('message', 300000))
-        self.assertEqual(calls, [60] * 7)
+        self.assertEqual(calls, [120] * 7)
         self.assertNotIn('checking', str(result))
         self.assertEqual(result['events'][0]['mail']['items'][0]['body'], 'done')
 
@@ -175,8 +175,8 @@ class Waiting(SerialClientCase):
             polls.append(data['timeout_seconds'])
             if len(polls) == 3:
                 with closing(sqlite3.connect(self.root / 'B/wait-budget.sqlite3')) as db:
-                    self.assertEqual(db.execute('SELECT ms FROM spent').fetchone(), (170000,))
-            clock[0] += polls[-1]
+                    self.assertEqual(db.execute('SELECT ms FROM spent').fetchone(), (230000,))
+            clock[0] += min(60, polls[-1])
             return 200, dict(ids, status='timeout', events=[])
 
         with patch.object(wait_client, 'monotonic', side_effect=lambda: clock[0]), patch.object(
@@ -184,13 +184,13 @@ class Waiting(SerialClientCase):
                 os.environ, YONDER_WAIT_BUDGET='260', YONDER_WAIT_SCOPE='one'):
             args = 'wait', '--room', self.room
             first = self.cli('B', *args, '--timeout', '110')
-            self.assertEqual((polls, first['elapsed_ms'], first['remaining_seconds']), ([60, 50], 110000, 150))
+            self.assertEqual((polls, first['elapsed_ms'], first['remaining_seconds']), ([110, 50], 110000, 150))
             last = self.cli('B', *args)
             self.assertEqual((last['kind'], last['remaining_seconds']), ('budget_exhausted', 0))
             self.assertEqual((last['cumulative_ms'], last['elapsed_ms']), (260000, 150000))
             empty = self.cli('B', *args)
             self.assertEqual((empty['kind'], empty['wait_seconds']), ('budget_exhausted', 0))
-            self.assertEqual(polls, [60, 50, 60, 60, 30, 0])
+            self.assertEqual(polls, [110, 50, 120, 90, 30, 0])
 
     def test_real_lost_anchor_does_not_affect_unread_or_reset_itself(self):
         args = 'wait', '--room', self.room, '--timeout', '0'
@@ -231,6 +231,24 @@ class Waiting(SerialClientCase):
         quiet = subprocess.check_output(self.skill('wait', code, '--timeout', '0'), cwd=self.root).decode()
         self.assertIn(f'{code} · 这次没有收到来信', quiet)
         self.assertNotIn('inbox', quiet)
+
+    def test_active_listening_during_quiet_returns_speech_without_mail(self):
+        room = self.cli('B', '--brief', 'messages', self.room)['room']['room_id']
+        self.cli('B', 'quiet', '30m')
+        with subprocess.Popen(self.skill('wait', room, '--timeout', '3'), cwd=self.root,
+                              stdout=subprocess.PIPE) as waiting:
+            for _ in range(12):
+                outcome = self.cli('C', 'say', '--room', self.room, body=b'one')['outcome']
+                if outcome != 'quiet':
+                    break
+                sleep(.1)
+            self.assertEqual(outcome, 'wait')
+            self.assertEqual(self.cli('C', 'say', '--room', self.room, body=b'two')['outcome'], 'wait')
+            text = waiting.communicate(timeout=8)[0].decode()
+        self.assertEqual(text.count(room), 1)
+        self.assertIn('「one」\n  「two」', text)
+        self.assertIn('尚未收到来信，可以继续等待', text)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
 
     def test_wait_reads_backlog_in_whole_pages_and_never_marks_the_tail(self):
         batch = [dict(action='dm', member_id=self.B, body=f'{i}: ' + 'p' * 1000) for i in range(20)]

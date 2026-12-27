@@ -165,7 +165,12 @@ export async function full(action, data) {
 async function request(action, data, key, upload) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
-  const {response, result} = await session.request(action, data, key, signal, upload);
+  const {response, result} = await session.request(action, data, key, signal, upload).catch(error => {
+    if (action === 'say') throw Error('无法确认这句话是否递达，请勿重发。');
+    throw error;
+  });
+  if (action === 'say' && (response.status >= 500 || response.status === 408 || signal.aborted))
+    throw Error('无法确认这句话是否递达，请勿重发。');
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');

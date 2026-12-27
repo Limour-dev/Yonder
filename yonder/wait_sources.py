@@ -1,6 +1,6 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-from . import correspondence, inbox, references, rooms, social, spaces
+from . import correspondence, inbox, names, references, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
@@ -86,8 +86,6 @@ def next_space_message(db, actor, source):
     return row[0] if row else None
 
 
-
-
 def discussion_notice(db, actor, after):
     # Read confirmation deletes deliveries, not posts. Even a withdrawn placeholder
     # remains a valid anchor, but never a reason to start a new session.
@@ -143,8 +141,7 @@ def signal(call, _):
         if not text.strip() or len(text) - text.count('\0') * (references.WIDTH - 1) > 280:
             raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
         references.check(call, data['text'], room)
-        row = db.execute('SELECT name FROM name_leases WHERE member_id=? AND expires_at>?', (actor, call.now)).fetchone()
-        result.update(peer=peer, room_id=room, name=row[0] if row else actor)
+        result.update(peer=peer, room_id=room, name=names.display(db, actor, call.now))
     return result
 
 

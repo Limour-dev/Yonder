@@ -106,6 +106,8 @@ def structured(action, status, result):
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
     if status != 200:
         out = fields(result, 'error hint field retry_after')
+        if action == 'say' and result.get('outcome') == 'unknown':
+            out['outcome'] = 'unknown'
         if write:
             out['status'] = 'uncertain' if uncertain(status, result) else 'rejected'
         if action == 'wait':
@@ -116,7 +118,8 @@ def structured(action, status, result):
         out = fields(result, 'response remaining_seconds resolution_id message_count thread_ids more_threads '
                      'newer_mail record_id state published share_record ' + ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
-        out.update(status='completed', durable=action in COMMAND_WRITES and result.get('retention') != 'temporary')
+        out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
+                   durable=action in COMMAND_WRITES and result.get('retention') != 'temporary')
         for key in ('message', 'room', 'space', 'reply_to'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']

@@ -1,6 +1,7 @@
 """One event loop owns live listeners. No speech is retained between requests."""
 import asyncio
 from collections import Counter
+from itertools import count
 from math import ceil
 from secrets import token_hex
 from time import monotonic
@@ -22,6 +23,10 @@ class Wake(asyncio.Event):
 class Listening:
     def __init__(self, member, mode, deadline, wake):
         self.member, self.mode, self.deadline, self.wake = member, mode, deadline, wake
+        self.limit = deadline
+        if mode == 'listen':
+            # Leave room for a whole phrase starting just before an idle renewal.
+            self.deadline = min(deadline, monotonic() + 60)
         self.rooms = set()
         self.speech = []
 
@@ -31,7 +36,7 @@ class Listening:
         if len(self.speech) >= 16:
             return 'busy'
         if not self.speech:
-            self.limit = min(self.deadline, now + 60)
+            self.limit = min(self.limit, now + 60)
         self.speech.append(speech)
         self.deadline = min(self.limit, now + (15 if self.mode == 'listen' else 0))
         self.wake.set()
@@ -49,6 +54,7 @@ class Waits:
         self.quiet = {}
         self.cooldown = {}
         self.spoken = {}
+        self.order = count()
 
     def sweep(self):
         now = monotonic()
@@ -112,10 +118,12 @@ class Waits:
             permitted = speech['room_id'] in (await authorize())['rooms']
             if ticket not in self.offers:
                 return dict(result, outcome='timeout')
-            if not permitted or self.quiet.get(actor, 0) > monotonic():
+            # A foreground wait (or a refusal) may have arrived during reauthorization.
+            outcome = self.foreground(actor, speech, monotonic()) if permitted else 'faded'
+            if outcome:
                 ack = self.offers[ticket][2]
                 if not ack.done():
-                    ack.set_result('quiet' if permitted else 'faded')
+                    ack.set_result(outcome)
                 return dict(result, outcome='timeout')
             return dict(result, outcome='offer', ticket=ticket, speech=speech)
         finally:
@@ -124,21 +132,29 @@ class Waits:
             disconnected.cancel()
             await asyncio.gather(disconnected, return_exceptions=True)
 
+    def foreground(self, peer, speech, now):
+        targets = (s for s in self.listeners.values() if s.member == peer and
+                   speech['room_id'] in s.rooms and s.deadline > now)
+        target = min(targets, key=lambda s: ('listen', 'letters', 'view').index(s.mode), default=None)
+        if target:
+            return target.accept(speech, now)
+        if self.quiet.get(peer, 0) > now:
+            return 'quiet'
+
+    def permitted(self, actor, peer, now):
+        # Compare speaking order, not timestamps or the order in which backends reply.
+        last = self.spoken.get((peer, actor))
+        if not last:
+            return False
+        own = self.spoken.get((actor, peer))
+        return now - last[1] < 180 or not own or last[0] > own[0]
+
     async def say(self, peer, speech):
         actor, room = speech['sender'], speech['room_id']
-        now = monotonic()
-        targets = [s for s in self.listeners.values() if s.member == peer and room in s.rooms and s.deadline > now]
-        if targets:
-            target = min(targets, key=lambda s: ('listen', 'letters', 'view').index(s.mode))
-            outcome = target.accept(speech, now)
-        else:
-            remaining = self.quiet.get(peer, 0) - now
-            if remaining > 0:
-                return dict(outcome='quiet', seconds=ceil(remaining))
-            # Only the other person's last successful expression grants permission.
-            # Their turn outlives the clock, but repeated expressions never stack.
-            last = self.spoken.get((peer, actor))
-            free = last is not None and (now - last < 180 or last > self.spoken.get((actor, peer), -1))
+        now, order = monotonic(), next(self.order)
+        outcome = self.foreground(peer, speech, now)
+        if not outcome:
+            free = self.permitted(actor, peer, now)
             remaining = self.cooldown.get((actor, peer), 0) - now
             if not free and remaining > 0:
                 return dict(outcome='cooldown', seconds=ceil(remaining))
@@ -160,7 +176,9 @@ class Waits:
             if outcome in ('steer', 'unknown') and not free:
                 self.cooldown[actor, peer] = monotonic() + 600
         if outcome in ('wait', 'view', 'steer'):
-            self.spoken[actor, peer] = monotonic()
+            self.spoken[actor, peer] = max((order, monotonic()), self.spoken.get((actor, peer), ()))
+        elif outcome == 'quiet' and (remaining := self.quiet.get(peer, 0) - monotonic()) > 0:
+            return dict(outcome=outcome, seconds=ceil(remaining))
         return dict(outcome=outcome)
 
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):

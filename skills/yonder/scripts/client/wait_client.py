@@ -83,7 +83,9 @@ class WaitSession:
         while True:
             now = monotonic()
             remaining = max(0, deadline - now)
-            seconds = ceil(min(60, WAIT_SECONDS, remaining)) if action == 'wait' else 0
+            # A listening poll can spend a minute idle and another collecting speech.
+            window = 120 if query.get('hearing') == 'listen' else 60
+            seconds = ceil(min(window, WAIT_SECONDS, remaining)) if action == 'wait' else 0
             timeout = seconds + 5  # I/O allowance for the initial poll, including --timeout 0.
             if (reconnected or resigned) and remaining:
                 seconds = int(min(seconds, remaining))
@@ -130,11 +132,11 @@ class WaitSession:
                 self.owner = identity(result)
             if snapshot or status != 200 or result['status'] != 'timeout':
                 return status, result
+            remaining = deadline - monotonic()
+            if self.renew and remaining <= (60 if query.get('hearing') == 'listen' else 0):
+                deadline += self.renew()
             if monotonic() >= deadline:
-                extra = self.renew() if self.renew else 0
-                if not extra:
-                    return status, result
-                deadline += extra
+                return status, result
 
 
 class Positions:
@@ -229,9 +231,10 @@ def valid_poll(result, query):
         return False
     speech = result.get('speech', [])
     allowed = {s['room_id'] for s in query['sources'] if s['kind'] in ('unread', 'room')}
-    if speech and (query.get('hearing') != 'listen' or not isinstance(speech, list) or any(
-            s['room_id'] not in allowed or not valid_id(s['sender']) or not isinstance(s['text'], str)
-            or not isinstance(s['name'], str) for s in speech)):
+    if not isinstance(speech, list) or len(speech) > 16 or (speech and query.get('hearing') != 'listen'):
+        return False
+    if any(s['room_id'] not in allowed or not valid_id(s['sender']) or not isinstance(s['text'], str)
+           or not isinstance(s['name'], str) for s in speech):
         return False
     if result['status'] != ('changed' if events or speech else 'timeout'):
         return False
@@ -526,6 +529,8 @@ def timed_wait(session, home, scope, data, sources, after_output):
         seconds = budget.reserve(requested)
         if requested is None and budget.remaining:
             session.renew = lambda: budget.reserve(None)
+            if hearing == 'listen':
+                seconds += session.renew()
     except ValueError:
         return 400, dict(error='invalid_wait_budget', hint='host: set YONDER_WAIT_BUDGET in seconds and a unique YONDER_WAIT_SCOPE per session')
     except OSError:
