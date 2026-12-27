@@ -15,6 +15,15 @@ def object_arg(parser, field, *, skill, required=False, role=None, help=None):
         parser.add_argument(field, nargs='?', default=argparse.SUPPRESS, help=help)
 
 
+INCOMING = {'replies_to_id': ('--answers-to-mine', 'direct'), 'other_after_id': ('--other-after', 'other'),
+            'after_incoming_id': ('--after-incoming', 'later')}
+
+
+def incoming(group):
+    for field, (flag, _) in INCOMING.items():
+        group.add_argument(flag, dest=field, metavar='MESSAGE_ID', default=argparse.SUPPRESS)
+
+
 class TypedRefs(argparse.Action):
     """Bind only structured arguments. Target.expand still checks each address and origin."""
     def __init__(self, option_strings, dest, *, fields, hint, **kwargs):

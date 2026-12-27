@@ -223,7 +223,7 @@ def conversation(action, r):
         yield f'  查发信后的其他来信目录 messages --other-after {after}'
     elif relation == 'other':
         yield f'私信 · 发出 {after} 后的其他来信，不含直接答复，不一定与追问有关。'
-        yield f'  查直接答复目录 messages --replies-to {after}'
+        yield f'  查直接答复目录 messages --answers-to-mine {after}'
     elif after:
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
     headers = r.get('headers_only')
@@ -244,7 +244,7 @@ def conversation(action, r):
         if items:
             scope = ''
             if after:
-                option = {'direct': '--replies-to', 'other': '--other-after', 'later': '--after-incoming'}[relation]
+                option = {'direct': '--answers-to-mine', 'other': '--other-after', 'later': '--after-incoming'}[relation]
                 scope = f' {option} {after}'
             yield f"  单查首条 message {items[0]['message_id']}{scope}"
         else:

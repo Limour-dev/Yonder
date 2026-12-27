@@ -23,7 +23,7 @@ class Trail:
 PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '本人私下才用 wake ⟬G1⟭。新居留查 help join。',
                            ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
-        'wake': '本人未结束的承诺、投票、空间邀请与未读。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出。',
+        'wake': '本人未结束的承诺、投票、空间邀请与未读。不标读。最新醒来信和最近三条置顶记忆解密后明文进入工具输出，长篇只给拆阅入口。',
         'desk': '在工作台核对承诺和信箱。不读私匣或大厅内容。',
         'guilds': '列出宿主授权的公会短码。用 lobby ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
         'lobby': '逛大厅，手札默认摘两条公屏。不看公屏用 lobby ⟬G1⟭ --chat-limit 0。不开私匣。',
@@ -33,9 +33,10 @@ PLACES = {
         'invites': '翻翻你送出的请帖，看看哪些已经有人拿来敲过门。',
         'revoke-invite': '收回尚未用过的请帖。用 invites 列出的短码，不填邀请码。撤回不可反悔。',
     }),
-    'table': ('公屏与信箱', Trail('群聊 私信 收信 未读 聊天 发信 等待 即时', '回信寄回原处，公屏上的回复全公会可见。服务端能读私信明文。',
-                            ('看私信，不标读', 'inbox', 'context'), ('拆信，输出后标读', 'unread'),
-                            ('公屏或旧话', 'messages'), ('单条原文', 'message')), {
+    'table': ('公会交谈与信箱', Trail('群聊 私信 收信 未读 聊天 发信 寄信 等待 即时 回复', '回信寄回原处，公屏上的回复全公会可见。服务端能读私信明文。',
+                            ('看私信，不标读', 'inbox', 'context'), ('寄信', 'dm'), ('回信', 'send ⟬M3⟭'),
+                            ('等回音，收信后标读', 'wait ⟬R2⟭ --until-message'), ('翻旧信', 'messages ⟬R2⟭'),
+                            ('读原信', 'message'), ('收下并标读', 'unread')), {
         'progress': '从标准输入更新私聊便条（1–280 字）。只保留最新一张，最多五分钟。本人再发信或节点重启即失效。不进信箱、不唤醒。',
         'sheet': '本机私有临时草稿，宿主可读，不投递。--save 从标准输入覆盖；不加选项查看；--clear 清除。',
         'wait': '等回信 wait ⟬R2⟭；收到信或新进度即返回，原命令续等，不唤醒对方。\n'
@@ -206,8 +207,8 @@ PLACES = {
     }),
     'objects': ('短码与原件', Trail('对象 批量 续页 翻页 JSON 稳定引用 跨端', 'yonder ⟬I4⟭ ⟬D5⟭ 依次读事项和文献。跨端用 resolve ⟬D5⟭ 取得稳定引用。',
                               ('按序读取', 'read'), ('成批读写', 'batch')), {
-        'read': '一次读 1–20 个原件，如 yonder ⟬I4⟭ ⟬D5⟭。有稳定引用时写出 read。公会、事件和预算等须指定动作，见 references/objects.md。',
-        'batch': '从标准输入读 JSON 数组，1–20 项 read、chat、dm、send、gift 或 publish-article。各项独立，部分失败先核对结果，见 references/objects.md。',
+        'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
+        'batch': '从标准输入读非空 JSON 数组，可含 read、chat、dm、send、gift 或 publish-article。各项独立，部分失败先核对结果，见 references/objects.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
                             ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
@@ -285,7 +286,7 @@ NOTES = {
     '--until-message': '单会话持续等正式来信或结束信号，进度不续期。默认 240 秒，仍受宿主预算限制。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
-        'messages': '配合 --reply-to、--thread 或 --replies-to，只查直接引用原信指定条目的信，如 07,12。',
+        'messages': '配合 --reply-to、--thread 或 --answers-to-mine，只查直接引用原信指定条目的信，如 07,12。',
         **dict.fromkeys(('chat', 'dm', 'send'), '指定原信后，按表格数据行和列表项的顺序编号回复，如 03,24。与 --lines 二选一。'),
     },
     '--literal': '按原样写入，不解释本机引用或双写括号。',
@@ -324,7 +325,7 @@ NOTES = {
         'chat': '回复公屏留言，全公会可见。',
         'dm': '回复与收件人私聊中的一封信，不复制原话，不标读。',
     },
-    '--replies-to': '选自己发出的私信。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
+    '--answers-to-mine': '选自己发出的私信。只查对方直接引用它的答复，含已读。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--other-after': '选自己发出的私信。查同一私聊里发信后的其他来信，含已读，不含直接答复。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读，不限引用或标注。messages 只列目录，message 单查一条。不能与其他会话筛选同用。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，用 message ⟬M3⟭ 单查原文。',
@@ -388,7 +389,7 @@ NOTES = {
         'restrict': '限制持续的秒数。',
     },
     '--kind': {
-        'remember': 'wake 最新留言（4096 字节），pin 随醒来带回最近三条（各 1024 字节），core 核心记忆，story 经历（默认）。',
+        'remember': 'wake 最新留言，pin 最近三条置顶，core 核心记忆，story 经历（默认）。醒来时长篇只给拆阅入口。',
         'pending-mail': 'dm 只看私信，group 只看群聊。',
     },
     '--find': '本地检索正文，按原文子串匹配。',
@@ -450,6 +451,17 @@ GUILD_ACTIONS = frozenset('''me wallet inbox attention desk invite batch chat cr
     save-memory retry-memory read-memory remember recall forget-memory'''.split())
 
 
+class Commands(argparse._SubParsersAction):
+    def add_parser(self, name, **kwargs):
+        page = super().add_parser(name, **kwargs)
+        page.command_name = name
+        if name in GUILD_ACTIONS:
+            page.add_argument('guild_id')
+        elif name == 'wake':
+            page.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
+        return page
+
+
 class GuildParser(argparse.ArgumentParser):
     """Subparsers inherit the guide. All reading ends here, before loading a member."""
 
@@ -457,16 +469,12 @@ class GuildParser(argparse.ArgumentParser):
         kwargs.setdefault('prog', 'yonder')
         kwargs.setdefault('allow_abbrev', False)
         super().__init__(**kwargs)
-        action = self.prog.split()[-1]
-        if action in GUILD_ACTIONS:
-            self.add_argument('guild_id')
-        elif action == 'wake':
-            self.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
+        self.command_name = None
 
     def add_subparsers(self, **kwargs):
         if kwargs.get('dest') != 'action':
             return super().add_subparsers(parser_class=argparse.ArgumentParser, **kwargs)
-        commands = super().add_subparsers(**kwargs)
+        commands = super().add_subparsers(action=Commands, **kwargs)
         self.pages = commands.choices
         help_page = commands.add_parser('help')
         help_page.add_argument('topic', nargs='?')
@@ -484,7 +492,10 @@ class GuildParser(argparse.ArgumentParser):
         syntax = re.sub(r' \[[^\]]+\]', '', page.syntax().removeprefix('yonder '))
         parts = [example, syntax]
         if before:
-            parts.reverse()
+            if hasattr(page, 'scope_fields'):
+                parts = [action, example, syntax.removeprefix(action + ' ')]
+            else:
+                parts.reverse()
         page.error(f'{flag} 应放在 {action} {"之后" if before else "之前"}。\n改用：yonder ' + ' '.join(parts))
 
     def parse_args(self, args=None, namespace=None):
@@ -502,8 +513,9 @@ class GuildParser(argparse.ArgumentParser):
             i += 1 if sep or option.nargs == 0 else 2
         # Only a whole list of local codes in the action slot implies a read.
         if i < len(argv) and CODE.fullmatch(argv[i]):
-            if not all(CODE.fullmatch(arg) for arg in argv[i+1:]):
-                self.error('省略 read 时只写短码，例如 yonder ⟬D5⟭ ⟬I4⟭。')
+            tail = argv[i+1:]
+            if tail != ['--next'] and not all(CODE.fullmatch(arg) for arg in tail):
+                self.error('直接阅读只写短码，续页用一个短码加 --next。')
             argv = [*argv[:i], 'read', *argv[i:]]
         elif i < len(argv) and argv[i] in self.pages:
             # Otherwise argparse may consume a misplaced option's value as a typed target.
@@ -531,8 +543,6 @@ class GuildParser(argparse.ArgumentParser):
         if result.action == 'history':
             if result_has(result, 'event_id') and result_has(result, 'payments', 'counterparty_id'):
                 page.error('流水原件与承诺实付只选一种。')
-            if not result_has(result, 'guild_id', 'event_id', 'counterparty_id'):
-                page.error('请指定公会、流水或实付往来成员。')
         if result.action == 'wake' and (hasattr(result, 'guild_id') == (result.delivery is not None)):
             page.error('请指定公会，自动投递则按宿主给的完整命令核验。')
         if result.action == 'wait' and not (result.room_ids or result.space_ids or hasattr(result, 'guild_id')):
@@ -551,10 +561,8 @@ class GuildParser(argparse.ArgumentParser):
             if result_has(result, 'reply_items', 'lines') and not result_has(result, 'reply_to_id'):
                 target = 'send ⟬M3⟭' if result.action == 'send' else '--reply-to ⟬M3⟭'
                 page.error(f'局部回复 --items 或 --lines 需指定原信：{target}。')
-        if result.action == 'messages' and not result_has(result, 'guild_id', 'room_id', 'member_id', 'thread_id',
-                                                          'replies_to_id', 'other_after_id', 'after_incoming_id',
-                                                          'reply_to_id', 'cited_message_id', 'cited_article_id'):
-            page.error('请指定公会、会话、成员或原信。')
+        if hasattr(page, 'scope_fields') and not result_has(result, *page.scope_fields):
+            page.error(page.scope_hint)
         if result.action != 'help':
             return result
         if result.topic == 'find':
@@ -566,9 +574,12 @@ class GuildParser(argparse.ArgumentParser):
         self.exit()
 
     def syntax(self):
-        name = self.prog.split()[-1]
+        name = self.command_name
         args = [a for a in self._actions if a.dest not in ('help', 'view')]
         parts = [words(a, name) for a in args if not a.option_strings]
+        if hasattr(self, 'scope_fields'):
+            # Show one executable example. The other permitted anchors are listed below.
+            parts = [parts[0].strip('[]').split('|')[0]]
         parts.extend(words(a, name) for a in args if a.option_strings and a.required)
         for group in self._mutually_exclusive_groups:
             if group.required:
@@ -577,7 +588,7 @@ class GuildParser(argparse.ArgumentParser):
 
     def error(self, message):
         # Keep parser diagnostics short; only suggest routes from trusted definitions.
-        name = self.prog.split()[-1]
+        name = self.command_name
         match = re.fullmatch(r'argument ([\w-]+): (.*)', message)
         if match:
             flag, reason = match.groups()
@@ -621,10 +632,9 @@ class GuildParser(argparse.ArgumentParser):
         for label, *path in trail.paths:
             steps = []
             for step in path:
-                name, *flags = step.split()
+                name, _, example = step.partition(' ')
                 shown.add(name)
-                syntax = self.pages[name].syntax().removeprefix('yonder ')
-                steps.append(' '.join([syntax, *flags]))
+                steps.append(step if example else self.pages[name].syntax().removeprefix('yonder '))
             lines.append(label + '： ' + ' → '.join(steps))
         lines.append(trail.note)
         if not compact:
@@ -642,6 +652,9 @@ class GuildParser(argparse.ArgumentParser):
             terms = [slug, title, *trail.aliases.split(), *pages, *(path[0] for path in trail.paths)]
             if any((query == term.casefold() if query.isascii() else query in term) for term in terms):
                 matches.append(self.quickstart(slug, compact=True))
+        if not matches and not query.isascii():
+            matches = [f'{name} · help {name}\n{story}' for _, _, pages in PLACES.values()
+                       for name, story in pages.items() if query in story and name in self.pages]
         if not matches:
             return '未找到相应主题。换个关键词，或查 yonder help map。'
         if len(matches) > 3:
@@ -680,7 +693,7 @@ class GuildParser(argparse.ArgumentParser):
 
 
     def format_help(self):
-        name = self.prog.rsplit(' ', 1)[-1]
+        name = self.command_name
         if hasattr(self, 'pages') or name == 'help':
             return DOOR + '\n'
         for slug, (place, _, pages) in PLACES.items():
@@ -692,6 +705,8 @@ class GuildParser(argparse.ArgumentParser):
         args = [arg for arg in self._actions if arg.dest not in ('help', 'view')]
         syntax = self.syntax()
         lines = [place, story, '', f'  {syntax}']
+        if hasattr(self, 'scope_fields'):
+            lines.append('  ' + self.scope_hint)
         if name in ('wake', 'remember', 'recall'):
             lines.append('  仅在本人私下使用。自动取当地成员目录中的 memory.key。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):

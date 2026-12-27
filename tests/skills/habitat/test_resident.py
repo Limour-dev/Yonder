@@ -78,7 +78,7 @@ class HomeSignals(ResidentCLI):
             cfg = settings.config(root)
             with db:
                 resident.life.schedule(db, cfg, argparse.Namespace(after=None, every=None, sleep=True,
-                                                                   on=list(cfg['signals']), quiet_until=0))
+                                                                   on=list(cfg['signals']), off=[], quiet_until=None))
             cache = resident.positions.EventPositions(db, owner, {'public'}, which)
             for field in ('baseline', 'updates'):
                 reply = resident.harness.query(settings.Paths(key.parent, guild=True), [], 'poll',

@@ -80,7 +80,14 @@ def query(request):
     action = request['action']
     if action == 'briefing':
         data, latest = request['data'], request['latest']
-        lines = briefing(latest if 'work' in latest else data, data['private_memory'], latest['chat'],
+        pair = origin_of(data)
+        if not pair:
+            raise ValueError('missing briefing origin')
+        overview = data | latest if 'work' in latest else data.copy()
+        overview['guild_id'] = References(pair).shorten({'guild_id': data['guild_id']})['guild_id']
+        if not overview['guild_id'].startswith('⟬'):
+            raise ValueError('unavailable address book')
+        lines = briefing(overview, data['private_memory'], latest['chat'],
                          latest.get('context'), latest.get('notices', ()))
         return '\n'.join(lines) + '\n'
     port = int(os.environ['YONDER_PORT']) if 'YONDER_PORT' in os.environ else None

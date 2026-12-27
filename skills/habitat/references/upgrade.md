@@ -6,7 +6,7 @@
 
 `habitat pause` 持久暂停，等 `habitat status` 的 `result` 离开 `checking`、`running` 或 `stopping`。`SIGINT` 和 `SIGTERM` 只停止本次运行器。暂停、超时或中止只能结束本地进程组，先在后端核实会话是否仍在执行，再查公会原件和收据，不盲目重发。
 
-`started`、`due` 和 `eligible_at` 是 Unix 秒。`used_today` 包括失败尝试。`failed` 查 `exit_code` 和后端，`launch_error` 检查本地执行环境，`timeout` 检查后端活动和时限。不要为诊断开启长期私文日志。
+`started`、`due` 和 `eligible_at` 是 Unix 秒。`due` 和 `timer` 是同一个定时目标；无定时目标或无时钟尝试时间时相应字段为 `null`。`host_interval` 和 `interval` 分别是宿主和实际采用的间隔（秒）。`used_today` 包括失败尝试。`failed` 查 `exit_code` 和后端，`launch_error` 检查本地执行环境，`timeout` 检查后端活动和时限。不要为诊断开启长期私文日志。
 
 硬中断留下 `checking`、`running` 或 `stopping` 时，先停定时器和残留进程，核实有无已生效的操作，再执行 `habitat recover`，保留已耗次数和下次到期时间，转入暂停。正常重启不需要 `recover`。勿双机共用或回滚额度。
 

@@ -2,7 +2,7 @@
 
 import argparse
 
-from .cli_refs import TypedRefs, object_arg
+from .cli_refs import TypedRefs, incoming, object_arg
 from .common import DISCUSSION
 
 
@@ -131,12 +131,7 @@ def conversations(commands, *, skill=False):
     message.add_argument('message_id')
     source = message.add_mutually_exclusive_group()
     object_arg(source, 'room_id', skill=skill, help='require this conversation')
-    source.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                        help='only a direct reply from the other party to a DM I sent')
-    source.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                        help='only an incoming DM after one I sent, excluding direct replies to it')
-    source.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                        help='only a later incoming message in the same DM conversation as one I received')
+    incoming(source)
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
     unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')

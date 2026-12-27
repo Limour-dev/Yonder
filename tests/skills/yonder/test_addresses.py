@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import addresses as a
+from skills.yonder.scripts.client import brief, cli_objects
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.client_paths import MemberPaths
 
@@ -27,6 +28,31 @@ class Addresses(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=home))
         self.path = a.address_directory() / a.BOOK
         self.book = a.AddressBook()
+
+    def test_only_displayed_objects_guide_the_same_member(self):
+        home = Path.home() / 'member'
+        budget, offer = '0000000000000004', '0000000000000005'
+        reply = dict(budget_id=budget, offer_id=offer)
+        refs = brief.References((1, 2)).shorten(reply)
+        callbacks = []
+        cli_objects.observe(home, b'alice', 'fund', reply, callbacks, 'scene')
+        self.assertFalse(home.exists())
+        for commit in callbacks:
+            commit()
+
+        requests = []
+
+        def fetch(member, command, data, key):
+            requests.append((command, data['budget_id']))
+            return 200, {}
+
+        def read(scope, field):
+            return cli_objects.original(home, scope, brief.Target().expand, None, fetch, refs[field], None)[0]
+
+        self.assertEqual(read(b'bob', 'budget_id'), 400)
+        self.assertEqual(read(b'alice', 'offer_id'), 400)
+        self.assertEqual(read(b'alice', 'budget_id'), 200)
+        self.assertEqual(requests, [('budget', budget)])
 
     def test_parallel_first_registration_and_read_only_hits(self):
         with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context('spawn')) as pool:

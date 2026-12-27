@@ -3,9 +3,10 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_writes, text_refs
+from . import brief, cli_pages, cli_writes, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
+from .secret_files import read_input
 
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
@@ -15,6 +16,7 @@ inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'chat': {'body'}, 'dm': {'member_id', 'body'}, 'send': {'room_id', 'body'},
           'gift': {'member_id', 'amount_g'}, 'publish-article': {'title', 'body'}}
 READERS = {
+    'G': ('lobby', None), 'E': ('history', 'event_id'), 'X': ('budget', 'budget_id'),
     'M': ('message', 'message_id'),
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
     'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
@@ -45,21 +47,98 @@ def parse(raw):
         raise InvalidRequest('invalid_batch', 'check UTF-8 JSON and fields; nothing sent') from None
 
 
-def original(home, scope, expand, member, send, ref, after_output):
+PAGED = {'messages', 'discussion', 'history', 'budget'}
+# Only evidence from a structured reply, never from prose. Keep these hints
+# private to a membership; the shared address book knows nothing of its rooms.
+ROLES = {'invite_id': '请从 invites 查请帖。', 'offer_id': '请从 space-offers 或空间名单核对邀请。',
+         'watch_id': '请从 discussion-watches 核对关注。', 'ruling_id': '用 restrictions 加裁定短码核对。',
+         'revision_id': '请从事项或条款原件核对版本。', 'delivery_id': '请从承诺原件核对交付。',
+         'credential_id': '请用 me 的 --account 核对凭证。', 'record_id': '请从 records 核对履历。'}
+
+
+def observe(home, scope, action, result, after_output, view):
+    cli_writes.observe(home, scope, action, result, after_output)
+    if view not in ('scene', 'brief') or not scope:
+        return
+    hints = set()
+
+    def visit(node, space=None):
+        if isinstance(node, list):
+            for child in node:
+                visit(child, space)
+        elif isinstance(node, dict):
+            space = node.get('space_id', space)
+            for key, value in node.items():
+                if isinstance(value, (dict, list)):
+                    visit(value, space)
+                elif valid_id(value):
+                    kind = brief.kind_of(key, action)
+                    if kind in ('X', 'E') and (key in ROLES or key in ('event_id', 'budget_id')):
+                        hints.add((cli_writes.index(scope, kind, value), key))
+                    elif valid_id(space) and key in ('message_id', 'reply_to_id') and kind == 'M':
+                        hints.add((cli_writes.index(scope, kind, value), space))
+
+    visit(result)
+    if not hints:
+        return
+
+    def save():
+        try:
+            with brief.private_database(home / 'references.sqlite3') as db:
+                db.execute('CREATE TABLE IF NOT EXISTS sources (target BLOB, role TEXT, PRIMARY KEY(target,role))')
+                db.executemany('INSERT OR IGNORE INTO sources VALUES (?,?)', hints)
+        except OSError:
+            pass  # Optional navigation only. Never turn a receipt into a failed write.
+
+    if after_output is None:
+        save()
+    else:
+        after_output.append(save)
+
+
+def provenance(home, scope, kind, target):
+    path = home / 'references.sqlite3'
+    if not path.exists():
+        return None
+    with brief.private_database(path) as db:
+        if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='sources'").fetchone():
+            return None
+        rows = db.execute('SELECT role FROM sources WHERE target=?', (cli_writes.index(scope, kind, target),)).fetchall()
+    if len(rows) > 1:
+        raise InvalidRequest('context_required', '有多种用途，请从原列表指定动作。')
+    return rows[0][0] if rows else None
+
+
+def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json'):
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
     args = {'object_id': stable}
     if route := expand(args):
         home, scope, member, send = route
-    reader = READERS.get(stable[0])
-    if not reader:
-        return 400, dict(error='unsupported_reference')
-    action, field = reader
-    data = {field: args['object_id']}
+    kind, target = stable[0], args['object_id']
+    action, field = READERS[kind]
+    data = {field: target} if field else {}
+    if kind in 'MEX':
+        source = provenance(home, scope, kind, target)
+        if kind == 'M' and valid_id(source):
+            action, data['space_id'] = 'space-message', source
+        elif kind in 'EX' and source != field:
+            return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 history，预算用 budget。'))
+    if kind == 'G':
+        data.update(chat_limit=2, issue_limit=3)
+    if resume and action not in PAGED:
+        return 400, dict(error='no_next_page', hint='这个对象不分页。')
+    page = None
+    if action in PAGED:
+        data.update(before=None, continue_page=resume)
+        page = cli_pages.Pages(home, scope).page(action, data, after_output)
+        cli_pages.prepare(action, data, view, page)
     status, result = send(member, action, data, '')
     if status == 200:
-        cli_writes.observe(home, scope, action, result, after_output)
+        observe(home, scope, action, result, after_output, view)
+        if page:
+            page(brief.continuation(action, result))
     return status, result | {'ref': stable}
 
 
@@ -104,7 +183,32 @@ class Batch:
         return status, result
 
 
-def execute(home, scope, expand, member, send, items, after_output):
+def run(home, scope, expand, member, send, action, data, view, after_output, stdin):
+    items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
+             else parse(read_input(stdin)))
+    resume = data.get('continue_page', False)
+    if resume and len(items) != 1:
+        return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
+    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume)
+    if view in ('scene', 'brief') and status in (200, 207):
+        for entry in result['items']:
+            if entry['status'] != 200:
+                continue
+            original = entry['result']
+            name = entry['action']
+            if name == 'read':
+                name = READERS[original['ref'][0]][0]
+                if name == 'message' and 'space_id' in original:
+                    name = 'space-message'
+            entry['command'] = name
+            refs = brief.References(brief.origin_of(original))
+            entry['result'] = refs.render(name, original, business=view == 'scene')
+            if view == 'scene' and name in PAGED and original.get('next_before'):
+                entry['result']['continue_ref'] = items[entry['index']]['ref']
+    return status, result
+
+
+def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     # Bind the retry intent to world identities, never to mutable presentation text.
@@ -121,9 +225,12 @@ def execute(home, scope, expand, member, send, items, after_output):
     for i, item in enumerate(items):
         try:
             if item['action'] == 'read':
-                status, result = original(home, scope, expand, member, send, item['ref'], after_output)
+                status, result = original(home, scope, expand, member, send, item['ref'], after_output,
+                                          resume=resume, view=view)
             else:
                 status, result = batch.write(str(i), item, expand, member, send)
+        except cli_pages.NoNextPage:
+            raise
         except brief.UnknownReference:
             status, result = 400, dict(error='unknown_reference')
         except brief.WrongType:

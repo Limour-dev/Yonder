@@ -192,10 +192,11 @@ def dispatch(args, paths, db, stopping):
             db.execute("UPDATE listener SET generation=generation+1, positions='{}'")
         return 0
     if action == 'status':
-        row, cfg = life.effective(clock.state(db), settings.config(root), life.choices(db))
-        due, used = policy.eligible(row, cfg, int(time.time()))
-        print(json.dumps(dict(row, eligible_at=due, used_today=used, daily_limit=cfg['daily_limit'],
-                              timeout=cfg['timeout'], wake_check_enabled=bool(cfg['wake_check']),
+        host = settings.config(root)
+        row, cfg = life.effective(clock.state(db), host, life.choices(db))
+        timing = life.timing(row, cfg, int(time.time()))
+        print(json.dumps(dict(row, due=timing['timer'], host_interval=host['interval'], **timing,
+                              wake_check_enabled=bool(cfg['wake_check']),
                               wake_event_rules=len(cfg['wake_events']) + sum(
                                   len(s['events']) for s in cfg['signals'].values()))))
         return 0

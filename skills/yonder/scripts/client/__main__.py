@@ -9,10 +9,12 @@ from http.client import HTTPException
 import os
 import sys
 from tempfile import TemporaryFile
+from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import guilds, text_refs
+from .cli_refs import INCOMING
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, invite_file, read_input
@@ -45,7 +47,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
     commands.choices['me'].add_argument('--delivery', help='verify this wake delivery for the selected member and guild')
-    commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference').add_argument('refs', nargs='+')
+    read = commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference')
+    read.add_argument('refs', nargs='+')
+    read.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS)
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands, skill=skill)
@@ -91,9 +95,27 @@ def export_text(result, output):
     output.flush()
     return 200, {}
 
+
+class Output(NamedTuple):
+    view: str
+    commits: list | None
+    text: BinaryIO | None
+    resources: ExitStack | None
+
+
+class Session(NamedTuple):
+    paths: MemberPaths
+    member: Member
+    scope: bytes
+    connection: tuple
+    send: Callable
+    expected: tuple | None
+    current_origin: Callable
+
+
 def run(data, *, view='json', after_output=None, text_output=None, resources=None):
     try:
-        return execute(data.copy(), view, after_output, text_output, resources)
+        return execute(data.copy(), Output(view, after_output, text_output, resources))
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
@@ -108,7 +130,41 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
         return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的本机引用，或双写括号表示普通文字。'}
 
 
-def execute(data, view, after_output, text_output, resources):
+def expand_fields(action, data, target):
+    """Resolve attachments and prose after freezing the destination."""
+    if action == 'write-draft' and 'citations' in data:
+        data['citations'] = cli_request.draft_citations(data['citations'], target)
+    if action == 'publish-article':
+        for link in data.pop('sources', ()):
+            target.expand(link, action)
+            field = 'draft_sources' if 'draft_id' in link else 'citations'
+            data.setdefault(field, []).append(link)
+    for code in data.pop('ref', ()):
+        kind = code[1:2] if code.startswith('⟬') else code[:1]
+        field = cli_objects.LETTER_REFS.get(kind)
+        if not field:
+            raise brief.WrongType
+        ref = {field: code}
+        target.expand(ref, action)
+        data.setdefault('references', []).append(ref)
+    if 'keyword' in data:
+        data['keyword'] = text_refs.expand(data['keyword'])
+    literal = data.pop('literal', False)
+    if action == 'remember':
+        data['literal'] = literal
+    for field in ('statement', 'template'):
+        if field in data:
+            data[field] = text_refs.expand(data[field], verbatim=literal)
+    for blank in data.get('fields', ()):
+        blank['value'] = text_refs.expand(blank['value'], verbatim=literal)
+    for field in ('source', 'clause', 'backing'):
+        if isinstance(data.get(field), dict):
+            target.expand(data[field], 'clause')
+    return literal
+
+
+def execute(data, output):
+    view, after_output = output.view, output.commits
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
     business, compact = view == 'scene', view == 'brief'
@@ -149,34 +205,7 @@ def execute(data, view, after_output, text_output, resources):
             raise StateConflict('specify --url or --port and join --as NAME')
         paths = roll.paths(alias)
         home, current = paths.home, paths.key
-    if action == 'write-draft' and 'citations' in data:
-        data['citations'] = cli_request.draft_citations(data['citations'], target)
-    if action == 'publish-article':
-        for link in data.pop('sources', ()):
-            target.expand(link, action)
-            field = 'draft_sources' if 'draft_id' in link else 'citations'
-            data.setdefault(field, []).append(link)
-    for code in data.pop('ref', ()):
-        kind = code[1:2] if code.startswith('⟬') else code[:1]
-        field = cli_objects.LETTER_REFS.get(kind)
-        if not field:
-            raise brief.WrongType
-        ref = {field: code}
-        target.expand(ref, action)
-        data.setdefault('references', []).append(ref)
-    if 'keyword' in data:
-        data['keyword'] = text_refs.expand(data['keyword'])
-    literal = data.pop('literal', False)
-    if action == 'remember':
-        data['literal'] = literal
-    for field in ('statement', 'template'):
-        if field in data:
-            data[field] = text_refs.expand(data[field], verbatim=literal)
-    for blank in data.get('fields', ()):
-        blank['value'] = text_refs.expand(blank['value'], verbatim=literal)
-    for field in ('source', 'clause', 'backing'):
-        if isinstance(data.get(field), dict):
-            target.expand(data[field], 'clause')
+    literal = expand_fields(action, data, target)
     expected = None
     routed_read = roll.root and action == 'read'
     if routed_read:
@@ -229,52 +258,10 @@ def execute(data, view, after_output, text_output, resources):
         return guilds.listing([current_origin()])
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
-        if action in ('read', 'batch'):
-            target.check(endpoint, current_origin)
-            items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
-                     else cli_objects.parse(read_input(sys.stdin.buffer)))
-
-            @lru_cache(maxsize=None)
-            def read_route(pair):
-                other, who, owner = roll.load(pair)
-                code, connection = client_rpc.connection(other, who.connection)
-                if code != 200:
-                    raise brief.WrongOrigin
-                other_port, site, pin, url_key = connection
-
-                def fetch(identity, command, query, key):
-                    code, reply = client_rpc.send(other_port, site, pin, identity, command, query, key)
-                    if code == 200 and brief.origin_of(reply) != pair:
-                        raise brief.WrongOrigin
-                    return code, reply
-
-                if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
-                    raise brief.WrongOrigin
-                return other.home, private_scope(who, url_key), who, fetch
-
-            def expand_slot(args, name=None):
-                slot = brief.Target()
-                slot.expand(args, name)
-                if name is None and slot.origin and roll.root:
-                    return read_route(slot.origin)
-                if not member:
-                    raise brief.WrongOrigin
-                slot.check(endpoint, current_origin)
-
-            status, result = cli_objects.execute(home, scope, expand_slot, member, send, items, after_output)
-            if (business or compact) and status in (200, 207):
-                for entry in result['items']:
-                    if entry['status'] != 200:
-                        continue
-                    original = entry['result']
-                    name = entry['action']
-                    if name == 'read':
-                        name = cli_objects.READERS[original['ref'][0]][0]
-                    entry['command'] = name
-                    refs = brief.References(brief.origin_of(original))
-                    entry['result'] = refs.render(name, original, business=business)
-            return status, result
         target.check(endpoint, current_origin)
+        if action in ('read', 'batch'):
+            slots = slot_resolver(roll, member, endpoint, current_origin)
+            return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
         if 'before' in data and (action != 'recall' or not data.get('memory_id')):
             page = cli_pages.Pages(home, scope).page(action, data, after_output)
 
@@ -292,8 +279,10 @@ def execute(data, view, after_output, text_output, resources):
 
     def finish(reply):
         status, result = reply
+        if status != 200:
+            return reply
         refs = brief.References(brief.origin_of(result) or target.origin)
-        if status == 200 and action == 'wake':
+        if action == 'wake':
             if delivery is not None and not cli_credentials.verify_trigger(home, result, delivery, member, send):
                 return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
             if check:
@@ -311,23 +300,22 @@ def execute(data, view, after_output, text_output, resources):
                     result['sheet_error'] = True
                 elif rooms:
                     result['sheet_room_ids'] = rooms
-        if status == 200 and business and action in ('wake', 'dm'):
+        if business and action in ('wake', 'dm'):
             result.update(wait_client.available(home, scope))
-        if status == 200 and action == 'inbox' and business:
+        if action == 'inbox' and business:
             wait_client.describe(home, scope, result['items'])
-        if status == 200 and business and action == 'me':
+        if business and action == 'me':
             return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
-        if status == 200 and action == 'me' and delivery is not None:
+        if action == 'me' and delivery is not None:
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
-        if status == 200:
-            cli_writes.observe(home, scope, action, result, after_output, compact=compact)
-        if status == 200 and 'context' in result and not (business or compact):
-            return status, result | {'context': refs.unread_detail(result['context'])}
-        if (business or compact) and status == 200:
+        cli_objects.observe(home, scope, action, result, after_output, view)
+        if business or compact:
             return status, refs.render(action, result, page, business=business)
-        if page and status == 200:
+        if page:
             page(brief.continuation(action, result))
-        if view == 'detail' and action == 'unread' and status == 200:
+        if 'context' in result:
+            return status, result | {'context': refs.unread_detail(result['context'])}
+        if view == 'detail' and action == 'unread':
             return status, refs.unread_detail(result)
         return reply
 
@@ -400,6 +388,17 @@ def execute(data, view, after_output, text_output, resources):
         key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
+    session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
+    if action == 'wait':
+        return finish(wait_for_mail(session, data, output))
+    reply = perform(action, data, key, literal, session, output, page)
+    return reply if output.text is not None else finish(reply)
+
+
+def perform(action, data, key, literal, session, output, page):
+    view, after_output, text_output, _ = output
+    home, member, scope, send = session.paths.home, session.member, session.scope, session.send
+    business, compact = view == 'scene', view == 'brief'
     if action == 'progress':
         text = None if data.pop('clear') else read_input(sys.stdin.buffer).decode().strip()
         if text is not None and not 1 <= len(text) <= 280:
@@ -407,15 +406,15 @@ def execute(data, view, after_output, text_output, resources):
         status, reply = send(member, 'progress', dict(data, progress=text), '')
         if status == 200:
             reply['room_id'] = data['room_id']
-        return finish((status, reply))
+        return status, reply
     if action == 'sheet':
         reply = desk.sheet(home, scope, data, sys.stdin.buffer)
         if text_output is not None and reply[0] == 200:
             return export_text(reply[1], text_output)
-        return finish(reply)
+        return reply
     lines = data.pop('lines', None)
     if action in ('message', 'messages'):
-        for field, relation in (('replies_to_id', 'direct'), ('other_after_id', 'other'), ('after_incoming_id', 'later')):
+        for field, (_, relation) in INCOMING.items():
             if field in data:
                 data.update(after_message_id=data.pop(field), relation=relation)
     if action == 'message':
@@ -434,7 +433,7 @@ def execute(data, view, after_output, text_output, resources):
                 desk.indexed(result, selected)
             if text_output is not None:
                 return export_text(result, text_output)
-            return finish((status, result))
+            return status, result
     if 'reply_items' in data:
         anchor = data.get('reply_to_id') or data.get('thread_id') or (data.get('after_message_id') if data.get('relation') == 'direct' else None)
         if not anchor:
@@ -463,25 +462,21 @@ def execute(data, view, after_output, text_output, resources):
     raw = None
     if cli_request.needs_input(action, data):
         raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
-    try:
-        if data.get('ciphertext_sha256') is not None:
-            with TemporaryFile() as source:
-                cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
-                return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output, source))
+    sealed = data.get('ciphertext_sha256') is not None
+    if not sealed:
         data.pop('ciphertext_sha256', None)
-        if action in ORIGINAL_WRITES and raw and len(raw) > BLOCK:
-            with TemporaryFile() as source:
+    if sealed or (action in ORIGINAL_WRITES and raw and len(raw) > BLOCK):
+        with TemporaryFile() as source:
+            if sealed:
+                cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
+            else:
                 cli_writes.spool(source, raw, sys.stdin.buffer, data, literal=literal)
-                return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output, source))
-        data = cli_request.payload(action, data, raw)
-        if raw is not None:
-            data['body'] = text_refs.expand(data['body'], verbatim=literal)
-    except cli_request.InvalidRequest as err:
-        if action == 'send':
-            return finish((400, err.result))
-        raise
+            return cli_writes.submit(home, scope, send, member, action, data, key, after_output, source)
+    data = cli_request.payload(action, data, raw)
+    if raw is not None:
+        data['body'] = text_refs.expand(data['body'], verbatim=literal)
     if text_output is not None:
-        return client_rpc.export((port, origin, public, member), action, data, text_output)
+        return client_rpc.export((*session.connection[:3], member), action, data, text_output)
     if action == 'draft' and 'compare_draft_id' in data:
         base = data.pop('compare_draft_id')
         status, old = send(member, action, data | dict(draft_id=base), '')
@@ -492,7 +487,7 @@ def execute(data, view, after_output, text_output, resources):
             diff = unified_diff(old['body'].split('\n'), result['body'].split('\n'),
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
-        return finish((status, result))
+        return status, result
     if action == 'unread':
         peek = data.pop('peek', False)
         status, result = send(member, action, data, key)
@@ -500,52 +495,79 @@ def execute(data, view, after_output, text_output, resources):
             cli_writes.mark_after_output(send, member, data['room_id'], result, after_output)
             if compact or business:
                 result['auto_read'] = True
-        return finish((status, result))
-    if action == 'wait':
-        if resources is not None and wait_client.reads_rooms(data):
-            for room in data['room_ids']:
-                resources.enter_context(wait_client.foreground(home, room))
-        session = wait_client.WaitSession(member, port, origin, public)
-        callbacks = [] if after_output is None else after_output
-        status, result = wait_client.wait(session, home, scope, data, callbacks)
-        if status != 200:
-            return status, wait_client.recovery(result, data, target.origin, current_origin, skill=business)
-        if wait_client.reads_rooms(data):
-            for event in result['events']:
-                if event['kind'] not in ('dm', 'group'):
-                    continue
-                room = event['room_id']
-                try:
-                    code, page_data = send(member, 'unread', dict(room_id=room), '')
-                    if code != 200:
-                        return code, page_data
-                    if any(page_data[k] != result[k] for k in ('node_id', 'guild_id')):
-                        return wait_client.LOST
-                    cli_writes.mark_after_output(send, member, room, page_data, callbacks)
-                except TransportError as err:
-                    return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
-                                   reason=err.reason, hint='原件未收全，未标读；原命令续等')
-                except (KeyError, TypeError, ValueError, RecursionError):
-                    return wait_client.INVALID
-                event['mail'] = dict(room=page_data['room'], items=page_data['items'], auto_read=True,
-                                     remaining=page_data['remaining'], next_after_id=page_data['next_after_id'])
-        if after_output is None:
-            for commit in callbacks:
-                commit()
-        return finish((status, result))
+        return status, result
     if action in COMMAND_WRITES:
-        return finish(cli_writes.submit(home, scope, send, member, action, data, key, after_output))
-    previews = ('messages', 'space-messages', 'discussion')
-    if compact:
-        previews += ('reports', 'restrictions')
-    if (compact or business) and action in previews:
-        if not data.get('headers_only'):
-            data['preview'] = True
-    if 'before' in data and data['before'] is None:
-        del data['before']
-    if (compact or business) and (page or action == 'discussion-unread'):
-        data.setdefault('page_size', data.get('sample', 5))
-    return finish(send(member, action, data, key))
+        return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
+    cli_pages.prepare(action, data, view, page)
+    return send(member, action, data, key)
+
+
+def wait_for_mail(session, data, output):
+    home, member = session.paths.home, session.member
+    reads = wait_client.reads_rooms(data)
+    if output.resources is not None and reads:
+        for room in data['room_ids']:
+            output.resources.enter_context(wait_client.foreground(home, room))
+    waiter = wait_client.WaitSession(member, *session.connection[:3])
+    callbacks = [] if output.commits is None else output.commits
+    status, result = wait_client.wait(waiter, home, session.scope, data, callbacks)
+    if status != 200:
+        return status, wait_client.recovery(result, data, session.expected, session.current_origin,
+                                            skill=output.view == 'scene')
+    for event in result['events'] if reads else ():
+        if event['kind'] not in ('dm', 'group'):
+            continue
+        room = event['room_id']
+        try:
+            code, page = session.send(member, 'unread', dict(room_id=room), '')
+            if code != 200:
+                return code, page
+            if any(page[k] != result[k] for k in ('node_id', 'guild_id')):
+                return wait_client.LOST
+            cli_writes.mark_after_output(session.send, member, room, page, callbacks)
+            event['mail'] = dict(room=page['room'], items=page['items'], auto_read=True,
+                                 remaining=page['remaining'], next_after_id=page['next_after_id'])
+        except TransportError as err:
+            return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
+                           reason=err.reason, hint='原件未收全，未标读；原命令续等')
+        except (KeyError, TypeError, ValueError, RecursionError):
+            return wait_client.INVALID
+    if output.commits is None:
+        for commit in callbacks:
+            commit()
+    return status, result
+
+
+def slot_resolver(roll, member, endpoint, current_origin):
+    """Each read can choose a verified identity; writes stay with the batch owner."""
+    @lru_cache(maxsize=None)
+    def read_route(pair):
+        other, who, owner = roll.load(pair)
+        code, connection = client_rpc.connection(other, who.connection)
+        if code != 200:
+            raise brief.WrongOrigin
+        port, site, pin, url_key = connection
+
+        def fetch(identity, command, query, key):
+            code, reply = client_rpc.send(port, site, pin, identity, command, query, key)
+            if code == 200 and brief.origin_of(reply) != pair:
+                raise brief.WrongOrigin
+            return code, reply
+
+        if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
+            raise brief.WrongOrigin
+        return other.home, private_scope(who, url_key), who, fetch
+
+    def expand(args, name=None):
+        slot = brief.Target()
+        slot.expand(args, name)
+        if name is None and slot.origin and roll.root:
+            return read_route(slot.origin)
+        if not member:
+            raise brief.WrongOrigin
+        slot.check(endpoint, current_origin)
+
+    return expand
 
 
 def main(scene=None, parser_class=argparse.ArgumentParser):

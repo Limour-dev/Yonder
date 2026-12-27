@@ -7,7 +7,7 @@ import json
 
 from .api_generated import PAGE_LIMIT
 from .brief import private_database
-from .cli_refs import TypedRefs, object_arg, promise_refs
+from .cli_refs import INCOMING, TypedRefs, incoming, object_arg, promise_refs
 from .common import ARTICLE_RELATIONS, DISCUSSION, encode
 
 
@@ -67,6 +67,19 @@ def page_limit(value):
     if value.isascii() and value.isdecimal() and len(value) <= 3 and 1 <= int(value) <= PAGE_LIMIT:
         return int(value)
     raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
+
+
+def prepare(action, data, view, page):
+    previews = ('messages', 'space-messages', 'discussion')
+    if view == 'brief':
+        previews += ('reports', 'restrictions')
+    if view in ('brief', 'scene'):
+        if action in previews and not data.get('headers_only'):
+            data['preview'] = True
+        if page or action == 'discussion-unread':
+            data.setdefault('page_size', data.get('sample', 5))
+    if data.get('before') is None:
+        data.pop('before', None)
 
 
 def pages(commands, *, skill=False):
@@ -188,7 +201,7 @@ def pages(commands, *, skill=False):
             page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
                               help='only direct replies in the selected history, including mine')
             page.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
-                              help='direct replies citing any of these items on --reply-to, --thread or --replies-to')
+                              help='direct replies citing any of these items on --reply-to, --thread or --answers-to-mine')
             citation = page.add_mutually_exclusive_group()
             citation.add_argument('--citing', dest='cited_message_id', default=argparse.SUPPRESS,
                                   help='direct replies and explicit references to this message')
@@ -208,12 +221,11 @@ def pages(commands, *, skill=False):
                 target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
                 target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                     help='my existing DM with this member ID; does not mark read')
-            target.add_argument('--replies-to', dest='replies_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                                help='headers only: direct replies from the other party to a DM I sent')
-            target.add_argument('--other-after', dest='other_after_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                                help='headers only: other incoming mail after a DM I sent, excluding direct replies to it')
-            target.add_argument('--after-incoming', dest='after_incoming_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                                help='headers only: later incoming mail in the same DM conversation as a message I received')
+            incoming(target)
+            if skill:
+                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'thread_id', *INCOMING,
+                                     'reply_to_id', 'cited_message_id', 'cited_article_id')
+                page.scope_hint = '请指定公会、会话、成员或原信。'
         if action == 'search':
             page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='follow readable continuations and citations to published articles')
@@ -227,6 +239,8 @@ def pages(commands, *, skill=False):
         if action == 'history':
             scope = page.add_mutually_exclusive_group()
             if skill:
+                page.scope_fields = ('guild_id', 'event_id', 'counterparty_id')
+                page.scope_hint = '请指定公会、流水或实付往来成员。'
                 page.add_argument('targets', nargs='?', action=TypedRefs, default=argparse.SUPPRESS,
                                   fields=('guild_id', 'event_id'), metavar='⟬G1⟭|⟬E8⟭', hint='请指定公会或流水。')
             else:

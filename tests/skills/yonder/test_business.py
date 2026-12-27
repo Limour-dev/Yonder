@@ -458,6 +458,25 @@ class Business(SkillCase):
         self.assertIn('正常超时', self.view(*wait))
 
 
+    def test_open_and_continue(self):
+        self.assertIn('公会大厅', self.view(self.guild_code))
+        for n in range(6):
+            room = self.cli('B', '--brief', 'dm', self.a, body=f'letter-{n}'.encode())['room_id']
+        first = self.view(room)
+        self.assertIn('letter-5', first)
+        self.assertNotIn('letter-0', first)
+        self.assertIn(f'yonder {room} --next', first)
+        self.assertIn('letter-0', self.view(room, '--next'))
+        self.assertIn('no_next_page', self.view(room, '--next', failed=True))
+        self.assertIn('letter-0', self.view('unread', room, '--peek'))
+        space = self.cli('A', '--brief', 'create-space', 'Studio')['space_id']
+        self.view('space', space)
+        sent = self.view('send-space', space, body=b'only inside')
+        message = re.search(r'⟬M\d+⟭', sent)[0]
+        self.assertIn('only inside', self.view(message))
+        receipt = re.search(r'⟬E\d+⟭', sent)[0]
+        self.assertEqual(self.view(receipt), self.view('history', receipt))
+
     def test_originals(self):
         self.assertIn('告示板', self.view('lobby', self.guild_code))
         work = self.cli('A', 'make-promise', 'proof')['promise_id']
@@ -467,6 +486,12 @@ class Business(SkillCase):
         group = self.cli('B', 'group', 'study', self.a)['room_id']
         poll = self.cli('B', 'open-poll', group, 'Plan', '--rule', 'majority', '--quorum', '2',
                         '--duration-seconds', '600', body=b'proposal')['poll_id']
+        space = self.cli('B', 'create-space', 'An invitation')['space_id']
+        self.cli('B', 'offer-space', space, 'invite', self.a, '--version', '1')
+        for command in ('wake', 'desk'):
+            overview = self.view(command, self.guild_code)
+            self.assertIn(f'my-polls {self.guild_code}', overview)
+            self.assertIn(f'space-offers {self.guild_code}', overview)
         proposal = self.view('poll', poll)
         for term in ('proposal', '选民', '截止', '公开范围'):
             self.assertIn(term, proposal)

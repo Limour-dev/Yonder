@@ -68,27 +68,36 @@ def initial_mail(mail):
 
 def briefing(overview, memory, chat, mail, events):
     """Private initial text. Never serialize the routing record or the raw snapshot."""
+    guild = overview['guild_id']
     room = mail['room'] if mail and mail['room']['unread'] else None
     yield from triggers(e for e in events if not room or e.get('room_id') != room['room_id'])
     if overview.get('outstanding_promises'):
         yield queue(overview)
+    yield from decisions(overview)
     for kind, label in (('dm', '私信'), ('group', '群聊')):
         count = chat['unread'][kind] - (room['unread'] if room and kind == 'dm' else 0)
         if count:
-            yield f'未展开{label} {count} 条　pending-mail --kind {kind}'
+            yield f'未展开{label} {count} 条　pending-mail {guild} --kind {kind}'
     for field, label, command in [('discussion_unread', '讨论', 'discussion-updates'),
                                   ('revision_unread', '修订', 'revision-updates')]:
         if count := chat.get(field):
-            yield f'{label}未读 {count}　{command}'
+            yield f'{label}未读 {count}　{command} {guild}'
     if room:
         yield from initial_mail(mail)
     notes = [memory['letter']] if 'letter' in memory else []
     for note in notes + memory.get('pins', []):
         label = MEMORY_KINDS[note['kind']]
         if note.get('deferred'):
-            yield f"{label}　recall {note['memory_id']}"
+            yield f"{label}　recall {guild} {note['memory_id']}"
         else:
             yield label + '\n' + passage(note, 'body')
+
+
+def decisions(r):
+    for field, title, command in (('pending_poll_count', '待投', 'my-polls'),
+                                  ('pending_space_count', '空间邀请与提名', 'space-offers')):
+        if count := r.get(field):
+            yield f"{title} {count} · {command} {r['guild_id']}"
 
 
 def waking(r):
@@ -105,6 +114,8 @@ def waking(r):
     if r.get('outstanding_promises'):
         yield '\n手头的事'
         yield '  ' + queue(r)
+    pending = list(decisions(r))
+    yield from pending
     yield from mailbox(r['chat'], r['guild_id'])
     if r.get('sheet_error'):
         yield '本机草稿目录不可用；检查私有目录权限。'
@@ -121,7 +132,7 @@ def waking(r):
             yield '  没有认出这把钥匙对应的醒来留言。'
         for pin in box.get('pins', ()):
             yield from private_page(pin, r['guild_id'])
-    if not r.get('outstanding_promises') and not any(r['chat']['unread'].values()):
+    if not (r.get('outstanding_promises') or pending or any(r['chat']['unread'].values())):
         yield f"\n去大厅 lobby {r['guild_id']}"
 
 
@@ -227,6 +238,7 @@ def lines(action, r):
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
+        yield from decisions(r)
         yield from mailbox(r['chat'], r['guild_id'])
     elif action == 'attention':
         yield f"未读私信 {r['dm_unread']} · 未结束承诺 {r['outstanding_promises']}"
@@ -431,7 +443,11 @@ def lines(action, r):
         yield from entries(r)
         yield '\n公会列表 guilds'
     if r.get('next_before'):
-        yield '\n翻页　原查询加 --next'
+        if ref := r.get('continue_ref'):
+            command = 'yonder ' if ref.startswith('⟬') else 'yonder read '
+            yield f'\n翻页　{command}{ref} --next'
+        else:
+            yield '\n翻页　原查询加 --next'
 
 
 def record_lines(record, indent='  '):

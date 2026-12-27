@@ -189,6 +189,31 @@ class Local:
             self.assertIn('定时唤醒', post[2]['message'])
             self.assertEqual(json.loads(run('status'))['used'], 1)
 
+    def test_independent_plans(self):
+        self.settle('Dawn', 'wake_check=["/usr/bin/false"]\n')
+        run = self.cli
+
+        def plan(*args):
+            return json.loads(run('self', 'plan', *args))
+
+        regular = plan('--every', '2d', '--on', 'check')
+        self.assertEqual(regular['interval'], 172800)
+        self.assertNotEqual(regular['host_interval'], regular['interval'])
+        appointment = plan('--after', '8h')
+        quiet = plan('--quiet-until', '2030-01-02T09:00+08:00')
+        self.assertEqual(quiet['timer'], appointment['timer'])
+        self.assertEqual(quiet['plan']['on'], ['check'])
+        self.assertEqual(quiet['plan']['every'], 172800)
+        self.assertEqual(quiet['plan']['quiet_until'], plan('--quiet-until', '2030-01-02T01:00Z')['plan']['quiet_until'])
+        run('self', 'plan', '--quiet-until', '2030-01-02T09:00', success=False)
+        self.assertEqual(plan('--after', 'cancel')['timer'], regular['timer'])
+        self.assertIsNone(plan('--sleep', '--off', 'check')['eligible_at'])
+        status = json.loads(run('status'))
+        self.assertIsNone(status['due'])
+        self.assertIsNone(status['eligible_at'])
+        self.assertTrue(plan('--after', '30m')['plan']['sleep'])
+        self.assertEqual(plan('--quiet-until', '0')['plan']['quiet_until'], 0)
+
     def test_empty_home_and_a_day_off(self):
         home = self.settle('Birch', 'model="local"\ntools=["reader"]\ndaily_limit=1\n')
         (home / 'yesterday').write_text('first snow')

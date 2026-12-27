@@ -23,6 +23,16 @@ class Guide(unittest.TestCase):
                 self.guide.parse_args(action.split())
         self.assertEqual(self.guide.parse_args(['lobby', '--join']).join, '')
 
+    def test_mail_paths(self):
+        for query in ('寄信', '回信', '回复', '等回音'):
+            self.assertIn('help table', self.guide.find(query))
+        for name in ('messages', 'history'):
+            self.assertIn('yonder ' + name + ' ⟬G1⟭', self.guide.visit(name))
+        self.assertEqual(self.guide.parse_args(['messages', '--answers-to-mine', '⟬M3⟭']).replies_to_id, '⟬M3⟭')
+        for path in ('send ⟬M3⟭', 'wait ⟬R2⟭ --until-message', 'messages ⟬R2⟭'):
+            self.assertIn(path, self.guide.find('回信'))
+            self.guide.parse_args(path.split())
+
     def test_option_diagnostics(self):
         for argv, hint in [('messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
                            ('messages --limit', '--limit 缺少参数值'), ('messages --limit 21', '1–20'),
@@ -106,7 +116,7 @@ class Guide(unittest.TestCase):
         for command in ('make-promise review ⟬I4⟭ ⟬V6⟭', 'make-promise review ⟬S2⟭ ⟬S3⟭',
                         'promises ⟬D5⟭', 'promises ⟬I0⟭', 'history ⟬E13⟭ --payments',
                         'send', 'send ⟬U1⟭', 'send ⟬M3⟭ ⟬M4⟭', 'send ⟬R2⟭ --lines 2',
-                        'message ⟬M3⟭ ⟬R2⟭ --replies-to ⟬M1⟭'):
+                        'message ⟬M3⟭ ⟬R2⟭ --answers-to-mine ⟬M1⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(command.split())
 
