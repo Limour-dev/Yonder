@@ -1,6 +1,6 @@
 """Article topics, flat replies and single-post verification."""
 
-from .home import sources
+from .home import located, sources
 from .records import passage, when
 
 TYPES = {'general': '一般', 'question': '提问', 'addition': '补充', 'challenge': '质疑', 'verification': '验证'}
@@ -21,11 +21,7 @@ def post_lines(post, article):
     if post.get('paragraph'):
         yield f"    核对原段 read {article['article_id']} --paragraph {post['paragraph']}"
     yield passage(post, 'body')
-    for source, label in [('article', '文献'), ('post', '发言')]:
-        ref = post.get(f'cite_{source}_id')
-        if ref:
-            link = '已撤下' if post[f'cite_{source}_status'] == 'withdrawn' else 'read'
-            yield f'    引用{label}　{link} {ref}'
+    yield from sources(post)
 
 
 def discussions(action, r):
@@ -54,10 +50,10 @@ def discussions(action, r):
                 yield passage(item, 'excerpt')
                 continue
             yield '    本文讨论引用其他文献' if item['article_id'] == r['article_id'] else '    其他文献的讨论引用本文'
-            if item.get('cite_article_id'):
-                yield '    引用文献 read ' + item['cite_article_id']
-            if item.get('cite_post_id'):
-                yield f"    引用发言 read {item['cite_post_id']}　所属文献 read {item['cite_post_article_id']}"
+            for link in item['links']:
+                yield '    文献 read ' + located(link['article_id'], link.get('paragraph'))
+                if 'post_id' in link:
+                    yield '    发言 read ' + link['post_id']
     elif action in ('discussion', 'discussion-post'):
         yield f"公会 {r['guild_id']} · 文献讨论 · {TYPES[r['kind']]}　话题 {r['discussion_id']}"
         if r['article_status'] == 'withdrawn':

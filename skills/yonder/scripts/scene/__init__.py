@@ -229,7 +229,7 @@ def lines(action, r):
         yield from history(r)
     elif action == 'work-links':
         yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'
-        labels = {'continuation': '续写', 'citation': '引用', 'response': '回应', 'draft_source': '取材于'}
+        labels = {'continuation': '续写', 'citation': '手稿出处', 'mention': '提及', 'response': '回应', 'draft_source': '取材于'}
         if not r['items']:
             yield '  这页没有可见的直接关联。'
         for item in r['items']:
@@ -388,9 +388,6 @@ def lines(action, r):
                     'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion',
                     'revision-updates', 'mark-revision'):
         yield from notices(action, r)
-    elif action == 'article-draft':
-        yield f"另写文献时可用的出处　--cite {r['cite_id']} --cite-post {r['cite_post_id']}"
-        yield '未发布。另写标题和正文，重新确认公开权限，查 help publish article。'
     elif action == 'publish-article':
         yield from publication(r)
     elif action == 'article-access':

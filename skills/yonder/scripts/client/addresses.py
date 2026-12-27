@@ -47,6 +47,17 @@ TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES)
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
+PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
+LOCATED = re.compile(r'⟬([DF])([1-9][0-9]{0,18}):(' + PARAGRAPH + r')⟭')
+STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + PARAGRAPH + ')')
+
+
+def split_location(value):
+    if match := LOCATED.fullmatch(value):
+        return f'⟬{match[1]}{match[2]}⟭', ':' + match[3]
+    if (match := STABLE_LOCATION.fullmatch(value)) and match[1] in 'DF':
+        return value.rsplit(':', 1)[0], ':' + match[5]
+    return value, ''
 
 
 def origin_of(reply):

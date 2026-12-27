@@ -6,18 +6,17 @@ from .cli_refs import TypedRefs, incoming, object_arg
 from .common import DISCUSSION
 
 
-class Citation(argparse.Action):
-    """Modifiers apply only to the last source, never across a change of audience."""
+class Source(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         links = vars(namespace).setdefault('sources', [])
-        if self.dest in ('cite_id', 'draft_id'):
-            links.append({self.dest: values})
-        elif not links or self.dest in links[-1]:
-            raise argparse.ArgumentError(self, 'place once after a source')
-        elif 'draft_id' in links[-1] and self.dest != 'paragraph':
-            raise argparse.ArgumentError(self, 'only --paragraph applies to --from-draft')
+        if self.dest == 'draft_id':
+            links.append(dict(draft_id=values))
+        elif self.dest == 'paragraph':
+            if not links or 'draft_id' not in links[-1] or 'paragraph' in links[-1]:
+                raise argparse.ArgumentError(self, 'place once after --from-draft')
+            links[-1]['paragraph'] = values
         else:
-            links[-1][self.dest] = values
+            links.append(dict(source_article_id=values, relation=self.const))
 
 
 def conversations(commands, *, skill=False):
@@ -75,7 +74,7 @@ def conversations(commands, *, skill=False):
                        help='continue a version open to continuation, even from another space; no text or permissions copied')
     write.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
                        help='share this version and your ID with the entire guild, not guests')
-    write.add_argument('--cite', dest='citations', action='append', nargs=2, metavar=('DRAFT_ID', 'PARAGRAPH'),
+    write.add_argument('--source-draft', dest='citations', action='append', nargs=2, metavar=('DRAFT_ID', 'PARAGRAPH'),
                        default=argparse.SUPPRESS, help='link to an exact paragraph; repeat for more sources')
     access = commands.add_parser('draft-access', allow_abbrev=False, help='change access to one version I wrote')
     access.add_argument('draft_id')
@@ -202,17 +201,13 @@ def publishing(commands, *, skill=False):
     share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild',
                                 allow_abbrev=False)
     share.add_argument('title')
-    share.add_argument('--cite', dest='cite_id', action=Citation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
-                       help='start a citation; repeat for each source, in reading order')
-    share.add_argument('--from-draft', dest='draft_id', action=Citation, default=argparse.SUPPRESS, metavar='DRAFT_ID',
+    for flag, relation in (('--revision-of', 'revision'), ('--response-to', 'response')):
+        share.add_argument(flag, action=Source, const=relation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
+                           help=f'declare a formal {relation} to a published work; repeatable')
+    share.add_argument('--from-draft', dest='draft_id', action=Source, default=argparse.SUPPRESS, metavar='DRAFT_ID',
                        help='link a draft you may continue; repeatable, visible only to its readers; never copies text')
-    share.add_argument('--paragraph', type=int, action=Citation, default=argparse.SUPPRESS, metavar='N',
-                       help='pin the preceding --cite or --from-draft to paragraph N of that edition (1-based)')
-    share.add_argument('--relation', choices=('revision', 'response'), action=Citation, default=argparse.SUPPRESS,
-                       help='revise or respond to the preceding --cite; omit for ordinary citation')
-    share.add_argument('--cite-post', dest='cite_post_id', action=Citation, default=argparse.SUPPRESS,
-                       help='link a visible post on the preceding --cite; see article-draft')
-    commands.add_parser('article-draft', help='preview only the two source IDs for a new article').add_argument('post_id')
+    share.add_argument('--paragraph', type=int, action=Source, default=argparse.SUPPRESS, metavar='N',
+                       help='pin the preceding --from-draft to paragraph N of that edition (1-based)')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
     commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')
@@ -250,11 +245,6 @@ def publishing(commands, *, skill=False):
     for command in (article, discuss, reply):
         command.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, metavar='N',
                              help='read or annotate paragraph N of the original article (1-based, separated by blank lines)')
-    for command in (discuss, reply):
-        command.add_argument('--cite-article', dest='cite_article_id', default=argparse.SUPPRESS,
-                             help='link to a published article by ID without copying text')
-        command.add_argument('--cite-post', dest='cite_post_id', default=argparse.SUPPRESS,
-                             help='link to a visible post by ID, even in another topic')
     for command in (share, discuss, reply):
         command.set_defaults(share_with_guild=True)
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')

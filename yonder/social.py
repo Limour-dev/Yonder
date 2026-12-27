@@ -136,6 +136,12 @@ def filters(db, room_id, data, now, params):
                       AND wanted.value->>'first' <= cited.value->>'last')'''
         params.extend((anchor, json.dumps(selected)))
     cited, article = data.get('cited_message_id'), data.get('cited_article_id')
+    if paragraph := data.get('cited_paragraph'):
+        # Whole-article attachments are not evidence of a specific passage.
+        sql += ''' AND EXISTS (SELECT 1 FROM mentions r JOIN genesis USING(node_id,guild_id)
+                  WHERE r.event_id=m.message_id AND r.kind='D' AND r.object_id=? AND r.paragraph=?)'''
+        params.extend((article, paragraph))
+        return sql
     if cited or article:
         if cited:
             find_message(db, room_id, cited, now)

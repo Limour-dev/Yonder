@@ -58,23 +58,28 @@ def mailbox(chat, guild):
 
 
 
-RELATIONS = {'revision': '修订', 'response': '回应', 'citation': '普通引用'}
+RELATIONS = {'revision': '修订', 'response': '回应'}
+
+
+def located(ref, number):
+    return f'{ref[:-1]}:{number}⟭' if number else ref
 
 
 def sources(work, *, receipt=False):
-    for index, link in enumerate(work['citations'], 1):
-        label = RELATIONS[link.get('relation', 'citation')]
-        source = '发布时来源' if receipt else '来源已撤下' if link['cite_status'] == 'withdrawn' else '来源 read'
-        place = f" --paragraph {link['paragraph']}" if link.get('paragraph') else ''
-        yield f"    [{link.get('number', index)}] {label} · {source} {link['cite_id']}{place}"
+    for link in work.get('relations', ()):
+        source = '发布时来源' if receipt else '来源已撤下' if link['source_status'] == 'withdrawn' else '来源 read'
+        yield f"    {RELATIONS[link['relation']]} · {source} {link['source_article_id']}"
         if link.get('source_title'):
             yield f"        {quote(link['source_title'])}　作者 {link['source_author_id']}"
-        if link.get('cite_post_id'):
-            post = '发布时引用发言' if receipt else '发言已撤下' if link['cite_post_status'] == 'withdrawn' else '发言 read'
-            yield f"        {post} {link['cite_post_id']}"
+    for note in work.get('historical_notes', ()):
+        label = f"原注 [{note['number']}]" if 'number' in note else '原发言出处'
+        yield f"    {label} {RELATIONS.get(note.get('relation'), '')}"
+        for kind in ('article', 'post'):
+            if ref := note.get(kind + '_id'):
+                state = '已撤下' if note[kind + '_status'] == 'withdrawn' else 'read'
+                yield f"        {state} {located(ref, note.get('paragraph') if kind == 'article' else None)}"
     for link in work.get('draft_sources', ()):
-        place = f" --paragraph {link['paragraph']}" if link['paragraph'] else ''
-        yield f"    手稿出处 · read {link['draft_id']}{place}"
+        yield f"    手稿出处 · read {located(link['draft_id'], link['paragraph'])}"
 
 
 def publication(r):
@@ -86,9 +91,9 @@ def relations(r):
     yield f"文献关系 · read {r['article_id']}　作者 {r['author']}"
     yield from sources(r)
     match = ' · ' + RELATIONS[r['relation']] if r.get('relation') else ''
-    yield f'反向引用{match} · 只列直接引用本文的在架文献'
+    yield f'后文{match} · 只列正式修订和回应（在架）'
     if not r['items']:
-        yield '  这页没有反向引用。'
+        yield '  这页没有后文。'
     for item in r['items']:
         yield f"  read {item['article_id']}　{quote(item['title'])}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
@@ -117,15 +122,13 @@ def library(action, r):
         elif 'excerpt' in item:
             yield passage(item, 'excerpt')
             if number := item.get('matched_paragraph'):
-                yield f'    核对原段 read {ref} --paragraph {number}'
+                yield f'    核对原段 read {located(ref, number)}'
         if action == 'article':
             yield from sources(item)
-        elif item.get('cite_status') in ('withdrawn', 'mixed'):
-            yield '    部分来源已撤下' if item['cite_status'] == 'mixed' else '    来源已撤下'
     if action == 'search' and r['items']:
         yield '\n翻开 read ' + r['items'][0]['article_id']
     elif action == 'article':
-        yield f"来源与反向引用 list article-relations {r['article_id']}　只查修订加 --relation revision"
+        yield f"修订、回应与出处 list article-relations {r['article_id']}　只查修订加 --relation revision"
         yield f"与作者的作品往来 list work-links {r['author']}"
         if 'discussion_count' in r:
             yield '开题前查 help send'

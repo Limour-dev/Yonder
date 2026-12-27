@@ -138,7 +138,7 @@ def signal(call, _):
         correspondence.require_open(db, actor, peer)
         # Count each typed mention as one object, not the expanded wire address.
         text = data['text']
-        if not text.strip() or len(text) - text.count('\0') * (references.WIDTH - 1) > 280:
+        if not text.strip() or len(references.search_pattern(text)[0]) > 280:
             raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
         references.check(call, data['text'], room)
         result.update(peer=peer, room_id=room, name=names.display(db, actor, call.now))

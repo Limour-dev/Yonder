@@ -403,17 +403,13 @@ CREATE TABLE discussion_posts (
     author INTEGER NOT NULL REFERENCES members(id),
     posted_at INTEGER NOT NULL,
     body_bytes INTEGER CHECK (body_bytes>0),
-    cite_article_id INTEGER REFERENCES events(id),
-    cite_post_id INTEGER REFERENCES discussion_posts(post_id),
     paragraph INTEGER CHECK (paragraph IS NULL OR (paragraph>0 AND withdrawn_id IS NULL)), -- on topic's article
     withdrawn_id INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     UNIQUE (discussion_id,post_id),
     FOREIGN KEY (discussion_id,reply_to_id) REFERENCES discussion_posts(discussion_id,post_id),
     CHECK ((reply_to_id IS NULL) = (post_id=discussion_id)),
     CHECK (reply_to_id IS NULL OR reply_to_id<post_id),
-    CHECK (cite_post_id IS NULL OR cite_post_id<post_id),
-    CHECK ((withdrawn_id IS NULL AND body_bytes IS NOT NULL) OR
-           (withdrawn_id IS NOT NULL AND body_bytes IS NULL AND cite_article_id IS NULL AND cite_post_id IS NULL))
+    CHECK ((withdrawn_id IS NULL) = (body_bytes IS NOT NULL))
 ) STRICT;
 
 -- Private subscriptions. A topic watch, like an article watch, ends on withdrawal
@@ -449,19 +445,17 @@ CREATE TABLE discussion_reads (
     FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
 ) STRICT, WITHOUT ROWID;
 
--- Only the citing work owns the link. The event ID survives source withdrawal.
-CREATE TABLE article_citations (
+-- Formal declarations belong to the later work. A target event survives withdrawal.
+CREATE TABLE article_relations (
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     source_id INTEGER NOT NULL REFERENCES events(id) CHECK (source_id<article_id),
-    paragraph INTEGER CHECK (paragraph>0),
-    relation TEXT NOT NULL CHECK (relation IN ('citation','revision','response')),
-    cite_post_id INTEGER REFERENCES discussion_posts(post_id) CHECK (cite_post_id<article_id),
+    relation TEXT NOT NULL CHECK (relation IN ('revision','response')),
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX article_backlinks ON article_citations(source_id,article_id);
+CREATE INDEX article_backlinks ON article_relations(source_id,article_id);
 
--- Never number restricted sources among the public footnotes: a gap would disclose one.
+-- Resolve grants before exposing even the existence of a draft source.
 CREATE TABLE article_drafts (
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     position INTEGER NOT NULL,

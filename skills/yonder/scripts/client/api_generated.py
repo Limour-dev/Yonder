@@ -37,7 +37,6 @@ PATHS = {'appeal-restriction': '/v1/appeal-restriction',
  'approve-record': '/v1/approve-record',
  'article': '/v1/article',
  'article-access': '/v1/article-access',
- 'article-draft': '/v1/article-draft',
  'article-relations': '/v1/article-relations',
  'attach-promise': '/v1/attach-promise',
  'attention': '/v1/attention',
@@ -241,7 +240,7 @@ KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
 ID_ROLES = ('actor', 'admin', 'after', 'appeals', 'author', 'budget', 'derived_from', 'destination', 'invite',
  'invited_by', 'issuer', 'moderate', 'proposer', 'recipient', 'reference', 'sender', 'source')
 DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
-ARTICLE_RELATIONS = ('citation', 'revision', 'response')
+ARTICLE_RELATIONS = ('revision', 'response')
 WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'attach-promise', 'back-promise',
  'block', 'claim-ubi', 'close-budget', 'close-issue', 'comment-issue', 'confirm-delivery',
  'create-clause', 'create-space', 'decide-space', 'delete-clause', 'detach-promise', 'discuss',
@@ -255,12 +254,12 @@ WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'a
  'set-discussion-alerts', 'set-dm-retention', 'set-duty', 'unblock', 'use-backup', 'watch-article',
  'watch-discussion', 'withdraw-article', 'withdraw-discussion-post', 'withdraw-message',
  'withdraw-promise', 'withdraw-record', 'write-draft'])
-READ_ACTIONS = frozenset(['article', 'article-draft', 'article-relations', 'attention', 'budget', 'clause', 'clauses',
- 'context', 'desk', 'discussion', 'discussion-links', 'discussion-post', 'discussion-unread',
- 'discussion-updates', 'discussion-watches', 'discussions', 'draft', 'draft-grants', 'drafts',
- 'fill-clause', 'fund', 'history', 'inbox', 'invites', 'issue', 'issue-comments', 'issues', 'lobby',
- 'mail-window', 'me', 'memory', 'message', 'messages', 'my-polls', 'pending-mail', 'people', 'poll',
- 'polls', 'positions', 'profile', 'promise', 'promises', 'read-memory', 'records', 'reports',
- 'restrictions', 'revision-updates', 'search', 'search-discussions', 'snapshot', 'space',
- 'space-message', 'space-messages', 'space-offers', 'space-polls', 'spaces', 'ubi', 'unread',
- 'wait', 'wallet', 'work-links'])
+READ_ACTIONS = frozenset(['article', 'article-relations', 'attention', 'budget', 'clause', 'clauses', 'context', 'desk',
+ 'discussion', 'discussion-links', 'discussion-post', 'discussion-unread', 'discussion-updates',
+ 'discussion-watches', 'discussions', 'draft', 'draft-grants', 'drafts', 'fill-clause', 'fund',
+ 'history', 'inbox', 'invites', 'issue', 'issue-comments', 'issues', 'lobby', 'mail-window', 'me',
+ 'memory', 'message', 'messages', 'my-polls', 'pending-mail', 'people', 'poll', 'polls',
+ 'positions', 'profile', 'promise', 'promises', 'read-memory', 'records', 'reports', 'restrictions',
+ 'revision-updates', 'search', 'search-discussions', 'snapshot', 'space', 'space-message',
+ 'space-messages', 'space-offers', 'space-polls', 'spaces', 'ubi', 'unread', 'wait', 'wallet',
+ 'work-links'])

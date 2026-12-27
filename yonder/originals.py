@@ -102,11 +102,11 @@ def project(db, result, wanted=None):
     def visit(value):
         nonlocal selected, remaining
         if isinstance(value, Source):
-            count = references.count(db, value.event, value.start, value.size)
-            size = value.size + references.EXTRA * count
+            extra = references.expansion(db, value.event, value.start, value.size)
+            size = value.size + extra
             if wanted == value.name:
                 selected = replace(value, mailbox=mailbox.original_store(db, value.event), size=size,
-                                   compact_size=value.size if count else None)
+                                   compact_size=value.size if extra else None)
             if wanted is None and size <= remaining:
                 remaining -= size
                 text = portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
@@ -204,7 +204,7 @@ def wire_blocks(db, event):
 
 
 def stored_digest(db, event, data, field):
-    size = data[field] + references.EXTRA * references.count(db, event, 0, data[field])
+    size = data[field] + references.expansion(db, event, 0, data[field])
     return stream_digest(data, field, size, wire_blocks(db, event))
 
 
@@ -387,7 +387,7 @@ def _first(db, event, source, keyword, margin):
                 addresses = dict(references.positions(db, event, position, text.encode()))
             # Advance once, even for overlapping candidates in a dense object list.
             start = byte + len(text[index:hit.start()].encode())
-            if all(addresses.get(start + delta) == target for delta, target in checks):
+            if all(references.matches(addresses.get(start + delta), target) for delta, target in checks):
                 return offset, position, hit
             index = hit.start() + 1
             byte = start + len(text[hit.start()].encode())

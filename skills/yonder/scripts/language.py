@@ -5,7 +5,7 @@ option values and any following references belong to the selected parser.
 """
 from dataclasses import dataclass
 
-from .client.addresses import CODE, STABLE
+from .client.addresses import CODE, LOCATED, STABLE, split_location
 from .client.cli_objects import READERS
 
 
@@ -52,7 +52,7 @@ FORMS = {
     'write-draft': Form('create draft'), 'open-budget': Form('create budget'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
-    'publish-article': Form('publish article'), 'article-draft': Form('read sources'),
+    'publish-article': Form('publish article'),
     'hide-profile': Form('withdraw profile'), 'withdraw-message': Form('withdraw', 'M'),
     'withdraw-discussion-post': Form('withdraw', 'P'), 'withdraw-article': Form('withdraw', 'D'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
@@ -97,7 +97,7 @@ def forms(pages, head):
 
 def route(parser, argv):
     """Return the internal operation with arguments for its own strict parser."""
-    if CODE.fullmatch(argv[0]):
+    if CODE.fullmatch(argv[0]) or LOCATED.fullmatch(argv[0]):
         argv = ['read', *argv]
     head, *args = argv
     if head in ('help', 'relay'):
@@ -117,7 +117,7 @@ def route(parser, argv):
     kind = kind_of_ref(args[0]) if args else ''
     if head == 'read':
         if not flags or flags == {'--next'}:
-            if any(not kind_of_ref(arg) for arg in args if arg != '--next'):
+            if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg != '--next'):
                 parser.error('请指定原件短码或稳定引用。')
             return ['read', *args]
         if kind == 'R' and '--unread' not in flags:

@@ -15,7 +15,7 @@ const maxNesting = 8;
 
 function articleInline(parent, source, depth = 0) {
   if (source.includes('\0')) {
-    for (const part of source.split(/(\0\{[^{}]{52}\})/)) {
+    for (const part of source.split(/(\0\{[^{}]{52}(?::[1-9][0-9]{0,15})?\})/)) {
       if (part.includes('\0')) parent.append(text('span', part, 'inlineObject'));
       else if (part) articleInline(parent, part, depth);
     }

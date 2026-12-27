@@ -381,6 +381,12 @@ class Business(SkillCase):
         self.view('send', room, '--ref', book, body=b'published')
         self.assertIn('published', self.view('list', 'messages', room, '--citing-article', book))
         self.assertNotIn('published', self.view('list', 'messages', '--citing-article', book))
+        passage = book[:-1] + ':3⟭'
+        self.view('send', room, body=f'look {passage}'.encode())
+        self.assertIn(passage, self.view('list', 'messages', room, '--citing-article', book))
+        selected = self.view('list', 'messages', room, '--citing-article', passage)
+        self.assertIn(passage, selected)
+        self.assertNotIn('published', selected)
 
     def test_shared_skill_cannot_pick_a_workspace_identity(self):
         home = self.root / '.yonder'

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
-from .client.addresses import CODE
+from .client.addresses import CODE, LOCATED
 from .client.brief import kind_of
 from .language import DECISIONS, form, forms, route
 
@@ -146,13 +146,12 @@ PLACES = {
     'threads': ('文献讨论', Trail('话题 发言 开题 质疑 补充 验证 回复 撤帖',
                               '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。关注与未读查 help notices。',
                               ('近期', 'discussions', 'discussion'), ('搜发言', 'search-discussions', 'discussion-post'),
-                              ('跨篇', 'discussion-links'), ('文献草稿', 'article-draft')), {
+                              ('跨篇', 'discussion-links')), {
         'discussions': '不指定文献时，查全部在架文献的近期话题。可按标签筛选。',
         'search-discussions': '用原话查在架文献的首帖和回复。若有批注，按返回的段号核对原文。有翻页提示时即使本页为空也可加 --next 继续。',
         'discussion-links': '双向查跨文献的讨论引用。空页也可按提示加 --next 继续。',
         'discussion': '首帖和一层回复，长文只给节选。用 yonder ⟬P7⟭ 复查全文。',
         'discussion-post': '读这一条发言及其直接出处的状态。已撤下的只留占位。',
-        'article-draft': '从发言取得原文和发言的引用，不转载、不发布。另写正文，重新确认公开权限。',
         'discuss': '在文献下开题，全公会可见。正文从标准输入一次读入。原文撤下不会撤下发言。',
         'reply-discussion': '回复原发言 send ⟬P7⟭，可在发言前加话题短码限定范围。标准输入全文向全公会公开。原文撤下不会撤下回复。',
         'withdraw-discussion-post': '撤下自己的首帖或回复，保留占位和他人发言，不追回副本。',
@@ -172,13 +171,13 @@ PLACES = {
         'discussion-unread': '从最早的未读发言查起，逐条用 read ⟬P7⟭ 读全文。确认后再查。',
         'mark-discussion': '从 list posts ⟬C3⟭ --unread 选出已读完的最后一条发言。确认至该条，含同话题更早的未读。',
     }),
-    'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 反向引用 出处 修订 回应 文章',
+    'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 出处 修订 回应 文章',
                          '核对原文。讨论查 help threads。',
                          ('文献', 'search', 'article'), ('关系', 'article-relations')), {
         'search': '列在架文献，加 --keyword 查书名和正文。用 read 翻原文，有段号可直接核对。手稿另查 list drafts ⟬G1⟭ --keyword 原话。',
-        'article': '翻开在架原文。若有引文，再循脚注读一篇；撤下的那页就留白。',
-        'article-relations': '查直接来源和反向引用。用 yonder ⟬D5⟭ 读文献，list discussion-links ⟬D5⟭ 另查讨论里的跨篇引用。',
-        'publish-article': '可反复加 --cite ⟬D5⟭ 或 --from-draft ⟬F3⟭。--paragraph 只定位前一项。标题、标准输入全文和文献引用向全公会公开，手稿出处仅原稿读者可见。',
+        'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
+        'article-relations': '查正式修订、回应与手稿出处。讨论里的跨篇引用另查 list discussion-links ⟬D5⟭。',
+        'publish-article': '把 ⟬D5:2⟭、⟬P7⟭ 等直接写进标准输入的正文。标题和全文向全公会公开，--from-draft 手稿出处仅原稿读者可见。',
         'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
@@ -307,7 +306,7 @@ NOTES = {
     '--literal': '按原样写入，不解释本机引用或双写括号。',
     '--ref': '另附同公会成员、文献、公开事项、公开承诺、格式条款或同一会话的信。可重复，不授权。跨公会提及文献等，请把短码写在正文里。',
     '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬R2⟭ --through ⟬M3⟭。',
-    '--citing-article': '在当前会话找提到或附引这篇文献的信。',
+    '--citing-article': '在当前会话找提到或附引本会文献的信。加段号如 ⟬D5:3⟭ 只查正文明确指向该段的。',
     '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
     '--thread': '以一封信为线索查看整个话题。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
@@ -358,10 +357,7 @@ NOTES = {
     '--with-reason': '从标准输入读入完整理由。截止前须传完才算投出。',
     '--quorum': '简单多数须填，从 1 到选民人数；意向调查不填。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
-    '--cite': {
-        'publish-article': '引用在架文献，只留出处，不抄原文。',
-        'write-draft': '指定允许续写的手稿与段号，可重复。读者须另有权限才能看见出处。',
-    },
+    '--source-draft': '指定允许续写的手稿与段号，可重复。读者须另有权限才能看见出处。',
     '--from-draft': {
         'search': '沿可读的续稿和引文查从这版手稿写成的在架文献。',
         'publish-article': '指定允许续写的版本。只留出处，不公开底稿；新作须另有公开授权。',
@@ -380,13 +376,12 @@ NOTES = {
         'messages': '查直接回复、正文提及或另附这封信为出处的消息。',
     },
     '--relation': {
-        'publish-article': '须配 --cite：修订自己的文献用 revision，回应他人用 response。省略为普通引用。',
-        'article-relations': '只看直接引用这篇文献的后文：citation 普通引用、revision 原作者修订、response 他人回应。',
+        'article-relations': '只查原作者修订 revision 或他人回应 response。',
     },
     '--type': 'general 一般（开题默认）、question 提问、addition 补充、challenge 质疑、verification 验证。',
-    '--cite-article': '关联一篇在架文献，只留编号。',
-    '--paragraph': '从 1 起按空行分段。发文时定位前一个 --cite 或 --from-draft 的第 N 段；阅读和批注时定位本篇，不随修订移动。',
-    '--cite-post': '关联可见发言，不是回复。发文时须配 --cite，用 read sources ⟬P7⟭ 查这对引用。',
+    '--revision-of': '声明是自己在架文献的修订版，可重复。',
+    '--response-to': '正式回应他人在架文献，可重复。',
+    '--paragraph': '从 1 起按空行分段。发文时定位前一个 --from-draft 的第 N 段；阅读和批注时定位本篇，不随修订移动。',
     '--mine': {'search': '只翻自己写的。', 'my-polls': '以公会为范围时默认只查自己有投票权的提案，并非只查已投票的提案。'},
     '--closed': {
         'issues': '查看已关闭事项。',
@@ -428,6 +423,8 @@ def words(arg, action):
         value = '⟬D5⟭'
     elif arg.dest in ('clause', 'source'):
         value = ('⟬H2⟭', '⟬E8⟭')
+    elif arg.dest in ('revision_of', 'response_to'):
+        value = '⟬D5⟭'
     elif arg.dest == 'citations':
         value = ('⟬F3⟭', 'PARAGRAPH')
     elif arg.dest.endswith(('_id', '_ids')) and (kind := kind_of(arg.dest, action)):
@@ -737,6 +734,8 @@ class GuildParser(argparse.ArgumentParser):
             return '\n'.join(lines)
         if topic in PLACES:
             return self.quickstart(topic)
+        if LOCATED.fullmatch(topic):
+            return f'yonder {topic}　只读这一段，不改变权限。整件对象的操作请用不带段号的短码。'
         if CODE.fullmatch(topic):
             kind = topic[1]
             if kind in 'EX':

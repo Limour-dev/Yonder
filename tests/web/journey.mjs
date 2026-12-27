@@ -97,7 +97,7 @@ test('Discussion posts and replies open as complete Markdown, together or separa
 });
 
 
-test('Footnotes lead to the cited paragraphs and back to the later work', async t => {
+test('A handwritten note opens only the named paragraph', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const first = cli(['publish-article', '排班表'], '不同的段落\n\n[阿澄] <img src=x>', 'A').article_id;
@@ -105,56 +105,41 @@ test('Footnotes lead to the cited paragraphs and back to the later work', async 
   await login('A');
   await click('#library');
   await click('#newArticle');
-  await evaluate(`q('articleTitle').value = '灯塔'; q('articleBody').value = '这一格仍然空着';
-    q('citeId').value = '${last}\\n${first} 2'`);
-  await click('#articleForm .previewCitation');
-  await check(`q('articleForm').querySelectorAll('details').length === 2 &&
-    q('articleForm').textContent.includes('阿澄') && !q('articleForm').textContent.includes('不同的段落')`);
+  await evaluate(`q('articleTitle').value = '灯塔'; q('articleBody').value = '这一格仍然空着³。⟬D${last}⟭\\n\\n³ 见 ⟬D${first}:2⟭'`);
   await click('#shareArticle');
   await click('#articleForm button[type=submit]');
-  await click(`#articles [data-article="${first}"] button`);
-  await click('#reader .backlinks');
+  await evaluate(`q('articleKeyword').value = '⟬D${first}:2⟭'`);
+  await click('#findArticles button');
+  await click('#articles .bookActions button');
   await check(`q('reader').textContent.includes('灯塔') && q('reader').textContent.includes('第 2 段')`);
-  await click('#reader .later a');
-  await click('#reader .pinpoint');
-  await check(`q('reader').querySelector('pre').textContent === '[阿澄] <img src=x>' && !q('reader').querySelector('img')`);
+  await click('#reader .articleBody p:last-child .objectRef');
+  await check(`document.querySelector('.objectReader pre').textContent === '[阿澄] <img src=x>' && !document.querySelector('dialog img')`);
 });
 
 
-test('A question leads to two readings and a later correction without replacing either paragraph', async t => {
+test('A reader can distinguish a formal response and a correction', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const log = cli(['publish-article', '交接册 <img>'], '前言\n\n乙栏是签名。', 'A').article_id;
-  const reply = cli(['publish-article', '异读', '--cite', log, '--relation', 'response'], '乙栏是推测。', 'B').article_id;
-  cli(['publish-article', '那夜谁守塔？', '--cite', reply, '--paragraph', '1', '--cite', log, '--paragraph', '2'],
-    '先看异议 [1]，再看最早的解释 [2]。', 'A');
-  cli(['publish-article', '勘误', '--cite', log, '--relation', 'revision'], '乙栏留白。', 'A');
+  const reply = cli(['publish-article', '异读', '--response-to', log], '乙栏是推测。', 'B').article_id;
+  cli(['publish-article', '勘误', '--revision-of', log], '乙栏留白。', 'A');
   await login('B');
   await click('#library');
-  await evaluate(`q('articleKeyword').value = '谁守塔'`);
+  await evaluate(`q('articleKeyword').value = '交接册'`);
   await click('#findArticles button');
   await click('#articles button');
-  await check(`[...q('reader').querySelectorAll('.source a')].map(a => a.textContent).join('|') ===
-    '查看来源 · 异读|查看来源 · 交接册 <img>' && !q('reader').querySelector('img')`);
-  await click('#reader .footnote:first-of-type .pinpoint');
-  await click('#reader .footnote:last-of-type .pinpoint');
-  const second = '#reader .footnote:last-of-type';
-  await click(`${second} .source .row button:last-child`);
-  await check(`q('reader').querySelector('.footnote:last-of-type .later a').textContent === '勘误' &&
-    [...q('reader').querySelectorAll('pre')].map(n => n.textContent).join('|') === '乙栏是推测。|乙栏是签名。'`);
-  await click(`${second} .later button[value=response]`);
-  await check(`q('reader').querySelector('.footnote:last-of-type .later a').textContent === '异读' &&
-    !q('reader').textContent.includes('勘误')`);
-  // The response is visible twice: a source here, and a later work under the other source.
-  cli(['withdraw-article', reply], '', 'B');
-  await click('#reader .footnote:first-of-type .pinpoint');
-  await check(`q('reader').textContent.includes('[1] 普通引用 · ${reply}') && q('reader').textContent.includes('来源已撤下') &&
-    !/推测|异读|第 1 段/.test(q('reader').textContent) && q('reader').querySelector('pre').textContent === '乙栏是签名。'`);
+  await click('#reader .backlinks');
+  await click('#reader .later button[value=revision]');
+  await check(`q('reader').querySelector('.later a').textContent === '勘误' && !q('reader').textContent.includes('异读')`);
+  await click('#reader .later button[value=response]');
+  await check(`q('reader').querySelector('.later a').textContent === '异读' && !q('reader').textContent.includes('勘误')`);
+  await click('#reader .later a');
+  await check(`q('reader').textContent.includes('${reply}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
   cli(['withdraw-article', log], '', 'A');
-  await click(`${second} .source .row button:last-child`);
-  await check(`q('reader').textContent.includes('[2] 普通引用 · ${log}') && !/签名|交接册|第 2 段|勘误/.test(q('reader').textContent)`);
+  await click('#reader .source a');
+  await check(`!q('reader').textContent.includes('签名')`);
 });
 
 
@@ -164,8 +149,7 @@ test('A reader finds an objection, checks the old paragraph and cites both witho
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const old = cli(['publish-article', '交接册'], '前言\n\n乙栏：[澄]', 'A').article_id;
-  const other = cli(['publish-article', '签收单'], '领油', 'A').article_id;
-  const topic = cli(['discuss', old, '--type', 'challenge', '--cite-article', other], '证据呢？', 'A').discussion_id;
+  const topic = cli(['discuss', old, '--type', 'challenge'], '证据呢？', 'A').discussion_id;
   await login('A');
   await click('#library');
   await evaluate(`q('discussionId').value = '${topic}'`);
@@ -176,7 +160,7 @@ test('A reader finds an objection, checks the old paragraph and cites both witho
   await check(`q('annotationPreview').querySelector('pre').textContent === '乙栏：[澄]'`);
   await click('#shareDiscussion');
   await click('#discussionForm button[type=submit]');
-  cli(['publish-article', '交接册补订', '--cite', old, '--relation', 'revision'], '前言\n\n新版留白', 'A');
+  cli(['publish-article', '交接册补订', '--revision-of', old], '前言\n\n新版留白', 'A');
 
   await login('B');
   await click('#library');
@@ -191,37 +175,20 @@ test('A reader finds an objection, checks the old paragraph and cites both witho
   await click('#articles button');
   const post = (await evaluate(`q('discussionId').value`)).value;
   await click('#reader .citePost');
-  const source = `${old} 2 @${post}`;
-  await check(`q('citeId').value === '${source}' && !q('articleBody').value && !q('shareArticle').checked`);
-  await evaluate(`q('citeId').value = '${other} @${post}'`);
-  await click('#articleForm .previewCitation');
-  await check(`q('message').textContent.includes('不属于') && !q('articleForm').querySelector('details')`);
-  await evaluate(`q('citeId').value = '${source}'`);
-  await click('#articleForm .previewCitation');
-  await check(`q('articleForm').textContent.includes('乙栏：[澄]') && q('articleForm').textContent.includes('灯塔值夜') &&
-    !q('articleForm').textContent.includes('前言') && !q('articleForm').querySelector('img')`);
-  await evaluate(`q('articleTitle').value = '港史'; q('articleBody').value = '当夜值守者不详。'`);
+  await check(`q('articleBody').value === '⟬D${old}:2⟭⟬P${post}⟭' && !q('shareArticle').checked`);
+  await evaluate(`q('articleTitle').value = '港史'; q('articleBody').value += '当夜值守者不详。'`);
   await click('#shareArticle');
   await click('#articleForm button[type=submit]');
-  await click('#articles button');
-  await click('#reader .citedPost');
-  await check(`q('discussionId').value === '${post}' && q('reader').textContent.includes('不能证明')`);
-
-  // A once-valid preview is not authority to reuse a withdrawn post.
-  await click('#reader .citePost');
-  await click('#articleForm .previewCitation');
-  await evaluate(`q('articleTitle').value = '续篇'; q('articleBody').value = '保留草稿'`);
-  await click('#shareArticle');
+  await click('#articles .bookActions button');
+  await click('#reader .inlineObject:last-of-type .objectRef');
+  await check(`document.querySelector('.objectReader pre').textContent.includes('不能证明')`);
+  await click('.objectReader button');
   cli(['withdraw-discussion-post', post], '', 'A');
-  await click('#articleForm button[type=submit]');
-  await check(`q('message').textContent.includes('未发布') && q('articleBody').value === '保留草稿' && !q('shareArticle').checked`);
-  await click('#closeArticle');
-  await click('#articles button');
-  await check(`!q('reader').querySelector('.citedPost') && q('reader').textContent.includes('发言 ${post} 已撤下')`);
-  await click('#reader .pinpoint');
-  await check(`q('reader').querySelector('pre').textContent === '乙栏：[澄]'`);
+  await click('#reader .objectRef');
+  await check(`document.querySelector('.objectReader pre').textContent === '乙栏：[澄]'`);
+  await click('.objectReader button');
   cli(['withdraw-article', old], '', 'A');
-  await click('#articles button');
-  await check(`!q('reader').querySelector('.pinpoint') && !q('reader').textContent.includes('第 2 段') &&
-    !q('reader').textContent.includes('新版留白') && q('reader').textContent.includes('来源已撤下')`);
+  await click('#reader .objectRef');
+  await check(`!document.querySelector('.objectReader') && q('reader').textContent.includes('第 2 段') &&
+    !q('reader').textContent.includes('新版留白') && q('message').textContent.includes('不可用')`);
 });

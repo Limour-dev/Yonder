@@ -17,7 +17,7 @@ class Web(SerialClientCase):
         prefix = first + '\r\n　\r\n'
         second = '"' * (3 * 65536 - len(prefix.encode()) - 2) + 'needle🌏 </div><img src="/private">'
         original = prefix + second + '\n\n尾声\r\n'
-        book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--cite', source,
+        book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--revision-of', source,
                         body=original.encode())['article_id']
         self.cli('A', 'discuss', book, '--paragraph', '2', body=b'internal-discussion')
         self.cli('A', 'discuss', book, '--paragraph', '4', body=b'talk', error='invalid_paragraph')

@@ -130,7 +130,7 @@ OPERATIONS = {
     'withdraw-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Remove your article from the shelves.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
-    'article-relations': read(library, q.Relations, r.Relations, 'Read visible sources and articles citing this one.'),
+    'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions, responses and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),
     'search': read(library, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.'),
@@ -142,7 +142,6 @@ OPERATIONS = {
     'search-discussions': read(library, q.SearchDiscussion, r.Page[r.DiscussionPost], 'Search visible posts.'),
     'discussion-links': read(library, q.Links, r.Links, 'Find posts referring to an article.'),
     'discussion-post': read(library, q.DiscussionPost, r.PostResult, 'Read a single post with topic context.', download=True),
-    'article-draft': read(library, q.DiscussionPost, r.ArticleDraft, 'Resolve the citation for a post.'),
 
     'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),

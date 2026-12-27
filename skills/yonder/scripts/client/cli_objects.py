@@ -127,6 +127,7 @@ def provenance(home, scope, kind, target):
 
 
 def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json'):
+    ref, suffix = text_refs.split_location(ref)
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
@@ -136,13 +137,15 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     except guilds.MissingMembership:
         hint = '本机没有原件所属公会的身份。'
         if ref.startswith('⟬') and stable[0] in text_refs.CROSS_GUILD:
-            hint += f'仍可在信的正文里提及 {ref}，传递的是原件地址，不是阅读权限。'
+            hint += f'仍可在信的正文里提及 {ref[:-1]}{suffix}⟭，传递的是原件地址，不是阅读权限。'
         return 400, dict(error='wrong_reference_origin', hint=hint)
     if route:
         home, scope, member, send = route
     kind, target = stable[0], args['object_id']
     action, field = READERS[kind]
     data = {field: target} if field else {}
+    if suffix:
+        data['paragraph'] = int(suffix[1:])
     if kind in 'MEX':
         source = provenance(home, scope, kind, target)
         if kind == 'M' and valid_id(source):
@@ -163,7 +166,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         observe(home, scope, action, result, after_output, view)
         if page:
             page(brief.continuation(action, result))
-    return status, result | {'ref': stable}
+    return status, result | {'ref': stable + suffix}
 
 
 class Batch:

@@ -116,7 +116,7 @@ def excerpts(db, room, items):
         wanted = {span['first'] for item in replies for span in item['reply_lines'][:20]}
         found = {}
         chunks = (raw.decode() for raw in originals.wire_blocks(db, mid))
-        for n, text in enumerate(originals.lines(chunks, preview=121 * references.WIDTH), 1):
+        for n, text in enumerate(originals.lines(chunks, preview=121 * references.MAX_WIDTH), 1):
             if n in wanted:
                 found[n] = references.excerpt(text, 120)
                 if len(found) == len(wanted):

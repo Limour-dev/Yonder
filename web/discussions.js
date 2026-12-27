@@ -1,6 +1,6 @@
 // Discussion pages replace one another: never append a new snapshot to stale posts.
 import {$, avatar, text} from './ui.js';
-import {api, full, member, run, socialButton, write} from './runtime.js';
+import {api, full, member, proseInput, run, socialButton, write} from './runtime.js';
 import {articleBody} from './reader.js';
 
 const kinds = {general: '一般讨论', question: '提问', addition: '补充', challenge: '质疑', verification: '验证'};
@@ -233,22 +233,17 @@ export async function readDiscussion(id, single = false, before, thread) {
 }
 
 function postCard(topic, post) {
-  const {post_id, reply_to_id, cite_article_id, cite_post_id} = post;
+  const {post_id, reply_to_id} = post;
   const card = comment({...post, kind: topic.kind, article_author_id: topic.article_author_id},
     new Date(post.posted_at).toLocaleString(), Boolean(reply_to_id));
   if (reply_to_id) card.append(text('small', `回复 @${post.reply_to_author_id}`, 'replyTo'));
   card.append(post.withdrawn ? text('p', '发言已撤下') : articleBody(post.body ?? post.body_preview));
   if (post.body_preview !== undefined) card.append(socialButton('节选 · 阅读全文', () => readDiscussion(post_id, true)));
   if (post.withdrawn) library.removePost(post_id);
-  if (post.cite_article_status === 'withdrawn') library.removeArticle(cite_article_id);
-  if (cite_article_id) card.append(text('small', `引用文献 ${cite_article_id}${post.cite_article_status === 'withdrawn' ? ' 已撤下' : ''}`));
-  if (cite_post_id) card.append(text('small', `引用发言 ${cite_post_id}${post.cite_post_status === 'withdrawn' ? ' 已撤下' : ''}`));
+  for (const note of post.historical_notes ?? []) card.append(library.historicalNote(note));
   const actions = text('div', '', 'row commentActions');
   const details = postDetails(`发言 ${post_id}` + (reply_to_id ? ` · 回复 ${reply_to_id}` : ' · 首帖'), copyId('发言', post_id));
   if (reply_to_id) actions.append(socialButton('查看回复对象', () => readDiscussion(reply_to_id, true)));
-  if (post.cite_article_status === 'published') actions.append(socialButton('查看引用文献', () => library.readArticle(cite_article_id)));
-  if (post.cite_post_status === 'published') actions.append(socialButton('查看引用发言', () => readDiscussion(cite_post_id, true)));
-  else if (cite_post_id) library.removePost(cite_post_id);
   if (!post.withdrawn && topic.article_status === 'published') {
     actions.append(draftButton(topic.article_id, post));
     const cite = text('button', '引用发言写文献', 'quiet citePost');
@@ -313,7 +308,7 @@ $('checkAnnotation').onclick = () => run(() => {
   // Replacing the panel on edits detaches a late response from the new draft.
   const panel = text('div', '');
   preview.replaceChildren(panel);
-  return library.readParagraph({cite_id: draft.article_id, paragraph}, panel);
+  return library.readParagraph({article_id: draft.article_id, paragraph}, panel);
 });
 
 $('closeDiscussion').onclick = closeDraft;
@@ -327,13 +322,15 @@ form.onsubmit = event => {
   const {article_id, discussion_id, reply_to_id} = draft;
   const data = reply_to_id ? {discussion_id, reply_to_id} : {article_id, kind: $('discussionKind').value};
   if (annotation.value) data.paragraph = annotation.valueAsNumber;
-  data.body = $('discussionBody').value;
   data.share_with_guild = true;
   $('shareDiscussion').checked = false;
-  run(() => write(reply_to_id ? 'reply-discussion' : 'discuss', data, async receipt => {
-    form.reset();
-    draft = null;
-    await readDiscussion(receipt.discussion_id);
-    return `发言收据 ${receipt.post_id}。以重新查询的内容为准。`;
-  }));
+  run(() => {
+    data.body = proseInput($('discussionBody').value);
+    return write(reply_to_id ? 'reply-discussion' : 'discuss', data, async receipt => {
+      form.reset();
+      draft = null;
+      await readDiscussion(receipt.discussion_id);
+      return `发言收据 ${receipt.post_id}。以重新查询的内容为准。`;
+    });
+  });
 };

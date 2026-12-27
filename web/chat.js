@@ -372,7 +372,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   $('mentionInsert').onclick = () => {
     const id = $('mentionId').value.trim();
-    if (!/^[0-7][0-9a-f]{15}$/.test(id) || /^0+$/.test(id)) return notice('请核对本会对象编号。');
+    if (!/^[0-7][0-9a-f]{15}(?::[1-9][0-9]{0,15})?$/.test(id) || /^0{16}/.test(id) ||
+        (id.includes(':') && $('mentionKind').value !== 'D')) return notice('请核对本会对象编号和文献段号。');
     const input = $('chatBody');
     input.setRangeText(objectFrame($('mentionKind').value, id), input.selectionStart, input.selectionEnd, 'end');
     input.focus();

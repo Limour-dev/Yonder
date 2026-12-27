@@ -141,7 +141,7 @@ def expand_fields(action, data, target):
     if action == 'publish-article':
         for link in data.pop('sources', ()):
             target.expand(link, action)
-            field = 'draft_sources' if 'draft_id' in link else 'citations'
+            field = 'draft_sources' if 'draft_id' in link else 'relations'
             data.setdefault(field, []).append(link)
     for code in data.pop('ref', ()):
         kind = code[1:2] if code.startswith('⟬') else code[:1]
@@ -190,6 +190,14 @@ def execute(data, output, roll):
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     target = brief.Target()
+    if action in ('article', 'draft', 'messages'):
+        field = 'cited_article_id' if action == 'messages' else action + '_id'
+        if field in data:
+            data[field], suffix = text_refs.split_location(data[field])
+            if suffix:
+                if 'paragraph' in data:
+                    raise cli_request.InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')
+                data['cited_paragraph' if action == 'messages' else 'paragraph'] = int(suffix[1:])
     guilds.destination(target, data)
     cli_tasks.prepare(action, data)
     target.expand(data, action)

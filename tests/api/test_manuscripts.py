@@ -28,7 +28,7 @@ class Manuscripts(GuildTest):
         follow = self.write(self.b, self.second, 'next', parent_draft_id=base, citations=[link])
         book = dict(title='same', body='text', share_with_guild=True)
         old = self.call(self.a, 'publish-article', book)['article_id']
-        new = self.call(self.b, 'publish-article', dict(book, draft_sources=[link], citations=[dict(cite_id=old)]))['article_id']
+        new = self.call(self.b, 'publish-article', dict(book, draft_sources=[link], relations=[dict(source_article_id=old, relation='response')]))['article_id']
         options = dict(member_id=peer, page_size=1)
         page = self.read(self.b, 'work-links', **options)
         self.assertEqual(page['items'][0]['source_article_id'], old)
@@ -123,7 +123,7 @@ class Manuscripts(GuildTest):
         links = [dict(draft_id=other), dict(target, paragraph=2)]
         book = dict(title='Watch', body='Who was there?', share_with_guild=True)
         old = self.call(self.a, 'publish-article', book)['article_id']
-        essay = dict(book, title='The blank', draft_sources=links, citations=[dict(cite_id=old)])
+        essay = dict(book, title='The blank', draft_sources=links, relations=[dict(source_article_id=old, relation='response')])
         publish = self.b, 'publish-article', essay, 'blank'
         self.reject('not_found', *publish)
         self.call(self.a, 'draft-access', dict(target, read_member_id=author), 'read')
@@ -143,7 +143,7 @@ class Manuscripts(GuildTest):
             self.assertNotIn(other, str(partial))
             hidden = self.read(self.c, action, **ref, **options)
             self.assertEqual(hidden['draft_sources'], [])
-            self.assertEqual(hidden['citations'][0]['number'], 1)
+            self.assertEqual(hidden['relations'][0]['source_article_id'], old)
             self.assertNotIn(first, str(hidden))
         self.reject('not_found', self.c, 'search', dict(target))
         self.call(self.b, 'article-access', dict(ref, share_with_guests=True))
@@ -178,7 +178,6 @@ class Manuscripts(GuildTest):
         query = dict(target, keyword='witness')
         page = self.read(self.c, 'search', **query)
         self.assertEqual([r['article_id'] for r in page['items']], works[:0:-1])
-        self.assertTrue(all(r['cite_status'] == 'none' for r in page['items']))
         last = dict(query, before=page['next_before'])
         self.assertEqual([r['article_id'] for r in self.read(self.c, 'search', **last)['items']], works[:1])
         # A visible citation can lead to a book even without a parent link.

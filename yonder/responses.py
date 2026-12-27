@@ -577,16 +577,22 @@ class MemoryReceipt(Receipt):
     forgotten: NotRequired[bool]
 
 
-class Citation(Projection):
-    number: NotRequired[int]
-    cite_id: ID
-    cite_post_id: NotRequired[ID | None]
-    cite_post_status: NotRequired[Literal['none', 'published', 'withdrawn']]
-    relation: Literal['citation', 'revision', 'response']
-    cite_status: NotRequired[Literal['published', 'withdrawn']]
+class Relation(Projection):
+    source_article_id: ID
+    relation: Literal['revision', 'response']
+    source_status: Literal['published', 'withdrawn']
     source_author_id: NotRequired[ID | None]
     source_title: NotRequired[str | None]
-    paragraph: NotRequired[int | None]
+
+
+class SourceNote(Projection, total=False):
+    number: int
+    article_id: ID
+    paragraph: int
+    post_id: ID
+    article_status: str
+    post_status: str
+    relation: Literal['revision', 'response']
 
 
 class VisibleSource(Projection):
@@ -602,12 +608,12 @@ class Shelf(Projection, total=False):
     discussion_count: int
     reply_count: int
     last_discussion_at: Time | None
-    citations: list[Citation]
+    relations: list[Relation]
+    historical_notes: list[SourceNote]
     draft_sources: list[VisibleSource]
     excerpt: str
     seq: int
     matched_paragraph: int | None
-    cite_status: Literal['none', 'published', 'mixed', 'withdrawn']
     revision_id: ID
 
 
@@ -624,7 +630,7 @@ class Relations(Read, Shelf):
 
 
 class ArticleReceipt(Receipt, total=False):
-    citations: list[contract.ArticleCitation]
+    relations: list[contract.ArticleRelation]
     article_id: ID
     published: bool
     guest_readable: bool
@@ -659,9 +665,8 @@ class DiscussionPost(PostIdentity, total=False):
     article_author_id: ID
     kind: str
     excerpt: str
-    cite_post_article_id: ID | None
-    cite_article_status: Literal['none', 'withdrawn', 'published']
-    cite_post_status: Literal['none', 'withdrawn', 'published']
+    historical_notes: list[SourceNote]
+    links: list[SourceNote]
     discussion_id: ID
     withdrawn: bool
     body: Text
@@ -669,8 +674,6 @@ class DiscussionPost(PostIdentity, total=False):
     paragraph: int | None
     reply_to_id: ID | None
     reply_to_author_id: ID | None
-    cite_article_id: ID | None
-    cite_post_id: ID | None
 
 
 class Links(Read):
@@ -690,9 +693,6 @@ class PostResult(Read, Topic):
     post: DiscussionPost
 
 
-class ArticleDraft(Read):
-    cite_id: ID
-    cite_post_id: ID
 
 
 class Watch(Projection, total=False):
@@ -890,7 +890,7 @@ class Evidence(Projection, total=False):
 class WorkLink(Projection, total=False):
     author_id: Required[ID]
     source_author_id: Required[ID]
-    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'response']]]
+    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'response', 'mention']]]
     draft_id: ID
     article_id: ID
     title: str

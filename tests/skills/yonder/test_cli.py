@@ -197,9 +197,9 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('C', 'article', article)['body'], body.decode())
         code = self.cli('C', '--brief', 'article', article)['article_id']
         record = self.cli('C', 'publish-article', 'clock', body=b'heading\n\n02:00 UTC')['article_id']
-        args = ('publish-article', 'example', '--cite', record, '--paragraph', '2', '--cite', code,
-                '--relation', 'response', '--paragraph', '1', '--retry', 'apply')
-        body2 = b'02:00 UTC = 10:00 Beijing'
+        record_code = self.cli('C', '--brief', 'article', record)['article_id']
+        args = ('publish-article', 'example', '--response-to', code, '--retry', 'apply')
+        body2 = f'02:00 UTC = 10:00 Beijing {record_code[:-1]}:2⟭{code[:-1]}:1⟭'.encode()
         follow = self.cli('C', *args, body=body2)
         self.assertEqual(self.cli('A', 'article-relations', article)['items'][0]['article_id'], follow['article_id'])
         self.cli('B', 'withdraw-article', article, '--retry', 'remove')
@@ -207,9 +207,10 @@ class TwoClients(SerialClientCase):
         self.assertEqual(follow, self.cli('C', *args, body=body2))
         self.assertFalse(self.cli('B', 'search', '--mine')['items'])
         self.cli('C', 'article', article, error='not_found')
-        first, second = self.cli('A', 'article', follow['article_id'])['citations']
-        self.assertEqual((first['cite_id'], first['paragraph'], first['relation']), (record, 2, 'citation'))
-        self.assertEqual((second['cite_id'], second['paragraph'], second['relation']), (article, None, 'response'))
+        page = self.cli('A', 'article', follow['article_id'])
+        self.assertIn(record + ':2}', page['body'])
+        self.assertIn(article + ':1}', page['body'])
+        self.assertEqual(page['relations'][0]['source_status'], 'withdrawn')
 
     def test_long_discussion_survives_article_but_not_post_withdrawal(self):
         self.join_members('B')
@@ -219,7 +220,9 @@ class TwoClients(SerialClientCase):
         opening = prefix + '🌏方位\r\n'
         reply = prefix + 'NORTH%_🐟\r\n'
         topic = self.cli('B', 'discuss', book, '--paragraph', '2', '--retry', 'open', body=opening.encode())['discussion_id']
-        args = ('reply-discussion', topic, topic, '--cite-article', source, '--cite-post', topic, '--retry', 'answer')
+        code = self.cli('A', '--brief', 'article', source)['article_id']
+        reply += code[:-1] + ':3⟭' + self.cli('A', '--brief', 'discussion-post', topic)['post']['post_id']
+        args = ('reply-discussion', topic, topic, '--retry', 'answer')
         receipt = self.cli('A', *args, body=reply.encode())
         post = receipt['post_id']
         self.assertEqual(self.cli('A', *args, body=reply.encode()), receipt)
@@ -234,7 +237,9 @@ class TwoClients(SerialClientCase):
         self.assertIn('body_preview', brief['opening'])
         self.assertEqual(brief['items'][0]['post_id'], hit['post_id'])
         read = self.cli('B', 'discussion-post', hit['post_id'])['post']
-        self.assertEqual(read['body'], reply)
+        self.assertEqual(read['body'].split('\0')[0], prefix + 'NORTH%_🐟\r\n')
+        self.assertIn(source + ':3}', read['body'])
+        self.assertIn(topic + '}', read['body'])
         full = self.cli('A', 'discussion', topic)
         self.assertEqual(full['items'], [read])
         self.assertEqual((full['opening']['body'], full['opening']['paragraph']), (opening, 2))
@@ -256,7 +261,7 @@ class TwoClients(SerialClientCase):
         archived = self.cli('A', 'discussion', topic)
         self.assertTrue(archived['opening']['withdrawn'])
         self.assertNotIn('body', archived['opening'])
-        self.assertEqual(archived['items'], [read | dict(cite_post_status='withdrawn')])
+        self.assertEqual(archived['items'], [read])
         self.cli('B', 'mark-discussion', topic, post, '--retry', 'seen')
         self.assertFalse(self.cli('B', 'discussion-unread', topic)['items'])
 

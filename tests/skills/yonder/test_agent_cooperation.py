@@ -28,6 +28,7 @@ class Everyday(SerialClientCase):
     def test_memory_rebinds_only_on_the_reader(self):
         self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
         doc = self.cli('B', '--brief', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
+        doc = doc[:-1] + ':7⟭'
         original = self.cli('B', 'resolve', doc)['refs']
         self.cli('B', 'remember', '--kind', 'wake', body=f'Ask about {doc}.'.encode())
         note, = self.cli('B', 'recall')['items']
@@ -39,6 +40,9 @@ class Everyday(SerialClientCase):
             # A name is searchable on the new device, but its wire spelling isn't prose.
             query = f'Ask about {code}.'
             self.assertEqual(self.cli('B', 'recall', '--find', query)['items'], [note])
+            self.assertIn(':7⟭', code)
+            self.assertEqual(self.cli('B', 'recall', '--find', query.replace(':7', ''))['items'], [note])
+            self.assertEqual(self.cli('B', 'recall', '--find', query.replace(':7', ':8'))['items'], [])
             literal = '{' + original[0] + '}'
             self.assertEqual(self.cli('B', 'recall', '--find', literal)['items'], [])
             self.cli('B', 'remember', body=literal.encode())
@@ -52,7 +56,7 @@ class Everyday(SerialClientCase):
         self.cli('B', 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=note)
         entry, = self.cli('B', 'recall')['items']
         book = self.cli('A', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
-        citation = self.cli('B', 'publish-article', 'Comparison', '--cite', book, body=b'One lag')['article_id']
+        citation = self.cli('B', 'publish-article', 'Comparison', '--response-to', book, body=b'One lag')['article_id']
         self.cli('B', 'article-access', citation, '--share-with-guests')
         self.cli('B', 'publish-profile', body=b'\x01' * 12000 + '校对🌏'.encode())
         dm = self.cli('A', 'dm', self.reader, body=b'Check page two')
@@ -66,7 +70,7 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
         self.assertEqual(self.cli('B', 'wake')['private_memory']['letter']['body'].encode(), note)
         self.assertFalse(self.cli('A', 'memory')['items'])
-        self.assertEqual(self.cli('A', 'article', citation)['citations'][0]['cite_id'], book)
+        self.assertEqual(self.cli('A', 'article', citation)['relations'][0]['source_article_id'], book)
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
         self.assertEqual(self.guest('article', article_id=book)[0], 404)
         self.assertEqual(self.guest('article', article_id=citation)[0], 200)

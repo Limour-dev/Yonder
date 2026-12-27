@@ -195,11 +195,9 @@ Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
 
-class ArticleCitation(Empty):
-    cite_id: WireID
-    cite_post_id: NotRequired[WireID]
-    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
-    relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
+class ArticleRelation(Empty):
+    source_article_id: WireID
+    relation: Literal[*common.ARTICLE_RELATIONS]
 
 
 class DraftSource(Empty):
@@ -290,6 +288,7 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
+    'D optionally takes a paragraph: {D:node:guild:object:N}, decimal 1..1000000000000000 without leading zeros. '
     'Unprefixed braces and U+FFFC are literal. K is U,D,I,V,H,C,P or M (same conversation).'))]
 Original = Annotated[Prose, Field(description='Complete UTF-8 prose with explicit object frames. Use multipart upload for large originals.')]
 SpaceAccess = Literal['none', 'read', 'continue']
@@ -786,7 +785,7 @@ class PublishArticle(Empty):
     title: Text
     body: Original
     share_with_guild: Flag
-    citations: NotRequired[Annotated[list[ArticleCitation], Field(min_length=1)]]
+    relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
     draft_sources: NotRequired[Annotated[list[DraftSource], Field(min_length=1)]]
 
 
@@ -811,8 +810,6 @@ class Search(Page, total=False):
 class DiscussionText(Empty):
     body: Original
     share_with_guild: Flag
-    cite_article_id: NotRequired[Identifier]
-    cite_post_id: NotRequired[Identifier]
     paragraph: NotRequired[Version]
 
 
@@ -933,7 +930,9 @@ class MessageScope(ReadOptions, total=False):
         return self
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'dependentRequired': {**AFTER_MAIL['dependentRequired'], 'cited_paragraph': ['cited_article_id']},
+} | exclusive(
     (*PAGE_SCOPES, 'thread_id'), conflicts=[('thread_id', 'reply_to_id'), ('cited_message_id', 'cited_article_id'),
                                             *(('quotes', key) for key in NO_QUOTES)]))
 class Messages(MessageScope, Page, total=False):
@@ -948,6 +947,7 @@ class Messages(MessageScope, Page, total=False):
     reply_lines: LineRanges
     cited_message_id: Identifier
     cited_article_id: Identifier
+    cited_paragraph: Version
 
     @model_validator(mode='after')
     def filters(self):
@@ -955,6 +955,8 @@ class Messages(MessageScope, Page, total=False):
             raise ValueError('thread selects its own conversation')
         if 'reply_lines' in self and not (self.keys() & {'reply_to_id', 'thread_id'} or self.get('relation') == 'direct'):
             raise ValueError('reply_lines requires a direct reply target or thread')
+        if 'cited_paragraph' in self and 'cited_article_id' not in self:
+            raise ValueError('a paragraph requires an article')
         if 'cited_message_id' in self and 'cited_article_id' in self:
             raise ValueError('choose one citation target')
         return self

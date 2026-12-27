@@ -8,6 +8,7 @@ from . import text_refs
 from .addresses import (Address, AddressBook, BookUnavailable, STABLE, TYPE, UnknownReference,
                         WrongOrigin, WrongType, origin_of)
 from .cli_output import summary
+from .cli_request import InvalidRequest
 from .common import ID_ROLES, hex_id, valid_id
 from .secret_files import private_file
 
@@ -39,8 +40,10 @@ def reference(value):
 
 
 def resolve(codes):
-    addresses = AddressBook().lookup(codes)
-    return {'ids': [hex_id(addresses[c].object_id) for c in codes], 'refs': [addresses[c].stable for c in codes]}
+    refs = [text_refs.split_location(c) for c in codes]
+    addresses = AddressBook().lookup({base for base, _ in refs})
+    return {'ids': [hex_id(addresses[c].object_id) for c, _ in refs],
+            'refs': [addresses[c].stable + suffix for c, suffix in refs]}
 
 
 class Target:
@@ -50,8 +53,14 @@ class Target:
 
     def expand(self, data, action=None):
         fields = [(k, v) for k, v in data.items() if id_field(k)]
-        codes = {v for _, arg in fields for v in (arg if isinstance(arg, list) else [arg])
-                 if isinstance(v, str) and v.startswith('⟬')}
+        codes = set()
+        for _, arg in fields:
+            for value in arg if isinstance(arg, list) else [arg]:
+                if isinstance(value, str):
+                    if text_refs.split_location(value)[1]:
+                        raise InvalidRequest('invalid_reference', '这个操作需要整件对象，不能用段落代替。')
+                    if value.startswith('⟬'):
+                        codes.add(value)
         resolved = AddressBook().lookup(codes)
 
         def expand(key, value):

@@ -107,7 +107,7 @@ def pages(commands, *, skill=False):
                               ('records', 'mutually published collaboration summaries'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
-                              ('article-relations', 'source and articles directly citing this publication, newest first'),
+                              ('article-relations', 'formal revisions, responses and visible sources, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
                               ('discussions', 'recent topics on one or all published articles'),
                               ('search-discussions', 'search opening posts and replies on published articles'),

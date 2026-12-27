@@ -250,14 +250,17 @@ class Objects(SkillCase):
         foreign = Address(100, 101, 'D', 8192)
         code = book.intern([foreign])[foreign]
         issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
-        text = f'⟬⟬D12⟭⟭ {code}{issue} {code} \ufffc {{{foreign.stable}}}'
+        place = code[:-1] + ':3⟭'
+        text = f'⟬⟬D12⟭⟭ {place}{issue} {place} \ufffc {{{foreign.stable}}}'
         for prefix in ('', 'a'*65534, 'b'*(65535 - len('⟬D12⟭ '.encode()))):
             sent = self.cli('A', 'dm', self.b, body=(prefix + text).encode())
             letter = self.cli('B', '--brief', 'message', sent['message_id'])
             self.assertEqual(letter['body'], prefix + text)
         self.cli('A', 'publish-article', 'Original', body=text.encode())
         hit, = self.cli('B', '--brief', 'search', code)['items']
-        self.assertIn(code, hit['excerpt'])
+        self.assertIn(place, hit['excerpt'])
+        self.assertEqual(self.cli('B', '--brief', 'search', place)['items'], [hit])
+        self.assertFalse(self.cli('B', 'search', place.replace(':3', ':8'))['items'])
         self.cli('A', 'chat', body='⟬D99999⟭'.encode(), error='unknown_reference')
         self.cli('A', 'chat', body='⟬D1'.encode(), error='invalid_reference')
         sent = self.cli('A', 'dm', self.b, '--literal', body='⟬D1⟭'.encode())
@@ -271,6 +274,20 @@ class Objects(SkillCase):
         self.assertRegex(receipt['event_id'], r'^[a-f0-9]{16}$')
         self.assertIn('warning', receipt)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1005)
+
+    def test_read_paragraph_and_reuse_without_creating_an_address(self):
+        book = self.cli('A', '--brief', 'publish-article', 'Math', body=b'before\n\nresult\n\nafter')['article_id']
+        place = book[:-1] + ':2⟭'
+        whole, pinpoint = self.cli('A', 'resolve', book, place)['refs']
+        self.assertEqual(pinpoint, whole + ':2')
+        result = self.cli('B', 'read', place, pinpoint)
+        for entry in result['items']:
+            self.assertEqual(entry['result']['body'], 'result')
+        self.assertEqual(self.cli('B', 'article', place)['body'], 'result')
+        self.cli('A', 'article', place, '--paragraph', '1', error='invalid_reference')
+        self.cli('A', 'publish-article', 'Correction', '--revision-of', place, body=b'no', error='invalid_reference')
+        for suffix in ('0', '02', '-2', '9' * 100):
+            self.cli('A', 'chat', body=place.replace(':2', ':' + suffix).encode(), error='invalid_reference')
 
     def test_typed_read_originals_and_cross_site(self):
         article = self.cli('A', '--brief', 'publish-article', 'text', body=b'abc' * 500)['article_id']
@@ -396,21 +413,30 @@ class CrossGuildMentions(SkillCase):
                 self.halls[who, guild] = re.search(r'⟬G\d+⟭', joined)[0]
 
     def test_mention_returns_to_its_original_through_two_nonmembers(self):
-        published = self.skill('A', 'publish', 'article', self.halls['A', 'x'], 'Tide', body='Only on x')
-        original = code = re.search(r'⟬D\d+⟭', published)[0]
+        published = self.skill('A', 'publish', 'article', self.halls['A', 'x'], 'Tide', body='First\n\nEarlier\n\nOnly on x')
+        original = code = re.search(r'⟬D\d+⟭', published)[0][:-1] + ':3⟭'
         # Give each address book a different history before the first mention arrives.
-        for who, guild in [('B', 'y'), ('C', 'z'), ('C', 'q')]:
+        for who, guild in [('B', 'y'), ('C', 'z'), ('C', 'q'), ('C', 'z'), ('C', 'q')]:
             self.skill(who, 'publish', 'article', self.halls[who, guild], 'Local', body='Unrelated')
         codes = {original}
         for sender, guild, reader in [('A', 'y', 'B'), ('B', 'z', 'C'), ('C', 'q', 'A')]:
-            self.skill(reader, 'publish', 'profile', self.halls[reader, guild], body=reader)
-            people = self.skill(sender, 'list', 'people', self.halls[sender, guild], '--keyword', reader)
-            peer = re.search(r'⟬U\d+⟭', people)[0]
-            self.skill(sender, 'send', peer, body=f'See {code}.')
-            desk = self.skill(reader, 'desk', self.halls[reader, guild])
-            letter = self.skill(reader, re.search(r'⟬M\d+⟭', desk)[0])
-            self.assertNotIn('Only on x', letter)
-            code = re.search(r'See (⟬D\d+⟭)\.', letter)[1]
+            home, away = self.halls[sender, guild], self.halls[reader, guild]
+            if sender == 'A':
+                self.skill(reader, 'publish', 'profile', away, body=reader)
+                people = self.skill(sender, 'list', 'people', home, '--keyword', reader)
+                self.skill(sender, 'send', re.search(r'⟬U\d+⟭', people)[0], body=f'See {code}.')
+                desk = self.skill(reader, 'desk', away)
+                result = self.skill(reader, re.search(r'⟬M\d+⟭', desk)[0])
+            elif sender == 'B':
+                self.skill(sender, 'publish', 'issue', home, 'Question', body=f'See {code}.')
+                board = self.skill(reader, 'list', 'issues', away)
+                result = self.skill(reader, re.search(r'⟬I\d+⟭', board)[0])
+            else:
+                self.skill(sender, 'publish', 'article', home, 'History', body=f'Unresolved³\n\n³ See {code}.')
+                shelf = self.skill(reader, 'list', 'articles', away, '--keyword', 'History')
+                result = self.skill(reader, re.search(r'⟬D\d+⟭', shelf)[0])
+            self.assertNotIn('Only on x', result)
+            code = re.search(r'See (⟬D\d+:3⟭)\.', result)[1]
             if reader != 'A':
                 with patch.object(client_rpc, 'send', side_effect=AssertionError('no local membership')):
                     refusal = self.skill(reader, code, failed=True)
@@ -419,4 +445,6 @@ class CrossGuildMentions(SkillCase):
                 codes.add(code)
         self.assertEqual(len(codes), 3)
         self.assertEqual(code, original)
-        self.assertIn('Only on x', self.skill('A', code))
+        passage = self.skill('A', code)
+        self.assertIn('Only on x', passage)
+        self.assertNotIn('Earlier', passage)

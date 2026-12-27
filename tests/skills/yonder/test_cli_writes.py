@@ -278,11 +278,11 @@ class Writes(SkillCase):
         log = version(b'Lin', '--from', base)
         works = [self.cli('A', 'publish-article', title, '--from-draft', ref, '--paragraph', '2',
                           body=b'Lin')['article_id'] for title, ref in [('Roster', clean), ('Oil', log)]]
-        self.cli('A', 'publish-article', 'Who kept watch?', '--cite', works[0], '--cite', works[1], body=b'[1] [2]')
+        refs = [self.cli('A', '--brief', 'article', work)['article_id'] for work in works]
+        self.cli('A', 'publish-article', 'Who kept watch?', body=' '.join(refs).encode())
         hit, = self.cli('B', 'search', 'watch')['items']
-        links = self.cli('B', 'article', hit['article_id'])['citations']
-        left, right = [self.cli('B', '--brief', 'article', link['cite_id'])['draft_sources'][0]['draft_id']
-                       for link in links]
+        links = self.cli('B', '--brief', 'article', hit['article_id'])['body'].split()
+        left, right = [self.cli('B', '--brief', 'article', link)['draft_sources'][0]['draft_id'] for link in links]
         compare = ('draft', left, '--compare-with', right, '--paragraph', '2')
         page = self.cli('B', '--brief', *compare)
         self.assertEqual(page['diff'], '')
@@ -325,7 +325,7 @@ class Writes(SkillCase):
         guild = self.cli('C', 'guilds')['guilds'][0]
         self.assertIn(f'list articles {guild} --from-draft {start}', self.skill('C', start))
         book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
-        self.assertIn(f"read {book['article_id']} --paragraph 2", self.skill('C', 'list', 'articles', guild, '--keyword', 'watch'))
+        self.assertIn(f"read {book['article_id'][:-1]}:2⟭", self.skill('C', 'list', 'articles', guild, '--keyword', 'watch'))
         self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
         article = self.cli('C', 'article', book['article_id'])
         self.assertIn('Lin appears only', article['body'])
@@ -338,7 +338,7 @@ class Writes(SkillCase):
         self.cli('A', 'draft-access', source, '--continue', self.b)
         code = self.cli('B', '--brief', 'draft', source)['draft_id']
         self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', code, '--paragraph', '2',
-                   '--cite', old, '--paragraph', '1', '--from-draft', code, body=b'unresolved')
+                   '--response-to', old, '--from-draft', code, body=b'unresolved')
         self.stop()
         self.start(self.guild, '--resume-timers')
         reader = self.cli('A', '--brief', 'draft', source)['draft_id']
@@ -347,10 +347,11 @@ class Writes(SkillCase):
         work, = self.cli('A', '--brief', 'search', '--from-draft', reader)['items']
         self.assertEqual(work['title'], 'The empty line')
         ref = work['article_id']
-        self.assertIn(f'read {reader} --paragraph 2', self.skill('A', ref))
+        self.assertIn(f'read {reader[:-1]}:2⟭', self.skill('A', ref))
+        self.assertIn('[?]', self.skill('B', code[:-1] + ':2⟭'))
         page = self.cli('A', 'article-relations', ref)
         self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
-        self.assertEqual([(r['number'], r['paragraph']) for r in page['citations']], [(1, 1)])
+        self.assertEqual(page['relations'][0]['source_article_id'], old)
         # A different loopback port does not change this guild's addresses.
         self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
         links = self.skill('B', 'list', 'work-links', self.a)
@@ -361,18 +362,17 @@ class Writes(SkillCase):
         self.assertNotIn('手稿出处', self.skill('B', 'list', 'article-relations', ref))
         self.assertNotIn(code, self.skill('B', 'list', 'work-links', self.a))
 
-    def test_footnotes_from_a_second_reader(self):
+    def test_formal_declarations_from_a_second_reader(self):
         book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
         log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
         code = self.cli('B', '--brief', 'article', book)['article_id']
-        receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading', '--cite', log, '--relation', 'revision',
-                             '--cite', code, '--paragraph', '2', '--relation', 'response', body=b'compare')
+        receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading',
+                             '--revision-of', log, '--response-to', code, body=b'compare')
         self.assertIn('修订', receipt)
-        self.assertIn(f'{code} --paragraph 2', receipt)
+        self.assertIn(code, receipt)
         findings = self.skill('A', 'list', 'article-relations', book)
         self.assertIn('A new reading', findings)
-        self.assertIn('[2] 回应', findings)
-        self.assertNotIn('修订', findings)
+        self.assertIn('回应 · 来源', findings)
         guide, = self.cli('A', 'search', 'A new reading')['items']
         read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
         self.assertLess(read.index('Log'), read.index('Watch'))
@@ -407,7 +407,7 @@ class Writes(SkillCase):
     def test_long_bibliography_and_body_share_one_receipt(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
         source = self.cli('A', 'write-draft', space, body=b'para\n\n' * 100)['draft_id']
-        links = [arg for i in range(1, 101) for arg in ('--cite', source, str(i))]
+        links = [arg for i in range(1, 101) for arg in ('--source-draft', source, str(i))]
         args = ('write-draft', space, '--retry', 'long', *links)
         body = b'text\n' * 15000
         work = self.cli('A', *args, body=body)['draft_id']
@@ -433,8 +433,8 @@ class Writes(SkillCase):
         versions = self.cli('C', '--brief', 'drafts', '--from', base)['items']
         right_code, left_code = [item['draft_id'] for item in versions]
         self.assertTrue(right_code.startswith('⟬F'))
-        self.cli('C', 'write-draft', room, '--cite', left_code, '3', body=b'test', error='invalid_paragraph')
-        cmd = ('write-draft', room, '--guild', '--cite', right_code, '1', '--cite', left_code, '2', '--retry', 'review')
+        self.cli('C', 'write-draft', room, '--source-draft', left_code, '3', body=b'test', error='invalid_paragraph')
+        cmd = ('write-draft', room, '--guild', '--source-draft', right_code, '1', '--source-draft', left_code, '2', '--retry', 'review')
         essay = self.cli('C', '--brief', *cmd, body=b'the two endings')['draft_id']
         scene = self.skill('C', 'read', essay)
         self.assertIn(f'read {left_code} --paragraph 2', scene)

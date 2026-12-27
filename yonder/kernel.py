@@ -47,6 +47,9 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         call = Call(db, actor, credential, registered, guild, now, action, data, key)
         access.authorize(call)
+        if '\0' in data.get('keyword', ''):
+            # Reject malformed frames even on an empty page. Never resolve a query target.
+            references.search_pattern(data['keyword'])
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if op.writing:

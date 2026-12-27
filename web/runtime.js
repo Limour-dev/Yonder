@@ -30,6 +30,16 @@ export function objectFrame(kind, id) {
   return `\0{${kind}:${localOrigin}:${id}}`;
 }
 
+// The browser uses full local IDs, not another resident's address book.
+export function proseInput(value) {
+  return value.replace(/⟬⟬|⟭⟭|⟬([DUIVHCP])([0-7][0-9a-f]{15}(?::[1-9][0-9]{0,15})?)⟭|[⟬⟭]/g,
+    (raw, kind, target) => {
+      if (kind) return objectFrame(kind, target);
+      if (raw.length === 2) return raw[0];
+      throw Error('请核对引用的完整编号与段号。原样写出括号请双写。');
+    });
+}
+
 export function closeSession() {
   localOrigin = null;
   bindObjects(null);
@@ -42,13 +52,16 @@ export async function loadLobby() {
   member = me.member_id;
   const {node_id, guild_id} = me;
   localOrigin = `${node_id}:${guild_id}`;
-  bindObjects((kind, node, guild, id, badge) => {
+  bindObjects((kind, node, guild, id, badge, paragraph) => {
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网：${badge.title}`);
     const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
       I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause'],
       C: ['discussion','discussion'], P: ['discussion-post','post']}[kind];
     run(async () => {
-      const result = await full(action, {[field + '_id']: id});
+      const query = {[field + '_id']: id};
+      if (paragraph) query.paragraph = Number(paragraph);
+      const result = await full(action, query);
+      if (!result) return '原件不可用。';
       if (!badge.isConnected) return;
       const item = result.post ?? result.items?.[0] ?? result;
       const dialog = document.createElement('dialog');

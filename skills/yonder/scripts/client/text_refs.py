@@ -2,13 +2,13 @@
 import codecs
 import re
 
-from .addresses import Address, AddressBook, CODE, UnknownReference
+from .addresses import Address, AddressBook, CODE, LOCATED, PARAGRAPH, UnknownReference, split_location
 from .cli_request import InvalidRequest
 
 
 CROSS_GUILD = 'UDIVHCP'
 SPECIAL = re.compile('[⟬⟭]')
-FRAME = re.compile(r'\x00\{([^{}]{52})\}')
+FRAME = re.compile(r'\x00\{([^{}]{52})(:' + PARAGRAPH + r')?\}')
 
 
 def literal(text):
@@ -33,12 +33,12 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
             if text[pos:pos+2] in ('⟬⟬', '⟭⟭'):
                 parts.append(text[pos])
                 start = pos + 2
-            elif match := CODE.match(text, pos):
+            elif match := CODE.match(text, pos) or LOCATED.match(text, pos):
                 code = match[0]
                 codes[code] = None
                 parts.append(code)
                 start = match.end()
-            elif pos + 1 == len(text) or (text[pos] == '⟬' and '⟭' not in text[pos:pos+22] and len(text)-pos < 22):
+            elif pos + 1 == len(text) or (text[pos] == '⟬' and len(text)-pos < 39 and '⟭' not in text[pos:]):
                 start = pos
                 break
             else:
@@ -48,11 +48,13 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
             start = len(text)
         tail = text[start:]
         if codes:
-            resolved = AddressBook().lookup(codes)
-            for code, address in resolved.items():
+            refs = {code: split_location(code) for code in codes}
+            resolved = AddressBook().lookup({base for base, _ in refs.values()})
+            for code, (base, suffix) in refs.items():
+                address = resolved[base]
                 if not private and address.kind not in CROSS_GUILD + 'M':
                     raise InvalidRequest('invalid_reference', f'{code} 不能作为公开提及。尚未发送。')
-                codes[code] = '\0{' + address.stable + '}'
+                codes[code] = '\0{' + address.stable + suffix + '}'
         yield ''.join(codes.get(p, p) for p in parts).encode()
     decoder.decode(b'', final=True)
     if tail:
@@ -80,26 +82,47 @@ def collect(text, frames):
         raise UnknownReference
     for match in FRAME.finditer(text):
         if match[0] not in frames:
+            if match[2] and match[1][0] not in 'DF':
+                raise UnknownReference
             frames[match[0]] = Address.parse(match[1])
 
 
 def render(text, frames, codes):
-    return FRAME.sub(lambda m: codes[frames[m[0]]], text)
+    def local(match):
+        code = codes[frames[match[0]]]
+        return code[:-1] + (match[2] or '') + '⟭'
+    return FRAME.sub(local, text)
 
 
 def contains(body, query):
-    """An expanded query contains only whole frames. Never start inside one."""
-    at = body.find(query)
-    if at < 0 or '\0' not in body:
-        return at >= 0
+    """Literal text cannot match inside a frame. A whole address accepts any locator."""
+    if '\0' not in query:
+        start = 0
+        for frame in FRAME.finditer(body):
+            if body.find(query, start, frame.start()) >= 0:
+                return True
+            start = frame.end()
+        return body.find(query, start) >= 0
+    parts = []
+    start = 0
+    for frame in FRAME.finditer(query):
+        parts.append(re.escape(query[start:frame.start()]))
+        parts.append(re.escape(frame[0][:-1]))
+        if not frame[2]:
+            parts.append('(?::' + PARAGRAPH + ')?')
+        parts.append('}')
+        start = frame.end()
+    parts.append(re.escape(query[start:]))
+    # The first NUL in a match must coincide with the start of a frame.
+    pattern = re.compile(''.join(parts))
+    prefix = query.index('\0')
+    start = 0
     for frame in FRAME.finditer(body):
-        if at <= frame.start():
+        at = frame.start() - prefix
+        if at >= start and pattern.match(body, at):
             return True
-        if at < frame.end():
-            at = body.find(query, frame.end())
-            if at < 0:
-                return False
-    return True
+        start = frame.end()
+    return False
 
 
 def clip(text, limit):

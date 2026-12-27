@@ -21,7 +21,7 @@ async function readFile(id) {
 }
 
 const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', C: '讨论', P: '发言', M: '消息'};
-const frame = /\0\{([DUIVHCPM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})\}/g;
+const frame = /\0\{([DUIVHCPM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([1-9][0-9]{0,15}))?\}/g;
 let inspect;
 export function bindObjects(open) { inspect = open; }
 
@@ -29,12 +29,13 @@ export function prose(node, value) {
   node.replaceChildren();
   let start = 0;
   for (const match of value.matchAll(frame)) {
-    const [raw, kind, source, guild, id] = match;
-    const badge = text(inspect ? 'button' : 'span', `${objects[kind]} · ${id}`, 'objectRef');
+    const [raw, kind, source, guild, id, paragraph] = match;
+    const place = paragraph ? ` · 第 ${paragraph} 段` : '';
+    const badge = text(inspect ? 'button' : 'span', `${objects[kind]} · ${id}${place}`, 'objectRef');
     badge.title = raw.slice(1);
     if (inspect) {
       badge.type = 'button';
-      badge.onclick = () => inspect(kind, source, guild, id, badge);
+      badge.onclick = () => inspect(kind, source, guild, id, badge, paragraph);
     }
     node.append(value.slice(start, match.index), badge);
     start = match.index + raw.length;

@@ -201,10 +201,7 @@
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题<input id="articleTitle" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
-          <label>来源（可选，每行一个文献 ID，空格后可加段号、@发言ID）<textarea id="citeId" rows="3" spellcheck="false"></textarea></label>
-          <small>按阅读顺序列出处，脚注从 [1] 起编号。正文里的序号由你填写，调整顺序后请一并核对。</small>
-          <button type="button" class="quiet previewCitation">预览引用</button>
-          <div class="citationPreview" aria-live="polite"></div>
+          <small>直接写 ⟬D文献ID:段号⟭、⟬D文献ID⟭ 或 ⟬P发言ID⟭。用本会完整编号。原样写出括号请双写。</small>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本或引用。</small>
           <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
@@ -232,6 +229,7 @@
         <form id="discussionForm" class="panel social" autocomplete="off" hidden>
           <small id="discussionTarget"></small>
           <textarea id="discussionBody" rows="3" aria-label="发言（支持 Markdown）" placeholder="写下你的想法，支持 Markdown" required dir="auto"></textarea>
+          <small>在发言中写 ⟬D文献ID:段号⟭ 或 ⟬P发言ID⟭，用本会完整编号。原样写出括号请双写。</small>
           <div class="row">
             <label id="kindLabel">话题标签<select id="discussionKind"></select><small>非认证或采纳</small></label>
             <label>批注第<input id="discussionParagraph" type="number" min="1" step="1" placeholder="可选">段<small>空行分段</small></label>
@@ -308,7 +306,7 @@
                 <select id="mentionKind" aria-label="对象类型"><option value="D">文献</option><option value="I">事项</option>
                   <option value="U">居民</option><option value="V">承诺</option><option value="H">条款</option>
                   <option value="C">讨论</option><option value="P">发言</option><option value="M">本会话消息</option></select>
-                <input id="mentionId" aria-label="本会对象编号" placeholder="本会对象编号" maxlength="16">
+                <input id="mentionId" aria-label="本会对象编号" placeholder="编号或文献编号:段号" maxlength="33">
                 <button type="button" id="mentionInsert">插入正文</button>
               </details>
               <div class="messageBox">

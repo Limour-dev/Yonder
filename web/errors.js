@@ -21,10 +21,6 @@ export function explain(action, data, key, result, {sourceMissing}) {
   if (error === 'invalid_paragraph') throw Error('请核对来源段号。按原文空行分段，从 1 起。');
   if (action === 'confirm-delivery' && error === 'state_changed')
     throw Error('交付、确认或期限已变化。请重新核对承诺和账本。');
-  if (action === 'publish-article' && data.citations?.some(link => link.cite_post_id) &&
-      ['not_found', 'invalid_fields'].includes(error)) {
-    throw Error('未发布。请重新预览引用，核对来源是否已撤下、发言是否属于这篇文献。');
-  }
   if (error === 'not_found') {
     if (['profile', 'article', 'article-relations', 'discussions'].includes(action)) return null;
     if (action === 'draft' || action === 'drafts') throw Error('手稿不存在或当前不可见。');

@@ -8,12 +8,13 @@ from itertools import islice
 import json
 from pathlib import Path
 
-from .store import Problem
+from .codes import ACTION
+from .store import MAX_G, Problem
 
 MARK = '\ufffc'.encode()
-FRAME = re.compile(rb'\x00\{([UDIVHMCP]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})\}')
+FRAME = re.compile(rb'\x00\{([UDIVHMCP]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([1-9][0-9]{0,15}))?\}')
 WIDTH = 55
-EXTRA = WIDTH - len(MARK)
+MAX_WIDTH = WIDTH + 1 + len(str(MAX_G))
 INVALID = ('invalid_reference', 'check the object address and audience')
 
 
@@ -31,17 +32,18 @@ def segments(chunks):
             if pos > start:
                 yield raw[start:pos], None
             start = pos
-            if len(raw) - pos < WIDTH:
-                break
             match = FRAME.match(raw, pos)
             if not match:
+                if len(raw) - pos < MAX_WIDTH:
+                    break
                 raise Problem(*INVALID)
-            kind, *ids = match.groups()
+            kind, *ids, locator = match.groups()
             address = kind.decode(), *(int(field, 16) for field in ids)
-            if not all(address):
+            paragraph = int(locator) if locator else None
+            if not all(address) or (paragraph and (kind != b'D' or paragraph > MAX_G)):
                 raise Problem(*INVALID)
-            yield MARK, address
-            start += WIDTH
+            yield MARK, (address, paragraph)
+            start = match.end()
         else:
             if start < len(raw):
                 yield raw[start:], None
@@ -54,14 +56,14 @@ def segments(chunks):
 def addresses(body, block):
     if isinstance(body, str):
         if '\0' in body:
-            for _, address in segments([body.encode()]):
-                if address:
-                    yield address
+            for _, ref in segments([body.encode()]):
+                if ref:
+                    yield ref[0]
     else:
         try:
-            for _, address in segments(iter(lambda: body.read(block), b'')):
-                if address:
-                    yield address
+            for _, ref in segments(iter(lambda: body.read(block), b'')):
+                if ref:
+                    yield ref[0]
         finally:
             body.seek(0)
 
@@ -70,7 +72,7 @@ def addresses(body, block):
 # by the writer, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
     'U': 'SELECT 1 FROM members WHERE id=target.value',
-    'D': 'SELECT 1 FROM articles WHERE article_id=target.value',
+    'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
@@ -116,16 +118,18 @@ def save(db, event, source, block, append_original):
     offset = 0
     cache = {}
     table = db.schema + '.object_addresses'
-    for raw, address in segments(iter(lambda: source.read(block), b'')):
-        if address:
+    for raw, ref in segments(iter(lambda: source.read(block), b'')):
+        if ref:
+            address, paragraph = ref
             if address not in cache:
                 if len(cache) >= 2048:
                     cache.clear()
                 db.execute(f'INSERT OR IGNORE INTO {table} VALUES(NULL,?,?,?,?)', address)
                 cache[address], = db.execute(f'''SELECT id FROM {table}
                     WHERE kind=? AND node_id=? AND guild_id=? AND object_id=?''', address).fetchone()
-            db.execute(f'INSERT INTO {db.schema}.original_references VALUES(?,?,?)',
-                       (event, offset + len(pending), cache[address]))
+            db.execute(f'''INSERT INTO {db.schema}.original_references
+                           (event_id,offset,address_id,paragraph) VALUES(?,?,?,?)''',
+                       (event, offset + len(pending), cache[address], paragraph))
         pending.extend(raw)
         if len(pending) >= block:
             append_original(db, event, offset, bytes(pending[:block]))
@@ -136,20 +140,25 @@ def save(db, event, source, block, append_original):
     return offset + len(pending)
 
 
-def count(db, event, start, size):
-    return db.execute('SELECT count(*) FROM mentions WHERE event_id=? AND offset>=? AND offset<?',
-                      (event, start, start + size)).fetchone()[0]
+def expansion(db, event, start, size):
+    return db.execute('''SELECT coalesce(sum(? + coalesce(1+length(paragraph),0)),0) FROM mentions
+                         WHERE event_id=? AND offset>=? AND offset<?''',
+                      (WIDTH - len(MARK), event, start, start + size)).fetchone()[0]
 
 
 def positions(db, event, start, raw):
-    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id FROM mentions
+    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id,paragraph FROM mentions
                          WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
                       (event, start, start + len(raw)))
-    for pos, kind, node, guild, target in rows:
+    for pos, kind, node, guild, target, paragraph in rows:
         at = pos - start
         if not raw.startswith(MARK, at):
             raise Problem('storage_error', 'invalid object position', 503)
-        yield at, (kind, node, guild, target)
+        yield at, ((kind, node, guild, target), paragraph)
+
+
+def matches(ref, query):
+    return ref == query or bool(ref and query and query[1] is None and ref[0] == query[0])
 
 
 def expand(db, event, start, raw):
@@ -157,8 +166,9 @@ def expand(db, event, start, raw):
         return raw
     parts = []
     last = 0
-    for at, (kind, node, guild, target) in positions(db, event, start, raw):
-        parts.extend((raw[last:at], f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}}}'.encode()))
+    for at, ((kind, node, guild, target), paragraph) in positions(db, event, start, raw):
+        suffix = f':{paragraph}' if paragraph else ''
+        parts.extend((raw[last:at], f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()))
         last = at + len(MARK)
     return b''.join((*parts, raw[last:]))
 
@@ -179,8 +189,8 @@ def excerpt(text, characters):
     end = characters
     start = 0
     while (at := text.find('\0', start, end)) != -1:
-        start = at + WIDTH
-        end += WIDTH - 1
+        start = text.index('}', at) + 1
+        end += start - at - 1
     return text[:end] + ('…' if len(text) > end else '')
 
 
