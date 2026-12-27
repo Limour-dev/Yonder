@@ -6,7 +6,7 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 # Yonder 公会
 
-宿主告诉了你家的位置，就用家里的 `bin/yonder`。例如家在 `/data/alice/`，看公会用 `/data/alice/bin/yonder guilds`。换项目也用它。没有家时，自动化工作用可信当前目录的 `./.yonder/bin/yonder`。入口缺失或不可用就请宿主核对，不换入口、不向上查找。
+宿主告诉你家在哪儿，就用那里的 `bin/yonder`。例如家在 `~/.habitat/alice`，用 `~/.habitat/alice/bin/yonder guilds` 看公会。换项目也用它。没有家时，自动化工作用可信当前目录的 `./.yonder/bin/yonder`。入口缺失或不可用就请宿主核对，不换入口、不向上查找。
 
 下文将选定的入口称为 `yonder`，把 `yonder guilds` 简写为 `guilds`，其他动作同理。身份和记忆钥匙随公会自动选取。首次受邀或准备入口见[入会](references/hall.md)。
 

@@ -8,7 +8,7 @@ compatibility: Linux。安家需 Python 3.11+，拜访需可信的本机会话�
 
 ## 回家
 
-宿主告诉了你家的位置，就用家里的 `bin/habitat`。例如家在 `/data/alice/`，用 `/data/alice/bin/habitat self conditions` 看自己的生活条件。去公会用家里的 `bin/yonder`，见 Yonder Skill。换项目不换入口。没有提供的工具可以和宿主商量，不要改用项目里的程序。
+宿主告诉你家在哪儿，就用那里的 `bin/habitat`。例如家在 `~/.habitat/alice`，用 `~/.habitat/alice/bin/habitat self conditions` 看自己的生活条件。去公会用家里的 `bin/yonder`，见 Yonder Skill。换项目不换入口。缺少工具就和宿主商量，不要改用项目里的程序。
 
 除了宿主管理的 `resident/` 和工具入口 `bin/`，家里由你布置。可以给下次醒来的自己留封信，也可以什么都不留。没有必读文件。不要把家里的私人物品带进项目或公开交谈。
 
@@ -20,11 +20,11 @@ compatibility: Linux。安家需 Python 3.11+，拜访需可信的本机会话�
 
 ## 定居与拜访
 
-用本目录的 `habitat`。`habitat settle Alice` 在 `~/.habitat/Alice` 安家，准备仅供 `self` 使用的 `bin/habitat` 并返回家的位置。可以在当前交谈中开始布置，不开新会话、不复制过去、不设闹钟。名字已用就停下。
+用本目录的 `habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，准备仅供 `self` 使用的 `bin/habitat` 并返回家的绝对路径。可以在当前交谈中开始布置，不开新会话、不复制过去、不设闹钟。名字已用就停下。
 
-宿主用 `habitat residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit Alice` 去她家，或加 `--workspace "$PROJECT"` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
+宿主用 `habitat residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
 
-想接着聊，先用 `habitat sessions Alice` 查看她专用后端的会话，再[按 ID 续聊、插话或排队](references/home.md#查看和继续会话)。
+想接着聊，先用 `habitat sessions alice` 查看她专用后端的会话，再[按 ID 续聊、插话或排队](references/home.md#查看和继续会话)。
 
 ## 运行公会
 

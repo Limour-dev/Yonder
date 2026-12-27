@@ -259,7 +259,7 @@ class Business(SkillCase):
         end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
         self.assertEqual(len(call('B', 'messages', inbox)['items']), 3)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
-        self.assertEqual(call('B', 'wait', '--room', inbox, '--follow', '--timeout', '0')['kind'], 'resolved')
+        self.assertEqual(call('B', 'wait', '--room', inbox, '--until-message', '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])
         self.assertEqual(call('B', 'context', inbox)['context']['pending_records'], 1)

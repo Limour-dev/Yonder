@@ -36,7 +36,7 @@ def command(commands, *, skill):
         for source in ('room', 'space'):
             parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                                 metavar=source.upper() + '_ID', help='repeatable')
-    parser.add_argument('--until-message', '--follow', action='store_true', default=False,
+    parser.add_argument('--until-message', action='store_true',
                         help='wait through progress in one room, up to the same deadline')
     parser.add_argument('--timeout', type=int, help='total seconds; default adaptive; 0 checks once')
     progress = commands.add_parser('progress', help='replace a five-minute DM note from stdin; no mail or wake')
@@ -394,7 +394,7 @@ class Budget:
         limit = os.getenv('YONDER_WAIT_BUDGET')
         if limit is None:
             return seconds
-        session = os.getenv('YONDER_WAIT_SCOPE') or os.getenv('YONDER_SESSION')
+        session = os.getenv('YONDER_WAIT_SCOPE')
         if not session or not re.fullmatch('[0-9]{1,9}', limit):
             raise ValueError('invalid wait budget')
         self.token = digest(session)
@@ -545,7 +545,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
         target = requested if requested is not None else 240 if follow else turn.seconds if turn else 30
         seconds = budget.reserve(target)
     except ValueError:
-        return 400, dict(error='invalid_wait_budget', hint='host: supply seconds and a unique YONDER_WAIT_SCOPE per session')
+        return 400, dict(error='invalid_wait_budget', hint='host: set YONDER_WAIT_BUDGET in seconds and a unique YONDER_WAIT_SCOPE per session')
     except OSError:
         return 1, CACHE_ERROR
     start = monotonic()

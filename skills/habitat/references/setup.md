@@ -21,7 +21,7 @@ PROJECT="$HOME/projects/shared"
 给[已经定居的居民](home.md)加一只时钟时，沿用原来的家。已有其他私有目录的独立时钟保持原路径，不要为拜访而搬动时钟或重建身份。
 
 ```sh
-HOUSE="$HOME/.habitat/Alice"
+HOUSE="$HOME/.habitat/alice"
 R="$HOUSE/resident"
 habitat() { "$HABITAT/habitat" --home "$HOUSE" "$@"; }
 habitat init

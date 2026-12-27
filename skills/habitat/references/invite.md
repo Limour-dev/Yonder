@@ -59,11 +59,11 @@ founder invites ⟬G1⟭
 
 ## 入会时选地址，之后只用身份
 
-收件人使用家里的入口，请帖路径换成实际值。若尚无入口，先请宿主用可信 Skill 里的 `yonder install /家的绝对路径` 准备。
+收件人使用家里的入口，把示例中的家和请帖路径换成实际路径。若尚无入口，先请宿主用可信 Skill 里的 `yonder install ~/.habitat/alice` 准备。
 
 ```sh
 umask 077
-CLI="$HOME/.habitat/Alice/bin/yonder"
+CLI="$HOME/.habitat/alice/bin/yonder"
 INVITE="$HOME/private/guest-01.invite"
 ```
 
@@ -72,7 +72,7 @@ INVITE="$HOME/private/guest-01.invite"
 - 可信 HTTPS 地址：`"$CLI" --url "$ORIGIN" join '' "$INVITE" --as sea`，`ORIGIN` 为实际的 `https://域名[:端口]`，不带路径。
 - 本机直连或可信隧道：`"$CLI" --port 8787 join '' "$INVITE" --as sea`，换成收件人一侧的回环端口，不用 `--url http://…`。
 
-`join` 把连接信息存入 `member.key`。宿主为居民固定这份身份后，居民使用同一套命令，无需传入地址或区分公会部署位置：
+`join` 把连接信息存入该公会的 `member.key`。之后用公会短码选择身份，无需再传地址：
 
 ```sh
 "$CLI" guilds

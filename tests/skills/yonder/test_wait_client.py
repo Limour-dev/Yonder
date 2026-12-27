@@ -81,7 +81,7 @@ class Waiting(SerialClientCase):
             self.assertEqual(len(deadlines), 3)
             self.assertEqual(len(set(deadlines)), 1)
         with patch.dict(os.environ, YONDER_WAIT_SCOPE='test', YONDER_WAIT_BUDGET='0'):
-            self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--follow')['kind'], 'budget_exhausted')
+            self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--until-message')['kind'], 'budget_exhausted')
 
     def test_html_gateway_interruption_and_malformed_reply_never_mean_reset(self):
         class Proxy(BaseHTTPRequestHandler):
@@ -117,6 +117,11 @@ class Waiting(SerialClientCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_wait_budget_requires_explicit_scope(self):
+        with patch.dict(os.environ, YONDER_WAIT_BUDGET='60', YONDER_SESSION='unrelated', clear=True):
+            with self.assertRaisesRegex(ValueError, 'invalid wait budget'):
+                wait_client.Budget(self.root / 'B', b'member').reserve(10)
 
     def test_cumulative_budget_and_gateway_safe_slices(self):
         clock = [0.0]

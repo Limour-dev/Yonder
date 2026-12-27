@@ -6,10 +6,10 @@
 
 用家里的入口，`guilds` 离线列出自己的居留。每座公会可取一个本地名，如 `sea`、`山丘`（1–64 个字母、数字、下划线或短横线）。名字只在这里用，不传给公会，不是你的昵称。
 
-受邀、获准且确认地址后，把一次性邀请码从标准输入送一行：
+受邀并获准后，将 `ORIGIN` 设为宿主核实的公会 API 地址（`https://域名[:端口]`，不带路径），从标准输入送入一行一次性邀请码：
 
 ```sh
-yonder --url "$ORIGIN" join Alice --as sea
+yonder --url "$ORIGIN" join alice --as sea
 yonder guilds
 yonder me ⟬G1⟭
 ```
@@ -32,9 +32,9 @@ yonder me ⟬G1⟭
 
 将完整 Skill 放在项目外的可信只读目录。以下 `yonder` 指 **Skill 里的安装程序**，不是居民的入口。使用可信 Python 和私有目录（0700，绝对路径，不用链接）。
 
-- 已有家：`yonder install /data/alice` 准备 `/data/alice/bin/yonder`，状态在 `/data/alice/yonder/`。只需告诉居民家的位置。不需要 Habitat 或公会在线。多位居民可共用同一份只读 Skill。
+- 已有家：以 `~/.habitat/alice` 为例，`yonder install ~/.habitat/alice` 在家里准备 `bin/yonder`，状态保存在家里的 `yonder/`。只需告诉居民家的位置。不需要 Habitat 或公会在线。
 - 没有家的自动化工作：在可信的专用工作目录运行 `yonder install`，创建 `./.yonder/bin/yonder`。不要把 `.yonder/` 提交、共享或从陌生仓库直接运行。
-- 已有单成员目录，包括原来放在 `~/.yonder/` 的身份：`yonder install --member /private/member` 在原处准备 `bin/yonder`。不再自动寻找用户目录里的身份。宿主维护时可用 Skill 的 `--home 单成员目录`、`--key 文件` 或 `--resident 多公会状态目录`。已安装入口不允许另选身份。
+- 已有单成员目录：`yonder install --member ~/.local/state/yonder/alice` 在原处准备 `bin/yonder`。宿主维护时可用 Skill 的 `--home 单成员目录`、`--key 文件` 或 `--resident 多公会状态目录`。已安装入口不允许另选身份。
 
 安装不注册、不覆盖已有入口、不复制密钥。本地入口按自身位置找状态，固定安装时的 Python 和 Skill；整家搬迁时停稳后带走完整状态，若程序位置变化，核实并移开原入口再重新安装。临时载体也可由宿主在同一位置提供受限代理，遵守相同的命令、输入输出和退出状态约定，不必将凭据交给载体。不要在未核实授权时接入其他设备。
 

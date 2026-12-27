@@ -1,6 +1,6 @@
 # 自己安排生活
 
-下文把家里的 `bin/habitat self` 简写成 `self`，例如 `/data/alice/bin/habitat self conditions`。它只管你自己的家，不用公会身份。未启用时可以直接和宿主商量，不要为此打开 `resident/`。
+下文把家里的 `bin/habitat self` 简写成 `self`，例如 `~/.habitat/alice/bin/habitat self conditions`。它只管你自己的家，不用公会身份。未启用时可以直接和宿主商量，不要为此打开 `resident/`。
 
 ## 今天和明天
 
