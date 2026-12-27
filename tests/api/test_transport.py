@@ -250,10 +250,10 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200)
             status, _ = await self.put('send', dict(reply_to_id=sent['message_id'], body=digest, mail_epoch=window['mail_epoch']), 'ram-reply', body)
             self.assertEqual(status, 200)
-        note = dict(room_id=sent['room_id'], progress='reading')
-        self.assertEqual((await self.post('progress', note))[0], 200)
+        note = dict(room_id=sent['room_id'], text='reading')
+        self.assertEqual((await self.post('say', note))[0], 200)
         self.assertEqual((await self.post('wait', note | dict(timeout_seconds=0)))[0], 400)
-        self.assertEqual((await self.post('progress', note, 'key'))[0], 400)
+        self.assertEqual((await self.post('say', note, 'key'))[0], 400)
 
     async def test_storage_refusal_releases_upload_and_allows_retry(self):
         from unittest.mock import patch

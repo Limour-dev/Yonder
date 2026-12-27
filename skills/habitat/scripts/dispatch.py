@@ -6,6 +6,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.backends import MODES, Model, session_id
 from scripts.residency.delivery import BACKENDS
+from scripts.residency import perception
 
 
 def metadata(item):
@@ -68,6 +69,8 @@ def main(action):
         if send[mode](sid, message) is not None:
             raise ValueError('unexpected delivery result')
     if action == 'wake':
+        if hearing := payload.get('hearing'):
+            perception.start(config_dir, name, target, sid, cwd, hearing)
         if backend.wait(sid) is not None:
             raise ValueError('unexpected wait result')
     else:

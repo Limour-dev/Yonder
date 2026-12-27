@@ -89,8 +89,7 @@ class GuildServer:
                     return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
                 return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source,
-                                               connection=self.worker.reader(),
-                                               notes=self.endpoints.waits.notes if not source else None)
+                                               connection=self.worker.reader())
         except Problem:
             raise
         except (sqlite3.Error, OSError, MemoryError):
@@ -102,7 +101,7 @@ class GuildServer:
     async def scan(self, *, outage_start=None):
         async with self.writer:
             self.endpoints.streams.expire_channels()
-            self.endpoints.waits.notes.sweep()
+            self.endpoints.waits.sweep()
             if self.relays.entries:
                 await self.worker.dispatch(self.relays.sweep)
             started = outages.monotonic()

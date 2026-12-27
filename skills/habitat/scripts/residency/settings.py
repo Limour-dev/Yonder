@@ -37,6 +37,7 @@ owner = {owner}
 # Omit to open a new session. Existing sessions must match the effective workspace.
 # wake_session = "⟬T1⟭"  # copy the code from habitat sessions
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
+# interruption_limit = 12  # across guilds per five minutes, zero declines passive speech
 # For new sessions only; define [models.daily] etc. at the end (references/resident.md).
 # wake_model = "daily"
 # handoff_models = ["deep"]  # optional one-shot choices for a standalone resident
@@ -177,6 +178,9 @@ def config(root):
         raise ValueError('only resident homes can start without a workspace')
     cfg.setdefault('wake_session', None)
     cfg.setdefault('wake_mode', 'prompt')
+    cfg.setdefault('interruption_limit', 12)
+    if type(cfg['interruption_limit']) is not int or not 0 <= cfg['interruption_limit'] <= 120:
+        raise ValueError('expected interruption_limit between 0 and 120')
     check_route(cfg['wake_session'], cfg['wake_mode'])
     cfg.setdefault('wake_check', [])
     if cfg['wake_check'] == 'builtin':
@@ -196,7 +200,7 @@ def config(root):
     cfg.setdefault('signals', {})
     cfg.setdefault('port', None)
     if cfg.keys() != {'format', 'owner', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
-                      'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
+                      'interruption_limit', 'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
                       'port', 'wake_check', 'check_timeout', 'repeat_after', 'wake_events',
                       'model', 'tools', 'access', 'post', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')

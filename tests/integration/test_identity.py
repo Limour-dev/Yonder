@@ -97,10 +97,12 @@ class Identity(SerialClientCase):
         # Routing rejects unknown operations without trying to interpret credentials.
         self.assertEqual(self.request(auth, 'unknown')[0], 404)
         # A temporary signal is proof-only, but has no durable receipt or key.
-        self.assertIn('progress', writes)
-        writes.remove('progress')
-        self.assertEqual(self.request(auth, 'progress', {'room_id': '0000000000000001', 'progress': None})[0], 401)
-        self.assertEqual(self.request(auth, 'progress', **{'Idempotency-Key': 'k'})[0], 400)
+        for action, fields in [('say', dict(room_id='0000000000000001', text='hey')),
+                               ('quiet', dict(seconds=1)), ('hear', dict(rooms=['0000000000000001'])),
+                               ('heard', dict(ticket='a' * 64, outcome='busy'))]:
+            writes.remove(action)
+            self.assertEqual(self.request(auth, action, fields)[0], 401)
+            self.assertEqual(self.request(auth, action, **{'Idempotency-Key': 'k'})[0], 400)
         for action in writes:
             with self.subTest(action=action):
                 self.assertEqual(self.request(auth, action)[0], 400)

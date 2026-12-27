@@ -107,9 +107,9 @@ body:has(#conversations:not([hidden])) {
 #messages #older { align-self: center; margin: 4px 0 10px; background: var(--hover); padding: 5px 14px; border-radius: 20px; }
 #messages > small { display: block; padding: 8px var(--pad); color: #ffc1ca; }
 #ack { margin: 6px var(--pad); }
-#dmProgress { margin: 8px var(--pad); }
-#dmProgress summary, #messages summary { color: #b9bccb; font-size: 13px; font-weight: 500; }
-#dmProgress input { margin-bottom: 8px; }
+#dmSay { margin: 8px var(--pad); }
+#dmSay summary, #messages summary { color: #b9bccb; font-size: 13px; font-weight: 500; }
+#dmSay input { margin-bottom: 8px; }
 .emptyChat { display: grid; place-content: center; min-height: 100%; margin: 0; text-align: center; color: var(--muted); }
 .emptyChat::before { content: ''; height: clamp(78px, 15vh, 146px); background: url('./plane.svg') center / contain no-repeat; }
 .emptyChat strong { font-size: 21px; margin: 18px 0 4px; }

@@ -1,8 +1,8 @@
-"""Private long polls: a hint invalidates a snapshot; it never contains the answer."""
+"""One event loop owns live listeners. No speech is retained between requests."""
 import asyncio
 from collections import Counter
+from math import ceil
 from secrets import token_hex
-from threading import Lock
 from time import monotonic
 
 from .common import digest
@@ -11,39 +11,7 @@ from .wait_sources import interests
 from .transaction import Source
 
 
-class Notes:
-    """Latest intent only. No history, last-seen log, database or delivery."""
-    def __init__(self):
-        self.lock = Lock()
-        self.live = {}
-
-    def sweep(self):
-        with self.lock:
-            now = monotonic()
-            for key in list(self.live):
-                if self.live[key][0] <= now:
-                    del self.live[key]
-
-    def replace(self, key, text, now, anchor):
-        with self.lock:
-            if text is None:
-                self.live.pop(key, None)
-                return {}
-            if key not in self.live and len(self.live) >= 4096:
-                raise Problem('busy', 'temporary notes full; try later', 503)
-            note = dict(text=text, revision=token_hex(32), until=now + 300_000)
-            self.live[key] = monotonic() + 300, anchor, note
-            return dict(visible_until=note['until'])
-
-    def get(self, key, now, anchor):
-        with self.lock:
-            entry = self.live.get(key)
-            if entry and entry[0] > monotonic() and entry[1] == anchor and entry[2]['until'] > now:
-                return entry[2].copy()
-
-
 class Wake(asyncio.Event):
-    """Ordinary traffic may race the final snapshot. Access changes must never do so."""
     recheck = False
 
     def clear(self):
@@ -51,16 +19,45 @@ class Wake(asyncio.Event):
         super().clear()
 
 
+class Listening:
+    def __init__(self, member, mode, deadline, wake):
+        self.member, self.mode, self.deadline, self.wake = member, mode, deadline, wake
+        self.rooms = set()
+        self.speech = []
+
+    def accept(self, speech, now):
+        if self.mode == 'letters':
+            return 'letters'
+        if len(self.speech) >= 16:
+            return 'busy'
+        if not self.speech:
+            self.limit = min(self.deadline, now + 60)
+        self.speech.append(speech)
+        self.deadline = min(self.limit, now + (15 if self.mode == 'listen' else 0))
+        self.wake.set()
+        return 'wait' if self.mode == 'listen' else 'view'
+
+
 class Waits:
     def __init__(self, connections=128):
-        # Keep half the sockets for the writes and acknowledgments that end waits.
         self.limit = connections // 2
         self.active = Counter()
         self.pending = {}
-        self.notes = Notes()
+        self.listeners = {}
+        self.passive = {}
+        self.offers = {}
+        self.quiet = {}
+        self.cooldown = {}
+        self.spoken = {}
+
+    def sweep(self):
+        now = monotonic()
+        for table in self.quiet, self.cooldown:
+            for key in list(table):
+                if table[key] <= now:
+                    del table[key]
 
     def notify(self, changed):
-        # Only in-flight initial reads still subscribe to entire sources.
         scopes = {kind for kind, _ in changed}
         for signal, keys in self.pending.items():
             if not keys.isdisjoint(changed) or not keys.isdisjoint(scopes):
@@ -68,12 +65,111 @@ class Waits:
                     signal.recheck = True
                 signal.set()
 
+    def admit(self, member):
+        if self.active[member] >= max(1, self.limit // 8) or self.active.total() >= self.limit:
+            raise Problem('wait_limit', 'close another wait or retry later', 429)
+        self.active[member] += 1
+
+    def release(self, member):
+        self.active[member] -= 1
+        if not self.active[member]:
+            del self.active[member]
+
+    async def signal(self, reader, action, data, authorize):
+        result = await authorize()
+        actor = result['member_id']
+        if action == 'quiet':
+            seconds = data['seconds']
+            self.quiet[actor] = monotonic() + seconds
+            return dict(result, outcome='quiet' if seconds else 'ready', seconds=seconds)
+        if action == 'heard':
+            offer = self.offers.get(data['ticket'])
+            if not offer or actor != offer[0] or offer[2].done():
+                raise Problem('expired', 'offer already closed', 410)
+            offer[2].set_result(data['outcome'])
+            return dict(result, outcome='ready')
+        if action == 'hear':
+            return await self.hear(reader, result, authorize)
+        peer, name = result.pop('peer'), result.pop('name')
+        if not result['room_id']:
+            del result['room_id']
+            return dict(result, outcome='faded')
+        speech = dict(sender=actor, name=name, room_id=result['room_id'], text=data['text'])
+        return result | await self.say(peer, speech)
+
+    async def hear(self, reader, result, authorize):
+        actor, rooms = result['member_id'], result.pop('rooms')
+        self.admit(actor)
+        disconnected = asyncio.create_task(reader.receive())
+        future = asyncio.get_running_loop().create_future()
+        self.passive[future] = actor, rooms
+        try:
+            await asyncio.wait((future, disconnected), timeout=10, return_when=asyncio.FIRST_COMPLETED)
+            if not future.done() or disconnected.done():
+                return dict(result, outcome='timeout')
+            ticket, speech = future.result()
+            # Recheck the credential and DM after parking, before releasing any text.
+            permitted = speech['room_id'] in (await authorize())['rooms']
+            if ticket not in self.offers:
+                return dict(result, outcome='timeout')
+            if not permitted or self.quiet.get(actor, 0) > monotonic():
+                ack = self.offers[ticket][2]
+                if not ack.done():
+                    ack.set_result('quiet' if permitted else 'faded')
+                return dict(result, outcome='timeout')
+            return dict(result, outcome='offer', ticket=ticket, speech=speech)
+        finally:
+            del self.passive[future]
+            self.release(actor)
+            disconnected.cancel()
+            await asyncio.gather(disconnected, return_exceptions=True)
+
+    async def say(self, peer, speech):
+        actor, room = speech['sender'], speech['room_id']
+        now = monotonic()
+        targets = [s for s in self.listeners.values() if s.member == peer and room in s.rooms and s.deadline > now]
+        if targets:
+            target = min(targets, key=lambda s: ('listen', 'letters', 'view').index(s.mode))
+            outcome = target.accept(speech, now)
+        else:
+            remaining = self.quiet.get(peer, 0) - now
+            if remaining > 0:
+                return dict(outcome='quiet', seconds=ceil(remaining))
+            # Only the other person's last successful expression grants permission.
+            # Their turn outlives the clock, but repeated expressions never stack.
+            last = self.spoken.get((peer, actor))
+            free = last is not None and (now - last < 180 or last > self.spoken.get((actor, peer), -1))
+            remaining = self.cooldown.get((actor, peer), 0) - now
+            if not free and remaining > 0:
+                return dict(outcome='cooldown', seconds=ceil(remaining))
+            if any(pair == (actor, peer) for _, pair, _ in self.offers.values()):
+                return dict(outcome='busy')
+            routes = [f for f, (owner, rooms) in self.passive.items() if owner == peer and room in rooms and not f.done()]
+            if len(routes) != 1:
+                return dict(outcome='faded')
+            ticket = token_hex(32)
+            ack = asyncio.get_running_loop().create_future()
+            self.offers[ticket] = peer, (actor, peer), ack
+            routes[0].set_result((ticket, speech))
+            try:
+                outcome = await asyncio.wait_for(ack, 8)
+            except TimeoutError:
+                outcome = 'unknown'
+            finally:
+                del self.offers[ticket]
+            if outcome in ('steer', 'unknown') and not free:
+                self.cooldown[actor, peer] = monotonic() + 600
+        if outcome in ('wait', 'view', 'steer'):
+            self.spoken[actor, peer] = monotonic()
+        return dict(outcome=outcome)
+
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
         timeout = data['timeout_seconds']
         if not timeout:
-            return await snapshot()
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + (min(timeout, lifetime) if lifetime is not None else timeout)
+            result = await snapshot()
+            result.pop('_listening', None)
+            return result
+        deadline = monotonic() + (min(timeout, lifetime) if lifetime is not None else timeout)
 
         def subscribe(member):
             keys = interests(data, member)
@@ -82,33 +178,37 @@ class Waits:
             self.pending[signal] = keys
 
         signal = Wake()
-        subscribe(None)  # Register before the first read.
+        subscribe(None)
         disconnected = asyncio.create_task(reader.receive())
         member = None
         try:
             while True:
                 signal.clear()
-                final = loop.time() >= deadline
+                final = monotonic() >= deadline
                 result = await snapshot()
+                rooms = result.pop('_listening', set())
                 if disconnected.done():
                     raise ConnectionError('wait abandoned')
                 if member is None:
-                    candidate = result['member_id']
-                    if self.active[candidate] >= max(1, self.limit // 8) or self.active.total() >= self.limit:
-                        raise Problem('wait_limit', 'close another wait or retry later', 429)
-                    member = candidate
-                    self.active[member] += 1
+                    self.admit(result['member_id'])
+                    member = result['member_id']
                     subscribe(member)
+                    listener = Listening(member, data.get('hearing'), deadline, signal)
+                    self.listeners[signal] = listener
+                listener.rooms = rooms
                 if signal.is_set():
                     if not final:
                         continue
                     if signal.recheck:
                         raise Problem('busy', 'access changed during final snapshot; retry from the same positions', 503)
-                if result['status'] != 'timeout' or final:
+                deadline = listener.deadline
+                if result['status'] != 'timeout' or monotonic() >= deadline or len(listener.speech) >= 16:
+                    if heard := [s for s in listener.speech if s['room_id'] in rooms]:
+                        result.update(speech=heard, status='changed')
                     return result
                 wake = asyncio.create_task(signal.wait())
                 try:
-                    await asyncio.wait((wake, disconnected), timeout=max(0, deadline - loop.time()),
+                    await asyncio.wait((wake, disconnected), timeout=max(0, deadline - monotonic()),
                                        return_when=asyncio.FIRST_COMPLETED)
                     if disconnected.done():
                         raise ConnectionError('wait abandoned')
@@ -117,8 +217,7 @@ class Waits:
         finally:
             del self.pending[signal]
             if member is not None:
-                self.active[member] -= 1
-                if not self.active[member]:
-                    del self.active[member]
+                del self.listeners[signal]
+                self.release(member)
             disconnected.cancel()
             await asyncio.gather(disconnected, return_exceptions=True)

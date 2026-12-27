@@ -36,11 +36,20 @@ def command(commands, *, skill):
         for source in ('room', 'space'):
             parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                                 metavar=source.upper() + '_ID', help='repeatable')
-    parser.add_argument('--progress', action='store_true', help='also return on a new note in one private conversation')
+    parser.add_argument('--letters-only', action='store_true', help='decline speech while waiting for letters')
     parser.add_argument('--timeout', type=int, help='total seconds; by default wait until notified; 0 checks once')
-    progress = commands.add_parser('progress', help='replace a five-minute DM note from stdin; no mail or wake')
-    progress.add_argument('room_id')
-    progress.add_argument('--clear', action='store_true', help='remove my temporary note')
+    say = commands.add_parser('say', help='speak now from stdin; no mail or wake')
+    if skill:
+        say.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='⟬U3⟭|⟬R7⟭|⟬M2⟭',
+                         fields=('peer_id', 'room_id', 'message_id'), hint='请选择成员、私聊或原信。')
+    else:
+        targets = say.add_mutually_exclusive_group(required=True)
+        for field in ('peer', 'room', 'message'):
+            targets.add_argument('--' + field, dest=field + '_id', default=argparse.SUPPRESS)
+    quiet = commands.add_parser('quiet', help='decline passive interruptions for 30m, 1h, or off')
+    quiet.add_argument('duration')
+    if skill:
+        quiet.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
     parser.add_argument('--reset', action='store_true', help='discard selected positions and start at current state')
 
 
@@ -208,7 +217,7 @@ def source_key(item):
     kind = item['kind']
     if kind in ('public', 'discussion'):
         return kind
-    if kind in ('progress', 'resolution'):
+    if kind == 'resolution':
         return kind + ':' + item['room_id']
     field = {'dm': 'room_id', 'group': 'room_id', 'unread': 'room_id', 'space': 'space_id'}[kind]
     return field + ':' + item[field]
@@ -218,7 +227,13 @@ def valid_poll(result, query):
     events = result['events']
     if not isinstance(events, list) or 'error' in result:
         return False
-    if result['status'] != ('changed' if events else 'timeout'):
+    speech = result.get('speech', [])
+    allowed = {s['room_id'] for s in query['sources'] if s['kind'] in ('unread', 'room')}
+    if speech and (query.get('hearing') != 'listen' or not isinstance(speech, list) or any(
+            s['room_id'] not in allowed or not valid_id(s['sender']) or not isinstance(s['text'], str)
+            or not isinstance(s['name'], str) for s in speech)):
+        return False
+    if result['status'] != ('changed' if events or speech else 'timeout'):
         return False
     pending = {source_key(s): s for s in query['sources']}
     for event in events:
@@ -231,12 +246,6 @@ def valid_poll(result, query):
                     not isinstance(event['sent_at'], str)):
                 return False
         cursor = event['position']
-        if event['kind'] == 'progress':
-            note = event['note']
-            if (not isinstance(note['text'], str) or not isinstance(note['until'], str) or
-                    not re.fullmatch('[0-9a-f]{64}', note['revision']) or cursor != dict(after=note['revision'])):
-                return False
-            continue
         if event['kind'] == 'resolution' and cursor != dict(after=event['resolution_id']):
             return False
         check_cursor(source, cursor)
@@ -252,7 +261,7 @@ def valid_poll(result, query):
 
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           reply_to=None, read_rooms=False, delivery=None):
+           reply_to=None, read_rooms=False, delivery=None, hearing=None):
     try:
         prior = load_positions(cache, sources)
     except Damaged:
@@ -288,6 +297,8 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         cursor = {'after': 'start'} if read_rooms and 'room_id' in source else saved[key]['cursor']
         watches.append(subscription(source, cursor, latest_incoming, reply_to))
     query = dict(delivery or {}, sources=watches)
+    if hearing:
+        query['hearing'] = hearing
     session.owner = next(iter(saved.values()))['owner']
     status, result = session.poll(query, deadline, snapshot=delivery is not None)
     if status != 200:
@@ -296,7 +307,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     if any(entry['owner'] != owner for entry in saved.values()):
         return LOST
     events = result['events']
-    if not isinstance(events, list) or result['status'] != ('changed' if events else 'timeout'):
+    if not isinstance(events, list) or result['status'] != ('changed' if events or result.get('speech') else 'timeout'):
         raise ValueError('invalid notification')
     initialized = [k for k in saved if saved[k].get('fresh')]
     if initialized:
@@ -383,8 +394,8 @@ def wait(session, home, scope, data, after_output=None):
             sources[key] = {field: ref}
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
-    if data.get('progress') and not (reads_rooms(data) and len(sources) == 1):
-        return 400, dict(error='invalid_fields', hint='--progress requires one room with mail retrieval')
+    if data.get('letters_only') and not reads_rooms(data):
+        return 400, dict(error='invalid_fields', hint='--letters-only requires room mail retrieval')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -440,9 +451,10 @@ def available(home, scope):
         return dict(budget_error=True)
 
 class Turn:
-    """Ordinary mail has no local cursor. Remember only the room owner and the last note shown."""
-    def __init__(self, home, scope, rooms, *, progress):
+    """Only remember identity. Speech and ordinary mail have no local cursor."""
+    def __init__(self, home, scope, rooms, *, hearing):
         self.query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in rooms])
+        self.query['hearing'] = hearing
         self.owner = None
         self.room = rooms[0] if len(rooms) == 1 else None
         if len(rooms) != 1:
@@ -451,41 +463,33 @@ class Turn:
         self.key = scope, rooms[0]
         with private_database(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS turns (
-                scope BLOB, room TEXT, owner BLOB, revision TEXT,
+                scope BLOB, room TEXT, owner BLOB,
                 PRIMARY KEY(scope,room))''')
             self.previous = self.read(db)
-        self.revision = 'start'
         if self.previous:
-            raw, self.revision = self.previous
             try:
-                self.owner = json.loads(raw)
-                if (not isinstance(self.owner, list) or len(self.owner) != 3 or not all(map(valid_id, self.owner))
-                        or not re.fullmatch('start|[0-9a-f]{64}', self.revision)):
+                self.owner = json.loads(self.previous)
+                if not isinstance(self.owner, list) or len(self.owner) != 3 or not all(map(valid_id, self.owner)):
                     raise ValueError
             except (ValueError, TypeError, RecursionError):
                 raise OSError('invalid local turn') from None
         self.query['sources'].append(dict(kind='resolution', room_id=self.room, after='start'))
-        if progress:
-            self.query['sources'].append(dict(kind='progress', room_id=self.room, after=self.revision))
 
     def read(self, db):
-        return db.execute('SELECT owner,revision FROM turns WHERE scope=? AND room=?', self.key).fetchone()
+        row = db.execute('SELECT owner FROM turns WHERE scope=? AND room=?', self.key).fetchone()
+        return row[0] if row else None
 
     def present_conversation(self, result):
         """Group a single conversation for display, leaving mail for the read/ack stage."""
-        result.pop('room_hints', None)
         mail = []
         for event in result['events']:
-            if event['kind'] == 'progress':
-                self.revision = event['position']['after']
-                result['progress'] = event['note']
-            elif event['kind'] == 'resolution':
+            if event['kind'] == 'resolution':
                 result['resolution_id'] = event['resolution_id']
             else:
                 mail.append(event)
         result['events'] = mail
         if not mail:
-            result['status'] = 'resolved' if 'resolution_id' in result else 'progress' if 'progress' in result else 'timeout'
+            result['status'] = 'resolved' if 'resolution_id' in result else 'say' if result.get('speech') else 'timeout'
 
     def receive(self, session, deadline, after_output):
         session.owner = self.owner
@@ -494,15 +498,14 @@ class Turn:
             return status, result
         self.present_conversation(result)
         owner = encode(identity(result))
-        if self.previous == (owner, self.revision):
+        if self.previous == owner:
             return status, result
 
         def remember():
             with private_database(self.path) as db:
                 db.execute('BEGIN IMMEDIATE')
                 if self.read(db) == self.previous:
-                    db.execute('INSERT OR REPLACE INTO turns (scope,room,owner,revision) VALUES (?,?,?,?)',
-                               (*self.key, owner, self.revision))
+                    db.execute('INSERT OR REPLACE INTO turns (scope,room,owner) VALUES (?,?,?)', (*self.key, owner))
         if after_output is None:
             remember()
         else:
@@ -518,7 +521,8 @@ def timed_wait(session, home, scope, data, sources, after_output):
     if data.get('reply_to_id'):
         scope += b':reply:' + data['reply_to_id'].encode()
     try:
-        turn = Turn(home, scope, data['room_ids'], progress=data.get('progress')) if direct else None
+        hearing = ('letters' if data.get('letters_only') else 'listen') if reading else None
+        turn = Turn(home, scope, data['room_ids'], hearing=hearing) if direct else None
         seconds = budget.reserve(requested)
         if requested is None and budget.remaining:
             session.renew = lambda: budget.reserve(None)
@@ -536,7 +540,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
                 tracked = [k for k, source in sources.items() if not reading or 'room_id' not in source]
                 cache = Positions(home, scope, tracked)
                 status, result = resume(session, cache, sources, data['reset'], deadline, after_output,
-                                        reply_to=data.get('reply_to_id'), read_rooms=reading)
+                                        reply_to=data.get('reply_to_id'), read_rooms=reading, hearing=hearing)
         except TransportError as exc:
             gateway = exc.connection == 'gateway'
             status, result = 1, dict(error='gateway_error' if gateway else 'network_error', reason=exc.reason,
@@ -560,7 +564,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
     if kind == 'timeout' and budget.remaining == 0 and requested != 0:
         kind = 'budget_exhausted'
     if kind == 'changed':
-        kind = 'message' if 'message_id' in result['events'][0] else 'change'
+        kind = ('message' if 'message_id' in result['events'][0] else 'change') if result['events'] else 'say'
     receipt['kind'] = kind
     if status == 200:
         receipt['mode'] = 'unread' if reading else 'notifications'

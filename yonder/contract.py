@@ -570,7 +570,7 @@ def distinct_sources(sources):
     for source in sources:
         if isinstance(source, str):
             identity = source
-        elif source.get('kind') in ('progress', 'resolution'):
+        elif source.get('kind') == 'resolution':
             identity = source['kind'], source['room_id']
         else:
             identity = next(((k, source[k]) for k in ('room_id', 'space_id') if k in source), source.get('kind'))
@@ -594,30 +594,50 @@ class WaitTargets(ReadOptions):
     _distinct = field_validator('sources')(distinct_sources)
 
 
-class ProgressSource(RoomAnchor):
-    kind: Literal['progress']
-    after: Literal['start'] | Digest
-
-
 class ResolutionSource(RoomAnchor):
     kind: Literal['resolution']
     after: Anchor
 
 
-PollSource = Annotated[WaitSource | ProgressSource | ResolutionSource, Field(discriminator='kind')]
+PollSource = Annotated[WaitSource | ResolutionSource, Field(discriminator='kind')]
 
 
 class WaitPoll(ReadOptions):
-    """Copy event.position over the same source to continue. Progress and closure never consume letters."""
+    """Speech is live only, separate from resumable events. Listen collects 15s of silence (60s max); view returns immediately."""
+    hearing: NotRequired[Literal['listen', 'letters', 'view']]
     sources: Annotated[list[PollSource], Field(min_length=1, json_schema_extra={'uniqueItems': True})]
     timeout_seconds: Annotated[int, Field(ge=0, le=MAX_LONG_POLL_SECONDS, description='Maximum long poll duration; 0 checks once. A bearer session expires independently.')]
 
     _distinct = field_validator('sources')(distinct_sources)
 
 
-class Progress(RoomAnchor):
-    """Signed only. Replace your temporary note in one DM; null clears it."""
-    progress: Annotated[str, Field(min_length=1, max_length=280, pattern=r'^[^\x00]+$')] | None
+class SayText(Empty):
+    text: Annotated[str, Field(min_length=1, max_length=4096, description='1–280 characters; each object frame counts as one character.')]
+
+
+class SayRoom(SayText):
+    room_id: Identifier
+
+
+class SayMember(SayText):
+    peer_id: Identifier
+
+
+class SayLetter(SayText):
+    message_id: Identifier
+
+
+class Quiet(Empty):
+    seconds: Annotated[int, Field(ge=0, le=86400)]
+
+
+class Hear(Empty):
+    rooms: Annotated[list[Identifier], Field(min_length=1, max_length=64)]
+
+
+class Heard(Empty):
+    ticket: Digest
+    outcome: Literal['steer', 'faded', 'busy', 'quiet', 'unknown']
 
 
 class Snapshot(WaitTargets):

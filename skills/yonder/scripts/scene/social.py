@@ -181,7 +181,7 @@ def context(r, guild):
     shown = set(queue)
     if not queue and not room['unread']:
         yield f'翻旧话 messages {code}'
-        yield f'私下续稿 sheet {code}　临时进度 progress {code}'
+        yield f'私下续稿 sheet {code}　说一句 say {code}'
         return
     if r.get('skipped'):
         yield f"前面还有 {r['skipped']} 条未读。回到 context {code}"
@@ -217,7 +217,7 @@ def context(r, guild):
         yield f"只标读已看完的信，请从命令中删去其余来信：read-chat {code} {' '.join(queue)}"
         if len(queue) == 1 and index[queue[0]].get('sent_later') is False:
             yield f'或回复并标读 send {queue[0]} --read {queue[0]}'
-    yield f'私下续稿 sheet {code}　临时进度 progress {code}'
+    yield f'私下续稿 sheet {code}　说一句 say {code}'
 
 
 def conversation(action, r):
@@ -310,7 +310,7 @@ def chat_receipt(action, r):
         elif r.get('newer_mail'):
             yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 context {code}'
         elif code != 'public':
-            yield f'等回音 wait {code}　留便条 progress {code}'
+            yield f'等回音 wait {code}　说一句 say {code}'
         return
     if action == 'read-chat':
         yield f"{r['room_id']} · 指定来信已标读。"

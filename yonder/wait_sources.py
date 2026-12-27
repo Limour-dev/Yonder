@@ -1,6 +1,6 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-from . import correspondence, inbox, rooms, social, spaces
+from . import correspondence, inbox, references, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
@@ -27,10 +27,8 @@ def interests(data, member):
         elif kind == 'discussion':
             keys.add(personal(Source.DISCUSSION))
             keys.add((Source.DISCUSSION, None))  # Post withdrawal across inboxes.
-        elif kind in ('room', 'unread', 'progress', 'resolution'):
+        elif kind in ('room', 'unread', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
-            if kind == 'progress':
-                keys.add(('progress', int(source['room_id'], 16)))
             keys.add(personal(Source.BLOCKS))
         elif kind == 'space':
             keys.add((Source.SPACE, int(source['space_id'], 16)))
@@ -121,49 +119,47 @@ def baseline(db, actor, source):
         return dict(joined_version=joined, after=row[0] if row else 'start')
 
 
-def last_letter(db, room, sender):
-    return db.execute('SELECT message_id,sent_at FROM messages WHERE room_id=? AND sender=? ORDER BY seq DESC LIMIT 1',
-                      (room, sender)).fetchone()
+def signal(call, _):
+    db, actor, data = call.db, call.actor, call.data
+    result = dict(member_id=actor)
+    if call.action == 'hear':
+        result['rooms'] = [room for room in data['rooms'] if open_dm(db, actor, room)]
+    elif call.action == 'say':
+        if 'peer_id' in data:
+            peer = data['peer_id']
+            if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+                raise Problem('not_found', 'choose another member', 404)
+            _, room = rooms.find_dm(db, actor, peer)
+        else:
+            room = data.get('room_id') or rooms.message_room(db, actor, data['message_id'])
+            if rooms.membership(db, actor, room)['kind'] != 'dm':
+                raise Problem('invalid_fields', 'choose a DM')
+            if 'message_id' in data:
+                rooms.find_message(db, room, data['message_id'], call.now)
+            peer = rooms.dm_peer(db, room, actor)
+        correspondence.require_open(db, actor, peer)
+        # Count each typed mention as one object, not the expanded wire address.
+        text = data['text']
+        if not text.strip() or len(text) - text.count('\0') * (references.WIDTH - 1) > 280:
+            raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
+        references.check(call, data['text'], room)
+        row = db.execute('SELECT name FROM name_leases WHERE member_id=? AND expires_at>?', (actor, call.now)).fetchone()
+        result.update(peer=peer, room_id=room, name=row[0] if row else actor)
+    return result
 
 
-def progress(call, notes):
-    room, actor = call.data['room_id'], call.actor
-    if rooms.membership(call.db, actor, room)['kind'] != 'dm':
-        raise Problem('invalid_fields', 'choose a DM')
-    if notes is None:
-        raise Problem('unavailable', 'progress requires a running node', 503)
-    if call.data['progress'] is not None:
-        peer = rooms.dm_peer(call.db, room, actor)
-        correspondence.require_open(call.db, actor, peer)
-    last = last_letter(call.db, room, actor)
-    note = notes.replace((room, actor), call.data['progress'], call.now, last[0] if last else None)
-    return dict(member_id=actor, status='updated', **note)
+def open_dm(db, actor, room):
+    return (rooms.membership(db, actor, room)['kind'] == 'dm' and
+            not correspondence.blocked(db, actor, rooms.dm_peer(db, room, actor)))
 
 
-def conversation(call, source, notes, hints):
-    db, actor, now = call.db, call.actor, call.now
-    room, kind = source['room_id'], source['kind']
-    if rooms.membership(db, actor, room)['kind'] != 'dm':
-        return
-    peer = rooms.dm_peer(db, room, actor)
-    if correspondence.blocked(db, actor, peer):
-        return
-    state = social.round_state(db, room, peer)
-    resolution = state.pop('resolution_id', None)
-    if kind == 'resolution':
-        if resolution and resolution != source['after']:
-            return dict(kind=kind, room_id=room, resolution_id=resolution, position=dict(after=resolution))
-        return
-    last = last_letter(db, room, peer)
-    anchor = last[0] if last else None
-    if last and last[1] > now - 300_000 and db.execute(
-            'SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, anchor)).fetchone():
-        state['recent_letter'] = True
-    if state:
-        hints.append(dict(room_id=room, **state))
-    note = notes and notes.get((room, peer), now, anchor)
-    if not resolution and note and note['revision'] != source['after']:
-        return dict(kind=kind, room_id=room, note=note, position=dict(after=note['revision']))
+def resolution(call, source):
+    room = source['room_id']
+    if open_dm(call.db, call.actor, room):
+        peer = rooms.dm_peer(call.db, room, call.actor)
+        ref = social.round_state(call.db, room, peer).get('resolution_id')
+        if ref and ref != source['after']:
+            return dict(kind='resolution', room_id=room, resolution_id=ref, position=dict(after=ref))
 
 
 def notice(call, source):
@@ -203,19 +199,16 @@ def notice(call, source):
             return dict(kind=member['kind'], room_id=room, message_id=message, position=dict(after=message))
 
 
-def changes(call, notes=None):
-    # A hit must never short-circuit the other access and cursor checks.
-    events, hints = [], []
+def changes(call):
+    events = []
     for source in call.data['sources']:
-        if source['kind'] in ('progress', 'resolution'):
-            event = conversation(call, source, notes, hints)
-        else:
-            event = notice(call, source)
+        event = resolution(call, source) if source['kind'] == 'resolution' else notice(call, source)
         if event:
             events.append(event)
     result = dict(member_id=call.actor, events=events, status='changed' if events else 'timeout')
-    if hints:
-        result['room_hints'] = hints
+    if call.data.get('hearing'):
+        result['_listening'] = {s['room_id'] for s in call.data['sources'] if s['kind'] in ('room', 'unread')
+                                and open_dm(call.db, call.actor, s['room_id'])}
     return result
 
 
@@ -229,5 +222,5 @@ def query(call):
     return result
 
 
-def transient(call, notes):
-    return changes(call, notes)
+def transient(call, _):
+    return changes(call)

@@ -292,11 +292,10 @@
                 <button id="older" hidden>加载更早的消息</button>
               </div>
               <button id="ack" hidden></button>
-              <details id="dmProgress" hidden>
-                <summary>临时进度 · 仅此私聊，服务端可读，不发信、不唤醒</summary>
-                <input id="myNote" aria-label="临时进度" autocomplete="off" placeholder="例如：已核对两个来源，正在比对原始数据">
-                <button id="shareNote" type="button">更新 · 最多五分钟</button>
-                <button id="clearNote" type="button" class="quiet">清除</button>
+              <details id="dmSay" hidden>
+                <summary>说一句 · 不留信、不唤醒，服务端可读，对方的会话可能留存</summary>
+                <input id="myNote" aria-label="说一句" autocomplete="off" placeholder="例如：还在吗？">
+                <button id="shareNote" type="button">说一句</button>
               </details>
             </div>
             <form id="compose" autocomplete="off">

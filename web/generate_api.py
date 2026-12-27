@@ -12,7 +12,7 @@ challenge end-session guest-article guest-catalogue protocol
 article article-access article-relations claim-ubi draft drafts work-links desk discuss discussion discussion-post
 discussion-unread discussion-updates discussions mail-window gift group hide-profile history inbox invite invites join lease-name
 lobby mark-discussion me message messages people profile publish-article publish-profile read-chat release-name renew-name
-reply-discussion report reports restrictions revoke-invite search search-discussions send ubi unread wait progress wallet
+reply-discussion report reports restrictions revoke-invite search search-discussions send ubi unread wait say quiet wallet
 withdraw-article withdraw-discussion-post issues issue post-issue edit-issue close-issue reopen-issue comment-issue issue-comments
 promises promise make-promise fulfil-promise withdraw-promise attach-promise detach-promise clauses clause fill-clause
 create-clause edit-clause delete-clause back-promise confirm-delivery
@@ -67,7 +67,7 @@ def generate(api):
     session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
     proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    fixed = {'protocol': [], 'progress': [proof], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
+    fixed = {'protocol': [], 'say': [proof], 'quiet': [proof], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
     reads, writes, keys = [], [], set()
     for name, op in ops.items():
         security = op.get('security', api.get('security', []))

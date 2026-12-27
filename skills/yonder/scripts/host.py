@@ -1,4 +1,4 @@
-"""Read-only local host queries. Private JSON goes over pipes, never in argv."""
+"""Local host queries and one-shot perception receipts. Private JSON goes over pipes, never in argv."""
 from contextlib import closing
 from pathlib import Path
 from time import monotonic
@@ -8,7 +8,7 @@ from .client.__main__ import run
 from .client.addresses import address_scope, origin_of
 from .client.brief import References
 from .client.client_paths import MemberPaths, private_scope
-from .client.client_rpc import connection
+from .client.client_rpc import connection, send
 from .client.common import valid_id
 from .client.guilds import Roll
 from .client.transport import TransportError
@@ -68,6 +68,30 @@ def poll(request, home, port):
     if status != 200:
         raise ValueError('check connection')
     port, origin, public, endpoint = resolved
+    if request['action'] in ('hear', 'heard'):
+        action = request['action']
+        fields = ('rooms',) if action == 'hear' else ('ticket', 'outcome')
+        status, reply = send(port, origin, public, member, action, {k: request[k] for k in fields}, '')
+        if (status != 200 or request['owner'] != f"{reply['guild_id']}:{reply['member_id']}"
+                or request['node'] != reply['node_id']):
+            raise ValueError('changed listener identity')
+        if reply['outcome'] != 'offer':
+            return {}
+        speech = reply['speech']
+        if speech['room_id'] not in request['rooms'] or not valid_id(speech['sender']):
+            raise ValueError('unexpected speech')
+        root = request.get('resident_home')
+        state = binding(Path(root) / 'bin/yonder', resident=True)['resident'] if root else None
+        pair = origin_of(reply)
+        if state:
+            registered, expected = Roll(state).registration(pair)
+            if registered.key != paths.key or expected != reply['member_id']:
+                raise ValueError('changed registration')
+        with address_scope(state):
+            envelope = References(pair).shorten(dict(speech, guild_id=reply['guild_id']))
+        if 'warning' in envelope:
+            raise ValueError('unavailable address book')
+        return dict(ticket=reply['ticket'], speech=envelope)
     cache = Positions(request['previous'])
     delivery = request.get('delivery')
     if delivery is not None and (not isinstance(delivery, dict) or delivery.keys() - {
@@ -125,7 +149,7 @@ def query(request, home, port=None):
         lines = briefing(overview, data['private_memory'], latest['chat'],
                          latest.get('context'), latest.get('notices', ()))
         return '\n'.join(lines) + '\n'
-    if action == 'poll':
+    if action in ('poll', 'hear', 'heard'):
         return poll(request, home, port)
     if action not in ('me', 'attention', 'wake'):
         raise ValueError('unknown host query')

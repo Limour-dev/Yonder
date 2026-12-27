@@ -135,5 +135,5 @@ class Guide(unittest.TestCase):
             self.assertNotIn('--timeout 180', page)
             self.assertIn('预算', page)
             self.assertIn('默认不限时', page)
-            self.assertIn('--progress', page)
+            self.assertIn('--letters-only', page)
         self.assertIsNone(self.guide.parse_args(['wait', '⟬R2⟭']).timeout)

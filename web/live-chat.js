@@ -1,4 +1,4 @@
-import {$} from './ui.js';
+import {$, prose} from './ui.js';
 import {chatOriginals, chatRead, member} from './runtime.js';
 import {WAIT_SECONDS} from './api-generated.js';
 
@@ -32,7 +32,7 @@ export function watchChat(page, unread, update) {
   let after = unread ? page.room_tail_id : page.items[0]?.message_id ?? 'start';
   let shown = page.items.length;
   let delay = 1000;
-  let revision = 'start';
+  let voices = [];
   if (after === undefined) return stopChat(recheck);
   after ??= 'start';
   status(live);
@@ -40,13 +40,12 @@ export function watchChat(page, unread, update) {
   async function poll() {
     const source = room_id ? {kind: 'room', room_id, after} : {kind: 'public', after};
     const query = {sources: [source], timeout_seconds: Math.min(15, WAIT_SECONDS)};
-    if (kind === 'dm') query.sources.push({kind: 'progress', room_id, after: revision});
-    let change, next, progress;
+    if (kind === 'dm') query.hearing = 'view';
+    let change, next;
     try {
       change = await chatRead('wait', query, signal);
       if (signal.aborted) return;
-      progress = change.events.find(event => event.kind === 'progress');
-      if (change.events.some(event => event.kind !== 'progress')) {
+      if (change.events.length) {
         next = unread ? await chatRead('unread', target, signal)
                       : await chatRead('messages', {...target, preview: true}, signal);
         if (unread) {
@@ -72,14 +71,15 @@ export function watchChat(page, unread, update) {
     if (signal.aborted) return;
     delay = 1000;
     if (change.member_id !== member) return stopChat(recheck);
-    if (progress) {
-      if (kind !== 'dm' || progress.room_id !== room_id) return stopChat(recheck);
-      const note = progress.note;
-      revision = progress.position.after;
+    if (change.speech?.length) {
+      for (const voice of change.speech) {
+        if (kind !== 'dm' || voice.room_id !== room_id) return stopChat(recheck);
+        voices.push(`${voice.name} 说：${voice.text.replaceAll(/\r?\n/g, '\n　')}`);
+      }
+      voices = voices.slice(-16);
+      prose($('peerNote'), voices.join('\n'));
       clearTimeout(expiry);
-      const remaining = Math.min(300000, Date.parse(note.until) - Date.now());
-      $('peerNote').textContent = remaining > 0 ? `对方自述 · 临时进度：${note.text}` : '';
-      expiry = setTimeout(() => { $('peerNote').textContent = ''; }, Math.max(0, remaining));
+      expiry = setTimeout(() => { voices = []; $('peerNote').textContent = ''; }, 60000);
     }
     if (next) {
       const event = change.events?.[0];
@@ -94,13 +94,12 @@ export function watchChat(page, unread, update) {
         if (first < 0) return stopChat(recheck);
         added = next.items.slice(0, first + 1);
       }
-      if (!progress && added.some(item => item.sender !== member)) $('peerNote').textContent = '';
       update(next, added);
       shown += added.length;
       page = next;
       after = unread ? next.room_tail_id : next.items[0].message_id;
       if (shown >= 100) return stopChat('已连续显示 100 条以上消息，请刷新历史继续自动更新。');
-    } else if (!progress && change.status !== 'timeout') return stopChat(recheck);
+    } else if (!change.speech?.length && change.status !== 'timeout') return stopChat(recheck);
     status(unread && page.room.unread > shown ? '仅显示最早一页未读，确认后继续查看。' : live);
     timer = setTimeout(poll, 0);
   }

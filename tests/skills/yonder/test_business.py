@@ -130,11 +130,12 @@ class Business(SkillCase):
         self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
         room = sent['room']
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
-        self.cli('B', 'progress', inbox, body=b'checking')
-        progress = call('wait', room, '--progress', '--timeout', '0')
-        self.assertEqual(progress['text'], 'checking')
-        self.assertNotIn('progress', progress)
-        self.assertIsNone(progress['remaining_ms'])
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        for target in room, sent['message'], peer:
+            self.assertEqual(call('say', target, body=f'see {sent["message"]}'.encode())['outcome'], 'faded')
+        silent = call('wait', room, '--timeout', '0')
+        self.assertNotIn('speech', silent)
+        self.assertIsNone(silent['remaining_ms'])
         first, = self.cli('B', 'unread', inbox)['items']
         self.cli('B', 'send', '--reply-to', first['message_id'], body=b'answer')
         wake = call('wake', self.guild_code)
@@ -148,7 +149,7 @@ class Business(SkillCase):
         item, = event['mail']['items']
         self.assertEqual((item['body'], item['message_id']), ('answer', received['message']))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
-        for data in (wake, context, progress, received):
+        for data in (wake, context, silent, received):
             self.assertNotRegex(json.dumps(data),
                                 r'"(guild_id|policy|currency|seq|read_seq|position|revision|wait_seconds|status)"')
 
@@ -485,9 +486,8 @@ class Business(SkillCase):
             os.environ.pop('YONDER_WAIT_BUDGET', None)
             self.assertNotIn('剩余预算', self.view(*command))
             os.environ.update(YONDER_WAIT_SCOPE='shared', YONDER_WAIT_BUDGET='60')
-            self.cli('B', 'progress', room, body=b'checking')
-            text = self.view(*command, '--progress')
-            self.assertIn('checking', text)
+            text = self.view(*command, '--letters-only')
+            self.assertNotIn('checking', text)
             self.assertRegex(text, r'本次等待 .* 秒 · 宿主累计 .* 秒 · 剩余预算 \d+ 秒')
             self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 

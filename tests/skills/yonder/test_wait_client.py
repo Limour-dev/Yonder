@@ -3,6 +3,7 @@ from hashlib import sha256
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
+from time import sleep
 import os
 from io import BytesIO
 import json
@@ -64,7 +65,7 @@ class Waiting(SerialClientCase):
         self.assertFalse(wait_client.active_reader(home, self.room))
 
     def test_wait_outlives_four_minutes_and_a_disconnect_without_collecting_notes(self):
-        self.cli('C', 'progress', self.room, body=b'checking')
+        self.cli('C', 'say', '--room', self.room, body=b'checking')
         clock = [0.0]
         exchange = WaitSession._exchange
         calls = []
@@ -92,14 +93,37 @@ class Waiting(SerialClientCase):
         self.assertNotIn('checking', str(result))
         self.assertEqual(result['events'][0]['mail']['items'][0]['body'], 'done')
 
-    def test_notes_interrupt_only_by_choice_and_only_once(self):
+    def test_live_wait_collects_speech_then_returns_mail_and_only_marks_mail(self):
+        outcomes = []
+
+        def speak():
+            for _ in range(8):
+                result = self.cli('C', 'say', '--peer', self.B, body=b'one')
+                if result['outcome'] != 'faded':
+                    outcomes.append(result['outcome'])
+                    break
+                sleep(.1)
+            outcomes.append(self.cli('C', 'say', '--room', self.room, body=b'two')['outcome'])
+            self.cli('C', 'send', self.room, body=b'letter')
+
+        thread = Thread(target=speak)
+        thread.start()
+        reply = self.cli('B', 'wait', '--room', self.room, '--timeout', '10', '--format', 'json')
+        thread.join(5)
+        self.assertEqual(outcomes, ['wait', 'wait'])
+        self.assertEqual([s['text'] for s in reply['speech']], ['one', 'two'])
+        self.assertEqual(reply['kind'], 'message')
+        self.assertEqual(reply['events'][0]['mail']['items'][0]['body'], 'letter')
+        self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['kind'], 'timeout')
+
+    def test_speech_not_replayed(self):
         args = 'wait', '--room', self.room, '--timeout', '0'
-        self.cli('C', 'progress', self.room, body=b'checking')
+        self.assertEqual(self.cli('B', 'quiet', '30m')['outcome'], 'quiet')
+        self.assertEqual(self.cli('C', 'say', '--room', self.room, body=b'checking')['outcome'], 'quiet')
+        self.cli('B', 'quiet', 'off')
+        self.assertEqual(self.cli('C', 'say', '--room', self.room, body=b'checking')['outcome'], 'faded')
         self.assertEqual(self.cli('B', *args)['kind'], 'timeout')
-        note = self.cli('B', *args, '--progress')
-        self.assertEqual((note['kind'], note['progress']['text']), ('progress', 'checking'))
-        self.assertEqual(self.cli('B', *args, '--progress')['kind'], 'timeout')
-        self.cli('B', *args, '--progress', '--events-only', error='invalid_fields')
+        self.cli('B', *args, '--letters-only', '--events-only', error='invalid_fields')
 
     def test_html_gateway_interruption_and_malformed_reply_never_mean_reset(self):
         class Proxy(BaseHTTPRequestHandler):

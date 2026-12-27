@@ -505,32 +505,25 @@ Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | DMBat
                   Field(discriminator='kind')]
 
 
-class ProgressNote(Empty):
+class Speech(Empty):
+    sender: ID
+    name: DisplayName
+    room_id: ID
     text: str
-    revision: Digest
-    until: Time
 
 
-class ProgressUpdate(Origin):
+class Signal(Origin):
     member_id: ID
-    status: Literal['updated']
-    visible_until: NotRequired[Time]
+    outcome: Literal['wait', 'view', 'steer', 'quiet', 'letters', 'busy', 'cooldown', 'faded', 'unknown', 'ready', 'offer', 'timeout']
+    room_id: NotRequired[ID]
+    seconds: NotRequired[int]
+    ticket: NotRequired[Digest]
+    speech: NotRequired[Speech]
 
 
 class Positions(Read):
     member_id: ID
     positions: list[Position]
-
-
-class NotePosition(Empty):
-    after: Digest
-
-
-class ProgressEvent(Empty):
-    kind: Literal['progress']
-    room_id: ID
-    position: NotePosition
-    note: ProgressNote
 
 
 class ResolutionEvent(Empty):
@@ -540,20 +533,14 @@ class ResolutionEvent(Empty):
     resolution_id: ID
 
 
-class RoomHint(Empty):
-    room_id: ID
-    response: NotRequired[contract.ResponseTerms]
-    recent_letter: NotRequired[bool]
-
-
 class Changes(Read):
     member_id: ID
     status: Literal['timeout', 'changed']
 
 
 class Wait(Changes):
-    events: list[Annotated[Event | ProgressEvent | ResolutionEvent, Field(discriminator='kind')]]
-    room_hints: NotRequired[list[RoomHint]]
+    events: list[Annotated[Event | ResolutionEvent, Field(discriminator='kind')]]
+    speech: NotRequired[list[Speech]]
 
 
 class Snapshot(Changes):

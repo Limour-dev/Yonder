@@ -64,7 +64,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     commands.choices['wake'].add_argument('--delivery', help='verify this resident delivery and trigger')
-    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'progress', 'message', 'messages', 'context',
+    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages', 'context',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -412,14 +412,20 @@ def perform(action, data, key, literal, session, output, page):
     view, after_output, text_output, _ = output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
     business, compact = view == 'scene', view == 'brief'
-    if action == 'progress':
-        text = None if data.pop('clear') else read_input(sys.stdin.buffer).decode().strip()
-        if text is not None and not 1 <= len(text) <= 280:
-            return 400, dict(error='invalid_progress', hint='1–280 字临时便条；长信请用 send')
-        status, reply = send(member, 'progress', dict(data, progress=text), '')
-        if status == 200:
-            reply['room_id'] = data['room_id']
-        return status, reply
+    if action == 'say':
+        text = read_input(sys.stdin.buffer).decode().strip()
+        if not 1 <= len(text) <= 280 or '\0' in text:
+            return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信请用 send')
+        return send(member, action, dict(data, text=text_refs.expand(text)), '')
+    if action == 'quiet':
+        duration = data['duration']
+        if duration == 'off':
+            seconds = 0
+        elif duration[-1:] in ('s', 'm', 'h') and duration[:-1].isdecimal() and len(duration) <= 6:
+            seconds = int(duration[:-1]) * {'s': 1, 'm': 60, 'h': 3600}[duration[-1]]
+        else:
+            return 400, dict(error='invalid_duration', hint='例如 30m、1h 或 off，最多 24h')
+        return send(member, action, dict(seconds=seconds), '')
     if action == 'sheet':
         reply = desk.sheet(home, scope, data, sys.stdin.buffer)
         if text_output is not None and reply[0] == 200:

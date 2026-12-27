@@ -147,9 +147,9 @@ class Endpoints:
         elif source:
             return await self.outcome(handle, action, data, '', source=source)
         elif op.access is Access.SIGNAL:
-            result = await self.outcome(handle, action, data, member.key)
-            self.waits.notify({('progress', int(data['room_id'], 16))})
-            return result
+            async def authorize():
+                return await self.outcome(handle, action, data, member.key)
+            return await self.waits.signal(request, action, data, authorize)
         elif op.access is Access.WAIT:
 
             def check_session():

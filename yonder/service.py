@@ -19,7 +19,7 @@ def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connecti
 
 
 def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, on_commit=None,
-            relays=None, source=None, notes=None):
+            relays=None, source=None):
     """Execute a structurally validated request. Keep semantic checks before checkout."""
     op = OPERATIONS[action]
     if op.validate:
@@ -42,7 +42,7 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
             if funds is not None:
                 result |= {'account': dashboard.account(call.db, call.actor, call.now), 'wallet': funds}
         else:
-            result = op.handler(call, relays if op.access is Access.RELAY else notes)
+            result = op.handler(call, relays if op.access is Access.RELAY else None)
         return originals.project(call.db, result, source)
 
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,

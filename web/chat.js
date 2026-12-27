@@ -343,8 +343,8 @@ $('cancelReply').onclick = () => selectReply(null);
 // Bind each draft to its audience. Never carry private text into a public composer.
 function composer(action, {room_id, recipient = '', origin} = {}) {
   const form = $('compose');
-  $('dmProgress').hidden = true;
-  $('dmProgress').open = false;
+  $('dmSay').hidden = true;
+  $('dmSay').open = false;
   $('myNote').value = '';
   // Keep an unfinished clarification only while changing views of the same conversation.
   const contact = origin && room_id ? `${room_id}:${origin.role}` : '';
@@ -454,15 +454,17 @@ function renderThread(page, {unread, before, origin}) {
     roomHeading(room.kind, roomTitle(room), room);
     if (!room_id) $('audience').textContent = '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
-      $('dmProgress').hidden = false;
-      const update = progress => run(async () => {
-        if (progress !== null && (!progress || [...progress].length > 280)) return '临时进度为 1–280 字；长信请用下方消息框。';
-        await api('progress', {room_id, progress});
+      $('dmSay').hidden = false;
+      $('shareNote').onclick = () => run(async () => {
+        const text = $('myNote').value.trim();
+        if (!text || [...text].length > 280) return '说一句话（1–280 字）；长信请用下方消息框。';
+        const {outcome, seconds} = await api('say', {room_id, text});
         $('myNote').value = '';
-        return progress === null ? '已清除临时进度。' : '已更新临时进度，发信后自动失效。';
+        return ({wait: '已递到对方的等待中。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',
+          quiet: '对方暂时谢绝插话。', busy: '对方暂时无法接受插话。', letters: '对方只等来信。',
+          cooldown: '刚插过话，请稍后再试。', faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
+          (seconds ? ` 剩余 ${seconds} 秒` : '');
       }, true);
-      $('shareNote').onclick = () => update($('myNote').value.trim());
-      $('clearNote').onclick = () => update(null);
       $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
     }
   }

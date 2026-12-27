@@ -20,7 +20,7 @@ from unittest.mock import patch
 from tests.skills.habitat.web import pi_web
 from tests.skills.yonder.command import SkillCase
 from skills.habitat.scripts import resident
-from skills.habitat.scripts.residency import policy, settings
+from skills.habitat.scripts.residency import perception, policy, settings
 
 
 @unittest.skipUnless(hasattr(os, 'WNOWAIT') and hasattr(os, 'waitid'), 'requires POSIX waitid')
@@ -149,7 +149,7 @@ class HomeSignals(ResidentCLI):
         answer, = self.cli('A', '--brief', 'unread', room)['items']
         self.assertEqual(answer['body'], f'{question} at dawn')
 
-    def test_worlds_share_only_the_clock(self):
+    def test_worlds_share_clock_and_attention_not_content(self):
         home = self.root / 'home'
         home.mkdir(mode=0o700)
         paths = self.init_resident(home, 'standalone', None)
@@ -175,6 +175,9 @@ class HomeSignals(ResidentCLI):
                 f.write(f'\n[signals.{which}]\nkey="{key}"\nowner="{owner}"\nevents=["public:message"]\n')
             cfg = settings.config(root)
             self.subscribe(db, cfg, which)
+            with patch.object(perception.time, 'time', return_value=100 if which == 'west' else 110):
+                refusal = perception.reserve(root, dict(cfg, interruption_limit=1), which)
+                self.assertEqual(refusal, None if which == 'west' else 'busy')
             self.cli(sender, 'chat', body=b'external text')
             prompt = self.hear(paths, db, cfg, which)
             self.assertNotIn('⟬', prompt)  # A separate listening key grants no access at home.
@@ -380,6 +383,45 @@ class MailDelivery(ResidentCase):
             self.assertEqual(self.status()['result'], 'stopped')
             self.assertFalse((self.home / 'wake-after').exists())
             self.assertFalse((self.work / 'calls').exists())
+
+    def test_speech_follows_dm_to_only_the_woken_session(self):
+        with self.pi_web() as (web, calls):
+            peer = self.owner.split(':')[1]
+            room = self.cli('A', 'dm', peer, body=b'hello')['room_id']
+            self.cli('pi-web user', 'unread', room)
+            self.config.write_text(self.config.read_text() + f'\nwake_events = ["room:{room}:message"]\n')
+            self.set_clock(paused=0, due=int(time.time()) + 3600)
+            self.subscribe()
+            self.cli('A', 'send', room, body=b'wake')
+            web.sessions = [dict(id=s, cwd=str(self.work)) for s in ('other', 'test')]
+            web.after = (200, web.idle | dict(runningSessionIds=['other', 'test']))
+            results = []
+
+            def say():
+                try:
+                    if not web.tracked.wait(3):
+                        return
+                    for _ in range(12):
+                        reply = self.cli('A', 'say', '--peer', peer, body=b'are you there?')
+                        if reply['outcome'] != 'faded':
+                            results.append(reply['outcome'])
+                            break
+                        time.sleep(.15)
+                    results.append(self.cli('A', 'say', '--room', room, body=b'again')['outcome'])
+                finally:
+                    web.after = (200, web.idle)
+
+            sender = threading.Thread(target=say)
+            sender.start()
+            self.listen_once('ok')
+            sender.join(5)
+            self.assertEqual(results, ['steer', 'cooldown'])
+            voice, = [c[2] for c in calls if c[0] == '/api/agent/test']
+            self.assertEqual(voice['type'], 'steer')
+            self.assertRegex(voice['message'], r'⟬R\d+⟭.*⟬U\d+⟭')
+            self.assertIn('are you there?', voice['message'])
+            self.assertEqual(self.status()['used'], 1)
+            self.assertFalse(any(c[0] == '/api/agent/other' for c in calls))
 
     def test_withdraw_during_web_probe(self):
         with self.pi_web() as (web, calls):

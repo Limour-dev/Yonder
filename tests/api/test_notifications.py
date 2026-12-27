@@ -11,7 +11,7 @@ from yonder.domains import OPERATIONS
 from yonder.store import PUBLIC_ROOM, Problem
 from yonder.transaction import Source
 from yonder.transitions import expire_due
-from yonder.waiting import Waits
+from yonder.waiting import Listening, Waits
 from yonder.writer import Writer
 
 from .guild import GuildTest
@@ -200,46 +200,79 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event['message_id'] for event in events], [own['message_id'], last['message_id']])
         self.assertEqual(self.read(self.a, 'snapshot', sources=sources)['events'], events)
 
-    async def test_progress_is_scoped_to_interested_dm_and_expires_without_mail(self):
+    def test_wait_collects_until_silence_but_not_past_its_budget(self):
+        for budget in (40, 300):
+            window = Listening(1, 'listen', budget, asyncio.Event())
+            for when in (0, 8, 19, 32, 39):
+                self.assertEqual(window.accept(when, when), 'wait')
+                self.assertEqual(window.deadline, min(budget, when + 15))
+            if budget == 300:
+                window.accept(50, 50)
+                self.assertEqual(window.deadline, 60)
+
+    async def test_wait_precedes_steer_and_permission_is_directional(self):
+        waits = self.waits
+        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
+
+        async def say(sender, outcome='steer'):
+            peer = 3 - sender
+            route = asyncio.get_running_loop().create_future()
+            waits.passive[route] = peer, [7]
+            task = asyncio.create_task(waits.say(peer, dict(sender=sender, room_id=7)))
+            await asyncio.wait((task, route), timeout=1, return_when=asyncio.FIRST_COMPLETED)
+            if route.done():
+                ticket, _ = route.result()
+                waits.offers[ticket][2].set_result(outcome)
+            else:
+                self.assertTrue(task.done())
+            del waits.passive[route]
+            return (await task)['outcome']
+
+        self.assertEqual(await say(1), 'steer')
+        self.assertEqual(await say(1), 'cooldown')
+        self.assertEqual(await say(2), 'steer')
+        self.assertEqual(await say(1), 'steer')
+        self.assertEqual(await say(1), 'steer')
+        clock.return_value += 200
+        self.assertEqual(await say(1), 'cooldown')
+        waits.listeners[1] = listener = Listening(1, 'letters', 300, asyncio.Event())
+        listener.rooms = {7}
+        self.assertEqual(await say(2), 'letters')
+        listener.mode = 'listen'
+        self.assertEqual(await say(2), 'wait')
+        waits.listeners.clear()
+        clock.return_value += 200
+        self.assertEqual(await say(1, 'busy'), 'busy')
+        self.assertEqual(await say(1), 'steer')  # delayed first reply, despite cooldown
+        self.assertEqual(await say(1), 'cooldown')
+
+    async def test_live_speech_is_private_ordered_and_not_replayed(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'send', dict(member_id=peer, body='question'))['room_id']
         self.call(self.c, 'join', self.invitation())
         sources = [dict(kind='unread', room_id=room, after='start')]
-        listener = await self.park(self.a, sources=sources)
+        async def speak(actor, text):
+            data = dict(room_id=room, text=text)
 
-        async def check(actor, **fields):
-            if 'progress' in fields:
-                return service.execute(self.path, actor, 'progress', fields, '', notes=self.waits.notes, clock=lambda: self.now)
-            data = dict(fields, timeout_seconds=0)
-
-            async def snapshot():
-                return service.execute(self.path, actor, 'wait', data, '', notes=self.waits.notes, clock=lambda: self.now)
-            return await self.waits.poll(Reader(), data, snapshot)
-
-        async def view(revision='start'):
-            return await check(self.a, sources=[*sources, dict(kind='progress', room_id=room, after=revision)])
+            async def authorize():
+                return service.execute(self.path, actor, 'say', data, '', clock=lambda: self.now)
+            return (await self.waits.signal(Reader(), 'say', data, authorize))['outcome']
 
         with self.assertRaisesRegex(Problem, 'not_found'):
-            await check(self.c, room_id=room, progress='intruder')
-        await check(self.b, room_id=room, progress='checking')
-        first = await view()
-        event, = first['events']
-        self.assertEqual(event['kind'], 'progress')
-        revision = event['position']['after']
-        self.assertEqual((await view(revision))['status'], 'timeout')
-        await check(self.b, room_id=room, progress='comparing')
-        self.assertEqual((await view(revision))['events'][0]['note']['text'], 'comparing')
+            await speak(self.c, 'intruder')
+        self.assertEqual(await speak(self.b, 'missed'), 'faded')
+        listener = await self.park(self.a, sources=sources, hearing='listen')
+        self.assertEqual(await speak(self.b, 'one'), 'wait')
+        self.assertEqual(await speak(self.b, 'two'), 'wait')
         self.assertFalse(listener.done())
-        self.assertFalse(self.read(self.a, 'inbox')['total_unread'])
+        self.call(self.b, 'send', dict(room_id=room, body='letter'))
+        result = await asyncio.wait_for(listener, 2)
+        self.assertEqual([v['text'] for v in result['speech']], ['one', 'two'])
+        self.assertEqual(result['events'][0]['incoming_count'], 1)
+        self.assertEqual(await speak(self.b, 'gone'), 'faded')
         self.call(self.a, 'block', dict(member_id=peer))
-        self.assertFalse((await view())['events'])
         with self.assertRaisesRegex(Problem, 'dm_blocked'):
-            await check(self.b, room_id=room, progress='not delivered')
-        self.call(self.a, 'unblock', dict(member_id=peer))
-        with patch('yonder.waiting.monotonic', return_value=float('inf')):
-            self.assertFalse((await view())['events'])
-            self.waits.notes.sweep()
-            self.assertFalse(self.waits.notes.live)
+            await speak(self.b, 'blocked')
 
     async def test_public_reply_ignores_receipt_shape_and_argument_order(self):
         first = self.call(self.a, 'send', dict(public=True, body='first'))

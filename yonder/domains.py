@@ -220,8 +220,14 @@ OPERATIONS = {
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
-    'progress': Operation(Access.SIGNAL, wait_sources.progress, q.Progress, r.ProgressUpdate,
-                          'Sign with an empty key and no bearer or Idempotency-Key. Replace a five-minute DM note; null clears it.'),
+    'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayLetter, r.Signal,
+                     'Sign once with empty key. Speak now, never retry uncertain delivery. Wait and steer mean accepted, not read.'),
+    'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
+                       'Decline passive interruptions on this node for seconds; zero resumes.'),
+    'hear': Operation(Access.SIGNAL, wait_sources.signal, q.Hear, r.Signal,
+                      'Listen for one passive offer for up to 10 seconds in active DMs. Acknowledge once with heard.'),
+    'heard': Operation(Access.SIGNAL, wait_sources.signal, q.Heard, r.Signal,
+                       'Report actual backend acceptance within 8 seconds. No retry or replay.'),
     'positions': read(wait_sources, q.Positions, r.Positions,
                       'Capture current cursors in request order. Merge each into its wait or snapshot source.'),
     'snapshot': read(wait_sources, q.Snapshot | q.SnapshotWithContext, r.Snapshot,
@@ -231,7 +237,7 @@ OPERATIONS = {
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
                       'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '
                       'and an existing room message in groups. Merge each event.position into its source. '
-                      'Subscribe to progress and resolution separately; recent_letter is not presence. Reload on cursor_lost; '
+                      'Set hearing for explicit rooms. Speech does not move any position. Reload on cursor_lost; '
                       'review membership on source_changed.'),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '

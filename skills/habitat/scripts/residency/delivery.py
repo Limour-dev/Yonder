@@ -28,9 +28,11 @@ class Destination(NamedTuple):
     mode: str
     model: dict | None
 
-    def _options(self, action, *, cwd, prompt=None):
+    def _options(self, action, *, cwd, prompt=None, hearing=None):
         # Keep routing details, messages and one-time receipts off the command line.
         payload = dict(self._asdict(), config_dir=str(self.config_dir), message=prompt)
+        if hearing:
+            payload['hearing'] = hearing
         return dict(args=[sys.executable, '-I', '-B', WORKER, action],
                     input=json.dumps(payload).encode(), env={}, cwd=cwd)
 
@@ -65,8 +67,8 @@ class Destination(NamedTuple):
             return 'ready'
         return _DEFER.get(data, 'backend_unknown')
 
-    def wake(self, db, cwd, prompt, timeout, stopping):
-        options = self._options('wake', cwd=cwd, prompt=prompt)
+    def wake(self, db, cwd, prompt, timeout, stopping, *, hearing=None):
+        options = self._options('wake', cwd=cwd, prompt=prompt, hearing=hearing)
         return harness.session(db, options, timeout, stopping)
 
     def visit(self, cwd, message):

@@ -314,9 +314,15 @@ def lines(action, r):
             yield '保存于 ' + when(r['updated'])
             if 'body' in r:
                 yield passage(r, 'body')
-    elif action == 'progress':
-        yield f"{r['room_id']} · " + (f"临时进度已更新，最晚至 {when(r['visible_until'])}" if 'visible_until' in r else '已清除进度')
-        yield '不发信、不唤醒。'
+    elif action in ('say', 'quiet'):
+        outcome = r['outcome']
+        line = {'wait': '话已递到对方的等待中。', 'view': '话已递到对方正在看的私聊。',
+                'steer': '已向对方插话，不代表已读。', 'faded': '此刻无法听见，这句话消逝了。',
+                'busy': '此刻无法再接受插话。', 'letters': '对方正在只等来信。',
+                'unknown': '无法确认是否递达，请勿重复插话。', 'ready': '恢复接受插话。',
+                'cooldown': '刚插过话；若没有回应，请稍后再试。',
+                'quiet': '暂时谢绝插话。' if action == 'quiet' else '对方暂时谢绝插话。'}[outcome]
+        yield (r['room_id'] + ' · ' if r.get('room_id') else '') + line + (f" 剩余 {r['seconds']} 秒" if r.get('seconds') else '')
     elif action == 'resolve-chat':
         yield from resolved(r)
         yield '未改变已读位置。'
@@ -338,8 +344,10 @@ def lines(action, r):
         yield timing + (' · 仅通知，不标读' if r['mode'] == 'notifications' else '')
         if r.get('resolution_id'):
             yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款。'
-        if r.get('progress'):
-            yield f"私聊便条（最晚至 {when(r['progress']['until'])}） · {quote(r['progress']['text'])}"
+        for voice in r.get('speech', []):
+            yield f"{voice['name']} {voice['sender']} · {voice['room_id']} 说：{quote(voice['text'])}"
+        if r['kind'] == 'say':
+            yield '尚未收到来信，可以继续等待。'
         if r['kind'] in ('timeout', 'budget_exhausted'):
             if r['kind'] == 'budget_exhausted':
                 yield '宿主的等待预算已不足一秒。'

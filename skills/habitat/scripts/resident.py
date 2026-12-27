@@ -126,7 +126,14 @@ def tick(paths, db, host, stopping, *, refresh=None):
         life.consume(db, selected, intent, now, snapshot.get('signal'))
         undo = acknowledge() if event else None
     with harness.receipt(paths, cfg['owner'], plan.trigger, snapshot, message) as prompt:
-        result, code, _ = destination.wake(db, work, prompt, cfg['timeout'], stopping)
+        rooms = [e['room_id'] for e in snapshot.get('events', ()) if e['kind'] == 'dm']
+        hearing = None
+        if rooms and cfg['interruption_limit'] and (paths.guild or snapshot.get('notice')):
+            name = snapshot.get('signal')
+            owner = cfg['owner'] if paths.guild else cfg['signals'][name]['owner']
+            hearing = dict(rooms=rooms, owner=owner, signal=name, node=snapshot['node_id'],
+                           home=os.environ.get('HOME'))
+        result, code, _ = destination.wake(db, work, prompt, cfg['timeout'], stopping, hearing=hearing)
     end = int(time.time())
     with db:
         db.execute('BEGIN IMMEDIATE')

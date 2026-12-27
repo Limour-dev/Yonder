@@ -72,12 +72,13 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await login('B');
     await click('#talk');
     await click('#inbox button');
-    worker(['progress', room_id], 'private-checking');
+    await until(() => worker(['say', room], 'private-checking').outcome === 'view');
     await until(async () => (await evaluate(`q('peerNote').textContent.includes('private-checking')`)).value);
-    await click('#dmProgress summary');
+    await click('#dmSay summary');
     await evaluate(`q('myNote').value = 'private-waiting'`);
     await click('#shareNote');
-    assert.equal(worker(['wait', room, '--progress', '--timeout', '0']).progress.text, 'private-waiting');
+    await until(async () => (await evaluate(`q('myNote').value === ''`)).value);
+    assert.equal(worker(['wait', room, '--timeout', '0']).kind, 'timeout');
     attempt = worker(['make-promise', '研究索引', issue]).promise_id;
     assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /没有等到新动静/);
     await evaluate(`q('chatBody').value = 'private-ping'`);

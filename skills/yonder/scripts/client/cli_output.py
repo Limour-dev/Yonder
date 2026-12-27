@@ -58,8 +58,8 @@ def waiting(result):
         for key in ('room', 'message'):
             if key + '_id' in event:
                 out[key] = event[key + '_id']
-    if note := result.get('progress'):
-        out.update(text=note['text'], visible_until=note['until'])
+    if 'speech' in result:
+        out['speech'] = result['speech']
     return out
 
 
@@ -103,7 +103,7 @@ def profile(item):
 
 def structured(action, status, result):
     """Render business data, never the protocol envelope (including on failures)."""
-    write = action in COMMAND_WRITES or action == 'progress'
+    write = action in COMMAND_WRITES or action in ('say', 'quiet')
     if status != 200:
         out = fields(result, 'error hint field retry_after')
         if write:
@@ -113,9 +113,10 @@ def structured(action, status, result):
         return out
 
     if write:
-        out = fields(result, 'response remaining_seconds visible_until resolution_id message_count thread_ids more_threads '
+        out = fields(result, 'response remaining_seconds resolution_id message_count thread_ids more_threads '
                      'newer_mail record_id state published share_record ' + ANNOTATIONS)
-        out.update(status='completed', durable=action != 'progress' and result.get('retention') != 'temporary')
+        out.update(fields(result, 'outcome seconds'))
+        out.update(status='completed', durable=action in COMMAND_WRITES and result.get('retention') != 'temporary')
         for key in ('message', 'room', 'space', 'reply_to'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']
@@ -160,7 +161,7 @@ def output(action, result, view, scene):
 
 
 def json_fallback(action, status, result):
-    if action in COMMAND_WRITES or action == 'progress':
+    if action in COMMAND_WRITES or action in ('say', 'quiet'):
         outcome = 'completed' if status == 200 else 'uncertain' if uncertain(status, result) else 'rejected'
         out = dict(status=outcome, warning='未完整展示，请核对回执，不要重复提交。')
     else:
@@ -181,6 +182,9 @@ def receipt_fallback(action, result):
 
 
 def transport_error(action, connection, reason):
+    if action == 'say':
+        return dict(error='delivery_unconfirmed', connection=connection, reason=reason,
+                    outcome='unknown', hint='无法确认这句话是否递达，请勿重复插话。')
     hints = {'direct': 'check direct access, DNS and HTTPS_PROXY',
              'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
              'gateway': 'gateway failure; retry later, do not reset',

@@ -48,7 +48,7 @@ export function memberSession({origin, sign}) {
   let token, expires = 0, acquiring = false;
   async function request(action, data, key, signal, upload) {
     const download = action.startsWith('download-') && Object.hasOwn(PATHS, action);
-    const note = action === 'progress' && !key;
+    const note = ['say', 'quiet'].includes(action) && !key;
     if (!note && !(key ? WRITE_ACTIONS : READ_ACTIONS).includes(action) && !(download && !key)) throw Error('无效操作');
     if (!note && !key && token && performance.now() < expires) {
       const used = token;
