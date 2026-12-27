@@ -171,7 +171,7 @@ def config(root):
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
     if type(cfg.get('format')) is not int or cfg['format'] != 3:
-        raise ValueError('expected resident.toml format = 3; keep the clock paused and see references/upgrade.md')
+        raise ValueError('expected resident.toml format = 3')
     cfg.setdefault('workspace', '')
     if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
         raise ValueError('only resident homes can start without a workspace')

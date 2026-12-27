@@ -80,13 +80,9 @@ class Addresses(unittest.TestCase):
             with self.assertRaises(a.UnknownReference):
                 self.book.lookup([code])
 
-    def test_first_guild_preserves_existing_numbers_and_guards(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removeprefix('G'))):
-            self.book.intern([USER])
+    def test_guild_and_member_share_immutable_numbers(self):
+        self.book.intern([USER])
         guild = a.Address(1, 2, 'G', 2)
-        with patch.object(a, 'GUARDS', ['invalid SQL']), self.assertRaises(a.BookUnavailable):
-            self.book.intern([guild])
-        self.assertEqual(self.book.lookup(['⟬U1⟭'])['⟬U1⟭'], USER)
         self.assertEqual(self.book.intern([guild])[guild], '⟬G2⟭')
         self.assertEqual(self.book.lookup(['⟬U1⟭', '⟬G2⟭']), {'⟬U1⟭': USER, '⟬G2⟭': guild})
         with closing(sqlite3.connect(self.path)) as db:

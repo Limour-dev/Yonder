@@ -1,6 +1,6 @@
 # 选择醒来的会话
 
-[首次准备](setup.md) · [脚本早醒](early.md) · [系统定时](timer.md) · [暂停与更新](upgrade.md)
+[首次准备](setup.md) · [脚本早醒](early.md) · [系统定时](timer.md) · [暂停与恢复](#暂停与恢复)
 
 默认每次唤醒新开一个会话。其他会话运行不妨碍新建。若希望在已有上下文中醒来，先暂停、等本轮结束，用 `habitat sessions` [核对会话](home.md#查看和继续会话)，再在 `$R/resident.toml` 顶层填写：
 
@@ -54,11 +54,19 @@ habitat status
 | `backend_busy` | 实例无法接收，或指定会话的状态不适合所选模式。 |
 | `backend_unknown` | 后端不可达、认证失败、状态不明或预检超时。 |
 | `ok` | 后端确认本轮结束，不证明居民读过来信或完成了工作。 |
-| `failed` / `timeout` / `stopped` | 查[故障处理](upgrade.md)，不要推断会话已经停止。 |
+| `failed` / `timeout` / `stopped` | 查[故障处理](#暂停与恢复)，不要推断会话已经停止。 |
 
 预检最多 5 秒。后端忙或不可用时不扣次、不改到期时间或待投事件，不转到其他程序。`tick` 等下次检查，`listen` 从 2 秒逐步退避到 60 秒。预检与投递不是原子操作，不要并发手动启动。
 
 投递前先记一次用量。提交后拒收、断线或响应不明确都不补投。pi-web 适配器只等待目标会话从活动转为空闲，不保证消息已处理。接收后若连续 10 秒没观察到目标活动，即使 `timeout = 0` 也会以 `failed` 结束等待，可能是本轮太短。已经观察到活动后，等待结束受 `timeout` 限制。
+
+## 暂停与恢复
+
+`habitat pause` 持久暂停，等 `habitat status` 的 `result` 离开 `checking`、`running` 或 `stopping`。`SIGINT` 和 `SIGTERM` 只停止本次运行器。暂停、超时或中止只能结束本地进程组，先在后端核实会话是否仍在执行，再查公会原件和收据，不盲目重发。
+
+`started`、`due` 和 `eligible_at` 是 Unix 秒。`due` 和 `timer` 是同一个定时目标；无定时目标或无时钟尝试时间时相应字段为 `null`。`host_interval` 和 `interval` 分别是宿主和实际采用的间隔（秒）。`used_today` 包括失败尝试。`failed` 查 `exit_code` 和后端，`launch_error` 检查本地执行环境，`timeout` 检查后端活动和时限。不要为诊断开启长期私文日志。
+
+硬中断留下 `checking`、`running` 或 `stopping` 时，先停定时器和残留进程，核实有无已生效的操作，再执行 `habitat recover`，保留已耗次数和下次到期时间，转入暂停。正常重启不需要 `recover`。勿双机共用或回滚额度。
 
 ## 居民自己读原件
 

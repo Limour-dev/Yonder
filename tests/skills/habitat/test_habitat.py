@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -484,49 +483,14 @@ class Local:
             with self.assertRaisesRegex(ValueError, 'activity not observed'):
                 backend.wait('test')
 
-    def test_upgrade_settled_home_without_clock(self):
-        run = self.cli
-        self.home = Path(run('settle', 'Old').decode())
+    def test_init_does_not_replace_a_missing_identity(self):
+        self.home = Path(self.cli('settle', 'Alice').decode())
         root = self.home / 'resident'
-        (root / 'resident.toml').unlink()
         (root / 'resident.db').unlink()
-        run('upgrade')
-        run('self', 'request', body=b'hello')
-        self.assertIsNone(json.loads(run('self', 'conditions'))['clock'])
-        run('init')
-        self.assertEqual(json.loads(run('request')), 'hello')
-
-    def test_offline_upgrade_preserves_identity_and_clock(self):
-        run = self.cli
-        root = self.settle('Old', 'post=true\n') / 'resident'
-        addr = json.loads(run('self', 'address'))
-        run('self', 'plan', '--after', '5h')
-        run('self', 'request', body=b'hello')
-        path = root / 'resident.db'
-        old = root / 'clock.db'
-        path.rename(old)
-        db = sqlite3.connect(old)
-        self.addCleanup(db.close)
-        with db:
-            db.execute('PRAGMA user_version=3')
-            db.execute('UPDATE clock SET paused=0,used=7')
-            db.execute('UPDATE listener SET generation=8')
-        run('upgrade', success=False)
-        self.assertFalse(path.exists())
-        with db:
-            db.execute('UPDATE clock SET paused=1')
-        original = old.read_bytes()
-        run('upgrade')
-        self.assertEqual(old.read_bytes(), original)
-        run('upgrade', success=False)
-        self.assertEqual(json.loads(run('self', 'addresses')), [addr['handle']])
-        self.assertEqual(json.loads(run('request')), 'hello')
-        status = json.loads(run('status'))
-        self.assertEqual(status['used'], 7)
-        self.assertEqual(status['due'], json.loads(run('self', 'plan'))['plan']['at'])
-        upgraded = sqlite3.connect(path)
-        self.addCleanup(upgraded.close)
-        self.assertEqual(upgraded.execute('SELECT generation FROM listener').fetchone()[0], 8)
+        (root / 'resident.toml').unlink()
+        self.cli('init', success=False)
+        self.assertFalse((root / 'resident.db').exists())
+        self.assertFalse((root / 'resident.toml').exists())
 
     def test_voluntary_return_address(self):
         run = self.cli
@@ -685,7 +649,7 @@ class Local:
         private = home / 'resident'
         cfg = private / 'resident.toml'
         original = cfg.read_text()
-        cfg.write_text(original.replace('format = 3', 'format = 2') + 'command = ["pi"]\n')
+        cfg.write_text(original.replace('format = 3', 'format = 0'))
         run('resume', success=False)
         cfg.write_text(original)
         run('check')

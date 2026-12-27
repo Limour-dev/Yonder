@@ -1,12 +1,11 @@
 """Translate structured identities and prose only at the presentation boundary."""
 from contextlib import closing, contextmanager
-import hashlib
 import os
 import sqlite3
 import stat
 
 from . import text_refs
-from .addresses import (Address, AddressBook, BookUnavailable, SITE_REF, STABLE, TYPE, UnknownReference,
+from .addresses import (Address, AddressBook, BookUnavailable, STABLE, TYPE, UnknownReference,
                         WrongOrigin, WrongType, origin_of)
 from .cli_output import summary
 from .common import ID_ROLES, hex_id, valid_id
@@ -47,7 +46,7 @@ def resolve(codes):
 class Target:
     """Collect one operation's origin constraints before selecting a credential."""
     def __init__(self):
-        self.origin = self.site = None
+        self.origin = None
 
     def expand(self, data, action=None):
         fields = [(k, v) for k, v in data.items() if id_field(k)]
@@ -58,27 +57,18 @@ class Target:
         def expand(key, value):
             if not isinstance(value, str) or not (value.startswith('⟬') or ':' in value):
                 return value
-            if match := SITE_REF.fullmatch(value):
-                kind, site, target = match.groups()
-                if not valid_id(target) or self.site not in (None, site):
-                    raise UnknownReference
-                self.site = site
-            else:
-                address = resolved[value] if value.startswith('⟬') else Address.parse(value)
-                if self.origin not in (None, address[:2]):
-                    raise WrongOrigin
-                self.origin = address[:2]
-                kind, target = address.kind, hex_id(address.object_id)
-            if key != 'object_id' and kind_of(key, action) != kind:
+            address = resolved[value] if value.startswith('⟬') else Address.parse(value)
+            if self.origin not in (None, address[:2]):
+                raise WrongOrigin
+            self.origin = address[:2]
+            if key != 'object_id' and kind_of(key, action) != address.kind:
                 raise WrongType
-            return target
+            return hex_id(address.object_id)
 
         for key, arg in fields:
             data[key] = [expand(key, v) for v in arg] if isinstance(arg, list) else expand(key, arg)
 
-    def check(self, endpoint, current):
-        if self.site and self.site != hashlib.sha256(endpoint.encode()).hexdigest()[:16]:
-            raise UnknownReference
+    def check(self, current):
         if self.origin and self.origin != current():
             raise WrongOrigin
 

@@ -20,9 +20,10 @@ def init(paths, owner, work, port=None):
     if port is not None and (not paths.guild or not 1 <= port <= 65535):
         raise ValueError('use a valid loopback port with --member')
     harness.verify_owner(paths, owner, port)
-    root.mkdir(mode=0o700, exist_ok=paths.named)
-    settings.private(root, directory=True)
-    if not os.path.lexists(root / 'resident.db'):
+    if paths.named:
+        settings.private(root, directory=True)
+    else:
+        root.mkdir(mode=0o700)
         store.create(root, owner, work, port)
     with store.open_home(root) as db, db:
         db.execute('BEGIN IMMEDIATE')
@@ -209,7 +210,6 @@ def run(argv):
     for name, help_text in {
         'identity': 'show online node and owner IDs for host setup only',
         'init': 'create a paused clock; verify owner when using Yonder',
-        'upgrade': 'offline: prepare resident.db for a settled home or paused v3 clock',
         'probe': 'query Yonder attention counts without a model or scheduler',
         'check': 'validate local files and configuration without contacting the backend',
         'status': 'show clock and usage',
@@ -271,12 +271,6 @@ def run(argv):
         init(paths, args.owner or 'standalone', args.workspace, args.port)
         return 0
     settings.private(root, directory=True)
-    if args.action == 'upgrade':
-        with clock.lock(root) as acquired:
-            if not acquired:
-                raise ValueError('stop all runners before upgrading')
-            store.upgrade(root, guild=paths.guild)
-        return 0
     stopped = False
 
     def stop(*_):

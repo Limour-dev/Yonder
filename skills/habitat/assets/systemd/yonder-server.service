@@ -3,7 +3,7 @@ Description=Yonder guild API
 
 [Service]
 WorkingDirectory=%h/.local/share/yonder-server
-ExecStart=%h/.local/share/yonder-server/current/bin/yonder-server serve guild
+ExecStart=%h/.local/share/yonder-server/venv/bin/yonder-server serve guild
 UMask=0077
 NoNewPrivileges=yes
 Restart=on-abnormal

@@ -4,12 +4,12 @@
 
 ## 只有 Habitat 时取客户端
 
-已有配套的完整 Yonder Skill 就把 `CLI` 指到其中的 `yonder`。否则经同意，从官方同一发行标签只解出 `skills/yonder/`。下例在[公会宿主](guild.md#先认准这台主机)上操作，取 `current` 所指版本，需要 tar。首次运行若缺签名依赖，客户端可能在用户缓存建 venv 并联网安装。
+已有配套的完整 Yonder Skill 就把 `CLI` 指到其中的 `yonder`。否则经同意，在[公会宿主](guild.md#先认准这台主机)上核对已安装的服务版本，从官方对应发行标签只解出 `skills/yonder/`。需要 tar。首次运行若缺签名依赖，客户端可能在用户缓存建 venv 并联网安装。
 
 ```sh
 umask 077
-TAG=$(basename "$(readlink -f "$BASE/current")")
-CLIENT="$BASE/client-$TAG"
+TAG=$("$VENV/bin/python" -I -c 'from importlib.metadata import version; print("v" + version("yonder-server"))')
+CLIENT="$BASE/client"
 mkdir "$CLIENT"
 curl -fLsS "https://github.com/Limour-dev/Yonder/archive/refs/tags/$TAG.tar.gz" -o "$CLIENT/source.tar.gz"
 tar -xzf "$CLIENT/source.tar.gz" -C "$CLIENT" --strip-components=2 "Yonder-${TAG#v}/skills/yonder"

@@ -14,7 +14,7 @@ HABITAT="$HOME/.local/share/skills/habitat"
 PROJECT="$HOME/projects/shared"
 ```
 
-以下二选一。**仅首次运行 `init`**，它会创建暂停的时钟。已有时钟见[更新](upgrade.md)。
+以下二选一。`init` 只在首次安装时钟时执行，时钟初始为暂停状态。已有时钟直接[核对投递目标](#核对投递目标)。
 
 ### 独立定时
 

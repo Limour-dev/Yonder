@@ -47,8 +47,6 @@ TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES)
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
-# Already published references name a particular endpoint, not a portable origin.
-SITE_REF = re.compile(r'([' + KINDS + ']):([0-9a-f]{16}):(' + ID.pattern + ')')
 
 
 def origin_of(reply):
@@ -79,17 +77,16 @@ class Address(NamedTuple):
         return cls(int(node, 16), int(guild, 16), kind, int(target, 16))
 
 BOOK, OWNER = 'references.sqlite3', 'references.owner'
-REFS = f'''CREATE TABLE refs (
+SCHEMA = f'''CREATE TABLE refs (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     node_id INTEGER NOT NULL CHECK(node_id > 0),
     guild_id INTEGER NOT NULL CHECK(guild_id > 0),
     kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{KINDS}',kind)>0),
     object_id INTEGER NOT NULL CHECK(object_id > 0),
     UNIQUE(node_id, guild_id, kind, object_id)
-) STRICT'''
-GUARDS = [f"CREATE TRIGGER {name} BEFORE {op} ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END"
-          for name, op in [('fixed', 'UPDATE'), ('permanent', 'DELETE')]]
-SCHEMA = ';\n'.join([REFS, *GUARDS]) + ''';
+) STRICT;
+CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
+CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
 CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
 CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
@@ -161,22 +158,6 @@ def begin(db, *, writing=False):
         raise OSError('mismatched or rolled-back address book')
 
 
-def allow_guilds(db):
-    # Older books constrained kind to a closed alphabet. Widen it under the
-    # same writer lock as allocation, keeping every number and both guards.
-    sql, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
-    if sql == REFS:
-        return
-    if sql != REFS.replace(KINDS, KINDS.removeprefix('G')):
-        raise OSError('unrecognized address book')
-    db.execute('ALTER TABLE refs RENAME TO old_refs')
-    db.execute(REFS)
-    db.execute('INSERT INTO refs SELECT * FROM old_refs ORDER BY number')
-    db.execute('DROP TABLE old_refs')
-    for guard in GUARDS:
-        db.execute(guard)
-
-
 class AddressBook:
     @contextmanager
     def database(self, *, create=False):
@@ -224,8 +205,6 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(address.kind == 'G' for address in missing):
-                        allow_guilds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:
                         raise UnknownReference

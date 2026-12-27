@@ -110,7 +110,7 @@ def provenance(home, scope, kind, target):
 
 
 def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json'):
-    if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref) or brief.SITE_REF.fullmatch(ref)):
+    if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
     args = {'object_id': stable}

@@ -262,13 +262,13 @@ def execute(data, output, roll):
         return guilds.listing([current_origin()])
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
-        target.check(endpoint, current_origin)
+        target.check(current_origin)
         if action == 'memory-keygen':
             if not target.origin:
                 raise brief.WrongOrigin
             return memory_client.generate(home / 'memory.key')
         if action in ('read', 'batch'):
-            slots = slot_resolver(roll, member, endpoint, current_origin)
+            slots = slot_resolver(roll, member, current_origin)
             return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
         if 'before' in data and (action != 'recall' or not data.get('memory_id')):
             page = cli_pages.Pages(home, scope).page(action, data, after_output)
@@ -546,7 +546,7 @@ def wait_for_mail(session, data, output):
     return status, result
 
 
-def slot_resolver(roll, member, endpoint, current_origin):
+def slot_resolver(roll, member, current_origin):
     """Each read can choose a verified identity; writes stay with the batch owner."""
     @lru_cache(maxsize=None)
     def read_route(pair):
@@ -573,7 +573,7 @@ def slot_resolver(roll, member, endpoint, current_origin):
             return read_route(slot.origin)
         if not member:
             raise brief.WrongOrigin
-        slot.check(endpoint, current_origin)
+        slot.check(current_origin)
 
     return expand
 

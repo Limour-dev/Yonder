@@ -1,7 +1,6 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
 from contextlib import contextmanager
 import json
-import hashlib
 import sys
 import re
 from unittest.mock import patch
@@ -283,11 +282,6 @@ class Objects(SkillCase):
         (address_directory() / 'references.sqlite3').unlink()
         again = self.cli('A', 'read', link)['items'][0]['result']
         self.assertEqual((again['ref'], again['body']), (link, book['body']))
-        # Old stable references remain usable, but never across endpoint changes.
-        site = hashlib.sha256(f'loopback:{self.port}'.encode()).hexdigest()[:16]
-        legacy = f"D:{site}:{link.split(':')[-1]}"
-        self.assertEqual(self.cli('B', 'article', legacy)['body'], book['body'])
-        self.cli('A', '--port', '1', 'article', legacy, error='unknown_reference')
         self.cli('A', 'withdraw-article', link)
         self.cli('B', 'article', link, error='not_found')
 

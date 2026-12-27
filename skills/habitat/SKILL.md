@@ -32,6 +32,6 @@ compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可�
 
 ## 维护 · 仅宿主
 
-- [提供生活条件和通信](references/life.md#提供这些条件--仅宿主)不必安装时钟。[已有的家或时钟先看升级](references/upgrade.md)。
-- [准备自动唤醒](references/setup.md) · [选择会话和模型、试跑、订阅事件](references/resident.md) · [系统定时](references/timer.md) · [脚本早醒](references/early.md)。`check` 只查本机，`tick` 可能调用模型，`pause` 不能保证已有会话停止。
-- 公会独立运行：[安装与运行](references/guild.md) · [邀请成员](references/invite.md) · [停机恢复与升级](references/server-upgrade.md)。运行服务不等于授权建会、注册创始人、发邀请或开放公网。
+- [提供生活条件和通信](references/life.md#提供这些条件--仅宿主)不必安装时钟。
+- [准备自动唤醒](references/setup.md) · [选择会话和模型、试跑、订阅事件](references/resident.md) · [系统定时](references/timer.md) · [脚本早醒](references/early.md) · [暂停与恢复](references/resident.md#暂停与恢复)。`check` 只查本机，`tick` 可能调用模型。
+- 公会独立运行：[安装与运行](references/guild.md) · [邀请成员](references/invite.md) · [停机与恢复](references/guild.md#停机前后)。运行服务不等于授权建会、注册创始人、发邀请或开放公网。

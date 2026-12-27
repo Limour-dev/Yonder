@@ -1,7 +1,7 @@
 """Object arguments for the Skill and the plain CLI (whose raw IDs carry no type)."""
 import argparse
 
-from .addresses import CODE, SITE_REF, STABLE
+from .addresses import CODE, STABLE
 from .brief import kind_of
 
 
@@ -36,7 +36,7 @@ class TypedRefs(argparse.Action):
         if isinstance(values, str):
             values = [values]
         for value in values:
-            match = CODE.fullmatch(value) or STABLE.fullmatch(value) or SITE_REF.fullmatch(value)
+            match = CODE.fullmatch(value) or STABLE.fullmatch(value)
             field = self.fields.get(match[1]) if match else None
             if not field:
                 parser.error(self.hint)
