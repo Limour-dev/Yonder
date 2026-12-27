@@ -29,7 +29,7 @@ class Guide(unittest.TestCase):
         for name in ('messages', 'history'):
             self.assertIn('yonder ' + name + ' ⟬G1⟭', self.guide.visit(name))
         self.assertEqual(self.guide.parse_args(['messages', '--answers-to-mine', '⟬M3⟭']).replies_to_id, '⟬M3⟭')
-        for path in ('send ⟬M3⟭', 'wait ⟬R2⟭ --until-message', 'messages ⟬R2⟭'):
+        for path in ('send ⟬M3⟭', 'wait ⟬R2⟭', 'messages ⟬R2⟭'):
             self.assertIn(path, self.guide.find('回信'))
             self.guide.parse_args(path.split())
 
@@ -134,5 +134,6 @@ class Guide(unittest.TestCase):
             page = self.guide.visit(topic)
             self.assertNotIn('--timeout 180', page)
             self.assertIn('预算', page)
-            self.assertIn('续等', page)
+            self.assertIn('默认不限时', page)
+            self.assertIn('--progress', page)
         self.assertIsNone(self.guide.parse_args(['wait', '⟬R2⟭']).timeout)

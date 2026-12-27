@@ -48,7 +48,7 @@ def notification(event):
 
 
 def waiting(result):
-    out = fields(result, 'kind mode elapsed_ms cumulative_ms remaining_ms response recent_letter resolution_id hint')
+    out = fields(result, 'kind mode elapsed_ms cumulative_ms remaining_ms resolution_id hint')
     out.setdefault('remaining_ms', None)  # No host budget.
     out['events'] = [notification(event) for event in result['events']]
     if 'room_id' in result:
@@ -60,8 +60,6 @@ def waiting(result):
                 out[key] = event[key + '_id']
     if note := result.get('progress'):
         out.update(text=note['text'], visible_until=note['until'])
-    if 'progress_log' in result:
-        out['progress_log'] = [fields(note, 'text elapsed_ms remaining_ms') for note in result['progress_log']]
     return out
 
 

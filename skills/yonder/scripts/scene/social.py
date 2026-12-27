@@ -310,7 +310,7 @@ def chat_receipt(action, r):
         elif r.get('newer_mail'):
             yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 context {code}'
         elif code != 'public':
-            yield f'wait {code} --until-message　progress {code}'
+            yield f'等回音 wait {code}　留便条 progress {code}'
         return
     if action == 'read-chat':
         yield f"{r['room_id']} · 指定来信已标读。"

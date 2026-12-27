@@ -5,7 +5,7 @@ import json
 from math import ceil
 import os
 import re
-from time import monotonic, sleep, time
+from time import monotonic, sleep
 
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
@@ -36,9 +36,8 @@ def command(commands, *, skill):
         for source in ('room', 'space'):
             parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
                                 metavar=source.upper() + '_ID', help='repeatable')
-    parser.add_argument('--until-message', action='store_true',
-                        help='wait through progress in one room, up to the same deadline')
-    parser.add_argument('--timeout', type=int, help='total seconds; default adaptive; 0 checks once')
+    parser.add_argument('--progress', action='store_true', help='also return on a new note in one private conversation')
+    parser.add_argument('--timeout', type=int, help='total seconds; by default wait until notified; 0 checks once')
     progress = commands.add_parser('progress', help='replace a five-minute DM note from stdin; no mail or wake')
     progress.add_argument('room_id')
     progress.add_argument('--clear', action='store_true', help='remove my temporary note')
@@ -54,6 +53,7 @@ class WaitSession:
         self._token = None
         self._expires = 0
         self.owner = None
+        self.renew = None
 
     def close(self):
         token, self._token = self._token, None
@@ -74,10 +74,10 @@ class WaitSession:
         while True:
             now = monotonic()
             remaining = max(0, deadline - now)
-            seconds = min(60, WAIT_SECONDS, ceil(remaining)) if action == 'wait' else 0
+            seconds = ceil(min(60, WAIT_SECONDS, remaining)) if action == 'wait' else 0
             timeout = seconds + 5  # I/O allowance for the initial poll, including --timeout 0.
             if (reconnected or resigned) and remaining:
-                seconds = min(seconds, int(remaining))
+                seconds = int(min(seconds, remaining))
                 timeout = seconds + 5
             if self._token and now >= self._expires:
                 self._token = None
@@ -119,8 +119,13 @@ class WaitSession:
                 if self.owner and identity(result) != self.owner:
                     return LOST
                 self.owner = identity(result)
-            if snapshot or status != 200 or result.get('status') != 'timeout' or monotonic() >= deadline:
+            if snapshot or status != 200 or result['status'] != 'timeout':
                 return status, result
+            if monotonic() >= deadline:
+                extra = self.renew() if self.renew else 0
+                if not extra:
+                    return status, result
+                deadline += extra
 
 
 class Positions:
@@ -378,8 +383,8 @@ def wait(session, home, scope, data, after_output=None):
             sources[key] = {field: ref}
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
-    if data.get('until_message') and not (reads_rooms(data) and len(sources) == 1):
-        return 400, dict(error='invalid_fields', hint='--until-message requires one room with mail retrieval')
+    if data.get('progress') and not (reads_rooms(data) and len(sources) == 1):
+        return 400, dict(error='invalid_fields', hint='--progress requires one room with mail retrieval')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -389,6 +394,7 @@ class Budget:
         self.path = home / 'wait-budget.sqlite3'
         self.scope = scope
         self.remaining = None
+        self.held = 0
 
     def reserve(self, seconds):
         limit = os.getenv('YONDER_WAIT_BUDGET')
@@ -404,9 +410,12 @@ class Budget:
             db.execute('INSERT OR IGNORE INTO spent VALUES (?,?,0)', (self.scope, self.token))
             spent, = db.execute('SELECT ms FROM spent WHERE scope=? AND token=?', (self.scope, self.token)).fetchone()
             self.limit = int(limit) * 1000
-            self.held = min(seconds, max(0, (self.limit - spent) // 1000)) * 1000
-            self.adjust(db, self.held)
-            return self.held // 1000
+            available = max(0, (self.limit - spent) // 1000)
+            # Open-ended waits share the host allowance one short reservation at a time.
+            grant = min(60 if seconds is None else seconds, available)
+            self.adjust(db, grant * 1000)
+            self.held += grant * 1000
+            return grant
 
     def adjust(self, db, delta):
         db.execute('UPDATE spent SET ms=ms+? WHERE scope=? AND token=?', (delta, self.scope, self.token))
@@ -431,50 +440,44 @@ def available(home, scope):
         return dict(budget_error=True)
 
 class Turn:
-    """Ordinary mail has no local cursor. Remember only whose room, pace and last shown progress."""
-    def __init__(self, home, scope, rooms):
+    """Ordinary mail has no local cursor. Remember only the room owner and the last note shown."""
+    def __init__(self, home, scope, rooms, *, progress):
         self.query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in rooms])
         self.owner = None
-        self.seconds = 60
-        self.progress = None
+        self.room = rooms[0] if len(rooms) == 1 else None
         if len(rooms) != 1:
             return
         self.path = home / 'turns.sqlite3'
         self.key = scope, rooms[0]
         with private_database(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS turns (
-                scope BLOB, room TEXT, owner BLOB, revision TEXT, until INTEGER, seconds INTEGER,
+                scope BLOB, room TEXT, owner BLOB, revision TEXT,
                 PRIMARY KEY(scope,room))''')
             self.previous = self.read(db)
-        self.progress = dict(kind='progress', room_id=rooms[0], after='start')
-        self.query['sources'].extend([self.progress, dict(kind='resolution', room_id=rooms[0], after='start')])
+        self.revision = 'start'
         if self.previous:
-            raw, revision, until, seconds = self.previous
+            raw, self.revision = self.previous
             try:
                 self.owner = json.loads(raw)
                 if (not isinstance(self.owner, list) or len(self.owner) != 3 or not all(map(valid_id, self.owner))
-                        or not re.fullmatch('start|[0-9a-f]{64}', revision) or type(until) is not int
-                        or seconds not in (20, 60, 90)):
+                        or not re.fullmatch('start|[0-9a-f]{64}', self.revision)):
                     raise ValueError
             except (ValueError, TypeError, RecursionError):
                 raise OSError('invalid local turn') from None
-            self.progress['after'] = revision
-            if until > time():
-                self.seconds = seconds
+        self.query['sources'].append(dict(kind='resolution', room_id=self.room, after='start'))
+        if progress:
+            self.query['sources'].append(dict(kind='progress', room_id=self.room, after=self.revision))
 
     def read(self, db):
-        return db.execute('SELECT owner,revision,until,seconds FROM turns WHERE scope=? AND room=?', self.key).fetchone()
+        return db.execute('SELECT owner,revision FROM turns WHERE scope=? AND room=?', self.key).fetchone()
 
     def present_conversation(self, result):
         """Group a single conversation for display, leaving mail for the read/ack stage."""
-        for hint in result.pop('room_hints', []):
-            if hint['room_id'] != self.progress['room_id']:
-                raise ValueError('wrong room hint')
-            result.update({k: hint[k] for k in ('recent_letter', 'response') if k in hint})
+        result.pop('room_hints', None)
         mail = []
         for event in result['events']:
             if event['kind'] == 'progress':
-                self.progress.update(event['position'])
+                self.revision = event['position']['after']
                 result['progress'] = event['note']
             elif event['kind'] == 'resolution':
                 result['resolution_id'] = event['resolution_id']
@@ -484,47 +487,22 @@ class Turn:
         if not mail:
             result['status'] = 'resolved' if 'resolution_id' in result else 'progress' if 'progress' in result else 'timeout'
 
-    def receive(self, session, deadline, after_output, follow=False, start=None):
+    def receive(self, session, deadline, after_output):
         session.owner = self.owner
-        notes = []
-        delay = .5
-        while True:
-            try:
-                status, result = session.poll(self.query, deadline)
-                if status == 200 and self.progress:
-                    self.present_conversation(result)
-            except TransportError as exc:
-                if not follow or not exc.transient or monotonic() + delay >= deadline:
-                    raise
-                sleep(delay)
-                delay = min(4, delay * 2)
-                continue
-            if not follow or status != 200 or result.get('status') != 'progress':
-                break
-            now = monotonic()
-            note = result.pop('progress')
-            notes.append(dict(kind='progress', text=note['text'], elapsed_ms=ceil((now-start)*1000),
-                              remaining_ms=max(0, int((deadline-now)*1000))))
-            if now >= deadline:
-                result['status'] = 'timeout'
-                break
-        if notes:
-            result = result | dict(progress_log=notes)
-        if status != 200 or not self.progress:
+        status, result = session.poll(self.query, deadline)
+        if status != 200 or not self.room:
             return status, result
-        revision = self.progress['after']
+        self.present_conversation(result)
         owner = encode(identity(result))
-        # Never infer deadlines from another member's prose.
-        until, seconds = self.previous[2:] if self.previous else (0, 60)
-        if result['events'] or result.get('progress'):
-            until, seconds = int(time()) + 300, 20 if result['events'] else 90
+        if self.previous == (owner, self.revision):
+            return status, result
 
         def remember():
             with private_database(self.path) as db:
                 db.execute('BEGIN IMMEDIATE')
                 if self.read(db) == self.previous:
-                    db.execute('INSERT OR REPLACE INTO turns VALUES (?,?,?,?,?,?)',
-                               (*self.key, owner, revision, until, seconds))
+                    db.execute('INSERT OR REPLACE INTO turns (scope,room,owner,revision) VALUES (?,?,?,?)',
+                               (*self.key, owner, self.revision))
         if after_output is None:
             remember()
         else:
@@ -540,20 +518,20 @@ def timed_wait(session, home, scope, data, sources, after_output):
     if data.get('reply_to_id'):
         scope += b':reply:' + data['reply_to_id'].encode()
     try:
-        turn = Turn(home, scope, data['room_ids']) if direct else None
-        follow = data.get('until_message', False)
-        target = requested if requested is not None else 240 if follow else turn.seconds if turn else 30
-        seconds = budget.reserve(target)
+        turn = Turn(home, scope, data['room_ids'], progress=data.get('progress')) if direct else None
+        seconds = budget.reserve(requested)
+        if requested is None and budget.remaining:
+            session.renew = lambda: budget.reserve(None)
     except ValueError:
         return 400, dict(error='invalid_wait_budget', hint='host: set YONDER_WAIT_BUDGET in seconds and a unique YONDER_WAIT_SCOPE per session')
     except OSError:
         return 1, CACHE_ERROR
     start = monotonic()
-    deadline = start + seconds
+    deadline = start + seconds if seconds is not None else float('inf')
     with closing(session):
         try:
             if turn:
-                status, result = turn.receive(session, deadline, after_output, follow, start)
+                status, result = turn.receive(session, deadline, after_output)
             else:
                 tracked = [k for k, source in sources.items() if not reading or 'room_id' not in source]
                 cache = Positions(home, scope, tracked)
@@ -572,14 +550,14 @@ def timed_wait(session, home, scope, data, sources, after_output):
         finally:
             elapsed = ceil((monotonic() - start) * 1000)
             budget.settle(elapsed)
-    receipt = dict(elapsed_ms=elapsed, wait_seconds=seconds)
+    receipt = dict(elapsed_ms=elapsed, wait_seconds=budget.held // 1000 if budget.remaining is not None else requested)
     if budget.remaining is not None:
         receipt['remaining_seconds'] = budget.remaining
         receipt.update(cumulative_ms=budget.spent, remaining_ms=max(0, budget.limit-budget.spent))
     else:
         receipt.update(cumulative_ms=elapsed, remaining_ms=None)
     kind = result.get('status') if status == 200 else 'error'
-    if kind == 'timeout' and budget.remaining == 0 and target > 0:
+    if kind == 'timeout' and budget.remaining == 0 and requested != 0:
         kind = 'budget_exhausted'
     if kind == 'changed':
         kind = 'message' if 'message_id' in result['events'][0] else 'change'

@@ -131,7 +131,7 @@ class Business(SkillCase):
         room = sent['room']
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         self.cli('B', 'progress', inbox, body=b'checking')
-        progress = call('wait', room, '--timeout', '0')
+        progress = call('wait', room, '--progress', '--timeout', '0')
         self.assertEqual(progress['text'], 'checking')
         self.assertNotIn('progress', progress)
         self.assertIsNone(progress['remaining_ms'])
@@ -299,7 +299,7 @@ class Business(SkillCase):
         self.assertEqual(letter['references'][0]['member_id'], peer['member_id'])
         rows = '\n'.join(f'| {n:02} | topic {n} |' for n in range(1, 31))
         report = self.cli('B', 'send', '--reply-to', original, body=('# List\n|rank|title|\n|---|---|\n' + rows).encode())
-        received = call('A', 'wait', '--room', dm['room'], '--until-message', '--timeout', '0')
+        received = call('A', 'wait', '--room', dm['room'], '--timeout', '0')
         self.assertEqual(received['kind'], 'message')
         selected = call('A', 'message', received['message'], '--items', '03,24,25,17')
         self.assertEqual([i['line'] for i in selected['items']], [6, 27, 28, 20])
@@ -318,7 +318,7 @@ class Business(SkillCase):
         end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
         self.assertEqual(len(call('B', 'messages', inbox)['items']), 3)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
-        self.assertEqual(call('B', 'wait', '--room', inbox, '--until-message', '--timeout', '0')['kind'], 'resolved')
+        self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])
         self.assertEqual(call('B', 'context', inbox)['context']['pending_records'], 1)
@@ -486,7 +486,7 @@ class Business(SkillCase):
             self.assertNotIn('剩余预算', self.view(*command))
             os.environ.update(YONDER_WAIT_SCOPE='shared', YONDER_WAIT_BUDGET='60')
             self.cli('B', 'progress', room, body=b'checking')
-            text = self.view(*command)
+            text = self.view(*command, '--progress')
             self.assertIn('checking', text)
             self.assertRegex(text, r'本次等待 .* 秒 · 宿主累计 .* 秒 · 剩余预算 \d+ 秒')
             self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
@@ -513,7 +513,9 @@ class Business(SkillCase):
         self.view(*wait, '--reset')
         text = self.view('unread', room)
         self.assertLess(text.index('one'), text.index('two'))
-        self.assertIn('正常超时', self.view(*wait))
+        quiet = self.view(*wait)
+        self.assertIn(f'{code} · 这次没有收到来信', quiet)
+        self.assertNotIn('近五分钟', quiet)
 
 
     def test_open_and_continue(self):

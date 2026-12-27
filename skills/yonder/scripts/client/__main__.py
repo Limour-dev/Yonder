@@ -612,6 +612,10 @@ def command(scene, parser_class, resources, binding):
     try:
         status, result = run(data, view=view, resources=resources,
                              after_output=after_output, text_output=sys.stdout.buffer if text else None)
+    except KeyboardInterrupt:
+        if action != 'wait':
+            raise
+        return 130
     except StateConflict as err:
         status = 1
         result = {'error': 'member_state_conflict', 'hint': f'{err}; run doctor to verify KEY and HOME (0700), member.key (0600)'}

@@ -4,7 +4,7 @@ from .cooperation import drafts, polls, spaces
 from .discussions import discussions, notices
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
-from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, terms, unread
+from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, unread
 
 
 MEMORY_KINDS = {'wake': '醒来留言', 'pin': '置顶', 'core': '核心记忆', 'story': '经历', 'plain': '未分类', 'unreadable': '无法解密'}
@@ -330,11 +330,8 @@ def lines(action, r):
         if r.get('retention') == 'temporary' and r['state'] != 'withdrawn':
             yield '临时履历，随本轮末信消失。'
     elif action == 'wait':
-        yield from terms(r)
-        for note in r.get('progress_log', ()):
-            yield f"进度 +{note['elapsed_ms'] / 1000:g} 秒 · {quote(note['text'])}"
         if r.get('kind') == 'message':
-            yield '收到新信。'
+            yield '收到来信。'
         timing = f"本次等待 {r['elapsed_ms'] / 1000:g} 秒"
         if r.get('remaining_seconds') is not None:
             timing += f" · 宿主累计 {r['cumulative_ms'] / 1000:g} 秒 · 剩余预算 {r['remaining_seconds']} 秒"
@@ -342,16 +339,14 @@ def lines(action, r):
         if r.get('resolution_id'):
             yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款。'
         if r.get('progress'):
-            yield f"对方更新了进度（自述，最晚至 {when(r['progress']['until'])}） · {quote(r['progress']['text'])}"
-        if not r['events'] and not r.get('resolution_id'):
-            if r.get('recent_letter'):
-                yield '此处近五分钟有对方来信，不代表在线。'
-            if r['status'] == 'timeout':
-                yield '正常超时，不代表对方离线或拒绝。查信见 help inbox。'
-            if r.get('remaining_seconds') == 0:
-                yield '本轮预算不足一秒，只查收；下次醒来可继续。'
-            if r.get('room_id') and r.get('remaining_seconds', 1):
-                yield f"续等 wait {r['room_id']}"
+            yield f"私聊便条（最晚至 {when(r['progress']['until'])}） · {quote(r['progress']['text'])}"
+        if r['kind'] in ('timeout', 'budget_exhausted'):
+            if r['kind'] == 'budget_exhausted':
+                yield '宿主的等待预算已不足一秒。'
+            if room := r.get('room_id'):
+                yield f'{room} · 这次没有收到来信。'
+            else:
+                yield '这次没有等到新动静。'
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
             yield '  新建位置：' + '、'.join(labels) + '。'

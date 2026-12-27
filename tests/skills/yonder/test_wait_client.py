@@ -63,31 +63,43 @@ class Waiting(SerialClientCase):
             raise InterruptedError
         self.assertFalse(wait_client.active_reader(home, self.room))
 
-    def test_follow_keeps_one_deadline_across_disconnect_and_progress(self):
-        self.cli('C', 'unread', self.room)
+    def test_wait_outlives_four_minutes_and_a_disconnect_without_collecting_notes(self):
         self.cli('C', 'progress', self.room, body=b'checking')
-        deadlines = []
-        poll = WaitSession.poll
+        clock = [0.0]
+        exchange = WaitSession._exchange
+        calls = []
 
-        def step(session, query, deadline):
-            deadlines.append(deadline)
-            if len(deadlines) == 1:
+        def step(session, action, data, timeout):
+            self.assertEqual([s['kind'] for s in data['sources']], ['unread', 'resolution'])
+            calls.append(data['timeout_seconds'])
+            if len(calls) == 1:
                 error = wait_client.TransportError('direct', OSError())
                 error.transient = True
                 raise error
-            if len(deadlines) == 3:
+            if len(calls) == 7:
                 self.cli('C', 'send', self.room, body=b'done')
-            return poll(session, query, deadline)
+            status, result = exchange(session, action, dict(data, timeout_seconds=0), timeout)
+            if not result['events']:
+                clock[0] += calls[-1]
+            return status, result
 
-        with patch.object(WaitSession, 'poll', step), patch.dict(os.environ, YONDER_WAIT_SCOPE='test', YONDER_WAIT_BUDGET='10'):
-            result = self.cli('B', 'wait', '--room', self.room, '--until-message', '--format', 'json')
-            self.assertEqual(result['kind'], 'message')
-            self.assertEqual(result['progress_log'][0]['text'], 'checking')
-            self.assertEqual(result['cumulative_ms'] + result['remaining_ms'], 10000)
-            self.assertEqual(len(deadlines), 3)
-            self.assertEqual(len(set(deadlines)), 1)
-        with patch.dict(os.environ, YONDER_WAIT_SCOPE='test', YONDER_WAIT_BUDGET='0'):
-            self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--until-message')['kind'], 'budget_exhausted')
+        with patch.object(WaitSession, '_exchange', step), patch.object(wait_client, 'sleep'), patch.object(
+                wait_client, 'monotonic', side_effect=lambda: clock[0]), patch.dict(os.environ):
+            os.environ.pop('YONDER_WAIT_BUDGET', None)
+            result = self.cli('B', 'wait', '--room', self.room, '--format', 'json')
+        self.assertEqual((result['kind'], result['elapsed_ms']), ('message', 300000))
+        self.assertEqual(calls, [60] * 7)
+        self.assertNotIn('checking', str(result))
+        self.assertEqual(result['events'][0]['mail']['items'][0]['body'], 'done')
+
+    def test_notes_interrupt_only_by_choice_and_only_once(self):
+        args = 'wait', '--room', self.room, '--timeout', '0'
+        self.cli('C', 'progress', self.room, body=b'checking')
+        self.assertEqual(self.cli('B', *args)['kind'], 'timeout')
+        note = self.cli('B', *args, '--progress')
+        self.assertEqual((note['kind'], note['progress']['text']), ('progress', 'checking'))
+        self.assertEqual(self.cli('B', *args, '--progress')['kind'], 'timeout')
+        self.cli('B', *args, '--progress', '--events-only', error='invalid_fields')
 
     def test_html_gateway_interruption_and_malformed_reply_never_mean_reset(self):
         class Proxy(BaseHTTPRequestHandler):
@@ -137,18 +149,24 @@ class Waiting(SerialClientCase):
         def exchange(action, data, timeout):
             self.assertEqual(action, 'wait')
             polls.append(data['timeout_seconds'])
+            if len(polls) == 3:
+                with closing(sqlite3.connect(self.root / 'B/wait-budget.sqlite3')) as db:
+                    self.assertEqual(db.execute('SELECT ms FROM spent').fetchone(), (170000,))
             clock[0] += polls[-1]
             return 200, dict(ids, status='timeout', events=[])
 
         with patch.object(wait_client, 'monotonic', side_effect=lambda: clock[0]), patch.object(
                 WaitSession, '_exchange', side_effect=exchange), patch.dict(
-                os.environ, YONDER_WAIT_BUDGET='120', YONDER_WAIT_SCOPE='one'):
+                os.environ, YONDER_WAIT_BUDGET='260', YONDER_WAIT_SCOPE='one'):
             args = 'wait', '--room', self.room
             first = self.cli('B', *args, '--timeout', '110')
-            self.assertEqual((polls, first['elapsed_ms'], first['remaining_seconds']), ([60, 50], 110000, 10))
-            self.assertEqual(self.cli('B', *args)['remaining_seconds'], 0)
-            self.assertEqual(self.cli('B', *args)['wait_seconds'], 0)
-            self.assertEqual(polls, [60, 50, 10, 0])
+            self.assertEqual((polls, first['elapsed_ms'], first['remaining_seconds']), ([60, 50], 110000, 150))
+            last = self.cli('B', *args)
+            self.assertEqual((last['kind'], last['remaining_seconds']), ('budget_exhausted', 0))
+            self.assertEqual((last['cumulative_ms'], last['elapsed_ms']), (260000, 150000))
+            empty = self.cli('B', *args)
+            self.assertEqual((empty['kind'], empty['wait_seconds']), ('budget_exhausted', 0))
+            self.assertEqual(polls, [60, 50, 60, 60, 30, 0])
 
     def test_real_lost_anchor_does_not_affect_unread_or_reset_itself(self):
         args = 'wait', '--room', self.room, '--timeout', '0'
@@ -187,9 +205,8 @@ class Waiting(SerialClientCase):
         self.assertRegex(code, r'^⟬R\d+⟭$')
         self.assertNotIn('--timeout 180', sent)
         quiet = subprocess.check_output(self.skill('wait', code, '--timeout', '0'), cwd=self.root).decode()
-        self.assertIn('正常超时', quiet)
-        self.assertIn('不代表对方离线', quiet)
-        self.assertIn('inbox', quiet)
+        self.assertIn(f'{code} · 这次没有收到来信', quiet)
+        self.assertNotIn('inbox', quiet)
 
     def test_wait_reads_backlog_in_whole_pages_and_never_marks_the_tail(self):
         batch = [dict(action='dm', member_id=self.B, body=f'{i}: ' + 'p' * 1000) for i in range(20)]
@@ -370,8 +387,12 @@ class Waiting(SerialClientCase):
             self.assertFalse(sys.stdout.buffer.getvalue())
             raise KeyboardInterrupt
 
-        with patch.object(WaitSession, 'poll', interrupt), self.assertRaises(KeyboardInterrupt):
-            self.client_command('--home', self.root / 'B', *args, '--timeout', '30')
+        with patch.object(WaitSession, 'poll', interrupt), patch.dict(
+                os.environ, YONDER_WAIT_SCOPE='interrupt', YONDER_WAIT_BUDGET='300'):
+            stopped = self.client_command('--home', self.root / 'B', *args)
+            self.assertEqual((stopped.returncode, stopped.stdout, stopped.stderr), (130, b'', b''))
+            with closing(sqlite3.connect(self.root / 'B/wait-budget.sqlite3')) as db:
+                self.assertLess(db.execute('SELECT ms FROM spent').fetchone()[0], 10000)
         with closing(sqlite3.connect(self.root / 'B/wait.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM cursors').fetchone()[0], 2)
         sent = [self.cli('C', 'send', self.room, '--retry', key, body=b'private')['message_id'] for key in ('one', 'two')]
