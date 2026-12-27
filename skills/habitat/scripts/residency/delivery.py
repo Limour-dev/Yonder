@@ -85,6 +85,14 @@ class Destination(NamedTuple):
             raise ValueError('visit accepted; code unavailable, list sessions instead of resending') from None
 
 
+def wake_route(paths, cfg):
+    work = harness.wake_directory(paths, cfg)
+    destination = wake_target(paths.home / 'resident', cfg)
+    if destination.directory is not None and destination.directory != str(work):
+        raise ValueError('workspace conflicts with wake_session; choose its original location or ask the host to change sessions')
+    return destination, work
+
+
 def wake_target(config_dir, cfg):
     model = cfg['models'].get(cfg['wake_model'])
     return select(config_dir, cfg['wake_session'], cfg['wake_mode'], model=model)

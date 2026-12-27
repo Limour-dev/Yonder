@@ -42,7 +42,7 @@ class ResidentCLI(SkillCase):
         resident.init(paths, owner, str(work) if work else None)
         home = paths.home / 'resident'
         (home / 'resident.toml').chmod(0o600)
-        (home / 'clock.db').chmod(0o600)
+        (home / 'resident.db').chmod(0o600)
         return paths
 
     def install_entry(self, home):
@@ -60,7 +60,7 @@ class HomeSignals(ResidentCLI):
         paths = self.init_resident(home, 'standalone', None)
         root = home / 'resident'
         config = root / 'resident.toml'
-        db = sqlite3.connect(root / 'clock.db')
+        db = sqlite3.connect(root / 'resident.db')
         db.row_factory = sqlite3.Row
         self.addCleanup(db.close)
         with db:
@@ -80,7 +80,7 @@ class HomeSignals(ResidentCLI):
                 f.write(f'\n[signals.{which}]\nkey="{key}"\nowner="{owner}"\nevents=["public:message"]\n')
             cfg = settings.config(root)
             with db:
-                resident.life.schedule(db, cfg, argparse.Namespace(after=None, every=None, sleep=True,
+                resident.life.schedule(db, cfg, argparse.Namespace(reset=False, after=None, every=None, sleep=True,
                                                                    on=list(cfg['signals']), off=[], quiet_until=None))
             cache = resident.positions.EventPositions(db, owner, {'public'}, which)
             for field in ('baseline', 'updates'):
@@ -145,7 +145,7 @@ class ResidentCase(ResidentCLI):
         self.work.mkdir()
         self.config = self.home / 'resident.toml'
         self.paths = self.init_resident(member, self.owner, self.work)
-        self.clock = sqlite3.connect(self.home / 'clock.db')
+        self.clock = sqlite3.connect(self.home / 'resident.db')
         self.clock.row_factory = sqlite3.Row
         self.addCleanup(self.clock.close)
 
@@ -360,7 +360,7 @@ class InstalledResident(ResidentCLI):
     def test_shared_project_sessions_and_rotation(self):
         work = self.root / 'shared project'
         work.mkdir()
-        for name in ('resident.toml', 'wake-after', 'member.key', 'clock.db', 'run.py', 'pi'):
+        for name in ('resident.toml', 'wake-after', 'member.key', 'resident.db', 'run.py', 'pi'):
             (work / name).write_text('300' if name == 'wake-after' else 'decoy')
         (work / 'pi').chmod(0o700)
         original = {p: p.read_bytes() for p in work.iterdir()}
@@ -414,7 +414,7 @@ class InstalledResident(ResidentCLI):
         # A valid but different online identity must not spend A's remaining budget.
         cfg = self.root / 'A/resident/resident.toml'
         cfg.write_text(cfg.read_text().replace(settings.config(cfg.parent)['owner'], owner))
-        db = sqlite3.connect(cfg.parent / 'clock.db')
+        db = sqlite3.connect(cfg.parent / 'resident.db')
         self.addCleanup(db.close)
         with db:
             db.execute('UPDATE clock SET started=0, due=0')
@@ -459,7 +459,7 @@ class InstalledResident(ResidentCLI):
         config = home / 'resident.toml'
         config.write_text(config.read_text() + 'wake_check = "builtin"\nrepeat_after = 1800\n')
         # A future timer leaves only the unread DM eligible to wake the resident.
-        db = sqlite3.connect(home / 'clock.db')
+        db = sqlite3.connect(home / 'resident.db')
         self.addCleanup(db.close)
         self.assertEqual(db.execute('SELECT paused FROM clock').fetchone(), (1,))
         with db:

@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+from tempfile import NamedTemporaryFile
 import tomllib
 from typing import NamedTuple
 
@@ -32,7 +33,7 @@ class Paths(NamedTuple):
 
 CONFIG = '''format = 3
 owner = {owner}
-workspace = {workspace}
+{workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
 # wake_session = "⟬T1⟭"  # copy the code from habitat sessions
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
@@ -154,12 +155,24 @@ def check_route(code, mode):
         raise ValueError('expected prompt, or steer/follow_up with an existing session')
 
 
+def set_workspace(root, work):
+    import json
+    path = root / 'resident.toml'
+    text = path.read_text(encoding='utf8')
+    if 'workspace' in tomllib.loads(text):
+        raise ValueError('workspace already set; edit resident.toml instead')
+    with NamedTemporaryFile(dir=root, mode='w', encoding='utf8', delete=False) as tmp:
+        tmp.write(f'workspace = {json.dumps(str(work), ensure_ascii=False)}\n{text}')
+    os.replace(tmp.name, path)
+
+
 def config(root):
     private(root / 'resident.toml')
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
     if type(cfg.get('format')) is not int or cfg['format'] != 3:
         raise ValueError('expected resident.toml format = 3; keep the clock paused and see references/upgrade.md')
+    cfg.setdefault('workspace', '')
     if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
         raise ValueError('only resident homes can start without a workspace')
     cfg.setdefault('wake_session', None)

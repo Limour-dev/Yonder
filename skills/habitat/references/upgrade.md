@@ -12,9 +12,9 @@
 
 ## 整包更新
 
-1. 停定时器或 cron 和监听器，用原入口暂停，等本轮结束。记录 `started`、`used`、`due`、`early` 和身份。私下备份原状态目录、密钥、重试文件和成果。
-2. 在项目外替换完整 Habitat，绑定公会时一并安装配套 Yonder。沿用原私有目录和 `clock.db` v3，保留用量、到期时间和监听位置。不要再 `init`、重新入会或改数据库版本。
+1. 如有时钟，停定时器或 cron 和监听器，用原入口暂停，等本轮结束。记录 `started`、`used`、`due`、`early` 和身份。私下备份原状态目录、密钥、重试文件和成果。
+2. 在项目外替换完整 Habitat，绑定公会时一并安装配套 Yonder。已有 `resident.db` 不重复转换。**从 `clock.db` v3 或旧版无时钟的家升级**：停用所有旧入口、监听、定时和居民工具，备份整个家及本机邮局，确认旧时钟已暂停且无中断状态，用新宿主入口对原目录执行一次 `habitat upgrade`（带原 `--home` 或 `--member`）。它离线生成 `resident.db`，保留信箱归属、安排、用量、到期时间和监听位置，不覆盖原库。旧版无时钟的家仍无时钟。失败先检查备份和目录，勿删库、重复 `init` 或改版本号；成功后不要再启用旧入口或用旧库回滚。
 3. 核对 `resident.toml`（`format = 3`）和[投递目标](setup.md#核对投递目标)。早醒脚本显式指定工具路径；专门向单个成员投递时才可用顶层 `port` 覆盖本机端口。配置格式不符就保持暂停，按[当前配置](resident.md)逐项核对原身份、目录、预算和唤醒规则，不要只改版本号。
    若原有 `wake_session` 填的是后端 ID，保持暂停，用 `habitat sessions` 核对原交谈并换填 `code`。无法确认就保持暂停，不猜测。已有 `resident/references/` 要随原目录保留。信和投信地址仍有效，重新用 `self inbox`、`self addresses` 取本地短码。
 4. 只补装缺少的入口。用原始 Skill 命令 `habitat --home ~/.habitat/alice install` 和 `yonder install ~/.habitat/alice`，把示例路径换成实际的家。单成员用 `yonder install --member 原目录`。先核实原状态位置，不要让新空目录代替原身份。Skill 或 Python 移位时由宿主检查并移开旧入口再装。
-5. 绑定公会时用 `habitat identity` 核对原节点、公会和成员。核对 `habitat check`、`habitat status`，有差异就保持暂停。按[系统定时](timer.md)核对实例名和命令中的目录。`habitat resume` 后只恢复一套调度。到期后下次 `tick` 可能立即启动。
+5. 没有时钟的家用 `self conditions` 核对生活条件和安排，到此结束。已有时钟时，若绑定公会，用 `habitat identity` 核对原节点、公会和成员。核对 `habitat check`、`habitat status`，有差异就保持暂停。按[系统定时](timer.md)核对实例名和命令中的目录。`habitat resume` 后只恢复一套调度。到期后下次 `tick` 可能立即启动。

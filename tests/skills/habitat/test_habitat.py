@@ -4,11 +4,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sqlite3
 import sys
 from tempfile import TemporaryDirectory
 import time
 import unittest
+from unittest.mock import patch
 
+from skills.habitat.scripts.backends.pi_web import PiWeb
 from skills.habitat.scripts.residency.settings import SKILL
 from tests.skills.habitat.web import pi_web
 
@@ -403,7 +406,10 @@ class Local:
             run('self', 'plan', '--sleep')
             self.assertEqual(run('tick'), b'idle')
             self.assertFalse(calls)
-            run('self', 'plan')
+            self.assertTrue(json.loads(run('self', 'plan'))['plan']['sleep'])
+            run('self', 'plan', '--reset', '--sleep', success=False)
+            reset = json.loads(run('self', 'plan', '--reset'))
+            self.assertGreaterEqual(reset['timer'], now)
             self.assertEqual(run('tick'), b'ok')
             self.assertEqual(seen, ['first snow'])
             prompt, = [c[2]['message'] for c in calls if c[0] == '/api/agent/new']
@@ -415,6 +421,112 @@ class Local:
         self.assertGreater(conditions['eligible_at'], conditions['timer'])
         self.assertEqual(conditions['used_today'], 1)
         self.assertEqual(run('tick'), b'idle')
+
+    def test_life_before_a_clock(self):
+        run = self.cli
+
+        def settle(name):
+            self.home = Path(run('settle', name).decode())
+            with (self.home / 'resident/resident.toml').open('a') as stream:
+                stream.write(f'post=true\n[projects]\nsea="{self.project}"\n')
+            return self.home
+
+        alice = settle('Alice')
+        run('self', 'request', body=b'Where is the library?')
+        run('self', 'project', 'sea')
+        run('self', 'plan', '--sleep', '--quiet-until', str(int(time.time()) + 600))
+        self.assertEqual(run('visit', 'Alice', success=False), b'quiet')
+        addr = json.loads(run('self', 'address'))
+        bob = settle('Bob')
+        letter = (addr['address'] + '\nwinter').encode()
+        run('self', 'send', body=letter)
+        self.home = alice
+        item, = json.loads(run('self', 'inbox'))
+        self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'winter')
+        self.assertIsNone(json.loads(run('self', 'plan'))['clock'])
+        run('init')
+        view = json.loads(run('self', 'conditions'))
+        self.assertEqual(view['project'], 'sea')
+        self.assertTrue(view['paused'] and view['plan']['sleep'])
+        self.assertEqual(json.loads(run('request')), 'Where is the library?')
+        self.assertEqual(json.loads(run('self', 'inbox')), [item])
+        alice.rename(self.root / 'moved')
+        settle('Alice')
+        self.home = bob
+        run('self', 'send', body=letter, success=False)
+
+    def test_session_and_project_must_agree(self):
+        run = self.cli
+        home = self.settle('Alice', f'[projects]\nsea="{self.project}"\n')
+        root = home / 'resident'
+        with pi_web(root) as (web, calls):
+            web.sessions = [dict(id='test', cwd=str(home))]
+            code = json.loads(run('sessions'))[0]['code']
+            calls.clear()
+            run('self', 'project', 'sea')
+            path = root / 'resident.toml'
+            path.write_text(f'wake_session="{code}"\n' + path.read_text())
+            run('check', success=False)
+            run('resume')
+            run('tick', success=False)
+            self.assertEqual(json.loads(run('status'))['used'], 0)
+            run('self', 'project')
+            run('self', 'project', 'sea', success=False)
+            self.assertIsNone(json.loads(run('self', 'conditions'))['project'])
+            run('check')
+            self.assertFalse(calls)
+
+    def test_unobserved_turn_is_not_success(self):
+        backend = PiWeb(self.root)
+        with patch.object(backend, '_activity', return_value={'unrelated': 'running'}), \
+             patch('skills.habitat.scripts.backends.pi_web.time') as timer:
+            timer.monotonic.side_effect = [0, 1, 11]
+            with self.assertRaisesRegex(ValueError, 'activity not observed'):
+                backend.wait('test')
+
+    def test_upgrade_settled_home_without_clock(self):
+        run = self.cli
+        self.home = Path(run('settle', 'Old').decode())
+        root = self.home / 'resident'
+        (root / 'resident.toml').unlink()
+        (root / 'resident.db').unlink()
+        run('upgrade')
+        run('self', 'request', body=b'hello')
+        self.assertIsNone(json.loads(run('self', 'conditions'))['clock'])
+        run('init')
+        self.assertEqual(json.loads(run('request')), 'hello')
+
+    def test_offline_upgrade_preserves_identity_and_clock(self):
+        run = self.cli
+        root = self.settle('Old', 'post=true\n') / 'resident'
+        addr = json.loads(run('self', 'address'))
+        run('self', 'plan', '--after', '5h')
+        run('self', 'request', body=b'hello')
+        path = root / 'resident.db'
+        old = root / 'clock.db'
+        path.rename(old)
+        db = sqlite3.connect(old)
+        self.addCleanup(db.close)
+        with db:
+            db.execute('PRAGMA user_version=3')
+            db.execute('UPDATE clock SET paused=0,used=7')
+            db.execute('UPDATE listener SET generation=8')
+        run('upgrade', success=False)
+        self.assertFalse(path.exists())
+        with db:
+            db.execute('UPDATE clock SET paused=1')
+        original = old.read_bytes()
+        run('upgrade')
+        self.assertEqual(old.read_bytes(), original)
+        run('upgrade', success=False)
+        self.assertEqual(json.loads(run('self', 'addresses')), [addr['handle']])
+        self.assertEqual(json.loads(run('request')), 'hello')
+        status = json.loads(run('status'))
+        self.assertEqual(status['used'], 7)
+        self.assertEqual(status['due'], json.loads(run('self', 'plan'))['plan']['at'])
+        upgraded = sqlite3.connect(path)
+        self.addCleanup(upgraded.close)
+        self.assertEqual(upgraded.execute('SELECT generation FROM listener').fetchone()[0], 8)
 
     def test_voluntary_return_address(self):
         run = self.cli
@@ -456,7 +568,9 @@ class Local:
         self.assertEqual(run('residents'), b'Alice')
         self.assertEqual(json.loads(run('request')), 'Could Birch settle here?')
         guest = Path(run('settle', 'Birch').decode())
-        self.assertFalse(list((guest / 'resident').iterdir()))
+        self.home = guest
+        self.assertIsNone(json.loads(run('self', 'conditions'))['clock'])
+        self.home = home
         self.assertNotIn(str(self.project), run('self', 'conditions').decode())
         run('self', 'project', 'sea')
         run('resume')
@@ -489,8 +603,8 @@ class Local:
         for directory in (base, alice, private):
             self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
         self.home = alice
-        self.assertEqual(json.loads(run('self', 'conditions')), {'clock': None})
-        self.assertEqual(list(private.iterdir()), [])
+        self.assertIsNone(json.loads(run('self', 'conditions'))['clock'])
+        run('status', success=False)
         letter = alice / '冬天' / '第一场雪'
         letter.parent.mkdir()
         letter.write_text('给明天的我')
@@ -507,7 +621,7 @@ class Local:
                 self.assertIn(str(alice), body['message'])
                 for secret in ('冬天', '给明天的我', 'bob', 'stale', 'yonder'):
                     self.assertNotIn(secret, body['message'].lower())
-        self.assertFalse((private / 'clock.db').exists())
+        run('resume', success=False)
         self.assertEqual(letter.read_text(), '给明天的我')
 
     def test_keep_homes_separate(self):

@@ -123,9 +123,10 @@ class Plan:
     action: str
     trigger: str = ''
     reminders: tuple[bytes, ...] = ()
+    from_check: bool = False
 
 
-def decide(row, cfg, now, *, event=False, check=None):
+def decide(row, cfg, now, *, event=False, check=None, handoff=False):
     """Re-evaluate after a predicate: cancellation wins, then a due appointment."""
     if check and check[0] == 'stopped':
         return Plan('stopped')
@@ -136,7 +137,7 @@ def decide(row, cfg, now, *, event=False, check=None):
         return Plan('idle')
     if now >= row['due']:
         trigger = '预约唤醒' if row['early'] else '定时唤醒'
-        if cfg.get('handoff'):
+        if handoff:
             trigger = '交接唤醒'
         return Plan('wake', trigger + ('，订阅也有变化' if event else ''))
     if event:
@@ -147,4 +148,4 @@ def decide(row, cfg, now, *, event=False, check=None):
     if not reason:
         return Plan('idle')
     trigger = '脚本唤醒 · ' + json.dumps(reason, ensure_ascii=False)
-    return Plan('wake', trigger, reminders)
+    return Plan('wake', trigger, reminders, from_check=True)

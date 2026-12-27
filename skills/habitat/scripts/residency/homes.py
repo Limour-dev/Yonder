@@ -1,16 +1,15 @@
 """The host provides bin/ and manages resident/ without opening other belongings."""
-from contextlib import closing, nullcontext
+from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
 import shlex
-import sqlite3
 import sys
 from tempfile import NamedTemporaryFile
 import time
 
 from ..backends import MODES
-from . import clock, delivery, harness, life, settings
+from . import clock, delivery, harness, settings, store
 
 
 def commands(subs):
@@ -93,6 +92,7 @@ def run(args):
         except FileExistsError:
             raise ValueError('name already taken; do not overwrite or adopt an existing home') from None
         (home / 'resident').mkdir(mode=0o700)
+        store.create(home / 'resident')
         install(home)
         print(home)
         return 0
@@ -130,13 +130,10 @@ def visit(paths, args):
     with (clock.lock(root) if args.mode == 'prompt' else nullcontext(True)) as acquired:
         if not acquired:
             raise ValueError('busy')
-        database = root / 'clock.db'
-        if database.exists():
-            settings.private(database)
-            with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
-                if life.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
-                    print('quiet')
-                    return 1
+        with store.open_home(root, readonly=True) as db:
+            if store.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
+                print('quiet')
+                return 1
         work = args.workspace if args.workspace is not None else destination.directory
         cwd = paths.home if work in (None, str(paths.home)) else settings.workspace(paths, work)
         state, code = destination.visit(cwd, message)

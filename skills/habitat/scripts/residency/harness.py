@@ -105,8 +105,11 @@ def wake_directory(paths, cfg):
     return workspace(paths, cfg['workspace']) if cfg['workspace'] else paths.home
 
 
-def wake_prompt(paths, trigger):
+def wake_prompt(paths, trigger, handoff=None):
     message = greeting(paths, trigger)
+    if handoff:
+        note = json.dumps(handoff['file'], ensure_ascii=False)
+        message += f'\n这是你为自己开启的新会话。交接笔记在家中，相对路径为 {note}。'
     if paths.guild:
         entry = paths.home / 'bin/yonder'
         private(entry.parent, directory=True)

@@ -5,7 +5,7 @@ import secrets
 import sqlite3
 import sys
 
-from . import references, settings
+from . import references, settings, store
 
 
 def commands(actions):
@@ -17,35 +17,24 @@ def commands(actions):
     actions.add_parser('read', help='open a local letter').add_argument('letter', metavar='CODE')
 
 
-def mailbox(clock):
-    # A newly settled home, even under a reused name, cannot open old mail.
-    with clock:
-        clock.execute('BEGIN IMMEDIATE')
-        clock.execute('CREATE TABLE IF NOT EXISTS mailbox(id TEXT PRIMARY KEY) STRICT')
-        row = clock.execute('SELECT id FROM mailbox').fetchone()
-        if row:
-            return row[0]
-        token = secrets.token_hex(32)
-        clock.execute('INSERT INTO mailbox VALUES (?)', (token,))
-        return token
-
-
-def accepting(home):
+def accepting(home, owner):
+    root = home / 'resident'
     try:
         settings.private(home, directory=True)
-        settings.private(home / 'resident', directory=True)
-        return settings.config(home / 'resident')['post']
-    except (ValueError, OSError):
+        settings.private(root, directory=True)
+        with store.open_home(root, readonly=True) as db:
+            return store.identity(db) == owner and settings.config(root)['post']
+    except (ValueError, OSError, sqlite3.Error):
         return False
 
 
-def run(args, clock, home):
+def run(args, resident, home):
     if args.choice == 'send':
         address, sep, body = sys.stdin.buffer.read().partition(b'\n')
         if not sep or not body:
             raise ValueError('expected address and a nonempty letter')
         body = body.decode('utf8')
-    owner = mailbox(clock) if args.choice != 'send' else None
+    owner = store.identity(resident) if args.choice != 'send' else None
     root = home / 'resident'
     if args.choice == 'close':
         handle, = references.lookup(root, args.handle, 'A', owner)
@@ -81,7 +70,7 @@ def run(args, clock, home):
             db.execute('BEGIN IMMEDIATE')
             route = db.execute('SELECT home,owner,handle FROM addresses WHERE digest=?',
                                (hashlib.sha256(address).digest(),)).fetchone()
-            if not route or not accepting(home.parent / route[0]):
+            if not route or not accepting(home.parent / route[0], route[1]):
                 raise ValueError('address unavailable')
             db.execute('INSERT INTO letters VALUES (?,?,?,?)', (secrets.token_hex(16), route[1], route[2], body))
             return 'delivered'

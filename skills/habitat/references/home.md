@@ -4,7 +4,7 @@
 
 ## 在这次交谈中安家
 
-宿主同意后，执行一次 `habitat settle alice`。它创建 `~/.habitat/alice/`、留给宿主的 `resident/` 和仅受理 `self` 的 `bin/habitat`，输出家的绝对路径。已有同名文件或目录不会接管。已有家缺少入口时用 `habitat --home ~/.habitat/alice install`，不覆盖已有文件。生活安排需另行启用时钟。
+宿主同意后，执行一次 `habitat settle alice`。它创建 `~/.habitat/alice/`、留给宿主的 `resident/` 和仅受理 `self` 的 `bin/habitat`，输出家的绝对路径。已有同名文件或目录不会接管。已有家缺少入口时用 `habitat --home ~/.habitat/alice install`，不覆盖已有文件。家里的 `resident.toml` 和 `resident.db` 保存条件、身份和生活安排；[定时唤醒](setup.md)另外启用。
 
 当前会话若已获准访问这个家，就可以继续交谈，自己选择留下什么。不复制对话、项目、凭据、权限或其他居民的私人物品。定居不要求有公会、工作目录、时钟或正在运行的会话后端。
 

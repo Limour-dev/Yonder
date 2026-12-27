@@ -46,7 +46,7 @@ class PiWeb:
 
     def _request(self, path, payload=None, *, limit=65536):
         body = None if payload is None else json.dumps(payload).encode('utf8')
-        with closing(HTTPConnection('127.0.0.1', int(self.target), timeout=2 if body is None else None)) as web:
+        with closing(HTTPConnection('127.0.0.1', int(self.target), timeout=2 if body is None else 30)) as web:
             web.request('GET' if body is None else 'POST', path, body, self.auth)
             response = web.getresponse()
             expected = response.length
@@ -144,9 +144,13 @@ class PiWeb:
     def wait(self, session_id):
         # Only this session's active -> idle transition counts, including subagents.
         started = False
+        deadline = time.monotonic() + 10
         while True:
             if session_id in self._activity():
                 started = True
             elif started:
                 return
+            elif time.monotonic() >= deadline:
+                # A short turn may have ended between polls. Never infer success or retry.
+                raise ValueError('pi-web activity not observed')
             time.sleep(0.5)

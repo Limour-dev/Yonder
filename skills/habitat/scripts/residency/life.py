@@ -6,8 +6,11 @@ from pathlib import PurePosixPath
 import re
 import sys
 import time
+from types import MappingProxyType
+from typing import NamedTuple
 
-from . import clock, policy, post, settings
+from . import clock, delivery, policy, post, settings
+from .store import get, put
 
 
 def duration(value):
@@ -44,8 +47,8 @@ def commands(subs):
     handoff.add_argument('model', nargs='?', help='one of handoff_models in conditions')
     handoff.add_argument('file', nargs='?', help='note path relative to your home; Habitat never opens it')
     handoff.add_argument('--cancel', action='store_true', help='withdraw a pending handoff')
-    plan = actions.add_parser('plan', help='change only the specified choices; no arguments restores host defaults',
-                              allow_abbrev=False)
+    plan = actions.add_parser('plan', help='show plans or change only the specified choices', allow_abbrev=False)
+    plan.add_argument('--reset', action='store_true', help='restore host defaults; use alone')
     rhythm = plan.add_mutually_exclusive_group()
     rhythm.add_argument('--every', type=duration, metavar='2d|host', help='regular interval or the host interval')
     rhythm.add_argument('--sleep', action='store_true', help='stop regular starts; keep appointments and signals')
@@ -56,21 +59,20 @@ def commands(subs):
     post.commands(actions)
 
 
-def get(db, key, default=None):
-    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='choices'").fetchone():
-        row = db.execute('SELECT value FROM choices WHERE name=?', (key,)).fetchone()
-        if row:
-            return json.loads(row[0])
-    return default
+class Choices(NamedTuple):
+    plan: dict
+    project: dict | None
+    handoff: dict | None
 
 
-def put(db, key, value):
-    db.execute('CREATE TABLE IF NOT EXISTS choices(name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT')
-    db.execute('INSERT OR REPLACE INTO choices VALUES (?,?)', (key, json.dumps(value)))
+class Intent(NamedTuple):
+    row: dict | None
+    settings: MappingProxyType
+    handoff: dict | None
 
 
 def choices(db):
-    return get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff')
+    return Choices(get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff'))
 
 
 def signals(cfg):
@@ -88,11 +90,9 @@ def destination(cfg, project):
     return None
 
 
-def effective(row, cfg, selected):
+def effective(row, host, selected):
     plan, project, handoff = selected
-    if not plan and project is None and not handoff:
-        return row, cfg
-    cfg = dict(cfg, quiet_until=plan.get('quiet_until', 0))
+    cfg = dict(host, quiet_until=plan.get('quiet_until', 0))
     if project is not None:
         cfg['workspace'] = cfg['projects'].get(destination(cfg, project), '')
     if plan:
@@ -100,21 +100,26 @@ def effective(row, cfg, selected):
             cfg['wake_check'] = []
         if plan['every']:
             cfg['interval'] = plan['every']
-        if plan['at']:
+        if row and plan['at']:
             row = dict(row, due=plan['at'], early=1)
-        elif plan['sleep']:
+        elif row and plan['sleep']:
             row = dict(row, due=policy.NEVER, early=0)
     # A new grant with the same name must not redirect a pending handoff.
     if (handoff and handoff['model'] in cfg['handoff_models']
             and handoff['profile'] == cfg['models'][handoff['model']]):
-        cfg.update(wake_session=None, wake_mode='prompt', wake_model=handoff['model'], handoff=handoff)
-        row = dict(row, due=handoff['at'], early=1)
-    return row, cfg
+        cfg.update(wake_session=None, wake_mode='prompt', wake_model=handoff['model'])
+        if row:
+            row = dict(row, due=handoff['at'], early=1)
+    else:
+        handoff = None
+    return Intent(row, MappingProxyType(cfg), handoff)
 
 
-def consume(db, selected, cfg, now):
-    plan, _, _ = selected
-    if cfg.get('handoff'):
+def consume(db, selected, intent, now, signal):
+    plan = selected.plan
+    if signal or get(db, 'last_signal'):
+        put(db, 'last_signal', signal)
+    if intent.handoff:
         put(db, 'handoff', None)
     if plan.get('at') and plan['at'] <= now:
         put(db, 'plan', dict(plan, at=None))
@@ -129,12 +134,13 @@ def timing(row, cfg, now):
 
 def conditions(db, cfg):
     selected = choices(db)
-    row, current = effective(clock.state(db), cfg, selected)
+    row = clock.state(db) if clock.installed(db) else None
+    row, current, active_handoff = effective(row, cfg, selected)
     now = int(time.time())
     plan, project, handoff = selected
     pending = None
     if handoff:
-        pending = dict(model=handoff['model'], file=handoff['file'], active=bool(current.get('handoff')))
+        pending = dict(model=handoff['model'], file=handoff['file'], active=bool(active_handoff))
     active = [name for name in signals(cfg) if interested(plan, cfg, name)]
     if not plan and cfg['wake_check']:
         active.append('check')
@@ -143,7 +149,8 @@ def conditions(db, cfg):
                 handoff_models=cfg['handoff_models'], handoff=pending,
                 projects=list(cfg['projects']), project=destination(cfg, project),
                 signals=list(signals(cfg)), plan=dict(plan, on=active), last_signal=get(db, 'last_signal'),
-                host_interval=cfg['interval'], paused=bool(row['paused']), now=now, **timing(row, current, now))
+                host_interval=cfg['interval'], now=now,
+                **(dict(paused=bool(row['paused']), **timing(row, current, now)) if row else {'clock': None}))
 
 
 def queue_handoff(db, cfg, args):
@@ -161,6 +168,15 @@ def queue_handoff(db, cfg, args):
     put(db, 'handoff', dict(model=args.model, profile=cfg['models'][args.model], file=str(path), at=int(time.time())))
 
 
+def plan_changes(args):
+    return bool(args.on or args.off or args.sleep or args.after is not None or args.every is not None
+                or args.quiet_until is not None)
+
+
+def viewing(args):
+    return args.choice == 'conditions' or (args.choice == 'plan' and not args.reset and not plan_changes(args))
+
+
 def schedule(db, cfg, args):
     now = int(time.time())
     if args.quiet_until is not None and not 0 <= args.quiet_until < policy.NEVER:
@@ -168,9 +184,11 @@ def schedule(db, cfg, args):
     for seconds, clear in ((args.after, 'cancel'), (args.every, 'host')):
         if seconds not in (None, clear) and not (isinstance(seconds, int) and 1 <= seconds < policy.NEVER - now):
             raise ValueError('expected a positive delay')
-    if not (args.on or args.off or args.sleep or args.after or args.every or args.quiet_until is not None):
+    if args.reset:
+        if plan_changes(args):
+            raise ValueError('use --reset alone')
         put(db, 'plan', {})
-        db.execute('UPDATE clock SET due=started+?, early=0', (cfg['interval'],))
+        clock.reschedule(db, now, cfg['interval'], reset=True)
         return
 
     offered = signals(cfg)
@@ -194,7 +212,7 @@ def schedule(db, cfg, args):
     if args.every is not None:
         interval = None if args.every == 'host' else args.every
         plan.update(sleep=False, every=interval)
-        db.execute('UPDATE clock SET due=?, early=0', (now + (interval or cfg['interval']),))
+        clock.reschedule(db, now, interval or cfg['interval'])
     put(db, 'plan', plan)
 
 
@@ -203,8 +221,10 @@ def run(args, paths, db, cfg):
         raise ValueError('select a resident with --home')
     if args.action == 'request':
         result = get(db, 'request')
-    elif args.choice == 'conditions':
-        result = conditions(db, cfg)
+    elif viewing(args):
+        with db:
+            db.execute('BEGIN')
+            result = conditions(db, cfg)
     elif args.choice == 'request':
         note = sys.stdin.buffer.read().decode('utf8')
         with db:
@@ -226,6 +246,10 @@ def run(args, paths, db, cfg):
                     put(db, 'project', dict(name=args.name, path=path))
                 else:
                     put(db, 'project', {})
+                # A one-shot handoff must not hide a conflict with the regular session.
+                if cfg['wake_session']:
+                    regular = choices(db)._replace(handoff=None)
+                    delivery.wake_route(paths, effective(None, cfg, regular).settings)
             result = conditions(db, cfg)
     else:
         if not paths.named or not cfg['post']:
