@@ -25,9 +25,10 @@ def preflight(backend, sid, mode, cwd):
     return 'ready' if item.status == required else 'busy'
 
 
-def main(action, name, target, mode):
+def main(action):
     payload = json.load(sys.stdin.buffer)
     config_dir = Path(payload['config_dir'])
+    name, target, mode = payload['name'], payload['target'], payload['mode']
     sid, message = payload['session'], payload['message']
     model = Model(**payload['model']) if payload['model'] else None
     backend = BACKENDS[name](config_dir)
@@ -43,7 +44,8 @@ def main(action, name, target, mode):
         raise ValueError('invalid delivery action')
     cwd = Path.cwd()
     try:
-        state = preflight(backend, sid, mode, cwd)
+        state = ('unknown' if sid is not None and payload['directory'] != str(cwd)
+                 else preflight(backend, sid, mode, cwd))
     except Exception:
         state = 'unknown'
     if action == 'probe':
@@ -65,7 +67,7 @@ def main(action, name, target, mode):
         if backend.wait(sid) is not None:
             raise ValueError('unexpected wait result')
     else:
-        print('accepted')
+        print(json.dumps({'accepted': sid}))
 
 
 if __name__ == '__main__':

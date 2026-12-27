@@ -6,7 +6,7 @@
 
 | 接口 | 约定 |
 |---|---|
-| `Backend(config_dir: Path)` | 只校验本地文件，不联网。`target` 是可放入命令行的非秘密字符串，实例变化时它也要变。 |
+| `Backend(config_dir: Path)` | 只校验本地文件，不联网。`target` 是非秘密字符串，实例变化时它也要变。CLI 把后端名、`target`、会话 ID 和原目录一起编为短码；后端仍只处理自己的 ID。 |
 | `probe()` | 只读检查实例与认证，返回 `ready`、`busy` 或 `unknown`。不调用模型。不因别的会话运行就拒绝投递。 |
 | `list_sessions()`、`get_session(id)` | 返回 `Session` 列表或准确的一项。只提供 ID、目录、状态、可选标题和修改时间。不存在或无法确认就报错。 |
 | `create(cwd, message, *, model=None)` | 在指定绝对目录新开会话，确认接收后返回 ID。`model` 为 `Model(provider, id, thinking)` 或 `None`。无法满足指定模型时应报错，不退回默认。 |

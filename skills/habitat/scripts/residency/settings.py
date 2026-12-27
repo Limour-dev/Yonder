@@ -7,7 +7,7 @@ import sys
 import tomllib
 from typing import NamedTuple
 
-from ..backends import check_route
+from ..backends import MODES
 from . import policy
 
 
@@ -34,7 +34,7 @@ CONFIG = '''format = 3
 owner = {owner}
 workspace = {workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
-# wake_session = "SESSION_ID"
+# wake_session = "⟬T1⟭"  # copy the code from habitat sessions
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
 # For new sessions only; define [models.daily] etc. at the end (references/resident.md).
 # wake_model = "daily"
@@ -138,6 +138,20 @@ def validate_models(cfg):
         raise ValueError('expected handoff_models to list named models')
     if offered and cfg['owner'] != 'standalone':
         raise ValueError('handoff requires a resident home')
+
+
+def reference_number(code, kind):
+    match = isinstance(code, str) and re.fullmatch(r'⟬' + kind + r'([1-9][0-9]{0,18})⟭', code)
+    if not match or int(match[1]) >= 2**63:
+        raise ValueError(f'expected a local ⟬{kind}…⟭ code')
+    return int(match[1])
+
+
+def check_route(code, mode):
+    if code is not None:
+        reference_number(code, 'T')
+    if mode not in MODES or (code is None and mode != 'prompt'):
+        raise ValueError('expected prompt, or steer/follow_up with an existing session')
 
 
 def config(root):

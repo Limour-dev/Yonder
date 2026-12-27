@@ -139,7 +139,8 @@ def conditions(db, cfg):
     if not plan and cfg['wake_check']:
         active.append('check')
     return dict(model=cfg['model'], tools=cfg['tools'], access=cfg['access'], post=cfg['post'],
-                wake_model=cfg['wake_model'], handoff_models=cfg['handoff_models'], handoff=pending,
+                wake_session=cfg['wake_session'], wake_model=cfg['wake_model'],
+                handoff_models=cfg['handoff_models'], handoff=pending,
                 projects=list(cfg['projects']), project=destination(cfg, project),
                 signals=list(signals(cfg)), plan=dict(plan, on=active), last_signal=get(db, 'last_signal'),
                 host_interval=cfg['interval'], paused=bool(row['paused']), now=now, **timing(row, current, now))

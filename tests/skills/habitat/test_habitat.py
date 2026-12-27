@@ -110,7 +110,7 @@ class Local:
             target.write_text('move')
             self.assertEqual(run('tick'), b'idle')
             self.assertFalse(turns.exists())
-            self.assertEqual(run('visit', 'Alice', '--workspace', self.project), b'accepted')
+            self.assertEqual(run('visit', 'Alice', '--workspace', self.project), 'accepted ⟬T1⟭'.encode())
             self.assertEqual(run('status'), before)
             self.assertEqual(run('tick'), b'ok')
             self.assertFalse(calls)
@@ -160,18 +160,23 @@ class Local:
             self.assertEqual([r['status'] for r in items], ['idle', 'running', 'awaiting_input', 'subagents'])
             self.assertNotIn('private', str(items))
             self.assertEqual(items[1]['title'], 'Workshop')
-            self.assertEqual(json.loads(run('sessions', '--session', 'active')), [items[1]])
+            idle, active, waiting, child = [r['code'] for r in items]
+            self.assertEqual(idle, '⟬T1⟭')
+            self.assertEqual(set(items[0]), {'code', 'cwd', 'status', 'title', 'modified'})
+            self.assertEqual(json.loads(run('sessions', '--session', active)), [items[1]])
+            web.sessions.reverse()
+            self.assertEqual(json.loads(run('sessions', 'Alice')), items[::-1])
             self.assertFalse(web.received.is_set())
             web.acceptance = {'success': True, 'data': None}
             visit = ('visit', 'Alice', '--session')
-            for sid, mode in [('idle', 'steer'), ('active', 'prompt'), ('input', 'steer'), ('child', 'prompt')]:
+            for sid, mode in [(idle, 'steer'), (active, 'prompt'), (waiting, 'steer'), (child, 'prompt')]:
                 self.assertEqual(run(*visit, sid, '--mode', mode, body=b'test', success=False), b'backend_busy')
-            for sid in ('unknown', '../new', 'new'):
+            for sid in ('idle', '../new', 'new', '⟬T999⟭', '⟬T01⟭', '⟬A1⟭', '⟬T9223372036854775808⟭'):
                 run(*visit, sid, body=b'test', success=False)
-            run(*visit, 'idle', '--workspace', self.project, body=b'test', success=False)
-            run(*visit, 'idle', success=False)
+            run(*visit, idle, '--workspace', self.project, body=b'test', success=False)
+            run(*visit, idle, success=False)
             self.assertFalse(web.received.is_set())
-            self.assertEqual(run(*visit, 'idle', body=b'continue'), b'accepted')
+            self.assertEqual(run(*visit, idle, body=b'continue'), f'accepted {idle}'.encode())
             self.assertEqual(calls[-1][0], '/api/agent/idle')
             self.assertEqual(calls[-1][2], {'type': 'prompt', 'message': 'continue'})
             # An automatic wake may hold the clock while the host steers its session.
@@ -180,22 +185,72 @@ class Local:
                 for mode in ('steer', 'follow_up'):
                     web.received.clear()
                     message = '换个方向\n保留上下文。'
-                    self.assertEqual(run(*visit, 'active', '--mode', mode, body=message.encode()), b'accepted')
+                    self.assertEqual(run(*visit, active, '--mode', mode, body=message.encode()),
+                                     f'accepted {active}'.encode())
                     self.assertEqual(calls[-1][0], '/api/agent/active')
                     self.assertEqual(calls[-1][2], {'type': mode, 'message': message})
             web.received.clear()
             web.acceptance = {'success': True, 'data': {'accepted': False}}
-            run(*visit, 'idle', body=b'once', success=False)
+            run(*visit, idle, body=b'once', success=False)
             self.assertEqual([c[0] for c in calls if len(c) == 3],
                              ['/api/agent/idle', '/api/agent/active', '/api/agent/active', '/api/agent/idle'])
             self.assertEqual(run('status'), before)
 
-    def test_wake_steers_only_matching_session(self):
-        home = self.settle('Alice', 'wake_session="test"\nwake_mode="steer"\n')
+    def test_session_code_pins_route_even_if_another_instance_reuses_the_id(self):
         run = self.cli
-        run('resume')
+        home = self.settle('Alice')
+        root = home / 'resident'
+        with pi_web(root) as (first, original):
+            first.sessions = [dict(id='test', cwd=str(home))]
+            code = run('visit', 'Alice').decode().split()[1]
+            self.assertEqual(json.loads(run('sessions'))[0]['code'], code)
+            config = root / 'resident.toml'
+            config.write_text(config.read_text() + f'wake_session="{code}"\n')
+            run('check')
+            run('resume')
+            first.sessions[0]['cwd'] = str(self.project)
+            run('sessions', '--session', code, success=False)
+            run('visit', 'Alice', '--session', code, body=b'private', success=False)
+            self.assertNotEqual(json.loads(run('sessions'))[0]['code'], code)
+            self.assertEqual([c[0] for c in original if len(c) == 3], ['/api/agent/new'])
+            with pi_web(root) as (second, calls):
+                second.sessions = [dict(id='test', cwd=str(home))]
+                run('check', success=False)
+                run('sessions', '--session', code, success=False)
+                run('visit', 'Alice', '--session', code, body=b'private', success=False)
+                run('tick', success=False)
+                self.assertEqual(json.loads(run('status'))['used'], 0)
+                self.assertFalse(calls)
+                self.assertNotEqual(json.loads(run('sessions'))[0]['code'], code)
+                self.assertFalse(second.received.is_set())
+
+    def test_missing_or_public_book_cannot_reassign_existing_codes(self):
+        home = self.settle('Alice')
+        root = home / 'resident'
+        with pi_web(root) as (web, _):
+            web.sessions = [dict(id='first', cwd=str(home))]
+            code = json.loads(self.cli('sessions'))[0]['code']
+            book = root / 'references/codes.db'
+            self.assertEqual(book.stat().st_mode & 0o777, 0o600)
+            book.chmod(0o644)
+            self.cli('visit', 'Alice', '--session', code, body=b'private', success=False)
+            book.unlink()
+            web.sessions = [dict(id='next', cwd=str(home))]
+            self.cli('sessions', success=False)
+            self.assertFalse(book.exists())
+            self.assertFalse(web.received.is_set())
+
+    def test_wake_steers_only_matching_session(self):
+        home = self.settle('Alice')
+        run = self.cli
         with pi_web(home / 'resident') as (web, calls):
-            web.sessions = [dict(id='test', cwd=str(self.project))]
+            web.sessions = [dict(id='test', cwd=str(home))]
+            code = json.loads(run('sessions'))[0]['code']
+            with (home / 'resident/resident.toml').open('a') as cfg:
+                cfg.write(f'wake_session="{code}"\nwake_mode="steer"\n')
+            self.assertEqual(json.loads(run('self', 'conditions'))['wake_session'], code)
+            run('resume')
+            web.sessions[0]['cwd'] = str(self.project)
             self.assertEqual(run('tick'), b'backend_unknown')
             web.sessions[0]['cwd'] = str(home)
             self.assertEqual(run('tick'), b'backend_busy')
@@ -255,7 +310,7 @@ class Local:
             self.assertEqual(run('tick'), b'idle')
 
     def test_handoff_grant_and_once_only_delivery(self):
-        home = self.settle('Ada', 'wake_session="old"\nwake_mode="steer"\n' + MODELS)
+        home = self.settle('Ada', 'wake_session="⟬T1⟭"\nwake_mode="steer"\n' + MODELS)
         root = home / 'resident'
         run = self.cli
         for model, note in [('daily', 'ok'), ('deep', '/tmp/note'), ('deep', 'resident/key'), ('deep', '../note')]:
@@ -289,7 +344,8 @@ class Local:
         root = home / 'resident'
         config = root / 'resident.toml'
         original = config.read_text()
-        for bad in ['wake_model="unknown"\n' + MODELS, 'wake_model="daily"\nwake_session="existing"\n' + MODELS,
+        for bad in ['wake_model="unknown"\n' + MODELS, 'wake_model="daily"\nwake_session="⟬T1⟭"\n' + MODELS,
+                    'wake_session="existing"\n' + MODELS,
                     'handoff_models=["unknown"]\n', '[models.test]\nprovider="local"\n',
                     '[models.test]\nprovider="local"\nid="test"\nthinking="higher"\n']:
             config.write_text(original.removesuffix(MODELS) + bad)
@@ -297,10 +353,10 @@ class Local:
         config.write_text(original)
         with pi_web(root) as (web, calls):
             run('visit', 'Ada', '--model', 'unknown', success=False)
-            run('visit', 'Ada', '--model', 'daily', '--session', 'old', body=b'hello', success=False)
+            run('visit', 'Ada', '--model', 'daily', '--session', '⟬T1⟭', body=b'hello', success=False)
             self.assertFalse(calls)
             web.acceptance['model'] = {'provider': 'local', 'modelId': 'small'}
-            self.assertEqual(run('visit', 'Ada', '--model', 'daily'), b'accepted')
+            self.assertEqual(run('visit', 'Ada', '--model', 'daily'), 'accepted ⟬T1⟭'.encode())
             self.assertEqual(calls[-1][2]['modelId'], 'small')
 
     def test_independent_plans(self):
@@ -375,6 +431,10 @@ class Local:
             self.home = alice
             item, = json.loads(run('self', 'inbox'))
             self.assertNotIn('snow', str(item))
+            self.assertEqual(item, {'letter': '⟬N3⟭', 'handle': first['handle']})
+            self.assertEqual(first['handle'], '⟬A1⟭')
+            run('self', 'close', item['letter'], success=False)
+            run('self', 'read', '⟬N1⟭', success=False)
             run('self', 'close', first['handle'])
             self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'first snow')
             self.assertEqual(json.loads(run('self', 'addresses')), [other['handle']])
@@ -439,8 +499,8 @@ class Local:
         self.assertEqual(run('residents').decode().splitlines(), ['Bob 🌙', '白桦'])
         with pi_web(private) as (web, calls):
             web.turn = []  # Wait only for acceptance; the visitor continues in the web UI.
-            for where, args in [(self.project, ('--workspace', self.project)), (alice, ())]:
-                self.assertEqual(run('visit', '白桦', *args), b'accepted')
+            for where, args, code in [(self.project, ('--workspace', self.project), '⟬T1⟭'), (alice, (), '⟬T2⟭')]:
+                self.assertEqual(run('visit', '白桦', *args).decode(), f'accepted {code}')
                 _, auth, body = calls[-1]
                 self.assertEqual(auth, 'Basic cGk6dGVzdA==')
                 self.assertEqual(body['cwd'], str(where))
@@ -484,14 +544,15 @@ class Local:
                 self.assertFalse(calls)
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
             web.sessions = [dict(id='manual', cwd=str(home))]
-            self.assertEqual(run('visit', 'Alice', '--session', 'manual', body=b'hello', success=False), b'backend_busy')
+            code = json.loads(run('sessions'))[0]['code']
+            self.assertEqual(run('visit', 'Alice', '--session', code, body=b'hello', success=False), b'backend_busy')
             # An unrelated active session must not prevent creating another.
             web.acceptance = {'success': True}  # Ambiguous; don't resubmit or guess success.
             run('visit', 'Alice', success=False)
             self.assertEqual(sum(c[0] == '/api/agent/new' for c in calls), 1)
         with pi_web(home / 'resident') as (web, calls):
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
-            self.assertEqual(run('visit', 'Alice'), b'accepted')
+            self.assertEqual(run('visit', 'Alice'), 'accepted ⟬T2⟭'.encode())
         self.assertEqual(run('status'), before)
         with pi_web(home / 'resident') as (web, calls):
             run('resume')

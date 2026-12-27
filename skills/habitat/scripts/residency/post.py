@@ -5,16 +5,16 @@ import secrets
 import sqlite3
 import sys
 
-from . import settings
+from . import references, settings
 
 
 def commands(actions):
     actions.add_parser('address', help='issue an independent local address')
-    actions.add_parser('addresses', help='list open handles, not their secrets')
-    actions.add_parser('close', help='close one address').add_argument('handle')
+    actions.add_parser('addresses', help='list open address codes, not their secrets')
+    actions.add_parser('close', help='close one address').add_argument('handle', metavar='CODE')
     actions.add_parser('send', help='stdin: address on its own line, then letter')
     actions.add_parser('inbox', help='list local letters without opening them')
-    actions.add_parser('read', help='open a local letter').add_argument('letter')
+    actions.add_parser('read', help='open a local letter').add_argument('letter', metavar='CODE')
 
 
 def mailbox(clock):
@@ -46,6 +46,11 @@ def run(args, clock, home):
             raise ValueError('expected address and a nonempty letter')
         body = body.decode('utf8')
     owner = mailbox(clock) if args.choice != 'send' else None
+    root = home / 'resident'
+    if args.choice == 'close':
+        handle, = references.lookup(root, args.handle, 'A', owner)
+    if args.choice == 'read':
+        letter, = references.lookup(root, args.letter, 'N', owner)
     path = home.parent.parent / '.habitat-post.db'
     try:
         path.touch(mode=0o600, exist_ok=False)
@@ -61,11 +66,14 @@ def run(args, clock, home):
             handle = secrets.token_hex(8)
             db.execute('INSERT INTO addresses VALUES (?,?,?,?)',
                        (handle, hashlib.sha256(token.encode()).digest(), owner, home.name))
-            return dict(handle=handle, address=token)
+            with references.book(root, writing=True) as book:
+                return dict(handle=references.intern(book, 'A', owner, handle), address=token)
         if args.choice == 'addresses':
-            return [r[0] for r in db.execute('SELECT handle FROM addresses WHERE owner=?', (owner,))]
+            with references.book(root, writing=True) as book:
+                return [references.intern(book, 'A', owner, h) for h, in db.execute(
+                    'SELECT handle FROM addresses WHERE owner=?', (owner,))]
         if args.choice == 'close':
-            if not db.execute('DELETE FROM addresses WHERE owner=? AND handle=?', (owner, args.handle)).rowcount:
+            if not db.execute('DELETE FROM addresses WHERE owner=? AND handle=?', (owner, handle)).rowcount:
                 raise ValueError('no such open address')
             return 'closed'
         if args.choice == 'send':
@@ -78,9 +86,10 @@ def run(args, clock, home):
             db.execute('INSERT INTO letters VALUES (?,?,?,?)', (secrets.token_hex(16), route[1], route[2], body))
             return 'delivered'
         if args.choice == 'inbox':
-            return [dict(letter=i, handle=h) for i, h in db.execute(
-                'SELECT id,handle FROM letters WHERE owner=? ORDER BY rowid', (owner,))]
-        row = db.execute('SELECT body FROM letters WHERE owner=? AND id=?', (owner, args.letter)).fetchone()
+            with references.book(root, writing=True) as book:
+                return [dict(letter=references.intern(book, 'N', owner, i), handle=references.intern(book, 'A', owner, h))
+                        for i, h in db.execute('SELECT id,handle FROM letters WHERE owner=? ORDER BY rowid', (owner,))]
+        row = db.execute('SELECT body FROM letters WHERE owner=? AND id=?', (owner, letter)).fetchone()
         if not row:
             raise ValueError('no such letter')
         return row[0]

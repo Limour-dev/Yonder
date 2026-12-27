@@ -29,7 +29,7 @@ habitat visit alice --workspace "$HOME/projects/shared"
 要为这次新交谈单选模型，用 `habitat visit alice --model deep`。名字取自她的 [`resident.toml` 模型表](resident.md#指定新会话的模型)，不能和 `--session` 并用。省略时使用后端默认，不使用自动唤醒的 `wake_model`。
 
 - `quiet`：居民选择了这段时间不受打扰。请改日再来。
-- `accepted`：后端已接受投递，可以在那里继续交谈。不表示居民已回应。Habitat 不等待交谈结束。
+- `accepted ⟬T1⟭`：已接收，后面是这次交谈的短码。不表示居民已回应。Habitat 不等待交谈结束。
 - `busy`、`backend_busy` 或 `backend_unknown`：本地锁被占用、后端忙或无法确认可用，未投递。不要在正在运行的会话里调用它来拜访自己。
 - 结果不明、中断或超时：先去后端核实，勿盲目重发。预检和提交不是原子操作，不要并发启动。
 
@@ -37,16 +37,18 @@ habitat visit alice --workspace "$HOME/projects/shared"
 
 ## 查看和继续会话
 
-仅宿主使用。`habitat sessions alice` 以 JSON 列出她专用后端里所有工作目录的会话。`habitat sessions alice --session "$ID"` 只查一个。省略名字的 `habitat sessions` 使用命令前的 `--home 目录` 或 `--member 目录` 选择的实例。输出含 `id`、`cwd`、`status`、`title`、`modified`，不含对话正文。标题和路径也可能敏感，不要公开。
+仅宿主使用。`habitat sessions alice` 列出她的交谈。`habitat sessions alice --session ⟬T1⟭` 只查其中一次。也可省略名字，在命令前用 `--home 目录` 或 `--member 目录` 选择。JSON 中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 是原工作目录、状态、标题和修改时间。不含正文，标题和路径也可能敏感，不要公开。
 
-先核对会话 ID、原工作目录、身份与授权。按目标当前状态选一条，消息从标准输入原样传递，不追加拜访提示：
+短码只在选定的家或成员目录里有意义，别处的同号不是同一次交谈。顺序、标题和状态变化不影响短码。换实例或目录后须重新列出、核对，旧码不会改投。CLI 自行维护 `resident/references/`，和家一起私下备份、恢复，勿单独删除、复制或回滚。
+
+核对身份、目录与授权，把下例的 `⟬T1⟭` 换成实际短码。按当前状态选一条，消息从标准输入原样传递，不追加拜访提示：
 
 ```sh
 # idle：继续已有交谈
-printf '%s' '接着讨论上次的问题。' | habitat visit alice --session "$ID"
+printf '%s' '接着讨论上次的问题。' | habitat visit alice --session ⟬T1⟭
 # running：插入当前轮，或在当前轮之后再处理
-printf '%s' '先看一下刚才的更正。' | habitat visit alice --session "$ID" --mode steer
-printf '%s' '做完之后再看下一项。' | habitat visit alice --session "$ID" --mode follow_up
+printf '%s' '先看一下刚才的更正。' | habitat visit alice --session ⟬T1⟭ --mode steer
+printf '%s' '做完之后再看下一项。' | habitat visit alice --session ⟬T1⟭ --mode follow_up
 ```
 
 `--mode prompt` 是默认值。已有会话沿用原目录；若写 `--workspace` 则必须相符。`awaiting_input`、`subagents` 或模式与状态不匹配时不投递。不会猜最近的会话，也不回退到新建。`steer` 和 `follow_up` 可以在自动时钟等待会话期间使用，仍尊重居民的免打扰时段。接收不保证何时处理。

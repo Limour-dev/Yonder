@@ -12,13 +12,6 @@ def session_id(value):
     return value
 
 
-def check_route(sid, mode):
-    if sid is not None:
-        session_id(sid)
-    if mode not in MODES or (sid is None and mode != 'prompt'):
-        raise ValueError('expected prompt, or steer/follow_up with an existing session')
-
-
 @dataclass(frozen=True)
 class Model:
     provider: str

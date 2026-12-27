@@ -17,14 +17,14 @@ def commands(subs):
     subs.add_parser('residents', help='list local residents without opening their belongings')
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
-    sessions = subs.add_parser('sessions', help='show backend session metadata, not messages')
+    sessions = subs.add_parser('sessions', help='list conversation codes and metadata, not messages')
     sessions.add_argument('name', nargs='?', help='omit with --home or --member')
     subs.add_parser('install', help='install bin/habitat for an existing --home')
-    sessions.add_argument('--session', help='show only this session')
+    sessions.add_argument('--session', metavar='CODE', help='show only this conversation')
     visit = subs.add_parser('visit', help='start a conversation or send stdin to a selected session')
     visit.add_argument('name')
     visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
-    visit.add_argument('--session', help='existing session ID; read a message from stdin instead of opening a session')
+    visit.add_argument('--session', metavar='CODE', help='use a code from sessions and read a message from stdin')
     visit.add_argument('--mode', choices=MODES, default='prompt', help='delivery to an existing session')
     visit.add_argument('--model', help='named model from resident.toml for this new session only')
 
@@ -137,11 +137,8 @@ def visit(paths, args):
                 if life.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
                     print('quiet')
                     return 1
-        work = args.workspace
-        if args.session is not None and work is None:
-            item, = destination.sessions()
-            work = item['cwd']
+        work = args.workspace if args.workspace is not None else destination.directory
         cwd = paths.home if work in (None, str(paths.home)) else settings.workspace(paths, work)
-        state = destination.visit(cwd, message)
-    print(state)
+        state, code = destination.visit(cwd, message)
+    print(f'{state} {code}' if code else state)
     return int(state != 'accepted')

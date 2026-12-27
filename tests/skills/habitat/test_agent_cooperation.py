@@ -1,6 +1,7 @@
 """Find a conversation again from guild originals, without carrying the previous prompt."""
 from unittest.mock import patch
 
+from skills.habitat.scripts.residency import delivery
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.transport import TransportError
 from .test_resident import ResidentCase
@@ -33,8 +34,9 @@ class Journey(ResidentCase):
             room = hello['room_id']
             self.cli(b, 'unread', room)
             config = self.config.read_text().replace('minimum = 300', 'minimum = 1')
-            self.config.write_text(config + f'wake_session = "test"\nwake_events = ["room:{room}:message"]\n')
             web.sessions = [dict(id='test', cwd=str(self.work))]
+            code = delivery.select(self.home).sessions()[0]['code']
+            self.config.write_text(config + f'wake_session = "{code}"\nwake_events = ["room:{room}:message"]\n')
             self.subscribe()
             self.set_clock(paused=0, due=1)
             web.running = (200, web.idle | {'runningSessionIds': ['test']})

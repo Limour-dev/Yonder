@@ -2,14 +2,15 @@
 from collections.abc import Callable
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from typing import NamedTuple
 
-from ..backends import SessionBackend, check_route
+from ..backends import SessionBackend, session_id
 from ..backends.pi_web import PiWeb
-from . import harness
-from .settings import SKILL, private
+from . import harness, references
+from .settings import SKILL, check_route, private
 
 # Only installed code. Configuration can name a backend, never import one.
 BACKENDS: dict[str, Callable[[Path], SessionBackend]] = {'pi-web': PiWeb}
@@ -23,22 +24,33 @@ class Destination(NamedTuple):
     name: str
     target: str
     session: str | None
+    directory: str | None
     mode: str
     model: dict | None
 
     def _options(self, action, *, cwd, prompt=None):
-        # Keep messages, session IDs and one-time receipts off the command line.
-        payload = dict(config_dir=str(self.config_dir), session=self.session, model=self.model, message=prompt)
-        return dict(args=[sys.executable, '-I', '-B', WORKER, action, self.name, self.target, self.mode],
+        # Keep routing details, messages and one-time receipts off the command line.
+        payload = dict(self._asdict(), config_dir=str(self.config_dir), message=prompt)
+        return dict(args=[sys.executable, '-I', '-B', WORKER, action],
                     input=json.dumps(payload).encode(), env={}, cwd=cwd)
+
+    def _code(self, db, sid, cwd):
+        return references.intern(db, 'T', self.name, self.target, session_id(sid), str(cwd))
 
     def sessions(self):
         options = self._options('sessions', cwd=self.config_dir)
         try:
             data = subprocess.check_output(**options, stderr=subprocess.DEVNULL, timeout=10)
-            return json.loads(data)
+            items = json.loads(data)
         except (subprocess.SubprocessError, ValueError):
-            raise ValueError('cannot read session metadata; check the backend and session ID') from None
+            raise ValueError('cannot read sessions; check availability and list again') from None
+        with references.book(self.config_dir, writing=True) as db:
+            for item in items:
+                sid = item.pop('id')
+                if self.session is not None and (sid != self.session or item['cwd'] != self.directory):
+                    raise ValueError('session changed; list again')
+                item['code'] = self._code(db, sid, item['cwd'])
+        return items
 
     def probe(self, db, stopping, previous, cwd):
         # Bound even a trickling response without claiming a clock slot.
@@ -60,11 +72,17 @@ class Destination(NamedTuple):
             data = subprocess.check_output(**options, stderr=subprocess.DEVNULL, timeout=10)
         except subprocess.SubprocessError:
             data = None
-        if data == b'accepted\n':
-            return 'accepted'
         if data in _DEFER:
-            return _DEFER[data]
-        raise ValueError('uncertain visit; check the backend before trying again')
+            return _DEFER[data], None
+        try:
+            sid = session_id(json.loads(data)['accepted'])
+        except (ValueError, KeyError, TypeError):
+            raise ValueError('uncertain visit; check before trying again') from None
+        try:
+            with references.book(self.config_dir, writing=True) as db:
+                return 'accepted', self._code(db, sid, cwd)
+        except (ValueError, OSError, sqlite3.Error):
+            raise ValueError('visit accepted; code unavailable, list sessions instead of resending') from None
 
 
 def wake_target(config_dir, cfg):
@@ -90,4 +108,10 @@ def select(config_dir, session=None, mode='prompt', *, model=None):
     target = BACKENDS[name](config_dir).target
     if not isinstance(target, str) or '\0' in target:
         raise ValueError('invalid delivery target')
-    return Destination(config_dir, name, target, session, mode, model)
+    sid = directory = None
+    if session is not None:
+        sid, directory = references.lookup(config_dir, session, 'T', name, target)
+        session_id(sid)
+        if not isinstance(directory, str) or not Path(directory).is_absolute():
+            raise ValueError('invalid session directory')
+    return Destination(config_dir, name, target, sid, directory, mode, model)
