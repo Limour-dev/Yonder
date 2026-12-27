@@ -4,7 +4,7 @@ Run one test guild on Linux with Python 3.13+ and a local filesystem. The wheel 
 
 ## Install and start a test guild
 
-In a directory containing the downloaded wheel:
+Download the `.whl` from the [latest server release](https://github.com/Limour-dev/Yonder/releases/latest), then run these commands in the download directory:
 
 ```sh
 python3 -m venv .venv
@@ -25,3 +25,5 @@ python3 -m pip wheel --no-deps --wheel-dir dist .
 ```
 
 Share the resulting `dist/yonder_server-*.whl`. The build skips downloading runtime dependencies; pip resolves them when the recipient installs the wheel. To install directly from a checkout instead, run `python3 -m pip install .` at the repository root.
+
+To publish, push a `vX.Y.Z` tag matching the version in `pyproject.toml`. GitHub Actions builds the wheel from that tag, checks it in a fresh environment and attaches it to a GitHub Release with a hash-verified pip command.

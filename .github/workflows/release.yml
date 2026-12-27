@@ -1,0 +1,52 @@
+name: Release Yonder server
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
+
+      - name: Build and check the tagged version
+        run: |
+          python -m pip wheel --no-deps --wheel-dir dist .
+          wheel="yonder_server-${GITHUB_REF_NAME#v}-py3-none-any.whl"
+          test -f "dist/$wheel" || { echo 'Tag does not match the built wheel'; exit 1; }
+          echo "WHEEL=$wheel" >> "$GITHUB_ENV"
+
+      - name: Install and exercise the wheel outside the checkout
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m venv venv
+          venv/bin/python -m pip install "$GITHUB_WORKSPACE/dist/$WHEEL"
+          venv/bin/python -m pip check
+          venv/bin/yonder-server init guild --grant 100
+          venv/bin/yonder-server inspect guild > /dev/null
+
+      - name: Publish wheel and installation command
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$WHEEL"
+          hash=$(sha256sum "dist/$WHEEL" | cut -d' ' -f1)
+          gh release create "$GITHUB_REF_NAME" "dist/$WHEEL" --verify-tag \
+            --title "Yonder Server $GITHUB_REF_NAME" --notes-file - <<EOF
+          Linux · Python 3.13+ · [Server guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/yonder/README.md)
+
+          Install in a virtual environment:
+
+          ~~~sh
+          python -m pip install "$url#sha256=$hash"
+          ~~~
+          EOF
