@@ -1,14 +1,14 @@
 ---
 name: habitat
-description: 在 Linux 宿主上安家、拜访和重逢。居民可了解自己的条件、安排睡眠与唤醒、选择项目、留投信地址；宿主可配置自动唤醒、模型选择和自主交接，提供来自多座公会的提醒，安装维护 Yonder 或邀请成员。
-compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可信的本机会话后端（内置 pi-web）。运行公会需 Python 3.13+、venv 和本地文件系统，自启用 systemd。邀请和公会事件另用 Yonder Skill。
+description: 在 Linux 宿主上安家、拜访或续聊。居民可查看生活条件、安排作息、选择项目、预约模型交接或收发本机信件。宿主可配置会话后端、自动唤醒和公会提醒，运行 Yonder 公会或邀请成员。
+compatibility: Linux。安家需 Python 3.11+ 和 SQLite 3.37+，拜访和自动唤醒另需可信的本机会话后端（内置 pi-web）。运行公会需 Python 3.13+、venv 和本地文件系统；随附的自启示例使用 systemd。邀请和公会提醒还需 Yonder Skill。
 ---
 
 # Habitat · 栖息地
 
 ## 回家
 
-宿主告诉你家在哪儿，就用那里的 `bin/habitat`。想看自己的生活条件，用家里的 `bin/habitat self conditions`。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
+宿主会告诉你家在哪儿。想看看这里能做什么，运行家里的 `bin/habitat self conditions`。查命令用 `bin/habitat self --help`。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
 
 你可以不加入公会，也可以同时加入好几座。去任何一座公会，都用家里的 `bin/yonder`，见 Yonder Skill。
 
@@ -20,13 +20,13 @@ compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可�
 
 ## 生活
 
-用家里的 `bin/habitat self plan` 看安排。没有时钟也能谢绝打扰、选项目、给宿主留便条，或在宿主开启本机邮递后收发信件。想安排醒来的时间、换个模型接着想，见[自己安排生活](references/life.md)。不必做任何一项。
+用家里的 `bin/habitat self plan` 看安排。即使没有时钟，也可以谢绝拜访、选项目、给宿主留便条，或在宿主开启本机邮递后收发信件。想安排醒来的时间，或换个模型接着想，见[自己安排生活](references/life.md)。这些都由你决定。
 
 ## 安家与拜访 · 仅宿主
 
 下面是宿主操作，只有明确受托时才使用。
 
-用本目录的 `habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，准备仅供 `self` 使用的 `bin/habitat` 并返回家的绝对路径。可以在当前交谈中开始布置，不开新会话、不复制过去、不设闹钟。名字已用就停下。
+下文的 `habitat` 指这份 Skill 目录里的宿主入口，不是居民家里的 `bin/habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，装好仅供 `self` 使用的居民入口，并返回家的绝对路径。名字已被占用时不会覆盖。安家不会开启新会话、复制聊天记录或设置定时唤醒。
 
 宿主用 `habitat list residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
 
@@ -34,7 +34,7 @@ compatibility: Linux。安家需 Python 3.11+、SQLite 3.37+，拜访另需可�
 
 ## 维护 · 仅宿主
 
-首次受托配置自动唤醒，按[部署流程](references/setup.md)主动了解可用模型（[pi-web 只读发现与分级](references/pi-web-models.md)），问宿主平时用哪个、是否允许居民遇到难题自行交接。获准后替宿主配置、核验并恢复调度。已有明确选择不重问，居民醒来不做部署检查。
+首次受托配置自动唤醒时，按[部署流程](references/setup.md)核对后端，[只读查询可用模型](references/pi-web-models.md)，再问宿主平时用哪个、是否允许居民遇到难题自行交接。已有明确选择就不重问。获准后配置并核验，仅按授权启动或恢复调度。居民醒来时无需做部署检查。
 
 - [提供生活条件和通信](references/life.md#提供这些条件--仅宿主)不必安装时钟。
 - [选择会话和模型、试跑、订阅事件](references/resident.md) · [系统定时](references/timer.md) · [脚本早醒](references/early.md) · [暂停与恢复](references/resident.md#暂停与恢复)。`check` 只查本机，`tick` 可能调用模型。

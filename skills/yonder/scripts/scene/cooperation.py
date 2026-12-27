@@ -95,7 +95,7 @@ def drafts(action, r):
 def spaces(action, r):
     kinds = {'invite': '入组邀请', 'maintain': '维护提名', 'backup': '备用授权'}
     if action in ('spaces', 'space-offers'):
-        yield '我的协作空间' if action == 'spaces' else '等我回应 · 加入后 ID 对在组成员可见；接受维护会清空旧邀请。'
+        yield '我的协作空间' if action == 'spaces' else '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
@@ -105,9 +105,9 @@ def spaces(action, r):
             else:
                 yield f"  空间 {item['space_id']}　{kinds[item['kind']]} accept 或 decline {item['offer_id']}　{when(item['offered_at'])}"
                 if item['kind'] == 'backup':
-                    yield f"  仅可代邀 {item['invitee_id']} 一次，接受不发邀。"
+                    yield f"  仅可代邀 {item['invitee_id']} 一次，接受授权不会立即发出邀请。"
                 if 'expires_at' in item:
-                    yield f"  代邀入组截止 {when(item['expires_at'])}，撤权或换手即失效。"
+                    yield f"  代邀入组截止 {when(item['expires_at'])}，撤销授权或更换维护人后失效。"
     elif action == 'space':
         yield f"公会 {r['guild_id']} · {quote(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])

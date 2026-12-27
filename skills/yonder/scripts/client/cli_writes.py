@@ -229,7 +229,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         if resumed:
             result['resumed'] = True
     elif result.get('error') == 'receipt_lost':
-        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要自动换键补发。')
+        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要换操作号补发。')
     elif result.get('recovery') == 'key_conflict':
         # Never turn a conflicting key into a second independent write.
         return status, result
@@ -242,5 +242,5 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
     else:
         if status == 200:
             status, result = 1, dict(error='invalid_receipt')
-        result['hint'] = 'outcome uncertain; repeat identical command and input in the same member home'
+        result['hint'] = 'outcome uncertain; check the original or receipt first. To resume, use the identical command and input in the same member directory'
     return status, result

@@ -189,12 +189,12 @@ def receipt_fallback(action, result):
 def transport_error(action, connection, reason):
     if action == 'say':
         return dict(error='delivery_unconfirmed', connection=connection, reason=reason,
-                    outcome='unknown', hint='无法确认这句话是否递达，请勿重复插话。')
+                    outcome='unknown', hint='无法确认这句话是否送达，请勿重复插话。')
     hints = {'direct': 'check direct access, DNS and HTTPS_PROXY',
              'proxy': 'check HTTPS_PROXY (HTTP CONNECT), proxy access and NO_PROXY',
              'gateway': 'gateway failure; retry later, do not reset',
              'tls': 'check the guild hostname, certificate and trusted CAs'}
-    retry = '; retry same key/input' if action in COMMAND_WRITES else '; retry with the same arguments'
+    retry = '; verify the write first; resume only with the original member directory, input and operation key' if action in COMMAND_WRITES else '; retry with the same arguments'
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 

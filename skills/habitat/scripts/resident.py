@@ -226,20 +226,20 @@ def run(argv):
         'check': 'validate local files and configuration without contacting the backend',
         'status': 'show clock and usage',
         'pause': 'pause wake-ups and stop local waiting, not the backend itself',
-        'resume': 'allow future wake-ups',
-        'tick': 'check once; defer without charge if the backend is busy or unavailable',
+        'resume': 'allow future wake-ups; does not run tick or restart listeners',
+        'tick': 'check once; may start a paid model session; a failed preflight does not spend a clock slot',
         'listen': 'watch subscribed Yonder events until paused or interrupted (host only)',
         'reset-events': 'while paused, discard listener positions after rechecking originals',
         'recover': 'after stopping orphaned processes, mark an interrupted clock paused',
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'listen':
-            sub.add_argument('--signal', help='host-approved signal in this resident’s home')
+            sub.add_argument('--signal', help='required with --home: name from [signals.NAME]; listens only when the resident opts in')
         if name in ('identity', 'init'):
             sub.add_argument('--port', type=int, help='override the member loopback port')
         if name == 'init':
-            sub.add_argument('--workspace', help='authorized absolute directory; default: home')
-            sub.add_argument('--owner', help='verified guild_id:member_id from habitat identity (Yonder only)')
+            sub.add_argument('--workspace', help='authorized absolute directory; defaults to the resident home with --home, required with --member')
+            sub.add_argument('--owner', help='required only with --member: guild_id:member_id from habitat --member DIR identity')
     args = parser.parse_args(argv)
     os.umask(0o077)
     if os.name != 'posix':

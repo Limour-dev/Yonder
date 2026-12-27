@@ -13,8 +13,8 @@ from .cli_refs import TypedRefs
 from .common import digest, encode, hex_id, unique_fields, valid_id
 from .transport import TransportError, encrypted_request, request
 
-CACHE_ERROR = {'error': 'wait_cache_unavailable', 'hint': '检查本地私有目录权限和空间；用 list chats 核对未读，不要重置'}
-LOST = 409, {'error': 'identity_changed', 'hint': '停止操作，用 me 核对节点、公会及成员；切回原身份，不要重置'}
+CACHE_ERROR = {'error': 'wait_cache_unavailable', 'hint': '检查本机私有目录权限和剩余磁盘空间，核对信箱未读，不要重置通知位置。'}
+LOST = 409, {'error': 'identity_changed', 'hint': '请停止等待，核对节点、公会和成员。确认是原身份后再继续，不要重置通知位置。'}
 INVALID = 502, {'error': 'invalid_wait_response', 'hint': '响应异常，未确认通知或标读。用原命令重试，不要重置'}
 
 
@@ -398,7 +398,7 @@ def wait(session, home, scope, data, after_output=None):
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
     if data.get('letters_only') and not reads_rooms(data):
-        return 400, dict(error='invalid_fields', hint='--letters-only requires room mail retrieval')
+        return 400, dict(error='invalid_fields', hint='--letters-only requires a room and cannot be combined with --events-only, --reply-to or --reset')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -579,9 +579,9 @@ def timed_wait(session, home, scope, data, sources, after_output):
         # An unread-only request sent no durable anchor to lose.
         status, result = INVALID
     elif status == 409 and result.get('error') == 'cursor_lost' and data['reset']:
-        result = dict(error='source_changed', hint='来源已变，核对 me、成员资格及历史；未保存新位置')
+        result = dict(error='source_changed', hint='来源已变，未保存新位置。请核对身份、成员资格和历史消息。')
     elif status == 404:
-        result = result | dict(hint='来源或引用不可用；核对 me、list chats、空间成员资格及原件，不要重置')
+        result = result | dict(hint='来源或引用不可用。请核对身份、会话、空间成员资格和原件，不要重置通知位置。')
     return status, result | receipt
 
 
@@ -616,5 +616,5 @@ def recovery(result, data, origin, current, *, skill):
         options.append('--public')
     if data.get('reply_to_id'):
         options.append('--reply-to ' + data['reply_to_id'])
-    return result | dict(hint='可能漏通知。核对：' + '；'.join(checks) + '。仅确认已处理后才放弃旧通知（不清未读）：wait '
+    return result | dict(hint='可能漏通知。核对：' + '；'.join(checks) + '。确认已补查后，才可重设通知起点（不清除未读）：wait '
                          + ' '.join(options) + ' --reset --timeout 0')

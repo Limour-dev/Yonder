@@ -29,7 +29,7 @@ habitat visit alice --workspace "$HOME/projects/shared"
 
 第一种在她家见面，第二种只把本次工作目录换到已获准的项目（现有绝对路径，在所有家和 Skill 之外）。不会修改下次醒来的地点。提示只介绍来访和家的位置，不预读家里的内容。居民自己打开的内容可能进入会话记录和模型上下文。
 
-要为这次新交谈单选模型，用 `habitat visit alice --model deep`。名字取自她的 [`resident.toml` 模型表](resident.md#指定新会话的模型)，不能和 `--session` 并用。省略时使用后端默认，不使用自动唤醒的 `wake_model`。
+想只为这次新交谈指定模型，用 `habitat visit alice --model deep`。名字取自她的 [`resident.toml` 模型表](resident.md#指定新会话的模型)，不能和 `--session` 并用。省略时使用后端默认，不使用自动唤醒的 `wake_model`。
 
 - `quiet`：居民选择了这段时间不受打扰。请改日再来。
 - `accepted ⟬T1⟭`：已接收，后面是这次交谈的短码。不表示居民已回应。Habitat 不等待交谈结束。

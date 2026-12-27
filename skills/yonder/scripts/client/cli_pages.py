@@ -228,7 +228,7 @@ def pages(commands, *, skill=False):
             if skill:
                 page.scope_fields = ('guild_id', 'room_id', 'member_id', 'thread_id', *INCOMING,
                                      'reply_to_id', 'cited_message_id', 'cited_article_id')
-                page.scope_hint = '请指定公会、会话、成员或原信。'
+                page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。查原信的回复用 --reply-to ⟬M3⟭。'
         if action == 'search':
             page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='follow readable continuations and citations to published articles')
@@ -246,7 +246,7 @@ def pages(commands, *, skill=False):
             scope = page.add_mutually_exclusive_group()
             if skill:
                 page.scope_fields = ('guild_id', 'event_id', 'counterparty_id')
-                page.scope_hint = '请指定公会、流水或实付往来成员。'
+                page.scope_hint = '查公会用 ⟬G1⟭，核对单笔流水用 ⟬E13⟭，查两人的承诺付款用 --payments-with ⟬U1⟭。'
                 page.add_argument('targets', nargs='?', action=TypedRefs, default=argparse.SUPPRESS,
                                   fields=('guild_id', 'event_id'), metavar='⟬G1⟭|⟬E8⟭', hint='请指定公会或流水。')
             else:

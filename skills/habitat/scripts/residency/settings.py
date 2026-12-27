@@ -35,27 +35,28 @@ CONFIG = '''format = 3
 owner = {owner}
 {workspace}
 # Omit to open a new session. Existing sessions must match the effective workspace.
-# wake_session = "⟬T1⟭"  # copy the code from habitat list sessions
+# wake_session = "⟬T1⟭"  # use the code from list sessions for this home
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
 # interruption_limit = 12  # across guilds per five minutes, zero declines passive speech
 # For new sessions only; define [models.daily] etc. at the end (references/resident.md).
 # wake_model = "daily"
-# handoff_models = ["deep"]  # optional one-shot choices for a standalone resident
+# handoff_models = ["deep"]  # each handoff opens a new session; define [models.deep] below
 interval = 3600
 minimum = 300
 # Session timeout in seconds: 0 waits for completion or host cancellation.
 timeout = 0
 # Omit for 86400 // minimum + 30 starts per UTC day (318 at 300 seconds).
 # daily_limit = 318
-# Optional bundled attention check or trusted argv array, run from resident/ without a model.
+# Optional early wake check: trusted argv, run from resident/ without a model (references/early.md).
 # Print false, {{"wake":true,"reason":"public reason"}} or {{"wake":true,"reasons":{{"key":"public reason"}}}}.
-# wake_check = "builtin"
+# wake_check = ["/usr/bin/python3", "-I", "-B", "/absolute/path/to/check.py"]
 # check_timeout = 15
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
-# Optional host-only habitat listen subscriptions; use full IDs. See references/resident.md.
+# Resident homes (--home): add [signals.NAME] tables at the end, then listen --signal NAME.
+# See references/resident.md for the member key, owner, full IDs and resident opt-in.
+# Dedicated --member clocks only: wake_check = "builtin", wake_events and port.
 # wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
-# Optional loopback port override for queries by a dedicated member clock.
 {port}
 '''
 SKILL = Path(__file__).resolve().parents[2]

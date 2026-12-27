@@ -100,7 +100,7 @@ def relations(r):
 def library(action, r):
     yield f"公会 {r['guild_id']} · 图书馆"
     if action == 'search':
-        yield '  你抽出几张书签。' if r['items'] else '  你翻过书目，这页没找到相符的书。'
+        yield '  在架文献' if r['items'] else '  你翻过书目，这页没找到相符的书。'
     for item in r['items'] if action == 'search' else [r]:
         ref = item['article_id']
         yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
@@ -144,7 +144,7 @@ def tenure(days):
 def profile_label(item):
     label = person(item)
     updated = when(item['bio_updated_at']) if item.get('bio_updated_at') else '时间未知'
-    label += f'　成员自述 · 更新于 {updated}，非认证或本次承诺'
+    label += f'　成员自述 · 更新于 {updated}，不代表认证或承诺'
     if item.get('skills'):
         label += '　能力：' + '、'.join(item['skills'])
     return label
@@ -152,13 +152,13 @@ def profile_label(item):
 
 def profiles(action, r):
     if action == 'people':
-        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不覆盖宿主预算。list people {r['guild_id']} --skills 查标签。"
+        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不改变宿主的等待预算。list people {r['guild_id']} --skills 查标签。"
         if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
             for item in r['items']:
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
                 for profile in item.get('profiles', ()):
                     yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
-            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser　填写 publish profile {r['guild_id']} --skill browser"
+            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser　发布或替换整份自述前查 help publish profile"
             return
         for item in r['items']:
             tags = ' · '.join(map(inline, item.get('skills', ())))

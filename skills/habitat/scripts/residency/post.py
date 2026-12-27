@@ -9,12 +9,12 @@ from . import references, settings, store
 
 
 def commands(actions):
-    create = actions.add_parser('create', help='issue an independent local address')
+    create = actions.add_parser('create', help='create a local address shown only once; anyone who has it can send you letters')
     create.add_argument('object', choices=('address',))
     listing = actions.add_parser('list', help='list local letters or open address codes without their secrets')
     listing.add_argument('object', choices=('letters', 'addresses'))
     actions.add_parser('close', help='close one address').add_argument('handle', metavar='CODE')
-    actions.add_parser('send', help='stdin: address on its own line, then letter')
+    actions.add_parser('send', help='stdin: address on its own line, then letter; no sender or reply address is added')
     actions.add_parser('read', help='open a local letter').add_argument('letter', metavar='CODE')
 
 

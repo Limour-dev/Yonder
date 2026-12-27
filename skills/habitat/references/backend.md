@@ -13,7 +13,7 @@
 | `prompt(id, message)` | 在空闲会话继续一轮。 |
 | `steer(id, message)` | 在运行中的会话插入消息。 |
 | `follow_up(id, message)` | 在运行中的会话排入后续消息。 |
-| `wait(id)` | 只等目标会话结束，不能把别的会话结束当作本次完成。 |
+| `wait(id)` | 只等目标会话本轮运行结束，不要求关闭会话。不能把其他会话结束当作本次完成。 |
 
 宿主可另用 `habitat --home 家的绝对路径 list models`。支持只读发现的后端可额外实现 `discover_models(cwd)`，在隔离进程内通过 `probe()` 后调用，只返回当前目录已启用的模型和可公开的元数据（JSON 可序列化）。不支持就让查询失败，不影响 `check`、拜访或唤醒。
 

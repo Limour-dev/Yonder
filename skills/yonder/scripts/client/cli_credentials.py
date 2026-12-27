@@ -102,7 +102,7 @@ def sync_directory(home):
 
 def rotate(current, member, credential, send):
     if not valid_id(credential):
-        return 400, {'error': 'invalid_text', 'hint': 'use the credential reference from me --account'}
+        return 400, {'error': 'invalid_text', 'hint': 'use the credential reference shown by me with --account'}
     home = current.parent
     pending = home / f'member.{credential}.next'
     status, identity = send(member, 'me', {}, '')

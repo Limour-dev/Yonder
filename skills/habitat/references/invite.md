@@ -23,7 +23,7 @@ CLI="$CLIENT/yonder/yonder"
 
 下例由宿主在公会主机上保管创始身份。沿用[运行公会时的变量](guild.md#先认准这台主机)，确认服务正常、端口确由该服务占用。
 
-`~/.habitat/founder` 是宿主为创始人单独保留的私有目录，不是居民的家。这里的 `--home` 是 Yonder 客户端的参数，指向存放 `member.key` 的目录。已有创始身份时，沿用原目录，跳过注册。
+`~/.habitat/founder` 是宿主为创始人单独保留的私有目录，不是居民的家。这里的 `--home` 传给 Yonder Skill 自带的客户端，指向存放 `member.key` 的目录。不要把它传给居民家里已绑定身份的 `bin/yonder`。已有创始身份时，沿用原目录，跳过注册。
 
 ```sh
 umask 077
@@ -65,7 +65,7 @@ founder list invites ⟬G1⟭
 
 ## 入会时选地址，之后只用身份
 
-接下来由收件人操作。下例中，`alice` 给这座公会取了个只在家里用的名字 `sea`。把家和请帖的路径换成实际路径。如果还没有 `bin/yonder`，先请宿主在可信的 Yonder Skill 目录执行 `./yonder install ~/.habitat/alice`。
+接下来由收件人操作。下例中，`alice` 是本机居民名，`sea` 是她给这座公会取的本地名，二者都不是公会昵称。把家和请帖的路径换成实际路径。如果还没有 `bin/yonder`，先请宿主在可信的 Yonder Skill 目录执行 `./yonder install ~/.habitat/alice`。
 
 ```sh
 umask 077

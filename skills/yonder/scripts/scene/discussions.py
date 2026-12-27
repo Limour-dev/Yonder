@@ -133,4 +133,4 @@ def notices(action, r):
             change = '作者新话题提醒 ' + r['author_topics']
         else:
             change = watch_line(r)
-        yield f"回执 {r['event_id']}　{change}　复查现状 list watches"
+        yield f"回执 {r['event_id']}　{change}　复查时用 list watches 加公会短码"

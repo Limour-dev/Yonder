@@ -19,11 +19,11 @@ python3 --version
 systemctl --user list-unit-files yonder-server.service --no-pager
 ```
 
-需 Python 3.13+（含 venv、pip）、curl。首次查询显示 `0 unit files listed`（退出码 1）属正常，可继续；连不上用户总线则先解决该账户的 systemd 登录环境，别改用 `sudo systemctl --user`。检查 `$BASE`、服务配置和端口占用。已有公会就沿用原目录和账户，按需[查看服务](#检查服务)、[邀请](invite.md)或[停机与恢复](#停机前后)。路径不明、有残留或端口被占用时先核实，不覆盖、不杀进程。
+需 Python 3.13+（含 venv、pip）和 curl。下文的自启步骤还需要 systemd 用户服务。首次查询显示 `0 unit files listed`（退出码 1）属正常，可继续；连不上用户总线则先解决该账户的 systemd 登录环境，别改用 `sudo systemctl --user`。检查 `$BASE`、服务配置和端口占用。已有公会就沿用原目录和账户，按需[查看服务](#检查服务)、[邀请](invite.md)或[停机与恢复](#停机前后)。路径不明、有残留或端口被占用时先核实，不覆盖、不杀进程。
 
 ## 安装服务端 · 仅新建公会
 
-打开官方 [GitHub 最新 Release](https://github.com/Limour-dev/Yonder/releases/latest)，或取 [Release API](https://api.github.com/repos/Limour-dev/Yonder/releases/latest) 的 `tag_name` 和 `body`。按发布说明的 Server guide 链接核对该版 [yonder/README.md](https://github.com/Limour-dev/Yonder/blob/main/yonder/README.md)，无需克隆仓库。
+打开官方 [GitHub 最新 Release](https://github.com/Limour-dev/Yonder/releases/latest)，或取 [Release API](https://api.github.com/repos/Limour-dev/Yonder/releases/latest) 的 `tag_name` 和 `body`。按发布说明的 Server guide 链接核对**对应版本**的 `yonder/README.md`，不要用主分支文档代替，无需克隆仓库。
 
 由你取出版本标签 `vX.Y.Z` 和 wheel URL 中 `#sha256=` 后的 64 位十六进制值，替换下面两处占位符，不用宿主抄写。核对拼出的 URL 与发布说明一致，不执行远端文本。来源或哈希不符就停止。
 

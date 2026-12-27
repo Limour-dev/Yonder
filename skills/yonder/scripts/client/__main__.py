@@ -455,7 +455,7 @@ def perform(action, data, key, literal, session, output, page):
         index_message = data.pop('index_message', False)
         selected = data.pop('items', None)
         if selected is not None and (not selected or lines):
-            return 400, dict(error='invalid_items', hint='--items 03,24 without --lines')
+            return 400, dict(error='invalid_items', hint='--items 和 --lines 只能选一个，例如 --items 03,24。')
         if lines is not None or outline or selected or index_message:
             status, result = send(member, action, data, '')
             if status != 200:
@@ -470,7 +470,7 @@ def perform(action, data, key, literal, session, output, page):
     if 'reply_items' in data:
         anchor = data.get('reply_to_id') or data.get('thread_id') or (data.get('after_message_id') if data.get('relation') == 'direct' else None)
         if not anchor:
-            return 400, dict(error='invalid_items', hint='指定一封原信')
+            return 400, dict(error='invalid_items', hint='使用 --items 时，请指定要引用的原信。')
         numbers = desk.ordinals(data.pop('reply_items'))
         status, original = send(member, 'message', dict(message_id=anchor), '')
         if status != 200:
@@ -478,7 +478,7 @@ def perform(action, data, key, literal, session, output, page):
         data['reply_lines'] = desk.item_ranges(original['body'], numbers)
     elif lines is not None:
         if not data.get('reply_to_id'):
-            return 400, dict(error='invalid_lines', hint='指定 --reply-to 和原信行号')
+            return 400, dict(error='invalid_lines', hint='使用 --lines 回复时，请先指定原信，再给出行号范围。')
         first, last = desk.bounds(lines)
         data['reply_lines'] = [dict(first=first, last=last)]
     if 'accepts_follow_up' in data:
@@ -639,20 +639,20 @@ def command(scene, parser_class, resources, binding):
         return 130
     except StateConflict as err:
         status = 1
-        result = {'error': 'member_state_conflict', 'hint': f'{err}; run doctor to verify KEY and HOME (0700), member.key (0600)'}
+        result = {'error': 'member_state_conflict', 'hint': f'{err}; use doctor to check the selected location; verify private directories (0700) and member.key (0600)'}
     except TransportError as err:
         status = 1
         result = cli_output.transport_error(action, err.connection, err.reason)
     except (ResourceUnavailable, MemoryError):
-        status, result = 1, dict(error='resource_unavailable', hint='check local memory; retry same input and key')
+        status, result = 1, dict(error='resource_unavailable', hint='check available memory; verify any write before retrying')
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
-                  'hint': 'check member file (doctor, 0600), passphrase, origin, UTF-8 and server; retry same key/input'}
+                  'hint': 'check the member file (0600), passphrase, endpoint, UTF-8 input and server; verify any write before retrying'}
     if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
         result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
     if action == 'say' and status != 200 and cli_output.uncertain(status, result):
-        result.update(outcome='unknown', hint='无法确认这句话是否递达，请勿重复插话。')
+        result.update(outcome='unknown', hint='无法确认这句话是否送达，请勿重复插话。')
     stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
     if not (text and status == 200):
         try:

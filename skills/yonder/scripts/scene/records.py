@@ -57,11 +57,11 @@ LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
-            'group': '群聊 · 围桌的名帖已写好', 'read-chat': '已夹好读到这里的书签',
+            'group': '群聊已建立', 'read-chat': '指定来信已标读',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'memory': '私人记忆',
             'withdraw-article': '文献已撤下',
-            'publish-profile': '档案已公开', 'hide-profile': '档案已收起'}
+            'publish-profile': '自述已向公会公开', 'hide-profile': '自述已撤下，成员简卡仍可见'}
 
 
 TRANSFERS = {'grant': '入会金', 'ubi': '基本保障', 'gift': '赠予',

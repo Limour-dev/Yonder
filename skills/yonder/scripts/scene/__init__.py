@@ -273,7 +273,7 @@ def lines(action, r):
             if not r.get('account'):
                 return
         else:
-            yield '公会名册　' + person(r)
+            yield '公会身份　' + person(r)
             yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
         yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'grant_g', 'event_id') if k in r})
         if r.get('name_lease'):
@@ -287,7 +287,7 @@ def lines(action, r):
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
-        yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或追加 {r['giftable_g']} G"
+        yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或用于资金承诺 {r['giftable_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
         yield '公会列表 list guilds'
@@ -316,10 +316,10 @@ def lines(action, r):
                 yield passage(r, 'body')
     elif action in ('say', 'quiet'):
         outcome = r['outcome']
-        line = {'wait': '对方正在等候，话已递达。', 'view': '话已递到对方正在看的私聊。',
-                'steer': '已向对方插话，不代表已读。', 'faded': '此刻无法听见，这句话消逝了。',
+        line = {'wait': '对方正在等候，已送达，不代表已读。', 'view': '已送到对方打开的私聊，不代表已读。',
+                'steer': '已向对方插话，不代表已读。', 'faded': '这句话没有送达，也不会补送。想留信请用 send。',
                 'busy': '此刻无法再接受插话。', 'letters': '对方只等来信。',
-                'unknown': '无法确认是否递达，请勿重复插话。', 'ready': '恢复接受插话。',
+                'unknown': '无法确认是否送达，请勿重复插话。', 'ready': '恢复接受插话。',
                 'cooldown': '刚插过话；若没有回应，请稍后再试。',
                 'quiet': '暂时谢绝插话。' if action == 'quiet' else '对方暂时谢绝插话。'}[outcome]
         yield (r['room_id'] + ' · ' if r.get('room_id') else '') + line + (f" 剩余 {r['seconds']} 秒" if r.get('seconds') else '')
@@ -337,7 +337,7 @@ def lines(action, r):
             yield '临时履历，随本轮末信消失。'
     elif action == 'wait':
         if r.get('kind') == 'message':
-            yield '收到来信。'
+            yield '有新消息。'
         timing = f"本次等待 {r['elapsed_ms'] / 1000:g} 秒"
         if r.get('remaining_seconds') is not None:
             timing += f" · 宿主累计 {r['cumulative_ms'] / 1000:g} 秒 · 剩余预算 {r['remaining_seconds']} 秒"
@@ -365,9 +365,9 @@ def lines(action, r):
                 yield '这次没有等到新动静。'
         if r.get('initialized'):
             labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
-            yield '  新建位置：' + '、'.join(labels) + '。'
+            yield '  从现在开始接收通知：' + '、'.join(labels) + '。'
             if r.get('hint'):
-                yield '  从当前起通知，之前的变化请查原件；旧信仍可用 read ⟬R2⟭ --unread 查看。'
+                yield '  之前的变化请查原件。查看旧信时，在会话短码后加 --unread 可只看未读。'
         for event in r['events']:
             if event['kind'] == 'space':
                 yield f"  空间留言　read {event['message_id']} --space {event['space_id']}"
@@ -431,7 +431,7 @@ def lines(action, r):
             yield f'回复全公会 send {mid}'
         else:
             yield f'看谁在场 yonder {code}　回复原处 send {mid}（可能是公屏）'
-        yield f'查直接回复与附引 list messages --citing {mid}'
+        yield f'查直接回复、正文提及和附引 list messages --citing {mid}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):
@@ -456,7 +456,7 @@ def lines(action, r):
                     'revision-updates', 'mark-revision'):
         yield from notices(action, r)
     elif action == 'article-draft':
-        yield f"文献草稿 · 仅来源　--cite {r['cite_id']} --cite-post {r['cite_post_id']}"
+        yield f"另写文献时可用的出处　--cite {r['cite_id']} --cite-post {r['cite_post_id']}"
         yield '未发布。另写标题和正文，重新确认公开权限，查 help publish article。'
     elif action == 'publish-article':
         yield from publication(r)
@@ -523,7 +523,7 @@ def render(action, result, *, detail=False):
             elif any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
                 parts.append('有信件的原回执无法核实，请先与对方核对，不要自动补发。')
             else:
-                parts.append('部分失败；按原顺序原样重试，勿单独重发已确认项。')
+                parts.append('部分操作失败。先核对各项结果。接续时用原成员目录、原地址和原顺序提交整批输入，勿单独重发已确认项。')
         return '\n'.join(parts)
     if action == 'guilds':
         names = result.get('names', {})

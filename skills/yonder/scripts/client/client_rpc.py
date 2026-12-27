@@ -20,7 +20,7 @@ def send(port, origin, public, identity, action, data, key, **options):
     status, result = exchange(*route, action, data, key, **options)
     if action in WRITES and status == 200:
         if not isinstance(result, dict) or 'error' in result or not valid_id(result.get('event_id')):
-            return 1, dict(error='invalid_receipt', hint='outcome uncertain; retry same key and input')
+            return 1, dict(error='invalid_receipt', hint='outcome uncertain; verify the write before retrying with the original operation key and input')
     if ('download-' + action not in PATHS or data.get('preview') or data.get('headers_only')
             or data.get('context_prefetch')):
         return status, result

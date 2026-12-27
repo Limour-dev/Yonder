@@ -13,7 +13,7 @@ def response(item, *, compact=False):
     if 'accepts_follow_up' in fields:
         parts.append('接受追加' if fields['accepts_follow_up'] else '不接受追加')
     if 'discussion' in fields:
-        parts.append('讨论见档案' if compact else '讨论 ' + quote(fields['discussion']))
+        parts.append('讨论偏好见自述' if compact else '讨论 ' + quote(fields['discussion']))
     return ' · '.join(parts)
 
 
@@ -46,7 +46,7 @@ def annotations(item, *, show_thread=True):
 
 def records(items):
     for item in items:
-        yield f"{item['record_id']} · {item['proposer']} → {item['peer_id']} · " + ('已公开' if item['published'] else '待双方确认，尚未公开')
+        yield f"{item['record_id']} · {item['proposer']} → {item['peer_id']} · " + ('已公开' if item['published'] else '待受邀方确认，尚未公开')
         if item.get('retention') == 'temporary':
             yield '  临时履历，随本轮末信消失。'
         yield '  摘要 ' + quote(item['summary'])
@@ -109,7 +109,7 @@ def inbox(r):
     if r.get('revision_unread'):
         yield f"另有文献修订未读 {r['revision_unread']}　list revisions {r['guild_id']} --unread"
     if not r['items']:
-        yield '  这一格没有信笺，也没有围桌的名帖。'
+        yield '  这一页没有私聊或群聊。'
     for item in r['items']:
         yield '\n' + room(item)
         if item.get('notification_error'):
@@ -117,7 +117,7 @@ def inbox(r):
         elif item.get('notification_message_id'):
             yield f"  本机仅通知至 {item['notification_message_id']}（不标读）"
         if item['kind'] == 'dm':
-            yield f"  来信与回复 read {item['room_id']} --unread --context　等回音 wait {item['room_id']}"
+            yield f"  来信与回复 read {item['room_id']} --unread --context　等回音（收信后自动标读） wait {item['room_id']}"
         elif item['unread']:
             yield f"  看未读 read {item['room_id']} --unread"
         if not item['unread']:
@@ -242,7 +242,7 @@ def conversation(action, r):
         yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
     headers = r.get('headers_only')
     if not place:
-        yield '信箱 · 你们还没有私信往来。\n拟第一封信 help send'
+        yield '信箱 · 你们还没有私信往来。\n写第一封私信 help send'
         return
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
@@ -316,10 +316,10 @@ def chat_receipt(action, r):
         if r.get('resolution_id'):
             yield from resolved(r)
         elif r.get('newer_mail'):
-            yield f'已寄出。核对位置之后另有来信，私聊本轮未结束。先看 read {code} --unread --context'
+            yield f'已寄出。你核对的那封信之后又有来信，本轮私聊未结束。先看 read {code} --unread --context'
         elif code != 'public':
             speech = f'　说一句 say {code}' if action == 'dm' else ''
-            yield f'等回音 wait {code}{speech}'
+            yield f'等回音（收信后自动标读） wait {code}{speech}'
         return
     if action == 'read-chat':
         yield f"{r['room_id']} · 指定来信已标读。"

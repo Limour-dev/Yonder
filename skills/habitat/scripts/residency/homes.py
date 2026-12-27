@@ -22,11 +22,11 @@ def commands(subs):
     sessions.add_argument('name', nargs='?', help='omit with --home or --member')
     subs.add_parser('install', help='install bin/habitat for an existing --home')
     sessions.add_argument('--session', metavar='CODE', help='show only this conversation')
-    visit = subs.add_parser('visit', help='start a conversation or send stdin to a selected session')
+    visit = subs.add_parser('visit', help='start a new conversation, or use --session to send a message from stdin; either may incur model charges')
     visit.add_argument('name')
     visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
     visit.add_argument('--session', metavar='CODE', help='use a code from list sessions and read a message from stdin')
-    visit.add_argument('--mode', choices=MODES, default='prompt', help='delivery to an existing session')
+    visit.add_argument('--mode', choices=MODES, default='prompt', help='prompt continues an idle session (default); steer adds a message during a running turn; follow_up queues a message after it')
     visit.add_argument('--model', help='named model from resident.toml for this new session only')
 
 
@@ -122,7 +122,7 @@ def visit(paths, args):
             raise ValueError('choose a model from resident.toml')
     destination = delivery.select(root, args.session, args.mode, model=model)
     if args.session is None:
-        message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
+        message = harness.greeting(paths, '有人来拜访你，想和你聊聊。')
     else:
         message = sys.stdin.buffer.read().decode('utf8')
         if not message.strip():

@@ -42,20 +42,20 @@ def commands(subs):
     actions.add_parser('request', help='replace a private note to the host from stdin; empty withdraws')
     project = actions.add_parser('project', help='choose where to wake; omit the name to return home')
     project.add_argument('name', nargs='?')
-    handoff = actions.add_parser('handoff', help='wake once in a new session with a model and a note left at home',
+    handoff = actions.add_parser('handoff', help='request one new session with an approved model; replaces any pending handoff',
                                  allow_abbrev=False)
     handoff.add_argument('model', nargs='?', help='one of handoff_models in conditions')
     handoff.add_argument('file', nargs='?', help='note path relative to your home; Habitat never opens it')
-    handoff.add_argument('--cancel', action='store_true', help='withdraw a pending handoff')
+    handoff.add_argument('--cancel', action='store_true', help='cancel the pending handoff without deleting the note; use alone')
     plan = actions.add_parser('plan', help='show plans or change only the specified choices', allow_abbrev=False)
-    plan.add_argument('--reset', action='store_true', help='restore host defaults; use alone')
+    plan.add_argument('--reset', action='store_true', help='restore host defaults, clearing the appointment, quiet hours and signal choices; use alone')
     rhythm = plan.add_mutually_exclusive_group()
     rhythm.add_argument('--every', type=duration, metavar='2d|host', help='regular interval or the host interval')
     rhythm.add_argument('--sleep', action='store_true', help='stop regular starts; keep appointments and signals')
     plan.add_argument('--after', type=duration, metavar='8h|cancel', help='one appointment, independent of rhythm')
     plan.add_argument('--on', action='append', default=[], metavar='SIGNAL', help='accept this signal')
     plan.add_argument('--off', action='append', default=[], metavar='SIGNAL', help='decline this signal')
-    plan.add_argument('--quiet-until', type=deadline, metavar='TIME', help='ISO time with zone, Unix seconds, or 0 to end')
+    plan.add_argument('--quiet-until', type=deadline, metavar='TIME', help='pause automatic wake-ups and visits until a time with zone or Unix timestamp; 0 ends quiet hours')
     post.commands(actions)
 
 

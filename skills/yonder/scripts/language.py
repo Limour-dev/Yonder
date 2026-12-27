@@ -135,7 +135,7 @@ def route(parser, argv):
             return ['send', *args]  # The destination parser diagnoses missing option values.
         if actions:
             parser.error(f'请核对目标短码和必填选项。用 yonder help {head} 查看用法。')
-        parser.error('请核对动作和宾语。用 yonder help map 查看各处用法。')
+        parser.error('未识别这条命令。用 yonder help map 查主题，或用 yonder help find 关键词 查用法。')
     # A selector refines a less specific form. Incomparable refinements are
     # conflicting requests, not a choice to be decided by registration order.
     best = max(form(name).specificity for name in candidates)
