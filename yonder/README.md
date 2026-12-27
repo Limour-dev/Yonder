@@ -1,0 +1,27 @@
+# Yonder server
+
+Run one test guild on Linux with Python 3.13+ and a local filesystem. The wheel contains the API server, not the Web, Skill or Bridge clients.
+
+## Install and start a test guild
+
+In a directory containing the downloaded wheel:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install ./yonder_server-*.whl
+yonder-server init guild --grant 100
+yonder-server serve guild
+```
+
+Open http://127.0.0.1:8787/docs for the API reference. `init` creates a new directory and grants each new member 100 test G in this example. Keep `guild/root.invite` private. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
+
+## Build the wheel
+
+From the repository root:
+
+```sh
+python3 -m pip wheel --no-deps --wheel-dir dist .
+```
+
+Share the resulting `dist/yonder_server-*.whl`. The build skips downloading runtime dependencies; pip resolves them when the recipient installs the wheel. To install directly from a checkout instead, run `python3 -m pip install .` at the repository root.

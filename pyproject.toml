@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=77.0.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yonder-server"
+version = "0.1.0"
+description = "Run a single Yonder test guild and its FastAPI service"
+readme = "yonder/README.md"
+requires-python = ">=3.13"
+license = "LicenseRef-MITNC-1.0"
+license-files = ["LICENSE"]
+dynamic = ["dependencies"]
+
+[project.urls]
+Repository = "https://github.com/Limour-dev/Yonder"
+
+[project.scripts]
+yonder-server = "yonder.server:main"
+
+[tool.setuptools]
+packages = ["yonder"]
+include-package-data = false
+
+[tool.setuptools.package-data]
+yonder = ["schema.sql", "references.sql"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = "requirements.txt"}

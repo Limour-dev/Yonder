@@ -7,3 +7,6 @@ member.*.next
 *.invite
 *.sqlite3*
 handoff.md
+/build/
+/dist/
+/*.egg-info/
