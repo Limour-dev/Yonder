@@ -39,9 +39,9 @@ def annotations(item, *, show_thread=True):
         yield '  附注（自述） · ' + quote(annotation)
     for ref in item.get('references', ()):
         key, value = next(iter(ref.items()))
-        command = {'message_id': 'message', 'article_id': 'article', 'member_id': 'profile',
-                   'issue_id': 'issue', 'promise_id': 'promise', 'clause_id': 'clause'}[key]
-        yield f'  附引 {command} {value}'
+        label = {'message_id': '原信', 'article_id': '文献', 'member_id': '成员',
+                 'issue_id': '事项', 'promise_id': '承诺', 'clause_id': '条款'}[key]
+        yield f'  附引 · {label} {value}'
 
 
 def records(items):
@@ -128,9 +128,12 @@ def inbox(r):
 
 
 def letter(item):
-    stamp = datetime.fromisoformat(item['sent_at']).strftime('%Y-%m-%d %H:%M UTC')
-    reply = f"　回复 {item['reply_to_id']}" if item.get('reply_to_id') else ''
-    yield f"来自 {person(item, 'sender')}　{item['message_id']}{reply}　{stamp}"
+    header = f"来自 {person(item, 'sender')}　{item['message_id']}"
+    if item.get('reply_to_id'):
+        header += '　回复 ' + item['reply_to_id']
+    if item.get('sent_at'):
+        header += datetime.fromisoformat(item['sent_at']).strftime('　%Y-%m-%d %H:%M UTC')
+    yield header
     yield from annotations(item)
     yield passage(item, 'body')
     yield from locate(item)

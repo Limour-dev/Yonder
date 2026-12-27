@@ -41,12 +41,18 @@ class Waiting(SerialClientCase):
                 _, snapshot = WaitSession(None, None).read({}, 0, action='snapshot')
             for reply in (desk, snapshot):
                 text = '\n'.join(initial_mail(reply['context']))
-                self.assertIn('message ' + mid, text)
+                self.assertIn('yonder ' + mid, text)
                 self.assertNotIn(ref['source'], text)
+        context['items'][0].update(sender='⟬U1⟭', body='Which peak?', references=[dict(issue_id='⟬I4⟭')])
+        text = '\n'.join(initial_mail(context))
+        self.assertIn('来自 ⟬U1⟭', text)
+        self.assertIn('附引 · 事项 ⟬I4⟭', text)
+        self.assertIn('Which peak?', text)
         context['items'][0].update(sender=self.B, body='\n' * 3000)
         text = '\n'.join(initial_mail(context))
-        self.assertIn('message ' + mid, text)
+        self.assertIn('yonder ' + mid, text)
         self.assertNotIn('│', text)
+        self.assertNotIn('⟬I4⟭', text)
 
     def test_foreground_hint_is_released_even_on_interruption(self):
         home = self.root / 'B'

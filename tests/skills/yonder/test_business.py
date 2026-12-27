@@ -44,15 +44,15 @@ class Business(SkillCase):
         with patch.dict(os.environ, HOME=str(self.root / 'other-device')):
             text = self.view('message', sent['message_id'])
             self.assertNotIn('\0', text)
-            refs = re.findall(r'附引 (issue|promise|clause) (⟬\w+⟭)', text)
-            self.assertEqual([cmd for cmd, _ in refs], ['issue', 'promise', 'clause'])
+            refs = re.findall(r'附引 · (事项|承诺|条款) (⟬\w+⟭)', text)
+            self.assertEqual([label for label, _ in refs], ['事项', '承诺', '条款'])
             codes = [code for _, code in refs]
             self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], codes[0])
             self.assertNotEqual(codes, [issue, promise, clause])
             self.assertEqual(self.cli('B', 'resolve', *codes)['refs'], originals)
-            self.assertIn('Compare methods', self.view(*refs[0]))
-            self.assertIn(codes[0], self.view(*refs[1]))
-            self.assertIn('Read {work}', self.view(*refs[2]))
+            self.assertIn('Compare methods', self.view(codes[0]))
+            self.assertIn(codes[0], self.view(codes[1]))
+            self.assertIn('Read {work}', self.view(codes[2]))
 
     def test_board_to_receipt_using_only_displayed_references(self):
         def code(kind, text):
@@ -215,6 +215,7 @@ class Business(SkillCase):
         self.assertIn(f'send {mid}', letter)
         self.assertNotIn('later', letter)
         sender = re.search(r'⟬U\d+⟭', letter)[0]
+        self.assertIn(f'messages {sender}', letter)
         # Even a single failed original is a per-item read result on stdout.
         profile = self.skill_command('--home', self.home, '--port', self.port, sender)
         self.assertEqual(profile.returncode, 1)

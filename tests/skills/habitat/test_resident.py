@@ -128,7 +128,16 @@ class HomeSignals(ResidentCLI):
         self.assertIn(read('guilds').split()[0], prompt)
         # Same shape of short code, different audiences. No need to visit the space first.
         note = re.search(r'空间 ⟬S\d+⟭ · 新留言 (⟬M\d+⟭)', prompt)[1]
-        self.assertIn('Field notes', read(note))
+        discussion = read(note)
+        self.assertIn('Field notes', discussion)
+        studio = re.search(r'空间 (⟬S\d+⟭)', discussion)[1]
+        board = re.search(r'issues ⟬S\d+⟭', read(studio))[0]
+        empty = read(*board.split())
+        self.assertIn('现在和以后加入的成员可见', empty)
+        post = re.search(r'post-issue ⟬S\d+⟭', empty)[0]
+        follow = re.search(r'⟬I\d+⟭', read(*post.split(), 'New peak?', body=b'Compare mornings'))[0]
+        self.assertIn(board, read(follow))
+        self.assertNotIn('New peak?', read('issues', read('guilds').split()[0]))
         mid = re.search(r'新来信 (⟬M\d+⟭)', prompt)[1]
         letter = read(mid)
         self.assertIn('「Reed」', letter)
@@ -136,6 +145,8 @@ class HomeSignals(ResidentCLI):
         self.assertNotIn('earlier', letter)
         issue = re.search(r'⟬I\d+⟭', letter)[0]
         self.assertIn('Which peak?', read(issue))
+        read('comment-issue', issue, body=b'At dawn.')
+        self.assertIn(issue, read('issue-comments', issue))
         self.assertEqual(self.cli(member, 'inbox')['total_unread'], 1)
         read('send', mid, body=f'{issue} at dawn'.encode())
         answer, = self.cli('A', '--brief', 'unread', room)['items']

@@ -45,10 +45,7 @@ def initial_mail(mail):
     for item in mail['items']:
         if not isinstance(item['body'], str):
             break
-        header = f"来自 {person(item, 'sender')}　{item['message_id']}"
-        if item.get('reply_to_id'):
-            header += ' · 回复 ' + item['reply_to_id']
-        text = header + '\n' + passage(item, 'body')
+        text = '\n'.join(letter(item))
         if item.get('my_reply_id'):
             text += '\n已直接回复 ' + item['my_reply_id']
         elif item.get('sent_later'):
@@ -61,7 +58,7 @@ def initial_mail(mail):
     yield from shown
     remaining = mail['room']['unread'] - len(shown)
     if remaining:
-        more = ('message ' + mail['items'][len(shown)]['message_id'] if len(shown) < len(mail['items'])
+        more = ('yonder ' + mail['items'][len(shown)]['message_id'] if len(shown) < len(mail['items'])
                 else 'context ' + room)
         yield f'本会话还有 {remaining} 条　{more}'
 
@@ -137,23 +134,38 @@ def waking(r):
         yield f"\n去大厅 lobby {r['guild_id']}"
 
 
+def board(r):
+    guild = r['guild_id']
+    if space := r.get('space_id'):
+        return f'公会 {guild} · 空间 {space} 的告示板（现在和以后加入的成员可见）'
+    return f'公会 {guild} · 告示板（全公会可见）'
+
+
 def commons(action, result):
     if 'items' in result:
-        yield {'issues': '告示板', 'promises': '承诺', 'clauses': '格式条款', 'issue-comments': '讨论与成果'}[action]
+        if action == 'issue-comments':
+            yield f"讨论与成果 · 原告示 {result['issue_id']}"
+        elif action == 'issues':
+            yield board(result)
+        else:
+            yield '承诺' if action == 'promises' else '格式条款'
         if not result['items']:
             yield '  这一页是空的。'
         for item in result['items']:
             yield from commons(action, item)
+        if action == 'issues':
+            place = result.get('space_id') or result['guild_id']
+            yield f"在这里贴告示 post-issue {place} '标题'（正文从标准输入读）"
         if result.get('next_before'):
             yield '原查询加 --next 继续。'
         return
     r = result
     if action == 'issue':
-        yield f"公会 {r['guild_id']} · 告示板" + ('' if r.get('space_id') else ' · 全公会可见')
+        yield board(r)
     if 'event_id' in r:
         label = '交付已记录，尚不代表验收 · 交付凭据' if action == 'fulfil-promise' else '已记录 · 凭据'
         yield f"{label} {r['event_id']}"
-    if r.get('space_id'):
+    if r.get('space_id') and action not in ('issue', 'issues'):
         yield f"空间 {r['space_id']} · 当前及以后加入的成员可见"
     for key, command in [('issue_id', 'issue'), ('promise_id', 'promise'), ('clause_id', 'clause'), ('article_id', 'article')]:
         if r.get(key):
@@ -173,8 +185,10 @@ def commons(action, result):
             yield passage(r, field)
     if r.get('last_comment_at'):
         yield f"最近讨论 {r['last_comment_at']} · issue-comments {r['issue_id']}"
-    if action == 'issue' and not r.get('closed_at'):
-        yield f"在这里留言 comment-issue {r['issue_id']}（正文从标准输入读）"
+    if action == 'issue':
+        if not r.get('closed_at'):
+            yield f"在这里留言 comment-issue {r['issue_id']}（正文从标准输入读）"
+        yield f"看同一块告示板 issues {r.get('space_id') or r['guild_id']}"
     space = f" {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
         yield f"相关承诺 · promises{space} {r['issue_id']}"
@@ -398,6 +412,8 @@ def lines(action, r):
         elif after:
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
         yield from letter(r)
+        if r.get('profile_published') is False:
+            yield f"署名者没有公开自述。翻你们的旧信 messages {r['sender']}"
         if after:
             yield f'查后续来信目录 messages --after-incoming {mid}'
         if public:

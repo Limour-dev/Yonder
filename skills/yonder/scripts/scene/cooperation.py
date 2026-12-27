@@ -109,9 +109,10 @@ def spaces(action, r):
                 if 'expires_at' in item:
                     yield f"  代邀入组截止 {when(item['expires_at'])}，撤权或换手即失效。"
     elif action == 'space':
-        yield f"{quote(r['title'])}　维护人 {r['maintainer_id']}"
+        yield f"公会 {r['guild_id']} · {quote(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         yield f"  讨论 space-messages {r['space_id']}　发言 help send-space"
+        yield f"  告示板 issues {r['space_id']}　现在和以后加入的成员可见"
         yield f"  提案 space-polls {r['space_id']}　发起 help open-space-poll"
         yield f"  手稿 drafts {r['space_id']}　动笔 help write-draft"
         if 'room_id' in r:
@@ -138,7 +139,7 @@ def spaces(action, r):
         yield '  退出 help leave-space'
     elif action in ('space-messages', 'space-message'):
         ref = r['space_id']
-        yield f'空间讨论 · 本次加入以来　核对发言范围 space {ref}'
+        yield f"公会 {r['guild_id']} · 空间 {ref} · 本次加入以来的讨论"
         items = r['items'] if action == 'space-messages' else [r]
         if not items:
             yield '  这一页是空的。'
@@ -146,9 +147,9 @@ def spaces(action, r):
             yield f"  {item['sender']}　{when(item['sent_at'])}　留言 {item['message_id']}"
             yield passage(item, 'body')
             if 'body_preview' in item:
-                yield f"  全文 space-message {ref} {item['message_id']}"
+                yield f"  全文 yonder {item['message_id']}"
             if item.get('reply_to_id'):
-                yield f"  原话 space-message {ref} {item['reply_to_id']}"
+                yield f"  原话 {item['reply_to_id']}"
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
         if action in ('offer-space', 'use-backup'):

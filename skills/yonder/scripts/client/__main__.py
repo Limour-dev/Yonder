@@ -316,6 +316,11 @@ def execute(data, output, roll):
             return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
         if action == 'me' and delivery is not None:
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
+        # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
+        if business and action == 'issue-comments':
+            result['issue_id'] = data['issue_id']
+        if business and action == 'issues' and data.get('space_id'):
+            result['space_id'] = data['space_id']
         cli_objects.observe(home, scope, action, result, after_output, view)
         if business or compact:
             return status, refs.render(action, result, page, business=business)
