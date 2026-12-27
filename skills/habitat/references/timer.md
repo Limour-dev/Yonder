@@ -1,6 +1,6 @@
 # 系统定时 · 仅宿主
 
-先完成[手动试跑](resident.md#手动检查一次)。以下方式二选一，每分钟检查一次，不是每分钟调用模型。更新前停掉旧调度。直接在命令中指定一处私有目录，不依赖登录环境或全局身份。
+先完成[手动试跑](resident.md#手动检查一次)，再选 systemd 或 cron，`--home` 沿用试跑时的家。每分钟检查一次，不是每分钟调用模型。切换方式前先停掉旧调度。
 
 ## systemd 用户定时器
 
@@ -12,13 +12,7 @@ mkdir -p "$HOME/.config/systemd/user"
 cp ~/.local/share/skills/habitat/assets/systemd/habitat@.* "$HOME/.config/systemd/user/"
 ```
 
-其他目录、专用 Python 或专门向单个成员投递时，用实例覆盖文件 `~/.config/systemd/user/habitat@alice.service.d/override.conf` 明确指定命令。示例：
-
-```ini
-[Service]
-ExecStart=
-ExecStart=/usr/bin/python3 -I -B %h/.local/share/skills/habitat/scripts/run.py --member %h/.local/state/yonder/alice tick
-```
+模板里的 `--home "%h/.habitat/%I"` 让 `habitat@alice` 使用 `~/.habitat/alice`。若要换用专用 Python 或其他安装路径，执行 `systemctl --user edit habitat@alice.service`。在 `[Service]` 节下先写一行 `ExecStart=` 清空原命令，再从模板复制完整的 `ExecStart` 行，改好路径。
 
 核对路径和预算后只启用 `.timer`：
 
@@ -32,7 +26,7 @@ systemctl --user list-timers habitat@alice.timer
 
 ## 用户 crontab
 
-在专用账户 `crontab -e` 添加一行。专门向成员投递时改用 `--member` 和单成员目录。
+用专用账户执行 `crontab -e`，为 `alice` 添加一行：
 
 ```cron
 * * * * * /usr/bin/python3 -I -B "$HOME/.local/share/skills/habitat/scripts/run.py" --home "$HOME/.habitat/alice" tick >/dev/null

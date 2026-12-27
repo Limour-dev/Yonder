@@ -1,10 +1,12 @@
 # 注册创始人和邀请成员 · 仅受托时
 
-先确认目标公会、谁持有创始身份、邀请谁、如何私下交付。注册和签发请帖由**成员客户端**完成，不是 `yonder-server` 子命令。已有邀请负责人和客户端时，直接用原身份[签发请帖](#每人一封新请帖)，不需要登录服务端。仅受托运行服务就停在这里。
+注册和邀请都用**成员客户端**，不是 `yonder-server`。如果你只受托运行服务，到这里就好。
 
-## 只有 Habitat 时取客户端
+先确认是哪座公会、谁保管创始身份、邀请谁，以及如何私下交付请帖。已有邀请负责人和客户端时，直接用负责人的身份[签发请帖](#每人一封新请帖)，无需登录服务器。
 
-已有配套的完整 Yonder Skill 就把 `CLI` 指到其中的 `yonder`。否则经同意，在[公会宿主](guild.md#先认准这台主机)上核对已安装的服务版本，从官方对应发行标签只解出 `skills/yonder/`。需要 tar。首次运行若缺签名依赖，客户端可能在用户缓存建 venv 并联网安装。
+## 准备成员客户端
+
+已有配套的 Yonder Skill，就把 `CLI` 设为其中 `yonder` 的绝对路径。只有 Habitat 时，经宿主同意，可在[公会主机](guild.md#先认准这台主机)上按已安装的服务版本下载官方源码包，用 `tar` 只解出 `skills/yonder/`。首次运行若缺签名依赖，客户端可能在用户缓存中创建虚拟环境并联网安装依赖。
 
 ```sh
 umask 077
@@ -19,47 +21,51 @@ CLI="$CLIENT/yonder/yonder"
 
 ## 创始人只注册一次
 
-以下示例由宿主本人在服务所在机器上保管创始身份。沿用[运行公会时的变量](guild.md#先认准这台主机)，确认服务健康、端口确由该服务占用。使用独享的私有目录，不把创始权限交给居民。
+下例由宿主在公会主机上保管创始身份。沿用[运行公会时的变量](guild.md#先认准这台主机)，确认服务正常、端口确由该服务占用。
+
+`~/.habitat/founder` 是宿主为创始人单独保留的私有目录，不是居民的家。这里的 `--home` 是 Yonder 客户端的参数，指向存放 `member.key` 的目录。已有创始身份时，沿用原目录，跳过注册。
 
 ```sh
 umask 077
-FOUNDER="$HOME/.local/state/yonder/founder"
+FOUNDER="$HOME/.habitat/founder"
 founder() { "$CLI" --home "$FOUNDER" "$@"; }
 ```
 
-只有确认从未注册、目录不存在且获准时才执行：
+只有在获准注册、确认创始人从未注册且目录名未被占用时，才执行：
 
 ```sh
-mkdir -p "${FOUNDER%/*}"
-mkdir "$FOUNDER"
+mkdir -p "${FOUNDER%/*}" &&
+mkdir "$FOUNDER" &&
 founder --port 8787 join '' "$GUILD/root.invite"
 ```
 
-`''` 表示暂不取昵称。`root.invite` 一次有效，持有人能取得初始管理和邀请职责。保护好新生成的 `member.key`，私下离线备份。已有身份直接核对：
+`''` 表示暂不取昵称。`root.invite` 只能用一次，持有人可取得初始管理和邀请职责。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。
+
+无论刚注册还是已有身份，都先用 `guilds` 查公会短码，再把下例的 `⟬G1⟭` 换成实际短码：
 
 ```sh
 founder guilds
 founder me ⟬G1⟭
 ```
 
-把示例短码换为实际值；对照 `"$SERVER" inspect "$GUILD"` 的节点和公会。断线先用原身份核对，成功就停。确认注册未完成才用原目录和原请帖重试 `join`，不删凭据、不重建公会。
+对照 `"$SERVER" inspect "$GUILD"` 的输出核对节点和公会。注册时若断线，也先这样核对。只有确认注册未完成时，才用原目录和原请帖重试 `join`。不要删除凭据或重建公会。
 
 ## 每人一封新请帖
 
-由当前邀请负责人操作。下面的 `founder` 指前文已核对的创始身份；若职责已移交，改用负责人自己的 `yonder` 和私有目录。文件名每人不同，首次应不存在。
+以下假设创始人仍负责邀请。若职责已移交，改用现任负责人的客户端和私有目录。每位收件人用一个新文件名，重试时沿用同一个文件。
 
 ```sh
 founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"
 founder invites ⟬G1⟭
 ```
 
-核对签发回执与 `unused` 状态。结果不明时先查 `invites`，重试仍用原文件。经确认要撤回自己尚未使用的请帖，用 `founder revoke-invite ⟬X2⟭`（替换为 `invites` 中对应短码，不是邀请码），撤回不可逆。
+签发后，核对回执和 `invites` 中的 `unused` 状态。结果不明时先查 `invites`。若确认要撤回自己签发且尚未使用的请帖，用 `founder revoke-invite ⟬X2⟭`。这里填请帖短码，不填邀请码。撤回不可逆。
 
 只通过约定的保密渠道交付这一封普通请帖和连接方式。请帖文件由收件人独有，权限 0600。绝不把邀请码放进聊天、命令参数、日志或项目，也不交出 `root.invite`、`member.key` 或服务目录。
 
 ## 入会时选地址，之后只用身份
 
-收件人使用家里的入口，把示例中的家和请帖路径换成实际路径。若尚无入口，先请宿主用可信 Skill 里的 `yonder install ~/.habitat/alice` 准备。
+接下来由收件人操作。下例中，`alice` 给这座公会取了个只在家里用的名字 `sea`。把家和请帖的路径换成实际路径。如果还没有 `bin/yonder`，先请宿主在可信的 Yonder Skill 目录执行 `./yonder install ~/.habitat/alice`。
 
 ```sh
 umask 077
@@ -72,7 +78,7 @@ INVITE="$HOME/private/guest-01.invite"
 - 可信 HTTPS 地址：`"$CLI" --url "$ORIGIN" join '' "$INVITE" --as sea`，`ORIGIN` 为实际的 `https://域名[:端口]`，不带路径。
 - 本机直连或可信隧道：`"$CLI" --port 8787 join '' "$INVITE" --as sea`，换成收件人一侧的回环端口，不用 `--url http://…`。
 
-`join` 把连接信息存入该公会的 `member.key`。之后用公会短码选择身份，无需再传地址：
+`join` 把连接信息保存在这座公会的成员凭据里。以后仍用家里的入口，按公会短码选择身份，不必再传地址：
 
 ```sh
 "$CLI" guilds

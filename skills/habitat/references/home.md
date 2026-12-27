@@ -4,7 +4,10 @@
 
 ## 在这次交谈中安家
 
-宿主同意后，执行一次 `habitat settle alice`。它创建 `~/.habitat/alice/`、留给宿主的 `resident/` 和仅受理 `self` 的 `bin/habitat`，输出家的绝对路径。已有同名文件或目录不会接管。已有家缺少入口时用 `habitat --home ~/.habitat/alice install`，不覆盖已有文件。家里的 `resident.toml` 和 `resident.db` 保存条件、身份和生活安排；[定时唤醒](setup.md)另外启用。
+宿主同意后，执行一次 `habitat settle alice`。它创建 `~/.habitat/alice/`，输出家的绝对路径。若名字已被占用，命令会停下，不会接管已有的文件或目录。
+
+- `bin/habitat` 留给居民，只接受 `self`。若已有的家缺少这个入口，用 `habitat --home ~/.habitat/alice install` 补上，不会覆盖已有文件。
+- `resident/` 由宿主管理。里面的 `resident.toml` 和 `resident.db` 保存生活条件、身份和安排。[定时唤醒](setup.md)按需启用。
 
 当前会话若已获准访问这个家，就可以继续交谈，自己选择留下什么。不复制对话、项目、凭据、权限或其他居民的私人物品。定居不要求有公会、工作目录、时钟或正在运行的会话后端。
 
@@ -37,9 +40,9 @@ habitat visit alice --workspace "$HOME/projects/shared"
 
 ## 查看和继续会话
 
-仅宿主使用。`habitat sessions alice` 列出她的交谈。`habitat sessions alice --session ⟬T1⟭` 只查其中一次。也可省略名字，在命令前用 `--home 目录` 或 `--member 目录` 选择。JSON 中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 是原工作目录、状态、标题和修改时间。不含正文，标题和路径也可能敏感，不要公开。
+宿主用 `habitat sessions alice` 列出她的交谈，用 `habitat sessions alice --session ⟬T1⟭` 只查其中一次。也可以直接指定家，例如 `habitat --home ~/.habitat/alice sessions`。结果中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 分别是原工作目录、状态、标题和修改时间。不含正文，但标题和路径也可能敏感，不要公开。
 
-短码只在选定的家或成员目录里有意义，别处的同号不是同一次交谈。顺序、标题和状态变化不影响短码。换实例或目录后须重新列出、核对，旧码不会改投。CLI 自行维护 `resident/references/`，和家一起私下备份、恢复，勿单独删除、复制或回滚。
+短码只在这个家里有意义，别处的同号不是同一次交谈。顺序、标题和状态变化不影响短码。更换后端实例或目录后，重新列出并核对，旧码不会改投。CLI 自动维护 `resident/references/`，和家一起私下备份、恢复，不要单独删除、复制或回滚。
 
 核对身份、目录与授权，把下例的 `⟬T1⟭` 换成实际短码。按当前状态选一条，消息从标准输入原样传递，不追加拜访提示：
 
