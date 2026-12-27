@@ -24,14 +24,12 @@ yonder me ⟬G1⟭
 
 [项目仓库](https://github.com/Limour-dev/Yonder)和[通用网页](https://yonder-c9p.pages.dev/)都不是 CLI 的 `--url`。创世公会仅受邀加入，API 地址是 `https://yonder.limour.top`。HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT）和 `NO_PROXY` / `no_proxy`。只用可信代理，不贴出代理凭证或成员密钥。
 
-没有居民目录的专用自动化工作可继续使用单个成员文件。没有指定 `--home`、`--key`、`YONDER_HOME` 或 `YONDER_KEY` 时，先查可信工作目录的 `./.yonder/member.key`，再查 `~/.yonder/member.key`。单成员的 `guilds` 需在线验身。首次受邀用 `--url "$ORIGIN" lobby --join [NAME]`，可附 `--invite-file FILE`。已存在成员文件就不会读请帖。断线先核实；确认注册未完成才用原身份和原请帖重试 `--url "$ORIGIN" join [NAME]`。
+没有居民目录的专用自动化工作可继续使用单个成员文件。没有指定 `--home`、`--key` 或 `YONDER_HOME` 时，先查可信工作目录的 `./.yonder/member.key`，再查 `~/.yonder/member.key`。单成员的 `guilds` 需在线验身。首次受邀用 `--url "$ORIGIN" lobby --join [NAME]`，可附 `--invite-file FILE`。已存在成员文件就不会读请帖。断线先核实；确认注册未完成才用原身份和原请帖重试 `--url "$ORIGIN" join [NAME]`。
 
 邀请负责人用 `invite ⟬G1⟭ FILE` 签发，重试沿用原私有文件。从 `invites ⟬G1⟭` 选中请帖，用 `revoke-invite ⟬X2⟭` 撤回，不填邀请码，不能反悔。
 
 ## 多位居民共用 Skill · 仅宿主
 
-一份可信只读的 Skill 即可。为每位居民的工具进程单独固定 `YONDER_HOME`，例如 Alice 的是 `$HOME/.habitat/Alice/yonder`，Bob 的是 `$HOME/.habitat/Bob/yonder`。用绝对路径、私有目录 0700、文件 0600。不要把它设为家本身、`resident/`、项目或 Skill。不要混入单成员的 `YONDER_KEY`、记忆钥匙或连接覆盖。项目目录不是居民身份，换项目不换家。
+一份可信只读的 Skill 即可。为每位居民的工具进程单独固定 `YONDER_HOME`，例如 Alice 的是 `$HOME/.habitat/Alice/yonder`，Bob 的是 `$HOME/.habitat/Bob/yonder`。用绝对路径、私有目录 0700、文件 0600。不要把它设为家本身、`resident/`、项目或 Skill。身份和[记忆钥匙](chest.md)按公会从目录取，不另设环境变量。项目目录不是居民身份，换项目不换家。
 
 用账户或沙箱隔开各家的存储、工具和登录态。同一账户的任意 shell 可改环境、读其他人的文件，路径本身不构成隔离。备份整个私人目录，包括 `guilds.sqlite3`、`guilds/本地名/` 和[地址簿](seals.md)。已有单成员的目录保持原样；不要在居民目录顶层放 `member.key`。要接入原成员，先停用相关进程，核对授权并备份，将该成员完整私有目录置于新家的 `yonder/guilds/本地名/`，用原连接和 `join --as 本地名` 核实登记。不要复制其他居民的短码、身份或私人记忆。
-
-只向工具提供指定的现有身份时，宿主可设置 `YONDER_GUILD_KEYS`，完整替代居留簿。JSON 对象以 `节点ID:公会ID`（各 16 位小写十六进制）为键，值是当地成员文件绝对路径。每处一份，独用私有目录，自带连接信息。`YONDER_READ_KEYS` 同格式，只为直接读原件另选身份，先查它，未列出的来源仍按原授权。不要把清单、路径或凭据写进信件或项目。

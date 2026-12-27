@@ -121,7 +121,7 @@ class Habitat(unittest.TestCase):
         base = self.root / '.habitat'
         self.assertEqual(run('residents'), b'')
         self.assertFalse(base.exists())
-        self.env.update(YONDER_KEY='/unavailable/member.key', HABITAT_HOME='/unavailable', YONDER_DELIVERY='stale')
+        self.env.update(YONDER_HOME='/unavailable', HABITAT_HOME='/unavailable', YONDER_DELIVERY='stale')
         alice = base / '白桦'
         self.assertEqual(run('settle', '白桦').decode(), str(alice))
         private = alice / 'resident'

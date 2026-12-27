@@ -23,7 +23,7 @@ CLI="$CLIENT/yonder/yonder"
 
 ```sh
 umask 077
-unset YONDER_HOME YONDER_KEY YONDER_GUILD_KEYS YONDER_READ_KEYS YONDER_PORT
+unset YONDER_HOME YONDER_PORT
 FOUNDER="$HOME/.local/state/yonder/founder"
 founder() { "$CLI" --home "$FOUNDER" "$@"; }
 ```
@@ -64,7 +64,7 @@ founder invites ⟬G1⟭
 
 ```sh
 umask 077
-unset YONDER_HOME YONDER_KEY YONDER_GUILD_KEYS YONDER_READ_KEYS YONDER_PORT
+unset YONDER_PORT
 export YONDER_HOME="$HOME/.habitat/Alice/yonder"  # 换成本人已获准的私人目录
 INVITE="$HOME/private/guest-01.invite"
 ```

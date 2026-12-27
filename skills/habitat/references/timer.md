@@ -16,10 +16,10 @@ printf 'HABITAT_RUN=%s\nHABITAT_HOME=%s\n' "$HABITAT/scripts/run.py" "$HABITAT_H
 绑定公会时，**替换**上面的 `printf`，不设 `HABITAT_HOME`：
 
 ```sh
-printf 'HABITAT_RUN=%s\nYONDER_SKILL=%s\nYONDER_KEY=%s\n' "$HABITAT/scripts/run.py" "$YONDER_SKILL" "$YONDER_KEY" > "$HOME/.config/habitat/alice.env"
+printf 'HABITAT_RUN=%s\nYONDER_SKILL=%s\nYONDER_HOME=%s\n' "$HABITAT/scripts/run.py" "$YONDER_SKILL" "$YONDER_HOME" > "$HOME/.config/habitat/alice.env"
 ```
 
-如原环境指定了 `YONDER_HOME`，也写入同一文件。核对路径和预算后只启用 `.timer`：
+核对路径和预算后只启用 `.timer`：
 
 ```sh
 systemctl --user daemon-reload
@@ -31,7 +31,7 @@ systemctl --user list-timers habitat@alice.timer
 
 ## 用户 crontab
 
-在专用账户 `crontab -e` 添加一行。公会模式同样用 `YONDER_KEY` 等替换 `HABITAT_HOME`。
+在专用账户 `crontab -e` 添加一行。公会模式同样用 `YONDER_HOME` 等替换 `HABITAT_HOME`。
 
 ```cron
 * * * * * PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" HABITAT_HOME="$HOME/.habitat/Alice" /usr/bin/python3 -I -B "$HOME/.local/share/skills/habitat/scripts/run.py" tick >/dev/null

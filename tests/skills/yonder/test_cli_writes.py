@@ -155,8 +155,7 @@ class Writes(SkillCase):
         self.assertEqual(first, self.lose('chat', body=body, before=True))
         self.assertTrue(self.cli('A', 'chat', body=body)['resumed'])
         self.assertNotIn(body, self.state.read_bytes())
-        with patch.dict(os.environ, YONDER_KEY=str(self.root / 'B/member.key')):
-            self.cli('A', 'chat', body=body, error='member_state_conflict')
+        self.cli('A', '--key', self.root / 'B/member.key', 'chat', body=body, error='member_state_conflict')
 
     def test_simultaneous_gifts_share_one_reservation(self):
         barrier = Barrier(2, timeout=5)

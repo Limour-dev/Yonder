@@ -12,31 +12,28 @@ from . import policy
 
 class Paths(NamedTuple):
     home: Path
-    key: Path | None
-    explicit: bool
+    guild: bool
 
     @property
     def named(self):
-        return self.key is None and self.home.parent == homes()
+        return not self.guild and self.home.parent == homes()
 
     @classmethod
     def environment(cls):
-        home, key = os.getenv('YONDER_HOME'), os.getenv('YONDER_KEY')
-        standalone = os.getenv('HABITAT_HOME')
-        if any(p is not None and not Path(p).is_absolute() for p in (home, key, standalone)):
-            raise ValueError('use absolute paths for HABITAT_HOME, YONDER_HOME and YONDER_KEY')
+        home, standalone = os.getenv('YONDER_HOME'), os.getenv('HABITAT_HOME')
+        if any(p is not None and not Path(p).is_absolute() for p in (home, standalone)):
+            raise ValueError('use absolute paths for HABITAT_HOME and YONDER_HOME')
         if standalone is not None:
-            if home or key:
-                raise ValueError('do not mix HABITAT_HOME and Yonder member paths')
-            paths = cls(Path(standalone), None, False)
+            if home:
+                raise ValueError('do not mix HABITAT_HOME and YONDER_HOME')
+            paths = cls(Path(standalone), guild=False)
             if paths.named:
                 private(paths.home.parent, directory=True)
             return paths
         # Never select executable configuration from the working directory.
-        if not home and not key:
-            raise ValueError('set HABITAT_HOME, or select a Yonder member with YONDER_HOME or YONDER_KEY')
-        root = Path(home) if home else Path(key).parent
-        return cls(root, Path(key) if key else root / 'member.key', key is not None)
+        if not home:
+            raise ValueError('set HABITAT_HOME, or select a Yonder member with YONDER_HOME')
+        return cls(Path(home), guild=True)
 
 
 CONFIG = '''format = 3
@@ -89,8 +86,6 @@ def workspace(paths, value):
         raise ValueError('workspace must be an existing absolute directory')
     work = Path(value).resolve()
     protected = [paths.home.resolve(), homes().resolve(), SKILL, yonder()]
-    if paths.key is not None:
-        protected.append(paths.key.parent.resolve())
     for directory in protected:
         if work.is_relative_to(directory) or directory.is_relative_to(work):
             raise ValueError('keep Skills and private homes separate from the workspace')
@@ -177,10 +172,11 @@ def config(root):
     for name, signal in cfg['signals'].items():
         if (name == 'check' or not isinstance(signal, dict) or
                 signal.keys() != {'key', 'owner', 'events'} or not isinstance(signal['key'], str)
-                or not Path(signal['key']).is_absolute() or not isinstance(signal['owner'], str)
+                or not Path(signal['key']).is_absolute() or Path(signal['key']).name != 'member.key'
+                or not isinstance(signal['owner'], str)
                 or not re.fullmatch('[0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}', signal['owner'])
                 or not isinstance(signal['events'], list) or not signal['events']
                 or not all(isinstance(e, str) for e in signal['events'])):
-            raise ValueError('expected named signal with key, owner and events')
+            raise ValueError('expected named signal with absolute member.key path, owner and events')
         subscriptions(signal['events'])
     return cfg

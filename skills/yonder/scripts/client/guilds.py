@@ -1,14 +1,11 @@
 """The local roll binds a resident's private names to verified memberships, never to projects."""
 from contextlib import contextmanager
-import json
-import os
-from pathlib import Path
 import re
 
 from .addresses import Address, AddressBook, WrongOrigin, WrongType, origin_of
 from .brief import private_database
 from .client_paths import MemberPaths
-from .common import unique_fields, valid_id
+from .common import valid_id
 from .secret_files import StateConflict, check_directory, resident_home
 
 
@@ -23,23 +20,6 @@ def destination(target, data):
     elif address.kind != 'G':
         raise WrongType
     target.origin = address[:2]
-
-
-def keys(variable):
-    """A host grants one identity per origin. Reject even duplicate JSON keys."""
-    try:
-        entries = json.loads(os.environ.get(variable, '{}'), object_pairs_hook=unique_fields)
-    except (ValueError, RecursionError) as exc:
-        raise WrongOrigin from exc
-    if not isinstance(entries, dict):
-        raise WrongOrigin
-    result = {}
-    for name, path in entries.items():
-        node, _, guild = name.partition(':')
-        if not valid_id(node) or not valid_id(guild) or not isinstance(path, str) or not Path(path).is_absolute():
-            raise WrongOrigin
-        result[int(node, 16), int(guild, 16)] = path
-    return result
 
 
 def listing(origins, names=None):
@@ -68,8 +48,6 @@ def local_name(name):
 class Roll:
     def __init__(self):
         self.root = resident_home()
-        self.grants = keys('YONDER_GUILD_KEYS') if 'YONDER_GUILD_KEYS' in os.environ else None
-        self.mapped = self.root is not None or self.grants is not None
 
     @contextmanager
     def database(self):
@@ -82,8 +60,6 @@ class Roll:
             yield db
 
     def listing(self):
-        if self.grants is not None:
-            return listing(self.grants)
         with self.database() as db:
             rows = db.execute('SELECT node,guild,name FROM stays WHERE member IS NOT NULL ORDER BY name').fetchall()
         return listing([(n, g) for n, g, _ in rows], [local_name(name) for _, _, name in rows])
@@ -113,24 +89,13 @@ class Roll:
             if not changed.rowcount:
                 raise StateConflict('membership already recorded; check guilds, do not rejoin')
 
-    def load(self, pair, *, reading=False):
-        path = keys('YONDER_READ_KEYS').get(pair) if reading else None
-        expected = None
-        if path is None and self.grants is not None:
-            path = self.grants.get(pair)
-            if path is None:
-                raise WrongOrigin
-        if path is not None:
-            paths = MemberPaths.select(None, path)
-        elif self.root is not None:
-            with self.database() as db:
-                row = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
-            if not row or not valid_id(row[1]):
-                raise WrongOrigin
-            name, expected = row
-            paths = self.paths(name)
-        else:
-            return None
+    def load(self, pair):
+        with self.database() as db:
+            row = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
+        if not row or not valid_id(row[1]):
+            raise WrongOrigin
+        name, expected = row
+        paths = self.paths(name)
         member = paths.load()
         if not member or not ('origin' in member.connection or 'port' in member.connection):
             raise WrongOrigin

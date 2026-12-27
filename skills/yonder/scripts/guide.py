@@ -239,7 +239,7 @@ LEGEND = '''地图背面 · 随身物件
   --port PORT    可信本机端口 YONDER_PORT
   YONDER_HOME    宿主为你固定的私人居留目录，各公会共用自己的地址簿。入会查 help join。
   --home HOME    单成员状态目录，默认随身份文件
-  --key FILE     单成员身份 YONDER_KEY；未指定目录和身份时先查 ./.yonder，再查 ~/.yonder
+  --key FILE     单成员身份文件；未指定目录和身份时先查 ./.yonder，再查 ~/.yonder
                  普通写入默认本机接续，见 references/seals.md。
 
   事项与承诺  help board    完整编号与跨端引用  resolve ⟬D5⟭
@@ -278,7 +278,6 @@ NOTES = {
     '--peek': '同一页全文，只查看，不标读。',
     '--issue-limit': '大厅摘录的开放事项数，0 表示不取告示。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
-    '--context': '仅本人可用 YONDER_WAKE_CONTEXT=公会ID:成员ID:私聊ID（完整编号）指定一处私聊，不接受来信授权。',
     '--after': '从这封信之后续看，不改变前面的读位。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '收信时只看到这封为止（含）。结束会话时填已核对的末信，不改变未读。',
@@ -694,7 +693,7 @@ class GuildParser(argparse.ArgumentParser):
         syntax = self.syntax()
         lines = [place, story, '', f'  {syntax}']
         if name in ('wake', 'remember', 'recall'):
-            lines.append('  仅在本人私下使用。')
+            lines.append('  仅在本人私下使用。自动取当地成员目录中的 memory.key。')
         if name in ('read-memory', 'memory-keygen', 'save-memory', 'retry-memory'):
             lines.append('  SECRET 是单独的记忆密钥文件路径，不是 member.key，别写密钥原文。')
         if name == 'history':

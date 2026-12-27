@@ -15,10 +15,10 @@ from .residency import clock, harness, homes, life, listener, policy, positions,
 
 def init(paths, owner, work):
     root = paths.home / 'resident'
-    if work is None and paths.key is not None:
+    if work is None and paths.guild:
         raise ValueError('use HABITAT_HOME to wake at home; never start in a credential directory')
     work = '' if work is None else settings.workspace(paths, work)
-    extra = ['YONDER_PORT'] if paths.key is not None and 'YONDER_PORT' in os.environ else []
+    extra = ['YONDER_PORT'] if paths.guild and 'YONDER_PORT' in os.environ else []
     harness.verify_owner(paths, owner, extra)
     root.mkdir(mode=0o700, exist_ok=paths.named)
     settings.private(root, directory=True)
@@ -231,8 +231,8 @@ def dispatch(args, paths, db, stopping):
 
 def run(argv):
     parser = argparse.ArgumentParser(prog='habitat', description=__doc__,
-                                     epilog='Set HABITAT_HOME for standalone scheduling, or YONDER_HOME or '
-                                            'YONDER_KEY for guild integration. See references/setup.md.')
+                                     epilog='Set HABITAT_HOME for standalone scheduling, or YONDER_HOME '
+                                            'for guild integration. See references/setup.md.')
     subs = parser.add_subparsers(dest='action', required=True)
     homes.commands(subs)
     life.commands(subs)
@@ -262,7 +262,7 @@ def run(argv):
     if args.action in ('settle', 'residents', 'visit'):
         return homes.run(args)
     paths = Paths.environment()
-    if paths.key is None and args.action in ('identity', 'probe'):
+    if not paths.guild and args.action in ('identity', 'probe'):
         parser.error('this action needs a Yonder identity')
     settings.private(paths.home, directory=True)
     root = paths.home / 'resident'
@@ -283,7 +283,7 @@ def run(argv):
     if not hasattr(os, 'waitid') or not hasattr(os, 'WNOWAIT'):
         parser.error('resident needs waitid with WNOWAIT (e.g. Linux)')
     if args.action == 'init':
-        if (paths.key is None and args.owner is not None) or (paths.key is not None and not args.owner):
+        if (not paths.guild and args.owner is not None) or (paths.guild and not args.owner):
             parser.error('use HABITAT_HOME alone, or a Yonder member with --owner from habitat identity')
         init(paths, args.owner or 'standalone', args.workspace)
         return 0

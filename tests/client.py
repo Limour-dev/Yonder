@@ -29,9 +29,9 @@ class ClientCase(unittest.TestCase):
         return member.authorize(json.loads(reply)['challenge'], action, data, key)
 
     def setUp(self):
-        saved = os.environ.pop('YONDER_KEY', None)
+        saved = os.environ.pop('YONDER_HOME', None)
         if saved is not None:
-            self.addCleanup(os.environ.__setitem__, 'YONDER_KEY', saved)
+            self.addCleanup(os.environ.__setitem__, 'YONDER_HOME', saved)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)

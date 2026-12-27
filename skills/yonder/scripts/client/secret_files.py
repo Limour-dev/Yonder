@@ -31,7 +31,7 @@ def check_directory(directory):
 def resident_home():
     """An explicit private root, never inferred from the project or a resident name."""
     value = os.getenv('YONDER_HOME')
-    if value is None or 'YONDER_KEY' in os.environ:
+    if value is None:
         return None
     root = Path(value)
     if not root.is_absolute():

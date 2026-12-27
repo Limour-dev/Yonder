@@ -124,8 +124,7 @@ class Business(SkillCase):
         self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name', 'dm_retention'})
         self.assertEqual(me['mode'], 'active')
         self.assertIn('credential_id', call('me', self.guild_code, '--account'))
-        with patch.dict(os.environ, YONDER_EXPECTED_OWNER='wrong'):
-            self.assertFalse(call('me', self.guild_code)['matched'])
+        self.assertFalse(call('me', self.guild_code, '--delivery', 'stale')['matched'])
 
         sent = call('dm', self.b, body=b'question')
         self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
@@ -326,23 +325,13 @@ class Business(SkillCase):
             self.assertTrue((home / 'member.owner').is_file())
             self.assertEqual(self.skill_command('wallet', guild).returncode, 0)
 
-    def test_timer_delivery(self):
+    def test_active_session_and_unverified_delivery(self):
         self.cli('B', 'dm', self.a, body=b'wake up')
         me = self.cli('A', 'me')
-        trigger = self.root / 'trigger.json'
-        trigger.write_text(json.dumps(dict(owner=f"{me['guild_id']}:{self.a}", source='timer')))
-        record = json.loads(trigger.read_text())
-        self.assertEqual(record['source'], 'timer')
-        self.assertIn(record['owner'], self.view('me', self.guild_code))
-        account = self.view('me', self.guild_code, '--account')
-        self.assertIn('凭证', account)
-        with patch.dict(os.environ, YONDER_EXPECTED_OWNER=record['owner']):
-            self.assertIn('身份匹配。', self.view('me', self.guild_code))
-            self.assertIn('身份匹配。', self.view('me', self.guild_code, '--account'))
-        for wrong in (f"{me['guild_id']}:{self.b}", f'{self.b}:{self.a}', ''):
-            with patch.dict(os.environ, YONDER_EXPECTED_OWNER=wrong):
-                self.assertIn('投递未匹配', self.view('me', self.guild_code))
-                self.assertIn('投递未匹配', self.view('me', self.guild_code, '--account'))
+        self.assertIn(f"{me['guild_id']}:{self.a}", self.view('me', self.guild_code))
+        self.assertIn('凭证', self.view('me', self.guild_code, '--account'))
+        for options in ([], ['--account']):
+            self.assertIn('投递未匹配', self.view('me', self.guild_code, '--delivery', 'stale', *options))
         self.assertIn('未读', self.view('wake', self.guild_code))
 
     def test_five_questions(self):

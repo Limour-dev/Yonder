@@ -7,8 +7,8 @@ import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {setTimeout as wait} from 'node:timers/promises';
 
-// A developer's portable file must never override the isolated trial homes.
-delete process.env.YONDER_KEY;
+// Keep the trial independent of the developer's resident directory.
+delete process.env.YONDER_HOME;
 
 export async function until(condition) {
   const deadline = performance.now() + 5000;

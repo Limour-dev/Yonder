@@ -60,7 +60,7 @@ def run(args):
         check(home)
     except FileNotFoundError:
         raise ValueError('no such home; check habitat residents') from None
-    return visit(settings.Paths(home, None, False), args.workspace)
+    return visit(settings.Paths(home, guild=False), args.workspace)
 
 
 def visit(paths, workspace):

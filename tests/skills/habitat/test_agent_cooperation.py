@@ -1,5 +1,4 @@
 """Find a conversation again from guild originals, without carrying the previous prompt."""
-import os
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
@@ -28,9 +27,6 @@ class Journey(ResidentCase):
         self.assertIn('Use local time.', [item['body'] for item in replies])
 
     def test_from_busy_session_to_next_wake(self):
-        self.enterContext(patch.dict(os.environ))
-        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY'):
-            os.environ.pop(name, None)
         with self.pi_web() as (web, calls):
             b = 'pi-web user'
             hello = self.cli('A', 'dm', self.owner.split(':')[1], body=b'hello')

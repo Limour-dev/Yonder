@@ -81,7 +81,7 @@ class HomeSignals(ResidentCLI):
                                                                    on=list(cfg['signals']), quiet_until=0))
             cache = resident.positions.EventPositions(db, owner, {'public'}, which)
             for field in ('baseline', 'updates'):
-                reply = resident.harness.query(settings.Paths(key.parent, key, True), [], 'poll',
+                reply = resident.harness.query(settings.Paths(key.parent, guild=True), [], 'poll',
                                                 sources={'public': 'public'}, previous=cache.previous, seconds=0)
                 cache.save(reply[field])
             self.cli(sender, 'chat', body=b'external text')
@@ -126,8 +126,7 @@ class ResidentCase(ResidentCLI):
         self.base = self.root.resolve()
         self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
         self.env = dict(os.environ, PATH=str(self.base) + os.pathsep + os.defpath,
-                        UNRELATED='private', YONDER_MEMORY_KEY=str(self.base / 'private'), EXAMPLE='passed')
-        self.env.pop('YONDER_HOME', None)
+                        UNRELATED='private', EXAMPLE='passed')
         self.env.pop('YONDER_PORT', None)
         pi = self.base / 'pi'
         pi.write_text('#!/bin/sh\ntouch calls\n')
@@ -139,7 +138,7 @@ class ResidentCase(ResidentCLI):
         me = self.cli('pi-web user', 'join', 'test', invite)
         self.owner = f"{me['guild_id']}:{me['member_id']}"
         member = self.base / 'pi-web user'
-        self.env['YONDER_KEY'] = str(member / 'member.key')
+        self.env['YONDER_HOME'] = str(member)
         self.home = member / 'resident'
         self.work = self.base / 'workspace'
         self.work.mkdir()
@@ -229,20 +228,19 @@ class MailDelivery(ResidentCase):
                     self.assertEqual(self.status()['result'], 'running')
                     self.assertEqual(subprocess.check_output(tick_cmd, env=self.env, timeout=10), b'busy\n')
                     self.assertIn('主动使用', run('me', guild).stdout.decode())
-                    web_env = {k: v for k, v in self.env.items() if k != 'YONDER_MEMORY_KEY'}
-                    wake = run('wake', '--delivery', receipt, env=web_env)
+                    wake = run('wake', '--delivery', receipt)
                     self.assertEqual(wake.returncode, 0, wake.stderr)
                     self.assertIn('触发记录匹配', wake.stdout.decode())
-                    check = run('wake', '--check', '--delivery', receipt, env=web_env)
+                    check = run('wake', '--check', '--delivery', receipt)
                     self.assertEqual(check.returncode, 0, check.stderr)
                     self.assertEqual(check.stdout.decode().strip(), '投递核验通过 · 触发记录匹配。')
-                    self.assertNotEqual(run('wake', '--check', '--delivery', 'stale', env=web_env).returncode, 0)
-                    self.assertNotEqual(run('wake', '--delivery', 'stale', env=web_env).returncode, 0)
+                    self.assertNotEqual(run('wake', '--check', '--delivery', 'stale').returncode, 0)
+                    self.assertNotEqual(run('wake', '--delivery', 'stale').returncode, 0)
                     matched = run('me', guild, '--delivery', receipt)
                     self.assertEqual(matched.returncode, 0, matched.stderr)
                     self.assertIn(self.owner, matched.stdout.decode())
                     self.assertIn('身份匹配。', matched.stdout.decode())
-                    wrong = dict(self.env, YONDER_KEY=str(self.base / 'A/member.key'))
+                    wrong = dict(self.env, YONDER_HOME=str(self.base / 'A'))
                     for code, env in [('stale', self.env), (receipt, wrong)]:
                         reply = run('me', guild, '--delivery', code, env=env)
                         self.assertEqual(reply.returncode, 0, reply.stderr)
@@ -321,7 +319,7 @@ wake_events = ["room:{room}:message", "public:message"]
 
             def change_mind(*args):
                 decision = probe(*args)
-                with patch.dict(os.environ, YONDER_KEY=str(self.base / 'A/member.key')):
+                with patch.dict(os.environ, YONDER_HOME=str(self.base / 'A')):
                     self.cli('A', 'withdraw-message', mid)
                 return decision
 
@@ -382,7 +380,7 @@ class InstalledResident(ResidentCLI):
         self.enterContext(patch.object(resident, 'signal'))
 
         def run(who, *args):
-            member = dict(env, YONDER_KEY=str(self.root / who / 'member.key'))
+            member = dict(env, YONDER_HOME=str(self.root / who))
             with patch.dict(os.environ, member, clear=True), chdir(work), redirect_stdout(StringIO()) as out:
                 self.assertEqual(resident.run(list(map(str, args))), 0)
             return out.getvalue().strip()
@@ -402,7 +400,7 @@ class InstalledResident(ResidentCLI):
 
         children = [self.enterContext(subprocess.Popen(
             [sys.executable, '-I', '-B', settings.SKILL / 'scripts/run.py', 'tick'], cwd=work,
-            env=dict(env, YONDER_KEY=str(self.root / who / 'member.key')), stdout=subprocess.PIPE)) for who in 'AB']
+            env=dict(env, YONDER_HOME=str(self.root / who)), stdout=subprocess.PIPE)) for who in 'AB']
         for child in children:
             self.assertEqual(child.communicate(timeout=12)[0], b'ok\n')
         a, b = status('A'), status('B')
@@ -444,14 +442,12 @@ class InstalledResident(ResidentCLI):
         self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
         self.cli('A', 'invite', self.root / 'invite')
         who = 'traveler'
-        env['YONDER_KEY'] = str(self.root / who / 'member.key')
+        env['YONDER_HOME'] = str(self.root / who)
         me = self.cli(who, 'join', who, self.root / 'invite')
         self.assertFalse(home.exists())
         owner = f"{me['guild_id']}:{me['member_id']}"
         self.init_resident(env, owner, work)
-        key = self.root / 'memory.key'
-        self.cli(who, 'memory-keygen', key)
-        env.update(YONDER_MEMORY_OWNER=owner, YONDER_MEMORY_KEY=str(key))
+        self.cli(who, 'memory-keygen', self.root / who / 'memory.key')
         with patch.dict(os.environ, env, clear=True):
             self.cli(who, 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=b'synthetic')
         seen = []

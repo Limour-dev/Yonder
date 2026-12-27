@@ -1,4 +1,5 @@
 """Typed references, continuation and per-slot recovery against isolated guilds."""
+from contextlib import contextmanager
 import json
 import hashlib
 import os
@@ -43,7 +44,8 @@ class Objects(SkillCase):
                 self.assertIn('Alice', skill('me', sea))
                 skill('desk', error=True)
                 skill('memory-keygen', alice / 'guilds/sea/memory.key')
-                skill('remember', sea, body=b'Private tide')
+                skill('remember', sea, '--kind', 'wake', body=b'Private tide')
+                self.assertIn('Private tide', skill('wake', sea))
                 self.assertIn(sea, skill('recall', sea))
                 issue = re.search(r'⟬I\d+⟭', skill('post-issue', sea, 'Tide', body=b'High'))[0]
                 # The guild accepted, but the registration reply never arrived.
@@ -66,6 +68,7 @@ class Objects(SkillCase):
                 self.assertEqual(halls, {sea: 'sea', hill: 'hill'})
                 self.assertIn('Ada', skill('desk', hill))
                 self.assertNotIn('Private tide', skill('wake', hill))
+                self.assertIn('memory_not_enabled', skill('remember', hill, body=b'no key', error=True))
                 self.assertIn(sea, skill('people', sea, '--skills'))
                 self.assertIn(hill, skill('history', hill))
                 skill('messages', hill)
@@ -112,6 +115,21 @@ class Objects(SkillCase):
             send.assert_not_called()
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1000)
 
+    @contextmanager
+    def residences(self, first_port, second_port):
+        # Register the existing test identities and keep the test's address book intact.
+        root = self.root / 'resident'
+        root.mkdir(mode=0o700)
+        address_directory().rename(root / 'addresses')
+        folder = root / 'guilds'
+        folder.mkdir(mode=0o700)
+        with patch.dict(os.environ, YONDER_HOME=str(root)):
+            for name, port in [('A', first_port), ('C', second_port)]:
+                (self.root / name).rename(folder / name)
+                reply = self.skill_command('--port', port, 'join', '--as', name)
+                self.assertEqual(reply.returncode, 0, reply.stderr)
+            yield folder
+
     def test_read_across_authorized_nodes_only(self):
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
@@ -119,15 +137,15 @@ class Objects(SkillCase):
         self.server_command('init', other, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
         self.start(other)
         try:
-            me = self.cli('C', 'join', 'C', other / 'root.invite')
+            self.cli('C', 'join', 'C', other / 'root.invite')
             article = self.cli('C', '--brief', 'publish-article', 'There', body=b'there')['article_id']
+            other_port = self.port
             self.port = previous[1]
             sent = self.cli('A', 'dm', self.b, body=f'{article}{local}'.encode())
             self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], article + local)
-            keys = {me['node_id'] + ':' + me['guild_id']: str(self.root / 'C' / 'member.key')}
-            args = dict(home=self.home, port=int(self.port), action='read', refs=[article, local, article])
-            self.assertEqual(run(args)[1]['failed'], 2)
-            with patch.dict(os.environ, YONDER_READ_KEYS=json.dumps(keys)):
+            args = dict(port=None, action='read', refs=[article, local, article])
+            self.assertEqual(run(args | dict(home=self.home))[1]['failed'], 2)
+            with self.residences(self.port, other_port) as folder:
                 status, result = run(args)
                 self.assertEqual(status, 200, result)
                 self.assertEqual([row['result']['body'] for row in result['items']], ['there', 'here', 'there'])
@@ -138,9 +156,9 @@ class Objects(SkillCase):
                     self.assertEqual([c.args[4] for c in calls.call_args_list], ['me', 'article', 'article'])
                     self.assertNotIn(int(self.port), [c.args[0] for c in calls.call_args_list])
                 # An authorized credential for the wrong guild must not receive the object query.
-                wrong = dict.fromkeys(keys, str(self.home / 'member.key'))
-                with patch.dict(os.environ, YONDER_READ_KEYS=json.dumps(wrong)), patch.object(
-                        client_rpc, 'send', wraps=client_rpc.send) as calls:
+                (folder / 'C').rename(folder / 'backup')
+                (folder / 'A').rename(folder / 'C')
+                with patch.object(client_rpc, 'send', wraps=client_rpc.send) as calls:
                     status, result = run(args | {'refs': [article]})
                     self.assertEqual(result['items'][0]['result']['error'], 'wrong_reference_origin')
                     self.assertEqual([c.args[4] for c in calls.call_args_list], ['me'])
@@ -158,7 +176,6 @@ class Objects(SkillCase):
                 self.assertEqual(reply.returncode, 0, reply.stderr)
                 return reply.stdout.decode()
 
-        first = self.cli('A', 'me')
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
         other = self.root / 'other'
@@ -170,13 +187,12 @@ class Objects(SkillCase):
             peer = self.cli('D', '--brief', 'join', 'D', self.root / 'other.invite')['member_id']
             space = self.cli('C', '--brief', 'create-space', 'study')['space_id']
             second_code = self.cli('C', 'guilds')['guilds'][0]
+            other_port = self.port
             self.port = previous[1]
             first_code = self.cli('A', 'guilds')['guilds'][0]
-            keys = {me['node_id'] + ':' + me['guild_id']: str(self.root / who / 'member.key')
-                    for me, who in [(first, 'A'), (second, 'C')]}
-            with patch.dict(os.environ, YONDER_HOME=str(self.home), YONDER_READ_KEYS=json.dumps(keys)):
+            with patch.dict(os.environ, YONDER_HOME=str(self.home)):
                 skill('post-issue', second_code, 'no', body=b'no', error='wrong_reference_origin')
-            with patch.dict(os.environ, YONDER_KEY=str(self.root / 'empty/member.key'), YONDER_GUILD_KEYS=json.dumps(keys)):
+            with self.residences(self.port, other_port) as folder:
                 halls = skill('guilds')
                 for code in first_code, second_code:
                     self.assertIn(code, halls)
@@ -203,8 +219,9 @@ class Objects(SkillCase):
                 skill('dm', peer, '--ref', local, body=b'no', error='wrong_reference_origin')
                 skill('wallet', issue, error='wrong_reference_type')
                 skill('post-issue', local, 'Wrong', body=b'no', error='wrong_reference_type')
-                with patch.dict(os.environ, YONDER_GUILD_KEYS=json.dumps(dict.fromkeys(keys, str(self.home / 'member.key')))):
-                    skill('comment-issue', issue, body=b'no', error='wrong_reference_origin')
+                (folder / 'C').rename(folder / 'backup')
+                (folder / 'A').rename(folder / 'C')
+                skill('comment-issue', issue, body=b'no', error='wrong_reference_origin')
         finally:
             self.stop()
             self.server, self.port = previous

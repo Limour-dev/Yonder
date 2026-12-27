@@ -33,7 +33,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                         help='private state (YONDER_HOME; defaults to KEY directory; looks for member.key in '
                              './.yonder then ~/.yonder)')
     parser.add_argument('--key', dest='member_file',
-                        help='portable member file (YONDER_KEY; default HOME/member.key)')
+                        help='portable member file (default HOME/member.key)')
     parser.add_argument('--port', default=os.getenv('YONDER_PORT'), type=int,
                         help='trusted loopback port (YONDER_PORT)')
     parser.add_argument('--url', help='guild HTTPS origin (https://host[:port]); '
@@ -113,10 +113,8 @@ def execute(data, view, after_output, text_output, resources):
         return 200, brief.resolve(data['object_ids'])
     business, compact = view == 'scene', view == 'brief'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
-    paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'),
-                               key_arg if key_arg is not None else os.getenv('YONDER_KEY'),
-                               home_source='--home' if home_arg is not None else 'YONDER_HOME',
-                               key_source='--key' if key_arg is not None else 'YONDER_KEY')
+    paths = MemberPaths.select(home_arg if home_arg is not None else os.getenv('YONDER_HOME'), key_arg,
+                               home_source='--home' if home_arg is not None else 'YONDER_HOME')
     roll = guilds.Roll()
     if roll.root and (home_arg is not None or key_arg is not None):
         raise StateConflict('do not mix a resident YONDER_HOME with --home or --key')
@@ -140,11 +138,11 @@ def execute(data, view, after_output, text_output, resources):
     # Only a destination selects an identity. Attachments, citations and
     # forms below must agree with it, but cannot redirect a public write.
     destination = target.origin
-    if action == 'guilds' and roll.mapped:
+    if action == 'guilds' and roll.root:
         return roll.listing()
     alias = data.pop('alias', None)
     joining = action == 'join' or (action == 'lobby' and data.get('join') is not None)
-    if alias is not None and (not joining or not roll.root or roll.grants is not None):
+    if alias is not None and (not joining or not roll.root):
         raise StateConflict('--as requires a private YONDER_HOME and a new invitation')
     if joining and roll.root:
         if not alias or (url is None and port is None):
@@ -180,10 +178,10 @@ def execute(data, view, after_output, text_output, resources):
         if isinstance(data.get(field), dict):
             target.expand(data[field], 'clause')
     expected = None
-    routed_read = roll.mapped and action == 'read'
+    routed_read = roll.root and action == 'read'
     if routed_read:
         member = None  # Each slot selects and verifies its own identity below.
-    elif destination and roll.mapped:
+    elif destination and roll.root:
         paths, member, expected = roll.load(destination)
         home, current = paths.home, paths.key
         port = url = None  # A mapped key carries its own endpoint and pin.
@@ -238,10 +236,7 @@ def execute(data, view, after_output, text_output, resources):
 
             @lru_cache(maxsize=None)
             def read_route(pair):
-                selected = roll.load(pair, reading=True)
-                if not selected:
-                    return None
-                other, who, owner = selected
+                other, who, owner = roll.load(pair)
                 code, connection = client_rpc.connection(other, who.connection)
                 if code != 200:
                     raise brief.WrongOrigin
@@ -260,10 +255,8 @@ def execute(data, view, after_output, text_output, resources):
             def expand_slot(args, name=None):
                 slot = brief.Target()
                 slot.expand(args, name)
-                if name is None and slot.origin:
-                    # An explicitly authorized read is independent of the default guild.
-                    if route := read_route(slot.origin):
-                        return route
+                if name is None and slot.origin and roll.root:
+                    return read_route(slot.origin)
                 if not member:
                     raise brief.WrongOrigin
                 slot.check(endpoint, current_origin)
@@ -301,9 +294,8 @@ def execute(data, view, after_output, text_output, resources):
         status, result = reply
         refs = brief.References(brief.origin_of(result) or target.origin)
         if status == 200 and action == 'wake':
-            if delivery is not None or 'YONDER_DELIVERY' in os.environ or 'YONDER_EXPECTED_OWNER' in os.environ:
-                if not cli_credentials.verify_trigger(home, result, delivery, member, send):
-                    return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
+            if delivery is not None and not cli_credentials.verify_trigger(home, result, delivery, member, send):
+                return 403, dict(error='wake_owner_mismatch', hint='身份、投递或触发记录未匹配；停止处理并核对 me')
             if check:
                 if not result.get('delivery_verified'):
                     return 403, dict(error='wake_owner_mismatch', hint='未核实本轮投递，停止处理。')
@@ -325,8 +317,7 @@ def execute(data, view, after_output, text_output, resources):
             wait_client.describe(home, scope, result['items'])
         if status == 200 and business and action == 'me':
             return cli_credentials.membership(home, result, refs, account=account, delivery=delivery)
-        if status == 200 and action == 'me' and (delivery is not None or any(
-                k in os.environ for k in ('YONDER_DELIVERY', 'YONDER_EXPECTED_OWNER'))):
+        if status == 200 and action == 'me' and delivery is not None:
             result['matched'] = cli_credentials.wake_matches(home, result, delivery)
         if status == 200:
             cli_writes.observe(home, scope, action, result, after_output, compact=compact)

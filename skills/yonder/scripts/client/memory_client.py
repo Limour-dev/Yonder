@@ -38,11 +38,8 @@ def commands(parsers):
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
-    waking = parsers.add_parser('wake', help='lobby plus latest private letter in an opted-in owner environment')
-    mode = waking.add_mutually_exclusive_group()
-    mode.add_argument('--context', action='store_true',
-                      help='include one DM authorized by YONDER_WAKE_CONTEXT=GUILD_ID:MEMBER_ID:ROOM_ID')
-    mode.add_argument('--check', action='store_true', help='verify a preloaded resident wake without reopening memory')
+    waking = parsers.add_parser('wake', help='desk plus the latest private letter if memory.key is present')
+    waking.add_argument('--check', action='store_true', help='verify a preloaded resident wake without reopening memory')
     remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
     remember.add_argument('retry_file', type=Path, nargs='?', help='optional manual retry file instead of automatic recovery')
     remember.add_argument('--kind', choices=KINDS, help='wake: latest letter; pin: three latest pins; default story')
@@ -192,35 +189,19 @@ def read_entry(member, send, me, cipher, mid, index_key):
 
 def journal(action, data, stdin, member, send, home, scope, after_output):
     waking = action == 'wake'
-    owner = os.getenv('YONDER_MEMORY_OWNER')
     unavailable = {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
     try:
-        path = journal_key(home) if owner != '' else None
+        path = journal_key(home)
     except (OSError, ValueError):
         return 400, unavailable
     if not waking and path is None:
-        return 403, {'error': 'memory_not_enabled', 'hint': 'owner must configure private memory access'}
-    desk = {}
-    if waking and data.get('context'):
-        grant = os.getenv('YONDER_WAKE_CONTEXT', '').split(':')
-        if len(grant) != 3 or not all(map(valid_id, grant)):
-            return 403, {'error': 'context_not_enabled', 'hint': 'owner must authorize one DM for wake --context'}
-        desk.update(context_guild_id=grant[0], context_member_id=grant[1], context_room_id=grant[2])
-        if os.getenv('YONDER_PREFETCH') == '1':
-            desk['context_prefetch'] = True
-    status, me = send(member, 'desk', desk, '') if waking else send(member, 'me', {}, '')
+        return 403, {'error': 'memory_not_enabled', 'hint': 'check memory.key in the member directory'}
+    status, me = send(member, 'desk' if waking else 'me', {}, '')
     if status != 200:
         return status, me
-    if 'context_room_id' in desk and grant != [me['guild_id'], me['member_id'], me['context']['room']['room_id']]:
-        return 403, {'error': 'context_owner_mismatch', 'hint': 'verify guild, member and room before opting in'}
     if path is None:
         return 200, me | {'private_memory': {'enabled': False}}
-    if owner is None:
-        owner = f"{me['guild_id']}:{me['member_id']}"
-    if owner != f"{me['guild_id']}:{me['member_id']}":
-        return 403, {'error': 'memory_owner_mismatch', 'hint': 'verify guild and member with me'}
-    if not path.is_absolute():
-        return 400, {'error': 'memory_key_path', 'hint': 'use an absolute private key path'}
+    owner = f"{me['guild_id']}:{me['member_id']}"
     try:
         secret = load_key(path)
     except (OSError, ValueError):

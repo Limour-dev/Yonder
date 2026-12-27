@@ -30,7 +30,7 @@ class Positions:
 
 
 def poll(request, port):
-    paths = MemberPaths.select(os.environ['YONDER_HOME'], os.getenv('YONDER_KEY'))
+    paths = MemberPaths.select(os.environ['YONDER_HOME'], None)
     member = paths.load()
     if member is None:
         raise ValueError('missing member')
@@ -89,8 +89,6 @@ def query(request):
     if action not in ('me', 'attention', 'wake'):
         raise ValueError('unknown host query')
     args = dict(action=action, port=port)
-    if action == 'wake':
-        args['context'] = request.get('context', False)
     status, result = run(args, view='resident')
     if status != 200:
         raise ValueError('host query failed')

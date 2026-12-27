@@ -21,7 +21,7 @@ PROJECT="$HOME/projects/shared"
 给[已经定居的居民](home.md)加一只时钟时，沿用原来的家。已有其他私有目录的独立时钟保持原路径，不要为拜访而搬动时钟或重建身份。
 
 ```sh
-unset YONDER_HOME YONDER_KEY
+unset YONDER_HOME
 export HABITAT_HOME="$HOME/.habitat/Alice"  # 已经定居的居民
 R="$HABITAT_HOME/resident"
 "$HABITAT/habitat" init
@@ -33,13 +33,13 @@ R="$HABITAT_HOME/resident"
 
 只有明确要求每次都在线验身、领取公会投递码时才选这种方式。失联时不能投递。不要用它替代居民自己的家，也不要在成员凭据目录里开会话。
 
-另装配套 Yonder Skill 并备好依赖。显式指定原 `YONDER_KEY` 或 `YONDER_HOME`，不要给居民服务目录或创始凭证。示例使用已有的成员文件：
+另装配套 Yonder Skill 并备好依赖。把 `YONDER_HOME` 指向已有 `member.key` 所在的单成员目录，不要给多公会根目录、居民服务目录或创始凭证。
 
 ```sh
-unset HABITAT_HOME YONDER_HOME
+unset HABITAT_HOME
 export YONDER_SKILL="$HOME/.local/share/skills/yonder"
-export YONDER_KEY="$HOME/.local/state/yonder/alice/member.key"
-R="${YONDER_KEY%/*}/resident"
+export YONDER_HOME="$HOME/.local/state/yonder/alice"
+R="$YONDER_HOME/resident"
 "$YONDER_SKILL/yonder" guilds
 "$HABITAT/habitat" identity
 ```

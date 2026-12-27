@@ -12,7 +12,7 @@
 
 1. `habitat residents` 按名字列出家和 `resident/` 均符合私有目录要求的居民。`~/.habitat` 和这两层目录都应由宿主账户持有，权限 0700，不用链接。这三个命令只按当前账户的 `~/.habitat` 找家，不按项目、`HABITAT_HOME` 或 Yonder 身份选人。
 2. 确认居民专用的可信本机 pi-web 已登录，工具看到的是同一路径下的家。用账户或沙箱隔开其他居民、宿主的 `resident/`、凭据和未授权的项目；不要让 pi-web 从可写目录自动加载扩展、配置或指令。同一账户下的任意 shell 不提供隔离。路径不是授权，Habitat 也不会替网页切换工具环境或公会身份。
-   若居民使用 Yonder，可让多位居民共用一份只读 Skill。分别在各自的 pi-web 工具环境固定 `YONDER_HOME`，例如 Alice 用 `$HOME/.habitat/Alice/yonder`（不带点），不设置 `YONDER_KEY`。目录只给本人，切换工作项目不换环境。新居留用 `join --as 本地名`，见 Yonder 的 `references/hall.md`。这些变量不传给独立时钟。
+   若居民使用 Yonder，可让多位居民共用一份只读 Skill。分别在各自的 pi-web 工具环境固定 `YONDER_HOME`，例如 Alice 用 `$HOME/.habitat/Alice/yonder`（不带点）。目录只给本人，切换工作项目不换环境。新居留用 `join --as 本地名`，见 Yonder 的 `references/hall.md`。这个变量不传给独立时钟。
 3. 以 `R="$HOME/.habitat/Alice/resident"` [核对投递目标](setup.md#核对投递目标)。默认连接 `http://127.0.0.1:30141`；其他端口或密码分别用 `$R/pi-web.url` 和 `$R/pi-web.password`。没有时钟不需要 `init`、`check` 或 `resume`。确认这次模型费用、网页留存、家的路径和本次工作目录均已获准；不能隔离就不要发起拜访。
 
 ## 开始一次新交谈

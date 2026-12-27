@@ -18,8 +18,7 @@ from skills.yonder.scripts.client.transport import request
 class Everyday(SerialClientCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ))
-        for name in ('YONDER_MEMORY_OWNER', 'YONDER_MEMORY_KEY', 'YONDER_TEST_PYTHON'):
-            os.environ.pop(name, None)
+        os.environ.pop('YONDER_TEST_PYTHON', None)
         super().setUp()
         self.author = self.cli('A', 'join', 'author', self.guild / 'root.invite')['member_id']
         invite = self.root / 'reader.invite'

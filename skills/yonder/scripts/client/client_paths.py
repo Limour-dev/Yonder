@@ -34,9 +34,6 @@ def delivery_code(header, owner, trigger):
 
 
 def journal_key(home):
-    configured = os.getenv('YONDER_MEMORY_KEY')
-    if configured is not None:
-        return Path(configured) if configured else None
     path = home / 'memory.key'
     if mode_of(path) is None:
         return None
@@ -75,7 +72,7 @@ class MemberPaths:
     key_source: str
 
     @classmethod
-    def select(cls, home, key, *, home_source='--home', key_source='--key'):
+    def select(cls, home, key, *, home_source='--home'):
         if home == '' or key == '':
             raise StateConflict('empty path')
         if key is not None:
@@ -89,7 +86,7 @@ class MemberPaths:
             home = default.parent
         if key is None:
             return cls(home, home / 'member.key', False, home_source, 'home/member.key')
-        return cls(home, key, True, home_source, key_source)
+        return cls(home, key, True, home_source, '--key')
 
     @property
     def owner(self):

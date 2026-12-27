@@ -18,15 +18,15 @@ def lock_name(signal):
 
 def listen(paths, db, cfg, stopping, *, tick, signal=None):
     root = paths.home / 'resident'
-    if signal is None and paths.key is not None:
+    if signal is None and paths.guild:
         member, owner = paths, cfg['owner']
         sources = subscriptions(cfg['wake_events'])
     else:
-        if signal not in cfg['signals'] or paths.key is not None:
+        if signal not in cfg['signals'] or paths.guild:
             raise ValueError('select one authorized --signal')
         grant = cfg['signals'][signal]
         key = Path(grant['key'])
-        member, owner = Paths(key.parent, key, True), grant['owner']
+        member, owner = Paths(key.parent, guild=True), grant['owner']
         sources = subscriptions(grant['events'])
     if not sources or state(db)['paused']:
         print('idle')
