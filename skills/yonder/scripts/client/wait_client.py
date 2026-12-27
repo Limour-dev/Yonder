@@ -62,6 +62,7 @@ class WaitSession:
         self._token = None
         self._expires = 0
         self.owner = None
+        self.route = None
         self.renew = None
 
     def close(self):
@@ -95,6 +96,8 @@ class WaitSession:
             used_token = self._token is not None
             try:
                 data = dict(query, timeout_seconds=seconds) if action == 'wait' else query
+                if self.route and data.get('hearing'):
+                    data['route'] = self.route
                 status, result = self._exchange(action, data, timeout)
             except TransportError as err:
                 if reconnected or resigned or not err.transient or monotonic() + 0.25 >= deadline:

@@ -13,7 +13,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import guilds, text_refs
+from . import guilds, text_refs, turns
 from .cli_refs import INCOMING
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
@@ -285,6 +285,12 @@ def execute(data, output, roll):
         status, result = reply
         if status != 200:
             return reply
+        if action in ('dm', 'send') and result.get('room_id') and (route := turns.current(home)):
+            # Affinity is not part of a durable write or its retry identity.
+            try:
+                send(member, 'hear', dict(route=route, mode='focus', rooms=[result['room_id']]), '')
+            except (OSError, ValueError, HTTPException, EOFError):
+                pass  # A lost live hint must never obscure a successful receipt.
         refs = brief.References(brief.origin_of(result) or target.origin)
         if business and action == 'wake':
             rooms = desk.bookmarks(home, scope)
@@ -408,6 +414,8 @@ def perform(action, data, key, literal, session, output, page):
         expanded = text_refs.expand(text)
         if not text or len(text_refs.FRAME.sub(' ', expanded)) > 280 or len(expanded) > 4096:
             return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信或大量提及请用 send')
+        if route := turns.current(home):
+            data['route'] = route
         return send(member, action, dict(data, text=expanded), '')
     if action == 'quiet':
         duration = data['duration']
@@ -523,6 +531,7 @@ def wait_for_mail(session, data, output):
         for room in data['room_ids']:
             output.resources.enter_context(wait_client.foreground(home, room))
     waiter = wait_client.WaitSession(member, *session.connection[:3])
+    waiter.route = turns.current(home)
     callbacks = [] if output.commits is None else output.commits
     status, result = wait_client.wait(waiter, home, session.scope, data, callbacks)
     if status != 200:

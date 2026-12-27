@@ -8,7 +8,7 @@ from .client.__main__ import run
 from .client.addresses import address_scope, origin_of
 from .client.brief import References
 from .client.client_paths import MemberPaths, private_scope
-from .client.client_rpc import connection, send
+from .client.client_rpc import connection
 from .client.common import valid_id
 from .client.guilds import Roll
 from .client.transport import TransportError
@@ -68,28 +68,6 @@ def poll(request, home):
     if status != 200:
         raise ValueError('check connection')
     port, origin, public, endpoint = resolved
-    if request['action'] in ('hear', 'heard'):
-        action = request['action']
-        fields = ('rooms',) if action == 'hear' else ('ticket', 'outcome')
-        status, reply = send(port, origin, public, member, action, {k: request[k] for k in fields}, '')
-        if (status != 200 or request['owner'] != f"{reply['guild_id']}:{reply['member_id']}"
-                or request['node'] != reply['node_id']):
-            raise ValueError('changed listener identity')
-        if reply['outcome'] != 'offer':
-            return {}
-        speech = reply['speech']
-        if speech['room_id'] not in request['rooms'] or not valid_id(speech['sender']):
-            raise ValueError('unexpected speech')
-        state = binding(Path(request['resident_home']) / 'bin/yonder', resident=True)['resident']
-        pair = origin_of(reply)
-        registered, expected = Roll(state).registration(pair)
-        if registered.key != paths.key or expected != reply['member_id']:
-            raise ValueError('changed registration')
-        with address_scope(state):
-            envelope = References(pair).shorten(dict(speech, guild_id=reply['guild_id']))
-        if 'warning' in envelope:
-            raise ValueError('unavailable address book')
-        return dict(ticket=reply['ticket'], speech=envelope)
     cache = Positions(request['previous'])
     commits = []
     with closing(wait_client.WaitSession(member, port, origin, public)) as session:
@@ -128,7 +106,7 @@ def poll(request, home):
 
 def query(request, home):
     action = request['action']
-    if action in ('poll', 'hear', 'heard'):
+    if action == 'poll':
         return poll(request, home)
     if action != 'me':
         raise ValueError('unknown host query')

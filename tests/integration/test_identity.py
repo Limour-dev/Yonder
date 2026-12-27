@@ -98,7 +98,7 @@ class Identity(SerialClientCase):
         self.assertEqual(self.request(auth, 'unknown')[0], 404)
         # A temporary signal is proof-only, but has no durable receipt or key.
         for action, fields in [('say', dict(room_id='0000000000000001', text='hey')),
-                               ('quiet', dict(seconds=1)), ('hear', dict(rooms=['0000000000000001'])),
+                               ('quiet', dict(seconds=1)), ('hear', dict(route='a' * 64)),
                                ('heard', dict(ticket='a' * 64, outcome='busy'))]:
             writes.remove(action)
             self.assertEqual(self.request(auth, action, fields)[0], 401)

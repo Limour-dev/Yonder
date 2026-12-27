@@ -111,11 +111,9 @@ def tick(paths, db, host, stopping, *, refresh=None):
         life.consume(db, selected, intent, now, snapshot.get('signal'))
         undo = acknowledge() if event else None
     rooms = [e['room_id'] for e in snapshot.get('events', ()) if e['kind'] == 'dm']
-    hearing = None
-    if rooms and cfg['interruption_limit'] and snapshot.get('notice'):
-        name = snapshot['signal']
-        hearing = dict(rooms=rooms, owner=cfg['signals'][name]['owner'], signal=name,
-                       node=snapshot['node_id'], home=os.environ.get('HOME'))
+    hearing = {}
+    if rooms and snapshot.get('notice'):
+        hearing = dict(rooms=rooms, owner=cfg['signals'][snapshot['signal']]['owner'], node=snapshot['node_id'])
     result, code, _ = destination.wake(db, work, prompt, cfg['timeout'], stopping, hearing=hearing)
     end = int(time.time())
     with db:

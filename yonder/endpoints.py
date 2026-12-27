@@ -8,7 +8,7 @@ from tempfile import TemporaryFile
 from collections import Counter
 from .kernel import Call
 from .store import utc_now
-from .common import epoch_ms
+from .common import epoch_ms, hex_id
 from cryptography.exceptions import InvalidTag
 
 from . import access, codes, mailbox, originals, rpc
@@ -147,8 +147,9 @@ class Endpoints:
         elif source:
             return await self.outcome(handle, action, data, '', source=source)
         elif op.access is Access.SIGNAL:
-            async def authorize():
-                return await self.outcome(handle, action, data, member.key)
+            async def authorize(room=None):
+                query = data if room is None else dict(data, rooms=[hex_id(room)])
+                return await self.outcome(handle, action, query, member.key)
             return await self.waits.signal(request, action, data, authorize)
         elif op.access is Access.WAIT:
 

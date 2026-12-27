@@ -19,15 +19,12 @@ def environment():
     return {name: os.environ[name] for name in ('HOME', 'PATH', 'LANG', 'LC_ALL', 'TZ') if name in os.environ}
 
 
-def client_output(request, member, *, client_home=None):
+def client_output(request, member):
     private(member, directory=True)
     private(member / 'member.key')
     cmd = [sys.executable, '-I', '-B', str(yonder() / 'scripts/run.py'), 'host-query']
     payload = json.dumps(dict(request, home=str(member))).encode()
     env = environment()
-    if client_home:
-        # The isolated backend worker has no HOME. Restore it only for the member CLI.
-        env['HOME'] = client_home
     try:
         return subprocess.check_output(cmd, cwd=member, env=env, input=payload,
                                        stderr=subprocess.DEVNULL, timeout=20 + request.get('seconds', 0))
@@ -35,8 +32,8 @@ def client_output(request, member, *, client_home=None):
         raise ValueError('Yonder query failed; check adjacent Skill, dependencies, connection and me') from None
 
 
-def query(member, action, *, client_home=None, **fields):
-    return json.loads(client_output(dict(action=action, **fields), member, client_home=client_home))
+def query(member, action, **fields):
+    return json.loads(client_output(dict(action=action, **fields), member))
 
 
 def verify_owner(member, owner):

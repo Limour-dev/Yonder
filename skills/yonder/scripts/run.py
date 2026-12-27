@@ -69,7 +69,10 @@ if selected is None and sys.argv[1:] == ['host-query']:
     import json
     from scripts.host import query
     try:
-        request = json.load(sys.stdin.buffer)
+        request = json.loads(sys.stdin.buffer.readline())
+        if request['action'] == 'listen':
+            from scripts.hearing import listen
+            sys.exit(listen(request, sys.stdin.buffer, sys.stdout.buffer))
         result = query(request, request['home'])
         print(json.dumps(result, ensure_ascii=False))
     except (ValueError, OSError, KeyError, TypeError, RecursionError):

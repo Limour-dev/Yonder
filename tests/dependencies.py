@@ -16,7 +16,7 @@ GROUPS = {
     'transport': 'transport client_rpc',
     'presentation': 'cli_output brief addresses text_refs cli_request',
     'commands': 'desk guilds cli_refs cli_tasks cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
-    'client': '__main__ wait_client relay_client',
+    'client': '__main__ wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',

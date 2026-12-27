@@ -11,7 +11,7 @@ from yonder.domains import OPERATIONS
 from yonder.store import PUBLIC_ROOM, Problem
 from yonder.transaction import Source
 from yonder.transitions import expire_due
-from yonder.waiting import Listening, Waits
+from yonder.waiting import Listening, Route, Waits
 from yonder.writer import Writer
 
 from .guild import GuildTest
@@ -218,17 +218,52 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         window.accept('two', 68)
         self.assertEqual(window.deadline, 83)
 
+    async def test_sticky_dm_renews_without_stealing_and_closes_with_the_turn(self):
+        waits = self.waits
+
+        async def authorize(room):
+            return dict(member_id=2, rooms=[room])
+
+        async def hear(key, *rooms):
+            result = dict(member_id=2, rooms=rooms)
+            task = asyncio.create_task(waits.hear(Reader(), result, authorize, dict(route=key)))
+            await asyncio.sleep(0)
+            return task
+
+        async def speak(task, sender, room):
+            say = asyncio.create_task(waits.say(2, dict(sender=sender, room_id=room)))
+            offer = await asyncio.wait_for(task, 1)
+            self.assertEqual(offer['speech']['room_id'], room)
+            waits.offers[offer['ticket']][2].set_result('steer')
+            self.assertEqual((await say)['outcome'], 'steer')
+            waits.cooldown.clear()
+
+        first = await hear('first', 7)
+        second = await hear('second')
+        await speak(first, 1, 7)  # wake affinity, not the newer turn
+        first = await hear('first')
+        await speak(second, 3, 8)  # renewing first did not make it newer
+        second = await hear('second')
+        third = await hear('third')
+        await speak(second, 3, 8)  # accepted speech bound the room
+        self.assertEqual(await waits.say(2, dict(sender=3, room_id=8)), dict(outcome='busy'))
+        await waits.hear(None, dict(member_id=2, rooms=[8]), None, dict(route='first', mode='focus'))
+        await speak(first, 3, 8)
+        await waits.hear(None, dict(member_id=2, rooms=[]), None, dict(route='first', mode='close'))
+        await speak(third, 3, 8)
+        self.assertFalse(waits.active)
+
     async def test_wait_opens_while_the_passive_route_is_being_checked(self):
         waits = self.waits
         listener = Listening(2, 'listen', float('inf'), asyncio.Event())
         listener.rooms = {7}
         waits.cooldown[2, 1] = float('inf')
 
-        async def authorize():
+        async def authorize(room):
             waits.listeners[1] = listener
-            return dict(rooms=[7])
+            return dict(member_id=2, rooms=[room])
 
-        hearing = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[7]), authorize))
+        hearing = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[]), authorize, dict(route='a')))
         await asyncio.sleep(0)
         speech = dict(sender=1, room_id=7)
         self.assertEqual(await waits.say(2, speech), dict(outcome='wait'))
@@ -241,7 +276,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         waits = self.waits
         clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
         route = asyncio.get_running_loop().create_future()
-        waits.passive[route] = 2, [7]
+        waits.passive[2] = {'a': Route()}
+        waits.passive[2]['a'].poll = route
         first = asyncio.create_task(waits.say(2, dict(sender=1, room_id=7)))
         ticket, _ = await route
         waits.listeners[1] = listener = Listening(1, 'listen', 60, asyncio.Event())
@@ -260,7 +296,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         async def say(sender, outcome='steer'):
             peer = 3 - sender
             route = asyncio.get_running_loop().create_future()
-            waits.passive[route] = peer, [7]
+            waits.passive[peer] = {'a': Route()}
+            waits.passive[peer]['a'].poll = route
             task = asyncio.create_task(waits.say(peer, dict(sender=sender, room_id=7)))
             await asyncio.wait((task, route), timeout=1, return_when=asyncio.FIRST_COMPLETED)
             if route.done():
@@ -268,7 +305,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
                 waits.offers[ticket][2].set_result(outcome)
             else:
                 self.assertTrue(task.done())
-            del waits.passive[route]
+            del waits.passive[peer]
             return (await task)['outcome']
 
         self.assertEqual(await say(1), 'steer')

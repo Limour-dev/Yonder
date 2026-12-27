@@ -28,8 +28,7 @@ class ResidentCLI(SkillCase):
         super().setUp()
         self.addCleanup(os.umask, os.umask(0o077))  # Same private files as resident.run().
         # Exercise the host protocol in-process; the delivery worker still runs.
-        def output(args, member, *, client_home=None):
-            self.assertIsNone(client_home)  # Only the isolated worker restores HOME.
+        def output(args, member):
             from skills.yonder.scripts.host import query
             self.assertIn(args['action'], ('me', 'poll'))
             return json.dumps(query(args, member)).encode()
@@ -196,7 +195,7 @@ class HomeSignals(ResidentCLI):
             cfg = settings.config(root)
             self.start_signal(db, cfg, which)
             with patch.object(perception.time, 'time', return_value=100 if which == 'west' else 110):
-                refusal = perception.reserve(root, dict(cfg, interruption_limit=1), which)
+                refusal = perception.reserve(root, dict(cfg, interruption_limit=1))
                 self.assertEqual(refusal, None if which == 'west' else 'busy')
             self.cli(sender, 'chat', body=b'external text')
             prompt = self.hear(paths, db, cfg, which)
@@ -378,6 +377,75 @@ class MailDelivery(ResidentCase):
             self.assertEqual(resident.tick(self.paths, self.clock, settings.config(self.home), pause_active_turn), 'stopped')
             self.assertEqual(self.status()['result'], 'stopped')
             self.assertFalse((self.work / 'calls').exists())
+
+    def test_timer_hears_unsubscribed_dm_only_during_turn(self):
+        with self.pi_web() as (web, calls):
+            peer = self.owner.split(':')[1]
+            room = self.cli('A', 'dm', peer, body=b'hello')['room_id']
+            web.sessions = [dict(id='test', cwd=str(self.work))]
+            web.after = (200, web.idle | dict(runningSessionIds=['test']))
+            self.set_clock(paused=0, due=1)
+            outcomes = []
+
+            def speak():
+                try:
+                    if web.tracked.wait(4):
+                        for _ in range(10):
+                            result = self.cli('A', 'say', '--room', room, body=b'working?')
+                            if result['outcome'] != 'faded':
+                                outcomes.append(result['outcome'])
+                                break
+                            time.sleep(.1)
+                finally:
+                    web.after = (200, web.idle)
+
+            sender = threading.Thread(target=speak)
+            sender.start()
+            cfg = settings.config(self.home)
+            self.assertFalse(cfg['signals'])
+            self.assertEqual(resident.tick(self.paths, self.clock, cfg, lambda: False), 'ok')
+            sender.join(5)
+            self.assertEqual(outcomes, ['steer'])
+            self.assertEqual(self.status()['used'], 1)
+            self.assertEqual([c[2]['type'] for c in calls if c[0] == '/api/agent/test'], ['steer'])
+            self.assertFalse(list((self.paths.home / 'yonder').glob('listening-*')))
+
+    def test_visit_reply_returns_to_sender_instead_of_newer_session(self):
+        from skills.yonder.scripts.client import turns
+        with self.pi_web() as (web, calls):
+            tool = self.paths.home / 'bin/yonder'
+            guild = subprocess.check_output([tool, 'list', 'guilds']).decode().split()[0]
+            self.cli('A', 'dm', self.owner.split(':')[1], body=b'hello')
+            inbox = subprocess.check_output([tool, 'list', 'chats', guild, '--unread']).decode()
+            room = re.search(r'⟬R\d+⟭', inbox)[0]
+            web.sessions = [dict(id=s, cwd=str(self.work)) for s in ('test', 'other')]
+            web.turn = []
+            web.after = (200, web.idle | dict(runningSessionIds=['test', 'other']))
+            markers = []
+            try:
+                for sid in ('test', 'other'):
+                    web.acceptance['sessionId'] = sid
+                    state, _ = resident.delivery.select(self.home).visit(self.work, 'hello')
+                    self.assertEqual(state, 'accepted')
+                    marker = turns.marker(self.paths.home / 'yonder', sid)
+                    markers.append(marker)
+                    deadline = time.monotonic() + 4
+                    while not marker.exists() and time.monotonic() < deadline:
+                        time.sleep(.02)
+                    self.assertTrue(marker.exists())
+                env = dict(os.environ, PI_SESSION_ID='test')
+                subprocess.check_output([tool, 'send', room], input=b'how is it?', env=env, timeout=10)
+                web.acceptance['sessionId'] = 'test'
+                result = self.cli('A', 'say', '--peer', self.owner.split(':')[1], body=b'fine')
+                self.assertEqual(result['outcome'], 'steer')
+                self.assertEqual([c[0] for c in calls if len(c) == 3 and c[2].get('type') == 'steer'],
+                                 ['/api/agent/test'])
+            finally:
+                web.after = (200, web.idle)
+                deadline = time.monotonic() + 4
+                while any(p.exists() for p in markers) and time.monotonic() < deadline:
+                    time.sleep(.02)
+            self.assertFalse(any(p.exists() for p in markers))
 
     def test_speech_follows_dm_to_only_the_woken_session(self):
         with self.pi_web() as (web, calls):

@@ -121,7 +121,7 @@ def signal(call, _):
     db, actor, data = call.db, call.actor, call.data
     result = dict(member_id=actor)
     if call.action == 'hear':
-        result['rooms'] = [room for room in data['rooms'] if open_dm(db, actor, room)]
+        result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
     elif call.action == 'say':
         if 'peer_id' in data:
             peer = data['peer_id']

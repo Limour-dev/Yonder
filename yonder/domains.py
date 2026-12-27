@@ -225,7 +225,7 @@ OPERATIONS = {
     'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
                        'Decline passive interruptions on this node for seconds; zero resumes.'),
     'hear': Operation(Access.SIGNAL, wait_sources.signal, q.Hear, r.Signal,
-                      'Listen for one passive offer for up to 10 seconds in active DMs. Acknowledge once with heard.'),
+                      'Poll all open DMs for up to 10 seconds; acknowledge one offer with heard. Focus or close a live route without polling.'),
     'heard': Operation(Access.SIGNAL, wait_sources.signal, q.Heard, r.Signal,
                        'Report actual backend acceptance within 8 seconds. No retry or replay.'),
     'positions': read(wait_sources, q.Positions, r.Positions,

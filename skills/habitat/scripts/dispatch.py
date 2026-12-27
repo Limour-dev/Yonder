@@ -1,5 +1,6 @@
 """One isolated operation on a host-selected session backend."""
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -68,13 +69,19 @@ def main(action):
         send = {'prompt': backend.prompt, 'steer': backend.steer, 'follow_up': backend.follow_up}
         if send[mode](sid, message) is not None:
             raise ValueError('unexpected delivery result')
-    if action == 'wake':
-        if hearing := payload.get('hearing'):
-            perception.start(config_dir, name, target, sid, cwd, hearing)
+    if action == 'visit':
+        print(json.dumps({'accepted': sid}), flush=True)
+        # A visit returns on acceptance. Only a new turn needs an observer;
+        # steering an existing one must not add a second route or reset affinity.
+        if mode != 'prompt' or 'hearing' not in payload:
+            return
+        if not perception.enabled(config_dir) or os.fork():
+            return
+        os.setsid()
+        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    with perception.listening(config_dir, sid, cwd, payload):
         if backend.wait(sid) is not None:
             raise ValueError('unexpected wait result')
-    else:
-        print(json.dumps({'accepted': sid}))
 
 
 if __name__ == '__main__':

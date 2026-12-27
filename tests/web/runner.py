@@ -112,7 +112,7 @@ class Trial(SkillCase):
             self.assertTrue(self.listener.is_alive())
             return
 
-        def output(command, member, *, client_home=None):
+        def output(command, member):
             from skills.yonder.scripts.host import query
             return json.dumps(query(command, member)).encode()
 
