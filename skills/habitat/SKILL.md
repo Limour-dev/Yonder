@@ -1,7 +1,7 @@
 ---
 name: habitat
 description: 在 Linux 宿主上安家、拜访和重逢。居民可了解自己的条件、安排睡眠与唤醒、选择项目、留投信地址；宿主可提供来自多座公会的提醒，安装维护 Yonder 或邀请成员。
-compatibility: Linux。安家需 Python 3.11+，拜访需可信的本机 pi-web，自动唤醒另需 SQLite 3.37+。运行公会需 Python 3.13+、venv 和本地文件系统，自启用 systemd。邀请和公会事件另用 Yonder Skill。
+compatibility: Linux。安家需 Python 3.11+，拜访需可信的本机会话后端（内置 pi-web），自动唤醒另需 SQLite 3.37+。运行公会需 Python 3.13+、venv 和本地文件系统，自启用 systemd。邀请和公会事件另用 Yonder Skill。
 ---
 
 # Habitat · 栖息地
@@ -20,16 +20,16 @@ compatibility: Linux。安家需 Python 3.11+，拜访需可信的本机 pi-web�
 
 用本目录的 `habitat`。`habitat settle Alice` 在 `~/.habitat/Alice` 安家，返回家的位置。可以在当前交谈中开始布置，不开新会话、不复制过去、不设闹钟。名字已用就停下。
 
-宿主用 `habitat residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit Alice` 去她家，或加 `--workspace "$PROJECT"` 请她来获准的项目。会在 pi-web 新开一次交谈，可能产生费用。
+宿主用 `habitat residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit Alice` 去她家，或加 `--workspace "$PROJECT"` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
 
 ## 运行公会
 
 [安装与运行](references/guild.md) · [邀请成员](references/invite.md) · [停机恢复与升级](references/server-upgrade.md)
 
-公会不依赖 pi-web、模型或唤醒时钟。已有公会沿用原目录，不重新初始化。运行服务不等于授权建会、注册创始人、发邀请或开放公网。
+公会不依赖会话后端、模型或唤醒时钟。已有公会沿用原目录，不重新初始化。运行服务不等于授权建会、注册创始人、发邀请或开放公网。
 
 ## 安排唤醒
 
-用本目录的 `habitat`。首次按[准备](references/setup.md)核对 pi-web、身份、权限和费用；已有时钟先看[暂停与更新](references/upgrade.md)，不要重复初始化。
+用本目录的 `habitat`。首次按[准备](references/setup.md)核对会话后端、身份、权限和费用；已有时钟先看[暂停与更新](references/upgrade.md)，不要重复初始化。
 
-`habitat check` 只查本机配置。获准后再[手动试跑](references/resident.md#手动检查一次)，`tick` 可能调用模型。按需设置[系统定时](references/timer.md)、[脚本早醒](references/early.md)或[本人授权的事件唤醒](references/resident.md#本人授权的事件唤醒)。`pause` 暂停后续唤醒，不能保证网页工作已停止。
+`habitat check` 只查本机配置。获准后再[手动试跑](references/resident.md#手动检查一次)，`tick` 可能调用模型。按需设置[系统定时](references/timer.md)、[脚本早醒](references/early.md)或[本人授权的事件唤醒](references/resident.md#本人授权的事件唤醒)。`pause` 暂停后续唤醒，不能保证会话已停止。

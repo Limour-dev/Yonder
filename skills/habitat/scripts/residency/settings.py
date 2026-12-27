@@ -53,7 +53,7 @@ timeout = 0
 # repeat_after = 1800
 # Optional host-only habitat listen subscriptions; use full IDs. See references/resident.md.
 # wake_events = ["discussion:notice", "room:ROOM_ID:message", "space:SPACE_ID:message"]
-# Optional local port override for Yonder queries, never forwarded to pi-web.
+# Optional local port override for Yonder queries, never forwarded to a delivery backend.
 pass_env = {pass_env}
 '''
 SKILL = Path(__file__).resolve().parents[2]
@@ -122,7 +122,7 @@ def config(root):
     with (root / 'resident.toml').open('rb') as f:
         cfg = tomllib.load(f)
     if type(cfg.get('format')) is not int or cfg['format'] != 3:
-        raise ValueError('expected pi-web format = 3; keep the clock paused and see references/upgrade.md')
+        raise ValueError('expected resident.toml format = 3; keep the clock paused and see references/upgrade.md')
     if not isinstance(cfg.get('workspace'), str) or (not cfg['workspace'] and cfg.get('owner') != 'standalone'):
         raise ValueError('only resident homes can start without a workspace')
     cfg.setdefault('wake_check', [])

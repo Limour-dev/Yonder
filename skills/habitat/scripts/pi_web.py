@@ -1,17 +1,34 @@
 """Deliver one fresh prompt to local pi-web. Never reopen or retry a turn."""
 import base64
 from contextlib import closing
-from http.client import HTTPConnection, HTTPException
+from http.client import HTTPConnection
 import json
 import os
-from pathlib import Path
-import sys
+import re
 import time
 
+from .residency.settings import private
 
-def headers():
+
+def configure(root):
+    url = 'http://127.0.0.1:30141'
+    for name in ('pi-web.url', 'pi-web.password'):
+        path = root / name
+        try:
+            private(path)
+        except FileNotFoundError:
+            continue
+        if name == 'pi-web.url':
+            url = path.read_text(encoding='utf8').strip()
+    match = re.fullmatch(r'http://127\.0\.0\.1:([0-9]{1,5})/?', url)
+    if not match or not 1 <= int(match[1]) <= 65535:
+        raise ValueError('expected http://127.0.0.1:PORT in pi-web.url')
+    return str(int(match[1]))
+
+
+def headers(root):
     result = {'Accept': 'application/json', 'Content-Type': 'application/json'}
-    path = Path(os.environ['HABITAT_HOME']) / 'resident/pi-web.password'
+    path = root / 'pi-web.password'
     try:
         with open(path, 'rb', opener=lambda p, flags: os.open(p, flags | os.O_NOFOLLOW)) as stream:
             password = stream.read().rstrip(b'\r\n')
@@ -36,21 +53,19 @@ def response_body(response):
     return json.loads(raw.decode('utf8'), object_pairs_hook=unique_fields)
 
 
-def probe(port):
-    auth = headers()
+def probe(root, target):
+    port = int(target)
+    auth = headers(root)
     with closing(HTTPConnection('127.0.0.1', port, timeout=2)) as web:
         web.request('GET', '/api/web-auth', headers=auth)
         response = web.getresponse()
         if response.status != 200:
-            return 'web_unknown'
+            return 'unknown'
         state = response_body(response)
         if (not isinstance(state, dict) or state.get('authenticated') is not True
                 or state.get('enabled') is not ('Authorization' in auth)):
-            return 'web_unknown'
-    try:
-        return 'web_busy' if active_sessions(port, auth) else 'ready'
-    except ValueError:
-        return 'web_unknown'
+            return 'unknown'
+    return 'busy' if active_sessions(port, auth) else 'ready'
 
 
 def active_sessions(port, auth):
@@ -83,10 +98,11 @@ def wait_turn(port, auth, session_id):
         time.sleep(0.5)
 
 
-def deliver(port, message, *, visit=False):
+def deliver(root, target, *, cwd, prompt, wait):
     # Direct loopback only: no proxy, redirects or automatic POST retries.
-    auth = headers()
-    body = json.dumps(dict(cwd=os.getcwd(), type='prompt', message=message)).encode('utf8')
+    port = int(target)
+    auth = headers(root)
+    body = json.dumps(dict(cwd=str(cwd), type='prompt', message=prompt)).encode('utf8')
     with closing(HTTPConnection('127.0.0.1', port, timeout=None)) as web:
         # A lost reply may mean work already started. Never repeat the POST.
         web.request('POST', '/api/agent/new', body, auth)
@@ -100,23 +116,5 @@ def deliver(port, message, *, visit=False):
     session_id = reply.get('sessionId')
     if not isinstance(session_id, str) or not session_id.strip():
         raise ValueError('missing pi-web session ID')
-    if not visit:
+    if wait:
         wait_turn(port, auth, session_id)
-
-
-if __name__ == '__main__':
-    if sys.argv[1] in ('--probe', '--visit'):
-        port = int(sys.argv[2])
-        try:
-            state = probe(port)
-        except (OSError, HTTPException, ValueError, RecursionError):
-            state = 'web_unknown'
-        if state == 'ready' and sys.argv[1] == '--visit':
-            deliver(port, sys.argv[3], visit=True)
-            state = 'accepted'
-        print(state)
-        sys.exit(0)
-    port, prompt = sys.argv[1:]
-    if delivery := os.getenv('YONDER_DELIVERY'):
-        prompt += f' --delivery {delivery}'
-    deliver(int(port), prompt)

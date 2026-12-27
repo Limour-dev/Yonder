@@ -26,7 +26,7 @@ class ResidentCLI(SkillCase):
     def setUp(self):
         super().setUp()
         # Exercise the Yonder host queries against this guild, with exactly the
-        # environment the supervisor selected. The pi-web dispatcher still runs.
+        # environment the supervisor selected. The delivery worker still runs.
         def output(args, paths, extra):
             self.assertIn(args['action'], ('me', 'attention', 'poll'))
             self.assertNotIn('delivery', args)
@@ -315,7 +315,7 @@ wake_events = ["room:{room}:message", "public:message"]
 ''')
             self.set_clock(paused=0, due=int(time.time()) + 3600)
             self.subscribe()
-            probe = resident.harness.web_probe
+            probe = resident.delivery.Destination.probe
 
             def change_mind(*args):
                 decision = probe(*args)
@@ -323,7 +323,7 @@ wake_events = ["room:{room}:message", "public:message"]
                     self.cli('A', 'withdraw-message', mid)
                 return decision
 
-            with patch.object(resident.harness, 'web_probe', change_mind):
+            with patch.object(resident.delivery.Destination, 'probe', change_mind):
                 mid = self.cli('A', 'send', room, body=b'first secret')['message_id']
                 self.listen_once('idle')
                 self.assertEqual(self.status()['used'], 0)

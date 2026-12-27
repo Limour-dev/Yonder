@@ -31,8 +31,8 @@ LAUNCHERS = {
     'bridge/generate_api.py': {'tests/integration/test_openapi.py'},
     'bridge/api.py': {'tests/integration/test_openapi.py'},
     **{f'skills/habitat/{name}': {'tests/skills/habitat/test_resident.py', 'tests/skills/habitat/test_habitat.py'}
-       for name in ('habitat', 'scripts/run.py', 'references/resident.md', 'assets/systemd/habitat@.service',
-                    'assets/systemd/habitat@.timer')},
+       for name in ('habitat', 'scripts/run.py', 'scripts/dispatch.py', 'references/resident.md',
+                    'assets/systemd/habitat@.service', 'assets/systemd/habitat@.timer')},
 }
 
 # Changes to shared state, rights, money or recovery need checks beyond

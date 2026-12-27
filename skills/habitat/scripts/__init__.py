@@ -1,1 +1,1 @@
-"""Host scheduling and fresh pi-web wake-ups."""
+"""Host scheduling and fresh wake-ups."""

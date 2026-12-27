@@ -1,4 +1,4 @@
-"""Settle and visit residents in local pi-web, or schedule independent wake-ups."""
+"""Settle and visit residents, or schedule independent wake-ups."""
 import argparse
 from contextlib import closing
 import json
@@ -10,7 +10,7 @@ import time
 import tomllib
 
 from .residency.settings import Paths
-from .residency import clock, harness, homes, life, listener, policy, positions, settings
+from .residency import clock, delivery, harness, homes, life, listener, policy, positions, settings
 
 
 def init(paths, owner, work):
@@ -84,7 +84,7 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         return 'idle'
     root = paths.home / 'resident'
     # A pause followed by resume invalidates even an otherwise eligible tick
-    # while owner verification, a predicate or the pi-web probe is in flight.
+    # while owner verification, a predicate or the backend probe is in flight.
     generation = positions.pause_generation(db)
 
     def cancelled():
@@ -105,8 +105,8 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
         plan = checked_plan(db, row, cfg, now, decision, reasons)
     if plan.action != 'wake':
         return plan.action
-    port = harness.pi_web_port(root)
-    decision = harness.web_probe(paths, db, port, cancelled, row['result'])
+    destination = delivery.select(root)
+    decision = destination.probe(db, cancelled, row['result'])
     if decision != 'ready':
         return decision
     snapshot = {}
@@ -126,9 +126,9 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
     now = int(time.time())
     if cancelled() or not policy.can_start(row, cfg, now, event=event):
         return 'idle'
-    if harness.pi_web_port(root) != port:
+    if delivery.select(root) != destination:
         return 'idle'
-    options = harness.launch_args(paths, cfg, port, plan.trigger)
+    work, message = harness.wake_prompt(paths, cfg, plan.trigger)
     charge = policy.charge(row, cfg, now)
     # Commit before spawning: even an ambiguous start spends one slot. The file
     # lock spans the child lifetime, but pause/status do not need that lock.
@@ -146,8 +146,8 @@ def tick(paths, db, cfg, stopping, *, refresh=None):
             undo_batch = acknowledge()
     if not claimed.rowcount:
         return 'idle'
-    with harness.receipt(paths, cfg['owner'], plan.trigger, snapshot, options):
-        result, code, _ = harness.session(db, options, cfg['timeout'], stopping)
+    with harness.receipt(paths, cfg['owner'], plan.trigger, snapshot, message) as prompt:
+        result, code, _ = destination.wake(db, work, prompt, cfg['timeout'], stopping)
     end = int(time.time())
     with db:
         db.execute('BEGIN IMMEDIATE')
@@ -202,10 +202,11 @@ def dispatch(args, paths, db, stopping):
         harness.environment(paths, cfg['pass_env'])
         for work in cfg['projects'].values():
             settings.workspace(paths, work)
-        harness.launch_args(paths, cfg, harness.pi_web_port(root), '')
+        destination = delivery.select(root)
+        harness.wake_prompt(paths, cfg, '')
         if cfg['wake_check']:
             harness.check_args(paths, cfg)
-        print('local configuration checked; pi-web not contacted')
+        print(f'local configuration checked; {destination.name} not contacted')
         return 0
     lock_name = 'listen.lock' if action == 'listen' else 'clock.lock'
     if action == 'listen' and args.signal:
@@ -226,7 +227,7 @@ def dispatch(args, paths, db, stopping):
             return 0
         result = tick(paths, db, settings.config(root), stopping)
     print(result)
-    return int(result not in ('idle', 'ok', 'web_busy', 'web_unknown'))
+    return int(result not in ('idle', 'ok', *delivery.DEFERRED))
 
 
 def run(argv):
@@ -240,11 +241,11 @@ def run(argv):
         'identity': 'show online node and owner IDs for host setup only',
         'init': 'create a paused clock; verify owner when using Yonder',
         'probe': 'query Yonder attention counts without a model or scheduler',
-        'check': 'validate local files and configuration without contacting pi-web',
+        'check': 'validate local files and configuration without contacting the backend',
         'status': 'show clock and usage',
-        'pause': 'pause wake-ups and stop local waiting, not pi-web itself',
+        'pause': 'pause wake-ups and stop local waiting, not the backend itself',
         'resume': 'allow future wake-ups',
-        'tick': 'check once; pi-web defers without charge on web_busy or web_unknown',
+        'tick': 'check once; defer without charge if the backend is busy or unavailable',
         'listen': 'watch subscribed Yonder events until paused or interrupted (host only)',
         'reset-events': 'while paused, discard listener positions after rechecking originals',
         'recover': 'after stopping orphaned processes, mark an interrupted clock paused',

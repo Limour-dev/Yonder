@@ -6,7 +6,7 @@ import time
 
 from .clock import lock, state
 from .harness import query, verify_owner
-from . import life
+from . import delivery, life
 from .policy import eligible
 from .positions import EventPositions
 from .settings import Paths, config, subscriptions
@@ -104,7 +104,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal=None):
         if not batch:
             backoff = 2
             continue
-        if result in ('web_busy', 'web_unknown'):
+        if result in delivery.DEFERRED:
             print(result, flush=True)
             delay(backoff)
             backoff = min(backoff * 2, 60)

@@ -1,17 +1,16 @@
 """A home belongs to one resident. Only resident/ belongs to the host."""
 from contextlib import closing
 import sqlite3
-import subprocess
 import time
 
-from . import clock, harness, life, settings
+from . import clock, delivery, harness, life, settings
 
 
 def commands(subs):
     subs.add_parser('residents', help='list local residents without opening their belongings')
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
-    visit = subs.add_parser('visit', help='invite a resident to a fresh local pi-web conversation')
+    visit = subs.add_parser('visit', help='invite a resident to a fresh local conversation')
     visit.add_argument('name')
     visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
 
@@ -76,12 +75,7 @@ def visit(paths, workspace):
                 if life.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
                     print('quiet')
                     return 1
-        port = harness.pi_web_port(root)
         message = harness.greeting(paths, '有人来拜访你，想和你开始一次新的交谈。')
-        options = harness.web_args(paths, '--visit', str(port), message, cwd=work)
-        try:
-            state = subprocess.check_output(**options, timeout=10, stderr=subprocess.DEVNULL).strip()
-        except subprocess.SubprocessError:
-            raise ValueError('uncertain visit; check pi-web before trying again') from None
-    print(state.decode('ascii'))
-    return int(state != b'accepted')
+        state = delivery.select(root).visit(work, message)
+    print(state)
+    return int(state != 'accepted')

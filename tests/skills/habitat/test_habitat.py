@@ -37,6 +37,87 @@ class Habitat(unittest.TestCase):
             cfg.write(grants)
         return home
 
+    def test_installed_backend_contract(self):
+        # A non-HTTP backend in the test Skill copy knows neither the worker
+        # protocol nor how a greeting or receipt is assembled.
+        scripts = self.entry.parent / 'scripts'
+        (scripts / 'local.py').write_text('''
+import json
+import os
+
+
+def configure(root):
+    return (root / 'destination').read_text()
+
+
+def probe(root, target):
+    assert 'HABITAT_PROMPT' not in os.environ
+    if target == 'move':
+        (root / 'destination').write_text('ready')
+        return 'ready'
+    return target
+
+
+def deliver(root, target, *, cwd, prompt, wait):
+    assert target == 'ready'
+    assert not {'YONDER_DELIVERY', 'YONDER_HOME', 'HABITAT_PROMPT', 'UNRELATED'} & os.environ.keys()
+    with (root / 'turns').open('a') as stream:
+        print(json.dumps([str(cwd), prompt, wait]), file=stream)
+''')
+        with (scripts / 'residency/delivery.py').open('a') as registry:
+            registry.write("\nfrom .. import local\nBACKENDS['local'] = local\n")
+        home = self.settle('Alice')
+        root = home / 'resident'
+        selector = root / 'backend'
+        selector.write_text('local\n')
+        selector.chmod(0o600)
+        target, turns = root / 'destination', root / 'turns'
+        target.write_text('busy')
+        self.env.update(YONDER_DELIVERY='stale', UNRELATED='private')
+        run = self.cli
+        with pi_web(root) as (_, calls):
+            self.assertIn(b'local not contacted', run('check'))
+            run('resume')
+            before = run('status')
+            self.assertEqual(run('tick'), b'backend_busy')
+            target.write_text('accepted')  # Not a valid probe result.
+            self.assertEqual(run('visit', 'Alice', success=False), b'backend_unknown')
+            target.write_text('move')
+            self.assertEqual(run('tick'), b'idle')
+            self.assertFalse(turns.exists())
+            self.assertEqual(run('visit', 'Alice', '--workspace', self.project), b'accepted')
+            self.assertEqual(run('status'), before)
+            self.assertEqual(run('tick'), b'ok')
+            self.assertFalse(calls)
+        visit, wake = map(json.loads, turns.read_text().splitlines())
+        self.assertEqual((visit[0], visit[2]), (str(self.project), False))
+        self.assertEqual((wake[0], wake[2]), (str(home), True))
+        self.assertIn('拜访', visit[1])
+        self.assertIn('定时唤醒', wake[1])
+        for _, prompt, _ in (visit, wake):
+            self.assertIn(str(home), prompt)
+            self.assertNotIn('stale', prompt)
+
+    def test_backend_selection_is_host_only(self):
+        home = self.settle('Alice')
+        root = home / 'resident'
+        selector = root / 'backend'
+        with pi_web(root) as (_, calls):
+            selector.write_text('../project')
+            selector.chmod(0o600)
+            self.cli('check', success=False)
+            self.cli('visit', 'Alice', success=False)
+            selector.write_text('pi-web')
+            selector.chmod(0o644)
+            self.cli('check', success=False)
+            selector.unlink()
+            decoy = self.project / 'backend'
+            decoy.write_text('pi-web')
+            decoy.chmod(0o600)
+            selector.symlink_to(decoy)
+            self.cli('visit', 'Alice', success=False)
+            self.assertFalse(calls)
+
     def test_empty_home_and_a_day_off(self):
         home = self.settle('Birch', 'model="local"\ntools=["reader"]\ndaily_limit=1\n')
         (home / 'yesterday').write_text('first snow')
@@ -180,7 +261,7 @@ class Habitat(unittest.TestCase):
                 run('visit', 'Alice', success=False)
                 self.assertFalse(calls)
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
-            self.assertEqual(run('visit', 'Alice', success=False), b'web_busy')
+            self.assertEqual(run('visit', 'Alice', success=False), b'backend_busy')
             web.running = (200, web.idle)
             web.acceptance = {'success': True}  # Ambiguous; don't resubmit or guess success.
             run('visit', 'Alice', success=False)
@@ -213,9 +294,9 @@ class Habitat(unittest.TestCase):
         run('resume')
         with pi_web(private) as (web, calls):
             web.authenticated = False
-            self.assertEqual(run('tick'), b'web_unknown')
+            self.assertEqual(run('tick'), b'backend_unknown')
             self.assertFalse(web.received.is_set())
-        self.assertEqual(run('tick'), b'web_unknown')  # Connection refused.
+        self.assertEqual(run('tick'), b'backend_unknown')  # Connection refused.
         self.assertEqual(json.loads(run('status'))['used'], 0)
         with pi_web(private) as (web, calls):
             self.assertEqual(run('tick'), b'ok')

@@ -39,7 +39,7 @@ class Journey(ResidentCase):
             web.running = (200, web.idle | {'runningSessionIds': ['manual']})
             before = self.positions()
             question = self.cli('A', 'send', room, body=b'Which tide?')['message_id']
-            self.listen_once('web_busy')
+            self.listen_once('backend_busy')
             self.assertEqual(self.positions(), before)
             self.assertEqual(self.status()['used'], 0)
             self.assertFalse(web.received.is_set())
