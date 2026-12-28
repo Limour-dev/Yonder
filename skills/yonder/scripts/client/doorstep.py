@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import stat
 import sys
-from tempfile import NamedTemporaryFile, TemporaryFile
+from tempfile import NamedTemporaryFile
 
 from . import cli_credentials, client_rpc, text_refs, transport
 from .addresses import Address, AddressBook, WrongOrigin, origin_of
@@ -303,9 +303,7 @@ def first_letter(roll, data, entry, resources):
     if data.get('key') is not None:
         cli_request.retry_key('dm', data, data['key'])
     doc = original(entry)
-    source = resources.enter_context(TemporaryFile())
-    cli_writes.spool(source, b'', sys.stdin.buffer, data, literal=data.get('literal', False))
-    data['_letter'] = source
+    data['body'] = resources.enter_context(cli_writes.prepare('dm', sys.stdin.buffer, literal=data.get('literal', False)))
     print('首次回信将建立私人往来，对方可以回信。不会入会。', file=sys.stderr)
     reply = visit(roll, doc, 'meet')
     return reply if reply[0] != 200 else None

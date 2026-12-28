@@ -94,8 +94,6 @@ def delegated(roll, book, address, request):
         return dict(ref=ref)
     # Use the ordinary member write path, not an argv reconstructed from a letter.
     data = cli_forms.fill(book, AddressBook().lookup([ref])[ref], [], '!')
-    if 'body' in data:
-        data['_body'] = data.pop('body').encode()
     data.update(resident=roll.root, port=None, key=request['key'],
                 _future_owner=(book.origin, book.owner, book.member.connection))
     status, reply = run(data, view='brief')
@@ -135,7 +133,7 @@ def respond(roll, request):
             command = AddressBook().lookup([code])[code]
             if command[:2] != origin or command.kind != 'C':
                 raise WrongOrigin
-            nested = json.loads(cli_forms.enclosure(book, command))[1]
+            nested = cli_forms.enclosure(book, command)
             if nested['type'] not in cli_forms.COMMANDS:
                 raise WrongOrigin
             fields['方式'] = effect

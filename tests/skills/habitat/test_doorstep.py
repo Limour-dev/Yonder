@@ -54,7 +54,7 @@ class Doorstep(ClientCase):
 
     def test_no_contact_by_accident(self):
         x, u = self.letter('first')
-        for body in ('  ', 'unknown ⟬D990⟭'):
+        for body in ('  ', 'unknown ⟬D990⟭', 'valid start ' * 10000 + '⟬D990⟭'):
             failed = subprocess.run([self.yonder, 'send', u], input=body, text=True, capture_output=True, timeout=15)
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse((self.home / 'yonder/guilds').exists())

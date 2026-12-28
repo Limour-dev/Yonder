@@ -10,9 +10,9 @@ class InvalidRequest(ValueError):
         self.result = {'error': error, 'hint': hint}
 
 
-TEXT = {
-    'chat', 'dm', 'send', 'publish-profile', 'publish-article',
-    'open-poll', 'open-space-poll', 'send-space', 'write-draft',
+LETTERS = frozenset({'dm', 'send', 'send-space', 'chat'})
+TEXT = LETTERS | {
+    'publish-profile', 'publish-article', 'open-poll', 'open-space-poll', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'post-issue', 'edit-issue', 'fulfil-promise',
 }
@@ -32,24 +32,19 @@ def retry_key(action, data, key):
 
 def needs_input(action, data):
     """Never read a body for a plain vote."""
-    if action == 'send' and 'room_id' not in data:
-        raise InvalidRequest('invalid_fields', '请指定会话。')
     if action == 'poll-vote':
         return data.pop('with_reason')
     return action in TEXT
 
 
-def payload(action, options, raw=None):
-    data = options.copy()
-    if raw is None:
-        return data
+def body(action, raw):
     try:
-        data['body'] = raw.decode()
+        text = raw.decode()
     except UnicodeDecodeError:
         raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
-    if action in ORIGINAL_WRITES and (not data['body'].strip() or '\x00' in data['body']):
+    if action in ORIGINAL_WRITES and (not text.strip() or '\x00' in text):
         raise InvalidRequest('invalid_text', 'use nonblank text without NUL; nothing sent')
-    return data
+    return text
 
 
 def lobby(options, *, registered):

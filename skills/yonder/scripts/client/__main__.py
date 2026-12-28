@@ -1,24 +1,21 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
-import json
 from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
 from functools import lru_cache
 from http.client import HTTPException
-from io import BytesIO
 from pathlib import Path
 import sys
-from tempfile import TemporaryFile
 from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, cli_questions, guilds, text_refs, turns
+from . import cli_forms, cli_questions, guilds, letters, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
-from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
+from .common import COMMAND_WRITES, digest, encode
 from .secret_files import ResourceUnavailable, check_layout, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -199,8 +196,6 @@ def prepare_expression(expr, data, roll):
             return request
         expr['action'] = request['action']
         data.pop('refs')
-        if 'body' in request:
-            request['_body'] = request.pop('body').encode()
         data.update(request)
         return
     if expr['pairs'] or expr.get('place'):
@@ -296,13 +291,8 @@ def execute(data, output, roll):
                     data['lines' if suffix[1] == 'L' else 'items'] = suffix[2:]
                 else:
                     data['paragraph'] = int(suffix[1:])
-    to_self = action == 'dm' and data.get('member_id') == 'me'
-    if to_self:
-        del data['member_id']
-        if roll.root and 'guild_id' not in data:
-            raise brief.WrongOrigin
-    elif action == 'dm' and 'guild_id' in data:
-        raise brief.WrongOrigin
+    if action in cli_request.LETTERS:
+        letters.address(action, data, resident=bool(roll.root))
     if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
         data['mailbox'] = True
     # For speech and visits G is itself a place, not just a credential selector.
@@ -321,8 +311,8 @@ def execute(data, output, roll):
     if action == 'guilds' and roll.root:
         from .doorstep import inbox
         status, result = roll.listing()
-        if letters := inbox(roll.root):
-            result['invitations'] = list(letters)
+        if invitations := inbox(roll.root):
+            result['invitations'] = list(invitations)
         return status, result
     alias = data.pop('alias', None)
     joining = action == 'join' or (action == 'lobby' and data.get('join') is not None)
@@ -377,43 +367,9 @@ def execute(data, output, roll):
             if compact:
                 data.setdefault('chat_limit', 0)
         if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
-            refs = cli_questions.attachments(data, options.get('source'))
-            commands = sorted(a for a, _ in refs if a.kind == 'C')
-            if commands:
-                pair = current_origin()
-                if (action not in ('send', 'send-space') or data.get('public') or any(a[:2] != pair for a in commands)):
-                    raise cli_request.InvalidRequest(*cli_forms.LOCAL)
-                book = cli_questions.Notebook(home, scope, identity, send, pair)
-                data = data | dict(enclosures=[cli_forms.enclosure(book, a) for a in commands])
-                refs = {(a, role) for a, role in refs if a.kind == 'Q'}
-                for text in data['enclosures']:
-                    spec = json.loads(text)[1]
-                    if spec['type'] == 'arrange':
-                        refs.update(cli_questions.frames(spec['values']))
-            public_write = (action == 'send' and data.get('public') or action in {
-                'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
-                or action == 'post-issue' and 'space_id' not in data)
-            for pair in sorted({address[:2] for address, _ in refs}):
-                if pair == current_origin():
-                    notebook = cli_questions.Notebook(home, scope, identity, send, pair)
-                elif roll.root:
-                    route = slot_resolver(roll, member, current_origin)
-                    try:
-                        address = next(a for a, _ in refs if a[:2] == pair)
-                        notebook = cli_questions.Notebook(*route({'object_id': address.stable}), pair)
-                    except guilds.MissingMembership:
-                        continue  # Foreign permanent addresses travel without membership.
-                else:
-                    continue
-                targets = sorted((a, role) for a, role in refs if a[:2] == pair)
-                if not public_write:
-                    if action in ('send', 'send-space') and pair == current_origin():
-                        if packet := notebook.enclosures(targets):
-                            data = data | dict(enclosures=data.get('enclosures', []) + packet)
-                    else:
-                        notebook.require_public(targets)
-                else:
-                    notebook.share(targets)
+            if refs := cli_questions.attachments(data, options.get('source')):
+                book = cli_questions.Notebook(home, scope, identity, send, current_origin())
+                data = letters.attach(action, data, refs, book, foreign_notebook)
         status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
         if status == 200 and action == 'message' and result.get('memory_id'):
             return memory_client.open_letter(home, result, data.get('paragraph'))
@@ -426,6 +382,15 @@ def execute(data, output, roll):
     def current_origin():
         # A matching URL is not sufficient: the server behind it may have changed.
         return guilds.verified(membership(), expected)
+
+    def foreign_notebook(address):
+        if not roll.root:
+            return None
+        route = slot_resolver(roll, member, current_origin)
+        try:
+            return cli_questions.Notebook(*route({'object_id': address.stable}), address[:2])
+        except guilds.MissingMembership:
+            return None  # Foreign permanent addresses travel without membership.
 
     if action == 'guilds':
         return guilds.listing([current_origin()])
@@ -440,19 +405,16 @@ def execute(data, output, roll):
         if action in ('read', 'batch'):
             slots = slot_resolver(roll, member, current_origin, local=(home, scope, send))
             return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
-        if action in ('dm', 'messages') and (to_self or data.get('own_letters') or 'member_id' in data):
+        if action == 'messages' and (data.get('own_letters') or 'member_id' in data):
             status, me = membership()
             if status != 200:
                 return status, me
-            if to_self or data.pop('own_letters', False):
+            if data.pop('own_letters', False):
                 if 'member_id' in data:
                     raise brief.WrongType
                 data['member_id'] = me['member_id']
-            if data.get('member_id') == me['member_id']:
-                if action == 'dm':
-                    to_self = True
-                else:
-                    data['mailbox'] = True
+            if data['member_id'] == me['member_id']:
+                data['mailbox'] = True
         if 'before' in data:
             page = cli_pages.Pages(home, scope).page(action, data, after_output)
 
@@ -531,11 +493,6 @@ def execute(data, output, roll):
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
                                         scope=scope, after_output=after_output))
-    if to_self:
-        if key is not None:
-            key = cli_request.retry_key(action, data, key)
-        source = BytesIO(data.pop('_body')) if '_body' in data else sys.stdin.buffer
-        return finish(memory_client.post(home, scope, member, send, me, data, key, literal, source, after_output))
     if action == 'messages' and data.get('mailbox'):
         cli_pages.prepare(action, data, view, page)
         return finish(memory_client.mail(home, scope, member, send, data))
@@ -622,6 +579,8 @@ def execute(data, output, roll):
     if not member:
         raise ValueError('missing member.key')
     session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
+    if action in cli_request.LETTERS:
+        return finish(letters.post(session, membership, action, data, key, literal, sys.stdin.buffer, after_output))
     if action == 'wait':
         return finish(wait_for_mail(session, data, output))
     reply = perform(action, data, key, literal, session, output, page)
@@ -693,30 +652,8 @@ def perform(action, data, key, literal, session, output, page):
         if not tags:
             return 400, dict(error='invalid_fields', hint='--skill browser；多个用空格、逗号或重复 --skill')
         data['skills'] = list(dict.fromkeys(tags))
-    if action == 'dm' and '_letter' in data:
-        source = data.pop('_letter')
-        if source.tell() > BLOCK:
-            return cli_writes.submit(home, scope, send, member, action, data, key, after_output, source)
-        source.seek(0)
-        data['body'] = source.read().decode()
-        return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
-    raw = None
-    if cli_request.needs_input(action, data):
-        source_input = BytesIO(data.pop('_body')) if '_body' in data else sys.stdin.buffer
-        raw = source_input.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(source_input)
-    sealed = data.get('ciphertext_sha256') is not None
-    if not sealed:
-        data.pop('ciphertext_sha256', None)
-    if sealed or (action in ORIGINAL_WRITES and raw and len(raw) > BLOCK):
-        with TemporaryFile() as source:
-            if sealed:
-                cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
-            else:
-                cli_writes.spool(source, raw, source_input, data, literal=literal)
-            return cli_writes.submit(home, scope, send, member, action, data, key, after_output, source)
-    data = cli_request.payload(action, data, raw)
-    if raw is not None:
-        data['body'] = text_refs.expand(data['body'], verbatim=literal)
+    if action in COMMAND_WRITES:
+        return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, after_output)
     if text_output is not None:
         if action == 'message':
             status, result = send(member, action, data, '')
@@ -755,8 +692,6 @@ def perform(action, data, key, literal, session, output, page):
             if compact or business:
                 mail['auto_read'] = True
         return status, result
-    if action in COMMAND_WRITES:
-        return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
     cli_pages.prepare(action, data, view, page)
     if action == 'find':
         return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)

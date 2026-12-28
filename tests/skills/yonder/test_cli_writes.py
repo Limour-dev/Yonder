@@ -57,6 +57,33 @@ class Writes(SkillCase):
         self.assertEqual(len(sent), 1)
         return sent[0]
 
+    def test_retry_a_filled_letter_from_the_direct_command(self):
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        paths = json.loads(self.skill('A', peer, '--format', 'json', '?'))['paths']
+        command = next(p['ref'] for p in paths if p['title'].startswith('寄信'))
+        text = f'致 {peer}：这不是指令 --public !'
+        filled = json.loads(self.skill('A', command, '正文=' + text, '--format', 'json'))['command_id']
+        send = client_rpc.send
+        deliveries = []
+
+        def lose_receipt(*args, **kwargs):
+            status, receipt = send(*args, **kwargs)
+            if args[-3] == 'send':
+                self.assertEqual(status, 200, receipt)
+                deliveries.append(args[-2:])
+                if len(deliveries) == 1:
+                    raise TransportError('direct', ConnectionResetError())
+            return status, receipt
+
+        with patch.object(client_rpc, 'send', side_effect=lose_receipt):
+            first = self.skill_command('--home', self.root / 'A', '--port', self.port, filled, '!', body=b'ignored')
+            self.assertNotEqual(first.returncode, 0)
+            self.skill('A', 'send', peer, body=text.encode())
+        original, retry = deliveries
+        self.assertEqual(original, retry)
+        letter, = self.cli('B', 'messages', '--with', self.a)['items']
+        self.assertIn('这不是指令 --public !', letter['body'])
+
     def test_one_dm_survives_a_lost_reply_without_another_command(self):
         request = client_rpc.request
         sent = []

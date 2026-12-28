@@ -1,15 +1,19 @@
 """Local write intents. Persist before dispatch; never persist bodies or receipts."""
 from base64 import b64decode, b64encode
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass
 from itertools import chain
 import hashlib
 from http.client import HTTPException
 import secrets
 from io import BytesIO
+from tempfile import TemporaryFile
+from typing import BinaryIO
 
 from .brief import private_database
-from . import cli_pages, text_refs
+from . import cli_pages, cli_request, text_refs
 from .cli_request import InvalidRequest
-from .common import BLOCK, SEALED_PREFIX, encode, original_field, valid_id
+from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
 from .secret_files import read_input
 
 
@@ -127,7 +131,47 @@ def reserve(path, scope, action, data, intent, missing):
         return token, data | {'version': version} if missing else data, bool(row)
 
 
-def spool(source, first, stream, data, field='body', *, literal=False):
+@dataclass(frozen=True)
+class Original:
+    """Expanded once: inline text or the digest and open file of an upload."""
+    body: str
+    source: BinaryIO | None = None
+
+
+def input_stream(data, stdin):
+    # A filled command supplies its own text, never a continuation on stdin.
+    return BytesIO(data.pop('body').encode()) if 'body' in data else stdin
+
+
+@contextmanager
+def prepare(action, stream, *, literal, ciphertext=None):
+    first = stream.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(stream)
+    if ciphertext is None and (action not in ORIGINAL_WRITES or len(first) <= BLOCK):
+        yield Original(text_refs.expand(cli_request.body(action, first), verbatim=literal))
+        return
+    with TemporaryFile() as source:
+        if ciphertext is None:
+            digest = spool(source, first, stream, literal=literal)
+        else:
+            spool_sealed(source, first, stream, ciphertext)
+            digest = ciphertext
+        yield Original(digest, source)
+
+
+def write(session, action, data, key, literal, stdin, after_output):
+    home, scope, send, member = session.paths.home, session.scope, session.send, session.member
+    if not cli_request.needs_input(action, data):
+        return submit(home, scope, send, member, action, data, key, after_output)
+    if isinstance(data.get('body'), Original):
+        prepared = nullcontext(data.pop('body'))  # Validated before making first contact.
+    else:
+        stream = input_stream(data, stdin)
+        prepared = prepare(action, stream, literal=literal, ciphertext=data.pop('ciphertext_sha256', None))
+    with prepared as original:
+        return submit(home, scope, send, member, action, data | dict(body=original.body), key, after_output, original.source)
+
+
+def spool(source, first, stream, *, literal):
     digest = hashlib.sha256()
     nonblank = False
     try:
@@ -140,12 +184,11 @@ def spool(source, first, stream, data, field='body', *, literal=False):
         raise InvalidRequest('invalid_text', 'expected UTF-8; nothing sent') from None
     if not nonblank:
         raise InvalidRequest('invalid_text', 'use nonblank text; nothing sent')
-    data[field] = digest.hexdigest()
+    return digest.hexdigest()
 
 
-def spool_sealed(source, first, stream, data):
+def spool_sealed(source, first, stream, expected):
     """Validate the exact ciphertext before any challenge. Keep only a Base64 tail."""
-    expected = data.pop('ciphertext_sha256')
     digest = hashlib.sha256()
     prefix = SEALED_PREFIX.encode()
     try:
@@ -169,7 +212,6 @@ def spool_sealed(source, first, stream, data):
             raise ValueError
     except ValueError:
         raise InvalidRequest('invalid_ciphertext', 'restore the original sealed file and SHA-256 from seal; nothing sent') from None
-    data['body'] = expected
 
 
 def delivery_window(path, key, window):

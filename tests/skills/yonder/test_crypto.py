@@ -59,13 +59,13 @@ class StreamChecks(TestCase):
         raw = SEALED_PREFIX.encode() + b64encode(b'x' * 180001)
         for body in (raw, raw + b'AAAA'):
             target = BytesIO()
-            options = dict(ciphertext_sha256=sha256(body).hexdigest())
+            expected = sha256(body).hexdigest()
             if body == raw:
-                cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), options)
+                cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), expected)
                 self.assertEqual(target.getvalue(), raw)
             else:
                 with self.assertRaises(InvalidRequest):
-                    cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), options)
+                    cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), expected)
 
 
 class PrivateBodies(SerialClientCase):

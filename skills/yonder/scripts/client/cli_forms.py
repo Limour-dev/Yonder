@@ -152,10 +152,14 @@ def validate(book, spec):
     return cmd
 
 
+def command_text(spec):
+    return encode(['command', spec]).decode()
+
+
 def command(book, address):
     text = load(book, address)
     tag, spec = json.loads(text)
-    if tag != 'command' or encode([tag, spec]).decode() != text:
+    if tag != 'command' or command_text(spec) != text:
         raise InvalidRequest(*INVALID)
     validate(book, spec)
     return spec
@@ -171,13 +175,13 @@ def enclosure(book, address):
         allowed = 'UDIVHKA'
     if any(m[1][0] not in allowed for v in spec['values'].values() for m in text_refs.FRAME.finditer(v)):
         raise InvalidRequest(*LOCAL)
-    return encode(['command', spec]).decode()
+    return spec
 
 
 def command_code(book, operation, values):
     spec = dict(type=operation, values=values)
     validate(book, spec)
-    return save(book, 'C', encode(['command', spec]).decode())
+    return save(book, 'C', command_text(spec))
 
 
 def fill(book, address, pairs, mode, *, spec=None):
@@ -210,7 +214,7 @@ def fill(book, address, pairs, mode, *, spec=None):
             values[name] = frame(AddressBook().lookup([raw])[raw])
     validate(book, spec)
     if mode != '!':
-        code = save(book, 'C', encode(['command', spec]).decode()) if pairs else intern(address)
+        code = save(book, 'C', command_text(spec)) if pairs else intern(address)
         roles = [dict(name=name, kind=kind, value=local(values[name]) if name in values else None)
                  for name, (kind, _) in cmd.roles.items()]
         result = dict(command_id=code, title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
@@ -254,8 +258,6 @@ def fill(book, address, pairs, mode, *, spec=None):
         request.update(action='write-draft', share_with_future=True)
     elif operation == 'publish-profile':
         request['skills'] = [request['skills']]
-    elif operation == 'send-space':
-        request['version'] = None
     elif operation == 'ask':
         request.update(save_only=True, before=None)
     return request
