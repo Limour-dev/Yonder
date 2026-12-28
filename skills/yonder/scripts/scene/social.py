@@ -102,7 +102,6 @@ def inbox(r):
             yield '  翻旧话 yonder ' + item['room_id']
         if item['kind'] == 'group':
             yield '  查看提案 list polls ' + item['room_id']
-    yield f"\n找人写信 list people {r['guild_id']}　长桌 list messages {r['guild_id']}　公会列表 list guilds"
 
 
 def letter(item):
@@ -193,10 +192,8 @@ def conversation(action, r):
     excerpt = any('body_preview' in item for item in items)
     if excerpt:
         yield '  按各条提示用 read 读全文，节选不能标读。'
-    if items:
-        yield '  想谈哪封信，就把它的短码写进正文。'
     if public:
-        yield f"\n向全公会发言 send {r['guild_id']} --public　名册 list people {r['guild_id']}　公会列表 list guilds"
+        yield f"\n向全公会发言 send {r['guild_id']} --public"
         return
     code = place['room_id']
     if place['unread']:
@@ -204,7 +201,7 @@ def conversation(action, r):
     reply = '回信' if dm else '向全组接话'
     yield f'{reply} send {code}'
     if not dm:
-        yield f'看本群提案 list polls {code}　发起议事 help create poll'
+        yield f'本群提案 list polls {code}'
 
 
 def resolved(r):
@@ -238,7 +235,7 @@ def chat_receipt(action, r):
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
-        yield f"听长桌的下文 list messages {r['guild_id']}　公会列表 list guilds"
+        yield f"听长桌的下文 list messages {r['guild_id']}"
     elif action == 'group':
         code = r['room_id']
         yield f'入席 list messages {code}　向全组开口 send {code}'

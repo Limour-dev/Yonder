@@ -32,8 +32,6 @@ def drafts(action, r):
             yield passage(item, 'excerpt' if 'excerpt' in item else 'preview')
             if number := item.get('matched_paragraph'):
                 yield f"    核对原段 read {located(item['draft_id'], number)}"
-        if space:
-            yield f'另起一篇 create draft {space}　续写时用 --from 指定底稿'
         return
     ref = r['draft_id']
     if action == 'draft-access':
@@ -53,10 +51,8 @@ def drafts(action, r):
         return
     if action == 'write-draft':
         yield f'留稿收据 · read {ref}　交稿时：{audience(r)}'
-        yield f'给朋友试读：在 access {ref} 后加 --read，指定一位成员。'
     else:
         yield f"手稿 {ref}　{audience(r)}　{r['author_id']}　{when(r['written_at'])}"
-        yield f"与作者的作品往来 list work-links {r['author_id']}"
         yield (f"第 {r['paragraph']} 段 / " if 'paragraph' in r else '') + f"共 {r['paragraph_count']} 段"
         if 'diff' in r:
             if common := r.get('common_draft_id'):
@@ -154,7 +150,7 @@ def spaces(action, r):
         elif action == 'leave-space':
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
-            yield f"  已建立，查看 read {r['space_id']}　写第一稿 create draft {r['space_id']}"
+            yield f"已建立空间 {r['space_id']}"
         if 'expires_at' in r:
             yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 read {r['space_id']}"
     if action == 'spaces':

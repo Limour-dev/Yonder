@@ -105,6 +105,7 @@ class Business(SkillCase):
         issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', space, 'Index', body=b'Review'))[0]
         self.view('sign', 'studio only', issue)
         self.assertIn(f'list promises {issue}', self.view(issue))
+        self.assertNotIn('publish issue', self.view('list', 'issues', space))
         work = re.search(r'⟬V\d+⟭', self.view('list', 'promises', issue))[0]
         self.assertIn(f'list promises {work}', self.view(work))
         self.assertNotIn('studio only', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))
@@ -208,6 +209,7 @@ class Business(SkillCase):
         signed = self.view(code)
         self.assertLess(signed.index('about me'), signed.index('1017 G'))
         self.assertLess(signed.index('1017 G'), signed.index('「hello」'))
+        self.assertNotRegex(signed, 'payments-with|翻旧信|私信 send')
 
     def test_membership_duration_uses_whole_units(self):
         for days, expected in [(5, '5d'), (7, '1w'), (22, '3w'), (30, '1m'), (241, '8m'), (365, '1y'), (2192, '6y')]:

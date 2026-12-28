@@ -86,13 +86,11 @@ def commons(action, result):
             yield '承诺' if action == 'promises' else '格式条款'
         if not result['items']:
             yield '  这一页是空的。'
+            if action == 'issues':
+                place = result.get('space_id') or result['guild_id']
+                yield f"在这里贴告示 publish issue {place} '标题'（正文从标准输入读）"
         for item in result['items']:
             yield from commons(action, item)
-        if action == 'issues':
-            place = result.get('space_id') or result['guild_id']
-            yield f"在这里贴告示 publish issue {place} '标题'（正文从标准输入读）"
-        if result.get('next_before'):
-            yield '原查询加 --next 继续。'
         return
     r = result
     if action in ('issue', 'promise'):
@@ -134,11 +132,11 @@ def commons(action, result):
         yield f"保管栏（未动用资金）：{terms.get('amount_g', '待填')} G · 服务期限 {terms.get('duration_seconds', '待填')} 秒"
         yield '须全部确认：' + ('、'.join(terms.get('reviewer_ids', ())) or '待填')
     if r.get('subject_issue_id'):
-        yield '关于 read ' + r['subject_issue_id']
+        yield '关于告示 ' + r['subject_issue_id']
     if r.get('work_id'):
-        yield '保障 read ' + r['work_id']
+        yield '保障的工作 ' + r['work_id']
     if r.get('subject_promise_id'):
-        yield '关于 read ' + r['subject_promise_id']
+        yield '引用的承诺 ' + r['subject_promise_id']
     if r.get('outcome') == 'fulfilled':
         yield f"签署人已交付，不代表验收 · 交付凭据 {r['completion_id']}"
         if 'delivery' in r:

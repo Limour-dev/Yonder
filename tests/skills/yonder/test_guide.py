@@ -1,5 +1,6 @@
 """Read the bundled Skill's help without a member or a running node."""
 import re
+import shlex
 import unittest
 
 from contextlib import redirect_stderr
@@ -87,14 +88,13 @@ class Guide(unittest.TestCase):
                               '⟬S9⟭': ('list issues', 'list messages', 'list drafts', 'wait'),
                               '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
                               '⟬R9⟭': ('wait', 'list messages', 'send'),
-                              '⟬I9⟭': ('read', 'list promises'),
+                              '⟬I9⟭': ('list promises',),
                               '⟬F9⟭': ('list drafts', 'list citations', 'list articles'),
                               '⟬D9⟭': ('list revisions', 'watch')}.items():
             page = self.guide.visit(code)
             for action in actions:
                 command = f'{action} {code}'
                 self.assertIn('  yonder ' + command, page.splitlines())
-                self.guide.parse_args(command.split())
         self.assertIn('yonder wait ⟬G9⟭ --public', self.guide.visit('⟬G9⟭'))
         self.assertIn("sign '自己的声明' ⟬I9⟭", self.guide.visit('⟬I9⟭'))
         self.assertIn('create draft ⟬S2⟭ --from ⟬F9⟭', self.guide.visit('⟬F9⟭'))
@@ -102,6 +102,30 @@ class Guide(unittest.TestCase):
         self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
         self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
         self.assertIn('help table', self.guide.find('messages'))
+
+    def test_object_paths_lead_to_real_commands_or_help(self):
+        for kind in READERS.keys() - {'E', 'X'}:
+            ref = f'⟬{kind}73⟭'
+            page = self.guide.visit(ref)
+            self.assertIn('  yonder ' + ref, page.splitlines())
+            for example in re.findall(r'^  yonder (.+)$', page, re.M):
+                with self.subTest(ref=ref, example=example):
+                    if example.startswith('help '):
+                        self.assertTrue(self.guide.visit(example.removeprefix('help ')))
+                    else:
+                        self.assertIn(ref, example)
+                        self.guide.parse_args(shlex.split(example))
+        letter = self.guide.visit('⟬M9⟭')
+        self.assertIn('help send', letter)
+        self.assertNotIn('send ⟬', letter)
+        self.assertIn('list history --payments-with ⟬U9⟭', self.guide.visit('⟬U9⟭'))
+
+    def test_help_for_a_passage_leads_back_to_its_original(self):
+        for ref in ('⟬M73:L1-3⟭', '⟬M73:I2⟭', '⟬D73:4⟭', '⟬F73:2⟭'):
+            self.assertIn(f'yonder help ⟬{ref[1]}73⟭', self.guide.visit(ref))
+        for ref in ('⟬D73:I3⟭', '⟬M73:L5-2⟭'):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                self.guide.visit(ref)
 
     def test_option_notes_belong_to_live_commands(self):
         for flag, note in NOTES.items():

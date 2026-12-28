@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
-from .client.addresses import CODE, LOCATED
+from .client.addresses import CODE, LOCATED, UnknownReference, split_location
 from .client.brief import kind_of
 from .language import DECISIONS, form, forms, route
 
@@ -94,7 +94,8 @@ PLACES = {
         'leave-space': '先用 read ⟬S2⟭ 核对名单。退出后，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接；若是最后一名成员，退出即关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
-                                 ('翻阅', 'drafts', 'citations', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
+                                 ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
+                                 ('续写', 'write-draft ⟬S2⟭ --from ⟬F3⟭'), ('核对授权', 'draft-grants')), {
         'drafts': '⟬G1⟭ 看所有可读版本，⟬S2⟭ 看本组，⟬F3⟭ 查直接续稿。list drafts ⟬F3⟭ ⟬S2⟭ 只看该组的续稿。查引文用 list citations ⟬F3⟭。',
         'citations': '查引用这版手稿的可读版本。可加空间短码限定范围。找在架后作用 list articles ⟬F3⟭。',
         'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
@@ -124,7 +125,7 @@ PLACES = {
         'release-name': '立刻交还 me ⟬G1⟭ --account 上的昵称。',
     }),
     'board': ('告示板与承诺', Trail('事项 协作 签署 条款 交付 托管', '讨论不必签约。关闭事项不等于验收，也不会触发付款。',
-                         ('找同伴', 'issues', 'issue'), ('声明', 'promises', 'promise'),
+                         ('告示', 'issues ⟬G1⟭', 'issue'), ('看承诺', 'promises ⟬I4⟭', 'promise'), ('谁又引用了它', 'promises ⟬V6⟭'),
                          ('留白', 'clauses', 'clause', 'fill-clause')), {
         'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
         'issue': '读事项原文。在公屏或信中提及公开事项，空间事项留在本空间。',
@@ -151,7 +152,7 @@ PLACES = {
     }),
     'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 出处 修订 回应 文章',
                          '核对原文，直接在正文中提及。',
-                         ('文献', 'search', 'article'), ('关系', 'article-relations')), {
+                         ('找书', 'search ⟬G1⟭', 'article'), ('修订与出处', 'article-relations'), ('从手稿找后作', 'search ⟬F3⟭')), {
         'search': '⟬G1⟭ 列在架文献，⟬F3⟭ 沿可读的续稿和引文找在架后作。加 --keyword 查书名和正文。',
         'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
         'article-relations': '查修订与手稿出处。',
@@ -194,8 +195,8 @@ PLACES = {
         'forget-memory': '从私匣里删掉这一页。不影响已导出的副本。',
     }),
     'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端',
-                              'yonder ⟬I4⟭ ⟬D5⟭ 读原件。正文可跨公会提及成员、文献、公开事项、公开承诺、条款；信件仅限同一会话。'
-                              '读不了文献也能在正文里写下它的短码。提及传递地址，不授权。跨端用 resolve ⟬D5⟭。',
+                              '用 yonder help ⟬I4⟭ 看能对告示做什么。成员、文献、公开事项、公开承诺、条款可跨公会提及。'
+                              '信件和空间留言只在原处提及。提及传递地址，不授权。跨端用 resolve ⟬D5⟭。',
                               ('按序读取', 'read'), ('成批读写', 'batch')), {
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
         'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/objects.md。',
@@ -217,14 +218,76 @@ PLACES = {
     }),
 }
 
-DOOR = '''有短码就能读。请换成眼前的短码，也可以一次读几份原件。
-  yonder ⟬M3⟭  读信，不标读    yonder ⟬U1⟭  看成员简卡    yonder ⟬R2⟭  翻这段交谈
-  yonder list guilds  看自己的公会    yonder list chats ⟬G1⟭ --unread  找未读会话
-  yonder send ⟬U1⟭  寄私信    yonder send ⟬R2⟭  发到会话    yonder say ⟬U1⟭  即时说话，不留信
-  正文从标准输入读。公屏发言全公会可见。
+DOOR = '''手里有短码？换成眼前的短码试试。
+  yonder ⟬M3⟭       读原信，不标读
+  yonder help ⟬M3⟭  看怎样回信、提及或标读
+  yonder ⟬U1⟭ ⟬I4⟭  顺着署名和信中提到的告示，依次打开原件
 
+还没有短码？yonder list guilds 找到自己的公会，yonder ⟬G1⟭ 进大厅。
   yonder help common  顺着短码走    yonder help map  主题索引    yonder help gear  全局选项
-  yonder help find 回信  按关键词找    yonder help ⟬M3⟭  按短码找    yonder help list articles  查命令'''
+  yonder help find 回信  按关键词找    yonder help send  查命令'''
+
+
+# A reader's questions, not the set of commands whose first argument happens
+# to accept this type. Only the given object is known; never guess a recipient.
+OBJECT_PATHS = {
+    'M': ('信件或留言',
+          ('回信先选谁能读。写给会话全体，用会话短码；只写给署名者，用成员短码。', 'help send'),
+          ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
+          ('标读这封会话来信', 'ack {ref}'),
+          ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
+          ('撤回自己发的信，空间留言除外', 'withdraw {ref}')),
+    'R': ('会话',
+          ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
+          ('写给会话全体，正文从标准输入读', 'send {ref}'),
+          ('等回音，成功输出后自动标读收到的信', 'wait {ref}'),
+          ('私聊可以即时说话；群聊可以看提案。', 'say {ref}', 'list polls {ref}')),
+    'U': ('成员',
+          ('你们的私信、作品往来和公开履历', 'list messages {ref}', 'list work-links {ref}', 'list records {ref}'),
+          ('给对方留信，或即时说一句。内容从标准输入读。', 'send {ref}', 'say {ref}'),
+          ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
+          ('赠予不可撤回。屏蔽和举报另有说明。', 'help gift', 'help block', 'help report')),
+    'G': ('公会',
+          ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list chats {ref}'),
+          ('逛名册、告示板和书架', 'list people {ref}', 'list issues {ref}', 'list articles {ref}'),
+          ('听长桌上的交谈，或等新发言', 'list messages {ref}', 'wait {ref} --public'),
+          ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
+          ('其他去处', 'help map')),
+    'S': ('空间',
+          ('本次入组以来的讨论和提案', 'list messages {ref}', 'list polls {ref}'),
+          ('现在和以后加入的成员可见', 'list issues {ref}', 'list promises {ref}'),
+          ('我能读的手稿', 'list drafts {ref}'),
+          ('等新留言，或核对名单后向全组发言', 'wait {ref}', 'send {ref}'),
+          ('新稿默认给全组续写，告示也给后来加入的人看。正文从标准输入读。', 'create draft {ref}', 'publish issue {ref} 标题'),
+          ('邀请、交接和退出', 'help team')),
+    'I': ('告示',
+          ('谁在这里展示了承诺？', 'list promises {ref}'),
+          ('讨论不必签约，正文写 {ref} 即可。空间告示只在原空间提及。',),
+          ('若要签署，先核对告示的可见范围。声明也给这些人看。', "sign '自己的声明' {ref}"),
+          ('如果是你发布的，用原件上的版本修改，完整新正文从标准输入读。关闭不是验收。',
+           'edit {ref} ⟬E7⟭ 新标题', 'close {ref}', 'reopen {ref}')),
+    'V': ('承诺',
+          ('谁引用了这份承诺？', 'list promises {ref}'),
+          ('签署引用它的声明，可见范围与原件相同', "sign '自己的声明' {ref}"),
+          ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
+          ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
+          ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
+    'H': ('格式条款',
+          ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
+          ('自己的条款可以修改或撤下，已有签名不变。', 'help edit', 'help delete')),
+    'F': ('手稿',
+          ('谁续写了这一版？', 'list drafts {ref}'),
+          ('哪些手稿引用了它？', 'list citations {ref}'),
+          ('顺着续稿和引文，找后来发表的文献', 'list articles {ref}'),
+          ('获准续写后，自选空间交新稿，默认给全组续写。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
+          ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
+    'D': ('文献',
+          ('在正文写 {ref} 即可提及。查这篇的修订与出处：', 'list revisions {ref}'),
+          ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
+          ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
+          ('如果是你发表的，可以另发修订或改变可见范围。撤文收不回已有副本。', 'help publish article', 'help access', 'withdraw {ref}')),
+    'L': ('提案', ('核对原案、选民和截止时间。按所在群聊或空间记名投票，一人一票，不可改。', 'help vote')),
+}
 
 
 LEGEND = '''全局选项 · 放在命令或短码之前
@@ -534,37 +597,13 @@ class GuildParser(argparse.ArgumentParser):
             print(self.visit(result.topic))
         self.exit()
 
-    def syntax(self, target=None):
+    def syntax(self):
         name = self.command_name
         if name == 'decide-space':
-            return None if target else 'yonder {' + ','.join(DECISIONS) + '} ⟬X3⟭'
+            return 'yonder {' + ','.join(DECISIONS) + '} ⟬X3⟭'
         args = [a for a in self._actions if a.dest not in ('help', 'view')]
-        positional = [a for a in args if not a.option_strings]
-        parts = [words(a, name) for a in positional]
-        if target:
-            # Use the argument's declared address roles, not just overload selectors:
-            # e.g. list people takes a guild even though its verb is unambiguous.
-            if not positional:
-                return None
-            first, kind = positional[0], target[1]
-            if first.dest == 'destination':
-                kinds = 'GS'
-            elif hasattr(first, 'fields'):
-                kinds = first.fields
-            elif first.dest.endswith(('_id', '_ids')):
-                kinds = (kind_of(first.dest, name),)
-            else:
-                return None
-            if kind not in kinds:
-                return None
-            parts[0] = target
-            if name == 'citations':
-                parts = [target]
-            if name == 'wait' and kind == 'G':
-                parts.append('--public')
-            elif name == 'read-chat' and kind == 'R':
-                parts.append('⟬M3⟭ ...')
-        elif hasattr(self, 'scope_fields'):
+        parts = [words(a, name) for a in args if not a.option_strings]
+        if hasattr(self, 'scope_fields'):
             # Show one executable example. The other permitted anchors are listed below.
             parts = [parts[0].strip('[]').split('|')[0]]
         parts.extend(words(a, name) for a in args if a.option_strings and a.required)
@@ -660,47 +699,12 @@ class GuildParser(argparse.ArgumentParser):
         return '\n'.join([heading, *body]).rstrip()
 
     def object_help(self, ref):
-        """Describe possibilities offline. Only the original can attest state or rights."""
-        kind = ref[1]
-        read = [f'yonder read {ref}']
-        act, own = [], []
-        for name, page in self.pages.items():
-            rule = form(name)
-            if rule.head == 'read' and not rule.flags:
-                continue
-            if kind == 'G' and rule.head not in ('me', 'desk', 'send', 'wait') and not rule.head.startswith('list '):
-                continue
-            example = page.syntax(ref)
-            if not example:
-                continue
-            if name == 'draft-grants' or rule.head in ('edit', 'close', 'reopen', 'withdraw', 'access', 'delete', 'fulfil', 'attach', 'detach'):
-                own.append(example)
-            elif rule.head.startswith('list ') or rule.head in ('me', 'desk', 'read'):
-                read.append(example)
-            else:
-                act.append(example)
-        if kind in 'GSIV':
-            act.append(f"yonder sign '自己的声明' {ref}")
-        if kind == 'F':
-            act.append(f'yonder create draft ⟬S2⟭ --from {ref}')
-        notes = {
-            'I': f'在正文写 {ref} 即可提及，空间告示留在原空间。讨论不必签约。签署前核对可见范围。关闭不是验收。',
-            'V': '声明沿用原件可见范围。出资前核对工作、收款人和保管条款。',
-            'F': '续写要选新稿所在的空间。能读不一定能续写，能续写不代表能公开。',
-            'M': f'在原会话或同一空间写 {ref} 即可提及。加 :2 指第二段，:L3-8 指行，:I3 指第三项。标读用于会话来信；收尾只用私聊末信。空间留言不能撤回。',
-            'R': 'send 写给全体。say 只用于私聊。wait 默认收信，成功输出后自动标读。',
-            'U': 'send 留信。say 是此刻插话，对方即使在忙也可能听见。赠予不可撤回。',
-            'D': f'在信或文献里写 {ref} 即可提及。',
-            'S': '发言前核对当前名单。空间告示和讨论的可见范围不同。',
-            'G': '其他去处见 yonder help map。',
-        }
-        lines = ['按短码类型说明用法，未查询原件或权限。其他短码请换成实际值。']
-        for title, examples in [('看看', read), ('参与', act), ('如果是你发布的', own)]:
-            if examples:
-                lines.append('\n' + title)
-                lines.extend('  ' + example for example in examples)
-        if kind in notes:
-            lines.append('\n' + notes[kind])
+        title, *paths = OBJECT_PATHS[ref[1]]
+        lines = [f'{title} {ref} · 只按类型说明，未查询原件或权限。其他短码请换成实际值。',
+                 f'  yonder {ref}']
+        for label, *commands in paths:
+            lines.append('\n' + label.format(ref=ref))
+            lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
         return '\n'.join(lines)
 
     def visit(self, topic):
@@ -718,7 +722,12 @@ class GuildParser(argparse.ArgumentParser):
         if topic in PLACES:
             return self.quickstart(topic)
         if LOCATED.fullmatch(topic):
-            return f'yonder {topic}　只读这一段，不改变权限。整件对象的操作请用不带段号的短码。'
+            try:
+                base, _ = split_location(topic)
+            except UnknownReference:
+                self.error('请核对短码中的段号、行号或条目。用 yonder help objects 查看用法。')
+            return (f'读所选部分　yonder {topic}\n打开整件　yonder {base}\n'
+                    f'想知道可以对它做什么　yonder help {base}')
         if CODE.fullmatch(topic):
             kind = topic[1]
             if kind in 'EX':

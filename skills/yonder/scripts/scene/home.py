@@ -21,8 +21,7 @@ def lobby(r):
         yield '\n长桌旁 · 公屏摘录'
         yield from messages(r['chat']['public'])
     for item in r.get('issues', {}).get('items', []):
-        progress = f" · 最近讨论 {item['last_comment_at']}" if item.get('last_comment_at') else ''
-        yield f"  {inline(item['title'])} · read {item['issue_id']}{progress}"
+        yield f"  {inline(item['title'])} · read {item['issue_id']}"
     yield '\n往哪走？'
     guild = r['guild_id']
     yield f'  门边　信箱 list chats {guild}　议事 list polls {guild}　已结束 list polls {guild} --closed'
@@ -79,7 +78,6 @@ def relations(r):
         yield f"  read {item['article_id']}　{quote(item['title'] or '无题')}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
         yield from sources(item)
-    yield '另写文献前查 help publish article'
 
 
 def library(action, r):
@@ -102,14 +100,8 @@ def library(action, r):
                 yield f'    核对原段 read {located(ref, number)}'
         if action == 'article':
             yield from sources(item)
-    if action == 'search' and r['items']:
-        yield '\n翻开 read ' + r['items'][0]['article_id']
-    elif action == 'article':
+    if action == 'article':
         yield f"修订与出处 list revisions {r['article_id']}"
-        yield f"与作者的作品往来 list work-links {r['author']}"
-        yield f"回书架 list articles {r['guild_id']}"
-    if action == 'search' and not r['items']:
-        yield '公会列表 list guilds'
 
 
 def tenure(days):
@@ -136,17 +128,14 @@ def profiles(action, r):
                 yield f"  {quote(item['skill'])} · {item['members']} 人"
                 for profile in item.get('profiles', ()):
                     yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
-            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser　发布或替换整份自述前查 help publish profile"
+            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser"
             return
         for item in r['items']:
             tags = ' · '.join(map(inline, item.get('skills', ())))
             yield f"  {person(item)}　{tags}　{response(item, compact=True) or '未设置响应约定'}"
             yield passage(item, 'bio')
-        if r['items']:
-            yield '\n细读 read ' + r['items'][0]['member_id']
-        else:
+        if not r['items']:
             yield '  你翻过这页，没找到相符的公开自述。'
-        yield f"长桌 list messages {r['guild_id']}　整理自述 help publish profile"
         return
 
     code = r['member_id']
@@ -169,8 +158,5 @@ def profiles(action, r):
         for item in r['public']:
             text = item['preview'] + ('…' if item['truncated'] else '')
             yield f"  {item['message_id']} · {quote(text)}"
-    if 'bio' in r:
-        yield f'作品往来 list work-links {code}'
-        yield f'\n查承诺实付 list history --payments-with {code}'
-    if 'bio' in r or 'dm_room_id' in r:
-        yield f'翻旧信 list messages {code}　私信 send {code}（标准输入）'
+    if 'dm_room_id' in r:
+        yield f'翻旧信 list messages {code}'
