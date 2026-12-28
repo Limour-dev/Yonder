@@ -81,7 +81,31 @@ class Discover(q.Page, Scoped):
     focus: NotRequired[q.Prose]
 
 
-class Find(q.PairPage, Scoped, RelationId):
+class Expression(r.Projection):
+    """One CQ, dependencies first; the last is the question. Sources are opaque scoped
+    predicates or zero-based earlier expression indices. Concatenate source columns in
+    order, numbering from zero. Terms are column numbers or canonical literal strings.
+    Equalities unify terms. Parts are ordered (located value, whole-or-exact pattern).
+    Head and kinds give the ordered result columns and types.
+    """
+    sources: list[str | int]
+    widths: list[int]
+    equal: list[list[int | str]]
+    parts: list[list[int | str]]
+    head: list[int]
+    kinds: list[str]
+
+
+class Planning(q.Empty):
+    describe_only: NotRequired[q.Flag]
+    reductions: NotRequired[Annotated[list[list[int]], Field(description=(
+        'Optional retractions in outline order. Inline reduced dependencies with fresh variables, keeping source order. '
+        'For each expression use [] for identity or one zero-based surviving leaf index per leaf. '
+        'Keep survivors (including leaf zero) fixed. Preserve predicates, outputs, equalities and parts. '
+        'Evidence enumeration always uses the original expression.'))]]
+
+
+class Find(q.PairPage, Scoped, RelationId, Planning):
     bindings: NotRequired[list[Binding]]
     questions: NotRequired[list[q.Text]]  # Unregistered definitions used in this read only.
 
@@ -100,7 +124,7 @@ class Facts(r.PageInfo):
     relation: Definition
     scope: str
     items: list[Fact]
-    mathematical_id: NotRequired[str | None]
+    outline: NotRequired[list[Expression]]
 
 
 class Register(q.Empty):
@@ -121,11 +145,10 @@ class Question(r.Read):
     roles: list[str]
 
 
-class AnswersQuery(q.Page):
+class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
     role: NotRequired[q.Text]
     questions: NotRequired[list[q.Text]]
-    describe_only: NotRequired[q.Flag]
     evidence: NotRequired[q.Flag]
 
 
@@ -145,5 +168,5 @@ class Answers(r.PageInfo):
     definition: str
     roles: list[str]
     items: list[Answer]
-    mathematical_id: NotRequired[str | None]
+    outline: NotRequired[list[Expression]]
     columns: NotRequired[list[Role]]

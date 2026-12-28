@@ -57,6 +57,38 @@ class Business(SkillCase):
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
 
+    def test_redundant_joins_and_composed_questions(self):
+        guild = self.guild_code
+        self.view('publish', 'article', guild, '湖', body=b'ice')
+        self.view('publish', 'article', guild, '海', body=b'sea')
+        relations = json.loads(self.view('relations', guild, '--format', 'json'))
+        k = next(r['relation_id'] for r in relations['items'] if r['title'] == '发表')
+
+        def ask(sql, *opts):
+            return json.loads(self.view('ask', *opts, '--format', 'json', body=sql.encode()))
+
+        direct = ask(f'SELECT 作者 FROM {k}')
+        identity = direct['mathematical_id']
+        self.assertTrue(identity)
+        self.assertEqual(identity, ask(f'SELECT 作者 FROM {k} WHERE 文献 IN (SELECT 文献 FROM {k})')['mathematical_id'])
+        self.assertNotEqual(identity, ask(f'SELECT 文献 FROM {k}')['mathematical_id'])
+        sql = f'SELECT a.作者 FROM {k} a' + ''.join(f' JOIN {k} b{i} ON b{i}.作者=a.作者' for i in range(70))
+        wide = ask(sql)
+        self.assertEqual(wide['mathematical_id'], identity)
+        self.assertEqual(wide['items'], direct['items'])
+        self.assertNotEqual(wide['question_id'], direct['question_id'])
+        q = wide['question_id']
+        # The unreduced expression would expand past the node's 1024-leaf limit.
+        for _ in range(4):
+            joined = ask(f'SELECT a.* FROM {q} a JOIN {q} b ON a.作者=b.作者')
+            self.assertEqual(joined['items'], direct['items'])
+            self.assertEqual(joined['mathematical_id'], identity)
+            q = joined['question_id']
+        small = ask(f'SELECT a.作者 FROM {k} a JOIN {k} b ON a.作者=b.作者')
+        proofs = json.loads(self.view('show', small['question_id'], '--evidence', '--format', 'json'))
+        self.assertEqual(len(proofs['items']), 4)
+        self.assertEqual(proofs['mathematical_id'], identity)
+
     def test_a_relation_in_a_letter(self):
         def ask(*args, sql=''):
             return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))

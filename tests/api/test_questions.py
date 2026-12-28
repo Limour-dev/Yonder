@@ -11,7 +11,7 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
-    def test_relation_core_not_query_spelling_or_current_answers(self):
+    def test_outline_and_verified_leaf_retractions(self):
         me = self.read(self.a, 'me')
         author = address('U', me, 'member_id')
         table = address('K', me | dict(relation_id=hex_id(1)), 'relation_id')
@@ -28,10 +28,25 @@ class Questions(GuildTest):
                        ask(f'SELECT DISTINCT p.* FROM {table} p JOIN {table} b ON b.作者=p.作者 '
                            f'WHERE p.作者={author} AND {doc}=p.文献')]:
             self.assertEqual(result['items'], [])
-            self.assertEqual(result['mathematical_id'], direct['mathematical_id'])
-        self.assertNotEqual(subset['mathematical_id'], direct['mathematical_id'])
-        one = ask(f'SELECT 作者 FROM {table} WHERE 文献 IN (SELECT 文献 FROM {table})')
-        self.assertEqual(one['mathematical_id'], ask(f'SELECT 作者 FROM {table}')['mathematical_id'])
+            self.assertNotIn('mathematical_id', result)
+        self.assertEqual(direct['outline'][0]['kinds'], ['U', 'D'])
+        sql = f'SELECT 作者 FROM {table} WHERE 文献 IN (SELECT 文献 FROM {table})'
+        shape, = ask(sql, describe_only=True)['outline']
+        self.assertEqual(shape['equal'], [[1, 3]])
+        one = ask(sql, reductions=[[0, 0]])
+        self.assertEqual(one['items'], ask(f'SELECT 作者 FROM {table}')['items'])
+        self.assertEqual(one['question_id'], ask(sql)['question_id'])
+        self.call(self.b, 'publish-article', dict(body='another book', share_with_guild=True), 'another')
+        joined = f'SELECT a.作者 FROM {table} a JOIN {table} b ON a.作者=b.作者'
+        self.assertEqual(len(ask(joined, reductions=[[0, 0]])['items']), 1)
+        self.assertEqual(len(ask(joined, reductions=[[0, 0]], evidence=True)['items']), 4)
+        for query, proof in [(sql, [1, 1]), (sql, [0, -1]), (sql, [0, 2]), (sql, [0]),
+                             (f'SELECT b.文献 FROM {table} a JOIN {table} b ON a.作者=b.作者', [0, 0]),
+                             (f'SELECT a.* FROM {table} a JOIN {table} b ON a.作者=b.作者 WHERE b.文献={doc}', [0, 0]),
+                             (f'SELECT a.* FROM {table} a JOIN roles b ON b.角色=b.角色', [0, 0])]:
+            text = search('ask', sql=query)
+            self.reject('invalid_question', self.a, 'answers', dict(questions=[text], reductions=[proof],
+                        question_id=hex_id(questions.identity(text))), '')
         self.reject('not_found', self.a, 'question', dict(question_id=one['question_id']))
         for sql in ['SELECT * FROM events', 'SELECT * FROM sqlite_schema', f'SELECT count(*) FROM {table}',
                     f'SELECT * FROM {table}; DELETE FROM articles', f'SELECT * FROM {table} WHERE 文献 = {author}',

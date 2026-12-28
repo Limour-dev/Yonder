@@ -108,7 +108,9 @@ SQL
 
 `FROM` 和 `JOIN` 可以直接使用同公会的 K 或 Q。`ask` 从公会公共内容中查 K，`--in` 可指定范围；引用的 Q 保留原范围。`--save-only` 只检查并保存，不求值。**SQL 和条件会交给公会处理；首次传递时同样会永久登记条件和依赖。** 不能把本机信箱查询交给 SQL。
 
-这是一小部分 SQL：`SELECT`、`*`、`AS`、`INNER JOIN … ON`、`WHERE`、`=`、`AND` 和单列 `IN (SELECT …)`。按完整输出行去重，写不写 `DISTINCT` 一样。`=` 严格区分整件和段落；要连各处一起找，用 `find`。同名输出须用 `AS` 区分。`--format json` 的 `mathematical_id` 用于比较规范关系，未能完成判等时为 null；引用仍用 `question_id`。
+这是一小部分 SQL：`SELECT`、`*`、`AS`、`INNER JOIN … ON`、`WHERE`、`=`、`AND` 和单列 `IN (SELECT …)`。按完整输出行去重，写不写 `DISTINCT` 一样。`=` 严格区分整件和段落；要连各处一起找，用 `find`。同名输出须用 `AS` 区分。`--format json` 的 `mathematical_id` 由本机计算，用于比较规范关系；没算完时为 null，不表示不等价。引用仍用 `question_id`。
+
+本机会用最多约两秒寻找更小的等价查询。首次遇到组合问题时，先向公会索取问题结构，不读取答案。本机加密缓存结构和简化成果，不缓存答案。公会核实简化步骤后，按你当下的权限查找；普通答案附一组有效出处，`show ⟬Q1⟭ --evidence` 则按原问题逐组列出证据，因此可能比查答案耗费更多资源。
 
 `yonder name ⟬Q12⟭ 研究者=Researcher` 给自己的地址簿选一个角色名。可用 `⟬Q12:Researcher⟭`、`find ⟬Q12⟭ Researcher=⟬U1⟭` 或 `SELECT q.Researcher FROM ⟬Q12⟭ q`，写进信里仍指向原来的位置。多个来源时用表别名指明角色。K 也可用 `name`。每次列全本地别名，不给别名就恢复原名。正文声明按定义中的原角色名写。
 

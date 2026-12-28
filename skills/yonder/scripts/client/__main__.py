@@ -590,7 +590,7 @@ def perform(action, data, key, literal, session, output, page):
     if action in COMMAND_WRITES:
         return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
     cli_pages.prepare(action, data, view, page)
-    if action == 'find' and any(cli_questions.frames(data)):
+    if action == 'find':
         return cli_questions.Notebook(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
 

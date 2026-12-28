@@ -15,7 +15,7 @@ GROUPS = {
     'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
     'presentation': 'cli_output brief addresses text_refs cli_request',
-    'commands': 'desk guilds cli_refs cli_tasks cli_questions cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
+    'commands': 'desk guilds cli_refs cli_tasks cli_questions cli_cq cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
@@ -46,7 +46,7 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'questions': {'relations': 'query bind', 'mentions': 'parse frame evidence', 'profiles': 'query',
+    'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
                   'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},

@@ -38,7 +38,7 @@ def decode(text):
         model, _, _ = SEARCHES[action]
         adapter = contract.adapter(model)
         parsed = adapter.validate_python(args)
-        if parsed.keys() & {'before', 'page_size', 'read_session', 'questions'}:
+        if parsed.keys() & {'before', 'page_size', 'read_session', 'questions', 'reductions', 'describe_only'}:
             raise Problem(*INVALID)
         if action == 'find':
             parsed['bindings'] = sorted(parsed.get('bindings', []), key=lambda p: p['name'])
@@ -136,22 +136,48 @@ class Snapshot:
         return self.cache[key]
 
     def build(self, action, data):
+        self.program = []
+        self.indices = {}
+        return self.compile(action, data)
+
+    def compile(self, action, data):
         graph = cq.Query(self.origin)
         try:
             graph.head = self.expand(graph, action, data)
         except RecursionError:
             raise Problem(*cq.LIMIT) from None
+        self.program.append(graph)
         return graph
+
+    def execute(self):
+        plans = self.call.data.get('reductions')
+        if self.call.data.get('evidence') or plans is None:
+            plans = [[] for _ in self.program]
+        if len(plans) != len(self.program):
+            raise Problem(*INVALID)
+        earlier = []
+        for template, targets in zip(self.program, plans):
+            graph = template.instantiate(earlier)
+            graph.retract(targets)
+            earlier.append(graph)
+        return earlier[-1]
 
     def dependency(self, graph, address):
         kind, node, guild, key = address
         if kind != 'Q' or (node, guild) != self.origin or key in self.active:
             raise Problem(*INVALID)
-        self.active.add(key)
-        try:
-            return self.expand(graph, *self.resolve(key))
-        finally:
-            self.active.remove(key)
+        if key not in self.indices:
+            self.active.add(key)
+            try:
+                self.compile(*self.resolve(key))
+                self.indices[key] = len(self.program) - 1
+            finally:
+                self.active.remove(key)
+        index = self.indices[key]
+        child = self.program[index]
+        columns = graph.atom(index, child.schema(), None, located=False)
+        graph.located.update(columns[name] for name, col in child.head.items() if col in child.located)
+        return columns
 
     def expand(self, graph, action, data):
         call = replace(self.call, action=action, data=data)
@@ -229,10 +255,13 @@ class Snapshot:
         if selected and selected not in roles:
             raise Problem(*INVALID)
         result = dict(question_id=key, definition=self.definitions[key], roles=list(roles), items=[], next_before=None,
-                      columns=[dict(name=name, kind=kind) for name, kind in roles.items()], mathematical_id=graph.identity())
+                      columns=[dict(name=name, kind=kind) for name, kind in roles.items()])
+        if data.get('describe_only') or data.get('evidence'):
+            result['outline'] = [q.outline() for q in self.program]
         if data.get('describe_only'):
             return result
         if action in ('find', 'ask'):
+            graph = self.execute()
             head = {selected: graph.head[selected]} if selected else graph.head
             return result | relational.evaluate(self.call, graph, head)
         seen = set()
@@ -265,8 +294,16 @@ def query(call):
     try:
         if call.action == 'answers':
             return Snapshot(call).answers()
-        graph = Snapshot(call).build('find', call.data)
-        page = relational.facts(call, graph, statements.definition(call.db, call.data['relation_id']))
-        return page | dict(mathematical_id=graph.identity())
+        snapshot = Snapshot(call)
+        snapshot.build('find', call.data)
+        definition = statements.definition(call.db, call.data['relation_id'])
+        if call.data.get('describe_only'):
+            walk = snapshot.program[-1].atoms[0].source.walk
+            return dict(items=[], next_before=None, relation=relations.describe(definition),
+                        scope=mentions.frame(walk.origin, *walk.scope), outline=[q.outline() for q in snapshot.program])
+        page = relational.facts(call, snapshot.execute(), definition)
+        if len(snapshot.program) == 1:
+            page['outline'] = [snapshot.program[0].outline()]
+        return page
     except RecursionError:
         raise Problem(*cq.LIMIT) from None

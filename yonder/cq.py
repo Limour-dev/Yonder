@@ -1,12 +1,9 @@
 """Positive, typed, ordered-head conjunctive queries. No physical SQL names here."""
 from dataclasses import dataclass
-from hashlib import sha256
-from time import monotonic
 
 from lark import Lark, UnexpectedInput
 
 from . import references, statements
-from .common import encode
 from .store import Problem
 
 
@@ -50,7 +47,7 @@ def reference(value):
 
 @dataclass(frozen=True)
 class Atom:
-    predicate: str
+    predicate: str | int  # Integers refer to earlier queries in a dependency program.
     columns: dict[str, int]
     source: object
 
@@ -162,15 +159,59 @@ class Query:
                 head[name] = index
         return head
 
-    def identity(self):
-        # Keep proofs and execution separate from minimization. Unknown is not inequality.
-        try:
-            form = self.normal_form()
-        except (TimeoutError, RecursionError):
-            return None
-        return sha256(encode(['cq1', self.origin, list(self.schema().values()), form])).hexdigest()
+    def outline(self):
+        return dict(sources=[a.predicate for a in self.atoms], widths=[len(a.columns) for a in self.atoms],
+                    head=list(self.head.values()), kinds=list(self.schema().values()),
+                    equal=[[a, b] for a, b, part in self.tests if not part],
+                    parts=[[a, b] for a, b, part in self.tests if part])
 
-    def normal_form(self):
+    def instantiate(self, earlier):
+        """Inline already verified children, freshening every occurrence independently."""
+        if all(isinstance(a.predicate, str) for a in self.atoms):
+            return self
+        result = Query(self.origin)
+
+        def copy(atom, owner):
+            roles = {name: owner.kinds[i] for name, i in atom.columns.items()}
+            return result.atom(atom.predicate, roles, atom.source)
+
+        columns = {}
+        for atom in self.atoms:
+            if isinstance(atom.predicate, str):
+                output = copy(atom, self)
+            else:
+                child = earlier[atom.predicate]
+                fresh = {}
+                for leaf in child.atoms:
+                    cols = copy(leaf, child)
+                    fresh.update(zip(leaf.columns.values(), cols.values()))
+                result.import_tests(child, fresh)
+                output = {name: fresh[i] for name, i in child.head.items()}
+            columns.update(zip(atom.columns.values(), output.values()))
+        result.import_tests(self, columns)
+        result.head = {name: columns[i] for name, i in self.head.items()}
+        return result
+
+    def import_tests(self, query, columns):
+        if len(self.tests) + len(query.tests) > 65536:
+            raise Problem(*LIMIT)
+        self.tests.extend((columns.get(a, a), columns.get(b, b), part) for a, b, part in query.tests)
+
+    def retract(self, targets):
+        """Verify a retraction, never search for one. Each entry names an original
+        occurrence covering that atom. Atom zero fixes the primary proof and page order.
+        The server supplies all sources, scopes, constants and comparison operators.
+        """
+        if not targets:
+            return
+        if len(targets) != len(self.atoms) or targets[0] != 0:
+            raise Problem(*INVALID)
+        columns = {}
+        for atom, j in zip(self.atoms, targets):
+            if not 0 <= j < len(targets) or targets[j] != j or atom.predicate != self.atoms[j].predicate:
+                raise Problem(*INVALID)
+            columns.update(zip(atom.columns.values(), self.atoms[j].columns.values(), strict=True))
+
         parent = {}
 
         def root(v):
@@ -189,67 +230,22 @@ class Query:
                 elif isinstance(y, int):
                     parent[y] = x
                 else:
-                    return ['empty', sorted({a.predicate for a in self.atoms})]
-        head = tuple(map(root, self.head.values()))
-        body = {(a.predicate, tuple(map(root, a.columns.values()))) for a in self.atoms}
-        body.update(('part', (root(a), root(b))) for a, b, parts in self.tests if parts)
-        return canonical(head, body)
-
-
-def canonical(head, body):
-    """Delete an atom iff there is a head-fixing homomorphism into the remainder.
-    Label the core in lexicographically least first-occurrence order, exploring ties.
-    """
-    until = monotonic() + 0.1
-
-    def check():
-        if monotonic() > until:
-            raise TimeoutError
-
-    fixed = {x: x for x in head if isinstance(x, int)}
-
-    def maps(atoms, choices, env):
-        check()
-        if not atoms:
-            return True
-        pred, terms = atoms[0]
-        for target in choices[pred]:
-            new = env.copy()
-            if all((new.setdefault(x, y) if isinstance(x, int) else x) == y for x, y in zip(terms, target)):
-                if maps(atoms[1:], choices, new):
-                    return True
-        return False
-
-    choices = {}
-    for pred, terms in body:
-        choices.setdefault(pred, set()).add(terms)
-    for atom in tuple(body):
-        check()
-        pred, terms = atom
-        if len(choices[pred]) == 1:
-            continue
-        choices[pred].remove(terms)
-        if maps([atom, *sorted(body - {atom}, key=lambda a: len(choices[a[0]]))], choices, fixed):
-            body.remove(atom)
-        else:
-            choices[pred].add(terms)
-
-    def label(terms, env):
-        return tuple((0, env.setdefault(x, len(env))) if isinstance(x, int) else (1, x) for x in terms)
-
-    def visit(atoms, env):
-        check()
-        if not atoms:
-            return ()
-        best, ties = None, []
-        for atom in atoms:
-            names = env.copy()
-            candidate = atom[0], label(atom[1], names)
-            if best is None or candidate < best:
-                best, ties = candidate, []
-            if candidate == best:
-                ties.append((atom, names))
-        return (best, *min(visit(atoms - {a}, names) for a, names in ties))
-
-    names = {}
-    return label(head, names), visit(body, names)
+                    raise Problem(*INVALID)
+        parts = {(root(a), root(b)) for a, b, part in self.tests if part}
+        if any(root(columns[i]) != root(i) for i in self.head.values()):
+            raise Problem(*INVALID)
+        tests = {}
+        for a, b, part in self.tests:
+            x, y = columns.get(a, a), columns.get(b, b)
+            # Every projected constraint must already hold in the original. Conversely,
+            # copying each retained witness to its preimages satisfies every original test.
+            if part:
+                if (root(x), root(y)) not in parts:
+                    raise Problem(*INVALID)
+            elif root(x) != root(y):
+                raise Problem(*INVALID)
+            if part or x != y:
+                tests[x, y, part] = None
+        self.tests = list(tests)
+        self.head = {name: columns[i] for name, i in self.head.items()}
+        self.atoms = [a for i, a in enumerate(self.atoms) if targets[i] == i]

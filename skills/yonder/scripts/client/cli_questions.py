@@ -9,7 +9,7 @@ from contextlib import closing
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import brief, cli_pages, memory_client, text_refs
+from . import brief, cli_cq, cli_pages, memory_client, text_refs
 from .addresses import Address, origin_of
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
@@ -153,6 +153,7 @@ class Notebook:
         self.path = home / 'questions.sqlite3'
         secret = member.recipient.private_bytes_raw()
         self.cipher = AESGCM(hmac.digest(secret, b'yonder:questions:v1', 'sha256'))
+        self.plan_key = hmac.digest(secret, b'yonder:plans:v1', 'sha256')
 
     def slot(self, key):
         return encode([*self.origin, key])
@@ -224,13 +225,57 @@ class Notebook:
             if status != 200:
                 raise InvalidRequest(reply.get('error', 'question_unavailable'), '问题未能登记，未传递正文。请核对条件是否可公开。')
 
+    def planned(self, action, query):
+        # A plain find has exactly one leaf: obtain its shape with the answer. For
+        # joins, describe only on a cache miss. Never cache facts or reader access.
+        simple = action == 'find' and not any(role for _, role in frames(query.get('bindings', [])))
+        immediate = simple or query.get('describe_only') or query.get('evidence')
+        filters = {k: v for k, v in query.items() if k not in ('page_size', 'before', 'role', 'describe_only', 'evidence')}
+        key = encode([action, filters])
+        outline = None if immediate else self.cache(key)
+        if not outline:
+            request = query if immediate else query | dict(describe_only=True)
+            status, result = self.send(self.member, action, request, '')
+            if status != 200:
+                return status, result
+            if origin_of(result) != self.origin:
+                raise brief.WrongOrigin
+            outline = result.pop('outline')
+            if not simple:
+                self.cache(key, outline)
+        reductions, math_id = cli_cq.plan(self.origin, outline, self.cache)
+        if not immediate:
+            request = query | dict(reductions=reductions) if reductions else query
+            status, result = self.send(self.member, action, request, '')
+            if status != 200:
+                return status, result
+        result['mathematical_id'] = math_id
+        return 200, result
+
+    def cache(self, key, value=None):
+        slot = hmac.digest(self.plan_key, encode(self.origin) + key, 'sha256')
+        with brief.private_database(self.path) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS plans(slot BLOB PRIMARY KEY, payload BLOB NOT NULL)')
+            if value is None:
+                row = db.execute('SELECT payload FROM plans WHERE slot=?', (slot,)).fetchone()
+                if row:
+                    raw = row[0]
+                    try:
+                        return json.loads(self.cipher.decrypt(raw[:12], raw[12:], slot))
+                    except InvalidTag:
+                        return None
+            else:
+                nonce = os.urandom(12)
+                payload = nonce + self.cipher.encrypt(nonce, encode(value), slot)
+                db.execute('INSERT OR REPLACE INTO plans VALUES (?,?)', (slot, payload))
+
     def relational(self, key, text, options):
         action, args = json.loads(text)
         deps = self.dependencies(frames(args), tables=action == 'ask')
         if action not in PUBLIC or any(json.loads(d)[0] not in PUBLIC for d in deps.values()):
             raise InvalidRequest(*PRIVATE)
         query = dict(question_id=key, questions=[*deps.values(), text], **options)
-        status, result = self.send(self.member, 'answers', query, '')
+        status, result = self.planned('answers', query)
         if status == 200:
             if result.pop('definition') != text or result['question_id'] != key:
                 raise InvalidRequest(*INVALID)
@@ -316,6 +361,7 @@ class Notebook:
                 return self.local_find(data, deps)
             if deps:
                 data = data | dict(questions=list(deps.values()))
+            return self.planned(action, data)
         return self.send(self.member, action, data, '')
 
     def value(self, action, data, item, role):
@@ -381,7 +427,7 @@ class Notebook:
             status, page = self.send(self.member, 'find', query, '')
             if status != 200:
                 return status, page
-            page.pop('mathematical_id', None)  # The public leaf alone is not this private intersection.
+            page.pop('outline', None)  # The public leaf alone is not this private intersection.
             if not names <= {r['name'] for r in page['relation']['roles']}:
                 raise InvalidRequest(*INVALID)
             for item in page['items']:
@@ -454,7 +500,7 @@ class Notebook:
                     query['questions'] = [*deps.values(), text]
                 if resume:
                     query['before'] = position['before']
-                status, result = self.send(self.member, 'answers', query, '')
+                status, result = self.planned('answers', query)
                 if status == 200:
                     result.pop('definition')
                     for row in result['items']:
