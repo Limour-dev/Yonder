@@ -1,5 +1,5 @@
 """Bounded, device-side CQ search. Only occurrence indices travel back to the guild."""
-from collections import Counter, defaultdict
+from collections import defaultdict
 from hashlib import sha256
 from itertools import chain, count
 from time import monotonic
@@ -8,7 +8,7 @@ from typing import NamedTuple
 from .common import encode
 
 
-SECONDS = 2.0
+SECONDS = 5.0
 
 
 class Graph(NamedTuple):
@@ -72,47 +72,38 @@ def expand(node, earlier):
     return Graph(tuple(map(term, node['head'])), body, empty)
 
 
-def fold_leaf(drop, body, choices, fixed, uses, check):
-    pred, terms = body[drop]
-    # A private existential can be folded without searching the rest of the body.
-    shared = {x: x for x in terms if uses[x] > 1 or x in fixed}
-    for j in choices[pred]:
-        check()
-        if j == drop:
-            continue
-        env = shared.copy()
-        if all((env.setdefault(x, y) if isinstance(x, int) else x) == y for x, y in zip(terms, body[j][1])):
-            return {drop: j}
-
-
-def retraction(drop, body, choices, fixed, check):
-    """An image can always be chosen pointwise fixed (take a power of an
-    endomorphism). Bind target terms to themselves as soon as we choose them.
+def retraction(drop, body, choices, fixed, uses, check, *, local):
+    """Only atoms mentioning a moved variable need a new witness. All other
+    occurrences stay put. Fix the image pointwise as we choose it.
     """
-    order = [drop, *sorted(body.keys() - {drop}, key=lambda i: len(choices[body[i][0]]))]
     result = {}
 
-    def visit(k, env):
-        if k == len(order):
-            return True
-        i = order[k]
+    def visit(pending, env):
+        i = min(pending, key=lambda k: len(choices[body[k][0]]))
         p, xs = body[i]
-        for j in chain((i,), (other for other in choices[p] if other != i)):
+        for j in choices[p]:
             check()
-            if j == drop:
+            if j == drop or j == i:
                 continue
             ys = body[j][1]
             new = env.copy()
-            if (all(new.setdefault(y, y) == y for y in ys)
-                    and all((new.setdefault(x, y) if isinstance(x, int) else x) == y for x, y in zip(xs, ys))):
-                result[i] = j
-                if visit(k + 1, new):
-                    return True
+            if not all(new.setdefault(y, y) == y for y in ys):
+                continue
+            if not all((new.setdefault(x, y) if isinstance(x, int) else x) == y for x, y in zip(xs, ys)):
+                continue
+            result[i] = j
+            rest = pending - {i}
+            for x, y in zip(xs, ys):
+                if x != y and x not in env:
+                    rest.update(uses[x])
+            rest.difference_update(result)
+            if not rest or not local and visit(rest, new):
+                return True
+            del result[i]
         return False
 
-    if visit(0, {x: x for x in fixed}):
+    if visit({drop}, {x: x for x in fixed}):
         return result
-    return None
 
 
 def reduce_graph(graph, targets, check, *, execution):
@@ -122,9 +113,10 @@ def reduce_graph(graph, targets, check, *, execution):
         fixed.update(graph.atoms[0][1])
     body = {i: graph.atoms[i] for i, j in enumerate(targets) if i == j}
     choices = defaultdict(dict)
-    uses = Counter()
+    uses = defaultdict(set)
     for i, (p, xs) in body.items():
-        uses.update(set(xs))
+        for x in xs:
+            uses[x].add(i)
         choices[p][i] = None
     # Exhaust easy wins across the whole query before a hard branch eats the budget.
     for local in (True, False):
@@ -132,16 +124,15 @@ def reduce_graph(graph, targets, check, *, execution):
             check()
             if i not in body or (execution and not i) or len(choices[body[i][0]]) == 1:
                 continue
-            step = (fold_leaf(i, body, choices, fixed, uses, check) if local else
-                    retraction(i, body, choices, fixed, check))
+            step = retraction(i, body, choices, fixed, uses, check, local=local)
             if not step:
                 continue
             targets[:] = [step.get(j, j) for j in targets]
-            for j, dest in step.items():
-                if dest != j:
-                    p, xs = body.pop(j)
-                    uses.subtract(set(xs))
-                    del choices[p][j]
+            for j in step:
+                p, xs = body.pop(j)
+                for x in set(xs):
+                    uses[x].remove(j)
+                del choices[p][j]
 
 
 def canonical(head, body, check):
@@ -150,32 +141,47 @@ def canonical(head, body, check):
         return tuple((0, names.setdefault(x, len(names))) if isinstance(x, int) else (1, x) for x in terms)
 
     def visit(atoms, env):
-        if not atoms:
-            return ()
-        best, ties = None, []
-        for atom in atoms:
-            check()
-            names = env.copy()
-            candidate = atom[0], label(atom[1], names)
-            if best is None or candidate < best:
-                best, ties = candidate, []
-            if candidate == best:
-                ties.append((atom, names))
-        return (best, *min(visit(atoms - {a}, names) for a, names in ties))
+        # Predicate order is already known. Only a tie in the next label branches.
+        prefix = []
+        while atoms:
+            pred = atoms[-1][0]
+            best, ties = None, []
+            for i in range(len(atoms) - 1, -1, -1):
+                if atoms[i][0] != pred:
+                    break
+                check()
+                names = env.copy()
+                candidate = label(atoms[i][1], names)
+                if best is None or candidate < best:
+                    best, ties = candidate, []
+                if candidate == best:
+                    ties.append((i, names))
+            prefix.append((pred, best))
+            if len(ties) > 1:
+                return prefix + min(visit(atoms[:i] + atoms[i+1:], names) for i, names in ties)
+            (i, env), = ties
+            atoms.pop(i)
+        return prefix
 
     names = {}
-    return label(head, names), visit(set(body), names)
+    return label(head, names), visit(sorted(set(body), key=lambda a: a[0], reverse=True), names)
 
 
 def plan(origin, outline, cache):
     until = monotonic() + SECONDS
 
     def check():
-        if monotonic() >= until:
+        if monotonic() >= deadline:
             raise TimeoutError
 
     earlier, proofs = [], []
-    for node in outline:
+    for index, node in enumerate(outline):
+        # Reserve time for the caller's folds. Unused time flows to later nodes.
+        remaining = len(outline) - index
+        deadline = until
+        if remaining > 1:
+            now = monotonic()
+            deadline = now + (until - now) / remaining
         try:
             graph = expand(node, earlier)
         except OverflowError:
@@ -198,7 +204,7 @@ def plan(origin, outline, cache):
         proofs.append(proof if any(i != j for i, j in enumerate(proof)) else [])
         image = tuple(a for i, a in enumerate(graph.atoms) if targets[i] == i)
         earlier.append(Graph(graph.head, image, graph.empty))
-        if node is outline[-1] and identity is None:
+        if remaining == 1 and identity is None:
             try:
                 if graph.empty:
                     form = ['empty', sorted({p for p, _ in image if p != 'part'})]
