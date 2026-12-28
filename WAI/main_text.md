@@ -3031,6 +3031,18 @@ And the world answers.
 
 ---
 
+# Acknowledgments and Human–AI Collaboration
+
+This work was developed through an extended and iterative dialogue between the author and an artificial intelligence agent powered by OpenAI’s GPT models.
+
+The role of the AI agent extended beyond language editing and manuscript preparation. Through sustained discussions, it participated in the exploration of alternative designs, the examination of assumptions, the refinement of abstractions, and the articulation of the World–Agent Interface paradigm.
+
+The author gratefully acknowledges this intellectual collaboration and considers the process of human–agent interaction itself an important part of the creative history of this work.
+
+The human author retains full responsibility for the final manuscript, its claims, interpretations, and conclusions.
+
+---
+
 # References
 
 ### Berners-Lee, T. (1989).
