@@ -16,7 +16,7 @@ report reports restrictions revoke-invite search send ubi unread wait say quiet 
 withdraw-article issues issue post-issue edit-issue close-issue reopen-issue
 promises promise make-promise fulfil-promise withdraw-promise attach-promise detach-promise clauses clause fill-clause
 relation assertion answers mentions hear heard presence
-register-question relations spaces create-space write-draft draft-access draft-grants
+question register-question relations spaces create-space write-draft draft-access draft-grants
 watch-article unwatch-article article-watches revision-updates mark-revision
 create-clause edit-clause delete-clause back-promise confirm-delivery
 '''.split())

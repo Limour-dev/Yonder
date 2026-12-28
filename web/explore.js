@@ -1,11 +1,11 @@
 // Reading a reference never changes the underlying page, its audience or its draft.
 import {$, editable, objects, position, text} from './ui.js';
-import {api, full, notice, proseInput, run, socialButton} from './runtime.js';
-import {related} from './related.js';
+import {api, full, proseInput, run, socialButton} from './runtime.js';
+import {carry, passagePicker, related} from './related.js';
 import {ask, showQuestion} from './questions.js';
 import {draftLink} from './drafts.js';
 import {nearby} from './presence.js';
-import {sheet, closeSheets} from './sheet.js';
+import {sheet} from './sheet.js';
 import {watch} from './revisions.js';
 import {articleBody} from './reader.js';
 
@@ -94,79 +94,15 @@ export function mentions(kind, id, part) {
 }
 
 function take(dialog, kind, id, part, item) {
-  const ref = address(kind, id, part);
-  const copy = text('button', '复制引用', 'quiet');
-  const stable = editable(proseInput(ref));
-  copy.onclick = async () => {
-    try { await navigator.clipboard.writeText(stable); copy.textContent = '引用已复制'; }
-    catch { notice(`请手动复制 ${stable}`); }
-  };
   const actions = text('div', '', 'trails');
-  actions.append(mentions(kind, id, part), copy);
-  const chatting = !$('conversations').hidden && !$('compose').hidden;
-  const writing = !$('books').hidden && kind !== 'M';
-  // Public messages have an internal room ID, but the public composer has none.
-  const sameRoom = !$('thread').hidden && (item.public ? '' : item.room_id) === $('compose').dataset.room;
-  if (!item.space_id && (writing || (chatting && (kind !== 'M' || sameRoom)))) {
-    const insert = text('button', writing ? '引用到文献' : '带回消息框', 'quiet bringBack');
-    insert.onclick = () => {
-      const input = $(writing ? 'articleBody' : 'chatBody');
-      input.setRangeText(ref, input.selectionEnd, input.selectionEnd, 'end');
-      if (writing) {
-        $('shareArticle').checked = false;
-        $('articleForm').hidden = false;
-      }
-      if (chatting) $('roomList').classList.remove('open');
-      closeSheets();
-      input.focus();
-    };
-    actions.append(insert);
-  }
-  if (part && kind !== 'Q') actions.append(doorway('查看全文', kind, id));
+  actions.append(mentions(kind, id, part));
+  carry(actions, kind, id, part, item);
+  if (part) actions.append(doorway('查看全文', kind, id));
   dialog.append(actions);
 }
 
-// Ask the original for the exact passage. Markdown layout is not a paragraph index.
 export function passages(article) {
-  const {article_id, paragraph_count} = article;
-  const details = text('details', '', 'passages');
-  details.append(text('summary', `按段阅读与引用${paragraph_count ? ` · 共 ${paragraph_count} 段` : ''}`));
-  const form = text('form', '', 'trails');
-  const number = text('input', '');
-  number.type = 'number';
-  number.min = 1;
-  if (paragraph_count) number.max = paragraph_count;
-  number.required = true;
-  number.value = '1';
-  number.setAttribute('aria-label', '原文段号');
-  form.append(text('small', '原文段号'), number, text('button', '打开此段', 'quiet'));
-  form.onsubmit = event => {
-    event.preventDefault();
-    run(() => inspect('D', article_id, form, String(number.valueAsNumber)));
-  };
-  details.append(form);
-  details.ontoggle = () => {
-    if (!details.open || details.querySelector('.passageIndex')) return;
-    const parts = article.body.trim().split(/\n(?:[^\S\n]*\n)+/);
-    if (paragraph_count && parts.length !== paragraph_count) return;
-    const index = text('div', '', 'passageIndex');
-    // Keep the outline small. Any paragraph remains directly addressable.
-    let start = 0;
-    const more = text('button', '更多段落', 'quiet');
-    more.type = 'button';
-    more.onclick = () => {
-      const end = Math.min(start + 50, parts.length);
-      for (; start < end; start++) {
-        const label = parts[start].replace(/\0\{[^}]+\}/g, '〔引用〕');
-        more.before(doorway(`${start + 1}　${label}`, 'D', article_id, start + 1));
-      }
-      if (end === parts.length) more.remove();
-    };
-    index.append(more);
-    more.click();
-    details.append(index);
-  };
-  return details;
+  return passagePicker(article, (part, origin) => inspect('D', article.article_id, origin, part));
 }
 
 export async function inspect(kind, id, badge, part) {
@@ -179,7 +115,8 @@ export async function inspect(kind, id, badge, part) {
   if (!result && kind !== 'U') return '原件不可用。';
   const follow = kind === 'D' ? await watch(id) : null;
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
-  const item = kind === 'Q' ? {} : result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
+  if (kind === 'Q') return showQuestion(sheet('问题'), query, result, role => mentions(kind, id, role));
+  const item = result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
   if (selection) item.body = selectMessage(item.body, part);
   if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
     item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
@@ -201,9 +138,7 @@ export async function inspect(kind, id, badge, part) {
   if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
   if (['D', 'I', 'V'].includes(kind)) line.append(nearby({[field + '_id']: id}, title));
   dialog.append(details, line);
-  if (kind === 'Q') {
-    return showQuestion(dialog, query, result, (panel, role) => take(panel, kind, id, role, item));
-  } else dialog.append(kind === 'D' && !part ? articleBody(item.body) :
+  dialog.append(kind === 'D' && !part ? articleBody(item.body) :
     text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
   take(dialog, kind, id, part, item);
   if (kind === 'D') {

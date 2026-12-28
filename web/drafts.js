@@ -1,7 +1,7 @@
 // The shelf and the writing desk share addresses, never copies of someone else's text.
 import {$, text} from './ui.js';
 import {api, full, member, proseInput, run, socialButton, write} from './runtime.js';
-import {pickMember, related, relatedPage} from './related.js';
+import {passagePicker, pickMember, related, relatedPage} from './related.js';
 import {sheet, closeSheets} from './sheet.js';
 import {nearby} from './presence.js';
 import {view} from './account.js';
@@ -94,19 +94,7 @@ async function openDraft({draft_id, paragraph}, origin) {
   if (paragraph) {
     actions.append(draftLink({draft_id}, '查看整版'), socialButton('引用此段写手稿', () => edit({citation: {draft_id, paragraph}})));
   } else {
-    const locate = text('form', '', 'trails');
-    const number = text('input', '');
-    number.type = 'number';
-    number.min = number.value = 1;
-    number.max = draft.paragraph_count;
-    number.required = true;
-    number.setAttribute('aria-label', '手稿段号');
-    locate.append(text('small', `按空行分段 · 共 ${draft.paragraph_count} 段`), number, text('button', '打开此段', 'quiet'));
-    locate.onsubmit = event => {
-      event.preventDefault();
-      run(() => openDraft({draft_id, paragraph: number.valueAsNumber}, locate));
-    };
-    dialog.append(locate);
+    dialog.append(passagePicker(draft, (paragraph, origin) => openDraft({draft_id, paragraph}, origin)));
     if (draft.can_continue) actions.append(socialButton('从这一版续写', () => edit({parent: draft})));
     actions.append(socialButton('选另一版对照', () => shelf(draft_id)));
     if (draft.author_id === member) actions.append(socialButton('管理阅读与续写', () => permissions(draft_id)));
@@ -151,7 +139,8 @@ function addSource(source, article = false) {
 async function edit({parent, citation} = {}) {
   const origin = document.querySelector('dialog[open]:last-child');
   const current = form.dataset.parent;
-  if (parent && current && current !== parent.draft_id && !confirm('保留已写正文和引用，改为从选中的底稿续写？')) return;
+  const unfinished = current || citations.size || $('draftBody').value;
+  if (parent && unfinished && current !== parent.draft_id && !confirm('保留已写正文和引用，改为从选中的底稿续写？')) return;
   const previous = spaces.value;
   const options = [];
   let before;
@@ -163,9 +152,10 @@ async function edit({parent, citation} = {}) {
   if (origin && !origin.open) return;
   closeSheets();
   view('books');
-  spaces.replaceChildren(new Option('请选择存放空间', ''), ...options);
-  const preferred = previous || parent?.space_id || (options.length === 1 ? options[0].value : '');
-  if (options.some(o => o.value === preferred)) spaces.value = preferred;
+  spaces.replaceChildren(new Option(options.length ? '请选择存放空间' : '请先新建写作空间', ''), ...options);
+  const preferred = [previous, parent?.space_id].find(id => options.some(o => o.value === id));
+  if (preferred) spaces.value = preferred;
+  else if (options.length === 1) spaces.value = options[0].value;
   if (parent) {
     form.dataset.parent = parent.draft_id;
     const unlink = text('button', '不再续自这一版', 'quiet');

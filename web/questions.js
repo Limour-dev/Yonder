@@ -1,8 +1,8 @@
 // A question is a recipe, not the page of answers a particular reader saw.
-import {editable, hex, text} from './ui.js';
+import {hex, text} from './ui.js';
 import {api, localOrigin, proseInput, run, socialButton, write} from './runtime.js';
 import {sheet} from './sheet.js';
-import {pickMember, relatedPage} from './related.js';
+import {carry, pickMember, relatedPage} from './related.js';
 import {ID_PATTERN} from './api-generated.js';
 
 const names = {search: '文献', people: '居民', mentions: '同时提到', relations: '关系', find: '寻找',
@@ -17,16 +17,21 @@ export function ask(action, {before, page_size, ...filters}, label = '把这次�
   return button;
 }
 
-async function preview(origin, action, filters, dependencies = []) {
-  const definition = JSON.stringify([action, Object.fromEntries(Object.keys(filters).sort().map(key => [key, filters[key]]))]);
+async function questionId(definition) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(definition)));
   digest[0] &= 127;
+  return hex(digest.slice(0, 8));
+}
+
+async function preview(origin, action, filters, dependencies = []) {
+  const definition = JSON.stringify([action, Object.fromEntries(Object.keys(filters).sort().map(key => [key, filters[key]]))]);
+  const question_id = await questionId(definition);
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
-  const query = {question_id: hex(digest.slice(0, 8)), questions: [...dependencies, definition]};
+  const query = {question_id, questions: [...dependencies, definition]};
   const result = await api('answers', query);
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
   const dialog = sheet('问题 · ' + names[action]);
-  showQuestion(dialog, query, result);
+  return showQuestion(dialog, query, result);
 }
 
 function terms(definition) {
@@ -50,10 +55,7 @@ function terms(definition) {
 }
 
 // Share only on an explicit choice of audience. A private enclosure does not register anything.
-function share(panel, result, role, definitions) {
-  const {question_id, registered} = result;
-  const ref = frame('Q', question_id, role);
-  const actions = text('div', '', 'trails');
+function letter() {
   const mail = text('form', '', 'stack questionMail');
   mail.hidden = true;
   const recipient = text('input', '');
@@ -64,17 +66,25 @@ function share(panel, result, role, definitions) {
   const note = text('textarea', '');
   note.placeholder = '附句话（可选）';
   note.setAttribute('aria-label', note.placeholder);
-  mail.append(recipient, pickMember(recipient), note, text('small', '随信交给对方的是条件和关键词，不是答案。服务端可读。'), text('button', '确认寄出问题'));
+  mail.append(recipient, pickMember(recipient), note, text('small', '收信人能看到全部条件，包括关键词和所依赖的问题。不会附上答案。服务端可读。'), text('button', '确认寄出问题'));
+  return {mail, recipient, note};
+}
+
+function share(panel, result, role, definitions, draft, mentions) {
+  const {question_id, registered} = result;
+  const ref = frame('Q', question_id, role);
+  const actions = text('div', '', 'trails');
+  const {mail, recipient, note} = draft;
   mail.onsubmit = event => {
     event.preventDefault();
     const member_id = recipient.value;
     const body = (note.value ? note.value + '\n' : '') + ref;
     run(async () => {
       if (note.value.includes('\0') || !body.isWellFormed()) throw Error('请核对附言中的字符。');
-      if (!confirm(`将问题${role ? ' · ' + role : ''}和附言私信寄给 ${member_id}？`)) return;
+      if (!confirm(`将问题（${role || '完整记录'}）和附言私信寄给 ${member_id}？`)) return;
       const {mail_epoch} = await api('mail-window');
       if (!mail.isConnected || mail.closest('dialog:not([open])')) return;
-      return write('send', {member_id, body, mail_epoch, enclosures: registered ? undefined : definitions}, receipt => {
+      return write('send', {member_id, body, mail_epoch, enclosures: definitions.length ? definitions : undefined}, receipt => {
         mail.reset();
         mail.hidden = true;
         return `问题已寄给 ${member_id} · 收据 ${receipt.event_id}`;
@@ -85,15 +95,12 @@ function share(panel, result, role, definitions) {
   send.onclick = () => { mail.hidden = !mail.hidden; if (!mail.hidden) recipient.focus(); };
   actions.append(send);
   if (registered) {
-    const copy = text('button', '复制问题引用', 'quiet');
-    copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(editable(ref)); copy.textContent = '问题引用已复制'; }
-      catch { actions.append(text('small', editable(ref))); }
-    };
-    actions.append(copy, text('small', ref));
+    actions.append(text('small', ref));
+    if (mentions) actions.append(mentions(role));
+    carry(actions, 'Q', question_id, role);
   } else {
     const publish = socialButton('向公会公开问题', () => {
-      if (!confirm('把以下查找条件、关键词和依赖的问题永久公开给本公会成员？不会公开答案或授予权限。\n\n' +
+      if (!confirm('将以下查找条件、关键词和依赖的问题永久公开给本公会成员？不会公开附言、答案或授予权限。\n\n' +
         definitions.join('\n'))) return;
       return write('register-question', {definitions}, async receipt => {
         const dialog = panel.closest('dialog[open]');
@@ -102,10 +109,10 @@ function share(panel, result, role, definitions) {
           const registered = await api('answers', next);
           if (dialog.open) {
             dialog.replaceChildren(dialog.querySelector('.sheetHead'));
-            showQuestion(dialog, next, registered);
+            await showQuestion(dialog, next, registered, undefined, draft);
           }
         }
-        return '问题已公开。点击问题可重新查找或带回正文。';
+        return '问题已公开。现在可以复制引用或写进正文。';
       });
     });
     publish.classList.add('publishQuestion');
@@ -161,13 +168,53 @@ async function publications(button, id, role, dependencies) {
   return '没有找到公会的发表关系。';
 }
 
-export function showQuestion(dialog, query, result, take) {
-  const definitions = result.registered ? [] : query.questions ?? [result.definition];
+// Received questions have no local preview. Recover only their private inputs,
+// not every enclosure in the letter or a Q mentioned in a search keyword.
+async function privateConditions(result) {
+  const definitions = [], seen = new Set([result.question_id]);
+  async function visit({definition}) {
+    const [action, args] = JSON.parse(definition);
+    const inputs = new Set();
+    // A binding consumes a column; a FROM/JOIN source consumes the whole question.
+    for (const {value} of args.bindings ?? []) {
+      const projection = /^\0\{Q:([^:]+:[^:]+):([^:]+):[^:}]+\}$/.exec(value);
+      if (projection?.[1] === localOrigin) inputs.add(projection[2]);
+    }
+    if (action === 'ask') {
+      const sources = /'(?:''|[^'])*'|\b(?:FROM|JOIN)\s+\0\{Q:([^:]+:[^:]+):([^:}]+)\}/giu;
+      for (const [, origin, id] of args.sql.matchAll(sources)) {
+        if (origin === localOrigin) inputs.add(id);
+      }
+    }
+    for (const id of inputs) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const dependency = await api('question', {question_id: id});
+      if (dependency.enclosed) await visit(dependency);
+    }
+    definitions.push(definition);
+  }
+  await visit(result);
+  return definitions;
+}
+
+export async function showQuestion(dialog, query, result, mentions, draft = letter()) {
+  const definitions = result.registered ? [] : query.questions ?? await privateConditions(result);
   const [action, args] = JSON.parse(result.definition);
   const description = text('div', '', 'questionTerms');
   const conditions = definitions.length ? definitions : [result.definition];
-  for (const d of conditions) description.append(text('pre', terms(d)));
-  if (query.role && result.registered) description.lastChild.append(text('small', '\n完整记录 ' + frame('Q', result.question_id)));
+  // A local preview isn't addressable by another sheet. Point back to its step instead.
+  const steps = await Promise.all(conditions.slice(0, -1).map(questionId));
+  if (!dialog.open) return;
+  for (const [index, d] of conditions.entries()) {
+    const summary = terms(d).replace(/\0\{Q:([^:]+:[^:]+):([^:}]+)(?::([^}]+))?\}/g, (ref, origin, id, role) => {
+      const step = steps.indexOf(id);
+      return origin !== localOrigin || step < 0 ? ref : `第 ${step + 1} 步的「${role || '完整记录'}」`;
+    });
+    description.append(text('pre', steps.length ? `${index + 1}. ${summary}` : summary));
+  }
+  const whole = text('small', '\n完整记录 ' + frame('Q', result.question_id));
+  if (result.registered) description.lastChild.append(whole);
   const exact = text('details', '', 'address');
   exact.append(text('summary', '核对完整条件'), text('small', conditions.join('\n')));
   description.append(exact);
@@ -183,14 +230,13 @@ export function showQuestion(dialog, query, result, take) {
     for (const role of [undefined, ...result.roles]) {
       const button = socialButton(role || '完整记录', async () => {
         const next = {...query, role};
-        if (sharing.querySelector('textarea').value && !confirm('切换查看列将清空未发送的附言，继续吗？')) return;
         display(await api('answers', next), next);
       });
       button.setAttribute('aria-pressed', String(role === request.role));
       roles.append(button);
     }
-    share(sharing, result, request.role, definitions);
-    if (result.registered) take?.(sharing, request.role);
+    whole.hidden = !request.role;
+    share(sharing, result, request.role, definitions, draft, mentions);
     list.replaceChildren();
     function append(part) {
       for (const row of part.items) {
@@ -213,8 +259,12 @@ export function showQuestion(dialog, query, result, take) {
     append(page);
   }
   display(result, query);
-  for (const role of result.roles.filter(r => ['作者', '原件', '居民'].includes(r))) {
-    const label = role === '原件' ? '这些文献是谁写的？' : '他们还发表过什么？';
+  for (const role of result.roles) {
+    const kind = result.columns?.find(column => column.name === role)?.kind;
+    const work = role === '原件' && (!kind || kind === '*' || kind === 'D');
+    const author = ['作者', '居民'].includes(role) && (!kind || kind === 'U');
+    if (!work && !author) continue;
+    const label = work ? '这些文献是谁写的？' : '他们还发表过什么？';
     const follow = socialButton(label, () => publications(follow, result.question_id, role, definitions));
     follow.classList.add('followQuestion');
     dialog.insertBefore(follow, list);

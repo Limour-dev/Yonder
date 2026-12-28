@@ -18,9 +18,10 @@ test('A search goes by letter, changes with its reader, and can be published sep
   await a.click('#findArticles button');
   await a.click('#articleQuestion button');
   await a.check(`document.querySelector('.answers')?.textContent.includes('${original}')`);
-  await a.click('.roles button:nth-child(2)');
   await a.click('.roles + div button');
-  await a.evaluate(`document.querySelector('.questionMail input').value='${bob}'`);
+  await a.evaluate(`document.querySelector('.questionMail input').value='${bob}'; document.querySelector('.questionMail textarea').value='你那一岸呢？'`);
+  await a.click('.roles button:nth-child(2)');
+  await a.check(`document.querySelector('.questionMail textarea').value === '你那一岸呢？'`);
   await a.click('.questionMail button:last-child');
   await a.check(`q('message').textContent.includes('已寄给')`);
   const later = cli(['publish-article', '南岸'], '三只燕子').article_id;
@@ -51,8 +52,30 @@ test('A search goes by letter, changes with its reader, and can be published sep
   await a.click('dialog[open]:last-child .followQuestion');
   await a.check(`document.querySelectorAll('dialog[open] .followQuestion').length === 4`);
   await a.check(`document.querySelector('dialog[open]:last-child .answers').textContent.includes('${original}')`);
+  // A private follow-up has to travel with its own premises, even on a second hop.
+  cli(['invite', `${root}/C.invite`], '', 'A');
+  const carol = cli(['join', 'C', `${root}/C.invite`], '', 'C').member_id;
+  const top = 'dialog[open]:last-child';
+  async function forward(ui, member) {
+    await ui.click(`${top} .roles + div button`);
+    await ui.evaluate(`document.querySelector('${top} .questionMail input').value='${member}'`);
+    await ui.click(`${top} .questionMail button:last-child`);
+    await ui.check(`q('message').textContent.includes('已寄给')`);
+  }
+  await forward(a, bob);
+  for (const who of ['B', 'C']) {
+    await b.login(who);
+    await b.click('#talk');
+    await b.click('#inbox button');
+    await b.click('#messages .chatLine:last-child .objectRef');
+    await b.check(`document.querySelector('.answers')?.textContent.includes('${original}')`);
+    await b.check(`document.querySelector('.questionTerms').textContent.includes('第 2 步的「作者」')`);
+    if (who === 'B') await forward(b, carol);
+  }
   await a.click('dialog[open]:last-child .publishQuestion');
   await a.check(`!!document.querySelector('dialog[open]:last-child .roles + div .objectRef')`);
+  await a.click('dialog[open]:last-child .bringBack');
+  await a.check(`!q('articleForm').hidden && /^⟬Q[0-7][0-9a-f]{15}⟭$/.test(q('articleBody').value) && !q('shareArticle').checked`);
 });
 
 test('An immutable draft branches, cites one paragraph, and leads to a published work', async t => {
@@ -74,8 +97,9 @@ test('An immutable draft branches, cites one paragraph, and leads to a published
   await click('#pickCitation');
   await check(`!!document.querySelector('dialog[open] .entry .draftLink')`);
   await click('dialog[open] .entry .draftLink');
-  await evaluate(`document.querySelector('dialog[open] input[type=number]').value=2`);
-  await click('dialog[open] form input[type=number] + button');
+  await click('dialog[open]:last-child .passages summary');
+  await until(async () => (await evaluate(`!!document.querySelector('.passageIndex button:nth-child(2)')`)).value);
+  await click('.passageIndex button:nth-child(2)');
   await check(`document.querySelector('dialog[open]:last-child pre')?.textContent === '上游的燕子'`);
   await click('dialog[open]:last-child pre + div button:nth-child(2)');
   await check(`q('draftCitations').textContent.includes('第 2 段') && q('draftBody').value==='另一版'`);
@@ -99,6 +123,13 @@ test('An immutable draft branches, cites one paragraph, and leads to a published
   await check(`q('articleForm').hidden`);
   await click('#articles .bookActions button');
   await check(`q('reader').querySelector('.draftLink')`);
+  await click('#newDraft');
+  await evaluate(`q('draftBody').value = '接着写：'`);
+  await click('#confirmDraft');
+  await click('#reader .draftLink');
+  await click('dialog[open] .byline .objectRef');
+  await click('dialog[open]:last-child .bringBack');
+  await check(`q('draftBody').value.startsWith('接着写：⟬U') && !q('confirmDraft').checked && q('articleForm').hidden`);
 });
 
 test('A private author can grant continuation without publishing or granting access to the branch', async t => {
