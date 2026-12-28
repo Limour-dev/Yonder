@@ -89,6 +89,20 @@ class Questions(GuildTest):
         self.call(self.a, 'withdraw-assertion', dict(assertion_id=events[0]['assertion_id']))
         self.assertEqual(len(self.read(self.c, 'answers', evidence=True, **args(public))['items']), 1)
 
+    def test_filling_and_reasking_page_answers_not_duplicate_declarations(self):
+        info = self.call(self.a, 'define-relation', dict(title='读数', roles=[dict(name='值', kind='number')]))
+        relation = info['relation_id']
+        for actor, value in [(self.a, '1.0'), (self.a, '2'), (self.b, '1')]:
+            self.call(actor, 'relate', dict(relation_id=relation, bindings=pairs(值=value)), value)
+        first = self.read(self.a, 'find', relation_id=relation, page_size=1)
+        second = self.read(self.a, 'find', relation_id=relation, before=first['next_before'])
+        self.assertEqual([row['bindings'] for row in first['items'] + second['items']], [pairs(值='1'), pairs(值='2')])
+        self.assertIsNone(second['next_before'])
+        text = search('find', relation_id=relation, bindings=[])
+        args = dict(questions=[text], question_id=hex_id(questions.identity(text)))
+        self.assertEqual(len(self.read(self.a, 'answers', **args, evidence=True)['items']), 3)
+        self.assertEqual(len(self.read(self.a, 'answers', **args)['items']), 2)
+
     def test_correlated_roles_and_live_provenance(self):
         first = self.call(self.a, 'publish-article', dict(body='ice', share_with_guild=True))
         second = self.call(self.b, 'publish-article', dict(body='ice', share_with_guild=True))

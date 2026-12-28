@@ -66,6 +66,9 @@ class Query:
         self.head = {}
 
     def atom(self, predicate, roles, source, *, located=True):
+        # Count expanded occurrences, including joins written directly in one SELECT.
+        if len(self.atoms) >= 1024 or len(self.kinds) + len(roles) > 65536:
+            raise Problem(*LIMIT)
         columns = {}
         for name, kind in roles.items():
             index = len(self.kinds)

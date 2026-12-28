@@ -174,6 +174,8 @@ def lines(action, r):
             else:
                 yield f'  {field}　{value}'
         if not r.get('evidence'):
+            if r.get('columns'):
+                yield '可填写　' + '　'.join(f"{role['name']}:{role['kind']}" for role in r['columns'])
             return
     elif r.get('question_id'):
         yield from question(r)

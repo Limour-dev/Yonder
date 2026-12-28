@@ -68,6 +68,81 @@ def expand(text, **options):
     return b''.join(expand_chunks([text.encode()], **options)).decode()
 
 
+def expand_sql(text):
+    # Apostrophes toggle quoting; a doubled apostrophe leaves us in the same
+    # state. Never consult the address book for characters inside a literal.
+    if '\0' in text:
+        raise InvalidRequest('invalid_text', 'NUL is not text; nothing sent')
+    expanded = "'".join(part if i % 2 else expand(part) for i, part in enumerate(text.split("'")))
+    return sql_names(expanded, local=False)
+
+
+_SQL_TOKEN = re.compile(r"'(?:[^']|'')*'|\x00\{[^{}]+\}|\w+|\S")
+_KEYWORDS = frozenset('select distinct as from inner join on where and in timestamp'.split())
+
+
+def sql_names(sql, *, local):
+    """Translate column spellings only. Each SELECT has its own table aliases.
+
+    No interpretation of the query here: unknown names, types and the grammar
+    itself are checked by the guild. The vocabulary never leaves this device.
+    """
+    tokens = list(_SQL_TOKEN.finditer(sql))
+    words = [m[0] for m in tokens]
+    scopes, stack = [[]], []
+    current = scopes[0]
+    for i, word in enumerate(words):
+        if word == '(':
+            stack.append(current)
+            if i + 1 < len(words) and words[i + 1].lower() == 'select':
+                current = []
+                scopes.append(current)
+        elif word == ')' and stack:
+            current = stack.pop()
+        current.append(i)
+
+    edits = {}
+    for scope in scopes:
+        tables, declarations = {}, set()
+        for i in scope:
+            if words[i].lower() not in ('from', 'join') or i + 1 >= len(words):
+                continue
+            source = words[i + 1]
+            declarations.add(i + 1)
+            alias = source
+            j = i + 2
+            if j < len(words) and words[j].lower() == 'as':
+                j += 1
+            if j < len(words) and words[j].isidentifier() and words[j].lower() not in _KEYWORDS:
+                alias = words[j]
+                declarations.add(j)
+            match = FRAME.fullmatch(source)
+            names = AddressBook().names(Address.parse(match[1])) if match else {}
+            tables[alias] = names if local else {v: k for k, v in names.items()}
+        if not any(tables.values()):
+            continue
+        for i in scope:
+            name = words[i]
+            if i in declarations or not name.isidentifier() or not i or words[i-1].lower() == 'as':
+                continue
+            if words[i-1] == '.' and i >= 2:
+                mapping = tables.get(words[i-2], {})
+            elif name.lower() in _KEYWORDS or i + 1 < len(words) and words[i+1] == '.':
+                continue
+            elif len(tables) == 1:
+                mapping = next(iter(tables.values()))
+            else:
+                if not local and any(name in mapping for mapping in tables.values()):
+                    raise InvalidRequest('invalid_question', '多个来源时请用表别名指明本地角色，如 p.Author。')
+                continue
+            if name in mapping:
+                edits[i] = mapping[name]
+    parts, start = [], 0
+    for i in sorted(edits):
+        parts.extend((sql[start:tokens[i].start()], edits[i]))
+        start = tokens[i].end()
+    return ''.join(parts) + sql[start:]
+
 def diagnostic(value):
     """An unavailable book must not make a literal look like a usable code."""
     if isinstance(value, dict):

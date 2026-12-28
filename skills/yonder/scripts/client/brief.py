@@ -141,9 +141,15 @@ class References:
                 if kind := kind_of(key, action):
                     slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
             if isinstance(value, str):
+                if key == 'sql' and action == 'show':
+                    value = text_refs.sql_names(value, local=True)
                 if '\0' in value:
                     text_refs.collect(value, frames)
                     prose.append((parent, index))
+                # SQL literals already carry their own quoting. Escaping them as
+                # prose would change the value when copied into another question.
+                if action in ('ask', 'show', 'find') and (key == 'sql' or key == 'value' and value.startswith("'")):
+                    return value
                 return text_refs.literal(value)
             return value
 

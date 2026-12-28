@@ -154,8 +154,6 @@ class Snapshot:
             self.active.remove(key)
 
     def expand(self, graph, action, data):
-        if len(graph.atoms) > 1024 or len(graph.kinds) > 65536:
-            raise Problem(*cq.LIMIT)
         call = replace(self.call, action=action, data=data)
 
         def base(key, wanted=None):
@@ -268,10 +266,7 @@ def query(call):
         if call.action == 'answers':
             return Snapshot(call).answers()
         graph = Snapshot(call).build('find', call.data)
-        if len(graph.atoms) == 1:
-            page = relations.query(call)
-        else:
-            page = relational.facts(call, graph, statements.definition(call.db, call.data['relation_id']))
+        page = relational.facts(call, graph, statements.definition(call.db, call.data['relation_id']))
         return page | dict(mathematical_id=graph.identity())
     except RecursionError:
         raise Problem(*cq.LIMIT) from None

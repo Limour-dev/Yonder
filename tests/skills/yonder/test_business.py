@@ -96,6 +96,12 @@ class Business(SkillCase):
         self.assertEqual(ask(q)['columns'][2]['name'], 'Temperature')
         self.assertEqual(ask(alias)['items'][0]['value'], '-2.5')
         self.assertEqual(ask('find', q, 'Temperature=-2.5')['items'], ask('find', q, '温度=-2.5')['items'])
+        local = f'SELECT o.Temperature AS Reading FROM {q} o WHERE o.Temperature=-2.5'
+        using_label = ask('ask', sql=local)
+        canonical = ask('ask', sql=local.replace('Temperature', '温度'))
+        self.assertEqual(using_label['question_id'], canonical['question_id'])
+        self.assertIn(local, self.view('show', canonical['question_id']))
+        self.assertIn('Temperature:number', self.view('show', q))
         self.view('name', q)
 
     def test_questions_follow_the_world_and_travel_without_answers(self):
@@ -161,6 +167,16 @@ class Business(SkillCase):
         self.assertEqual(target['value'], peer)
         self.assertEqual(target['source'], row['source'])
         self.assertIn('private_question', self.view('send', guild, '--public', body=found['question_id'].encode(), failed=True))
+
+    def test_quoted_codes_are_text_even_inside_questions(self):
+        guild = self.guild_code
+        k = re.search(r'⟬K\d+⟭', self.view('define', 'relation', guild, '原话', '--role', '内容:text'))[0]
+        literal = "'it''s ⟬D999999⟭'"
+        self.view('relate', k, '内容=' + literal)
+        sql = f'SELECT 内容 FROM {k} WHERE 内容={literal}'
+        page = json.loads(self.view('ask', '--format', 'json', body=sql.encode()))
+        self.assertEqual(page['items'][0]['bindings'][0]['value'], literal)
+        self.assertIn(sql, self.view('show', page['question_id']))
 
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code

@@ -229,23 +229,4 @@ def query(call):
         item = assertion(call.db, data['assertion_id'])
         item['statement'] = references.render(call.db, item['assertion_id'], 0, item['statement'])
         return item
-    info = statements.definition(call.db, data['relation_id'])
-    if call.action == 'relation':
-        return describe(info)
-    wanted = bind(info, data.get('bindings', []))
-    walk = scope(call, info['relation_id'], wanted)
-    result = dict(relation=describe(info), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
-    ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (MAX_ID, 0)
-    last, index = None, 0
-    for event, values, proof in walk.records(data['relation_id'], wanted, ceiling):
-        if len(result['items']) == page_size(data):
-            result['next_before'] = f'{last}:{index}'
-            break
-        index = index + 1 if event == last else 1
-        last = event
-        if event == ceiling and index <= skip:
-            continue
-        proof.pop('occurrence', None)
-        bindings = [dict(name=k, value=values[k].wire().decode()) for k in info['roles']]
-        result['items'].append(proof | dict(source=proof['source'].wire().decode(), bindings=bindings))
-    return result
+    return describe(statements.definition(call.db, data['relation_id']))

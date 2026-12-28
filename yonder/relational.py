@@ -28,7 +28,7 @@ class Source:
     def located(self):
         return self.key not in (relations.PUBLISHED, relations.REVISED)
 
-    def records(self):
+    def records(self, wanted):
         """Metadata is finite: enumerate visible base records, never registered expressions."""
         walk = self.walk
         if self.key == 'roles':
@@ -49,8 +49,8 @@ class Source:
                             yield event, [record, walk.local('K', key), f"'{name}'", ref, proof['source'],
                                           walk.local('U', proof['author_id'])], (proof['source'].wire().decode(),)
             return
-        for event, values, proof in walk.records(self.key, {}, relations.MAX_ID):
-            yield event, list(values.values()), [proof['source'].wire().decode(), proof.get('note_number')]
+        for event, values, proof in walk.links(wanted, relations.MAX_ID):
+            yield event, list(values.values()), [proof['source'].wire().decode(), proof.get('note_number'), proof['occurrence']]
 
     def proof(self, event, position):
         if self.key in (relations.PUBLISHED, relations.REVISED):
@@ -133,7 +133,19 @@ class Plan:
             columns = ','.join(f'c{i} TEXT' for i in range(len(atom.columns)))
             self.db.execute(f'CREATE TEMP TABLE {name}(e INTEGER,pos TEXT,{columns})')
             self.materialized[atom.predicate] = name
-            rows = atom.source.records() if isinstance(atom.source, Source) else atom.source()
+            if isinstance(atom.source, Source):
+                # Narrow the passage scan before reading originals. Shared leaves must
+                # cover every occurrence, not just the first table alias.
+                wanted = {}
+                if atom.source.key == relations.MENTIONED and len(self.query.atoms) == 1:
+                    roles = {v: k for k, v in atom.columns.items()}
+                    for a, b, _ in self.query.tests:
+                        if isinstance(a, int) != isinstance(b, int):
+                            col, value = (a, b) if isinstance(a, int) else (b, a)
+                            wanted[roles[col]] = mentions.parse(value, source=True)
+                rows = atom.source.records(wanted)
+            else:
+                rows = atom.source()
             marks = ','.join('?' for _ in range(len(atom.columns) + 2))
             self.db.executemany(f'INSERT INTO {name} VALUES({marks})',
                                 ((event, json.dumps(path), *map(wire, vals)) for event, vals, path in rows))
@@ -151,8 +163,6 @@ class Plan:
             return columns[v] if isinstance(v, int) else self.param(v.removeprefix('\0'))
 
         tests = []
-        if facts:
-            tests.append('r0.e<=' + self.param(ceiling))
         for a, b, parts in self.query.tests:
             x, y = term(a), term(b)
             test = f'{x}={y}'
@@ -161,17 +171,22 @@ class Plan:
                 test = f"({test} OR (length({y})=54 AND substr({x},1,53)||'}}'={y}))"
             tests.append(test)
         outputs = ','.join(columns[col] for col in head.values())
-        proof = ','.join(proofs)
-        sql = f'SELECT {outputs},{proof} FROM ' + ','.join(sources)
+        # Pick one complete witness per tuple, never independent minima from
+        # different proofs. Page *after* choosing, or older claims can reappear.
+        order = 'r0.e DESC,' + ','.join(proofs[1:])
+        sql = f'SELECT {outputs},' + ','.join(proofs)
+        if not evidence:
+            sql += f',row_number() OVER (PARTITION BY {outputs} ORDER BY {order}) AS witness'
+        sql += ' FROM ' + ','.join(sources)
         if tests:
             sql += ' WHERE ' + ' AND '.join(tests)
-        if facts:
-            sql += ' GROUP BY r0.e,r0.pos,' + outputs + ' ORDER BY r0.e DESC,r0.pos,' + outputs
-        elif not evidence:
-            # All bare proof columns come from one matching row (never independent minima).
-            sql += f' GROUP BY {outputs} ORDER BY max(r0.e) DESC,{outputs}'
+        if evidence:
+            sql += f' ORDER BY {order},{outputs}'
         else:
-            sql += ' ORDER BY r0.e DESC,' + proof
+            sql = f'SELECT * FROM ({sql}) WHERE witness=1'
+            if facts:
+                sql += ' AND e<=' + self.param(ceiling)
+            sql += ' ORDER BY e DESC,pos,' + ','.join(str(i + 1) for i in range(len(head)))
         sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
         for row in self.db.execute(sql, self.args):
             path = {}
@@ -195,7 +210,7 @@ class Plan:
 
 
 def facts(call, query, definition):
-    # Keep the record cursor and all primary declarations, even when projected answers coincide.
+    # A direct find also describes the representative original and its author.
     walk = query.atoms[0].source.walk
     result = evaluate(call, query, query.head, facts=True)
     result.update(relation=relations.describe(definition), scope=mentions.frame(walk.origin, *walk.scope))
@@ -220,7 +235,7 @@ def evaluate(call, query, head, *, facts=False):
         page = list(plan.rows(head, limit, skip, evidence=call.data.get('evidence', False)))
         return dict(items=page[:limit], next_before=skip + limit if len(page) > limit else None)
     except (sqlite3.OperationalError, sqlite3.DataError) as err:
-        if not any(word in str(err) for word in ('interrupt', 'too many', 'too large', 'too deep', 'at most', 'too big')):
+        if not any(word in str(err) for word in ('interrupt', 'too many', 'too large', 'too deep', 'at most', 'maximum', 'too big')):
             raise
         raise Problem('resource_unavailable', 'not enough resources for this query', 503) from None
     finally:

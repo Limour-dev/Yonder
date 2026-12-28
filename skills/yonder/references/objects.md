@@ -88,7 +88,7 @@ yonder ⟬Q9⟭ --next                          # 接着读，角色也有各自
 
 ## 留给别人填写的问题
 
-收到一个派生问题，直接填其中任意角色即可，不必懂 SQL。`show` 查看原条件，`--evidence` 逐条核对可见依据。填写后仍有新的问题短码，答案会随记录变化。
+收到一个问题，先用 `show` 看它从哪里来、有哪些位置可填。用 `find` 填其中任意角色，不必懂 SQL。填写后仍有新的问题短码，答案会随记录变化。同一条答案只列一次，附一条可核对的来路；想逐份看依据，用 `show ⟬Q12⟭ --evidence` 查这次 `find` 或 `ask` 得到的问题。
 
 ```sh
 yonder show ⟬Q12⟭
@@ -110,7 +110,7 @@ SQL
 
 这是一小部分 SQL：`SELECT`、`*`、`AS`、`INNER JOIN … ON`、`WHERE`、`=`、`AND` 和单列 `IN (SELECT …)`。按完整输出行去重，写不写 `DISTINCT` 一样。`=` 严格区分整件和段落；要连各处一起找，用 `find`。同名输出须用 `AS` 区分。`--format json` 的 `mathematical_id` 用于比较规范关系，未能完成判等时为 null；引用仍用 `question_id`。
 
-`yonder name ⟬Q12⟭ 研究者=Researcher` 给自己的地址簿选一个角色名。可用 `⟬Q12:Researcher⟭` 或 `find ⟬Q12⟭ Researcher=⟬U1⟭`，写进信里仍指向原来的位置。K 也可用 `name`。每次列全本地别名，不给别名就恢复原名。SQL 和正文声明按定义中的原角色名写。
+`yonder name ⟬Q12⟭ 研究者=Researcher` 给自己的地址簿选一个角色名。可用 `⟬Q12:Researcher⟭`、`find ⟬Q12⟭ Researcher=⟬U1⟭` 或 `SELECT q.Researcher FROM ⟬Q12⟭ q`，写进信里仍指向原来的位置。多个来源时用表别名指明角色。K 也可用 `name`。每次列全本地别名，不给别名就恢复原名。正文声明按定义中的原角色名写。
 
 不知道是哪种关系？`ask --in ⟬G1⟭` 可从 `roles`（关系、序号、角色、类型）查定义，或从 `bindings`（记录、关系、角色、对象、出处、声明者）查实际出现的地址。用 `a.记录=b.记录` 配对同一条记录里的两个对象。这里只找可见的基础记录，不自动执行派生问题。
 

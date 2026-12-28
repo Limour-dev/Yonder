@@ -200,7 +200,7 @@ def execute(data, output, roll):
         if subject.kind not in 'KQ':
             raise brief.WrongType
     if action == 'ask':
-        data['sql'] = text_refs.expand(read_input(sys.stdin.buffer).decode().strip())
+        data['sql'] = text_refs.expand_sql(read_input(sys.stdin.buffer).decode().strip())
     if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
         cli_refs.relations(target, action, data)
         if 'sql' in data:
