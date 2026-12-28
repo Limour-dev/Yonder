@@ -1,5 +1,8 @@
 """An address survives changes in answers. A question never conveys the writer's access."""
-from yonder import questions
+from unittest.mock import patch
+
+from tools.upgrade_questions import upgrade
+from yonder import inspection, questions, store
 from yonder.common import encode, hex_id
 from .guild import GuildTest
 from .test_mentions import address
@@ -11,6 +14,88 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
+    def test_offline_upgrade_is_atomic_and_preserves_existing_world(self):
+        q = self.call(self.a, 'register-question', dict(definitions=[search('ask', sql='SELECT * FROM roles')]))
+        ref = address('Q', q, 'question_id', ':关系')
+        peer = self.read(self.b, 'me')['member_id']
+        message = self.call(self.a, 'send', dict(member_id=peer, body=ref))
+        issue = self.call(self.a, 'post-issue', dict(title='索引', body='see draft'))
+        promise = self.call(self.a, 'make-promise', dict(issue_id=issue['issue_id'], statement=ref))
+        self.call(self.c, 'join', self.invitation())
+        before = inspection.inspect_guild(self.path, clock=lambda: self.now)
+        with store.connect(self.path) as db:
+            db.executescript('''DROP TRIGGER reserved_question; DROP TRIGGER retain_question;
+                DROP TABLE question_aliases;
+                CREATE TRIGGER retain_question BEFORE DELETE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
+                PRAGMA user_version=123;''')
+        with patch.object(inspection, 'check_snapshot', side_effect=[3000, ValueError('interrupted')]):
+            with self.assertRaisesRegex(ValueError, 'interrupted'):
+                upgrade(self.path)
+        upgrade(self.path)
+        self.assertEqual(inspection.inspect_guild(self.path, clock=lambda: self.now), before)
+        self.assertEqual(self.read(self.b, 'message', message_id=message['message_id'])['body'], ref)
+        self.reject('not_found', self.c, 'message', dict(message_id=message['message_id']), '')
+        self.assertEqual(self.read(self.c, 'promise', promise_id=promise['promise_id'])['statement'], ref)
+        self.assertTrue(self.read(self.b, 'answers', question_id=q['question_id'])['registered'])
+        self.assert_ledger(3000)
+
+    def test_only_proven_equivalence_retires_an_address(self):
+        def register(text, token):
+            return self.call(self.a, 'register-question', dict(definitions=[text]), token)
+
+        def side(q, *plans, order=(0,)):
+            return dict(question_id=q['question_id'], reductions=list(plans), order=list(order))
+
+        def merge(a, b):
+            return self.call(self.b, 'register-question', dict(proof=[a, b]), 'merge')
+
+        text = search('ask', sql='SELECT DISTINCT 关系 FROM roles')
+        direct = register(text, 'simple')
+        joined = search('ask', sql='SELECT b.关系 FROM roles a JOIN roles b ON a.关系=b.关系')
+        wide = register(joined, 'wide')
+        for index, sql in enumerate(["SELECT 关系 FROM roles WHERE 角色='x'", 'SELECT 关系 AS k FROM roles',
+                                     'SELECT 关系 FROM bindings', 'SELECT 角色 AS 关系 FROM roles']):
+            wrong = register(search('ask', sql=sql), str(index))
+            with self.assertRaisesRegex(questions.Problem, 'invalid_question'):
+                merge(side(wrong, []), side(direct, []))
+        for bad in [side(wide, [0]), side(wide, [1, 0]), side(wide, [0, 0], order=[1]), side(wide, [])]:
+            with self.assertRaisesRegex(questions.Problem, 'invalid_question'):
+                merge(bad, side(direct, []))
+        old = address('Q', wide, 'question_id')
+        new = address('Q', direct, 'question_id')
+        wrapped = register(search('ask', sql=f'SELECT * FROM {old}'), 'wrapped')
+        note = self.call(self.a, 'publish-article', dict(body=old[:-1] + ':关系}', share_with_guild=True))
+        relation = self.call(self.a, 'define-relation', dict(title='问题', roles=[dict(name='题', kind='Q')]))
+        rid = relation['relation_id']
+        self.call(self.a, 'relate', dict(relation_id=rid, bindings=pairs(题=old)))
+        winner = direct['question_id']
+        self.assertEqual(merge(side(wide, [1, 1]), side(direct, []))['question_id'], winner)
+        self.assertEqual(register(joined, 'again')['question_id'], winner)
+        self.assertEqual(self.read(self.a, 'article', article_id=note['article_id'])['body'], old[:-1] + ':关系}')
+        for ref in [old, new]:
+            role = ref[:-1] + ':关系}'
+            self.assertEqual(len(self.read(self.b, 'mentions', targets=[role])['items']), 1)
+            self.assertEqual(len(self.read(self.b, 'search', keyword=role)['items']), 1)
+            self.assertEqual(self.read(self.b, 'find', relation_id=rid, bindings=pairs(题=ref))['items'][0]['bindings'], pairs(题=new))
+            self.assertIn(rid, [r['relation_id'] for r in self.read(self.b, 'relations', focus=ref)['items']])
+        arg = dict(question_id=wide['question_id'])
+        self.assertEqual(self.read(self.b, 'question', **arg)['definition'], text)
+        self.assertEqual(self.read(self.b, 'answers', questions=[joined], **arg)['question_id'], winner)
+        self.assertEqual(self.read(self.b, 'answers', question_id=wrapped['question_id'])['items'],
+                         self.read(self.b, 'answers', **arg)['items'])
+        self.call(self.b, 'send', dict(public=True, body=old[:-1] + ':关系}'))
+        self.reject('invalid_reference', self.b, 'send', dict(public=True, body=old[:-1] + ':不存在}'), 'bad')
+        proof = [side(wrapped, [], []), side(wide, [])]
+        self.assertEqual(self.call(self.b, 'register-question', dict(proof=proof), 'fold')['question_id'], winner)
+        self.assertEqual(self.read(self.a, 'question', question_id=wrapped['question_id'])['question_id'], winner)
+        # A later, smaller representative must flatten even previously retired addresses.
+        shorter = register(search('ask', sql='SELECT 关系 FROM roles'), 'another')
+        winner = shorter['question_id']
+        proof = [side(wrapped, []), side(shorter, [])]
+        self.assertEqual(self.call(self.a, 'register-question', dict(proof=proof), 'third')['question_id'], winner)
+        with store.connect(self.path, readonly=True) as db:
+            self.assertEqual({row[0] for row in db.execute('SELECT question_id FROM question_aliases')}, {int(winner, 16)})
+
     def test_outline_and_verified_leaf_retractions(self):
         me = self.read(self.a, 'me')
         author = address('U', me, 'member_id')

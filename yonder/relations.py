@@ -119,22 +119,23 @@ class Walk:
         if relation == MENTIONED:
             yield from self.links(wanted, ceiling)
             return
-        sql = 'SELECT event_id,offset,bindings FROM claims WHERE relation_id=? AND event_id<=?'
-        args = [relation, ceiling]
+        sql = 'SELECT event_id,offset,bindings FROM claims WHERE '
+        args = []
+        if address := next((v.address for v in wanted.values() if isinstance(v, references.Reference)), None):
+            sql += f'event_id IN (SELECT event_id FROM mentions WHERE {references.TARGET}) AND '
+            args.extend(address)
+        sql += 'relation_id=? AND event_id<=?'
+        args.extend((relation, ceiling))
         if self.single:
             sql += ' AND event_id=?'
             args.append(self.single)
-        if address := next((v.address for v in wanted.values() if isinstance(v, references.Reference)), None):
-            sql += ''' AND event_id IN (SELECT event_id FROM mentions
-                      WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?))'''
-            args.extend(address)
         for event, offset, bindings in self.db.execute(sql + ' ORDER BY event_id DESC,offset', args):
             row = self.visible(event)
             if not row:
                 continue
             parts = self.db.execute('''SELECT b.key,kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
                 FROM json_each(?) b JOIN mentions m ON m.event_id=? AND m.offset=b.value WHERE b.type='integer' ''', (bindings, event))
-            values = {name: references.Reference((kind, n, g, i), loc) for name, kind, n, g, i, loc in parts}
+            values = {name: references.resolve(self.db, references.Reference((kind, n, g, i), loc)) for name, kind, n, g, i, loc in parts}
             values.update((k, statements.scalar(v)) for k, v in json.loads(bindings).items() if isinstance(v, str))
             if all(values.get(k) == v if isinstance(v, statements.Scalar) else references.matches(values.get(k), v)
                    for k, v in wanted.items()):
@@ -192,6 +193,7 @@ class Walk:
 def discover(call):
     data = call.data
     focus = mentions.parse(data['focus'], source=True) if 'focus' in data else None
+    focus = references.resolve(call.db, focus)
     ceiling = data['before'] or MAX_ID
     if not focus:
         page = call.page(call.db, 'SELECT * FROM relations WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
@@ -199,10 +201,10 @@ def discover(call):
         page['items'] = [describe(row | dict(roles=json.loads(row['roles']))) for row in page['items']]
         return page
     walk = Walk(call, [focus])
-    candidates = call.db.execute('''SELECT relation_id FROM relations WHERE relation_id<? AND (creator IS NULL OR
+    candidates = call.db.execute(f'''SELECT relation_id FROM relations WHERE relation_id<?5 AND (creator IS NULL OR
         relation_id IN (SELECT relation_id FROM claims WHERE event_id IN (SELECT event_id FROM mentions
-        WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?)))) ORDER BY relation_id DESC''', (ceiling, *focus.address))
-    page = dict(focus=data['focus'], scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
+        WHERE {references.TARGET}))) ORDER BY relation_id DESC''', (*focus.address, ceiling))
+    page = dict(focus=focus.wire().decode(), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
     for key, in candidates:
         info = statements.definition(call.db, key)
         roles = [name for name in info['roles'] if statements.accepts(info['roles'], name, focus)

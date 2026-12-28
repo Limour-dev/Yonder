@@ -127,8 +127,20 @@ class Facts(r.PageInfo):
     outline: NotRequired[list[Expression]]
 
 
+class Fold(q.Empty):
+    question_id: q.Identifier
+    reductions: Annotated[list[list[int]], Field(description=(
+        'As for answers; only the final retraction may move leaf zero. No results or local definitions.'))]
+    order: Annotated[list[int], Field(description=(
+        'Permutation of surviving leaves (renumbered from zero) aligning both reduced bodies.'))]
+
+
 class Register(q.Empty):
-    definitions: Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]
+    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
+    proof: NotRequired[Annotated[list[Fold], Field(min_length=2, max_length=2, description=(
+        'Instead of definitions, prove two registered questions equivalent. Retractions must yield identical '
+        'scoped leaves, equality classes, directed parts and ordered named typed outputs under the given orders. '
+        'The returned question_id is canonical. Retired IDs remain valid inputs.'))]]
 
 
 class Registered(r.Receipt):
@@ -165,6 +177,7 @@ class Answer(r.Projection):
 
 class Answers(r.PageInfo):
     question_id: r.ID
+    registered: bool
     definition: str
     roles: list[str]
     items: list[Answer]

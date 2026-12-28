@@ -118,8 +118,11 @@ class Plan:
                 else:
                     m = f'm{i}'
                     tables += f' JOIN mentions {m} ON {m}.event_id=claim.event_id AND {m}.offset={offset}'
+                    target = f'''coalesce((SELECT question_id FROM question_aliases,genesis g
+                        WHERE {m}.kind='Q' AND g.node_id={m}.node_id AND g.guild_id={m}.guild_id
+                        AND alias_id={m}.object_id),{m}.object_id)'''
                     values.append(f"printf('{{%s:%016x:%016x:%016x%s}}',{m}.kind,{m}.node_id,{m}.guild_id,"
-                                  f"{m}.object_id,coalesce(':'||coalesce({m}.paragraph,{m}.selection),''))")
+                                  f"{target},coalesce(':'||coalesce({m}.paragraph,{m}.selection),''))")
         fields = ','.join(f'{v} c{i}' for i, v in enumerate(values))
         return f'(SELECT {proof},{fields} FROM {tables} WHERE {where})'
 

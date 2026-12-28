@@ -173,7 +173,9 @@ class Query:
 
         def copy(atom, owner):
             roles = {name: owner.kinds[i] for name, i in atom.columns.items()}
-            return result.atom(atom.predicate, roles, atom.source)
+            fresh = result.atom(atom.predicate, roles, atom.source, located=False)
+            result.located.update(fresh[name] for name, i in atom.columns.items() if i in owner.located)
+            return fresh
 
         columns = {}
         for atom in self.atoms:
@@ -197,20 +199,8 @@ class Query:
             raise Problem(*LIMIT)
         self.tests.extend((columns.get(a, a), columns.get(b, b), part) for a, b, part in query.tests)
 
-    def retract(self, targets):
-        """Verify a retraction, never search for one. Each entry names an original
-        occurrence covering that atom. Atom zero fixes the primary proof and page order.
-        The server supplies all sources, scopes, constants and comparison operators.
-        """
-        if not targets:
-            return
-        if len(targets) != len(self.atoms) or targets[0] != 0:
-            raise Problem(*INVALID)
-        columns = {}
-        for atom, j in zip(self.atoms, targets):
-            if not 0 <= j < len(targets) or targets[j] != j or atom.predicate != self.atoms[j].predicate:
-                raise Problem(*INVALID)
-            columns.update(zip(atom.columns.values(), self.atoms[j].columns.values(), strict=True))
+    def equality(self):
+        """Represent each exact equality class by its literal, if any."""
 
         parent = {}
 
@@ -231,6 +221,39 @@ class Query:
                     parent[y] = x
                 else:
                     raise Problem(*INVALID)
+        return root
+
+    def signature(self, order):
+        """Check a proposed leaf ordering, not a client-supplied digest. After
+        quotienting by equality, first occurrences fix the variable bijection.
+        """
+        if sorted(order) != list(range(len(self.atoms))):
+            raise Problem(*INVALID)
+        root = self.equality()
+        names = {}
+
+        def label(term):
+            value = root(term)
+            return names.setdefault(value, len(names)) if isinstance(value, int) else value
+
+        head = [(name, self.kinds[i], i in self.located, label(i)) for name, i in self.head.items()]
+        body = [(a.predicate, tuple(map(label, a.columns.values()))) for a in (self.atoms[j] for j in order)]
+        parts = {(label(a), label(b)) for a, b, part in self.tests if part}
+        return head, body, parts
+
+    def retract(self, targets, *, execution=True):
+        """Only execution fixes leaf zero (primary proof and page order)."""
+        if not targets:
+            return
+        if len(targets) != len(self.atoms) or execution and targets[0] != 0:
+            raise Problem(*INVALID)
+        columns = {}
+        for atom, j in zip(self.atoms, targets):
+            if not 0 <= j < len(targets) or targets[j] != j or atom.predicate != self.atoms[j].predicate:
+                raise Problem(*INVALID)
+            columns.update(zip(atom.columns.values(), self.atoms[j].columns.values(), strict=True))
+
+        root = self.equality()
         parts = {(root(a), root(b)) for a, b, part in self.tests if part}
         if any(root(columns[i]) != root(i) for i in self.head.values()):
             raise Problem(*INVALID)

@@ -57,6 +57,44 @@ class Business(SkillCase):
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
 
+    def test_reader_unifies_already_registered_questions_with_permuted_leaves(self):
+        guild = self.guild_code
+        k = next(r['relation_id'] for r in json.loads(self.view('relations', guild, '--format', 'json'))['items']
+                 if r['title'] == '发表')
+        queries = [f'SELECT r.关系 FROM roles r JOIN {k} p ON p.作者=p.作者',
+                   f'SELECT r.关系 FROM {k} p JOIN roles r ON p.作者=p.作者 AND r.关系=r.关系']
+        for sql, home in zip(queries, ['A', 'B']):
+            self.home = self.root / home
+            key = json.loads(self.view('ask', '--format', 'json', body=sql.encode()))['question_id']
+            self.view('send', guild, '--public', body=key.encode())
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 2)
+            self.home = self.root / 'A'
+            self.view(key)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+
+    def test_shared_questions_merge_without_rewriting_the_letter(self):
+        def ask(sql):
+            return json.loads(self.view('ask', '--format', 'json', body=sql.encode()))['question_id']
+
+        guild = self.guild_code
+        k = next(r['relation_id'] for r in json.loads(self.view('relations', guild, '--format', 'json'))['items']
+                 if r['title'] == '发表')
+        one = ask(f'SELECT 作者 FROM {k}')
+        two = ask(f'SELECT b.作者 FROM {k} a JOIN {k} b ON a.作者=b.作者')
+        self.assertNotEqual(one, two)
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertFalse(db.execute('SELECT * FROM questions').fetchall())
+            self.view('send', guild, '--public', body=two.encode())
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+            self.assertFalse(db.execute('SELECT * FROM question_aliases').fetchall())
+            self.view('send', guild, '--public', body=one.encode())
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM question_aliases').fetchone()[0], 1)
+        self.assertEqual(json.loads(self.view(two, '--format', 'json'))['question_id'], one)
+        self.view('send', guild, '--public', body=two.encode())
+        self.assertEqual(json.loads(self.view('show', two, '--format', 'json'))['question_id'], one)
+
     def test_redundant_joins_and_composed_questions(self):
         guild = self.guild_code
         self.view('publish', 'article', guild, '湖', body=b'ice')

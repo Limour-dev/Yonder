@@ -141,7 +141,6 @@ CREATE TABLE questions (
     roles TEXT NOT NULL CHECK(json_valid(roles))
 ) STRICT;
 CREATE TRIGGER fixed_question BEFORE UPDATE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
-CREATE TRIGGER retain_question BEFORE DELETE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
 CREATE TABLE assertions (
     assertion_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     statement TEXT NOT NULL

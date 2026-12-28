@@ -37,6 +37,22 @@ class Reference(NamedTuple):
         return f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()
 
 
+def resolve(db, ref):
+    """Resolve local Q values for comparison, never for reconstructing signed prose."""
+    if ref is not None and ref.address[0] == 'Q':
+        row = db.execute('''SELECT question_id FROM question_aliases, genesis
+                            WHERE node_id=? AND guild_id=? AND alias_id=?''', ref.address[1:]).fetchone()
+        if row:
+            return Reference((*ref.address[:3], row[0]), ref.locator)
+    return ref
+
+
+# Keep indexed lookups on the original address, including in the live mailbox.
+TARGET = '''kind=?1 AND node_id=?2 AND guild_id=?3 AND object_id IN (
+    SELECT ?4 UNION ALL SELECT alias_id FROM question_aliases, genesis
+    WHERE ?1='Q' AND node_id=?2 AND guild_id=?3 AND question_id=?4)'''
+
+
 def matches(ref: Reference | None, query: Reference | None):
     # A literal U+FFFC matches only another literal. An unlocated query accepts any paragraph.
     if ref is None or query is None:
@@ -117,7 +133,8 @@ PUBLIC = {
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
     'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
     'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
-    'Q': 'SELECT 1 FROM questions WHERE question_id=target.value',
+    'Q': '''SELECT 1 FROM questions WHERE question_id=target.value
+            UNION ALL SELECT 1 FROM question_aliases WHERE alias_id=target.value''',
 }
 
 
@@ -133,6 +150,7 @@ def check(call, body, room=None, *, space=None):
             kind, node, guild, target = ref.address
             if (node, guild) == origin:
                 if kind == 'Q' and ref.locator:
+                    target = resolve(db, ref).address[3]
                     row = db.execute('SELECT roles FROM questions WHERE question_id=?', (target,)).fetchone()
                     if not row or ref.locator not in json.loads(row[0]):
                         raise Problem(*INVALID)

@@ -51,7 +51,18 @@ def decode(text):
         raise Problem(*INVALID) from None
 
 
+def canonical(db, key, text=None):
+    row = db.execute('SELECT question_id FROM question_aliases WHERE alias_id=?', (key,)).fetchone()
+    if text is not None:
+        prior = db.execute('''SELECT definition FROM questions WHERE question_id=?1
+                              UNION ALL SELECT definition FROM question_aliases WHERE alias_id=?1''', (key,)).fetchone()
+        if prior and prior[0] != text:
+            raise Problem('address_conflict', 'question address already occupied', 409)
+    return row[0] if row else key
+
+
 def load(db, key):
+    key = canonical(db, key)
     row = db.execute('SELECT definition,roles FROM questions WHERE question_id=?', (key,)).fetchone()
     if not row:
         raise Problem('not_found', 'check the question address or supply its definition', 404)
@@ -75,15 +86,55 @@ def split(data):
     return literals, groups
 
 
+def merge(call, proof):
+    db = call.db
+    left, right = (load(db, side['question_id']) for side in proof)
+    if left == right:
+        return left['question_id']
+
+    def verify(item, side):
+        snapshot = Snapshot(call)
+        action, data = decode(item['definition'])
+        if action not in ('ask', 'find'):
+            raise Problem(*INVALID)
+        snapshot.build(action, data)
+        # A wrapper has strictly more dependencies than the question it wraps.
+        # Prefer fewer dependencies, then fewer occurrences, then the shorter spelling.
+        rank = (len(snapshot.indices), sum(len(q.atoms) for q in snapshot.program),
+                len(item['definition']), item['question_id'])
+        reduced = snapshot.fold(side['reductions'], execution=False)
+        return reduced.signature(side['order']), rank
+
+    a, rank_a = verify(left, proof[0])
+    b, rank_b = verify(right, proof[1])
+    if a != b:
+        raise Problem(*INVALID)
+    if rank_b < rank_a:
+        left, right = right, left
+    keep, retire = left['question_id'], right['question_id']
+    db.execute('UPDATE question_aliases SET question_id=? WHERE question_id=?', (keep, retire))
+    db.execute('INSERT INTO question_aliases VALUES (?,?,?)', (retire, keep, right['definition']))
+    db.execute('DELETE FROM questions WHERE question_id=?', (retire,))
+    return keep
+
+
 def mutate(call, event):
     origin = call.guild['node_id'], call.guild['guild_id']
     db = call.db
 
+    if ('proof' in call.data) == ('definitions' in call.data):
+        raise Problem(*INVALID)
+    if 'proof' in call.data:
+        key = merge(call, call.data['proof'])
+        return key, dict(question_id=key)
     snapshot = Snapshot(call)
 
     for text in call.data['definitions']:
         action, data = decode(text)
         key = identity(text)
+        if (root := canonical(db, key, text)) != key:
+            key = root
+            continue
         scope = data.get('scope', 'guild')
         if (scope != 'guild' and 'article_id' not in scope or 'draft_id' in data or 'space_id' in data
                 or data.get('include_spaces') or data.get('personal')):
@@ -107,8 +158,6 @@ def mutate(call, event):
             references.check(call, pair['value'])
         roles = list(snapshot.build(action, data).head)
         db.execute('INSERT OR IGNORE INTO questions VALUES (?,?,?)', (key, text, json.dumps(roles)))
-        if load(db, key)['definition'] != text:
-            raise Problem('address_conflict', 'question address already occupied', 409)
     return key, dict(question_id=key)
 
 
@@ -121,8 +170,9 @@ class Snapshot:
         self.active = set()
         for text in call.data.get('questions', []):
             key = identity(text)
-            prior = call.db.execute('SELECT definition FROM questions WHERE question_id=?', (key,)).fetchone()
-            if (prior and prior[0] != text) or self.definitions.setdefault(key, text) != text:
+            if canonical(call.db, key, text) != key:
+                continue
+            if self.definitions.setdefault(key, text) != text:
                 raise Problem('address_conflict', 'question address already occupied', 409)
 
     def resolve(self, key):
@@ -153,17 +203,21 @@ class Snapshot:
         plans = self.call.data.get('reductions')
         if self.call.data.get('evidence') or plans is None:
             plans = [[] for _ in self.program]
+        return self.fold(plans, execution=True)
+
+    def fold(self, plans, *, execution):
         if len(plans) != len(self.program):
             raise Problem(*INVALID)
         earlier = []
         for template, targets in zip(self.program, plans):
             graph = template.instantiate(earlier)
-            graph.retract(targets)
+            graph.retract(targets, execution=execution or template is not self.program[-1])
             earlier.append(graph)
         return earlier[-1]
 
     def dependency(self, graph, address):
         kind, node, guild, key = address
+        key = canonical(self.call.db, key)
         if kind != 'Q' or (node, guild) != self.origin or key in self.active:
             raise Problem(*INVALID)
         if key not in self.indices:
@@ -223,6 +277,13 @@ class Snapshot:
                 if role not in upstream or name not in head:
                     raise Problem(*INVALID)
                 graph.compare(head[name], upstream[role], fill=True)
+
+        def literal(value):
+            if isinstance(value, str) and value.startswith('\0{Q:'):
+                return references.resolve(call.db, cq.reference(value)).wire().decode()
+            return value
+
+        graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
         return head
 
     def iterate(self, action, data):
@@ -249,12 +310,14 @@ class Snapshot:
     def answers(self):
         data = self.call.data
         key, selected = data['question_id'], data.get('role')
+        key = canonical(self.call.db, key)
+        registered = self.call.db.execute('SELECT 1 FROM questions WHERE question_id=?', (key,)).fetchone()
         action, args = self.resolve(key)
         graph = self.build(action, args)
         roles = graph.schema()
         if selected and selected not in roles:
             raise Problem(*INVALID)
-        result = dict(question_id=key, definition=self.definitions[key], roles=list(roles), items=[], next_before=None,
+        result = dict(question_id=key, registered=bool(registered), definition=self.definitions[key], roles=list(roles), items=[], next_before=None,
                       columns=[dict(name=name, kind=kind) for name, kind in roles.items()])
         if data.get('describe_only') or data.get('evidence'):
             result['outline'] = [q.outline() for q in self.program]

@@ -133,8 +133,8 @@ def candidates(db, target, ceiling, article):
             yield article
         return
     # by_target serves both permanent and temporary originals through the same view.
-    sql = '''SELECT DISTINCT event_id FROM mentions WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?)
-             AND event_id<=? ORDER BY event_id DESC'''
+    sql = f'''SELECT DISTINCT event_id FROM mentions WHERE {references.TARGET}
+              AND event_id<=? ORDER BY event_id DESC'''
     for event, in db.execute(sql, (*target.address, ceiling)):
         yield event
 
@@ -145,7 +145,7 @@ def positions(db, event, wanted):
                               THEN coalesce(paragraph,selection) END
                          FROM mentions WHERE event_id=? ORDER BY offset IS NULL,offset,note_number''', (event,))
     for offset, note, kind, node, guild, obj, locator in rows:
-        ref = references.Reference((kind, node, guild, obj), locator)
+        ref = references.resolve(db, references.Reference((kind, node, guild, obj), locator))
         whole = references.Reference(ref.address, None)
         if wanted is None or ref in wanted or whole in wanted:
             yield offset, note, ref, whole
@@ -235,7 +235,7 @@ def evidence(call):
     """One original per answer, with a place for each target, independent of excerpt pagination."""
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
-    targets = list(dict.fromkeys(map(parse, call.data['targets'])))
+    targets = list(dict.fromkeys(references.resolve(db, parse(t)) for t in call.data['targets']))
     kind, ref = audience(call, origin, targets)
     wanted = set(targets)
     for event, row in visible(call, targets, kind, ref, 2**63 - 1):
@@ -258,7 +258,7 @@ def evidence(call):
 def query(call):
     data, db = call.data, call.db
     origin = call.guild['node_id'], call.guild['guild_id']
-    targets = list(dict.fromkeys(map(parse, data['targets'])))
+    targets = list(dict.fromkeys(references.resolve(db, parse(t)) for t in data['targets']))
     kind, ref = audience(call, origin, targets)
     result = dict(scope=frame(origin, kind, ref), targets=[t.wire().decode() for t in targets], items=[], next_before=None)
     ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (2**63-1, 0)

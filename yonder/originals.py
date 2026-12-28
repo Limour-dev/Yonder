@@ -384,6 +384,7 @@ def matching_page(rows, match, cursor='seq', *, limit=None):
 def _first(db, event, source, keyword, margin):
     """Match text in characters; compare addresses in compact UTF-8 byte coordinates."""
     needle, checks = references.search_pattern(keyword)
+    checks = [(delta, references.resolve(db, target)) for delta, target in checks]
     pattern = re.compile(re.escape(needle), re.I | re.ASCII)
     tail, offset, position = '', 0, 0
     for block in source:
@@ -397,7 +398,7 @@ def _first(db, event, source, keyword, margin):
                 addresses = dict(references.positions(db, event, position, text.encode()))
             # Advance once, even for overlapping candidates in a dense object list.
             start = byte + len(text[index:hit.start()].encode())
-            if all(references.matches(addresses.get(start + delta), target) for delta, target in checks):
+            if all(references.matches(references.resolve(db, addresses.get(start + delta)), target) for delta, target in checks):
                 return offset, position, hit
             index = hit.start() + 1
             byte = start + len(text[hit.start()].encode())

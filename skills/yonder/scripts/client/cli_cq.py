@@ -143,14 +143,14 @@ def reduce_graph(graph, targets, deadline, *, execution):
                 del choices[p][j]
 
 
-def canonical(head, body, deadline):
+def canonical(head, body, deadline, permutation=None):
     """Least first-occurrence labeling of the core. Explore every tied prefix."""
     def label(terms, names):
         return tuple((0, names.setdefault(x, len(names))) if isinstance(x, int) else (1, x) for x in terms)
 
     def visit(atoms, env):
         # Predicate order is already known. Only a tie in the next label branches.
-        prefix = []
+        prefix, chosen = [], []
         while atoms:
             pred = atoms[-1][0]
             best, ties = None, []
@@ -166,22 +166,32 @@ def canonical(head, body, deadline):
                     ties.append((i, names))
             prefix.append((pred, best))
             if len(ties) > 1:
-                return prefix + min(visit(atoms[:i] + atoms[i+1:], names) for i, names in ties)
+                def branch(i, names):
+                    suffix, selection = visit(atoms[:i] + atoms[i+1:], names)
+                    return suffix, [atoms[i], *selection]
+                suffix, selection = min((branch(i, names) for i, names in ties), key=lambda pair: pair[0])
+                return prefix + suffix, chosen + selection
             (i, env), = ties
-            atoms.pop(i)
-        return prefix
+            chosen.append(atoms.pop(i))
+        return prefix, chosen
 
     names = {}
     output = label(head, names)
     atoms = sorted(set(body), key=lambda a: a[0])
     order = cq_native.search(head, atoms, deadline)
     if order is not None:
-        return output, [(atoms[i][0], label(atoms[i][1], names)) for i in order]
-    atoms.reverse()
-    return output, visit(atoms, names)
+        chosen = [atoms[i] for i in order]
+        form = [(p, label(ts, names)) for p, ts in chosen]
+    else:
+        atoms.reverse()
+        form, chosen = visit(atoms, names)
+    if permutation is not None:
+        indices = {a: i for i, a in enumerate(a for a in body if a[0] != 'part')}
+        permutation.extend(indices[a] for a in chosen if a[0] != 'part')
+    return output, form
 
 
-def plan(origin, outline, cache):
+def plan(origin, outline, cache, certificate=None):
     until = monotonic() + SECONDS
 
     earlier, proofs = [], []
@@ -199,10 +209,12 @@ def plan(origin, outline, cache):
         key = sha256(encode([origin, node['kinds'], graph])).digest()
         saved = cache(key)
         if saved:
-            targets, complete, identity = saved
+            targets, complete, identity, *extra = saved
+            witness = extra[0] if extra else None
             targets = targets.copy()
         else:
             targets, complete, identity = list(range(len(graph.atoms))), graph.empty, None
+            witness = None
         if not graph.empty and not complete:
             try:
                 reduce_graph(graph, targets, deadline, execution=True)
@@ -214,7 +226,7 @@ def plan(origin, outline, cache):
         proofs.append(proof if any(i != j for i, j in enumerate(proof)) else [])
         image = tuple(a for i, a in enumerate(graph.atoms) if targets[i] == i)
         earlier.append(Graph(graph.head, image, graph.empty))
-        if remaining == 1 and identity is None:
+        if remaining == 1 and (identity is None or not graph.empty and witness is None):
             try:
                 if graph.empty:
                     form = ['empty', sorted({p for p, _ in image if p != 'part'})]
@@ -222,11 +234,17 @@ def plan(origin, outline, cache):
                     # The primary proof is an execution detail, not part of mathematical identity.
                     core = targets.copy()
                     reduce_graph(graph, core, deadline, execution=False)
-                    form = canonical(graph.head, [a for i, a in enumerate(graph.atoms) if core[i] == i], deadline)
+                    order = []
+                    form = canonical(graph.head, [a for i, a in enumerate(graph.atoms) if core[i] == i], deadline, order)
+                    leaves = core[:len(proof)]
+                    witness = [leaves if any(i != j for i, j in enumerate(leaves)) else [], order]
                 identity = sha256(encode(['cq1', origin, node['kinds'], form])).hexdigest()
             except (TimeoutError, RecursionError):
                 pass
-        state = [targets, complete, identity]
+        if remaining == 1 and certificate is not None and witness:
+            final, order = witness
+            certificate.update(reductions=[*proofs[:-1], final], order=order)
+        state = [targets, complete, identity, witness]
         if state != saved:
             cache(key, state)
     return proofs if any(proofs) else None, identity

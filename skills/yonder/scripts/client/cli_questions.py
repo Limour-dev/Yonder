@@ -213,11 +213,14 @@ class Notebook:
 
     def share(self, targets):
         missing = []
-        for key, text in self.dependencies(targets, sharing=True).items():
+        definitions = self.dependencies(targets, sharing=True)
+        for key, text in definitions.items():
             status, result = self.send(self.member, 'question', dict(question_id=key), '')
             if status == 404 and result.get('error') == 'not_found':
                 missing.append(text)
-            elif status != 200 or result.get('definition') != text:
+            elif status != 200 or identity(result['definition']) != result['question_id']:
+                raise InvalidRequest(*INVALID)
+            elif result['question_id'] == key and result['definition'] != text:
                 raise InvalidRequest(*INVALID)
         if missing:
             token = 'q:' + sha256(encode(missing)).hexdigest()
@@ -225,31 +228,66 @@ class Notebook:
             if status != 200:
                 raise InvalidRequest(reply.get('error', 'question_unavailable'), '问题未能登记，未传递正文。请核对条件是否可公开。')
 
-    def planned(self, action, query):
-        # A plain find has exactly one leaf: obtain its shape with the answer. For
-        # joins, describe only on a cache miss. Never cache facts or reader access.
+        for key, text in definitions.items():
+            if json.loads(text)[0] in ('ask', 'find'):
+                self.revisit(key)
+
+    def revisit(self, key):
+        # Registration already succeeded. Maintenance must not block a letter.
+        try:
+            status, result = self.planned('answers', dict(question_id=key, describe_only=True))
+            if status == 200:
+                return result['question_id']
+        except (OSError, ValueError, EOFError, sqlite3.Error):
+            pass
+
+    def unify(self, result, math_id, witness):
+        key = result['question_id']
+        slot = encode(['equivalence', math_id, result['roles']])
+        prior = self.cache(slot)
+        current = dict(question_id=key, **witness)
+        if prior and prior['question_id'] != key:
+            data = dict(proof=[prior, current])
+            token = 'cq:' + sha256(encode(data)).hexdigest()
+            try:
+                status, reply = self.send(self.member, 'register-question', data, token)
+            except (OSError, ValueError, EOFError):
+                return key
+            if status == 200:
+                winner = reply['question_id']
+                if winner != key:
+                    return winner
+            elif reply.get('error') != 'invalid_question':
+                return key
+        if prior != current:
+            self.cache(slot, current)
+        return key
+
+    def planned(self, action, query, *, retry=True):
+        # Definitions can now resolve to a smaller program. Cache work by graph,
+        # never a program by its spelling or a reader's answers.
         simple = action == 'find' and not any(role for _, role in frames(query.get('bindings', [])))
         immediate = simple or query.get('describe_only') or query.get('evidence')
-        filters = {k: v for k, v in query.items() if k not in ('page_size', 'before', 'role', 'describe_only', 'evidence')}
-        key = encode([action, filters])
-        outline = None if immediate else self.cache(key)
-        if not outline:
-            request = query if immediate else query | dict(describe_only=True)
-            status, result = self.send(self.member, action, request, '')
-            if status != 200:
-                return status, result
-            if origin_of(result) != self.origin:
-                raise brief.WrongOrigin
-            outline = result.pop('outline')
-            if not simple:
-                self.cache(key, outline)
-        reductions, math_id = cli_cq.plan(self.origin, outline, self.cache)
+        request = query if immediate else query | dict(describe_only=True)
+        status, result = self.send(self.member, action, request, '')
+        if status != 200:
+            return status, result
+        if origin_of(result) != self.origin:
+            raise brief.WrongOrigin
+        witness = {}
+        reductions, math_id = cli_cq.plan(self.origin, result.pop('outline'), self.cache, witness)
+        if retry and result.get('registered') and witness and math_id:
+            if self.unify(result, math_id, witness) != result['question_id']:
+                return self.planned(action, query, retry=False)
         if not immediate:
             request = query | dict(reductions=reductions) if reductions else query
             status, result = self.send(self.member, action, request, '')
+            if retry and status != 200 and reductions and result.get('error') == 'invalid_question':
+                return self.planned(action, query, retry=False)
             if status != 200:
                 return status, result
         result['mathematical_id'] = math_id
+        result.pop('registered', None)
         return 200, result
 
     def cache(self, key, value=None):
@@ -269,15 +307,18 @@ class Notebook:
                 payload = nonce + self.cipher.encrypt(nonce, encode(value), slot)
                 db.execute('INSERT OR REPLACE INTO plans VALUES (?,?)', (slot, payload))
 
-    def relational(self, key, text, options):
-        action, args = json.loads(text)
-        deps = self.dependencies(frames(args), tables=action == 'ask')
-        if action not in PUBLIC or any(json.loads(d)[0] not in PUBLIC for d in deps.values()):
-            raise InvalidRequest(*PRIVATE)
-        query = dict(question_id=key, questions=[*deps.values(), text], **options)
+    def relational(self, key, text, options, *, remote=False):
+        query = dict(question_id=key, **options)
+        if not remote:
+            action, args = json.loads(text)
+            deps = self.dependencies(frames(args), tables=action == 'ask')
+            if action not in PUBLIC or any(json.loads(d)[0] not in PUBLIC for d in deps.values()):
+                raise InvalidRequest(*PRIVATE)
+            query['questions'] = [*deps.values(), text]
         status, result = self.planned('answers', query)
         if status == 200:
-            if result.pop('definition') != text or result['question_id'] != key:
+            actual = result.pop('definition')
+            if identity(actual) != result['question_id'] or result['question_id'] == key and actual != text:
                 raise InvalidRequest(*INVALID)
             if options.get('role'):
                 for row in result['items']:
@@ -326,28 +367,30 @@ class Notebook:
             if status != 200:
                 return status, item
             text = item['definition']
+            key = item['question_id']
             if identity(text) != key or local_only(*json.loads(text)):
                 raise InvalidRequest(*INVALID)
         action, args = json.loads(text)
-        if data.get('evidence'):
-            if action not in ('ask', 'find'):
-                raise InvalidRequest(*INVALID)
-            opts = {k: v for k, v in data.items() if k != 'question_id'}
-            status, result = self.relational(key, text, opts)
-            if status != 200:
-                return status, result
-        elif action == 'ask':
-            status, result = self.relational(key, text, dict(describe_only=True))
+        evidence = bool(data.get('evidence'))
+        if evidence and action not in ('ask', 'find'):
+            raise InvalidRequest(*INVALID)
+        private_find = action == 'find' and not evidence and (
+            local_only(action, args) or any(json.loads(d)[0] not in PUBLIC for d in self.dependencies(frames(args)).values()))
+        if action in ('ask', 'find') and not private_find:
+            opts = {k: v for k, v in data.items() if k != 'question_id'} if evidence else dict(describe_only=True)
+            status, result = self.relational(key, text, opts, remote=not saved)
             if status != 200:
                 return status, result
         else:
             result = dict(question_id=key, node_id=hex_id(self.origin[0]), guild_id=hex_id(self.origin[1]))
-            if action == 'find':
+            if private_find:
                 status, info = self.send(self.member, 'relation', dict(relation_id=args['relation_id']), '')
                 if status != 200:
                     return status, info
                 result['columns'] = info['roles']
-        result.update(expression=action, filters=args, evidence=bool(data.get('evidence')))
+        if result['question_id'] != key:
+            return self.show(data | dict(question_id=result['question_id']))
+        result.update(expression=action, filters=args, evidence=evidence)
         return 200, result
 
     def fetch(self, action, data):
@@ -450,6 +493,7 @@ class Notebook:
             text = describe(action, data, result)
             key = identity(text)
             self.store(key, text, {k: v for k, v in data.items() if k in OPTIONS})
+        key = result.get('question_id', key)
         address = Address(*self.origin, 'Q', int(key, 16)).stable
         names = result['roles'] if role and 'roles' in result else roles(action, data, result)
         result.update(question_id=key, answer_roles=[f'\0{{{address}:{name}}}' for name in names])
@@ -477,11 +521,16 @@ class Notebook:
             if status != 200:
                 return status, item
             text, options = item['definition'], dict(page_size=5)
+            key = item['question_id']
             if identity(text) != key or json.loads(text)[0] not in PUBLIC:
                 raise InvalidRequest(*INVALID)
         action, data = json.loads(text)
         if action not in PUBLIC | LOCAL or not saved and local_only(action, data):
             raise InvalidRequest(*INVALID)
+        if action == 'find' and not role and not local_only(action, data):
+            deps = self.dependencies(frames(data))
+            if all(json.loads(d)[0] in PUBLIC for d in deps.values()):
+                key = self.revisit(key) or key
         position = dict(key=key, role=role, continue_page=resume)
         remember = cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
         data.update(options)
@@ -491,7 +540,7 @@ class Notebook:
                 opts['role'] = role
             if resume:
                 opts['before'] = position['before']
-            status, result = self.relational(key, text, opts)
+            status, result = self.relational(key, text, opts, remote=not saved)
         elif role:
             deps = self.dependencies(frames(data)) if action == 'find' else {}
             if action in PUBLIC and not local_only(action, data) and all(json.loads(d)[0] in PUBLIC for d in deps.values()):
