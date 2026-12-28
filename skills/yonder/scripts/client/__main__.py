@@ -125,13 +125,13 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             if not root.is_absolute() or data.get('home') is not None or data.get('member_file') is not None:
                 raise StateConflict('use an absolute --resident directory without --home or --key')
             check_layout(root, resident=True)
-        with address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
+        with ExitStack() as temporary, address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
             roll = guilds.Roll(root)
             if root:
                 from . import doorstep
                 if (reply := doorstep.local_action(roll, data)) is not None:
                     return reply
-                if (reply := doorstep.route(roll, data)) is not None:
+                if (reply := doorstep.route(roll, data, temporary)) is not None:
                     return reply
             if expression := data.pop('expression', None):
                 result = prepare_expression(expression, data, roll)
@@ -668,6 +668,13 @@ def perform(action, data, key, literal, session, output, page):
         if not tags:
             return 400, dict(error='invalid_fields', hint='--skill browser；多个用空格、逗号或重复 --skill')
         data['skills'] = list(dict.fromkeys(tags))
+    if action == 'dm' and '_letter' in data:
+        source = data.pop('_letter')
+        if source.tell() > BLOCK:
+            return cli_writes.submit(home, scope, send, member, action, data, key, after_output, source)
+        source.seek(0)
+        data['body'] = source.read().decode()
+        return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
     raw = None
     if cli_request.needs_input(action, data):
         source_input = BytesIO(data.pop('_body')) if '_body' in data else sys.stdin.buffer

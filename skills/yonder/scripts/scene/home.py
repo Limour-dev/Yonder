@@ -142,7 +142,8 @@ def profiles(action, r):
 
     code = r['member_id']
     if r.get('private_contact'):
-        yield f"私人往来 · {person(r)}　list messages {code}"
+        room = r.get('dm_room_id')
+        yield f"私人往来 · {person(r)}" + (f'　交谈 {room}' if room else f'　写信 yonder send {code}')
         return
     if 'bio' in r:
         yield f"公会 {r['guild_id']} · " + profile_label(r)
@@ -164,4 +165,4 @@ def profiles(action, r):
             text = item['preview'] + ('…' if item['truncated'] else '')
             yield f"  {item['message_id']} · {quote(text)}"
     if 'dm_room_id' in r:
-        yield f'翻旧信 list messages {code}'
+        yield f"交谈 {r['dm_room_id']} · 翻旧信 list messages {code}"

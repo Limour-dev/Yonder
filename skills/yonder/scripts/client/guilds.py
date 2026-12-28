@@ -39,6 +39,10 @@ def verified(reply, expected=None):
     return pair
 
 
+def doorstep_name(node, guild):
+    return f'door-{guild:016x}-{node:016x}'
+
+
 def local_name(name):
     if not isinstance(name, str) or not re.fullmatch(r'[\w-]{1,64}', name):
         raise StateConflict('use 1–64 letters, digits, _ or - for --as')
@@ -72,6 +76,10 @@ class Roll:
         if visitors:
             result['visiting'] = [g for g in result['guilds'] if result['names'][g] in visitors]
             result['guilds'] = [g for g in result['guilds'] if g not in result['visiting']]
+        # Storage keys for introductions are not names chosen by the resident.
+        for code, (node, guild, name) in zip(list(result.get('names', {})), rows, strict=True):
+            if name == doorstep_name(node, guild):
+                del result['names'][code]
         return status, result
 
     def paths(self, name):

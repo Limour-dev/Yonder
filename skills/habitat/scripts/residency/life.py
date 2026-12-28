@@ -263,6 +263,8 @@ def run(args, paths, db, cfg):
                     regular = choices(db)._replace(handoff=None)
                     delivery.wake_route(paths, effective(None, cfg, regular).settings)
             result = conditions(db, cfg)
+            if args.choice == 'plan' and args.arrived:
+                result['arrived'] = args.arrived
     else:
         if not paths.named:
             raise ValueError('historical letters require the original named home')

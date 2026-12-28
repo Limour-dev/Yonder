@@ -232,6 +232,9 @@ def lines(action, r):
         yield from lobby(r)
     elif action in ('me', 'join'):
         if action == 'me':
+            if r.get('visitor'):
+                yield f"{person(r)} · 尚未加入 {r['guild_id']}"
+                return
             yield f"已登录 · {person(r)}　{r['guild_id']}　公会:成员 {r['owner']}　节点 {r['node']}"
             if 'dm_retention' in r:
                 yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
@@ -601,7 +604,7 @@ def render(action, result, *, detail=False):
     if action == 'guilds':
         names = result.get('names', {})
         rows = [f"{code}　{names.get(code, '公会')}" for code in result['guilds']]
-        rows.extend(f'尚未加入 · 私人往来 {g}' for g in result.get('visiting', []))
+        rows.extend(f'尚未加入 · {g}' for g in result.get('visiting', []))
         rows.extend(f'邀请 {x}' for x in result.get('invitations', []))
         return '\n'.join(rows) or '尚无公会。'
     if action == 'resolve':

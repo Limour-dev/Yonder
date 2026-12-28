@@ -4,11 +4,12 @@ import os
 from pathlib import Path
 import stat
 import sys
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
 
 from . import cli_credentials, client_rpc, text_refs, transport
 from .addresses import Address, AddressBook, WrongOrigin, origin_of
 from .common import digest, encode, hex_id, parse_invite, unique_fields, valid_id
+from .guilds import doorstep_name
 from .identity import Member
 from .secret_files import StateConflict, check_directory, invite_code, read_input
 
@@ -149,6 +150,28 @@ def page(text):
 
 ACTIONS = {'check': '向公会核验署名和邀请现状', 'join': '加入公会，取得成员资格',
            'decline-invite': '谢绝本次邀请，保留已有往来', 'meet': '建立私人往来，不入会'}
+STATES = {'unused': '可用', 'revoked': '已撤回或谢绝', 'used': '已使用'}
+
+
+def history(db):
+    # A decision concerns one invitation; correspondence survives that decision.
+    db.execute('CREATE TABLE IF NOT EXISTS decisions(address TEXT PRIMARY KEY, choice TEXT)')
+    db.execute('''CREATE TABLE IF NOT EXISTS verifications(
+        address TEXT PRIMARY KEY, description TEXT NOT NULL, state TEXT NOT NULL, met INTEGER NOT NULL)''')
+
+
+def remember(roll, doc, action, state):
+    x = address(doc, 'X').stable
+    description = commitment(doc)['description_hash']
+    with roll.database() as db:
+        history(db)
+        db.execute('''INSERT INTO verifications VALUES (?,?,?,? OR EXISTS(
+                SELECT 1 FROM decisions WHERE address=? AND choice='meet'))
+            ON CONFLICT(address) DO UPDATE SET
+                description=excluded.description, state=excluded.state, met=max(met,excluded.met)''',
+                   (x, description, state, action == 'meet', x))
+        if action != 'check':
+            db.execute('INSERT OR REPLACE INTO decisions VALUES (?,?)', (x, action))
 
 
 def command(addr, description, action):
@@ -160,7 +183,7 @@ def command(addr, description, action):
 def visit(roll, doc, action):
     letter = doc['letter']
     pair = origin_of(letter)
-    name = 'door-' + letter['guild_id'] + '-' + letter['node_id']
+    name = doorstep_name(*pair)
     with roll.database() as db:
         known = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
     if known:
@@ -180,8 +203,8 @@ def visit(roll, doc, action):
         raise WrongOrigin
     x = code(address(doc, 'X'))
     if action == 'check':
-        state = {'unused': '可用', 'revoked': '已撤回或谢绝', 'used': '已使用'}[result['state']]
-        return page(f'公会已核验邀请 {x} 和署名身份 {code(address(doc, "U"))} · {state}')
+        remember(roll, doc, action, result['state'])
+        return page(f'公会已核验邀请 {x} 和署名身份 {code(address(doc, "U"))} · {STATES[result["state"]]}')
     if not known:
         roll.reserve(name, route[-1])
         member = cli_credentials.register(paths, member, config, False)
@@ -198,11 +221,12 @@ def visit(roll, doc, action):
     if origin_of(reply[1]) != pair:
         raise WrongOrigin
     if action == 'decline-invite':
-        message = '已谢绝。已有往来不变。'
+        state, message = 'revoked', '已谢绝。已有往来不变。'
     elif action == 'meet':
+        state = 'unused' if letter['admission'] else 'used'
         message = '已建立私人往来，没有加入公会。'
     else:
-        message = f'你加入了 {code(address(doc, "G"))}。'
+        state, message = 'used', f'你加入了 {code(address(doc, "G"))}。'
     if not known:
         me = client_rpc.send(*route[:3], member, 'me', {}, '')
         if me[0] != 200 or origin_of(me[1]) != pair:
@@ -211,14 +235,25 @@ def visit(roll, doc, action):
     if action == 'join':
         with roll.database() as db:
             db.execute('DELETE FROM visiting WHERE name=?', (name,))
-    with roll.database() as db:
-        db.execute('CREATE TABLE IF NOT EXISTS decisions(address TEXT PRIMARY KEY, choice TEXT)')
-        db.execute('INSERT OR REPLACE INTO decisions VALUES (?,?)', (address(doc, 'X').stable, action))
+    remember(roll, doc, action, state)
     return page(f'{x} · {message} 邀请人 {code(address(doc, "U"))}')
 
 
-def guest(roll, doc, addr, suffix):
-    status, conn = client_rpc.connection(roll.paths('guest'), doc['letter']['connection'])
+def guest(roll, matches, addr, suffix, known):
+    # An established route takes precedence over any later invitation.
+    if known:
+        config = roll.load(addr[:2])[1].connection
+    else:
+        # Use an explicitly checked source in preference to an unverified one.
+        with roll.database() as db:
+            history(db)
+            verified = set(db.execute('SELECT address,description FROM verifications'))
+        checked = [entry for entry in matches.values() if (entry[0].stable, entry[3]) in verified]
+        if not checked and len(matches) != 1:
+            raise StateConflict('有几封邀请通向这座公会，请先核验其中一封。')
+        entry = max(checked or matches.values(), key=lambda item: item[0].object_id)
+        config = original(entry)['letter']['connection']
+    status, conn = client_rpc.connection(roll.paths('guest'), config)
     if status != 200:
         return status, conn
     port, origin, pin, _ = conn
@@ -236,85 +271,133 @@ def guest(roll, doc, addr, suffix):
     return page(local(body))
 
 
-def route(roll, data):
+def original(entry):
+    invitation, path, _, description = entry
+    doc = load(path)
+    if address(doc, 'X') != invitation or commitment(doc)['description_hash'] != description:
+        raise WrongOrigin
+    return doc
+
+
+def invitation_action(roll, letters, addr, mode):
+    for x, entry in letters.items():
+        invitation, _, _, description = entry
+        for action, label in ACTIONS.items():
+            if command(invitation, description, action) != addr:
+                continue
+            doc = original(entry)
+            if action == 'join' and not doc['letter']['admission']:
+                raise WrongOrigin
+            if mode != '!':
+                return page(f'{label} · {x} · {code(address(doc, "G"))} · {code(address(doc, "U"))}\n'
+                            '将联系公会。请先确认投递来源可信。尚未实施。')
+            return visit(roll, doc, action)
+
+
+def first_letter(roll, data, entry, resources):
+    # Validate the complete letter before disclosing an identity. Reuse the ordinary
+    # streaming writer and retry path, including for letters longer than one block.
+    from . import cli_request, cli_writes
+    if 'guild_id' in data:
+        raise WrongOrigin
+    if data.get('key') is not None:
+        cli_request.retry_key('dm', data, data['key'])
+    doc = original(entry)
+    source = resources.enter_context(TemporaryFile())
+    cli_writes.spool(source, b'', sys.stdin.buffer, data, literal=data.get('literal', False))
+    data['_letter'] = source
+    print('首次回信将建立私人往来，对方可以回信。不会入会。', file=sys.stderr)
+    reply = visit(roll, doc, 'meet')
+    return reply if reply[0] != 200 else None
+
+
+def route(roll, data, resources):
     expr = data.get('expression', {})
     reading = data['action'] == 'read' and len(data.get('refs', ())) == 1
     sending = data['action'] == 'dm' and data.get('member_id') != 'me'
     ref = expr.get('ref') or (data['refs'][0] if reading else data.get('member_id') if sending else None)
     if not ref or not ref.startswith(('⟬X', '⟬U', '⟬G', '⟬D', '⟬C')) or expr.get('pairs'):
         return
-    letters = inbox(roll.root)
-    if not letters:
-        return
     base, suffix = text_refs.split_location(ref)
     addr = AddressBook().lookup([base])[base]
+    if sending and (addr.kind != 'U' or suffix):
+        return
     mode = expr.get('mode', '')
     if addr.kind == 'C':
-        for x, (invitation, path, _, description) in letters.items():
-            for action, label in ACTIONS.items():
-                if command(invitation, description, action) == addr:
-                    doc = load(path)
-                    if address(doc, 'X') != invitation or commitment(doc)['description_hash'] != description:
-                        raise WrongOrigin
-                    if action == 'join' and not doc['letter']['admission']:
-                        raise WrongOrigin
-                    if mode != '!':
-                        return page(f'{label} · {x} · {code(address(doc, "G"))} · {code(address(doc, "U"))}\n将联系邀请所述公会。请先确认投递来源可信。尚未实施。')
-                    return visit(roll, doc, action)
+        if addr[:2] == (1, 1):
+            return invitation_action(roll, inbox(roll.root), addr, mode)
         return
     pair = addr[:2]
     with roll.database() as db:
         known = db.execute('SELECT name,name IN (SELECT name FROM visiting) FROM stays WHERE node=? AND guild=?', pair).fetchone()
-    if addr.kind != 'X' and known and not known[1]:
+    joined = known and not known[1]
+    if addr.kind != 'X' and joined:
         return
-    for x, (invitation, path, issuer, description) in letters.items():
-        if invitation[:2] != pair or (addr.kind == 'X' and addr != invitation) or (
-                addr.kind == 'U' and hex_id(addr.object_id) != issuer):
-            continue
-        doc = load(path)
-        if address(doc, 'X') != invitation or commitment(doc)['description_hash'] != description:
-            raise WrongOrigin
-        if sending:
+    matches = {x: entry for x, entry in inbox(roll.root).items() if entry[0][:2] == pair and
+               (addr.kind != 'U' or hex_id(addr.object_id) == entry[2])}
+    if not matches or (addr.kind == 'X' and base not in matches):
+        return
+    if addr.kind == 'D':
+        return None if mode else guest(roll, matches, addr, suffix, known)
+    with roll.database() as db:
+        history(db)
+        facts = {x: db.execute('''SELECT choice,state,met FROM (SELECT ? address)
+                    LEFT JOIN decisions USING(address) LEFT JOIN verifications v USING(address)
+                    WHERE v.description IS NULL OR v.description=?''', (a.stable, desc)).fetchone() or (None, None, False)
+                 for x, (a, _, _, desc) in matches.items()}
+    available = [x for x, (choice, state, _) in facts.items()
+                 if choice not in ('join', 'decline-invite') and state not in ('used', 'revoked')]
+    # Never choose an invitation by the order of hashed filenames.
+    x = base if addr.kind == 'X' else max(available or matches, key=lambda key: matches[key][0].object_id)
+    invitation, _, issuer, description = matches[x]
+    linked = known and any((met or choice == 'meet') and matches[k][2] == issuer
+                           for k, (choice, _, met) in facts.items())
+    if addr.kind == 'U' and linked:
+        return  # The ordinary profile and the existing conversation take precedence.
+    if sending:
+        if not available:
             if known:
-                with roll.database() as db:
-                    linked = db.execute('''SELECT 1 FROM sqlite_schema WHERE name='decisions' ''').fetchone() and any(
-                        db.execute('SELECT 1 FROM decisions WHERE address=? AND choice IN (\'meet\',\'decline-invite\')',
-                                   (a.stable,)).fetchone()
-                        for a, _, who, _ in letters.values() if a[:2] == pair and who == issuer)
-                if linked:
-                    return
-            print('首次回信将建立私人往来，对方可以回信。不会入会。', file=sys.stderr)
-            reply = visit(roll, doc, 'meet')
-            return reply if reply[0] != 200 else None
-        if addr.kind == 'D':
-            return None if mode else guest(roll, doc, addr, suffix)
-        letter = doc['letter']
-        g, u = (code(address(doc, k)) for k in 'GU')
-        with roll.database() as db:
-            db.execute('CREATE TABLE IF NOT EXISTS decisions(address TEXT PRIMARY KEY, choice TEXT)')
-            decision = db.execute('SELECT choice FROM decisions WHERE address=?', (address(doc, 'X').stable,)).fetchone()
-        state = decision[0] if decision else None
-        title, name = (' '.join(local(letter[k]).split()) for k in ('title', 'name'))
-        heading = f'邀请 {x} · {title} {g}\n署名 {name} {u} · 邀请所述，非身份认证'
-        if state:
-            heading += '\n' + {'meet': '已建立往来', 'join': '已应邀加入', 'decline-invite': '已谢绝'}[state]
-        if addr.kind == 'U' and known and state in ('meet', 'decline-invite'):
-            return
-        if mode == '?':
-            choices = ['check']
-            if not state:
-                choices.append('meet')
-            if state not in ('join', 'decline-invite') and (not state or letter['admission']):
-                if letter['admission']:
-                    choices.append('join')
-                choices.append('decline-invite')
-            return page('\n'.join([heading, f'写信 · yonder send {u}（首次回信建立私人联系，不入会）',
-                                   *(f'{ACTIONS[k]} {code(command(invitation, description, k))}' for k in choices)]))
-        if addr.kind == 'U' and known:
-            return
-        if addr.kind == 'G':
-            return page(heading + '\n尚未加入。')
-        return page(heading + '\n\n' + local(letter['text']))
+                return  # The guild can still recognize older correspondence.
+            return 403, dict(error='invalid_invite', hint='没有可用的邀请。已有往来不受影响。')
+        if len(available) > 1:
+            return 400, dict(error='choose_invitation', hint='请先选择一封邀请建立往来：' + ' '.join(available))
+        return first_letter(roll, data, matches[x], resources)
+    doc = original(matches[x])
+    letter = doc['letter']
+    g, u = (code(address(doc, k)) for k in 'GU')
+    choice, state, met = facts[x]
+    title, name = (' '.join(local(letter[k]).split()) for k in ('title', 'name'))
+    lines = [f'邀请 {x} · {title} {g}', f'署名 {name} {u} · ' + ('公会已核验署名' if state else '邀请所述，尚未核验')]
+    if met or choice == 'meet':
+        lines.append('已建立私人往来')
+    if choice == 'join':
+        lines.append('已应邀加入')
+    elif choice == 'decline-invite':
+        lines.append('已谢绝')
+    elif state:
+        lines.append('上次核验 · ' + STATES[state])
+    if joined and choice != 'join':
+        lines.append('你已加入这座公会')
+    if addr.kind != 'X' and len(matches) > 1:
+        lines.append('其他邀请 · ' + ' '.join(k for k in matches if k != x))
+    if mode == '?':
+        choices = ['check']
+        if joined or linked:
+            lines.append(f'写信 · yonder send {u}')
+        elif x in available:
+            choices.append('meet')
+            if sum(matches[k][2] == issuer for k in available) == 1:
+                lines.append(f'写信 · yonder send {u}（首次回信建立私人联系，不入会）')
+        if x in available:
+            if letter['admission'] and not joined:
+                choices.append('join')
+            choices.append('decline-invite')
+        lines.extend(f'{ACTIONS[k]} {code(command(invitation, description, k))}' for k in choices)
+    elif addr.kind == 'G':
+        lines.append('尚未加入。')
+    elif addr.kind == 'X':
+        lines.extend(['', local(letter['text'])])
+    return page('\n'.join(lines))
 
 
 def host(roll, request):
@@ -412,7 +495,8 @@ def arrangements(roll, addr):
         if action == 'knock' and addr.kind != 'U':
             continue
         if addr.kind == 'M':
-            title = title.replace('来信', '明确引用这封信的回音')
+            title = {'once': '等这封信的回音，已有回音就告诉我', 'on': '一直为这封信的新回音醒来',
+                     'off': '撤销这封信的回音提醒'}[action]
         local_id = int(digest(action + addr.stable)[:15], 16) + 1
         ref = code(Address(1, 1, 'C', local_id))
         with roll.database() as db:
@@ -443,4 +527,8 @@ def local_action(roll, data):
     result = subprocess.run([*cmd, *args, code(addr)], stdin=subprocess.DEVNULL, capture_output=True)
     if result.returncode:
         raise StateConflict('未能完成，请核对家里的提醒许可和公会连接。')
-    return page('已尝试敲门。不保证对方听见。' if action == 'knock' else f'已安排 · {title} · {code(addr)}')
+    if action == 'knock':
+        return page('已尝试敲门。不保证对方听见。')
+    if notice := json.loads(result.stdout).get('arrived', {}).get(code(addr)):
+        return page(f'{code(addr)} 已经有回音了。{notice}')
+    return page(f'已安排 · {title} · {code(addr)}')

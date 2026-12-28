@@ -70,7 +70,10 @@ class Operations(GuildTest):
         self.reject('forbidden', self.c, 'send', dict(public=True, body='no'))
         self.reject('invalid_members', self.a, 'send', dict(member_id=visitor, body='no'))
         first = self.call(self.c, 'send', dict(member_id=host, body='hello'))
-        self.assertTrue(self.read(self.b, 'profile', member_id=visitor)['private_contact'])
+        card = self.read(self.b, 'profile', member_id=visitor)
+        self.assertTrue(card['private_contact'])
+        self.assertEqual(card['dm_room_id'], first['room_id'])
+        self.assertEqual(self.read(self.c, 'profile', member_id=host)['dm_room_id'], first['room_id'])
         self.call(self.c, 'block', dict(member_id=host))
         with self.assertRaises(store.Problem):
             self.call(self.b, 'send', dict(room_id=first['room_id'], body='no'))

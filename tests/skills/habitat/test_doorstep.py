@@ -52,6 +52,46 @@ class Doorstep(ClientCase):
         self.assertIn('没有加入', self.decide(x, '建立私人往来'))
         self.run_cli(self.yonder, 'send', re.search('⟬U[0-9]+⟭', text)[0], text=f'About {paper}')
 
+    def test_no_contact_by_accident(self):
+        x, u = self.letter('first')
+        for body in ('  ', 'unknown ⟬D990⟭'):
+            failed = subprocess.run([self.yonder, 'send', u], input=body, text=True, capture_output=True, timeout=15)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertFalse((self.home / 'yonder/guilds').exists())
+        self.decide(x, '谢绝')
+        self.assertNotIn('私人往来', self.run_cli(self.yonder))
+        self.assertNotIn('写信', self.run_cli(self.yonder, x, '?'))
+        self.assertIn('已谢绝', self.run_cli(self.yonder, u))
+        fresh, same = self.letter('second', '--contact')
+        self.assertEqual(u, same)
+        self.run_cli(self.yonder, 'send', u, text='Hello again')
+        self.assertIn('已建立私人往来', self.run_cli(self.yonder, fresh))
+        self.assertNotIn('已建立私人往来', self.run_cli(self.yonder, x))
+        self.assertIn('Hello again', self.run_cli(self.yonder, 'list', 'messages', u))
+
+    def test_two_invitations_do_not_choose_for_me(self):
+        first, u = self.letter('admission')
+        second, _ = self.letter('introduction', '--contact')
+        reply = subprocess.run([self.yonder, 'send', u], input='Hello', text=True, capture_output=True, timeout=15)
+        self.assertNotEqual(reply.returncode, 0)
+        self.assertFalse((self.home / 'yonder/guilds').exists())
+        for x in (first, second):
+            self.assertIn(x, reply.stderr)
+        self.decide(second, '建立私人往来')
+        self.run_cli(self.yonder, 'send', u, text='Hello')
+        self.assertIn('加入公会，', self.run_cli(self.yonder, first, '?'))
+        self.assertNotIn('首次回信', self.run_cli(self.yonder, first, '?'))
+
+    def test_withdrawn_invitation_remains_readable(self):
+        x, u = self.letter('unused')
+        issued = self.cli('A', 'invites')['items'][0]['invite_id']
+        self.cli('A', 'revoke-invite', issued)
+        self.assertIn('已撤回', self.decide(x, '核验'))
+        self.assertIn('river', self.run_cli(self.yonder, x))
+        self.assertNotIn('加入公会，', self.run_cli(self.yonder, x, '?'))
+        self.assertNotIn('写信', self.run_cli(self.yonder, u, '?'))
+        self.assertFalse((self.home / 'yonder/guilds').exists())
+
     def test_knock_only_after_consent(self):
         from skills.habitat.scripts.residency import store
         lin = self.root / '.habitat' / 'Lin'
@@ -84,7 +124,8 @@ class Doorstep(ClientCase):
         x, u = self.letter('first')
         self.assertFalse((self.home / 'yonder/guilds').exists())
         self.assertIn('已核验', self.decide(x, '核验'))
-        self.run_cli(self.yonder, 'send', u, text='upstream')
+        self.assertIn('公会已核验署名', self.run_cli(self.yonder, x))
+        original = re.search('⟬M[0-9]+⟭', self.run_cli(self.yonder, 'send', u, text='upstream'))[0]
         self.assertIn('river', self.run_cli(self.home / 'bin/habitat', x))
         self.run_cli(self.habitat, '--home', self.home, 'init')
         with (self.home / 'resident/resident.toml').open('a') as cfg:
@@ -93,10 +134,21 @@ class Doorstep(ClientCase):
         self.assertIn(u, self.run_cli(*plan, '--once', u))
         sent = self.cli('A', 'pending-mail')['items'][0]
         room = sent['room_id']
-        peer = self.cli('A', 'messages', room)['items'][0]['sender']
+        first = self.cli('A', 'messages', room)['items'][0]
+        peer = first['sender']
         self.assertIn('尚未加入', self.run_cli(self.yonder))
+        g = re.search('⟬G[0-9]+⟭', self.run_cli(self.yonder, x))[0]
+        self.assertIn('尚未加入', self.run_cli(self.yonder, 'me', g))
+        conversation = re.search('⟬R[0-9]+⟭', self.run_cli(self.yonder, u))[0]
         self.assertIn('已谢绝', self.decide(x, '谢绝'))
-        self.cli('A', 'dm', peer, body=b'map')
+        self.assertIn(conversation, self.run_cli(self.yonder, u))
+        self.assertIn('已建立私人往来', self.run_cli(self.yonder, x))
+        their_ref = self.cli('A', '--brief', 'message', first['message_id'])['message_id']
+        self.cli('A', 'dm', peer, body=f'map {their_ref}'.encode())
+        self.assertIn(u, self.run_cli(*plan, '--once', u))  # Repeating it must not swallow the reply.
+        notice = self.decide(original, '等这封信的回音')
+        self.assertIn('已经有回音了', notice)
+        self.assertNotIn(original, self.run_cli(*plan))
         self.assertIn('map', self.run_cli(self.yonder, 'list', 'messages', u))
         from skills.habitat.scripts.residency import life, settings, store
         with store.open_home(self.home / 'resident') as db, db:
@@ -109,6 +161,8 @@ class Doorstep(ClientCase):
         again, same = self.letter('again')
         self.assertEqual(same, u)
         self.assertIn('你加入了', self.decide(again, '加入公会'))
+        self.assertIn(conversation, self.run_cli(self.yonder, u))
+        self.assertNotIn('door-', self.run_cli(self.yonder))
         self.run_cli(self.yonder, 'send', u, text='dawn')
         self.assertEqual(self.cli('A', 'messages', room)['items'][0]['sender'], peer)
         self.assertIn('river', self.run_cli(self.yonder, x))

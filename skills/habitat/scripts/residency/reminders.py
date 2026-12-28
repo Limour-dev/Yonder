@@ -8,17 +8,21 @@ from . import harness, settings, store
 
 def prepare(paths, cfg, args):
     args.watches = {}
+    args.arrived = {}
     if args.knocks == 'on' and not cfg['doorbell']:
         raise ValueError('ask the host to enable doorbell')
     for ref in args.once + [s for s in args.on if s.startswith('⟬')]:
         if not cfg['mail']:
             raise ValueError('ask the host to enable mail reminders')
-        if ref in args.watches or ref in args.off:
+        if ref in args.watches or ref in args.arrived or ref in args.off:
             raise ValueError('choose one arrangement per original')
         result = harness.query(paths.home, 'notices', ref=ref)
-        if result.pop('notice', None):
-            result['after'] = 0  # The reply beat the appointment.
-        args.watches[ref] = dict(result, once=ref in args.once)
+        notice = result.pop('notice', None)
+        if ref in args.once and notice:
+            args.arrived[ref] = notice  # This wait is over; don't schedule a second wake-up.
+            args.off.append(ref)
+        else:
+            args.watches[ref] = dict(result, once=ref in args.once)
 
 
 def update(plan, args):
@@ -26,9 +30,13 @@ def update(plan, args):
         plan['knocks'] = args.knocks == 'on'
     watches = plan.get('watches', {})
     for ref in args.off:
-        if ref.startswith('⟬'):
-            watches.pop(ref, None)
-    watches.update(args.watches)
+        watches.pop(ref, None)
+    for ref, watch in args.watches.items():
+        previous = watches.get(ref)
+        if previous and previous['token'] == watch['token']:
+            # Renewing a watch must not skip mail waiting for the next tick.
+            watch['after'] = previous['after']
+        watches[ref] = watch
     if watches:
         plan['watches'] = watches
     args.on = [s for s in args.on if not s.startswith('⟬')]

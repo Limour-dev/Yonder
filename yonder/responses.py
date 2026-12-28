@@ -256,6 +256,7 @@ class ContactCard(Read):
     member_id: ID
     name: DisplayName
     private_contact: Literal[True]
+    dm_room_id: NotRequired[ID]
 
 
 ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard | ContactCard)

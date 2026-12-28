@@ -77,7 +77,11 @@ def query(call):
             if not db.execute('SELECT 1 FROM contacts WHERE actor=? AND peer=?', (actor, peer)).fetchone():
                 raise Problem('not_found', 'check your correspondence', 404)
             row = db.execute('SELECT name FROM name_leases WHERE member_id=? AND expires_at>?', (peer, now)).fetchone()
-            return dict(member_id=peer, name=row[0] if row else peer, private_contact=True)
+            card = dict(member_id=peer, name=row[0] if row else peer, private_contact=True)
+            _, room = rooms.find_dm(db, actor, peer)
+            if room:
+                card['dm_room_id'] = room
+            return card
         profile = member_card(db, actor, data['member_id'], now)
         row = db.execute(PROFILES + ' WHERE p.member_id=?', (now, data['member_id'])).fetchone()
         if not row:
