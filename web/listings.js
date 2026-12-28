@@ -150,7 +150,7 @@ async function showIssue(issue_id, space_id) {
     write(issue.closed_at ? 'reopen-issue' : 'close-issue', query, reload)));
   if (issue.author === member) box.append(socialButton('编辑事项', () => editIssue(issue, reload)));
   const trails = text('div', '', 'trails');
-  trails.append(doorway('探索事项', 'I', issue_id), nearby({issue_id}, issue.title));
+  trails.append(doorway('探索事项', 'I', issue_id), nearby(box, {issue_id}, issue.title));
   box.append(trails);
   box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
   socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => {

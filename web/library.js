@@ -199,7 +199,7 @@ async function readArticle(article_id) {
   card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
   const content = articleContent(item);
   const line = byline(item);
-  line.append(doorway('作者档案', 'U', item.author), nearby({article_id}, item.title || '无题'));
+  line.append(doorway('作者档案', 'U', item.author), nearby(reader, {article_id}, item.title || '无题'));
   content.querySelector('small').replaceWith(line, text('small', `文献 ${article_id}`));
   card.append(content);
   const hit = $('articles').querySelector(`.bookHit[data-article="${article_id}"]`);

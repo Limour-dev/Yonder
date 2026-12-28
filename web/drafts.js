@@ -88,7 +88,7 @@ async function openDraft({draft_id, paragraph}, origin) {
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
   const dialog = sheet(label({draft_id, paragraph}));
   const line = byline(draft);
-  line.append(nearby({draft_id}, label(draft)));
+  line.append(nearby(dialog, {draft_id}, label(draft)));
   const actions = text('div', '', 'trails');
   dialog.append(line, text('pre', draft.body), actions);
   if (paragraph) {

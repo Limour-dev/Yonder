@@ -428,8 +428,9 @@ function renderThread(page, {unread, before, origin}) {
     const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';
     composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
     roomHeading(room.kind, roomTitle(room), room);
-    if (room_id) $('audience').append(nearby({room_id}, roomTitle(room)));
-    if (!room_id) $('audience').textContent = '所有公会成员可见，包括以后加入的成员。';
+    const audience = $('audience');
+    if (room_id) audience.append(nearby(audience, {room_id}, roomTitle(room)));
+    else audience.textContent = '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
       $('dmSay').hidden = false;
       $('shareNote').onclick = () => run(async () => {
@@ -442,7 +443,7 @@ function renderThread(page, {unread, before, origin}) {
           faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');
       }, true);
-      $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
+      audience.append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
     }
   }
   const height = before ? messages.scrollHeight : 0;

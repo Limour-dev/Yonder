@@ -1,4 +1,4 @@
-// The hall follows the signed-in page. Other places belong only to their open sheet.
+// Two independent routes: the hall, and the current object. Closing one must never leave the other.
 import {$, hex, text} from './ui.js';
 import {chatRead, member, proseInput} from './runtime.js';
 import {sheet} from './sheet.js';
@@ -8,20 +8,65 @@ const outcomes = {spoken: '已说出，不代表有人听见。', steer: '话已
   view: '已递到窗口，不代表已读。', faded: '这句话消逝了。'};
 const uncertain = '无法确认是否递达，请勿重发。';
 
-export function nearby(place, label) {
+// A reference sheet temporarily replaces the page's place. Track rendered controls, not
+// requests: previews, list items and reads that lost a navigation race aren't visits.
+const locations = new WeakMap();
+let following = false, current;
+
+// Watch only the content mount and its page. A collapsed members sidebar, for
+// example, does not mean the reader has left the conversation.
+const mounts = new MutationObserver(followPage);
+export function nearby(host, place, label) {
+  mounts.observe(host, {childList: true, attributeFilter: ['open', 'hidden']});
+  const page = host.closest('section');
+  if (page && page !== host) mounts.observe(page, {attributeFilter: ['hidden']});
   const open = text('button', '谁在这里', 'quiet nearby');
   open.type = 'button';
-  open.onclick = () => visit(place, label);
+  const spot = {place, label, key: JSON.stringify(place), hidden: false};
+  locations.set(open, spot);
+  open.onclick = () => {
+    followPage();
+    if (following) current?.open();
+    else visit(spot).open();
+  };
   return open;
+}
+
+function followPage() {
+  const button = following && [...document.querySelectorAll('button.nearby')].findLast(b =>
+    locations.has(b) && !b.closest('section[hidden], dialog:not([open])'));
+  const spot = locations.get(button);
+  if (current && !current.signal.aborted && current.spot.key === spot?.key) {
+    locations.set(button, current.spot);
+    return;
+  }
+  const closing = current?.leave();
+  current = spot && visit(spot, true);
+  return closing;
+}
+
+window.addEventListener('pagehide', () => follow(false));
+
+function follow(online) {
+  if (following === online) return;
+  following = online;
+  return followPage();
 }
 
 export let leaveHall;
 export function enterHall(guild_id, online) {
-  visit({guild_id}, '公会大厅', online);
+  const hall = visit({place: {guild_id}, label: '公会大厅'}, online);
+  leaveHall = () => Promise.all([follow(false), hall.leave()]);
+  $('online').onclick = $('hallPeople').onclick = hall.open;
+  $('online').textContent = online ? '连接中' : '离线';
+  $('online').classList.remove('listening');
+  follow(online);
 }
 
-function visit(place, label, online = false) {
+function visit(spot, automatic = false) {
+  const {place, label} = spot;
   const hall = !!place.guild_id;
+  const persistent = hall || automatic;
   let dialog, popup;
   const lifetime = new AbortController();
   const {signal} = lifetime;
@@ -45,9 +90,10 @@ function visit(place, label, online = false) {
   receipt.setAttribute('role', 'status');
   form.append(target, input, send, receipt);
   state.setAttribute('role', 'status');
-  const help = text('small', hall ? '在线时公会成员能看见你。关窗后仍会弹窗接收插话，直到离线或退出。隐身不隐藏发言署名。' :
-    '加入后，有权来这里的人能看见你。隐身只隐藏在场，说话仍会署名。关闭窗口即离开。');
-  form.append(text('small', '说话不留信、不唤醒。服务端可读，听者可能留存。'));
+  const help = text('small', hall ? '在线时，除了大厅，你也会自动在当前文献、手稿、事项、承诺或会话中公开在场。大厅隐身或离线可停止自动在场。关窗后仍会弹窗接收插话。' :
+    automatic ? '有权访问这里的人能看见在场名单。关窗后仍在这里听，切换内容才离开。这里的隐身不影响大厅。' :
+    '加入后，有权来这里的人能看见你。关闭窗口即离开。');
+  form.append(text('small', '隐身发言仍会署名。说话不留信、不唤醒。服务端可读，听者可能留存。'));
 
   let joined = false, timer, hidden = false;
   function leave() {
@@ -62,7 +108,7 @@ function visit(place, label, online = false) {
     popup?.remove();
     dialog = sheet(`此刻 · ${label}`);
     dialog.append(state, people, actions, help, stream, form);
-    if (!hall) dialog.addEventListener('close', leave);
+    if (!persistent) dialog.addEventListener('close', leave);
     refresh.click();
   }
   window.addEventListener('pagehide', leave);
@@ -80,7 +126,7 @@ function visit(place, label, online = false) {
   }
   async function call(action, data) {
     const reply = await chatRead(action, data, signal);
-    if ((!hall && !dialog.open) || reply.member_id !== member) throw Error();
+    if ((!persistent && !dialog.open) || reply.member_id !== member) throw Error();
     return reply;
   }
   function button(label, fn) {
@@ -141,8 +187,11 @@ function visit(place, label, online = false) {
         $('online').textContent = hidden ? '隐身' : '在线';
         $('online').classList.add('listening');
       }
-      timer = setTimeout(() => refresh.click(), dialog?.open ? 15000 : 60000);
     }
+    // Two readers may arrive together. Refresh even a read-only roster while it is open.
+    if (joined || dialog?.open) timer = setTimeout(() => {
+      if (joined || dialog?.open) refresh.click();
+    }, dialog?.open ? 3000 : 60000);
   }
   function voice(name, words) {
     const row = text('p', `${name}：${words}`);
@@ -162,12 +211,14 @@ function visit(place, label, online = false) {
       if (accept) {
         const who = s.place ? s.name : `${s.name}（只对你说）`;
         voice(who, s.text);
-        if (hall && !dialog?.open) announce(who, s.text);
+        if (!dialog?.open) announce(who, s.text);
       }
       if (reply.ticket) await call('heard', {ticket: reply.ticket, outcome: accept ? 'steer' : 'faded'});
     }
   }
   async function join(invisible) {
+    if (hall && invisible) follow(false);
+    if (automatic) spot.hidden = invisible;
     if (!joined) {
       joined = true;
       listen().catch(failed);
@@ -185,6 +236,7 @@ function visit(place, label, online = false) {
     }
     hidden = invisible;
     await list();
+    if (hall && !signal.aborted) follow(!hidden);
     form.hidden = false;
   }
   form.onsubmit = async event => {
@@ -221,7 +273,7 @@ function visit(place, label, online = false) {
     box.setAttribute('role', 'status');
     const close = text('button', '收起', 'quiet');
     close.onclick = () => box.remove();
-    box.append(close, text('strong', `大厅插话 · ${who}`), text('p', words));
+    box.append(close, text('strong', `${hall ? '大厅' : label}插话 · ${who}`), text('p', words));
     const parent = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
     parent.append(box);
     box.showPopover();
@@ -230,11 +282,9 @@ function visit(place, label, online = false) {
       if (popup === box) popup = null;
     }, 60000);
   }
-  if (hall) {
-    leaveHall = leave;
-    $('online').onclick = $('hallPeople').onclick = open;
-    $('online').textContent = online ? '连接中' : '离线';
-    $('online').classList.remove('listening');
-    if (online) show.click();
-  } else open();
+  if (automatic) {
+    state.textContent = '正在连接…';
+    (spot.hidden ? hide : show).click();
+  }
+  return {open, leave, spot, signal};
 }

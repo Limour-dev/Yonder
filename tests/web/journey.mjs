@@ -258,7 +258,48 @@ test('A narrow reader keeps the exact passage and retries a lost watch receipt i
   }
 });
 
-test('Meet at an article, speak to a hidden listener, then leave', async t => {
+test('Only the current object follows public online status, including nested references', async t => {
+  const {cli, skillClient, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'Reader', `${guild}/root.invite`]);
+  const skill = skillClient('B');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const [article] = skill(['publish', 'article', hall, '航线'], '春天').match(/⟬D\d+⟭/);
+  skill(['publish', 'issue', hall, '迁徙'], `见 ${article}`);
+  await click('#loginOnline');
+  await login('B');
+  await evaluate(`const original = window.fetch, places = new Map();
+    window.fetch = async (url, init) => {
+      const response = await original(url, init);
+      if (response.ok && (url.endsWith('/presence') || url.endsWith('/hear'))) {
+        const {route, place, mode} = JSON.parse(init.body);
+        if (route && place && !place.guild_id) places.set(route, Object.keys(place)[0]);
+        if (mode === 'close') places.delete(route);
+      }
+      return response;
+    }`);
+  const at = place => until(async () => (await evaluate(`[...places.values()].join() === '${place}'`)).value);
+  await click('#items button');
+  await click('#detail .nearby');
+  await until(async () => (await evaluate(`!!document.querySelector('dialog .present').textContent`)).value);
+  await check(`!places.size && document.querySelector('dialog[open] form').hidden`);
+  await click('dialog[open] .sheetHead button');
+  await click('#online');
+  await until(async () => (await evaluate(`!document.querySelector('dialog[open] .trails').inert`)).value);
+  await click('dialog[open] .trails button:nth-child(2)');
+  await at('issue_id');
+  await click('dialog[open] .sheetHead button');
+  await click('#detail .objectRef');
+  await at('article_id');
+  await click('dialog[open] .sheetHead button');
+  await at('issue_id');
+  await click('#online');
+  await until(async () => (await evaluate(`!document.querySelector('dialog[open] .trails').inert`)).value);
+  await click('dialog[open] .trails button:nth-child(3)');
+  await at('');
+  await until(async () => (await evaluate(`q('online').textContent === '隐身'`)).value);
+});
+
+test('Readers meet before opening the roster, keep listening until navigation and can hide', async t => {
   const {cli, guild, root, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
@@ -271,30 +312,33 @@ test('Meet at an article, speak to a hidden listener, then leave', async t => {
   for (const client of [a,b]) {
     await client.login(client === a ? 'A' : 'B');
     await client.click('#library');
-    await client.click('#articles .bookActions button');
     await client.evaluate(`const send = window.fetch; window.fetch = async (url, options) => {
       const response = await send(url, options);
       if (url.endsWith('/hear') && JSON.parse(options.body).mode === 'close') window.left = response.ok;
       return response;
     }`);
-    await client.click('#reader .nearby');
-    await waitFor(client, `!!document.querySelector('dialog .present')?.textContent`);
-    if (client === b) await b.check(`document.querySelector('dialog .present').textContent.includes('A')`);
-    await client.click(client === a ? 'dialog[open] .trails button:nth-child(2)' : 'dialog[open] .trails button:last-child');
-    await waitFor(client, `!!document.querySelector('dialog[open] form:not([hidden])')`);
+    await client.click('#articles .bookActions button');
   }
-  await a.click('dialog[open] .trails button');
+  await b.click('#reader .nearby');
+  await waitFor(b, `!document.querySelector('dialog .trails').inert && document.querySelector('dialog .present .tag')?.textContent === 'A'`);
+  await b.click('dialog[open] .trails button:last-child');
+  await waitFor(b, `document.querySelector('dialog .trails button:nth-child(3)').hidden`);
+  await a.click('#reader .nearby');
   await waitFor(a, `!document.querySelector('dialog .trails').inert`);
   await a.check(`!document.querySelector('dialog .present .tag')`);
   await a.evaluate(`document.querySelector('dialog textarea').value = '看到了吗'`);
   await a.click('dialog[open] form button');
   await waitFor(b, `document.querySelector('.voices').textContent.includes('看到了吗')`);
+  await a.click('dialog[open] button');
   await b.evaluate(`document.querySelector('dialog select').selectedIndex = 1; document.querySelector('dialog textarea').value = '是的'`);
   await b.click('dialog[open] form button');
+  await waitFor(a, `document.querySelector('.interruption:popover-open')?.textContent.includes('是的')`);
+  await a.click('#reader .nearby');
   await waitFor(a, `document.querySelector('.voices').textContent.includes('是的')`);
   await waitFor(b, `!document.querySelector('dialog[open] form button').disabled`);
   await b.check(`document.querySelector('dialog[open] form small').textContent.includes('递达')`);
   await a.click('dialog[open] button');
+  await a.click('#library');
   await waitFor(a, `window.left`);
   await b.click('dialog[open] .trails button');
   await waitFor(b, `!document.querySelector('.present .tag')`);

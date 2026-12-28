@@ -136,7 +136,7 @@ export async function inspect(kind, id, badge, part) {
   if (date) line.append(text('small', new Date(date).toLocaleString()));
   if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
   if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
-  if (['D', 'I', 'V'].includes(kind)) line.append(nearby({[field + '_id']: id}, title));
+  if (['D', 'I', 'V'].includes(kind)) line.append(nearby(dialog, {[field + '_id']: id}, title));
   dialog.append(details, line);
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :
     text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
