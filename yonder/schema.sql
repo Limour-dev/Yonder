@@ -62,7 +62,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 115), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 116), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -170,10 +170,8 @@ CREATE TABLE messages (
     sender INTEGER NOT NULL REFERENCES members(id),
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     sent_at INTEGER NOT NULL,
-    reply_to_id INTEGER REFERENCES messages(message_id), -- same room
     PRIMARY KEY (room_id,seq)
 ) STRICT;
-CREATE INDEX messages_by_reply ON messages(room_id,reply_to_id,seq) WHERE reply_to_id IS NOT NULL;
 
 -- Live space access is separate from fixed room participation. Events retain receipts only.
 CREATE TABLE spaces (
@@ -222,8 +220,7 @@ CREATE TABLE space_messages (
     version INTEGER NOT NULL CHECK (version>0),
     sender INTEGER NOT NULL REFERENCES members(id),
     sent_at INTEGER NOT NULL, -- seconds
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    reply_to_id INTEGER REFERENCES space_messages(message_id)
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version);
 
@@ -382,75 +379,19 @@ CREATE VIEW invite_status AS
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
 
--- Article discussions reference the publication receipt, never the removable article.
--- The opening post ID is also the topic ID. Global event IDs order posts even within a millisecond.
-CREATE TABLE article_discussions (
-    discussion_id INTEGER PRIMARY KEY,
-    article_id INTEGER NOT NULL REFERENCES events(id),
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 4), -- general, question, addition, challenge, verification
-    last_post_id INTEGER NOT NULL,
-    FOREIGN KEY (discussion_id,discussion_id) REFERENCES discussion_posts(discussion_id,post_id)
-        DEFERRABLE INITIALLY DEFERRED,
-    FOREIGN KEY (discussion_id,last_post_id) REFERENCES discussion_posts(discussion_id,post_id)
-        DEFERRABLE INITIALLY DEFERRED
-) STRICT;
-CREATE INDEX article_activity ON article_discussions(article_id,last_post_id);
-CREATE INDEX article_kind_activity ON article_discussions(article_id,kind,last_post_id);
-CREATE TABLE discussion_posts (
-    post_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    discussion_id INTEGER NOT NULL REFERENCES article_discussions(discussion_id),
-    reply_to_id INTEGER,
-    author INTEGER NOT NULL REFERENCES members(id),
-    posted_at INTEGER NOT NULL,
-    body_bytes INTEGER CHECK (body_bytes>0),
-    paragraph INTEGER CHECK (paragraph IS NULL OR (paragraph>0 AND withdrawn_id IS NULL)), -- on topic's article
-    withdrawn_id INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    UNIQUE (discussion_id,post_id),
-    FOREIGN KEY (discussion_id,reply_to_id) REFERENCES discussion_posts(discussion_id,post_id),
-    CHECK ((reply_to_id IS NULL) = (post_id=discussion_id)),
-    CHECK (reply_to_id IS NULL OR reply_to_id<post_id),
-    CHECK ((withdrawn_id IS NULL) = (body_bytes IS NOT NULL))
-) STRICT;
-
--- Private subscriptions. A topic watch, like an article watch, ends on withdrawal
--- of the article. Already delivered pointers and read positions survive independently.
-CREATE TABLE discussion_watches (
-    watch_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+CREATE TABLE revision_watches (
     member_id INTEGER NOT NULL REFERENCES members(id),
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
-    discussion_id INTEGER REFERENCES article_discussions(discussion_id)
-) STRICT;
-CREATE UNIQUE INDEX watching_articles ON discussion_watches(article_id,member_id) WHERE discussion_id IS NULL;
-CREATE UNIQUE INDEX watching_topics ON discussion_watches(discussion_id,member_id) WHERE discussion_id IS NOT NULL;
-CREATE INDEX watched_sources ON discussion_watches(article_id);
-CREATE INDEX my_discussion_watches ON discussion_watches(member_id,watch_id);
-CREATE TABLE muted_article_authors (
-    member_id INTEGER PRIMARY KEY REFERENCES members(id)
-) STRICT;
-
--- Only unacknowledged deliveries. Never persist copies of titles, excerpts or bodies.
-CREATE TABLE discussion_notices (
-    member_id INTEGER NOT NULL REFERENCES members(id),
-    discussion_id INTEGER NOT NULL,
-    post_id INTEGER NOT NULL,
-    PRIMARY KEY (member_id,discussion_id,post_id),
-    FOREIGN KEY (discussion_id,post_id) REFERENCES discussion_posts(discussion_id,post_id)
+    PRIMARY KEY(member_id,article_id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX notices_by_post ON discussion_notices(member_id,post_id);
-CREATE TABLE discussion_reads (
-    member_id INTEGER NOT NULL REFERENCES members(id),
-    discussion_id INTEGER NOT NULL,
-    read_post_id INTEGER NOT NULL,
-    PRIMARY KEY (member_id,discussion_id),
-    FOREIGN KEY (discussion_id,read_post_id) REFERENCES discussion_posts(discussion_id,post_id)
-) STRICT, WITHOUT ROWID;
+CREATE INDEX watched_sources ON revision_watches(article_id);
 
 -- Formal declarations belong to the later work. A target event survives withdrawal.
 CREATE TABLE article_relations (
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     position INTEGER NOT NULL,
     source_id INTEGER NOT NULL REFERENCES events(id) CHECK (source_id<article_id),
-    relation TEXT NOT NULL CHECK (relation IN ('revision','response')),
+    relation TEXT NOT NULL CHECK (relation='revision'),
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX article_backlinks ON article_relations(source_id,article_id);
@@ -512,10 +453,8 @@ CREATE VIEW unread_mail AS
 -- Collaboration metadata follows the original's visibility and withdrawal.
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
-    thread_id INTEGER REFERENCES messages(message_id),
     header TEXT NOT NULL
 ) STRICT;
-CREATE INDEX letter_threads ON letter_details(thread_id);
 CREATE TABLE resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER NOT NULL,
@@ -549,13 +488,6 @@ CREATE TABLE issues (
     closed_at INTEGER
 ) STRICT;
 CREATE INDEX issues_board ON issues(space_id,closed_at IS NULL,issue_id);
-CREATE TABLE issue_notes (
-    note_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    issue_id INTEGER NOT NULL REFERENCES issues(issue_id),
-    article_id INTEGER REFERENCES events(id),
-    body_bytes INTEGER NOT NULL
-) STRICT;
-CREATE INDEX issue_thread ON issue_notes(issue_id,note_id);
 CREATE TABLE clauses (
     clause_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

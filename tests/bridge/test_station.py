@@ -43,7 +43,7 @@ class Station(ClientCase):
         route = json.loads((self.home / 'route').read_text())
         incoming, = self.cli('A', 'unread', route['room_id'])['items']
         self.assertEqual(json.loads(incoming['body']), {'network': 'test', 'from': 'guest', 'text': text})
-        self.cli('A', 'send', '--reply-to', incoming['message_id'], body=b'yes')
+        self.cli('A', 'send', route['room_id'], body=b'forward: yes')
         asyncio.run(self.interrupt())
         self.assertEqual(self.bridge('once', 'plugin'), {'processed': 1})
         # Neither a forged target in ordinary text nor another member gets forwarding rights.

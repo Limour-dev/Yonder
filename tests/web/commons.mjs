@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {trial} from './trial.mjs';
 
-test('A resident can discover, discuss and close a notice without a contract', async t => {
+test('A resident can discover and close a notice without a contract', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   await login('A');
@@ -10,16 +10,14 @@ test('A resident can discover, discuss and close a notice without a contract', a
   await evaluate(`q('postIssue').elements.title.value = 'Index'; q('postIssue').elements.body.value = 'Which approach?'`);
   await click('#postIssue button');
   await check(`q('detail').textContent.includes('Which approach?')`);
-  await evaluate(`q('detail').querySelector('textarea').value = 'Testing both'`);
-  await click('#detail textarea + button');
-  await check(`q('detail').textContent.includes('Testing both')`);
+  await check(`!q('detail').querySelector('textarea') && !q('detail').textContent.includes('发表讨论')`);
   await click('#detail pre + button');
   await check(`q('detail').textContent.includes('重新打开')`);
   await click('#board');
   await check(`q('items').textContent.includes('还没有开放的事项')`);
   await click('#closed');
   await check(`q('items').textContent.includes('Index')`);
-  await check(`q('items').textContent.includes('最近讨论') && !q('items').textContent.includes('有相关承诺')`);
+  await check(`q('items').textContent.includes('发布于') && !q('items').textContent.includes('有相关承诺')`);
 });
 
 test('Only an explicit personal view brings space work back to the desk', async t => {
@@ -44,22 +42,26 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
   const skill = skillClient('A');
   const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
   const [issue] = skill(['publish', 'issue', hall, 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
-  skill(['send', hall, '--public', '--ref', issue], `See ${issue}, not @I999.`);
+  skill(['send', hall, '--public'], `See ${issue}, not @I999.`);
   await login('A');
   await click('#talk');
-  await check(`q('messages').textContent.includes('附引 · 事项')`);
-  await click('#messages .chatLine > button.quiet:not(.reply)');
-  await check(`q('messages').querySelector('aside pre')?.textContent === 'Compare two methods'`);
   await check(`q('messages').textContent.includes('@I999')`);
   await click('#messages .objectRef');
-  await check(`document.querySelector('dialog pre')?.textContent === 'Compare two methods'`);
-  await click('dialog button');
+  await check(`document.querySelector('dialog.objectReader pre')?.textContent === 'Compare two methods'`);
+  await click('dialog.objectReader button');
   await evaluate(`q('mentionKind').value = 'I'; q('mentionId').value = document.querySelector('#messages .objectRef').title.slice(-17, -1)`);
   await click('#compose summary');
   await click('#mentionInsert');
   await check(`/^⟬I[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
   await click('#sendMessage');
   await check(`document.querySelectorAll('#messages .objectRef').length === 2`);
+  await evaluate(`q('chatBody').value = 'first\\n- middle\\n- last'`);
+  await click('#sendMessage');
+  await evaluate(`const buttons = q('messages').querySelectorAll('button.mention'); buttons[buttons.length - 1].click();
+    q('chatBody').value = q('chatBody').value.replace('⟭', ':I2⟭')`);
+  await click('#sendMessage');
+  await click('#messages .chatLine:last-child .objectRef');
+  await check(`document.querySelector('dialog.objectReader pre')?.textContent === '- last'`);
 });
 
 test('A published reservation form can be filled without authorizing a transfer', async t => {

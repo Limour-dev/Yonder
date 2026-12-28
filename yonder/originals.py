@@ -348,6 +348,16 @@ def fill(db, items, *, ref='message_id', field='body', preview=False, space=Fals
             detail(db, item, ref=ref, field=field, space=space, position=item[cursor] if cursor else None)
 
 
+def message_detail(db, item, data, *, space=False):
+    # Only scan the one authorized original, and only on a located read.
+    if number := data.get('paragraph'):
+        for index, (start, end) in enumerate(paragraphs(db, item['message_id']), 1):
+            if index == number:
+                item.update(paragraph=number, body_bytes=end - start)
+                return detail(db, item, start=start, space=space)
+        raise Problem('not_found', 'check the paragraph on this message', 404)
+    return detail(db, item, space=space)
+
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
     item[field] = Source(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)

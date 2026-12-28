@@ -4,23 +4,20 @@ import {active, api, finish, full, member, proseInput, run, sessionOrigin, socia
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
-import {articleDiscussion, bindDiscussions, closeDraft, discussionUpdates, listDiscussions, postHit} from './discussions.js';
 import {disclosure, related} from './related.js';
 import {showProfile} from './navigation.js';
 
 const reader = $('reader'), form = $('articleForm');
-const relationLabels = {revision: '修订', response: '回应'};
+const relationLabels = {revision: '修订'};
 const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
 
 function clearReader() {
-  closeDraft();
   reader.replaceChildren();
   reader.hidden = true;
 }
-$('articleId').oninput = $('discussionId').oninput = event => {
+$('articleId').oninput = () => {
   if (active?.readingArticle && !active.exclusive) finish(active);
   clearReader();
-  $(event.target === $('articleId') ? 'discussionId' : 'articleId').value = '';
 };
 
 export function removeArticle(id) {
@@ -34,11 +31,10 @@ export function removeArticle(id) {
   if (reader.querySelector(selector)) clearReader();
 }
 
-function beginRead(article = '', id = '') {
+function beginRead(article = '') {
   active.readingArticle = true;
   clearReader();
   $('articleId').value = article;
-  $('discussionId').value = id;
 }
 
 function show(...nodes) {
@@ -47,19 +43,6 @@ function show(...nodes) {
   reader.scrollIntoView();
 }
 
-function removePost(id) {
-  const selector = `[data-post="${id}"]`;
-  $('articles').querySelector(selector)?.remove();
-}
-
-bindDiscussions({beginRead, show, readArticle, readParagraph, removeArticle, removePost, editArticle, pinpoint, historicalNote});
-
-function discussButton(item) {
-  const button = socialButton(`讨论 · ${item.discussion_count} 个话题 · ${item.reply_count} 条回复`, () => listDiscussions(item.article_id));
-  if (item.last_discussion_at) button.title = `最近讨论 ${new Date(item.last_discussion_at).toLocaleString()}`;
-  button.classList.add('discuss');
-  return button;
-}
 
 function scope(item) {
   return item.guest_readable ? '游客可读' : '仅公会';
@@ -70,7 +53,7 @@ function guestButton(item) {
   const label = guest_readable ? '关闭游客阅读' : '开启游客阅读';
   const button = socialButton(label, () => {
     const warning = guest_readable ? '停止对外提供此文，公会成员仍可阅读。已保存的副本无法收回。' :
-      '请确认你有权向任何人公开本篇标题、全文、文献 ID 和发表时间。任何人都能保存或转发，副本无法收回。不会连带公开来源、修订或讨论。';
+      '请确认你有权向任何人公开本篇标题、全文、文献 ID 和发表时间。任何人都能保存或转发，副本无法收回。不会连带公开来源或修订。';
     if (!confirm(`${label}？文献 ${article_id}\n${warning}`)) return;
     const consent = guest_readable ? {guild_only: true} : {share_with_guests: true};
     return write('article-access', {article_id, ...consent}, async receipt => {
@@ -107,8 +90,8 @@ function articleHit(item) {
   const card = text('article', '', 'panel entry bookHit');
   card.dataset.article = item.article_id;
   const actions = text('div', '', 'row bookActions');
-  actions.append(socialButton('阅读全文', () => readArticle(item.article_id)), discussButton(item));
-  const title = memberLink(item.title, articlePath(item.article_id), () => readArticle(item.article_id));
+  actions.append(socialButton('阅读全文', () => readArticle(item.article_id)));
+  const title = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
   const info = text('div', '', 'bookInfo');
   info.append(byline(item));
   card.append(title, info, text('p', item.excerpt), actions);
@@ -117,32 +100,22 @@ function articleHit(item) {
 }
 
 
-async function backlinks(article_id, panel, relation = '', before) {
-  const query = {article_id, before};
-  if (relation) query.relation = relation;
-  const page = await api('article-relations', query);
+async function backlinks(article_id, panel, before) {
+  const page = await api('article-relations', {article_id, before});
   if (!page) {
     removeArticle(article_id);
     return missingArticle;
   }
-  const filters = text('div', '', 'row');
-  for (const [key, label] of Object.entries({'': '全部后文', ...relationLabels})) {
-    const button = socialButton(label, () => backlinks(article_id, panel, key));
-    button.value = key;
-    button.setAttribute('aria-pressed', String(key === relation));
-    filters.append(button);
-  }
-  panel.replaceChildren(text('strong', `修订或回应 ${article_id} 的后文`), filters);
+  panel.replaceChildren(text('strong', `文献 ${article_id} 的直接修订`));
   for (const item of page.items) {
-    const open = memberLink(item.title, articlePath(item.article_id), () => readArticle(item.article_id));
-    const notes = item.relations.map(link => relationLabels[link.relation]);
+    const open = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
     const work = text('div', '');
     work.dataset.article = item.article_id;
-    work.append(open, text('small', `${item.article_id} · ${notes.join('；')}`));
+    work.append(open, text('small', item.article_id));
     panel.append(work);
   }
-  if (!page.items.length) panel.append(text('p', '这页没有在架的后文。'));
-  if (page.next_before) panel.append(socialButton('更早的后文', () => backlinks(article_id, panel, relation, page.next_before)));
+  if (!page.items.length) panel.append(text('p', '这页没有在架的修订版。'));
+  if (page.next_before) panel.append(socialButton('更早的修订', () => backlinks(article_id, panel, page.next_before)));
   panel.scrollIntoView();
 }
 
@@ -161,7 +134,7 @@ async function readParagraph(link, panel) {
     return missingArticle;
   }
   panel.dataset.article = article_id;
-  panel.append(text('small', `${article.title} · ${article_id} · 第 ${article.paragraph} 段`), text('pre', article.body));
+  panel.append(text('small', `${article.title || '无题'} · ${article_id} · 第 ${article.paragraph} 段`), text('pre', article.body));
   panel.scrollIntoView();
 }
 
@@ -169,7 +142,6 @@ function historicalNote(note) {
   const parts = [note.number ? `原注 [${note.number}]` : '原发言出处', relationLabels[note.relation] ?? ''];
   if (note.article_id) parts.push(note.article_status === 'withdrawn' ? `已撤下 ${note.article_id}` :
     `⟬D${note.article_id}${note.paragraph ? ':' + note.paragraph : ''}⟭`);
-  if (note.post_id) parts.push(note.post_status === 'withdrawn' ? `已撤下 ${note.post_id}` : `⟬P${note.post_id}⟭`);
   return text('small', proseInput(parts.join(' ')));
 }
 
@@ -183,7 +155,7 @@ function declaration(link) {
   } else {
     const source = text('div', '', 'source');
     source.dataset.article = id;
-    source.append(memberLink(`查看来源 · ${link.source_title}`, articlePath(id), () => readArticle(id)),
+    source.append(memberLink(`查看来源 · ${link.source_title || '无题'}`, articlePath(id), () => readArticle(id)),
       text('small', `作者 ${link.source_author_id}`));
     note.append(source);
   }
@@ -208,7 +180,7 @@ function draftLink({draft_id, paragraph}) {
 
 function workButton(item) {
   if (item.draft_id) return draftLink(item);
-  return socialButton(`${item.title} · ${item.article_id}`, () => {
+  return socialButton(`${item.title || '无题'} · ${item.article_id}`, () => {
     if ($('books').hidden) openLibrary();
     return readArticle(item.article_id);
   });
@@ -233,27 +205,26 @@ async function readArticle(article_id) {
     return missingArticle;
   }
   const card = text('article', '', 'panel entry paper');
-  document.title = `${item.title} · Yonder`;
+  document.title = `${item.title || '无题'} · Yonder`;
   card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
   const content = articleContent(item);
   content.querySelector('small').replaceWith(byline(item), text('small', `文献 ${article_id}`));
   card.append(content);
   const hit = $('articles').querySelector(`.bookHit[data-article="${article_id}"]`);
   hit?.querySelector('.byline').replaceWith(byline(item));
-  hit?.querySelector('.discuss').replaceWith(discussButton(item));
   const actions = text('div', '', 'row bookActions');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
   actions.append(cite, copyLink(libraryURL(path, sessionOrigin())));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
   const later = text('div', '', 'later');
-  const follow = socialButton('查看后文', () => backlinks(article_id, later));
+  const follow = socialButton('查看修订', () => backlinks(article_id, later));
   follow.classList.add('backlinks');
   actions.append(follow);
   if (item.author === member) {
     actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {
-      if (!confirm(`撤下文献 ${article_id}？将停止展示和检索，不撤下讨论，不能收回副本或引用。`)) return;
+      if (!confirm(`撤下文献 ${article_id}？将停止展示和检索，不能收回副本或引用。`)) return;
       return write('withdraw-article', {article_id}, async receipt => {
         removeArticle(article_id);
         await findArticles();
@@ -266,7 +237,7 @@ async function readArticle(article_id) {
   for (const note of item.historical_notes) card.append(historicalNote(note));
   if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, null, true)));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
-  show(card, articleDiscussion(item));
+  show(card);
 }
 $('findArticle').onsubmit = event => {
   event.preventDefault();
@@ -276,7 +247,7 @@ $('findArticle').onsubmit = event => {
 function openLibrary() {
   view('books');
   clearReader();
-  $('articleId').value = $('discussionId').value = '';
+  $('articleId').value = '';
   $('findArticles').reset();
   $('articles').replaceChildren();
   $('moreArticles').hidden = true;
@@ -301,8 +272,6 @@ export function restoreLibrary() {
 
 async function findArticles({scope = 'all', keyword} = {}, before, key = ++sequence) {
   const filters = {scope, keyword};
-  const posts = scope === 'posts';
-  if (posts && !keyword) return '请输入发言中的关键词，或点「近期讨论」浏览话题。';
   catalogueKey = key;
   catalogues.set(key, {filters, before});
   if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
@@ -313,32 +282,24 @@ async function findArticles({scope = 'all', keyword} = {}, before, key = ++seque
   const query = {before};
   if (keyword) query.keyword = proseInput(keyword);
   if (scope === 'mine') query.mine = true;
-  const page = await api(posts ? 'search-discussions' : 'search', query);
-  $('articles').append(...page.items.map(posts ? postHit : articleHit));
-  if (!page.items.length) {
-    const empty = page.next_before ? '这批发言没有命中，可继续查找。' : '没有更多匹配的发言。';
-    $('articles').append(text('p', posts ? empty : '没有符合搜索条件的文献，试试更短的关键词。'));
-  }
-  $('moreArticles').textContent = posts ? '继续查找更早的发言' : '更多文献';
+  const page = await api('search', query);
+  $('articles').append(...page.items.map(articleHit));
+  if (!page.items.length) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
+  $('moreArticles').textContent = '更多文献';
   $('moreArticles').hidden = !page.next_before;
   $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
   $('findArticles').scrollIntoView({block: 'nearest'});
 }
 $('library').onclick = () => run(() => findArticles());
-$('inboxDiscussions').onclick = () => run(() => {
-  openLibrary();
-  return discussionUpdates();
-});
 $('findArticles').onsubmit = event => {
   event.preventDefault();
   run(() => findArticles({scope: $('libraryScope').value, keyword: $('articleKeyword').value.trim()}));
 };
 
-function editArticle(articleId, post) {
+function editArticle(articleId) {
   if (articleId) {
     const input = $('articleBody');
-    const place = post?.paragraph ? ':' + post.paragraph : '';
-    const ref = `⟬D${articleId}${place}⟭` + (post ? `⟬P${post.post_id}⟭` : '');
+    const ref = `⟬D${articleId}⟭`;
     input.setRangeText(ref, input.selectionEnd, input.selectionEnd, 'end');
   }
   $('shareArticle').checked = false;
@@ -357,7 +318,7 @@ form.onsubmit = event => {
   event.preventDefault();
   if (form.hidden || !$('shareArticle').checked) return;
   run(() => {
-    const data = {title: $('articleTitle').value, body: proseInput($('articleBody').value), share_with_guild: true};
+    const data = {title: $('articleTitle').value || undefined, body: proseInput($('articleBody').value), share_with_guild: true};
     return write('publish-article', data, async receipt => {
       form.reset();
       form.hidden = true;

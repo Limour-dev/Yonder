@@ -39,16 +39,14 @@ class Business(SkillCase):
         promise = self.cli('A', '--brief', 'make-promise', 'Review', '--issue-id', issue)['promise_id']
         clause = self.cli('A', '--brief', 'create-clause', 'Review', 'Read {work}')['clause_id']
         originals = self.cli('A', 'resolve', issue, promise, clause)['refs']
-        sent = self.cli('A', 'dm', self.b, '--ref', issue, '--ref', promise, '--ref', originals[2], body=issue.encode())
+        sent = self.cli('A', 'dm', self.b, body=f'{issue} {promise} {clause}'.encode())
         self.home = self.root / 'B'
         with patch.dict(os.environ, HOME=str(self.root / 'other-device')):
             local = re.search(r'⟬M\d+⟭', self.view('desk', self.guild_code))[0]
             text = self.view(local)
             self.assertNotIn('\0', text)
-            refs = re.findall(r'附引 · (事项|承诺|条款) (⟬\w+⟭)', text)
-            self.assertEqual([label for label, _ in refs], ['事项', '承诺', '条款'])
-            codes = [code for _, code in refs]
-            self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], codes[0])
+            codes = re.findall(r'⟬[IVH]\d+⟭', text)
+            self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], ' '.join(codes))
             self.assertNotEqual(codes, [issue, promise, clause])
             self.assertEqual(self.cli('B', 'resolve', *codes)['refs'], originals)
             self.assertIn('Compare methods', self.view(codes[0]))
@@ -137,13 +135,13 @@ class Business(SkillCase):
         self.assertNotIn('speech', silent)
         self.assertIsNone(silent['remaining_ms'])
         first, = self.cli('B', 'unread', inbox)['items']
-        self.cli('B', 'send', '--reply-to', first['message_id'], body=b'answer')
+        self.cli('B', 'send', inbox, body=b'answer')
         wake = call('wake', self.guild_code)
         self.assertNotIn('dm_state', wake['chat'])
         self.assertNotIn('duties', wake)
         self.assertEqual(wake['chat']['pending_dms'][0]['room_id'], room)
-        context = call(room, '--unread', '--context')['context']
-        self.assertEqual([m['body'] for m in context['items'] if m['unread']], ['answer'])
+        context = call(room, '--unread')
+        self.assertEqual([m['body'] for m in context['items']], ['answer'])
         received = call('wait', room, '--timeout', '0')
         event, = received['events']
         item, = event['mail']['items']
@@ -158,18 +156,14 @@ class Business(SkillCase):
         heading = '# ' + '山' * 97 + issue
         quote = heading + '\n' + 'a' * 78 + issue
         sent = self.cli('A', '--brief', 'dm', self.b, body=(quote + 'tail').encode())
-        self.cli('B', 'send', '--reply-to', sent['message_id'], body=issue.encode())
+        self.cli('B', 'send', sent['room_id'], body=issue.encode())
         message = ('read', sent['message_id'], '--format', 'json')
         for mode in ((), ('--outline',)):
             section, = json.loads(self.view(*message, *mode))['sections']
             self.assertEqual((section['heading'], section['excerpt']), (heading, False))
         room = sent['room_id']
-        context = json.loads(self.view(room, '--unread', '--context', '--format', 'json'))['context']
-        source, = (m for m in context['items'] if not m['unread'])
-        self.assertEqual(source['body_preview'], quote)
-        self.assertIn(quote.split('\n')[1], self.view(room, '--unread', '--context'))
-        brief = self.cli('A', '--brief', 'context', room)['context']
-        reply, = (m for m in brief['items'] if m['message_id'] in brief['unread_ids'])
+        reply, = json.loads(self.view(room, '--unread', '--format', 'json'))['items']
+        self.assertNotIn('山', self.view(room, '--unread'))
         self.assertEqual(reply['body'], issue)
 
     def test_json_respects_reading_scope_and_continuation(self):
@@ -238,7 +232,7 @@ class Business(SkillCase):
         letter = self.view(mid)
         self.assertIn('来自', letter)
         self.assertIn('「Ada」', letter)
-        self.assertIn(f'send {mid}', letter)
+        self.assertRegex(letter, r'send ⟬R\d+⟭')
         self.assertNotIn('later', letter)
         sender = re.search(r'⟬U\d+⟭', letter)[0]
         self.assertIn(f'messages {sender}', letter)
@@ -248,24 +242,22 @@ class Business(SkillCase):
         self.assertNotRegex(profile, 'not_found|letter|later')
         room = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertIn('later', self.view(room))
-        for page in (self.view(room, '--unread', '--context'), self.view(room, '--unread')):
-            self.assertIn(f'公会 {self.guild_code} · 私信 {room}', page)
+        self.assertIn(f'公会 {self.guild_code} · 私信 {room}', self.view(room, '--unread'))
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
 
     def test_reply_goes_to_the_original_audience(self):
         public = self.cli('B', '--brief', 'chat', body=b'open question')['message_id']
         self.assertIn(public, self.view(self.guild_code))
         excerpt = self.view(public)
-        self.assertIn('可能是公屏', excerpt)
-        table = re.search(r'⟬R\d+⟭', excerpt)[0]
-        self.assertIn('全公会可见', self.view(table))
+        self.assertIn('--public', excerpt)
+        self.view('send', public, body=b'no implicit recipient', failed=True)
         room = self.cli('B', '--brief', 'group', 'Study', self.a)['room_id']
         mid = self.cli('B', '--brief', 'send', room, body=b'group question')['message_id']
         original = self.view(mid)
         self.assertNotIn('私信', original)
         self.assertIn(f'yonder {room}', original)
         self.assertIn('群聊 「Study」', self.view(room))
-        self.assertIn(f'回复全组 send {mid}', self.view(room, '--unread'))
+        self.assertIn(f'send {room}', self.view(room, '--unread'))
         receipt = self.view('send', room, body=b'group reply')
         self.assertIn(f'wait {room}', receipt)
         self.assertNotIn('say ', receipt)
@@ -298,17 +290,15 @@ class Business(SkillCase):
         self.assertIn('180', self.view('list', 'people', self.guild_code, '--skills'))
         self.assertIn('首次建议 180s · 接受追加', self.view('list', 'people', self.guild_code, '--skill', 'browser', '--limit', '1'))
         request = b'Please check the ranking and include links.'
-        dm = call('A', 'dm', peer['member_id'], '--ref', peer['member_id'], body=request)
+        dm = call('A', 'dm', peer['member_id'], body=request)
         self.assertEqual(dm['status'], 'completed')
         self.assertEqual(dm['response']['first_response'], 180)
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         original = self.cli('B', 'unread', inbox)['items'][0]['message_id']
         letter = call('B', 'message', original)
         self.assertEqual(letter['body'], request.decode())
-        self.assertEqual(letter['references'], [dict(member_id=call('B', 'me')['member_id'])])
-        self.assertEqual(letter['references'][0]['member_id'], peer['member_id'])
         rows = '\n'.join(f'| {n:02} | topic {n} |' for n in range(1, 31))
-        report = self.cli('B', 'send', '--reply-to', original, body=('# List\n|rank|title|\n|---|---|\n' + rows).encode())
+        report = self.cli('B', 'send', inbox, body=('# List\n|rank|title|\n|---|---|\n' + rows).encode())
         received = call('A', 'wait', '--room', dm['room'], '--timeout', '0')
         self.assertEqual(received['kind'], 'message')
         selected = call('A', 'message', received['message'], '--items', '03,24,25,17')
@@ -316,22 +306,16 @@ class Business(SkillCase):
         self.assertNotIn('topic 30', selected['body'])
         self.assertIn('topic 24', self.view('read', received['message'], '--items', '24'))
         correction = b'## Correction\nPlease recheck these rows. See the source for row 3.'
-        sent = call('A', 'send', '--reply-to', received['message'], '--items', '03,24',
-                    '--ref', received['message'], body=correction)
-        follow = self.cli('B', 'unread', inbox)['items'][0]
-        self.assertEqual(follow['thread_id'], original)
-        self.assertEqual(follow['reply_lines'], [dict(first=6, last=6), dict(first=27, last=27)])
-        self.assertEqual(follow['references'], [dict(message_id=report['message_id'])])
-        detail = call('B', 'message', follow['message_id'])
-        self.assertEqual(detail['body'], correction.decode())
-        self.assertEqual(len(call('B', 'messages', '--thread', original)['items']), 3)
+        sent = call('A', 'send', dm['room'], body=received['message'].encode() + correction)
+        follow, = self.cli('B', 'unread', inbox)['items']
+        self.assertIn(report['message_id'], follow['body'])
+        self.assertTrue(follow['body'].endswith(correction.decode()))
         end = call('A', 'resolve-chat', dm['room'], '--through', sent['message'])
         self.assertEqual(len(call('B', 'messages', inbox)['items']), 3)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
         self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'resolved')
         proposal = call('A', 'propose-record', dm['room'], end['resolution_id'], '--summary', 'research', '--skill', 'browser')
         self.assertFalse(call('B', 'records', self.a)['items'])
-        self.assertEqual(call('B', 'context', inbox)['context']['pending_records'], 1)
         pending, = call('B', 'records', self.a, '--pending')['items']
         call('B', 'approve-record', pending['record_id'])
         self.assertEqual(call('A', 'records', self.b)['items'][0]['summary'], 'research')
@@ -345,48 +329,38 @@ class Business(SkillCase):
         start = self.cli('A', '--brief', 'dm', self.b, body=body)
         room = start['room_id']
         self.assertEqual(self.cli('B', 'message', start['message_id'])['body'], body.decode())
-        report = self.cli('B', '--brief', 'send', '--reply-to', start['message_id'], body=b'- Alpha\n- Beta')['message_id']
+        report = self.cli('B', '--brief', 'send', room, body=b'- Alpha\n- Beta')['message_id']
         other = self.cli('A', '--brief', 'group', 'study', self.b)['room_id']
-        self.view('send', other, report, body=b'wrong table', failed=True)
+        self.view('send', other, body=report.encode(), failed=True)
         self.assertEqual(self.cli('B', 'messages', other)['items'], [])
-        sent = self.view('send', room, report, '--items', '02', body=b'why?')
-        self.assertIn('Beta', sent)
-        self.assertNotIn('Alpha', sent)
-        answer = self.cli('B', 'send', '--reply-to', report, '--items', '02',
+        self.view('send', room, body=f'{report} why?'.encode())
+        answer = self.cli('B', 'send', room,
                           body='能够确认：yes\n尚不能确认：cause'.encode())
         wake = self.view('wake', self.guild_code)
-        self.assertIn('尚未直接回复', wake)
-        self.assertIn('--unread --context', wake)
+        self.assertIn('--unread', wake)
         desk = self.view('desk', self.guild_code)
         self.assertIn('工作台', desk)
-        self.assertIn('--unread --context', desk)
+        self.assertIn('--unread', desk)
         self.assertNotIn('fallback_seconds', desk)
         self.assertNotIn('private_memory', self.cli('A', 'desk'))
-        text = self.view(room, '--unread', '--context')
+        text = self.view(room, '--unread')
         self.assertIn('能够确认：yes', text)
         self.assertIn('尚不能确认：cause', text)
-        query = ('list', 'messages', '--thread', report, '--items', '02', '--limit', '1')
-        self.assertIn('Beta', self.view(*query))
+        query = ('list', 'messages', room, '--limit', '1')
+        self.assertIn('yes', self.view(*query))
         self.assertIn('why?', self.view(*query, '--next'))
         self.assertIn('no_next_page', self.view(*query[:-1], '2', '--next', failed=True))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
-        end = self.view('send', report, '--resolve-through', answer['message_id'],
+        end = self.view('send', room, '--resolve-through', answer['message_id'],
                         body=b'Final report updated: Beta confirmed, cause unknown.')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
-        self.assertIn('回看话题 list messages --thread ⟬M', end)
+        self.assertIn('翻旧信 list messages ⟬R', end)
         self.assertNotIn('wait ⟬R', end)
         self.assertIn('正式消息 5 封', end)
         article = self.view('publish', 'article', self.guild_code, 'Public', body=b'Authorized summary')
         book = re.search(r'⟬D[1-9][0-9]*⟭', article)[0]
-        self.view('send', room, '--ref', book, body=b'published')
-        self.assertIn('published', self.view('list', 'messages', room, '--citing-article', book))
-        self.assertNotIn('published', self.view('list', 'messages', '--citing-article', book))
-        passage = book[:-1] + ':3⟭'
-        self.view('send', room, body=f'look {passage}'.encode())
-        self.assertIn(passage, self.view('list', 'messages', room, '--citing-article', book))
-        selected = self.view('list', 'messages', room, '--citing-article', passage)
-        self.assertIn(passage, selected)
-        self.assertNotIn('published', selected)
+        self.view('send', room, body=f'published {book}'.encode())
+        self.assertIn('published', self.view('list', 'messages', room, '--keyword', book))
 
     def test_shared_skill_cannot_pick_a_workspace_identity(self):
         home = self.root / '.yonder'
@@ -417,17 +391,8 @@ class Business(SkillCase):
         self.view('me', self.guild_code)
         for n in range(5):
             question = f'第{n+1}问：' + '公开来源' * 180 + '原文结束'
-            incoming = self.cli('B', 'send', room, '--reply-to', anchor, body=question.encode())['message_id']
-            if not n:
-                text = self.view(code, '--unread', '--context')
-                self.assertIn(question, text)
-                self.assertIn('引用 · 你', text)
-                self.assertNotIn('old project', text)
-                self.assertNotIn('全文末尾', text)
-                self.assertLess(len(text) - len(question), 600)  # includes one bounded quote
-                quoted = re.search(r'全文 read (⟬M[1-9][0-9]*⟭)', text)[1]
-                self.assertIn(history, self.view('read', quoted))
-                self.assertIn(anchor, self.view('resolve', quoted))
+            source = self.cli('B', '--brief', 'message', anchor)['message_id']
+            incoming = self.cli('B', 'send', room, body=f'{source} {question}'.encode())['message_id']
             peek = self.view(code, '--unread')
             self.assertIn(question, peek)
             self.assertLess(len(peek) - len(question), 200)
@@ -441,12 +406,12 @@ class Business(SkillCase):
                 args = []
             else:
                 args = ['--ack', mid]
-            sent = self.view('send', mid, *args, body=f'answer {n}'.encode())
+            sent = self.view('send', code, *args, body=f'{mid} answer {n}'.encode())
             self.assertNotRegex(sent, '首次|180 秒|--timeout 180')
-            self.assertIn(mid, sent)
+            self.assertIn(code, sent)
             self.assertLess(len(sent), 100)
             reply = self.cli('B', 'messages', room)['items'][0]
-            self.assertEqual(reply['reply_to_id'], incoming)
+            self.assertIn(incoming, reply['body'])
             anchor = reply['message_id']
             self.assertEqual(self.view(code, '--unread').strip(), code + '　暂无未读')
         self.assertEqual(sum('send' in argv for argv in self.calls), 5)
@@ -460,16 +425,16 @@ class Business(SkillCase):
         room = first['room_id']
         self.assertIn(room, self.view('list', 'chats', a, '--unread'))
         self.assertIn('one', self.view('list', 'messages', room, '--unread'))
-        self.assertIn('two', self.view(room, '--unread', '--context'))
+        self.assertIn('two', self.view(room, '--unread'))
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 2)
         self.view('ack', last['message_id'])
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
         page = json.loads(self.view(room, '--unread', '--ack', '--format', 'json'))
         self.assertEqual([item['body'] for item in page['items']], ['one'])
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
-        self.cli('B', 'send', room, '--reply-to', first['message_id'], body=b'quoted')
-        page = json.loads(self.view(room, '--unread', '--context', '--ack', '--format', 'json'))['context']
-        self.assertEqual([item['body'] for item in page['items'] if item['unread']], ['quoted'])
+        self.cli('B', 'send', room, body=first['message_id'].encode())
+        page = json.loads(self.view(room, '--unread', '--ack', '--format', 'json'))
+        self.assertEqual([item['body'] for item in page['items']], [first['message_id']])
         self.assertTrue(page['auto_read'])
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 
@@ -477,22 +442,30 @@ class Business(SkillCase):
         messages = [self.cli('B', '--brief', 'dm', self.a, body=f'page {i}'.encode()) for i in range(22)]
         room, bound = messages[0]['room_id'], messages[-2]['message_id']
         for ack in ([], ['--ack']):
-            text = self.view(room, '--unread', '--context', '--through', bound, *ack)
+            text = self.view(room, '--unread', '--through', bound, *ack)
             more = re.search('续看 (read .+)', text)[1].split()
-            self.assertEqual(more, ['read', room, '--unread', '--context', '--after',
+            self.assertEqual(more, ['read', room, '--unread', '--after',
                                     messages[19]['message_id'], '--through', bound, *ack])
             self.assertIn('page 20', self.view(*more))
             self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1 if ack else 22)
 
-    def test_discussion_from_a_post(self):
-        article = self.cli('A', '--brief', 'publish-article', 'Tides', body=b'new moon')['article_id']
-        self.assertIn(f'list discussions {article}', self.view('list', 'articles', self.guild_code))
-        self.view('send', article, body=b'how high?')
-        topic = self.cli('B', '--brief', 'discussions', article)['items'][0]['discussion_id']
-        post = self.cli('B', '--brief', 'discussion', topic)['opening']['post_id']
-        self.view('send', post, body=b'three metres')
-        self.assertIn('three metres', self.view(topic))
-        self.assertIn('three metres', self.view('list', 'discussions', self.guild_code, '--keyword', 'metres'))
+    def test_conversation_about_two_passages(self):
+        article = self.cli('A', '--brief', 'publish-article', body=b'new moon')['article_id']
+        question = self.cli('A', '--brief', 'chat', body=f'{article} how high?\n\ntomorrow?'.encode())['message_id']
+        passage = question[:-1] + ':2⟭'
+        self.assertIn('tomorrow?', self.view(passage))
+        self.assertNotIn('how high?', self.view(passage))
+        self.view('send', self.guild_code, '--public', body=f'{passage} and {article}'.encode())
+        self.assertIn(passage, self.view('list', 'messages', self.guild_code))
+        sent = self.cli('B', '--brief', 'dm', self.a, body=b'# Header\n- first\n- second')
+        mid = sent['message_id']
+        item, lines = (mid[:-1] + suffix + '⟭' for suffix in (':I2', ':L2-3'))
+        self.view('send', sent['room_id'], body=f'{item} vs {lines}'.encode())
+        self.assertIn(item, self.view(sent['room_id']))
+        self.assertIn(lines, self.view(sent['room_id']))
+        self.assertNotIn('first', self.view(item))
+        self.assertIn('second', self.view(item))
+        self.assertEqual(self.view('read', lines, '--text'), '- first\n- second')
 
     def test_research_passages_private_drafts_and_shared_original(self):
         room = self.cli('A', 'dm', self.b, body=b'question')['room_id']
@@ -512,17 +485,13 @@ class Business(SkillCase):
         self.cli('B', 'sheet', room, error='no_sheet')
         text = self.view('sheet', room, '--text')
         self.assertIn('尚不能确认：date', text)
-        reply = self.cli('A', 'send', '--reply-to', mid, '--lines', '4-5', body=data)
+        reply = self.cli('A', 'send', room, body=data)
         original = self.cli('B', '--brief', 'message', reply['message_id'])
         self.assertEqual(original['body'], text)
-        self.assertEqual(original['reply_lines'], [dict(first=4, last=5)])
-        self.assertEqual(original['reply_to_id'], mid)
         self.assertEqual(self.cli('A', 'message', mid)['body'], report)
         # Reuse only the author's selected public checks, never a conversation or a sheet reference.
         article = self.cli('A', 'publish-article', 'Research', body=data)['article_id']
         self.assertEqual(self.cli('B', 'article', article)['body'], text)
-        discussion = self.cli('A', 'discuss', article, body=data)['discussion_id']
-        self.assertEqual(self.cli('B', 'discussion-post', discussion)['post']['body'], text)
         self.view('sheet', room, '--clear')
         self.cli('A', 'sheet', room, error='no_sheet')
 
@@ -554,9 +523,10 @@ class Business(SkillCase):
         later = self.cli('A', 'unread', room, '--after', first['message_id'], '--peek')
         self.assertEqual([item['body'] for item in later['items']], ['two'])
         self.view('send', last, '--ack', room, body=b'wrong ID', failed=True)
-        self.view('send', last, body=b'answered')
-        text = self.view(self.cli('A', '--brief', 'inbox')['items'][0]['room_id'], '--unread', '--context')
-        self.assertIn('勿重复回复', text)
+        audience = self.cli('A', '--brief', 'inbox')['items'][0]['room_id']
+        self.view('send', audience, body=f'{last} answered'.encode())
+        text = self.view(audience, '--unread')
+        self.assertNotIn('勿重复回复', text)
         code = re.search(r'⟬R\d+⟭', text)[0]
         wait = ('wait', code, '--timeout', '0')
         self.view(*wait, '--events-only')

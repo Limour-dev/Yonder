@@ -1,7 +1,7 @@
 """Voluntary DM rounds and immutable letter annotations. No settlement or inbox writes."""
 import json
 
-from . import mailbox, originals, references
+from . import mailbox, originals
 from .store import Problem
 
 
@@ -104,25 +104,6 @@ def mutate(db, actor, action, data, event):
 
 
 
-def excerpts(db, room, items):
-    """One scan per visible source in this snapshot. No excerpts in headers or storage."""
-    groups = {}
-    for item in items:
-        if item.get('reply_lines'):
-            groups.setdefault(item['reply_to_id'], []).append(item)
-    for mid, replies in groups.items():
-        if not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, mid)).fetchone():
-            continue
-        wanted = {span['first'] for item in replies for span in item['reply_lines'][:20]}
-        found = {}
-        chunks = (raw.decode() for raw in originals.wire_blocks(db, mid))
-        for n, text in enumerate(originals.lines(chunks, preview=121 * references.MAX_WIDTH), 1):
-            if n in wanted:
-                found[n] = references.excerpt(text, 120)
-                if len(found) == len(wanted):
-                    break
-        for item in replies:
-            item['item_excerpts'] = [found[span['first']] for span in item['reply_lines'][:20]]
 
 
 def round_view(db, room, result):
@@ -130,60 +111,7 @@ def round_view(db, room, result):
     boundary = db.execute('''SELECT after_seq,seq FROM resolutions
                               WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
     if not boundary:  # The cached last letter expired before this retry receipt.
-        result.update(message_count=0, thread_ids=[])
+        result.update(message_count=0)
         return
     scope = (room, *boundary)
     result['message_count'], = db.execute('SELECT count(*) FROM letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()
-    roots = db.execute('''SELECT coalesce(d.thread_id,m.message_id) root FROM letters m
-                         LEFT JOIN letter_details d USING(message_id)
-                         WHERE m.room_id=? AND m.seq>? AND m.seq<=?
-                           AND (d.thread_id IS NULL OR EXISTS (SELECT 1 FROM letters WHERE message_id=d.thread_id))
-                         GROUP BY root ORDER BY max(m.seq) DESC LIMIT 6''', scope).fetchall()
-    result['thread_ids'] = [mid for mid, in roots[:5]]
-    if len(roots) > 5:
-        result['more_threads'] = True
-
-
-
-
-def root(db, message):
-    row = db.execute('SELECT thread_id FROM letter_details WHERE message_id=?', (message,)).fetchone()
-    return row[0] if row and row[0] else message
-
-
-# A room's readership never follows a space's membership. Only cite guild-wide objects here.
-GUILD_REFERENCE = {
-    'member_id': 'SELECT 1 FROM members WHERE id=?',
-    'article_id': 'SELECT 1 FROM articles WHERE article_id=?',
-    'issue_id': 'SELECT 1 FROM issues WHERE issue_id=? AND space_id IS NULL',
-    'promise_id': 'SELECT 1 FROM promises WHERE promise_id=? AND space_id IS NULL',
-    'clause_id': 'SELECT 1 FROM clauses WHERE clause_id=?',
-}
-
-
-def annotate(db, room, event, data):
-    header = {k: data[k] for k in mailbox.LETTER_FIELDS if k in data}
-    reply = data.get('reply_to_id')
-    if spans := header.get('reply_lines'):
-        last = max(span['last'] for span in spans)
-        count = 1
-        for block in originals.blocks(db, reply):
-            count += block.count('\n')
-            if count >= last:
-                break
-        if last > count:
-            raise Problem('invalid_fields', 'check line numbers on the original message')
-    for ref in header.get('references', ()):
-        key, target = next(iter(ref.items()))
-        if key == 'message_id':
-            visible = db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, target))
-        else:
-            visible = db.execute(GUILD_REFERENCE[key], (target,))
-        if not visible.fetchone():
-            raise Problem('invalid_reference', 'check reference visibility in this conversation')
-    if reply or header:
-        thread = root(db, reply) if reply else None
-        mailbox.annotate(db, event, thread, header)
-        if thread:
-            return dict(thread_id=thread)
-    return {}

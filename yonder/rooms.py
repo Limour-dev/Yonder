@@ -5,10 +5,8 @@ from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
 
 # Select the page and its references before spending any reply space on originals.
-MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.reply_to_id,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes,
-                           (SELECT header FROM letter_details WHERE message_id=m.message_id) header,
-                           (SELECT thread_id FROM letter_details WHERE message_id=m.message_id) thread_id'''
+MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,
+                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes'''
 MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
                    WHERE m.room_id=?'''
 MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
@@ -24,15 +22,11 @@ def message(db, row, *, details=False):
     item.update(mailbox.lifetime(db, item['message_id']))
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
-    if header := item.pop('header', None):
-        fields = json.loads(header)
-        item.update((k, fields[k]) for k in mailbox.LETTER_FIELDS if k in fields)
-        if details and 'annotation' in fields:
+    if details:
+        # Only individual reads need annotations from historical letters.
+        row = db.execute('SELECT header FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
+        if row and 'annotation' in (fields := json.loads(row[0])):
             item['annotation'] = fields['annotation']
-    if item.get('thread_id') is None:
-        item.pop('thread_id', None)
-    if item['reply_to_id'] is None:
-        del item['reply_to_id']
     return item
 
 
@@ -75,8 +69,6 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
-
-
 def find_message(db, room_id, message_id, now, *, where='', args=(), details=False):
     sql = MESSAGES + ' AND m.message_id=?' + where
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
@@ -85,21 +77,6 @@ def find_message(db, room_id, message_id, now, *, where='', args=(), details=Fal
     return message(db, row, details=details)
 
 
-def my_reply(db, actor, room, item):
-    row = db.execute('''SELECT message_id FROM letters WHERE room_id=? AND sender=? AND reply_to_id=?
-                        ORDER BY seq DESC LIMIT 1''', (room, actor, item['message_id'])).fetchone()
-    if row:
-        item['my_reply_id'] = row[0]
-
-
-def quoted_messages(db, room_id, now, items):
-    """Resolve one hop in the authorized room snapshot, once per missing original."""
-    targets = {item['reply_to_id'] for item in items if 'reply_to_id' in item}
-    targets.difference_update(item['message_id'] for item in items)
-    if not targets:
-        return []
-    sql = MESSAGES + ' AND m.message_id IN (' + ','.join('?' * len(targets)) + ') ORDER BY m.seq'
-    return [message(db, row) for row in db.execute(sql, (now, room_id, *targets))]
 
 
 def roster(db, room, now):

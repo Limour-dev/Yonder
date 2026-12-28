@@ -22,8 +22,8 @@ export async function shareLessons({click, check, evaluate, cli}) {
   const [, hours] = /北京时间比 UTC 快(\d+)小时/.exec(lesson.body);
   const answer = `02:00 UTC 对应北京时间 ${Number(hours) + 2}:00`;
   assert.equal(answer, '02:00 UTC 对应北京时间 10:00');
-  const example = cli(['publish-article', '换算示例', '--response-to', lesson.article_id], `例一\n\n${answer}`, 'D');
-  assert.equal(example.relations[0].source_article_id, lesson.article_id);
+  const example = cli(['publish-article', '换算示例'], `例一\n\n${answer}`, 'D');
+  assert.deepEqual(example.relations, []);
   for (const keyword of ['协调世界时', '已核对译名']) {
     assert.deepEqual(cli(['search', keyword], '', 'D').items, []);
   }
@@ -37,7 +37,8 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await click('#reader button:first-child');
   await check(`!q('articleTitle').value && !q('shareArticle').checked && q('articleBody').value === '⟬D${example.article_id}⟭'`);
   await click('#closeArticle');
-  await click('#reader .source a');
+  await evaluate(`q('articleId').value = '${lesson.article_id}'`);
+  await click('#findArticle button');
   await check(`q('reader').textContent.includes('<img src=x>') && !q('reader').querySelector('img')`);
   await click('#reader button:first-child');
   await check(`q('articleBody').value === '⟬D${example.article_id}⟭⟬D${lesson.article_id}⟭'`);
@@ -46,7 +47,7 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await check(`/撤下收据 [0-7][0-9a-f]{15}/.test(q('message').textContent)`);
   assert.deepEqual(cli(['search', '快8小时'], '', 'D').items, []);
   await click('#articles button');
-  await check(`q('reader').textContent.includes('来源已撤下')`);
+  await check(`!q('reader').querySelector('.source')`);
   await check(`!q('reader').textContent.includes('查看来源') && !q('reader').textContent.includes('快8小时')`);
 
 }

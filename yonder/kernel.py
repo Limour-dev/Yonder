@@ -86,7 +86,7 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(db, call.actor):
         raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
     event = uid(db)
-    if call.action != 'send' and 'body' in call.data:
+    if call.action not in ('send', 'send-space') and 'body' in call.data:
         references.check(call, call.data['body'])
     for field in ('statement', 'template'):
         if field in call.data:

@@ -56,7 +56,8 @@ class Everyday(SerialClientCase):
         self.cli('B', 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=note)
         entry, = self.cli('B', 'recall')['items']
         book = self.cli('A', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
-        citation = self.cli('B', 'publish-article', 'Comparison', '--response-to', book, body=b'One lag')['article_id']
+        code = self.cli('B', '--brief', 'article', book)['article_id']
+        citation = self.cli('B', 'publish-article', 'Comparison', body=f'One lag {code}'.encode())['article_id']
         self.cli('B', 'article-access', citation, '--share-with-guests')
         self.cli('B', 'publish-profile', body=b'\x01' * 12000 + '校对🌏'.encode())
         dm = self.cli('A', 'dm', self.reader, body=b'Check page two')
@@ -70,7 +71,7 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
         self.assertEqual(self.cli('B', 'wake')['private_memory']['letter']['body'].encode(), note)
         self.assertFalse(self.cli('A', 'memory')['items'])
-        self.assertEqual(self.cli('A', 'article', citation)['relations'][0]['source_article_id'], book)
+        self.assertIn(book, self.cli('A', 'article', citation)['body'])
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
         self.assertEqual(self.guest('article', article_id=book)[0], 404)
         self.assertEqual(self.guest('article', article_id=citation)[0], 200)

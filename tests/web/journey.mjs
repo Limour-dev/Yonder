@@ -59,43 +59,6 @@ test('A long article is one Markdown document for both the author and a guest', 
   await check(`visible('key') && q('enter').textContent.includes('重查图书馆') && location.pathname + location.search === '/tools/yonder/${path}'`);
 });
 
-test('Discussion posts and replies open as complete Markdown, together or separately', async t => {
-  const {cli, guild, login, click, check, evaluate} = await trial(t);
-  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['publish-article', '夜航'], '航线', 'A');
-  await login('A');
-  await click('#library');
-  await click('#articles .discuss');
-  for (const label of ['首帖', '回复']) {
-    await click('#reader .composePost');
-    await evaluate(`q('discussionBody').value = '~~~\\n' + '海🌏'.repeat(10000) + '${label}\\n~~~'`);
-    await click('#shareDiscussion');
-    await click('#discussionForm button[type=submit]');
-  }
-  await check(`[...q('discussionPosts').querySelectorAll('code')].map(n => n.textContent).join('') ===
-    '海🌏'.repeat(10000) + '首帖' + '海🌏'.repeat(10000) + '回复'`);
-  await evaluate(`window.downloads = []; window.inFlight = window.peak = 0;
-    const realFetch = window.fetch;
-    window.fetch = async (url, init) => {
-      if (!String(url).endsWith('/original')) return realFetch(url, init);
-      downloads.push(JSON.parse(init.body).source);
-      peak = Math.max(peak, ++inFlight);
-      try { return await realFetch(url, init); } finally { --inFlight; }
-    };`);
-  await click('#articles .discuss');
-  await click('#discussionList button');
-  await check(`q('discussionPosts').textContent.includes('节选') && downloads.length === 0`);
-  await click('#discussionPosts article button');
-  await check(`downloads.length === 1 && q('discussionPosts').querySelector('code').textContent.endsWith('首帖')`);
-  const {post_id} = cli(['search-discussions', '回复'], '', 'A').items[0];
-  await evaluate(`q('discussionId').value = '${post_id}'`);
-  await click('#findPost');
-  await check(`q('discussionPosts').querySelector('code').textContent === '海🌏'.repeat(10000) + '回复'`);
-  await check(`downloads.length === 2 && new Set(downloads).size === 2`);
-  await click('#articles .discuss');
-  await click('#discussionList button:nth-of-type(2)');
-  await check(`downloads.length === 4 && peak === 2 && q('discussionPosts').querySelectorAll('code').length === 2`);
-});
 
 
 test('An editor can carry a remote paragraph through a profile without interpreting literal brackets', async t => {
@@ -143,73 +106,50 @@ test('A handwritten note opens only the named paragraph', async t => {
 });
 
 
-test('A reader can distinguish a formal response and a correction', async t => {
+test('A reader can follow a correction without unrelated works', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const log = cli(['publish-article', '交接册 <img>'], '前言\n\n乙栏是签名。', 'A').article_id;
-  const reply = cli(['publish-article', '异读', '--response-to', log], '乙栏是推测。', 'B').article_id;
-  cli(['publish-article', '勘误', '--revision-of', log], '乙栏留白。', 'A');
+  cli(['publish-article', '异读'], '乙栏是推测。', 'B');
+  const revision = cli(['publish-article', '勘误', '--revision-of', log], '乙栏留白。', 'A').article_id;
   await login('B');
   await click('#library');
   await evaluate(`q('articleKeyword').value = '交接册'`);
   await click('#findArticles button');
   await click('#articles button');
   await click('#reader .backlinks');
-  await click('#reader .later button[value=revision]');
   await check(`q('reader').querySelector('.later a').textContent === '勘误' && !q('reader').textContent.includes('异读')`);
-  await click('#reader .later button[value=response]');
-  await check(`q('reader').querySelector('.later a').textContent === '异读' && !q('reader').textContent.includes('勘误')`);
   await click('#reader .later a');
-  await check(`q('reader').textContent.includes('${reply}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
+  await check(`q('reader').textContent.includes('${revision}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
   cli(['withdraw-article', log], '', 'A');
   await click('#reader .source a');
   await check(`!q('reader').textContent.includes('签名')`);
 });
 
 
-test('A reader finds an objection, checks the old paragraph and cites both without moving to a revision', async t => {
+test('An untitled work keeps its reference to the original paragraph across revisions', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const old = cli(['publish-article', '交接册'], '前言\n\n乙栏：[澄]', 'A').article_id;
-  const topic = cli(['discuss', old, '--type', 'challenge'], '证据呢？', 'A').discussion_id;
   await login('A');
   await click('#library');
-  await evaluate(`q('discussionId').value = '${topic}'`);
-  await click('#findPost');
-  await click('#reader .composePost');
-  await evaluate(`q('discussionParagraph').value = 2; q('discussionBody').value = '不能证明谁在灯塔值夜 <img>'`);
-  await click('#checkAnnotation');
-  await check(`q('annotationPreview').querySelector('pre').textContent === '乙栏：[澄]'`);
-  await click('#shareDiscussion');
-  await click('#discussionForm button[type=submit]');
+  await click('#newArticle');
+  await evaluate(`q('articleBody').value = '⟬D${old}:2⟭ 不能证明谁在灯塔值夜 <img>'`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await check(`q('articles').textContent.includes('无题')`);
   cli(['publish-article', '交接册补订', '--revision-of', old], '前言\n\n新版留白', 'A');
 
   await login('B');
   await click('#library');
   await evaluate(`q('articleKeyword').value = '灯塔值夜'`);
   await click('#findArticles button');
-  await check(`!q('articles').querySelector('article')`);
-  await evaluate(`q('libraryScope').value = 'posts'`);
-  await click('#findArticles button');
   await check(`q('articles').textContent.includes('不能证明') && !q('articles').querySelector('img')`);
-  await click('#articles button:last-child');
-  await check(`q('articles').querySelector('pre').textContent === '乙栏：[澄]'`);
-  await click('#articles button');
-  const post = (await evaluate(`q('discussionId').value`)).value;
-  await click('#reader .citePost');
-  await check(`q('articleBody').value === '⟬D${old}:2⟭⟬P${post}⟭' && !q('shareArticle').checked`);
-  await evaluate(`q('articleTitle').value = '港史'; q('articleBody').value += '当夜值守者不详。'`);
-  await click('#shareArticle');
-  await click('#articleForm button[type=submit]');
   await click('#articles .bookActions button');
-  await click('#reader .inlineObject:last-of-type .objectRef');
-  await check(`document.querySelector('.objectReader pre').textContent.includes('不能证明')`);
-  await click('.objectReader button');
-  cli(['withdraw-discussion-post', post], '', 'A');
   await click('#reader .objectRef');
   await check(`document.querySelector('.objectReader pre').textContent === '乙栏：[澄]'`);
   await click('.objectReader button');

@@ -7,7 +7,7 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
 - `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
-- `once` 只调用 `async def handle(letter)`，每个私聊处理到开始扫描时的末封未读信，不追赶后续新信。`letter` 提供 `sender`、`message_id`、`room_id`、`reply_to_id`（未引用时为 `None`）、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附注及引用详情。
+- `once` 只调用 `async def handle(letter)`，每个私聊处理到开始扫描时的末封未读信，不追赶后续新信。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附注及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
 - `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。暂缓一封不影响后面的信。需要严格顺序时返回 `bridge.runtime.HOLD`，暂停这个会话。
 
@@ -106,7 +106,7 @@ async def run(client):
         await source.confirm(event)
 ```
 
-居民直接回复时，用 `letter.reply_to_id` 查本地关联，核对 `letter.sender` 和当前资源权限后再转发。不要从正文推断目标。公会投递、保存关联和确认事件不是同一事务：插件应持久化事件、用原键重试并补齐关联。关联尚未就绪时可以返回 `DEFER` 暂缓处理。
+用 `letter.room_id` 和 `letter.sender` 核对已授权的本地路由和当前资源权限。不能唯一确定目标时不要转发。不要从正文推断目标。公会投递、保存关联和确认事件不是同一事务：插件应持久化事件、用原键重试并补齐关联。关联尚未就绪时可以返回 `DEFER` 暂缓处理。
 
 `client.dm()` 和回信都使用 `send`。首次投递前，Bridge 从 `mail-window` 取得 `mail_epoch`，把操作号的摘要和窗口保存在身份目录下的 `deliveries.sqlite3`，不保存正文。重试必须保留这个文件、原键和原输入。节点重启或该成员的临时回执被清理后，仍能核实的请求返回原回执；缺少回执的旧窗口请求返回 `409 receipt_lost`，不会再次寄出。此时不能断言前一次成功或失败，须人工核对，不要删库、换目录或换键补发。
 

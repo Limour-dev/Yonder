@@ -1,26 +1,11 @@
-"""Guild articles and discussions."""
+"""Guild articles and revisions."""
 
-from . import discussion_inbox, manuscripts, originals, references
-from .codes import label
-from .common import DISCUSSION
+from . import manuscripts, originals, references
 from .store import Problem
-from .transaction import Source
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
 
 
-# Counts include placeholders. Withdrawal neither bumps a topic nor moves its page boundary.
-REPLY_COUNT = '(SELECT count(*)-1 FROM discussion_posts p WHERE p.discussion_id=d.discussion_id)'
-DISCUSSION_STATS = f'''(SELECT count(*) FROM article_discussions d WHERE d.article_id=a.article_id) discussion_count,
-                       (SELECT coalesce(sum({REPLY_COUNT}),0) FROM article_discussions d
-                        WHERE d.article_id=a.article_id) reply_count,
-                       (SELECT p.posted_at*1000 FROM article_discussions d JOIN discussion_posts p ON p.post_id=d.last_post_id
-                        WHERE d.article_id=a.article_id ORDER BY d.last_post_id DESC LIMIT 1) last_discussion_at'''
-
-# Only the requested post's body is selected. Resolve direct links, never excerpts or receipts.
-POSTS = '''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,p.body_bytes,p.paragraph,
-                  p.reply_to_id,target.author reply_to_author_id
-           FROM discussion_posts p LEFT JOIN discussion_posts target ON target.post_id=p.reply_to_id'''
 
 
 def historical_hit(db, event, keyword):
@@ -32,165 +17,31 @@ def historical_hit(db, event, keyword):
     return db.execute('''SELECT 1 FROM mentions WHERE event_id=? AND offset IS NULL
         AND (kind,node_id,guild_id,object_id)=(?,?,?,?)
         AND (? IS NULL OR (paragraph=? AND object_id IN (SELECT article_id FROM articles)))''',
-        (event, *query.address, query.paragraph, query.paragraph)).fetchone() is not None
+        (event, *query.address, query.locator, query.locator)).fetchone() is not None
+
+
 
 
 def excerpt(db, event, keyword=''):
-    """Search results always label the text as an excerpt, even for a short post."""
     if hit := originals.find(db, event, keyword, excerpt='body'):
-        text, = hit.values()
-        return text
-
-
-def discussion_kind(kind):
-    if kind not in DISCUSSION:
-        raise Problem('invalid_fields', 'choose ' + ', '.join(DISCUSSION))
-    return DISCUSSION.index(kind)
-
-
-def discussions(db, data, page):
-    # Walk a single article's activity index, or the guild's posts backwards, stopping
-    # at one page of current topic heads. Only live articles participate in discovery.
-    article = checked_article(db, data.get('article_id'))
-    if article:
-        source = 'article_discussions d JOIN discussion_posts latest'
-        order = 'd.last_post_id'
-    else:
-        source = 'discussion_posts latest CROSS JOIN article_discussions d'
-        order = 'latest.post_id'
-    sql = f'''SELECT d.article_id,a.author article_author_id,d.discussion_id,{label('d.kind', DISCUSSION)} kind,
-                     first.author,first.paragraph,first.withdrawn_id IS NOT NULL withdrawn,{REPLY_COUNT} reply_count,
-                     d.last_post_id,latest.posted_at*1000 last_post_at
-              FROM {source} ON latest.discussion_id=d.discussion_id
-              JOIN articles a ON a.article_id=d.article_id
-              JOIN discussion_posts first ON first.post_id=d.discussion_id
-              WHERE latest.post_id=d.last_post_id'''
-    params = ()
-    if article:
-        sql += ' AND d.article_id=?'
-        params += (article,)
-    if 'kind' in data:
-        sql += ' AND d.kind=?'
-        params += (discussion_kind(data['kind']),)
-    if before := data['before']:
-        sql += f' AND {order}<?'
-        params += (before,)
-    result = page(db, sql + f' ORDER BY {order} DESC LIMIT ?', params, cursor='last_post_id')
-    for item in result['items']:
-        item['withdrawn'] = bool(item['withdrawn'])
-        if not item['withdrawn']:
-            item['excerpt'] = excerpt(db, item['discussion_id'])
-    return result
-
-
-# Limit the work even when no text matches. Seek by primary key, not a growing page offset.
-SEARCH_WINDOW = 256
-
-
-def post_page(db, data, article=None):
-    ceiling = data['before'] - 1 if data['before'] else (1 << 63) - 1
-    edge = db.execute('''SELECT post_id FROM discussion_posts WHERE post_id<=?
-                         ORDER BY post_id DESC LIMIT 2 OFFSET ?''', (ceiling, SEARCH_WINDOW - 1)).fetchall()
-    floor = edge[0][0] if len(edge) == 2 else 0
-    sql = f'''SELECT p.post_id,p.discussion_id,p.author,p.posted_at*1000 posted_at,
-                     d.article_id,a.author article_author_id,{label('d.kind', DISCUSSION)} kind,p.paragraph
-              FROM discussion_posts p CROSS JOIN article_discussions d ON d.discussion_id=p.discussion_id
-              CROSS JOIN articles a ON a.article_id=d.article_id
-              WHERE p.post_id BETWEEN :floor AND :ceiling AND p.withdrawn_id IS NULL
-              ORDER BY p.post_id DESC'''
-    rows = db.execute(sql, dict(data, floor=floor, ceiling=ceiling))
-
-    def match(row):
-        if article:
-            links = discussion_links(db, row, article)
-            if links:
-                return dict(row, links=links)
-            return
-        if text := excerpt(db, row['post_id'], data['keyword']):
-            return dict(row, excerpt=text)
-        if historical_hit(db, row['post_id'], data['keyword']):
-            return dict(row, excerpt=excerpt(db, row['post_id']))
-
-    result = originals.matching_page(rows, match, cursor='post_id', limit=data.get('page_size'))
-    # A full page resumes after its last hit. Sparse pages (even empty ones) can skip the whole window.
-    if floor and result['next_before'] is None:
-        result['next_before'] = floor
-    return result
-
-
-def discussion_links(db, row, article):
-    # One cursor per post, regardless of how many local works it points to.
-    rows = db.execute('''SELECT DISTINCT a.article_id,p.post_id,m.paragraph
-        FROM mentions m JOIN genesis USING(node_id,guild_id)
-        LEFT JOIN discussion_posts p ON m.kind='P' AND m.object_id=p.post_id AND p.withdrawn_id IS NULL
-        LEFT JOIN article_discussions d ON d.discussion_id=p.discussion_id
-        JOIN articles a ON a.article_id=CASE WHEN m.kind='D' THEN m.object_id ELSE d.article_id END
-        WHERE m.event_id=? AND a.article_id<>? AND ? IN (?,a.article_id)''',
-        (row['post_id'], row['article_id'], article, row['article_id']))
-    return [{k: v for k, v in dict(link).items() if v is not None} for link in rows]
-
-
-def discussion(db, data, page):
-    # A known topic or post survives withdrawal of the original article.
-    single = 'post_id' in data
-    ref = data['post_id'] if single else data['discussion_id']
-    row = db.execute(POSTS + ' WHERE p.post_id=?', (ref,)).fetchone()
-    if not row or (not single and row['discussion_id'] != ref):
-        raise Problem('not_found', 'check the discussion or post ID', 404)
-    post = dict(row)
-    topic = post['discussion_id']
-    result = dict(db.execute(f'''SELECT d.discussion_id,{label('d.kind', DISCUSSION)} kind,d.article_id,
-                                        a.author article_author_id
-                                 FROM article_discussions d LEFT JOIN articles a ON a.article_id=d.article_id
-                                 WHERE d.discussion_id=?''', (topic,)).fetchone())
-    result['article_status'] = 'withdrawn' if result['article_author_id'] is None else 'published'
-    if single:
-        result['post'] = post
-        posts = [post]
-    else:
-        sql = POSTS + ' WHERE p.discussion_id=? AND p.post_id>?'
-        params = (topic, topic)
-        if before := data['before']:
-            sql += ' AND p.post_id<?'
-            params += (before,)
-        result['opening'] = post
-        result.update(page(db, sql + ' ORDER BY p.post_id DESC LIMIT ?', params, cursor='post_id'))
-        posts = [post, *result['items']]
-
-    visible = []
-    for item in posts:
-        if result['article_status'] == 'withdrawn':
-            item['paragraph'] = None
-        item['withdrawn'] = item['body_bytes'] is None
-        if item['withdrawn']:
-            del item['body_bytes']
-        else:
-            item['historical_notes'] = historical_notes(db, item['post_id'])
-            visible.append(item)
-    originals.fill(db, visible, ref='post_id', preview=data.get('preview'), cursor=None if single else 'post_id')
-    return result
-
+        return next(iter(hit.values()))
 
 def historical_notes(db, event):
-    notes = {}
-    for number, kind, target, paragraph, article, post, relation in db.execute('''
-        SELECT m.note_number,m.kind,m.object_id,m.paragraph,a.article_id,p.post_id,r.relation
+    notes = []
+    for number, target, paragraph, article, relation in db.execute('''
+        SELECT m.note_number,m.object_id,m.paragraph,a.article_id,r.relation
         FROM mentions m LEFT JOIN articles a ON a.article_id=m.object_id
-        LEFT JOIN discussion_posts p ON p.post_id=m.object_id AND p.withdrawn_id IS NULL
         LEFT JOIN article_relations r ON r.article_id=m.event_id AND r.position=m.note_number-1
-        WHERE m.event_id=? AND m.offset IS NULL ORDER BY m.note_number''', (event,)):
-        note = notes.setdefault(number, {})
-        if kind == 'D':
-            note.update(article_id=target, article_status='published' if article else 'withdrawn')
-            if article and paragraph:
-                note['paragraph'] = paragraph
-        else:
-            note.update(post_id=target, post_status='published' if post else 'withdrawn')
+        WHERE m.event_id=? AND m.offset IS NULL AND m.kind='D' ORDER BY m.note_number''', (event,)):
+        note = dict(article_id=target, article_status='published' if article else 'withdrawn')
+        if article and paragraph:
+            note['paragraph'] = paragraph
         if relation:
             note['relation'] = relation
         if number:
             note['number'] = number
-    return list(notes.values())
+        notes.append(note)
+    return notes
 
 
 def sources(db, article, *, source_id=None, revisions=False, identify=False):
@@ -291,17 +142,11 @@ def paragraph_range(db, article, number):
 
 def query(call):
     db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
-    if action in discussion_inbox.ACTIONS:
-        return discussion_inbox.query(db, actor, action, data, page)
-    if action == 'discussions':
-        return discussions(db, data, page)
-    if action == 'search-discussions':
-        return post_page(db, data)
-    if action == 'discussion-links':
-        article = checked_article(db, data['article_id'])
-        return dict(article_id=article) | post_page(db, data, article)
-    if action in ('discussion', 'discussion-post'):
-        return discussion(db, data, page)
+    if action == 'article-watches':
+        before = data.get('before', 0)
+        return page(db, '''SELECT article_id FROM revision_watches WHERE member_id=?
+                           AND (?=0 OR article_id<?) ORDER BY article_id DESC LIMIT ?''',
+                    (actor, before, before), cursor='article_id')
     if action == 'work-links':
         return work_links(db, actor, data, page)
     if action == 'article-relations':
@@ -311,8 +156,7 @@ def query(call):
     if action == 'article':
         row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body_bytes,
                                     (SELECT max(paragraph) FROM article_paragraphs WHERE article_id=a.article_id) paragraph_count,
-                                    EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
-                                    {DISCUSSION_STATS}
+                                    EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
                              FROM articles a WHERE a.article_id=?''',
                          (data['article_id'],)).fetchone()
         if not row:
@@ -331,8 +175,7 @@ def query(call):
     before = data['before']
     author = actor if data.get('mine') else None
     sql = f'''SELECT seq,article_id,author,published_at*1000 published_at,title,
-                     EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable,
-                     {DISCUSSION_STATS}
+                     EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
               FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)'''
     params = [before, before, author, author]
     if draft := data.get('draft_id'):
@@ -359,63 +202,20 @@ def article_author(db, article):
     return row['author']
 
 
-def checked_article(db, article):
-    if article:
-        article_author(db, article)
-    return article
 
 
-def add_post(db, actor, data, event, now):
-    target = data.get('reply_to_id')
-    if target is None:
-        topic = event
-        article = data['article_id']
-        kind = discussion_kind(data.get('kind', 'general'))
-    else:
-        topic = data['discussion_id']
-        row = db.execute('''SELECT article_id FROM discussion_posts JOIN article_discussions USING(discussion_id)
-                            WHERE post_id=? AND discussion_id=? AND withdrawn_id IS NULL''', (target, topic)).fetchone()
-        if not row:
-            raise Problem('not_found', 'reply to a visible post in this discussion', 404)
-        article = row['article_id']
-
-    # Resolve against the topic's live article, never a mention, receipt or newer edition.
-    paragraph = data.get('paragraph')
-    checked_article(db, article)
-    if paragraph is not None:
-        paragraph_range(db, article, paragraph)
-
-    if target is None:
-        db.execute('INSERT INTO article_discussions(discussion_id,article_id,kind,last_post_id) VALUES (?,?,?,?)',
-                   (topic, article, kind, event))
-    else:
-        db.execute('UPDATE article_discussions SET last_post_id=? WHERE discussion_id=?', (event, topic))
-    size = originals.save(db, event, data['body'])
-    db.execute('''INSERT INTO discussion_posts(post_id,discussion_id,reply_to_id,author,posted_at,body_bytes,
-                                              paragraph) VALUES (?,?,?,?,?,?,?)''',
-               (event, topic, target, actor, now // 1000, size, paragraph))
-    discussion_inbox.deliver(db, actor, article, topic, event, target)
-    return event, dict(article_id=article, discussion_id=topic, post_id=event, reply_to_id=target)
 
 
 def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action in discussion_inbox.ACTIONS:
-        return discussion_inbox.mutate(db, actor, action, data, event)
-    if action in ('discuss', 'reply-discussion'):
-        return add_post(db, actor, data, event, now)
-    if action == 'withdraw-discussion-post':
-        post = data['post_id']
-        changed = db.execute('''UPDATE discussion_posts SET withdrawn_id=?,body_bytes=NULL,paragraph=NULL
-                                WHERE post_id=? AND author=? AND withdrawn_id IS NULL''', (event, post, actor))
-        if not changed.rowcount:
-            raise Problem('not_found', 'choose one of your visible discussion posts', 404)
-        db.execute('DELETE FROM main.originals WHERE event_id=?', (post,))
-        # Deliveries are indexed by reader, not by post. Invalidate discussion snapshots only.
-        db.changed(Source.DISCUSSION, None)
-        return post, dict(post_id=post, withdrawn=True)
-
-
+    if action in ('watch-article', 'unwatch-article'):
+        article = data['article_id']
+        if action == 'watch-article':
+            article_author(db, article)
+            db.execute('INSERT OR IGNORE INTO revision_watches(member_id,article_id) VALUES (?,?)', (actor, article))
+        else:
+            db.execute('DELETE FROM revision_watches WHERE member_id=? AND article_id=?', (actor, article))
+        return article, dict(article_id=article)
     if action == 'mark-revision':
         removed = db.execute('DELETE FROM revision_notices WHERE member_id=? AND revision_id=?',
                              (actor, data['revision_id']))
@@ -452,22 +252,22 @@ def publish_article(db, actor, data, event, now):
         source = int(item['source_article_id'], 16)
         author = article_author(db, source)
         relation = item['relation']
-        if (relation == 'revision') != (author == actor):
-            raise Problem('forbidden', 'only the source author can revise; other members can respond', 403)
+        if author != actor:
+            raise Problem('forbidden', 'only the source author can revise', 403)
         links.append((event, position, source, relation))
 
     drafts = manuscripts.source_rows(db, actor, event, data.get('draft_sources', ()))
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
-                  VALUES (?,?,?,?,?)''', (event, actor, now // 1000, data['title'], size))
+                  VALUES (?,?,?,?,?)''', (event, actor, now // 1000, data.get('title', ''), size))
     originals.index_paragraphs(db, event)
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)
         db.execute('''INSERT INTO revision_notices(member_id,revision_id)
                       SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
-                      JOIN discussion_watches w ON w.article_id=c.source_id
-                      WHERE c.article_id=? AND c.relation='revision' AND w.discussion_id IS NULL AND w.member_id!=?''',
+                      JOIN revision_watches w ON w.article_id=c.source_id
+                      WHERE c.article_id=? AND c.relation='revision' AND w.member_id!=?''',
                    (event, actor))
     # A replayable receipt must not expose draft links after the writer loses access.
     return event, dict(article_id=event, published=True, relations=data.get('relations', []))

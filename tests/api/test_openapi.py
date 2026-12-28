@@ -59,8 +59,7 @@ class Contract(unittest.TestCase):
             with self.assertRaises(ValidationError):
                 access.validate_python(dict(article_id=identifier, **change))
         send = request_model('send')
-        for target in ({'room_id': identifier}, {'reply_to_id': identifier}, {'member_id': identifier},
-                       {'room_id': identifier, 'reply_to_id': identifier}):
+        for target in ({'room_id': identifier}, {'member_id': identifier}):
             data = dict(body='text', mail_epoch='a' * 64, **target)
             self.assertEqual(send.validate_python(data), data)
         with self.assertRaises(ValidationError):
@@ -136,7 +135,7 @@ class Contract(unittest.TestCase):
                 desk.validate_python(data)
         positions = dict(baseline=['public'])
         poll = dict(timeout_seconds=1, sources=[dict(kind='public', after='start')])
-        delivery = dict(sources=[dict(kind='discussion', after=ref)])
+        delivery = dict(sources=[dict(kind='public', after=ref)])
         for action, data in [('positions', positions), ('wait', poll), ('snapshot', delivery), ('snapshot', delivery | context)]:
             self.assertEqual(request_model(action).validate_python(data), data)
         for action, data in [('positions', positions | poll), ('wait', poll | context), ('wait', {'timeout_seconds': 0}),
@@ -149,7 +148,7 @@ class Contract(unittest.TestCase):
         ref = '0000000000000001'
         reply = TypeAdapter(OPERATIONS['wait'].result)
         data = dict(node_id=ref, guild_id=ref, member_id=ref, currency='G', policy='test', status='changed')
-        events = [dict(kind='public', message_id=ref), dict(kind='discussion', post_id=ref),
+        events = [dict(kind='public', message_id=ref),
                   dict(kind='dm', room_id=ref, message_id=ref), dict(kind='space', space_id=ref, message_id=ref)]
         for event in events:
             event['position'] = dict(after=ref)
@@ -219,7 +218,7 @@ class Contract(unittest.TestCase):
 
         self.assertEqual(set(request_schema('post-issue')['required']), {'body', 'title'})
         for name, fields in [('history', {'payments', 'event_id'}), ('message', {'room_id', 'after_message_id'}),
-                             ('messages', {'quotes', 'headers_only'})]:
+                             ('messages', {'room_id', 'member_id'})]:
             forbidden = request_schema(name)['not']['anyOf']
             self.assertIn(fields, [set(pair['required']) for pair in forbidden])
 

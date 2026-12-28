@@ -11,10 +11,10 @@ class InvalidRequest(ValueError):
 
 
 TEXT = {
-    'chat', 'dm', 'send', 'publish-profile', 'publish-article', 'discuss', 'reply-discussion',
+    'chat', 'dm', 'send', 'publish-profile', 'publish-article',
     'open-poll', 'open-space-poll', 'send-space', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
-    'post-issue', 'edit-issue', 'comment-issue', 'fulfil-promise',
+    'post-issue', 'edit-issue', 'fulfil-promise',
 }
 
 
@@ -32,8 +32,8 @@ def retry_key(action, data, key):
 
 def needs_input(action, data):
     """Never read a body for a plain vote."""
-    if action == 'send' and not ('room_id' in data or 'reply_to_id' in data):
-        raise InvalidRequest('invalid_fields', '请指定会话或要回复的原信。')
+    if action == 'send' and 'room_id' not in data:
+        raise InvalidRequest('invalid_fields', '请指定会话。')
     if action == 'poll-vote':
         return data.pop('with_reason')
     return action in TEXT

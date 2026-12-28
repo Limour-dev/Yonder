@@ -38,8 +38,8 @@ ROLES = {
          'name successor invitee proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
-    'M': 'message thread my_reply unread recent sent confirmed replies_to other_after after_incoming after_message after next_after through room_tail', 'P': 'post',
-    'C': 'discussion', 'L': 'poll',
+    'M': 'message unread recent sent confirmed after_incoming after_message after next_after through room_tail',
+    'L': 'poll',
     'E': 'event note resolution record delivery completion', 'F': 'draft',
     'X': 'decision lease credential recovery invite report ruling delegation entry budget offer watch',
 }
@@ -48,14 +48,19 @@ KINDS = ''.join(ROLES)
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
-LOCATED = re.compile(r'⟬([DF])([1-9][0-9]{0,18}):(' + PARAGRAPH + r')⟭')
-STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + PARAGRAPH + ')')
+LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
+LOCATED = re.compile(r'⟬([DFM])([1-9][0-9]{0,18}):(' + LOCATOR + r')⟭')
+STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + LOCATOR + ')')
 
 
 def split_location(value):
     if match := LOCATED.fullmatch(value):
+        if not match[3].isdigit() and match[1] != 'M':
+            raise UnknownReference
         return f'⟬{match[1]}{match[2]}⟭', ':' + match[3]
-    if (match := STABLE_LOCATION.fullmatch(value)) and match[1] in 'DF':
+    if (match := STABLE_LOCATION.fullmatch(value)) and match[1] in 'DFM':
+        if not match[5].isdigit() and match[1] != 'M':
+            raise UnknownReference
         return value.rsplit(':', 1)[0], ':' + match[5]
     return value, ''
 

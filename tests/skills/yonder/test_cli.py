@@ -87,7 +87,7 @@ class TwoClients(SerialClientCase):
         self.assertIsNone(self.cli('A', 'messages', '--with', peer)['room'])
         first = self.cli('A', 'dm', peer, '--retry', 'ask', body=b'interested?')
         room = first['room_id']
-        args = ('send', '--reply-to', first['message_id'], '--retry', 'answer')
+        args = ('send', room, '--retry', 'answer')
         answer = self.cli('B', *args, body=b'yes')
         group = self.cli('A', 'group', 'team', peer, ids['C'], '--retry', 'team')['room_id']
         self.cli('A', 'send', group, '--retry', 'plan', body=b'plan')
@@ -96,8 +96,8 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
         self.assertEqual(self.cli('B', *args, body=b'yes'), answer)
         reply, = self.cli('A', 'unread', room)['items']
-        self.assertEqual(reply['reply_to_id'], first['message_id'])
-        read = ('message', reply['reply_to_id'])
+        self.assertNotIn('reply_to_id', reply)
+        read = ('message', first['message_id'])
         self.cli('C', *read, error='not_found')
         self.assertEqual(self.cli('B', *read)['body'], 'interested?')
         self.cli('C', 'messages', room, error='not_found')
@@ -116,7 +116,7 @@ class TwoClients(SerialClientCase):
         accept = ('decide-space', offer['offer_id'], 'accept', '--retry', 'yes')
         receipt = self.cli('C', *accept)
         message = self.cli('C', 'send-space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
-        self.cli('B', 'send-space', ref, '--version', '2', '--reply-to', message, '--retry', 'reply', body=b'thanks')
+        self.cli('B', 'send-space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
         poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
                         '--duration-seconds', '300', '--retry', 'start', body=b'chapter one')['poll_id']
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--retry', 'yes', body=b'why')
@@ -129,7 +129,7 @@ class TwoClients(SerialClientCase):
         result = self.cli('B', 'poll', poll)
         self.assertEqual(result['outcome'], 'cancelled')
         self.assertFalse(result['votes'])
-        self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['reply_to_id'], message)
+        self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['body'], 'thanks')
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
 
@@ -198,10 +198,10 @@ class TwoClients(SerialClientCase):
         code = self.cli('C', '--brief', 'article', article)['article_id']
         record = self.cli('C', 'publish-article', 'clock', body=b'heading\n\n02:00 UTC')['article_id']
         record_code = self.cli('C', '--brief', 'article', record)['article_id']
-        args = ('publish-article', 'example', '--response-to', code, '--retry', 'apply')
+        args = ('publish-article', '--retry', 'apply')
         body2 = f'02:00 UTC = 10:00 Beijing {record_code[:-1]}:2⟭{code[:-1]}:1⟭'.encode()
         follow = self.cli('C', *args, body=body2)
-        self.assertEqual(self.cli('A', 'article-relations', article)['items'][0]['article_id'], follow['article_id'])
+        self.assertFalse(self.cli('A', 'article-relations', article)['items'])
         self.cli('B', 'withdraw-article', article, '--retry', 'remove')
         self.assertEqual(receipt, self.cli('B', *publish, body=body))
         self.assertEqual(follow, self.cli('C', *args, body=body2))
@@ -210,60 +210,9 @@ class TwoClients(SerialClientCase):
         page = self.cli('A', 'article', follow['article_id'])
         self.assertIn(record + ':2}', page['body'])
         self.assertIn(article + ':1}', page['body'])
-        self.assertEqual(page['relations'][0]['source_status'], 'withdrawn')
+        self.assertFalse(page['relations'])
+        self.assertEqual(page['title'], '')
 
-    def test_long_discussion_survives_article_but_not_post_withdrawal(self):
-        self.join_members('B')
-        book = self.cli('A', 'publish-article', '夜航', '--retry', 'book', body=b'one\n\ntwo')['article_id']
-        source = self.cli('B', 'publish-article', '图例', '--retry', 'map', body=b'map')['article_id']
-        prefix = '"' * (65536 - 2)
-        opening = prefix + '🌏方位\r\n'
-        reply = prefix + 'NORTH%_🐟\r\n'
-        topic = self.cli('B', 'discuss', book, '--paragraph', '2', '--retry', 'open', body=opening.encode())['discussion_id']
-        code = self.cli('A', '--brief', 'article', source)['article_id']
-        reply += code[:-1] + ':3⟭' + self.cli('A', '--brief', 'discussion-post', topic)['post']['post_id']
-        args = ('reply-discussion', topic, topic, '--retry', 'answer')
-        receipt = self.cli('A', *args, body=reply.encode())
-        post = receipt['post_id']
-        self.assertEqual(self.cli('A', *args, body=reply.encode()), receipt)
-        link, = self.cli('B', 'discussion-links', source)['items']
-        self.assertEqual(link['post_id'], post)
-        hit, = self.cli('A', 'search-discussions', '🌏方位')['items']
-        self.assertEqual((hit['post_id'], hit['article_id'], hit['paragraph']), (topic, book, 2))
-        hit, = self.cli('B', '--brief', 'search-discussions', 'north%_🐟')['items']
-        self.assertIn('NORTH%_🐟', hit['excerpt'])
-        self.assertNotIn('paragraph', hit)  # Brief omits missing annotations; replies don't inherit one.
-        brief = self.cli('B', '--brief', 'discussion', hit['discussion_id'])
-        self.assertIn('body_preview', brief['opening'])
-        self.assertEqual(brief['items'][0]['post_id'], hit['post_id'])
-        read = self.cli('B', 'discussion-post', hit['post_id'])['post']
-        self.assertEqual(read['body'].split('\0')[0], prefix + 'NORTH%_🐟\r\n')
-        self.assertIn(source + ':3}', read['body'])
-        self.assertIn(topic + '}', read['body'])
-        full = self.cli('A', 'discussion', topic)
-        self.assertEqual(full['items'], [read])
-        self.assertEqual((full['opening']['body'], full['opening']['paragraph']), (opening, 2))
-        notice, = self.cli('B', 'discussion-unread', topic)['items']
-        self.assertEqual(notice['post_id'], post)
-
-        member = Member.load(self.root / 'A/member.key')
-        query = dict(post_id=topic)
-        _, page = request(self.port, member, 'discussion-post', query, '')
-        download = dict(query=query, source=page['post']['body']['source'])
-        self.cli('A', 'withdraw-discussion-post', topic, '--retry', 'other', error='not_found')
-        self.cli('A', 'withdraw-article', book, '--retry', 'gone')
-        self.assertFalse(self.cli('A', 'search-discussions', '🌏方位')['items'])
-        self.assertFalse(self.cli('B', 'discussion-links', source)['items'])
-        self.assertEqual(request(self.port, member, 'download-discussion-post', download, ''), (200, opening.encode()))
-        self.cli('B', 'reply-discussion', topic, post, '--retry', 'late', body=b'late', error='not_found')
-        self.cli('B', 'withdraw-discussion-post', topic, '--retry', 'gone')
-        self.assertEqual(request(self.port, member, 'download-discussion-post', download, '')[0], 404)
-        archived = self.cli('A', 'discussion', topic)
-        self.assertTrue(archived['opening']['withdrawn'])
-        self.assertNotIn('body', archived['opening'])
-        self.assertEqual(archived['items'], [read])
-        self.cli('B', 'mark-discussion', topic, post, '--retry', 'seen')
-        self.assertFalse(self.cli('B', 'discussion-unread', topic)['items'])
 
 
     def test_only_explicit_originals_cross_the_wire(self):
@@ -278,8 +227,6 @@ class TwoClients(SerialClientCase):
             messages.append(self.cli('B', 'dm', me, body=raw))
             self.cli('A', 'send-space', space, '--version', '1', body=raw)
         room = messages[0]['room_id']
-        topic = self.cli('A', 'discuss', books[0], body=texts[0])['discussion_id']
-        self.cli('A', 'reply-discussion', topic, topic, body=texts[1])
         self.cli('B', 'publish-profile', body=texts[0])
         self.cli('A', 'report', self.cli('B', 'me')['member_id'], body=texts[1])
         issue = self.cli('A', 'post-issue', 'long', body=texts[0])['issue_id']
@@ -310,21 +257,18 @@ class TwoClients(SerialClientCase):
             self.assertEqual(len(page['items']), 2)
             self.assertTrue(all('body_preview' in row and 'body' not in row for row in page['items']))
         self.assertIn('body_preview', read('reports')['items'][0])
-        self.assertIn('body_preview', read('discussion', topic)['opening'])
-        self.assertIn('excerpt', read('discussions')['items'][0])
         self.assertIn('preview', read('drafts', space)['items'][0])
         self.assertEqual(read('issue', issue, downloads=1)['body'].encode(), texts[0])
         needle = '🌏needle'
         for page, key in [(read('messages', room, '--keyword', needle), 'body_preview'),
                           (read('search', needle), 'excerpt'), (read('drafts', '--keyword', needle), 'excerpt'),
-                          (read('search-discussions', needle), 'excerpt'), (read('people', needle), 'bio_preview')]:
+                          (read('people', needle), 'bio_preview')]:
             self.assertTrue(page['items'])
             for item in page['items']:
                 self.assertIn('字🌏needle左右', item[key])
         for action, ref in [('message', messages[0]['message_id']), ('article', books[0]), ('draft', drafts[0])]:
             self.assertEqual(read(action, ref, downloads=1)['body'].encode(), texts[0])
         self.assertEqual(read('draft', drafts[1], '--text', downloads=1), texts[1])
-        self.assertEqual(read('discussion-post', topic, downloads=1)['post']['body'].encode(), texts[0])
         for view in ('--full', '--detail'):
             record = read('promise', promise, view=view, downloads=1)
             self.assertEqual(record['delivery'].encode(), texts[1])

@@ -149,8 +149,6 @@ def spaces(action, r):
             yield passage(item, 'body')
             if 'body_preview' in item:
                 yield f"  全文 yonder {item['message_id']}"
-            if item.get('reply_to_id'):
-                yield f"  原话 {item['reply_to_id']}"
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
         if action in ('offer-space', 'use-backup'):

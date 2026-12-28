@@ -114,12 +114,11 @@ def mutate(call, event):
     if data['version'] != space['version']:
         raise Problem(*CHANGED)
     if action == 'send-space':
-        reply = data.get('reply_to_id')
-        if reply:
-            locate(db, space, reply)
+        from . import references
+        references.check(call, data['body'], space=space)
         size = originals.save(db, event, data['body'])
-        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes,reply_to_id)
-                      VALUES (?,?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, size, reply))
+        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes)
+                      VALUES (?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, size))
         db.changed(Source.SPACE, ref)
         return ref, dict(space_id=ref, message_id=event, version=space['version'])
     managing = actor == space['maintainer_id']
@@ -192,17 +191,14 @@ def locate(db, space, message_id):
 
 
 def discussion(db, space, data, page):
-    # A newcomer may see a fresh reply without learning even the ID of its parent.
-    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes,p.message_id AS reply_to_id
-             FROM space_messages m LEFT JOIN space_messages p
-             ON p.message_id=m.reply_to_id AND p.space_id=m.space_id AND p.version>=?
+    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes FROM space_messages m
              WHERE m.space_id=? AND m.version>=?'''
     floor = space['joined_version']
-    params = (floor, space['space_id'], floor)
+    params = (space['space_id'], floor)
     if 'message_id' in data:
         position = locate(db, space, data['message_id'])
         row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return originals.detail(db, dict(row), space=True)
+        return originals.message_detail(db, dict(row), data, space=True)
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])

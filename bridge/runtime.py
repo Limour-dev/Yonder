@@ -49,9 +49,6 @@ class Letter:
     def message_id(self):
         return self.message['message_id']
 
-    @property
-    def reply_to_id(self):
-        return self.message.get('reply_to_id')
 
     async def perform(self, name, execute, *, reconcile=None):
         """Run a named effect at most once per original letter and replay its JSON receipt."""
@@ -78,7 +75,7 @@ class Letter:
         if not isinstance(body, str) or not body.strip():
             raise ValueError('expected a nonempty reply')
         # Never advance the cursor separately from the send.
-        data = dict(reply_to_id=self.message_id, message_ids=[self.message_id], body=body, **fields)
+        data = dict(room_id=self.room_id, message_ids=[self.message_id], body=body, **fields)
         return await self._confirm('send', data, 'reply:' + self.message_id)
 
 

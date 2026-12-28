@@ -38,9 +38,8 @@
 #books .bookHit .quiet, #books .comments .quiet, #books .commentActions button {
   background: transparent; border-color: transparent; padding: 4px 0; border-radius: 4px; color: #c5c7d5; font-size: 14px;
 }
-#books .bookHit .quiet:first-child, #books .commentActions .composePost,
-#books .commentActions > button:first-child, #books .comments .discuss { color: var(--accent); font-weight: 650; }
-#books :is(.bookHit, .commentActions, .comments) button:hover { text-decoration: underline; text-underline-offset: 4px; color: var(--accent); }
+#books .bookHit .quiet:first-child { color: var(--accent); font-weight: 650; }
+#books .bookHit button:hover { text-decoration: underline; text-underline-offset: 4px; color: var(--accent); }
 #books .paper { padding-block: clamp(22px, 4vw, 44px); gap: 12px; }
 .paper > a { font-size: 14px; justify-self: start; }
 .paper > [data-article] > strong { display: block; font-size: clamp(24px, 3vw, 34px); margin: 6px 0 14px; }
@@ -50,66 +49,12 @@
   padding: 28px 0; margin: 20px 0 4px;
 }
 
-/* One opening post per thread. Replies stay one level deep even on a phone. */
-.comments { padding: 22px var(--gutter); min-width: 0; scroll-margin-top: 12px; }
-.commentsHead h3 { font-size: 21px; margin: 0; }
-.commentsHead > :first-child { margin-right: 4px; }
-.commentsHead > :is(strong, small) { margin-right: auto; }
-.comments > .composePost {
-  width: 100%; margin: 18px 0 6px; background: var(--wash); border: 1px solid var(--line);
-  text-align: start; padding: 14px 18px; color: var(--muted); font-weight: 400;
-}
-.comments > .composePost:hover { border-color: var(--accent); }
-.comments > .composePost:has(+ #discussionForm) { display: none; }
-.commentThread { margin-top: 14px; border-top: 1px solid var(--line); padding: 22px 0 6px; }
-.unreadComments > :is(.row, .comment) { border-top: 1px solid var(--line); padding-block: 16px; }
-.unreadComments > .row .tag { margin-right: auto; }
-.unreadComments { margin-top: 16px; }
-.comment { min-width: 0; padding-left: 56px; }
-.comment.panel { padding: 20px 20px 20px 76px; }
-.commentMeta { position: relative; font-size: 14px; gap: 4px 8px; }
-.commentMeta .avatar { width: 42px; height: 42px; position: absolute; left: -56px; top: 0; }
-.authorBadge { color: #fff; background: var(--primary); font-weight: 600; }
-.commentMeta small { margin-left: auto; }
-.comment > small { display: block; margin: 6px 0; }
-.replyTo { color: var(--accent); }
-.comment > p, .comment > .articleBody { padding: 0; color: #e2e3eb; background: none; font-size: 16px; margin: 8px 0; line-height: 1.75; border-radius: 0; }
-.comment > p { white-space: pre-wrap; unicode-bidi: plaintext; }
-#books .commentActions { gap: 4px 18px; }
-.postDetails summary, .replies > summary { font-size: 14px; padding-block: 4px; }
-.postDetails summary { color: var(--muted); }
-.postDetails[open] { flex-basis: 100%; }
-.postDetails small { display: block; }
-.postDetails button { margin-right: 14px; }
-#books .postDetails .withdrawPost { color: #ffa3ae; }
-.replies { background: var(--side); margin: 12px 0 0 56px; border-radius: 12px; padding: 8px 18px; }
-.replies .comment { padding: 12px 0 10px 40px; }
-.replies .comment + .comment { border-top: 1px solid var(--line); }
-.replies .avatar { left: -40px; width: 30px; height: 30px; font-size: 13px; }
-.replies .comment > .articleBody { font-size: 15px; }
-#books .commentThread > .commentActions { margin: 8px 0 0 56px; }
-#discussionForm { background: var(--wash); margin: 12px 0; padding: 16px; scroll-margin-block: 16px; }
-#discussionForm small, #discussionForm label { margin: 6px 0; font-size: 13px; }
-#discussionForm .row { justify-content: flex-start; gap: 2px 14px; margin-bottom: 8px; }
-#discussionForm .row label { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-#discussionForm .row :is(input, select) { margin: 0; width: auto; padding: 5px; font-size: 14px; }
-#discussionForm .row input { width: 5em; }
-#discussionForm button { margin: 6px 0 0; padding: 7px 12px; font-size: 14px; }
-#books #discussionForm button[type=submit]:hover { color: white; }
 @media (max-width: 660px) {
   #books { --gutter: 16px; }
   .libraryHead { background-size: auto 70%, cover; background-position: right -38px bottom, center; }
   #articleKeyword { flex-basis: 100%; }
   #libraryScope { flex: 1; }
   #books .bookActions { gap: 4px 8px; }
-  .comment.panel, .comment, .replies .comment { padding-inline: 0; }
-  .comment.panel { padding: 16px; }
-  .commentMeta, .replies .commentMeta { padding-left: 42px; min-height: 34px; }
-  .commentMeta .avatar { left: 0; width: 34px; height: 34px; font-size: 14px; }
-  .commentMeta small { flex-basis: 100%; }
-  .replies { margin-left: 0; padding-inline: 12px; border-left: 3px solid var(--accent); }
-  #books .commentThread > .commentActions { margin-left: 0; }
-  #discussionForm { padding: 10px; }
 }
 @media (max-width: 420px) {
   .libraryHead { background-size: 0, cover; }

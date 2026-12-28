@@ -341,7 +341,7 @@ class Writes(SkillCase):
         self.cli('A', 'draft-access', source, '--continue', self.b)
         code = self.cli('B', '--brief', 'draft', source)['draft_id']
         self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'The empty line', '--from-draft', f'{code[:-1]}:2⟭',
-                   '--response-to', old, '--from-draft', code, body=b'unresolved')
+                   '--from-draft', code, body=b'unresolved')
         self.stop()
         self.start(self.guild, '--resume-timers')
         reader = self.cli('A', '--brief', 'draft', source)['draft_id']
@@ -354,7 +354,7 @@ class Writes(SkillCase):
         self.assertIn('[?]', self.skill('B', code[:-1] + ':2⟭'))
         page = self.cli('A', 'article-relations', ref)
         self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
-        self.assertEqual(page['relations'][0]['source_article_id'], old)
+        self.assertFalse(page['relations'])
         # A different loopback port does not change this guild's addresses.
         self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
         links = self.skill('B', 'list', 'work-links', self.a)
@@ -370,15 +370,13 @@ class Writes(SkillCase):
         log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
         code = self.cli('B', '--brief', 'article', book)['article_id']
         receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading',
-                             '--revision-of', log, '--response-to', code, body=b'compare')
+                             '--revision-of', log, body=f'compare {code}'.encode())
         self.assertIn('修订', receipt)
-        self.assertIn(code, receipt)
-        findings = self.skill('A', 'list', 'article-relations', book)
-        self.assertIn('A new reading', findings)
-        self.assertIn('回应 · 来源', findings)
+        self.assertNotIn('A new reading', self.skill('A', 'list', 'article-relations', book))
         guide, = self.cli('A', 'search', 'A new reading')['items']
         read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
-        self.assertLess(read.index('Log'), read.index('Watch'))
+        self.assertIn('Log', read)
+        self.assertIn('compare ⟬D', read)
         self.assertIn('A new reading', self.skill('A', 'list', 'article-relations', log, '--relation', 'revision'))
         self.assertNotIn('A new reading', self.skill('A', 'list', 'article-relations', book, '--relation', 'revision'))
 

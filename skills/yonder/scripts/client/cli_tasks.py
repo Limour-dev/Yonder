@@ -21,8 +21,6 @@ def discovery(commands, *, skill=False):
     command('edit-issue', 'issue_id', 'revision_id', 'title', help='replace your notice; body on stdin')
     for action in ('close-issue', 'reopen-issue'):
         command(action, 'issue_id')
-    comment = command('comment-issue', 'issue_id', help='share a note on stdin')
-    object_arg(comment, 'article_id', skill=skill)
     command('clause', 'clause_id')
     create = command('create-clause', 'title', 'template')
     create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))

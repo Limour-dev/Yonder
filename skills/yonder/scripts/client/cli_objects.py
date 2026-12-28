@@ -3,7 +3,7 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_pages, cli_writes, guilds, text_refs
+from . import brief, cli_pages, cli_writes, desk, guilds, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
 from .secret_files import read_input
@@ -11,20 +11,18 @@ from .secret_files import read_input
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
 read ref; send member_id/room_id/public body; gift member_id amount_g;
-publish article title body (guild only). Independent, not atomic. Partial failure:
+publish article [title] body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'gift': {'member_id', 'amount_g'}, 'publish': {'object', 'title', 'body'}}
 READERS = {
     'G': ('lobby', None), 'E': ('history', 'event_id'), 'X': ('budget', 'budget_id'),
     'M': ('message', 'message_id'),
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
-    'S': ('space', 'space_id'), 'P': ('discussion-post', 'post_id'), 'C': ('discussion', 'discussion_id'),
+    'S': ('space', 'space_id'),
     'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
-# A letter can cite public originals and a message from this same conversation.
-LETTER_REFS = {kind: READERS[kind][1] for kind in 'UDIVH'} | {'M': 'message_id'}
 
 
 def parse(raw):
@@ -50,6 +48,8 @@ def parse(raw):
                     item['action'] = 'dm'
                 continue
             fields = FIELDS.get(item['action'])
+            if item['action'] == 'publish' and 'title' not in item:
+                fields = fields - {'title'}
             if not fields or item.keys() != fields | {'action'}:
                 raise ValueError
             if any(type(item[k]) is not (int if k == 'amount_g' else str) for k in fields):
@@ -64,7 +64,7 @@ def parse(raw):
         raise InvalidRequest('invalid_batch', 'check UTF-8 JSON and fields; nothing sent') from None
 
 
-PAGED = {'messages', 'discussion', 'history', 'budget'}
+PAGED = {'messages', 'history', 'budget'}
 # Only evidence from a structured reply, never from prose. Keep these hints
 # private to a membership; the shared address book knows nothing of its rooms.
 ROLES = {'invite_id': '请从 list invites 查请帖。', 'offer_id': '请从 list offers 或空间名单核对邀请。',
@@ -92,7 +92,7 @@ def observe(home, scope, action, result, after_output, view):
                     kind = brief.kind_of(key, action)
                     if kind in ('X', 'E') and (key in ROLES or key in ('event_id', 'budget_id')):
                         hints.add((cli_writes.index(scope, kind, value), key))
-                    elif valid_id(space) and key in ('message_id', 'reply_to_id') and kind == 'M':
+                    elif valid_id(space) and key == 'message_id' and kind == 'M':
                         hints.add((cli_writes.index(scope, kind, value), space))
 
     visit(result)
@@ -144,7 +144,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     kind, target = stable[0], args['object_id']
     action, field = READERS[kind]
     data = {field: target} if field else {}
-    if suffix:
+    if suffix and suffix[1:].isdigit():
         data['paragraph'] = int(suffix[1:])
     if kind in 'MEX':
         source = provenance(home, scope, kind, target)
@@ -163,6 +163,10 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         cli_pages.prepare(action, data, view, page)
     status, result = send(member, action, data, '')
     if status == 200:
+        if suffix.startswith(':L'):
+            desk.passage(result, suffix[2:], False)
+        elif suffix.startswith(':I'):
+            desk.indexed(result, suffix[2:])
         observe(home, scope, action, result, after_output, view)
         if page:
             page(brief.continuation(action, result))

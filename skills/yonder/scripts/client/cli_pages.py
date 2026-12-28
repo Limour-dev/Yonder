@@ -8,7 +8,7 @@ import json
 from .api_generated import PAGE_LIMIT
 from .brief import private_database
 from .cli_refs import INCOMING, TypedRefs, incoming, object_arg, promise_refs
-from .common import ARTICLE_RELATIONS, DISCUSSION, encode
+from .common import ARTICLE_RELATIONS, encode
 
 
 class NoNextPage(ValueError):
@@ -70,13 +70,13 @@ def page_limit(value):
 
 
 def prepare(action, data, view, page):
-    previews = ('messages', 'space-messages', 'discussion')
+    previews = ('messages', 'space-messages')
     if view == 'brief':
         previews += ('reports', 'restrictions')
     if view in ('brief', 'scene'):
         if action in previews and not data.get('headers_only'):
             data['preview'] = True
-        if page or action == 'discussion-unread':
+        if page:
             data.setdefault('page_size', data.get('sample', 5))
     if data.get('before') is None:
         data.pop('before', None)
@@ -89,11 +89,10 @@ def pages(commands, *, skill=False):
                               ('fund', 'public construction fund and project budgets'),
                               ('budget', 'project balance'),
                               ('issues', 'open notices in the hall or a space'),
-                              ('issue-comments', 'discussion and shared results'),
                               ('promises', 'signed declarations and guarantees'),
                               ('clauses', 'reusable forms'),
                               ('messages', 'public history, a room, or my DM with a member'),
-                              ('inbox', 'my DMs and groups with unread counts, plus separate discussion and revision counts'),
+                              ('inbox', 'my DMs and groups with unread counts, plus separate revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-offers', 'pending invitations or nominations for me'),
@@ -107,14 +106,9 @@ def pages(commands, *, skill=False):
                               ('records', 'mutually published collaboration summaries'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
-                              ('article-relations', 'formal revisions, responses and visible sources, newest first'),
+                              ('article-relations', 'formal revisions and visible sources, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
-                              ('discussions', 'recent topics on one or all published articles'),
-                              ('search-discussions', 'search opening posts and replies on published articles'),
-                              ('discussion-links', 'cross-article citations in discussions, both directions; follow next_before even on empty pages'),
-                              ('discussion', 'opening post and replies, newest replies first'),
-                              ('discussion-watches', 'my article and topic watches and author alert setting'),
-                              ('discussion-updates', 'my unread discussion notices grouped by topic, newest topic first'),
+                              ('article-watches', 'articles watched for revisions'),
                               ('invites', 'my issued invitations and their status'),
                               ('memory', 'my private entries')]:
         page = commands.add_parser(action, help=help_text)
@@ -128,8 +122,6 @@ def pages(commands, *, skill=False):
             if not skill:
                 page.add_argument('--space-id', default=argparse.SUPPRESS)
             page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS)
-        if action == 'issue-comments':
-            page.add_argument('issue_id')
         if action == 'promises':
             promise_refs(page, skill=skill)
             page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
@@ -149,26 +141,11 @@ def pages(commands, *, skill=False):
                               help='only pending proposals between you and this member')
         if action in ('cooperation', 'work-links', 'records'):
             page.add_argument('member_id')
-        if action in ('article-relations', 'discussion-links'):
+        if action == 'article-relations':
             page.add_argument('article_id')
         if action == 'article-relations':
             page.add_argument('--relation', choices=ARTICLE_RELATIONS, default=argparse.SUPPRESS,
                               help='only later works with this direct relation to the selected article')
-        if action == 'search-discussions':
-            if skill:
-                page.add_argument('--keyword', required=True)
-            else:
-                page.add_argument('keyword', help='literal substring; follow next_before even on empty pages')
-        if action == 'discussions':
-            if skill:
-                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'article_id'),
-                                  metavar='⟬G1⟭|⟬D5⟭', hint='请指定公会或文献。')
-            else:
-                page.add_argument('article_id', nargs='?', default=argparse.SUPPRESS)
-            page.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
-                              help='only topics with this author-selected label')
-        if action == 'discussion':
-            page.add_argument('discussion_id')
         if action == 'budget':
             page.add_argument('budget_id')
         if action == 'draft-grants':
@@ -201,21 +178,9 @@ def pages(commands, *, skill=False):
         if action == 'messages':
             page.add_argument('--from', dest='sender_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
                               help='only messages from this sender in the selected history')
-            page.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                              help='only direct replies in the selected history, including mine')
-            page.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
-                              help='direct replies citing any of these items on --reply-to, --thread or --answers-to-mine')
-            citation = page.add_mutually_exclusive_group()
-            citation.add_argument('--citing', dest='cited_message_id', default=argparse.SUPPRESS,
-                                  help='direct replies and explicit references to this message')
-            citation.add_argument('--citing-article', dest='cited_article_id', default=argparse.SUPPRESS,
-                                  help='references to this article within the selected conversation')
-            page.add_argument('--quotes', action='store_true', default=argparse.SUPPRESS,
-                              help='include directly quoted originals, even nonmatches; public, room or --with only, not headers')
             page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,
-                              help='list IDs, senders, times, labels and reply links without reading message bodies')
+                              help='list IDs, senders, times without reading message bodies')
             target = page.add_mutually_exclusive_group()
-            target.add_argument('--thread', dest='thread_id', default=argparse.SUPPRESS, help='all replies in this thread')
             if skill:
                 target.add_argument('targets', action=TypedRefs, nargs='?', default=argparse.SUPPRESS,
                                     metavar='⟬G1⟭|⟬R2⟭|⟬U1⟭', fields=('guild_id', 'room_id', 'member_id'),
@@ -226,9 +191,8 @@ def pages(commands, *, skill=False):
                                     help='my existing DM with this member ID; does not mark read')
             incoming(target)
             if skill:
-                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'thread_id', *INCOMING,
-                                     'reply_to_id', 'cited_message_id', 'cited_article_id')
-                page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。查原信的回复用 --reply-to ⟬M3⟭。'
+                page.scope_fields = ('guild_id', 'room_id', 'member_id', *INCOMING)
+                page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
             page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                               help='follow readable continuations and citations to published articles')

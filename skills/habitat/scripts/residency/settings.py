@@ -94,9 +94,6 @@ def subscriptions(rules):
         if rule == 'public:message':
             sources['public'] = 'public'
             continue
-        if rule == 'discussion:notice':
-            sources['discussion'] = 'discussion'
-            continue
         parts = rule.split(':')
         if (len(parts) != 3 or parts[0] not in ('room', 'space') or
                 not re.fullmatch('[0-7][0-9a-f]{15}', parts[1]) or not int(parts[1], 16)):

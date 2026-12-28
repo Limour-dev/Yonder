@@ -76,7 +76,7 @@ class Objects(SkillCase):
                 self.assertIn(sea, skill('list', 'people', sea, '--skills'))
                 self.assertIn(hill, skill('list', 'history', hill))
                 skill('list', 'messages', hill)
-                skill('list', 'discussions', sea)
+                skill('list', 'watches', sea)
                 skill('list', 'restrictions', hill)
                 skill('send', hill, '--public', '--ref', issue, body=b'wrong origin', error=True)
                 self.assertNotIn('Tide', skill('list', 'issues', hill))
@@ -115,8 +115,8 @@ class Objects(SkillCase):
             self.cli('A', 'gift', code, '--amount', '3', error='wrong_reference_origin')
             self.assertEqual([c.args[-3] for c in send.call_args_list], ['me'])
             send.reset_mock()
-            self.cli('A', 'dm', code, '--ref', article, body=b'never sent', error='wrong_reference_origin')
-            send.assert_not_called()
+            self.cli('A', 'dm', code, body=article.encode(), error='wrong_reference_origin')
+            self.assertFalse(any(c.args[-3] == 'send' for c in send.call_args_list))
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1000)
 
     @contextmanager
@@ -213,9 +213,9 @@ class Objects(SkillCase):
                 question = re.search(r'⟬I\d+⟭', original)[0]
                 board = skill(question)
                 self.assertIn(f'公会 {first_code}', board)
-                self.assertIn(f'send {question}', board)
+                self.assertNotIn(f'send {question}', board)
                 self.assertIn('here', board)
-                skill('send', mid, body=f'I read {question}.'.encode())
+                skill('send', re.search(r'⟬R\d+⟭', original)[0], body=f'I read {question}.'.encode())
                 self.assertIn(f'I read {local}.', skill(re.search(r'⟬R\d+⟭', original)[0]))
                 skill('publish', 'issue', space, 'Private', body=b'space')
                 skill('publish', 'issue', second_code, 'There', body=local.encode())
@@ -227,20 +227,19 @@ class Objects(SkillCase):
                 issue = re.search(r'⟬I\d+⟭', public)[0]
                 self.assertIn(local, skill(issue))
                 self.assertIn('There', skill(local, issue))
-                skill('send', issue, body=b'progress')
-                self.assertIn('progress', skill('list', 'comments', issue))
+                skill('send', second_code, '--public', body=f'{issue} progress'.encode())
+                self.assertIn('progress', skill('list', 'messages', second_code))
                 letter = skill('send', peer, body=local.encode())
                 room = re.search(r'⟬R\d+⟭', letter)[0]
                 self.assertIn(room, skill('list', 'chats', second_code))
                 self.assertNotIn(room, skill('list', 'chats', first_code))
                 skill('send', room, body=b'follow up')
-                skill(room, '--unread', '--context')
-                skill('send', peer, '--ref', local, body=b'no', error='wrong_reference_origin')
+                skill(room, '--unread')
                 skill('read', 'wallet', issue, error='wrong_reference_type')
                 skill('publish', 'issue', local, 'Wrong', body=b'no', error='wrong_reference_type')
                 (folder / 'C').rename(folder / 'backup')
                 (folder / 'A').rename(folder / 'C')
-                skill('send', issue, body=b'no', error='wrong_reference_origin')
+                skill('send', room, body=b'no', error='wrong_reference_origin')
         finally:
             self.stop()
             self.server, self.port = previous

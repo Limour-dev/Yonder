@@ -22,9 +22,6 @@ def kind_of(key, action=None):
         return 'E'
     if key in ('clause_revision_id', 'derived_from'):
         return 'E'
-    if key == 'reply_to_id':
-        return 'P' if action in ('discussion', 'reply-discussion', 'discussion-post', 'search-discussions',
-                                 'discussion-links', 'discussion-unread') else 'M'
     field = key.removesuffix('_ids').removesuffix('_id')
     return TYPE.get(field, TYPE.get(field.rsplit('_', 1)[-1]))
 
@@ -108,9 +105,6 @@ class References:
         self.origin = origin
 
     def render(self, action, result, page=None, *, business=False):
-        if action in ('search-discussions', 'discussion-links'):
-            for item in result['items']:
-                item['is_opening'] = item['post_id'] == item['discussion_id']
         result = summary(action, result, business=business)
         if page:
             page(continuation(action, result))

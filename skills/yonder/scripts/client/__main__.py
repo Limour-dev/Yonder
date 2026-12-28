@@ -61,8 +61,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages', 'context',
-                 'chat', 'unread', 'read-chat', 'mark-discussion', 'mark-revision',
+    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
+                 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -150,14 +150,6 @@ def expand_fields(action, data, target):
             elif action == 'write-draft':
                 raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
             data.setdefault(field, []).append(source)
-    for code in data.pop('ref', ()):
-        kind = code[1:2] if code.startswith('⟬') else code[:1]
-        field = cli_objects.LETTER_REFS.get(kind)
-        if not field:
-            raise brief.WrongType
-        ref = {field: code}
-        target.expand(ref, action)
-        data.setdefault('references', []).append(ref)
     if 'keyword' in data:
         data['keyword'] = text_refs.expand(data['keyword'])
     literal = data.pop('literal', False)
@@ -197,14 +189,19 @@ def execute(data, output, roll):
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     target = brief.Target()
-    if action in ('article', 'draft', 'messages'):
-        field = 'cited_article_id' if action == 'messages' else action + '_id'
+    if action in ('article', 'draft', 'message', 'space-message'):
+        field = 'message_id' if action == 'space-message' else action + '_id'
         if field in data:
             data[field], suffix = text_refs.split_location(data[field])
             if suffix:
                 if 'paragraph' in data:
                     raise cli_request.InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')
-                data['cited_paragraph' if action == 'messages' else 'paragraph'] = int(suffix[1:])
+                if suffix.startswith((':L', ':I')):
+                    if any(data.get(k) for k in ('lines', 'outline', 'items')):
+                        raise cli_request.InvalidRequest('invalid_reference', '请只选一处。')
+                    data['lines' if suffix[1] == 'L' else 'items'] = suffix[2:]
+                else:
+                    data['paragraph'] = int(suffix[1:])
     guilds.destination(target, data)
     cli_tasks.prepare(action, data)
     target.expand(data, action)
@@ -314,8 +311,6 @@ def execute(data, output, roll):
         if business and action == 'me':
             return cli_credentials.membership(result, refs, account=account)
         # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
-        if business and action == 'issue-comments':
-            result['issue_id'] = data['issue_id']
         if business and action == 'issues' and data.get('space_id'):
             result['space_id'] = data['space_id']
         cli_objects.observe(home, scope, action, result, after_output, view)
@@ -421,11 +416,6 @@ def perform(action, data, key, literal, session, output, page):
         if status != 200:
             return status, original
         data['room_id'] = original['room_id']
-    if action == 'reply-discussion' and 'discussion_id' not in data:
-        status, original = send(member, 'discussion-post', dict(post_id=data['reply_to_id']), '')
-        if status != 200:
-            return status, original
-        data['discussion_id'] = original['discussion_id']
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
@@ -455,7 +445,7 @@ def perform(action, data, key, literal, session, output, page):
         for field, (_, relation) in INCOMING.items():
             if field in data:
                 data.update(after_message_id=data.pop(field), relation=relation)
-    if action == 'message':
+    if action in ('message', 'space-message'):
         outline = data.pop('outline', False)
         index_message = data.pop('index_message', False)
         selected = data.pop('items', None)
@@ -472,20 +462,6 @@ def perform(action, data, key, literal, session, output, page):
             if text_output is not None:
                 return export_text(result, text_output)
             return status, result
-    if 'reply_items' in data:
-        anchor = data.get('reply_to_id') or data.get('thread_id') or (data.get('after_message_id') if data.get('relation') == 'direct' else None)
-        if not anchor:
-            return 400, dict(error='invalid_items', hint='使用 --items 时，请指定要引用的原信。')
-        numbers = desk.ordinals(data.pop('reply_items'))
-        status, original = send(member, 'message', dict(message_id=anchor), '')
-        if status != 200:
-            return status, original
-        data['reply_lines'] = desk.item_ranges(original['body'], numbers)
-    elif lines is not None:
-        if not data.get('reply_to_id'):
-            return 400, dict(error='invalid_lines', hint='使用 --lines 回复时，请先指定原信，再给出行号范围。')
-        first, last = desk.bounds(lines)
-        data['reply_lines'] = [dict(first=first, last=last)]
     if 'accepts_follow_up' in data:
         data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
     if action == 'publish-profile':
@@ -526,11 +502,11 @@ def perform(action, data, key, literal, session, output, page):
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
         return status, result
-    if action in ('unread', 'context'):
-        peek = data.pop('peek', action == 'context')
+    if action == 'unread':
+        peek = data.pop('peek', False)
         status, result = send(member, action, data, key)
         if status == 200 and not peek:
-            mail = result['context'] if action == 'context' else result
+            mail = result
             cli_writes.mark_after_output(send, member, data['room_id'], mail, after_output)
             if compact or business:
                 mail['auto_read'] = True
@@ -687,7 +663,7 @@ def command(scene, parser_class, resources, binding):
             sys.stderr.buffer.write(encode(cli_writes.ReadMarkError.result) + b'\n')
             return 1
         except OSError:
-            error = wait_client.CACHE_ERROR if action in ('wake', 'context', 'wait') else cli_writes.CACHE_ERROR
+            error = wait_client.CACHE_ERROR if action in ('wake', 'wait') else cli_writes.CACHE_ERROR
             sys.stderr.buffer.write(encode(error) + b'\n')
             return 1
     return int(status != 200)

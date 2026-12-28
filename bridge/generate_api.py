@@ -14,7 +14,7 @@ INPUTS = {
     'pending-mail': {'kind'},
     'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
-    'send': {'mail_epoch', 'reply_to_id', 'message_ids', 'body'},
+    'send': {'mail_epoch', 'room_id', 'message_ids', 'body'},
     'read-chat': {'room_id', 'message_ids'},
     'mail-window': set(),
     'wait': {'sources', 'timeout_seconds'},
@@ -82,7 +82,7 @@ def check_responses(spec, responses, publish):
     require('unread', responses['unread'], 'next_after_id')
     require('send', responses['send'], 'retention', 'expires_at')
     message = items('unread')
-    require('unread', message, 'sender', 'message_id', 'reply_to_id', 'retention', 'expires_at')
+    require('unread', message, 'sender', 'message_id', 'retention', 'expires_at')
     original('unread', message, 'body')
     require('wait', responses['wait'], 'status', 'events')
     events = responses['wait']['events']['items']

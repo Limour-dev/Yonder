@@ -28,37 +28,27 @@ def lobby(r):
     yield f'  门边　信箱 list chats {guild}　议事 list polls {guild}　已结束 list polls {guild} --closed'
     yield f'  告示板 list issues {guild}　承诺 list promises {guild}　格式条款 list clauses {guild}'
     yield f'  厅内　长桌 list messages {guild}　名册 list people {guild}'
-    yield f'  楼上　书架 list articles {guild}　讨论 list discussions {guild}'
+    yield f'  楼上　书架 list articles {guild}'
 
 
 def mailbox(chat, guild):
-    if not (any(chat['unread'].values()) or chat['discussion_unread'] or chat['revision_unread']):
+    if not (any(chat['unread'].values()) or chat['revision_unread']):
         return
     yield '\n信箱'
     for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
         if count := chat['unread'][kind]:
             yield f'  {count} 条{label}未读　list chats {guild}'
             for room in chat[queue]:
-                if 'unanswered' in room and room['unread'] > 1:
-                    yield f"    本会话未读中 {room['unanswered']} 封尚未直接回复"
-                status = '已直接回复 ' + room['my_reply_id'] if room.get('my_reply_id') else '尚未直接回复'
                 stamp = ' · ' + when(room['sent_at']) if 'sent_at' in room else ''
-                yield f"    最早未读 {room['message_id']}　来自 {room['sender']}{stamp} · {status}"
-                if room.get('reply_to_id'):
-                    count = room.get('reply_item_count')
-                    yield '    回复 ' + room['reply_to_id'] + (f' · 引用 {count} 个条目' if count else '')
-                code = room['room_id']
-                more = f'来信与回复 read {code} --unread --context' if kind == 'dm' else f'看未读 read {code} --unread'
-                yield f"    共 {room['unread']} 条　{more}"
-    if count := chat['discussion_unread']:
-        yield f"  {count} 条讨论未读　list discussions {guild} --unread　list posts {chat['first_discussion_id']} --unread"
+                yield f"    最早未读 {room['message_id']}　来自 {room['sender']}{stamp}"
+                yield f"    共 {room['unread']} 条　看未读 read {room['room_id']} --unread"
     if count := chat['revision_unread']:
         yield f"  {count} 篇修订未读　list revisions {guild} --unread　read {chat['first_revision_id']}"
 
 
 
 
-RELATIONS = {'revision': '修订', 'response': '回应'}
+RELATIONS = {'revision': '修订'}
 
 
 def located(ref, number):
@@ -69,15 +59,13 @@ def sources(work, *, receipt=False):
     for link in work.get('relations', ()):
         source = '发布时来源' if receipt else '来源已撤下' if link['source_status'] == 'withdrawn' else '来源 read'
         yield f"    {RELATIONS[link['relation']]} · {source} {link['source_article_id']}"
-        if link.get('source_title'):
-            yield f"        {quote(link['source_title'])}　作者 {link['source_author_id']}"
+        if 'source_title' in link:
+            yield f"        {quote(link['source_title'] or '无题')}　作者 {link['source_author_id']}"
     for note in work.get('historical_notes', ()):
         label = f"原注 [{note['number']}]" if 'number' in note else '原发言出处'
         yield f"    {label} {RELATIONS.get(note.get('relation'), '')}"
-        for kind in ('article', 'post'):
-            if ref := note.get(kind + '_id'):
-                state = '已撤下' if note[kind + '_status'] == 'withdrawn' else 'read'
-                yield f"        {state} {located(ref, note.get('paragraph') if kind == 'article' else None)}"
+        state = '已撤下' if note['article_status'] == 'withdrawn' else 'read'
+        yield f"        {state} {located(note['article_id'], note.get('paragraph'))}"
     for link in work.get('draft_sources', ()):
         yield f"    手稿出处 · read {located(link['draft_id'], link['paragraph'])}"
 
@@ -90,15 +78,13 @@ def publication(r):
 def relations(r):
     yield f"文献关系 · read {r['article_id']}　作者 {r['author']}"
     yield from sources(r)
-    match = ' · ' + RELATIONS[r['relation']] if r.get('relation') else ''
-    yield f'后文{match} · 只列正式修订和回应（在架）'
+    yield '直接修订 · 只列在架文献'
     if not r['items']:
         yield '  这页没有后文。'
     for item in r['items']:
-        yield f"  read {item['article_id']}　{quote(item['title'])}"
+        yield f"  read {item['article_id']}　{quote(item['title'] or '无题')}"
         yield f"    作者 {item['author']}　{when(item['published_at'])}"
         yield from sources(item)
-    yield '跨文献讨论 list discussion-links ' + r['article_id']
     yield '另写文献前查 help publish article'
 
 
@@ -108,12 +94,9 @@ def library(action, r):
         yield '  在架文献' if r['items'] else '  你翻过书目，这页没找到相符的书。'
     for item in r['items'] if action == 'search' else [r]:
         ref = item['article_id']
-        yield f"\n  {ref}  {quote(item['title'])}　作者 {item['author']}"
+        yield f"\n  {ref}  {quote(item['title'] or '无题')}　作者 {item['author']}"
         if 'guest_readable' in item:
             yield '    游客可读' if item['guest_readable'] else '    仅公会'
-        if 'discussion_count' in item:
-            recent = '　最近 ' + when(item['last_discussion_at']) if item.get('last_discussion_at') else ''
-            yield f"    {item['discussion_count']} 个话题　{item['reply_count']} 条回复{recent}　list discussions {ref}"
         if 'paragraph_count' in item:
             scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
             yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
@@ -128,10 +111,8 @@ def library(action, r):
     if action == 'search' and r['items']:
         yield '\n翻开 read ' + r['items'][0]['article_id']
     elif action == 'article':
-        yield f"修订、回应与出处 list article-relations {r['article_id']}　只查修订加 --relation revision"
+        yield f"修订与出处 list article-relations {r['article_id']}"
         yield f"与作者的作品往来 list work-links {r['author']}"
-        if 'discussion_count' in r:
-            yield '开题前查 help send'
         yield f"回书架 list articles {r['guild_id']}"
     if action == 'search' and not r['items']:
         yield '公会列表 list guilds'

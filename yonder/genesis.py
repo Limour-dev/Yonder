@@ -14,7 +14,7 @@ from .store import (ASSET_LIMIT_G, DAILY_G, DB_NAME, GIFT_THRESHOLD_G, ISSUANCE,
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'budgets', 'invites', 'reports', 'rulings', 'issue_notes',
+    for table in ('genesis', 'outages', 'budgets', 'invites', 'reports', 'rulings',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):

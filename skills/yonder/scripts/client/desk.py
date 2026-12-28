@@ -33,7 +33,7 @@ def ordinals(value):
 
 
 def item_lines(parts):
-    """Local Markdown navigation. Only LF positions travel to the guild."""
+    """Number list items and table rows together, skipping fenced examples."""
     fence = ''
     table = previous = False
     for n, line in enumerate(parts, 1):
@@ -50,13 +50,6 @@ def item_lines(parts):
             yield n
         table = pipe and (previous if divider else table)
         previous = pipe and not divider
-
-
-def item_ranges(body, numbers):
-    lines = list(item_lines(body.split('\n')))
-    if max(numbers) > len(lines):
-        raise InvalidRequest('invalid_items', f'原件共 {len(lines)} 项')
-    return [dict(first=lines[n-1], last=lines[n-1]) for n in numbers]
 
 
 def indexed(result, selected):

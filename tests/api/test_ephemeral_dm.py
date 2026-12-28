@@ -72,7 +72,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             resumed = self.live(self.b, 'wait', timeout_seconds=0, sources=[dict(
                 kind=kind, room_id=first['room_id'], after=first['message_id'])])
             self.assertEqual(resumed['events'][0]['message_id'], second['message_id'])
-        for action in ('context', 'unread'):
+        for action in ('unread',):
             page = self.live(self.b, action, room_id=first['room_id'], after_id=first['message_id'])
             page = page.get('context', page)
             self.assertEqual([m['message_id'] for m in page['items']], [second['message_id']])
@@ -117,7 +117,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page['next_after_id'], first['message_id'])
         self.assertEqual(page['through_id'], bound)
         await self.write(self.a, 'send', 'three', **room, body='later')
-        for op in ('unread', 'context'):
+        for op in ('unread',):
             result = self.live(self.b, op, **room, after_id=page['next_after_id'], through_id=bound)
             view = result.get('context', result)
             self.assertEqual([i['message_id'] for i in view['items']], [bound])
@@ -132,18 +132,18 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         before = self.counts()
         sent = await self.write(self.a, 'send', room_id=room, body='question')
         mid = sent['message_id']
-        reply = dict(body='result', reply_to_id=mid, message_ids=[old['message_id'], mid])
+        reply = dict(body='result', room_id=room, message_ids=[old['message_id'], mid])
         with self.assertRaisesRegex(Problem, 'unread_changed'):
             await self.write(self.b, 'send', **(reply | dict(message_ids=[self.peer])))
         answer = await self.write(self.b, 'send', **reply)
-        self.assertEqual(set(answer), set(sent) | {'thread_id', 'reply_to_id', 'read_seq'})
+        self.assertEqual(set(answer), set(sent) | {'read_seq'})
         self.assertEqual(answer, await self.write(self.b, 'send', **reply))
         with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
             await self.write(self.b, 'send', **(reply | dict(body='changed')))
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
         self.assertEqual(self.live(self.a, 'lobby')['chat']['unread']['dm'], 1)
-        items = self.live(self.a, 'context', room_id=room)['context']['items']
-        self.assertEqual([v['body'] for v in items], ['question', 'result'])
+        items = self.live(self.a, 'unread', room_id=room)['items']
+        self.assertEqual([v['body'] for v in items], ['result'])
         await self.write(self.a, 'read-chat', room_id=room, message_ids=[answer['message_id']])
         self.assertEqual(self.counts(), before)
         await self.writer.dispatch(self.writer.discard)
@@ -220,8 +220,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.b, 'hide-profile')
         self.assertEqual(self.read(self.b, 'me')['dm_retention'], 'temporary')
         await self.write(self.b, 'set-dm-retention', 'opt-out', dm_retention='persistent')
-        reply = await self.write(self.b, 'send', reply_to_id=last['message_id'], body='answer')
-        self.assertEqual(reply['reply_to_id'], last['message_id'])
+        ref = '\0{M:%s:%s:%s}' % (last['node_id'], last['guild_id'], last['message_id'])
+        reply = await self.write(self.b, 'send', room_id=last['room_id'], body=ref)
+        self.assertEqual(reply['retention'], 'temporary')
         await self.write(self.b, 'withdraw-message', message_id=reply['message_id'])
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
         await self.write(self.a, 'send', 'persistent', room_id=room, body='permanent')

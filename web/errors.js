@@ -22,16 +22,10 @@ export function explain(action, data, key, result, {sourceMissing}) {
   if (action === 'confirm-delivery' && error === 'state_changed')
     throw Error('交付、确认或期限已变化。请重新核对承诺和账本。');
   if (error === 'not_found') {
-    if (['profile', 'article', 'article-relations', 'discussions'].includes(action)) return null;
+    if (['profile', 'article', 'article-relations'].includes(action)) return null;
     if (action === 'draft' || action === 'drafts') throw Error('手稿不存在或当前不可见。');
     if (/issue|promise|delivery|clause/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
-    if (action.includes('discuss')) {
-      if (action === 'mark-discussion') throw Error('该发言已不在未读中，请刷新本话题未读，核对其他端已确认的位置。');
-      if (action === 'withdraw-discussion-post') throw Error('请核对发言是否仍可见且由本人发布。');
-      if (key) throw Error('未发布。请刷新核对原文和回复对象是否仍可见。');
-      throw Error('未找到话题或发言，请核对本公会的编号和查询类型。');
-    }
-    if (action === 'message' || data.reply_to_id) throw Error('本会话中找不到原消息，请核对会话和消息编号。');
+    if (action === 'message') throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     if (['publish-article', 'withdraw-article', 'article-access'].includes(action)) {
       if (data.article_id) sourceMissing(data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');

@@ -98,9 +98,9 @@ class Calculator(ClientCase):
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 3})
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 0})
         manifest, result = self.cli('A', 'unread', invoke['room_id'])['items']
-        self.assertEqual(manifest['reply_to_id'], describe['message_id'])
+        self.assertNotIn('reply_to_id', manifest)
         self.assertIn('math.add', json.loads(manifest['body'])['operations'])
-        self.assertEqual(result['reply_to_id'], invoke['message_id'])
+        self.assertNotIn('reply_to_id', result)
         self.assertEqual(json.loads(result['body']), {'protocol': 'facility/1', 'action': 'result',
                                                      'request_id': '加法', 'output': 32})
         delivery = await client.dm(first.sender, 'done', key='job:' + first.message_id)

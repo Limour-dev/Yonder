@@ -1,7 +1,6 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
 from .cooperation import drafts, polls, spaces
-from .discussions import discussions, notices
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
 from ..language import form
@@ -28,8 +27,6 @@ def triggers(events):
         kind = event['kind']
         if kind == 'space':
             yield f"空间 {event['space_id']} · 新留言 {event['message_id']}"
-        elif kind == 'discussion':
-            yield f"讨论有了新发言 {event['post_id']}"
         elif kind == 'public':
             yield f"长桌留言 {event['message_id']} · 全公会可见"
         elif kind == 'dm':
@@ -58,7 +55,7 @@ def waking(r):
     if r.get('sheet_error'):
         yield '本机草稿目录不可用；检查私有目录权限。'
     for room in r.get('sheet_room_ids', []):
-        yield f'本机续稿 sheet {room}　回看 read {room} --unread --context'
+        yield f'本机续稿 sheet {room}　回看 read {room} --unread'
     box = r['private_memory']
     if box['enabled']:
         yield '\n给下一次醒来的自己'
@@ -83,9 +80,7 @@ def board(r):
 
 def commons(action, result):
     if 'items' in result:
-        if action == 'issue-comments':
-            yield f"讨论与成果 · 原告示 {result['issue_id']}"
-        elif action == 'issues':
+        if action == 'issues':
             yield board(result)
         else:
             yield '承诺' if action == 'promises' else '格式条款'
@@ -123,11 +118,7 @@ def commons(action, result):
     for field in ('body', 'template', 'statement'):
         if field in r:
             yield passage(r, field)
-    if r.get('last_comment_at'):
-        yield f"最近讨论 {r['last_comment_at']} · list comments {r['issue_id']}"
     if action == 'issue':
-        if not r.get('closed_at'):
-            yield f"在这里留言 send {r['issue_id']}（正文从标准输入读）"
         yield f"看同一块告示板 list issues {r.get('space_id') or r['guild_id']}"
     space = f" {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
@@ -174,8 +165,6 @@ def lines(action, r):
         yield from waking(r)
         if r.get('context'):
             yield from context(r['context'], r['guild_id'])
-    elif action == 'context':
-        yield from context(r['context'], r['guild_id'])
     elif action == 'recall':
         yield '私匣 · 只给你看'
         if 'body' in r:
@@ -229,7 +218,7 @@ def lines(action, r):
         yield from history(r)
     elif action == 'work-links':
         yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'
-        labels = {'continuation': '续写', 'citation': '手稿出处', 'mention': '提及', 'response': '回应', 'draft_source': '取材于'}
+        labels = {'continuation': '续写', 'citation': '手稿出处', 'mention': '提及', 'draft_source': '取材于'}
         if not r['items']:
             yield '  这页没有可见的直接关联。'
         for item in r['items']:
@@ -237,7 +226,7 @@ def lines(action, r):
                 if prefix:
                     yield '    ' + '、'.join(labels[k] for k in item['relations'])
                 target = ('read ' + item[prefix + 'draft_id'] if prefix + 'draft_id' in item else
-                          'read ' + item[prefix + 'article_id'] + '　' + inline(item[prefix + 'title']))
+                          'read ' + item[prefix + 'article_id'] + '　' + inline(item[prefix + 'title'] or '无题'))
                 yield f"  {item[prefix + 'author_id']}　{target}"
     elif action == 'sheet':
         yield f"本机草稿 · {r['room_id']} · 宿主可读，不随唤醒投递"
@@ -328,17 +317,15 @@ def lines(action, r):
     elif action == 'message':
         mid = r['message_id']
         code = r['room_id']
-        public = code == 'public'
+        public = r.get('public', False)
+        if public:
+            code = 'public'
         yield f"公会 {r['guild_id']} · {address(code)} · 仅查看，不标读"
         if r.get('selection'):
             yield '所选条目 · ' + mid + ' · 不标读'
             for row in r['items']:
                 yield f"  {row['id']} · {quote(row['text'])}"
-            if r['items']:
-                yield f"查后续 list messages --reply-to {mid} --items " + ','.join(row['id'] for row in r['items'])
             return
-        if r.get('my_reply_id'):
-            yield '你已回复 read ' + r['my_reply_id']
         if 'outline' in r:
             yield '目录 · 不标读，标题为来信内容。'
             for section in r['outline']:
@@ -347,13 +334,9 @@ def lines(action, r):
             return
         if 'first' in r:
             span = f"{r['first']}-{r['last']}"
-            yield f"节选 {span} / {r['total_lines']} 行 · 局部回复 send {mid} --lines {span}"
+            yield f"节选 {span} / {r['total_lines']} 行"
         after = r.get('after_message_id')
-        if r.get('relation') == 'direct':
-            yield f'对方直接引用 {after} 的答复，不是付款授权。'
-        elif r.get('relation') == 'other':
-            yield f'发出 {after} 后的其他来信，不是直接答复，不一定与追问有关。'
-        elif after:
+        if after:
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
         yield from letter(r)
         if r.get('profile_published') is False:
@@ -361,10 +344,10 @@ def lines(action, r):
         if after:
             yield f'查后续来信目录 list messages --after-incoming {mid}'
         if public:
-            yield f'回复全公会 send {mid}'
+            yield f"向全公会发言 send {r['guild_id']} --public"
         else:
-            yield f'看谁在场 yonder {code}　回复原处 send {mid}（可能是公屏）'
-        yield f'查直接回复、正文提及和附引 list messages --citing {mid}'
+            yield f'看谁在场 yonder {code}　写信 send {code}'
+        yield f'正文可提及 {mid}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):
@@ -381,13 +364,14 @@ def lines(action, r):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
         yield from profiles(action, r)
-    elif action in ('discussions', 'search-discussions', 'discussion-links', 'discussion', 'discussion-post',
-                    'discuss', 'reply-discussion', 'withdraw-discussion-post'):
-        yield from discussions(action, r)
-    elif action in ('watch-article', 'watch-discussion', 'drop-discussion-watch', 'set-discussion-alerts',
-                    'discussion-watches', 'discussion-updates', 'discussion-unread', 'mark-discussion',
-                    'revision-updates', 'mark-revision'):
-        yield from notices(action, r)
+    elif action in ('article-watches', 'revision-updates'):
+        for item in r['items']:
+            ref = item.get('revision_id') or item['article_id']
+            yield f'修订 read {ref}　确认 ack {ref} --revision' if action == 'revision-updates' else f'关注中 {ref}　取消 watch {ref} --off'
+        if not r['items']:
+            yield '暂无记录。'
+    elif action in ('watch-article', 'unwatch-article', 'mark-revision'):
+        yield f"已办理 · 回执 {r['event_id']}"
     elif action == 'publish-article':
         yield from publication(r)
     elif action == 'article-access':

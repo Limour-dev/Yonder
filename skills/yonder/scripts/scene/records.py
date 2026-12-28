@@ -50,7 +50,7 @@ def wallet(item):
 # Receipts and specialist ledgers keep their details, even for less common actions.
 OBJECT_CODES = {'message_id': '留言', 'article_id': '文献'}
 LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite': '邀请', 'message': '留言',
-          'room': '会话', 'reply_to': '回复留言', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
+          'room': '会话', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
           'published': '已公开', 'tags': '标签', 'language': '语言', 'read_seq': '已读至', 'amount': '金额',
           'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
           'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'budget': '预算',

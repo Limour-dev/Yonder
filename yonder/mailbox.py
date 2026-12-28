@@ -25,10 +25,9 @@ CREATE INDEX live.receipt_expiry ON receipts(expires_at);
 CREATE TABLE live.messages (
     room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
         ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    sender INTEGER, body_bytes INTEGER, sent_at INTEGER, reply_to_id INTEGER,
+    sender INTEGER, body_bytes INTEGER, sent_at INTEGER,
     PRIMARY KEY(room_id,seq)
 );
-CREATE INDEX live.replies ON messages(room_id,reply_to_id,seq);
 CREATE TABLE live.originals (
     event_id INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     offset INTEGER, content BLOB, PRIMARY KEY(event_id,offset)
@@ -37,10 +36,6 @@ CREATE TABLE live.read_marks (
     message_id INTEGER REFERENCES messages(message_id) ON DELETE CASCADE,
     member_id INTEGER, PRIMARY KEY(message_id,member_id)
 ) WITHOUT ROWID;
-CREATE TABLE live.letter_details (
-    message_id INTEGER PRIMARY KEY REFERENCES messages(message_id) ON DELETE CASCADE,
-    thread_id INTEGER, header TEXT
-);
 CREATE TABLE live.resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER, seq INTEGER, after_seq INTEGER NOT NULL CHECK (after_seq >= 0 AND after_seq < seq),
@@ -60,7 +55,6 @@ CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL S
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW originals AS SELECT * FROM main.originals UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
-CREATE TEMP VIEW letter_details AS SELECT * FROM main.letter_details UNION ALL SELECT * FROM live.letter_details;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
 );
@@ -119,27 +113,26 @@ def address(db, room, data, *, temporary=False):
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
         raise Problem('unavailable', 'temporary mail requires a running node', 503)
-    ids = [*data.get('message_ids', ()), data.get('reply_to_id'), data.get('resolve_through_id')]
-    ids.extend(ref['message_id'] for ref in data.get('references', ()) if 'message_id' in ref)
-    # A reply, reference or confirmation never promotes temporary mail to disk.
+    ids = [*data.get('message_ids', ()), data.get('resolve_through_id')]
     live = temporary or opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
                                       (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
     db.bind_mail('live' if live else 'main')
 
 
-def store(db, room, seq, event, actor, size, now, reply):
+def store(db, room, seq, event, actor, size, now):
     if db.schema == 'live':
         # A later temporary letter can disappear. Never resurrect the old closed round.
         retire(db, room, 'resolutions')
-    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?,?)',
-               (room, seq, event, actor, size, now, reply))
+    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?)',
+               (room, seq, event, actor, size, now))
     db.changed(Source.ROOM, room)
 
 
 def withdraw(db, room, message):
     inherit(db, message)
     if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (message,)).rowcount:
-        db.execute(f'DELETE FROM {db.schema}.letter_details WHERE message_id=?', (message,))
+        if db.schema == 'main':
+            db.execute('DELETE FROM letter_details WHERE message_id=?', (message,))
         db.changed(Source.ROOM, room)
         for reader, in db.execute('''SELECT p.member_id FROM participants p JOIN rooms r ON r.id=p.room_id
                                      WHERE r.kind=1 AND p.room_id=? AND p.member_id<>(
@@ -147,11 +140,6 @@ def withdraw(db, room, message):
             db.changed(Source.UNREAD, reader)
 
 
-LETTER_FIELDS = ('reply_lines', 'references')
-
-
-def annotate(db, event, thread, header):
-    db.execute(f'INSERT INTO {db.schema}.letter_details VALUES (?,?,?)', (event, thread, json.dumps(header)))
 
 
 def lifetime(db, event):
@@ -231,11 +219,7 @@ def private_upload(db, action, data):
         return False
     if 'member_id' in data or 'public' in data:
         return 'member_id' in data
-    if 'room_id' in data:
-        known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
-    else:
-        known = db.execute('''SELECT r.kind FROM messages m JOIN rooms r ON r.id=m.room_id
-                              WHERE m.message_id=?''', (int(data['reply_to_id'], 16),)).fetchone()
+    known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
     return not known or known[0] == 1
 
 

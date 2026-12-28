@@ -4,7 +4,6 @@ import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
 import {transfer} from './cards.js';
-import {citation} from './declarations.js';
 import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
@@ -19,7 +18,7 @@ function showUnread(count) {
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
 
 function chatLine(item, origin, room) {
-  const {sender, name, profile_published, sent_at, body, preview, truncated, message_id, reply_to_id} = item;
+  const {sender, name, profile_published, sent_at, body, preview, truncated, message_id} = item;
   const line = text('div', '', 'chatLine');
   const meta = text('div', '', 'messageMeta');
   const author = text('button', name, 'quiet author');
@@ -41,10 +40,6 @@ function chatLine(item, origin, room) {
   line.append(meta);
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
   line.append(content);
-  for (const ref of item.references ?? []) {
-    const link = citation(ref);
-    if (link) line.append(link);
-  }
   function passages(value) {
     if (!room || !value?.includes('\n')) return;
     const rows = value.split('\n');
@@ -64,13 +59,13 @@ function chatLine(item, origin, room) {
     range.placeholder = '起止行，例如 3-5';
     range.setAttribute('aria-label', '引用行号');
     const excerpt = text('p', '');
-    const cite = text('button', '回复这些行', 'quiet');
+    const cite = text('button', '提及这些行', 'quiet');
     cite.disabled = true;
     range.oninput = () => {
       const [a,b = a] = range.value.split('-').map(Number);
       cite.disabled = !/^\d+(-\d+)?$/.test(range.value) || a < 1 || b < a || b > rows.length;
       prose(excerpt, cite.disabled ? '请核对行号' : rows.slice(a-1, b).join('\n'));
-      cite.onclick = () => selectReply(item, `[L${a}-${b}]`);
+      cite.onclick = () => mention(item, `:L${a}-${b}`);
     };
     const sections = document.createElement('select');
     sections.setAttribute('aria-label', '按标题定位');
@@ -83,7 +78,6 @@ function chatLine(item, origin, room) {
     line.append(details);
   }
   passages(body);
-  if (item.my_reply_id) line.append(text('small', `你已直接回复 · ${item.my_reply_id}`));
   if (room && item.body_preview !== undefined) {
     const open = socialButton('节选 · 阅读全文', async () => {
       const message = await full('message', {room_id: room.room_id, message_id});
@@ -95,35 +89,12 @@ function chatLine(item, origin, room) {
   }
   // Only live conversation rows have a bound audience, never lobby or cached previews.
   if (room) {
-    const reply = text('button', '回复', 'quiet reply');
-    reply.title = `回复消息 ${message_id}`;
-    reply.onclick = () => {
-      selectReply(item);
-      $('chatBody').focus();
-    };
-    line.append(reply);
-    if (reply_to_id) {
-      const label = '查看原消息';
-      const toggle = text('button', label, 'quiet original');
-      const source = text('div', '', 'replySource');
-      toggle.title = `引用消息 ${reply_to_id}`;
-      toggle.onclick = () => run(async () => {
-        if (source.hasChildNodes()) {
-          source.replaceChildren();
-          toggle.textContent = label;
-          return;
-        }
-        const parent = await full('message', {room_id: room.room_id, message_id: reply_to_id});
-        source.append(text('small', `原消息 #${parent.seq} · 不计入本页`), chatLine(parent, origin, room));
-        toggle.textContent = '收起原消息';
-      });
-      line.append(toggle, source);
-    }
+    const insert = text('button', '提及', 'quiet mention');
+    insert.onclick = () => mention(item);
+    line.append(insert);
   }
   return line;
 }
-
-
 
 function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}, origin) {
   const card = text('article', '', 'panel entry');
@@ -321,11 +292,9 @@ function unreadCount(room) {
 }
 
 async function inbox(before) {
-  $('discussionCount').textContent = '查看讨论未读';
   $('inboxRevisions').textContent = '';
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
-  $('discussionCount').textContent = `讨论未读 · ${page.discussion_unread} 条`;
   if (page.revision_unread) $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇 · 请用本人 CLI 查看和确认修订`;
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
@@ -337,14 +306,11 @@ async function inbox(before) {
   $('moreRooms').onclick = () => run(() => inbox(page.next_before));
 }
 
-function selectReply(item, passage = '') {
-  const target = $('replyTarget');
-  target.hidden = !item;
-  target.dataset.id = item?.message_id ?? '';
-  target.dataset.passage = passage;
-  $('replyLabel').textContent = item ? `回复 #${item.seq} · ${item.name} · 消息 ${item.message_id} ${passage}` : '';
+function mention(item, passage = '') {
+  const input = $('chatBody');
+  input.setRangeText(`⟬M${item.message_id}${passage}⟭ `, input.selectionEnd, input.selectionEnd, 'end');
+  input.focus();
 }
-$('cancelReply').onclick = () => selectReply(null);
 
 // Bind each draft to its audience. Never carry private text into a public composer.
 function composer(action, {room_id, recipient = '', origin} = {}) {
@@ -356,7 +322,6 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   const contact = origin && room_id ? `${room_id}:${origin.role}` : '';
   if (!contact || form.dataset.contact !== contact || $('conversations').hidden) {
     form.reset();
-    selectReply(null);
   }
   form.dataset.contact = contact;
   view('conversations');
@@ -389,9 +354,6 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     const data = {body: $('chatBody').value};
     if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
     if (action === 'send') data.room_id = room_id;
-    if ($('replyTarget').dataset.id) data.reply_to_id = $('replyTarget').dataset.id;
-    const passage = $('replyTarget').dataset.passage;
-    if (passage) data.body = `${passage}\n${data.body}`;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     if (action === 'chat') data.public = true;
     run(async () => {
@@ -399,7 +361,6 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
       data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';
-        selectReply(null);
         await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
       });
     });

@@ -117,7 +117,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         for actor, peer in ((self.a, bob), (self.b, alice)):
             self.reject('dm_blocked', actor, 'send', dict(member_id=peer, body='no'), 'blocked')
             self.reject('dm_blocked', actor, 'send', dict(**room, body='no'), 'room-blocked')
-        self.reject('dm_blocked', self.b, 'send', dict(reply_to_id=old['message_id'], body='no',
+        self.reject('dm_blocked', self.b, 'send', dict(room_id=old['room_id'], body='no',
                                                        message_ids=[old['message_id']]))
         self.assertEqual(self.read(self.b, 'unread', **room)['room']['unread'], 2)
         self.call(self.b, 'unblock', dict(member_id=alice))
@@ -402,7 +402,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
         with patch.dict(OPERATIONS, send=replace(op, handler=different_receipt)):
             receipt = await self.writer.run(service.execute, action='send', key_hash=self.b, key='reply',
-                                            data=dict(public=True, reply_to_id=first['message_id'], body='reply'))
+                                            data=dict(public=True, body='reply'))
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'], [dict(kind='public', message_id=receipt['reply'], position=dict(after=receipt['reply']))])
         self.assertEqual(self.batches, [{(Source.ROOM, PUBLIC_ROOM)}])
@@ -438,14 +438,6 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await public
 
-    async def test_discussion_delivery_targets_the_actual_recipient(self):
-        article = self.call(self.a, 'publish-article', dict(title='title', body='essay', share_with_guild=True))
-        poll = await self.park(self.a, sources=[dict(kind='discussion', after='start')])
-        data = dict(article_id=article['article_id'], body='question', share_with_guild=True)
-        await self.writer.run(service.invoke, self.b, 'discuss', data, 'question')
-        result = await asyncio.wait_for(poll, 3)
-        self.assertEqual(result['events'][0]['kind'], 'discussion')
-        self.assertEqual(self.batches, [{(Source.DISCUSSION, result['member_id'])}])
 
     async def test_cancellation_between_mutation_and_commit(self):
         poll = await self.park(self.b, sources=[dict(kind='public', after='start')])

@@ -15,8 +15,7 @@ def object_arg(parser, field, *, skill, required=False, role=None, help=None):
         parser.add_argument(field, nargs='?', default=argparse.SUPPRESS, help=help)
 
 
-INCOMING = {'replies_to_id': ('--answers-to-mine', 'direct'), 'other_after_id': ('--other-after', 'other'),
-            'after_incoming_id': ('--after-incoming', 'later')}
+INCOMING = {'after_incoming_id': ('--after-incoming', 'later')}
 
 
 def incoming(group):

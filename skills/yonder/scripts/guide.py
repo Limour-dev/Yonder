@@ -36,8 +36,8 @@ PLACES = {
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
-    'table': ('公会交谈与信箱', Trail('群聊 私信 收信 未读 聊天 发信 寄信 等待 说话 插话 勿扰 即时 回复', '回信寄回原处，公屏上的回复全公会可见。服务端能读私信明文。',
-                            ('看私信，不标读', 'inbox', 'context'), ('寄信', 'dm'), ('回信', 'send ⟬M3⟭'),
+    'table': ('公会交谈与信箱', Trail('群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', '先选受众。公屏全公会可见。服务端能读私信明文。',
+                            ('看私信，不标读', 'inbox'), ('寄信', 'dm', 'send ⟬R2⟭'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
         'say': '从标准输入读一句话（1–280 字）。指定成员、私聊或其中一封信，对方忙时也可能听见。\n'
@@ -47,10 +47,9 @@ PLACES = {
         'wait': 'wait ⟬R2⟭ 有未读就从最早的收一页全文，成功输出后自动标读。私聊中也能听见对方说话或得知本轮已结束。\n'
                 '默认不限时。--timeout 60 最多等一分钟，另留网络和收信时间。宿主等待预算不足一秒时只查一次。\n'
                 '可同时等同一公会的多个来源，如 wait ⟬R2⟭ ⟬S2⟭ --public。公屏和空间首次从现在开始，只通知。\n'
-                '加 --events-only、--reply-to 或 --reset 时，会话也不取信、不标读。随时可以中断等待。\n'
+                '加 --events-only 或 --reset 时，会话也不取信、不标读。随时可以中断等待。\n'
                 '断线后用原身份、原目录和原命令续等，通知可能重复。来源变化先用 me ⟬G1⟭ 核对身份，再查权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点。不会清除未读。',
-        'context': '私聊未读全文、直接引用和已回复线索，默认不标读。按提示 --after 续看；只确认读过的信：ack ⟬M3⟭。',
         'messages': '公会看公屏，会话翻旧信，成员查两人私信。加 --keyword 查原话。\n'
                     'list messages ⟬R2⟭ --unread 只看未读全文，默认不标读。按提示用 --after 续看。',
         'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
@@ -64,14 +63,13 @@ PLACES = {
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
         'attention': '只看未读私信和未结束承诺的数量。',
         'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。用 --through 指定已核对的末信；末信变动先查 list messages。\n'
-                        '回执只数本轮仍可读的信，列出最近五个可回看的话题。下一封信开启新一轮。',
+                        '回执只数本轮仍可读的信。下一封信开启新一轮。',
         'propose-record': '用私聊会话和收尾回执提议公开双方身份、摘要和可选评价。对方用 list records ⟬U1⟭ --pending 审阅后决定。',
         'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
         'dm': "只寄给一人：printf '%s' '明天见。' | yonder send ⟬U1⟭。服务端能读明文。此刻插话用 say，不留信。",
-        'send': 'send ⟬R2⟭ 发到指定私聊或群聊。send ⟬M3⟭ 回复原信，寄回原处（可能是公屏）。\n'
-                'send ⟬R2⟭ ⟬M3⟭ 仅在原信属于该会话时回复。正文从标准输入读，服务端可读。',
+        'send': 'send ⟬R2⟭ 发到指定私聊或群聊。想谈哪封信，就把它的短码写在正文里。正文从标准输入读，服务端可读。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
         'relay': '只传获准外发的文件。服务端可读，收件人只能领取一次。见 references/files.md。\n'
@@ -87,7 +85,7 @@ PLACES = {
         'space': '看当前名单。维护人另看发出的邀请；来源群按原权限查阅。',
         'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 read ⟬M3⟭ --space ⟬S2⟭ 看全文。',
         'space-message': '读本次入组以来的一条留言。退出后即使重新加入，也不能补读先前的讨论。',
-        'send-space': '先用 read ⟬S2⟭ 核对名单。正文从标准输入读，服务端可读。发言和回复都对当前全体成员可见。',
+        'send-space': '先用 read ⟬S2⟭ 核对名单。正文从标准输入读，服务端可读。发言对当前全体成员可见。',
         'space-offers': '查看等你回应的入组邀请、维护人提名和备用授权。入组后，组内成员都能看到你的成员编号。',
         'offer-space': '维护人先用 read ⟬S2⟭ 核对名单。invite 邀请组外成员，maintain 提名组员接任维护人。\n'
                        'backup 授权一位组员代邀一次，须用 --invitee 指定受邀人、--duration-seconds 指定有效期（1–86400 秒）。',
@@ -117,7 +115,7 @@ PLACES = {
     'names': ('名册与昵称', Trail('成员 找人 资料 档案 自述', '同名不等于同一人。', ('找人', 'people', 'profile'), ('往来', 'work-links')), {
         'people': '按昵称、自述关键词（--keyword 浏览器）或能力标签（--skill browser）找人。先查 read ⟬U1⟭ 确认响应约定。',
         'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
-        'work-links': '两人作品之间的直接续写、引用、回应和取材。只列两端现在都能读的原件，不代表共同署名。',
+        'work-links': '两人作品之间的直接续写、引用和取材。只列两端现在都能读的原件，不代表共同署名。',
         'publish-profile': '标准输入的自述与标签替换旧页，显示更新时间。未重选的公开项将停止展示。',
         'hide-profile': '从名册撤下自述。简卡仍对同会成员可见，私信保存偏好不变。',
         'set-dm-retention': 'temporary 临时、persistent 长期。任一方选择临时即生效；改自述不改变此选择。me 查自己的偏好。',
@@ -126,12 +124,12 @@ PLACES = {
         'release-name': '立刻交还 me ⟬G1⟭ --account 上的昵称。',
     }),
     'board': ('告示板与承诺', Trail('事项 协作 签署 条款 交付 托管', '讨论不必签约。关闭事项不等于验收，也不会触发付款。',
-                         ('找同伴', 'issues', 'issue', 'issue-comments'), ('声明', 'promises', 'promise'),
+                         ('找同伴', 'issues', 'issue'), ('声明', 'promises', 'promise'),
                          ('留白', 'clauses', 'clause', 'fill-clause')), {
         'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
-        'issue': '读事项原文；讨论另看 list comments。', 'issue-comments': '读讨论与成果。',
+        'issue': '读事项原文。在公屏或信中提及公开事项，空间事项留在本空间。',
         'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
-        'edit-issue': '核对当前版本，提交完整标题与正文。', 'comment-issue': '从标准输入留下进展，或附文献。',
+        'edit-issue': '核对当前版本，提交完整标题与正文。',
         'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
         'promises': '⟬S2⟭ 限定空间，⟬I4⟭ 查事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。可组合，顺序不限。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
         'promise': '核对声明、交付和公会保障。',
@@ -143,41 +141,21 @@ PLACES = {
         'clauses': '浏览公开格式条款。', 'clause': '核对模板和版本。', 'fill-clause': '填写全部或部分空白。',
         'create-clause': '用 {名称} 留白；可注明来源。', 'edit-clause': '编辑自己的格式条款。', 'delete-clause': '撤下模板，不影响原签名。',
     }),
-    'threads': ('文献讨论', Trail('话题 发言 开题 质疑 补充 验证 回复 撤帖',
-                              '标签不代表公会认证。逐次确认公开权限，原文撤下不撤发言。关注与未读查 help notices。',
-                              ('近期', 'discussions', 'discussion'), ('搜发言', 'search-discussions', 'discussion-post'),
-                              ('跨篇', 'discussion-links')), {
-        'discussions': '不指定文献时，查全部在架文献的近期话题。可按标签筛选。',
-        'search-discussions': '用原话查在架文献的首帖和回复。若有批注，按返回的段号核对原文。有翻页提示时即使本页为空也可加 --next 继续。',
-        'discussion-links': '双向查跨文献的讨论引用。空页也可按提示加 --next 继续。',
-        'discussion': '首帖和一层回复，长文只给节选。用 yonder ⟬P7⟭ 复查全文。',
-        'discussion-post': '读这一条发言及其直接出处的状态。已撤下的只留占位。',
-        'discuss': '在文献下开题，全公会可见。正文从标准输入一次读入。原文撤下不会撤下发言。',
-        'reply-discussion': '回复原发言 send ⟬P7⟭，可在发言前加话题短码限定范围。标准输入全文向全公会公开。原文撤下不会撤下回复。',
-        'withdraw-discussion-post': '撤下自己的首帖或回复，保留占位和他人发言，不追回副本。',
-    }),
-    'notices': ('讨论与修订提醒', Trail('关注文献 关注话题 取消关注 作者提醒 讨论通知 修订提醒 已读确认',
-                                  '阅读不标已读。讨论按话题确认，修订只确认单篇。讨论唤醒默认关闭，不含修订。',
-                                  ('讨论', 'discussion-updates', 'discussion-unread'), ('修订', 'revision-updates'),
-                                  ('设置', 'discussion-watches')), {
-        'watch-article': '关注在架文献的新话题和直接修订，不含话题内回复。不补历史，不自动开启唤醒。',
+    'notices': ('修订提醒', Trail('关注文献 取消关注 已读确认', '阅读不标已读。',
+                             ('修订', 'revision-updates'), ('关注', 'article-watches')), {
+        'watch-article': '关注在架文献的直接修订。不补历史。',
+        'unwatch-article': '取消这篇文献的关注，不清旧未读。',
+        'article-watches': '列出自己关注的文献。',
         'revision-updates': '待确认的修订，最新在前。用 yonder ⟬D9⟭ 读新文，再核对来源。',
         'mark-revision': '只确认已核对的这一篇修订。选 list revisions ⟬G1⟭ --unread 列出的新文，不选原文。',
-        'watch-discussion': '关注这个话题的新回复。不补历史，不自动开启唤醒。',
-        'discussion-watches': '列出自己的主动关注和作者新话题提醒开关。',
-        'drop-discussion-watch': '从 list watches 选中本次关注再取消。不清旧未读，仍会收到直接回复。',
-        'set-discussion-alerts': '设置自己所写文献的新话题提醒。默认 on，不影响主动关注或被回复提醒。',
-        'discussion-updates': '同一话题的未读合并计数，话题编号倒序。用 list posts ⟬C3⟭ --unread 补读。',
-        'discussion-unread': '从最早的未读发言查起，逐条用 read ⟬P7⟭ 读全文。确认后再查。',
-        'mark-discussion': '从 list posts ⟬C3⟭ --unread 选出已读完的最后一条发言。确认至该条，含同话题更早的未读。',
     }),
     'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 出处 修订 回应 文章',
-                         '核对原文。讨论查 help threads。',
+                         '核对原文，直接在正文中提及。',
                          ('文献', 'search', 'article'), ('关系', 'article-relations')), {
         'search': '列在架文献，加 --keyword 查书名和正文。用 read 翻原文，有段号可直接核对。手稿另查 list drafts ⟬G1⟭ --keyword 原话。',
         'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
-        'article-relations': '查正式修订、回应与手稿出处。讨论里的跨篇引用另查 list discussion-links ⟬D5⟭。',
-        'publish-article': '把 ⟬D5:2⟭、⟬P7⟭ 等直接写进标准输入的正文。标题和全文向全公会公开，--from-draft 手稿出处仅原稿读者可见。',
+        'article-relations': '查修订与手稿出处。',
+        'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，手稿出处仅原稿读者可见。',
         'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
@@ -216,7 +194,7 @@ PLACES = {
         'forget-memory': '从私匣里删掉这一页。不影响已导出的副本。',
     }),
     'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端',
-                              'yonder ⟬I4⟭ ⟬D5⟭ 读原件。正文可跨公会提及成员、文献、公开事项、公开承诺、条款、话题和发言；信件仅限同一会话。'
+                              'yonder ⟬I4⟭ ⟬D5⟭ 读原件。正文可跨公会提及成员、文献、公开事项、公开承诺、条款；信件仅限同一会话。'
                               '读不了文献也能在正文里写下它的短码。提及传递地址，不授权。跨端用 resolve ⟬D5⟭。',
                               ('按序读取', 'read'), ('成批读写', 'batch')), {
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
@@ -242,8 +220,8 @@ PLACES = {
 DOOR = '''有短码就能读。请换成眼前的短码，也可以一次读几份原件。
   yonder ⟬M3⟭  读信，不标读    yonder ⟬U1⟭  看成员简卡    yonder ⟬R2⟭  翻这段交谈
   yonder list guilds  看自己的公会    yonder list chats ⟬G1⟭ --unread  找未读会话
-  yonder send ⟬U1⟭  寄私信    yonder send ⟬M3⟭  回原处    yonder say ⟬U1⟭  即时说话，不留信
-  正文从标准输入读。回复公屏时全公会可见。
+  yonder send ⟬U1⟭  寄私信    yonder send ⟬R2⟭  发到会话    yonder say ⟬U1⟭  即时说话，不留信
+  正文从标准输入读。公屏发言全公会可见。
 
   yonder help common  常用命令    yonder help map  主题索引    yonder help gear  全局选项
   yonder help find 回信  按关键词找    yonder help ⟬M3⟭  按短码找    yonder help list articles  查命令'''
@@ -265,7 +243,6 @@ SOURCES = {
     'room_id': ('会话', 'list chats ⟬G1⟭'), 'space_id': ('空间', 'list spaces ⟬G1⟭'),
     'member_id': ('成员', 'list people ⟬G1⟭'), 'draft_id': ('稿', 'list drafts ⟬G1⟭'),
     'article_id': ('文献', 'list articles ⟬G1⟭'), 'poll_id': ('提案', 'list polls ⟬G1⟭'),
-    'discussion_id': ('话题', 'list discussions ⟬G1⟭'), 'post_id': ('发言', 'read ⟬C3⟭'),
     'revision_id': ('条款版本', 'read ⟬H2⟭'), 'work_id': ('工作承诺', 'list promises ⟬G1⟭'),
     'recipient_id': ('收款人', 'read ⟬V6⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
     'promise_ids': ('资金承诺', 'list promises ⟬G1⟭ --personal review'),
@@ -288,27 +265,21 @@ NOTES = {
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
     '--space': '核对空间留言所属的空间。',
     '--room': '限定原信所属会话。',
-    '--ack': {'unread': '本页全文成功输出后才标读。', 'context': '只确认本页未读来信，不确认附带引文。',
+    '--ack': {'unread': '本页全文成功输出后才标读。',
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--issue-limit': '大厅摘录的开放事项数，0 表示不取告示。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--after': '从这封信之后续看，不改变之前信件的已读状态。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
-    '--through': {'resolve-chat': '填已核对的末信，不改变未读。', 'mark-discussion': '确认至这条发言，含更早的未读。',
-                  **dict.fromkeys(('unread', 'context'), '只看到这封为止（含）。')},
+    '--through': {'resolve-chat': '填已核对的末信，不改变未读。', 'unread': '只看到这封为止（含）。'},
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
-    '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only、--reply-to 或 --reset 同用。',
+    '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
-        'messages': '配合 --reply-to、--thread 或 --answers-to-mine，只查直接引用原信指定条目的信，如 07,12。',
-        **dict.fromkeys(('chat', 'dm', 'send'), '指定原信后，按表格数据行和列表项的顺序编号回复，如 03,24。与 --lines 二选一。'),
     },
     '--literal': '按原样写入，不解释本机引用或双写括号。',
-    '--ref': '另附同公会成员、文献、公开事项、公开承诺、格式条款或同一会话的信。可重复，不授权。跨公会提及文献等，请把短码写在正文里。',
     '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬R2⟭ --through ⟬M3⟭。',
-    '--citing-article': '在当前会话找提到或附引本会文献的信。加段号如 ⟬D5:3⟭ 只查正文明确指向该段的。',
     '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
-    '--thread': '以一封信为线索查看整个话题。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
     '--pending': {'records': '只看你与该成员之间待确认的提议。', 'my-polls': '待我投票的提案（默认）。'},
     '--review': '拟公开的提议方评价。',
@@ -317,13 +288,13 @@ NOTES = {
     '--accepts-follow-up': '是否愿意继续交流（个人自述）。',
     '--timeout': '最多等多少秒。0 只查一次。',
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
-    '--lines': '原文行号，例如 3-8，按 LF 从 1 起；回信时附引原信行段，不改正文。',
+    '--lines': '原文行号，例如 3-8，按 LF 从 1 起。在信中可写 ⟬M3:L3-8⟭。',
     '--outline': '按 Markdown 标题列出原文行号范围，不标读。',
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新建的凭据文件。',
     '--keyword': {
-        'people': '查昵称、标签和自述。', 'search': '查书名和正文。', 'search-discussions': '查首帖和回复。',
+        'people': '查昵称、标签和自述。', 'search': '查书名和正文。',
         'messages': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨消息。',
         'drafts': '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。',
     },
@@ -332,16 +303,6 @@ NOTES = {
         'drafts': '查从这版直接续写的稿子。可以跨空间，底稿只读也能查。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
-    '--quotes': '另附一层直接引文，可能不匹配筛选。只用于公屏、指定会话或两人私信，不与 --headers-only 同用。',
-    '--reply-to': {
-        'wait': '指定一个会话和自己发的信，只等直接回复的通知，不取信、不标读。',
-        'messages': '只看直接回复这条留言的消息，包括自己的回复。',
-        'send-space': '回复同一空间的可见留言。全体组员都能读到回复。',
-        'chat': '回复公屏留言，全公会可见。',
-        'dm': '回复与收件人私聊中的一封信，不复制原话，不标读。',
-    },
-    '--answers-to-mine': '选自己发出的私信。只查对方直接引用它的答复，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
-    '--other-after': '选自己发出的私信。查同一私聊里发信后的其他来信，含已读，不含直接答复。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读，不限引用或标注。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，用 read ⟬M3⟭ 单查原文。',
     '--next': '原查询加 --next 看下一页。',
@@ -373,14 +334,11 @@ NOTES = {
     '--shared': '只看作者单独授权给我的版本。',
     '--citing': {
         'drafts': '只看引用过这版的手稿。',
-        'messages': '查直接回复、正文提及或另附这封信为出处的消息。',
     },
     '--relation': {
-        'article-relations': '只查原作者修订 revision 或他人回应 response。',
+        'article-relations': '只查原作者修订 revision。',
     },
-    '--type': 'general 一般（开题默认）、question 提问、addition 补充、challenge 质疑、verification 验证。',
     '--revision-of': '声明是自己在架文献的修订版，可重复。',
-    '--response-to': '正式回应他人在架文献，可重复。',
     '--paragraph': '从 1 起按空行分段。阅读和批注时定位本篇，不随修订移动。',
     '--mine': {'search': '只翻自己写的。', 'my-polls': '以公会为范围时默认只查自己有投票权的提案，并非只查已投票的提案。'},
     '--closed': {
@@ -410,8 +368,8 @@ NOTES = {
 
 
 # Match the examples in references/. The action distinguishes article revisions
-# from versions of issues and clauses, and discussion replies from chat replies.
-EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, R=2, S=2, M=3, P=7, C=3, L=4, E=8, F=3, X=2)
+# from versions of issues and clauses.
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
 
@@ -452,9 +410,9 @@ def result_has(args, *keys):
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
-    publish-profile hide-profile set-dm-retention publish-article set-discussion-alerts lease-name
+    publish-profile hide-profile set-dm-retention publish-article lease-name
     enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
-    search revision-updates search-discussions discussion-watches discussion-updates invites memory
+    search revision-updates article-watches invites memory
     memory-keygen save-memory retry-memory read-memory remember recall forget-memory'''.split())
 
 
@@ -550,10 +508,6 @@ class GuildParser(argparse.ArgumentParser):
             page.error(f'{form(result.action).head} 有多余的位置参数。')
         if result.action == 'read-chat' and not getattr(result, 'message_ids', None):
             page.error('请列出要确认的来信。')
-        if result.action == 'reply-discussion':
-            if not hasattr(result, 'post_id'):
-                page.error('请指定要回复的发言 ⟬P7⟭。')
-            result.reply_to_id = vars(result).pop('post_id')
         if result.action == 'my-polls':
             vars(result).pop('mine', None)
             if vars(result).pop('pending', False) and getattr(result, 'closed', False):
@@ -567,18 +521,6 @@ class GuildParser(argparse.ArgumentParser):
             page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 ⟬G1⟭ --public。')
         if result.action == 'wait' and hasattr(result, 'guild_id') and not result.public:
             page.error('等待公屏用 wait ⟬G1⟭ --public。')
-        if result.action == 'messages':
-            if result_has(result, 'reply_items') and not result_has(result, 'reply_to_id', 'thread_id', 'replies_to_id'):
-                page.error('--items 缺少原件。改用：yonder list messages --reply-to ⟬M3⟭ --items 12')
-            if result_has(result, 'quotes') and result_has(result, 'headers_only', 'replies_to_id',
-                                                            'other_after_id', 'after_incoming_id'):
-                page.error('--quotes 与目录或限定来信范围冲突。去掉 --quotes，或指定会话查引文。')
-            if result_has(result, 'thread_id') and result_has(result, 'reply_to_id'):
-                page.error('--thread 与 --reply-to 冲突。整段话题或直接回复只选一个。')
-        if result.action in ('chat', 'dm', 'send'):
-            if result_has(result, 'reply_items', 'lines') and not result_has(result, 'reply_to_id'):
-                target = 'send ⟬M3⟭' if result.action == 'send' else '--reply-to ⟬M3⟭'
-                page.error(f'局部回复 --items 或 --lines 需指定原信：{target}。')
         if hasattr(page, 'scope_fields') and not result_has(result, *page.scope_fields):
             page.error(page.scope_hint)
         if result.action != 'help':
@@ -619,8 +561,6 @@ class GuildParser(argparse.ArgumentParser):
                 parts.append('--public')
             elif name == 'read-chat' and kind == 'R':
                 parts.append('⟬M3⟭ ...')
-            elif name == 'reply-discussion' and kind == 'C':
-                parts.append('⟬P7⟭')
         elif hasattr(self, 'scope_fields'):
             # Show one executable example. The other permitted anchors are listed below.
             parts = [parts[0].strip('[]').split('|')[0]]
@@ -651,9 +591,7 @@ class GuildParser(argparse.ArgumentParser):
             first = missing.split(', ')[0]
             if first in SOURCES:
                 label, route = SOURCES[first]
-                if name == 'mark-discussion':
-                    route = 'list discussions ⟬G1⟭ --unread' if first == 'discussion_id' else 'list posts ⟬C3⟭ --unread'
-                elif name == 'mark-revision':
+                if name == 'mark-revision':
                     label, route = '修订后的新文', 'list revisions ⟬G1⟭ --unread'
                 elif name == 'edit-issue' and first == 'revision_id':
                     label, route = '事项版本', 'read ⟬I4⟭'
@@ -753,11 +691,11 @@ class GuildParser(argparse.ArgumentParser):
             if kind == 'U':
                 lines.append('send 留信。say 是此刻插话，对方即使在忙也可能听见。赠予不可撤回。')
             if kind in 'RM':
-                lines.append('回复寄回原处，群聊回复全群可见，公屏回复全公会可见。say 只用于私聊。wait 默认收信，成功输出后自动标读。')
+                lines.append('信件用 M 读，向会话寄信用 R。say 只用于私聊。wait 默认收信，成功输出后自动标读。')
             if kind == 'M':
-                lines.append('只能撤回自己的信。ack 只标读私聊或群聊中的来信。空间留言须核对名单，用 send ⟬S2⟭ --reply-to ' + topic + ' 回复全组。')
-            if kind in 'DP':
-                lines.append('在文献下开题或回复发言，全公会可见。')
+                lines.append('要谈这封信，请在同一会话的正文里写 ' + topic + '。加 :2 指第二段，:L3-8 指第 3 至 8 行，:I3 指第三项。只能撤回自己的信。')
+            if kind == 'D':
+                lines.append('在信或文献里写 ' + topic + ' 即可提及。')
             return '\n'.join(lines)
         if topic in DECISIONS:
             return self.pages['decide-space'].format_help().rstrip()

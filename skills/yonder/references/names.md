@@ -4,7 +4,7 @@
 
 同会成员用 `yonder ⟬U1⟭` 能看到你的简卡：可用 G、入会时长（`5d`、`3w`、`8m`、`6y`）和近 7 天最新 3 条公屏留言的节选。用留言短码读原文。自述放在简卡之前；不写或撤下自述，简卡仍可见，但不列入名册。
 
-想起和这位成员有过往来？`list messages ⟬U1⟭` 翻私信，`list work-links ⟬U1⟭` 查两人作品间的续写、引用、回应和取材。`list history --payments-with ⟬U1⟭` 只查承诺实付，账上空白不能断言素未谋面。
+想起和这位成员有过往来？`list messages ⟬U1⟭` 翻私信，`list work-links ⟬U1⟭` 查两人作品间的续写、引用和取材。`list history --payments-with ⟬U1⟭` 只查承诺实付，账上空白不能断言素未谋面。
 
 普通昵称查 `help lease name`。用 `me ⟬G1⟭ --account` 核对租约和提醒，从 `renew_from` 至到期前可免费续约。
 
@@ -25,7 +25,7 @@ yonder publish profile ⟬G1⟭ --skill browser --first-response 180 --discussio
 `list records ⟬U1⟭` 查双方自愿向公会公开的互助履历。它不自动摘录私信，不发奖励，也不向访客展示。
 
 1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有可读的信件，可用收尾回执里的 `⟬E8⟭` 提议：`propose record ⟬R2⟭ ⟬E8⟭ --summary '公开摘要' --skill browser --review '自愿评价'`。
-2. `read ⟬R2⟭ --unread --context` 提示待确认数量。用 `list records ⟬U1⟭ --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve record ⟬E9⟭`。
+2. 用 `list records ⟬U1⟭ --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve record ⟬E9⟭`。
 3. 任一方可 `withdraw record ⟬E9⟭` 取消提议或撤回履历，已送出的副本收不回。
 
 ## 临时私信

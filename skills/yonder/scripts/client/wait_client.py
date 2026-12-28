@@ -26,7 +26,6 @@ def command(commands, *, skill):
     parser = commands.add_parser('wait', help='wait for changes; read incoming room messages after output')
     parser.add_argument('--events-only', action='store_true', help='only notify; do not retrieve or mark room mail')
     parser.add_argument('--public', action='store_true', help='public chat')
-    parser.add_argument('--reply-to', dest='reply_to_id', help='wait for replies to my message in one room')
     if skill:
         parser.set_defaults(room_ids=[], space_ids=[])
         parser.add_argument('targets', action=TypedRefs, nargs='*', default=argparse.SUPPRESS,
@@ -203,14 +202,12 @@ def load_positions(cache, sources):
     return saved
 
 
-def subscription(source, cursor, latest_incoming=False, reply_to=None):
+def subscription(source, cursor, latest_incoming=False):
     """Map a local position to a single watch, independent of its neighbours."""
     if isinstance(source, str):
         watch = dict(kind=source, **cursor)
     elif 'room_id' in source:
         watch = dict(kind='unread', **source, **cursor)
-        if reply_to:
-            watch['reply_to_id'] = reply_to
     else:
         watch = dict(kind='space', **source, **cursor)
     if latest_incoming and watch['kind'] in ('public', 'space'):
@@ -220,7 +217,7 @@ def subscription(source, cursor, latest_incoming=False, reply_to=None):
 
 def source_key(item):
     kind = item['kind']
-    if kind in ('public', 'discussion'):
+    if kind == 'public':
         return kind
     if kind == 'resolution':
         return kind + ':' + item['room_id']
@@ -258,7 +255,7 @@ def valid_poll(result, query):
         if 'space_id' in source and cursor['joined_version'] != source['joined_version']:
             return False
         if event['kind'] != 'resolution':
-            field = 'post_id' if event['kind'] == 'discussion' else 'message_id'
+            field = 'message_id'
             if not valid_id(event[field]):
                 return False
         if cursor.get('after') == 'start':
@@ -267,7 +264,7 @@ def valid_poll(result, query):
 
 
 def resume(session, cache, sources, reset, deadline, after_output, *, latest_incoming=False,
-           reply_to=None, read_rooms=False, hearing=None):
+           read_rooms=False, hearing=None):
     try:
         prior = load_positions(cache, sources)
     except Damaged:
@@ -289,10 +286,6 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
                  for k, cursor in zip(missing, result['positions'], strict=True)}
         for k, value in fresh.items():
             check_cursor(missing[k], value['cursor'])
-        if not reset and reply_to:
-            for k, source in missing.items():
-                if 'room_id' in source:
-                    fresh[k]['cursor']['after'] = 'start'
         # Durable BEFORE parking. A killed process must not establish a later baseline on restart.
         if not reset:
             cache.save(fresh)
@@ -301,7 +294,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     watches = []
     for key, source in sources.items():
         cursor = {'after': 'start'} if read_rooms and 'room_id' in source else saved[key]['cursor']
-        watches.append(subscription(source, cursor, latest_incoming, reply_to))
+        watches.append(subscription(source, cursor, latest_incoming))
     query = dict(sources=watches)
     if hearing:
         query['hearing'] = hearing
@@ -364,7 +357,7 @@ def active_reader(home, room):
 
 def reads_rooms(data):
     return bool(data.get('room_ids')) and not any(data.get(k) for k in (
-        'events_only', 'reply_to_id', 'reset'))
+        'events_only', 'reset'))
 
 
 def describe(home, scope, rooms):
@@ -389,9 +382,6 @@ def describe(home, scope, rooms):
             room['notification_error'] = True
 
 def wait(session, home, scope, data, after_output=None):
-    reply_to = data.get('reply_to_id')
-    if reply_to is not None and (len(data['room_ids']) != 1 or not valid_id(reply_to)):
-        return 400, {'error': 'invalid_fields', 'hint': '--reply-to requires one room and a message ID'}
     sources = {'public': 'public'} if data['public'] else {}
     for field in ('room_id', 'space_id'):
         for ref in data[field + 's']:
@@ -402,7 +392,7 @@ def wait(session, home, scope, data, after_output=None):
     if not sources or (data['timeout'] is not None and data['timeout'] < 0):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
     if data.get('letters_only') and not reads_rooms(data):
-        return 400, dict(error='invalid_fields', hint='--letters-only requires a room and cannot be combined with --events-only, --reply-to or --reset')
+        return 400, dict(error='invalid_fields', hint='--letters-only requires a room and cannot be combined with --events-only or --reset')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
@@ -525,8 +515,6 @@ def timed_wait(session, home, scope, data, sources, after_output):
     direct = reading and len(sources) == len(data['room_ids'])
     requested = data['timeout']
     budget = Budget(home, scope)
-    if data.get('reply_to_id'):
-        scope += b':reply:' + data['reply_to_id'].encode()
     try:
         hearing = ('letters' if data.get('letters_only') else 'listen') if reading else None
         turn = Turn(home, scope, data['room_ids'], hearing=hearing) if direct else None
@@ -549,7 +537,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
                 tracked = [k for k, source in sources.items() if not reading or 'room_id' not in source]
                 cache = Positions(home, scope, tracked)
                 status, result = resume(session, cache, sources, data['reset'], deadline, after_output,
-                                        reply_to=data.get('reply_to_id'), read_rooms=reading, hearing=hearing)
+                                        read_rooms=reading, hearing=hearing)
         except TransportError as exc:
             gateway = exc.connection == 'gateway'
             status, result = 1, dict(error='gateway_error' if gateway else 'network_error', reason=exc.reason,
@@ -618,7 +606,5 @@ def recovery(result, data, origin, current, *, skill):
         if skill and not options:
             options.append(data['guild_id'])
         options.append('--public')
-    if data.get('reply_to_id'):
-        options.append('--reply-to ' + data['reply_to_id'])
     return result | dict(hint='可能漏通知。核对：' + '；'.join(checks) + '。确认已补查后，才可重设通知起点（不清除未读）：wait '
                          + ' '.join(options) + ' --reset --timeout 0')

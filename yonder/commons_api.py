@@ -26,12 +26,6 @@ class EditIssue(IssueId, q.Title, NoticeBody):
     revision_id: q.Identifier
 
 
-class Comment(IssueId, NoticeBody):
-    article_id: NotRequired[q.Identifier]
-
-
-class Thread(IssueId, q.Page):
-    pass
 
 
 class IssueReceipt(r.Receipt):
@@ -44,12 +38,6 @@ class IssueDetail(r.Notice, r.Read):
     body: r.Text
 
 
-class Note(r.Projection):
-    note_id: r.ID
-    author: r.ID
-    article_id: r.ID | None
-    created_at: r.Time
-    body: r.Text
 
 
 class ClauseQuery(ClauseId, q.ReadOptions):

@@ -18,14 +18,14 @@ class Commons(GuildTest):
     def test_board_without_a_contract(self):
         self.assertFalse({'post', 'take', 'submit', 'delegate', 'jury', 'vote', 'post-bounty'} & OPERATIONS.keys())
         self.assertEqual(self.read(self.b, 'lobby')['issues']['items'][0]['issue_id'], self.issue)
-        self.call(self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
+        self.reject('unknown_action', self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
         notice = self.read(self.a, 'issues')['items'][0]
-        self.assertEqual(notice['last_comment_at'], self.read(self.a, 'issue-comments', **self.notice)['items'][0]['created_at'])
+        self.assertNotIn('last_comment_at', notice)
         self.assertFalse(notice['has_promises'])
         self.reject('forbidden', self.b, 'close-issue', self.notice)
         self.call(self.a, 'close-issue', self.notice)
         self.assertFalse(self.read(self.b, 'issues')['items'])
-        self.assertEqual(self.read(self.b, 'issue-comments', **self.notice)['items'][0]['author'], self.bob)
+        self.assertNotIn('last_comment_at', self.read(self.b, 'issue', **self.notice))
         self.call(self.a, 'reopen-issue', self.notice)
         self.assertFalse(self.read(self.b, 'promises')['items'])
         self.assert_ledger(2000)
@@ -33,7 +33,6 @@ class Commons(GuildTest):
     def test_scoped_links_and_replay(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
         secret = self.call(self.a, 'post-issue', dict(title='private', body='draft', space_id=space), 'private')['issue_id']
-        self.reject('not_found', self.b, 'comment-issue', dict(issue_id=secret, body='hi'))
         self.assertEqual(len(self.read(self.b, 'issues')['items']), 1)
         args = dict(issue_id=secret, space_id=space, statement='review')
         p = self.call(self.a, 'make-promise', args)
@@ -41,7 +40,7 @@ class Commons(GuildTest):
         self.reject('not_found', self.a, 'attach-promise', self.notice | dict(promise_id=p['promise_id']))
         self.assertFalse(self.read(self.b, 'promises')['items'])
         for link in (dict(issue_id=secret), dict(promise_id=p['promise_id'])):
-            self.reject('invalid_reference', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
+            self.reject('invalid_fields', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
         self.assert_ledger(2000)
 
     def test_waking_queue_follows_current_membership_even_across_pages(self):

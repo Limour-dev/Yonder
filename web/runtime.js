@@ -26,11 +26,12 @@ export function sessionOrigin() {
 
 let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUIVHCPM])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([1-9][0-9]{0,15}))?⟭|[⟬⟭\0]/g;
+const object = /⟬⟬|⟭⟭|⟬([DUIVHM])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?⟭|[⟬⟭\0]/g;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
-    if (!kind || /^0{16}$/.test(id) || (paragraph && (kind !== 'D' || Number(paragraph) > 1e15))) {
+    const located = kind === 'M' ? /^(?:I?\d+|L\d+(?:-\d+)?)$/ : /^\d+$/;
+    if (!kind || /^0{16}$/.test(id) || (paragraph && (!['D', 'M'].includes(kind) || !located.test(paragraph)))) {
       throw Error('请核对引用的完整编号与段号。原样写出括号请双写。');
     }
     if (!localOrigin) throw Error('请先确认当前公会。');
@@ -45,6 +46,34 @@ export function closeSession() {
   session?.close();
 }
 
+// Select only within the authorized original. List items and table data rows
+// share a 1-based ordinal; fenced examples are not items.
+function selectMessage(body, locator) {
+  const rows = body.split('\n');
+  const [a, b = a] = locator.slice(1).split('-').map(Number);
+  if (locator.startsWith('L')) {
+    if (a <= b && b <= rows.length) return rows.slice(a - 1, b).join('\n');
+  } else {
+    let fence = '', table = false, previous = false, count = 0;
+    for (const row of rows) {
+      const line = row.trim();
+      if (/^(```|~~~)/.test(line) && (!fence || line.startsWith(fence))) {
+        fence = fence ? '' : line.slice(0, 3);
+        table = previous = false;
+        continue;
+      }
+      if (fence) continue;
+      const pipe = line.includes('|');
+      const divider = pipe && line.replace(/^\|+|\|+$/g, '').split('|').every(cell => /^:?-+:?$/.test(cell.trim()));
+      if (/^(?:[0-9]+[.、)]|[-+*])\s+/.test(line) || (table && pipe && !divider)) {
+        if (++count === a) return row;
+      }
+      table = pipe && (divider ? previous : table);
+      previous = pipe && !divider;
+    }
+  }
+  throw Error('原文中没有这一处。');
+}
 export async function loadLobby() {
   const me = await api('lobby');
   member = me.member_id;
@@ -54,15 +83,17 @@ export async function loadLobby() {
     const reference = badge.title;
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${reference}`);
     const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
-      I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause'],
-      C: ['discussion','discussion'], P: ['discussion-post','post']}[kind];
+      I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']}[kind] ?? [];
+    if (!action) return notice('原件不可用。');
     run(async () => {
       const query = {[field + '_id']: id};
-      if (paragraph) query.paragraph = Number(paragraph);
+      const selection = paragraph && /^[LI]/.test(paragraph);
+      if (paragraph && !selection) query.paragraph = Number(paragraph);
       const result = await full(action, query);
       if (!result) return '原件不可用。';
       if (!badge.isConnected) return;
-      const item = result.post ?? result.opening ?? result.items?.[0] ?? result;
+      const item = result.items?.[0] ?? result;
+      if (selection) item.body = selectMessage(item.body, paragraph);
       const dialog = document.createElement('dialog');
       dialog.className = 'objectReader';
       const close = text('button', '关闭');

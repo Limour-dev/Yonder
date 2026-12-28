@@ -9,6 +9,22 @@ FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
 
 
 class References(GuildTest):
+    def test_space_mentions_keep_the_original_audience(self):
+        space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
+        audience = dict(space_id=space, version=1)
+        issue = self.call(self.a, 'post-issue', dict(space_id=space, title='draft', body='private'))
+        letter = self.call(self.a, 'send-space', dict(audience, body='first\n\n- second'))
+        mid = letter['message_id']
+        origin = f"{letter['node_id']}:{letter['guild_id']}"
+        body = f"\0{{I:{origin}:{issue['issue_id']}}} \0{{M:{origin}:{mid}:I1}} \0{{M:{origin}:{mid}:L3}}"
+        note = self.call(self.a, 'send-space', dict(audience, body=body), 'note')
+        self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=note['message_id'])['body'], body)
+        self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=mid, paragraph=2)['body'], '- second')
+        other = self.call(self.a, 'create-space', dict(title='Elsewhere'), 'other')['space_id']
+        for ref in body.split():
+            self.reject('invalid_reference', self.a, 'send', dict(public=True, body=ref))
+            self.reject('invalid_reference', self.a, 'send-space', dict(audience, space_id=other, body=ref), 'cross')
+
     def test_text_and_objects_are_distinct(self):
         body = '见' + FOREIGN + '\ufffc' + FOREIGN[1:] + FOREIGN
         sent = self.call(self.a, 'send', dict(public=True, body=body))
@@ -26,6 +42,21 @@ class References(GuildTest):
             self.assertFalse(db.execute('SELECT 1 FROM object_addresses').fetchone())
         for invalid in (FOREIGN[:-1], FOREIGN.replace('D:', 'M:'), FOREIGN.replace('3}', '0}'), '\0'):
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=invalid), 'bad')
+
+    def test_message_locators_are_not_interchangeable_or_portable_between_rooms(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'group', dict(member_ids=[peer], title='fieldwork'))['room_id']
+        original = self.call(self.a, 'send', dict(room_id=room, body='first\n\n- last'))
+        address = '\0{M:%s:%s:%s' % (original['node_id'], original['guild_id'], original['message_id'])
+        line, item = address + ':L3}', address + ':I1}'
+        self.call(self.b, 'send', dict(room_id=room, body=line))
+        for keyword in (address + '}', line):
+            hit, = self.read(self.a, 'messages', room_id=room, keyword=keyword)['items']
+            self.assertEqual(hit['body'], line)
+        self.assertFalse(self.read(self.a, 'messages', room_id=room, keyword=item)['items'])
+        self.reject('invalid_reference', self.a, 'send', dict(member_id=peer, body=line), 'different-room')
+        for suffix in ('L3-1', 'I0', 'I1-2', 'L00', 'L1-'):
+            self.reject('invalid_reference', self.b, 'send', dict(room_id=room, body=address + ':' + suffix + '}'), 'bad')
 
     def test_search_compares_world_addresses_in_windows(self):
         other = FOREIGN.replace('2:', '4:')
@@ -61,7 +92,7 @@ class References(GuildTest):
         for invalid in ('0', '03', '-1', '1-3', '9' * 5000, '1000000000000001', '４', ''):
             body = FOREIGN[:-1] + ':' + invalid + '}'
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=body))
-        for kind in ('I', 'F', 'U', 'P', 'C', 'M'):
+        for kind in ('I', 'F', 'U', 'P', 'C'):
             body = FOREIGN.replace('D:', kind + ':')[:-1] + ':2}'
             self.reject('invalid_reference', self.a, 'search', dict(keyword=body))
         article = dict(title='old', body='first', share_with_guild=True)

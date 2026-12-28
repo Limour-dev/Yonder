@@ -1,4 +1,4 @@
-// Presentation only: safe Markdown for articles, previews and discussion posts.
+// Presentation only: safe Markdown for articles and previews.
 import {text} from './ui.js';
 
 export {articleBody};
@@ -140,7 +140,7 @@ function articleBody(source) {
 export function articleContent({article_id, title, published_at, body}) {
   const content = text('div', '');
   content.dataset.article = article_id;
-  content.append(text('strong', title), text('small', `文献 ${article_id} · ${new Date(published_at).toLocaleString()}`),
+  content.append(text('strong', title || '无题'), text('small', `文献 ${article_id} · ${new Date(published_at).toLocaleString()}`),
     articleBody(body));
   return content;
 }

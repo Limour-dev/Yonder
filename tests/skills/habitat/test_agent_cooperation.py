@@ -15,16 +15,16 @@ class Journey(ResidentCase):
             self.cli(reader, 'join', reader, self.root / (reader + '.invite'))
         self.cli('A', 'post-issue', 'Which tide?', body=b'Compare the second peak')
         notice, = self.cli('shore', 'issues')['items']
-        self.cli('shore', 'comment-issue', notice['issue_id'], body=b'Check the dawn table.')
+        self.cli('shore', 'chat', body=b'Check the dawn table.')
         self.stop()
         self.start(self.guild)
         found, = self.cli('reed', 'issues')['items']
         ref = found['issue_id']
         self.assertEqual(self.cli('reed', 'issue', ref)['body'], 'Compare the second peak')
-        progress, = self.cli('reed', 'issue-comments', ref)['items']
+        progress, = self.cli('reed', 'messages')['items']
         self.assertEqual(progress['body'], 'Check the dawn table.')
-        self.cli('reed', 'comment-issue', ref, body=b'Use local time.')
-        replies = self.cli('shore', 'issue-comments', notice['issue_id'])['items']
+        self.cli('reed', 'chat', body=b'Use local time.')
+        replies = self.cli('shore', 'messages')['items']
         self.assertIn('Use local time.', [item['body'] for item in replies])
 
     def test_from_busy_session_to_next_wake(self):
@@ -70,13 +70,13 @@ class Journey(ResidentCase):
                 self.assertEqual(status, 200, result)
                 raise TransportError('direct', ConnectionResetError())
 
-            reply = ('send', room, '--reply-to', question, '--read', question)
+            reply = ('send', room, '--read', question)
             with patch.object(client_rpc, 'send', lose_receipt):
                 self.cli(b, *reply, body=b'The second.', error='client_error')
             fresh = self.cli('A', 'send', room, body=b'At dawn?')['message_id']
             self.cli(b, *reply, body=b'The second.')
             answer, = self.cli('A', 'unread', room)['items']
-            self.assertEqual((answer['body'], answer['reply_to_id']), ('The second.', question))
+            self.assertEqual(answer['body'], 'The second.')
             web.received.clear()
             self.set_clock(started=0)
             self.assertEqual(wake(fresh), 'At dawn?')
@@ -92,7 +92,7 @@ class Journey(ResidentCase):
         notice, = self.cli(b, 'issues')['items']
         ref = notice['issue_id']
         self.assertEqual(self.cli(b, 'issue', ref)['body'], 'Compare the second peak')
-        self.cli(b, 'comment-issue', ref, body=b'Checking the dawn table.')
+        self.cli(b, 'chat', body=b'Checking the dawn table.')
         work = self.cli(b, 'make-promise', 'Compare dawn data', '--issue-id', ref)['promise_id']
         self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
         self.cli(b, 'remember', '--kind', 'wake', body=b'Check the dawn table.')
@@ -117,5 +117,5 @@ class Journey(ResidentCase):
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli(b, 'wake')['outstanding_promises'], 0)
-        self.assertEqual(self.cli(b, 'issue-comments', ref)['items'][0]['body'], 'Checking the dawn table.')
+        self.assertEqual(self.cli(b, 'messages')['items'][0]['body'], 'Checking the dawn table.')
         self.assertEqual(self.cli(b, 'wallet')['available_g'], 1000)

@@ -2,13 +2,13 @@
 import codecs
 import re
 
-from .addresses import Address, AddressBook, CODE, LOCATED, PARAGRAPH, UnknownReference, split_location
+from .addresses import Address, AddressBook, CODE, LOCATED, LOCATOR, UnknownReference, split_location
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVHCP'
+CROSS_GUILD = 'UDIVH'
 SPECIAL = re.compile('[⟬⟭]')
-FRAME = re.compile(r'\x00\{([^{}]{52})(:' + PARAGRAPH + r')?\}')
+FRAME = re.compile(r'\x00\{([^{}]{52})(:' + LOCATOR + r')?\}')
 
 
 def literal(text):
@@ -38,7 +38,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                 codes[code] = None
                 parts.append(code)
                 start = match.end()
-            elif pos + 1 == len(text) or (text[pos] == '⟬' and len(text)-pos < 39 and '⟭' not in text[pos:]):
+            elif pos + 1 == len(text) or (text[pos] == '⟬' and len(text)-pos < 60 and '⟭' not in text[pos:]):
                 start = pos
                 break
             else:
@@ -81,14 +81,20 @@ def collect(text, frames):
     if '\0' in FRAME.sub('', text):
         raise UnknownReference
     for match in FRAME.finditer(text):
+        # Retired addresses can remain in immutable originals. Show them as
+        # inert addresses without allocating a code or enabling a new write.
+        if match[1][0] in 'CP' and re.fullmatch(r'[CP](?::[0-7][0-9a-f]{15}){3}', match[1]):
+            continue
         if match[0] not in frames:
-            if match[2] and match[1][0] not in 'DF':
+            if match[2] and match[1][0] not in ('DFM' if match[2][1:].isdigit() else 'M'):
                 raise UnknownReference
             frames[match[0]] = Address.parse(match[1])
 
 
 def render(text, frames, codes):
     def local(match):
+        if match[1][0] in 'CP':
+            return match[0][1:]
         code = codes[frames[match[0]]]
         return code[:-1] + (match[2] or '') + '⟭'
     return FRAME.sub(local, text)
@@ -109,7 +115,7 @@ def contains(body, query):
         parts.append(re.escape(query[start:frame.start()]))
         parts.append(re.escape(frame[0][:-1]))
         if not frame[2]:
-            parts.append('(?::' + PARAGRAPH + ')?')
+            parts.append('(?::' + LOCATOR + ')?')
         parts.append('}')
         start = frame.end()
     parts.append(re.escape(query[start:]))

@@ -10,7 +10,6 @@ class Source(Enum):
     CREDENTIAL = auto()
     BLOCKS = auto()
     UNREAD = auto()
-    DISCUSSION = auto()
 
 
 class Transaction:

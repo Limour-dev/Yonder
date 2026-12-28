@@ -3,7 +3,6 @@
 import argparse
 
 from .cli_refs import TypedRefs, incoming, object_arg
-from .common import DISCUSSION
 
 
 class ArticleRelation(argparse.Action):
@@ -13,12 +12,6 @@ class ArticleRelation(argparse.Action):
 
 
 def conversations(commands, *, skill=False):
-    context = commands.add_parser('context', help='read one DM snapshot with originals; does not mark read')
-    context.add_argument('room_id')
-    if skill:
-        context.add_argument('--ack', dest='peek', action='store_false')
-    context.add_argument('--after', dest='after_id', default=argparse.SUPPRESS,
-                         help='inspect the next unread page after next_after_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -85,12 +78,8 @@ def conversations(commands, *, skill=False):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
     polls(commands, skill=skill)
-    send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a room or reply in place (server-readable)')
-    if skill:
-        send.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, metavar='⟬R2⟭|⟬M3⟭',
-                          fields=('room_id', 'reply_to_id'), hint='请指定会话 ⟬R2⟭ 或原信 ⟬M3⟭。')
-    else:
-        send.add_argument('room_id', nargs='?', default=argparse.SUPPRESS, help='omit to reply in the original conversation')
+    send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation')
+    send.add_argument('room_id')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     close.add_argument('room_id')
     close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
@@ -107,18 +96,6 @@ def conversations(commands, *, skill=False):
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
-    for command in (chat, dm, send, send_space):
-        if skill and command is send:
-            continue
-        command.add_argument('--reply-to', dest='reply_to_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
-                             help='reference a message in this conversation; does not copy text')
-    for command in (chat, dm, send):
-        selection = command.add_mutually_exclusive_group()
-        selection.add_argument('--lines', metavar='N-M', help='reply to original lines (LF, from 1)')
-        selection.add_argument('--items', dest='reply_items', default=argparse.SUPPRESS,
-                               help='reply to Markdown items by ordinal, e.g. 03,24')
-        command.add_argument('--ref', action='append', default=argparse.SUPPRESS,
-                             help='cite a member, same-room message, article, public issue, public promise or clause')
     for command in (dm, send):
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
@@ -136,7 +113,7 @@ def conversations(commands, *, skill=False):
         unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
     unread.add_argument('--after', dest='after_id', default=argparse.SUPPRESS, help='only mail after this message ID')
-    for command in (unread, context):
+    for command in (unread,):
         command.add_argument('--through', dest='through_id', default=argparse.SUPPRESS,
                              help='stop at the last_unread_id from pending-mail, inclusive')
     mark = commands.add_parser('read-chat', help='acknowledge selected incoming message IDs in any order')
@@ -191,53 +168,19 @@ def publishing(commands, *, skill=False):
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')
     article.add_argument('article_id')
-    share = commands.add_parser('publish-article', help='publish a new title and UTF-8 stdin to the guild',
+    share = commands.add_parser('publish-article', help='publish UTF-8 stdin with an optional title to the guild',
                                 allow_abbrev=False)
-    share.add_argument('title')
-    for flag, relation in (('--revision-of', 'revision'), ('--response-to', 'response')):
-        share.add_argument(flag, action=ArticleRelation, const=relation, default=argparse.SUPPRESS, metavar='ARTICLE_ID',
-                           help=f'declare a formal {relation} to a published work; repeatable')
+    share.add_argument('title', nargs='?', default=argparse.SUPPRESS)
+    share.add_argument('--revision-of', action=ArticleRelation, const='revision', default=argparse.SUPPRESS,
+                       metavar='ARTICLE_ID', help='revise your own published work; repeatable')
     share.add_argument('--from-draft', dest='draft_sources', action='append', default=argparse.SUPPRESS, metavar='⟬F3:2⟭',
                        help='link a draft or paragraph you may continue; repeatable, visible only to its readers')
     mark = commands.add_parser('mark-revision', help='acknowledge just one reviewed revision from revision-updates')
     mark.add_argument('revision_id', help='new article ID, not the source ID')
-    commands.add_parser('discussion-post', help='read one discussion post by ID').add_argument('post_id')
-    commands.add_parser('withdraw-discussion-post', help='withdraw my post, not replies or copies').add_argument('post_id')
-    watch = commands.add_parser('watch-article', help='notify me of new topics and direct revisions of this article')
-    watch.add_argument('article_id')
-    commands.add_parser('watch-discussion', help='notify me of new replies in this topic').add_argument('discussion_id')
-    drop = commands.add_parser('drop-discussion-watch', help='stop following without clearing pending notices')
-    drop.add_argument('watch_id', help='current watch ID from discussion-watches')
-    alerts = commands.add_parser('set-discussion-alerts', help='toggle new topic notices as article author')
-    alerts.add_argument('author_topics', choices=('on', 'off'), help='does not change watches or direct reply notices')
-    unread = commands.add_parser('discussion-unread', help='pending post IDs in one topic, oldest first; no acknowledgement')
-    unread.add_argument('discussion_id')
-    mark = commands.add_parser('mark-discussion', help='acknowledge my notices through a reviewed post in this topic')
-    mark.add_argument('discussion_id')
-    if skill:
-        mark.add_argument('--through', dest='post_id', required=True)
-    else:
-        mark.add_argument('post_id', help='pending post from discussion-unread; also confirms all earlier notices in this topic')
-    notice = ('Send the entire post once on UTF-8 stdin. This post stays public to the guild '
-              'even if the article is withdrawn. Reuse the same key and input only for a retry.')
-    discuss = commands.add_parser('discuss', help='open a topic on a published article', description=notice,
-                                  allow_abbrev=False)
-    discuss.add_argument('article_id')
-    discuss.add_argument('--type', dest='kind', choices=DISCUSSION, default=argparse.SUPPRESS,
-                         help='topic label (default: general)')
-    reply = commands.add_parser('reply-discussion', help='reply to a visible post in this topic', description=notice,
-                                allow_abbrev=False)
-    if skill:
-        reply.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, fields=('discussion_id', 'post_id'),
-                           metavar='[⟬C3⟭] ⟬P7⟭', hint='请指定原发言。')
-    else:
-        reply.add_argument('discussion_id')
-        reply.add_argument('reply_to_id', help='post ID in this topic, including the opening post')
-    for command in (article, discuss, reply):
-        command.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, metavar='N',
-                             help='read or annotate paragraph N of the original article (1-based, separated by blank lines)')
-    for command in (share, discuss, reply):
-        command.set_defaults(share_with_guild=True)
+    for op in ('watch-article', 'unwatch-article'):
+        commands.add_parser(op, help='manage direct revision notices').add_argument('article_id')
+    article.add_argument('--paragraph', type=int, default=argparse.SUPPRESS)
+    share.set_defaults(share_with_guild=True)
     withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
     withdraw.add_argument('article_id')
     access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',

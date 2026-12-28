@@ -43,7 +43,7 @@ def doorstep(request, paths, reply, scope):
     if registered.key != paths.key or expected != reply['member_id']:
         return None
     # Only typed addresses cross into the greeting. No text, cursors or raw IDs, even on failure.
-    fields = {'public': ('message_id',), 'discussion': ('post_id',), 'space': ('space_id', 'message_id'),
+    fields = {'public': ('message_id',), 'space': ('space_id', 'message_id'),
               'dm': ('room_id', 'message_id'), 'group': ('room_id', 'message_id')}
     events = []
     for event in reply['events']:

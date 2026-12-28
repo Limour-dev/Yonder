@@ -339,23 +339,22 @@ class Waiting(SerialClientCase):
     def test_the_reply_survives_the_letter(self):
         group = self.cli('A', 'group', 'harbour', self.B, self.C)['room_id']
         original = self.cli('A', 'send', group, body=('潮' * 70000 + '夜航').encode())['message_id']
-        reply = self.cli('C', 'send', '--reply-to', original, body=b'At dawn.')['message_id']
-        thread = ('messages', '--reply-to', original, '--quotes')
-        self.assertTrue(self.cli('C', *thread)['quotes'][0]['body'].endswith('夜航'))
+        source = self.cli('C', '--brief', 'message', original)
+        self.assertTrue(source['body'].endswith('夜航'))
+        reply = self.cli('C', 'send', group, body=f"{source['message_id']} At dawn.".encode())['message_id']
         self.cli('C', 'withdraw-message', original, error='not_found')
         self.cli('A', 'withdraw-message', original)
         self.stop()
         self.start(self.guild)
         self.cli('B', 'message', original, error='not_found')
         self.assertFalse(self.cli('B', 'messages', group, '--keyword', '夜航')['items'])
-        history = self.cli('B', *thread)
-        self.assertEqual(history['quotes'], [])
-        self.assertEqual(self.cli('B', 'message', reply)['reply_to_id'], original)
+        history = self.cli('B', 'messages', group)
+        self.assertIn(original, self.cli('B', 'message', reply)['body'])
         wait = ('wait', '--room', group, '--timeout', '0')
         event, = self.cli('B', *wait)['events']
         self.assertEqual((event['incoming_count'], event['message_id']), (1, reply))
         self.assertEqual(event['mail']['items'], history['items'])
-        self.assertEqual(history['items'][0]['body'], 'At dawn.')
+        self.assertTrue(history['items'][0]['body'].endswith('At dawn.'))
 
         sender = self.cli('A', 'me')['member_id']
         self.cli('B', 'block', sender)
@@ -375,7 +374,7 @@ class Waiting(SerialClientCase):
     def test_incomplete_reply_retries_after_restart_and_marks_only_on_commit(self):
         incoming = self.cli('C', 'send', self.room, body=b'question')['message_id']
         raw = ('月光\r\n🌏' * 13000).encode()
-        data = dict(room_id=self.room, message_ids=[incoming], reply_to_id=incoming)
+        data = dict(room_id=self.room, message_ids=[incoming])
         data['body'] = sha256(raw).hexdigest()
         body, headers = multipart(json.dumps(data).encode(), BytesIO(raw[:80000]))
         headers.update({'Idempotency-Key': 'reply', 'Authorization': self.proof('B', 'upload-send', data, 'reply')})
@@ -384,7 +383,7 @@ class Waiting(SerialClientCase):
         self.start(self.guild)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.assertEqual(self.cli('C', 'inbox')['total_unread'], 1)
-        self.cli('B', 'send', self.room, '--reply-to', incoming, '--read', incoming, '--retry', 'reply', body=raw)
+        self.cli('B', 'send', self.room, '--read', incoming, '--retry', 'reply', body=raw)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
         _, reply = self.cli('C', 'unread', self.room)['items']
         self.assertEqual(reply['body'].encode(), raw)
@@ -393,14 +392,14 @@ class Waiting(SerialClientCase):
         poll = ('wait', '--room', self.room, '--timeout', '0', '--events-only')
         self.cli('B', *poll)
         original = self.cli('B', 'messages', self.room)['items'][0]['message_id']
-        first = self.cli('C', 'send', '--reply-to', original, body=b'a')['message_id']
+        first = self.cli('C', 'send', self.room, body=b'a')['message_id']
         second = self.cli('C', 'send', self.room, '--retry', 'two', body=b'b')['message_id']
-        notice, = self.cli('B', *poll, '--reply-to', original)['events']
-        self.assertEqual(notice['message_id'], first)
+        notice, = self.cli('B', *poll)['events']
+        self.assertEqual(notice['message_id'], second)
         self.cli('B', 'send', self.room, '--read', second, '--retry', 'skip', body=b'x' * 1001)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
-        self.cli('B', 'send', self.room, '--read', first, '--reply-to', self.B,
-                 '--retry', 'invalid', body=b'fail', error='not_found')
+        self.cli('B', 'send', self.room, '--read', first, self.B,
+                 '--retry', 'invalid', body=b'fail', error='unread_changed')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.cli('C', 'send', self.room, body=b'c')
         pending = []

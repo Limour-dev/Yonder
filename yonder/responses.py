@@ -255,18 +255,12 @@ class MessageIdentity(Projection):
     message_id: ID
     sender: ID
     sent_at: Time
-    reply_to_id: NotRequired[ID | None]
 
 
 class Message(MessageIdentity, total=False):
+    paragraph: int
     retention: contract.Retention
     expires_at: Time
-    thread_id: ID
-    reply_lines: contract.LineRanges
-    item_excerpts: list[str]
-    references: list[dict[Literal['member_id', 'message_id', 'article_id', 'issue_id', 'promise_id', 'clause_id'], ID]]
-    my_reply_id: ID
-    sent_later: bool
     match_offset: int
     room_id: ID
     name: DisplayName
@@ -279,6 +273,7 @@ class Message(MessageIdentity, total=False):
 
 
 class MessageResult(Read, Message, total=False):
+    public: bool
     body: Required[Text]
     annotation: str
     after_message_id: ID
@@ -316,8 +311,6 @@ class Conversation(Projection, total=False):
     through_id: ID
 
 
-class Context(Read):
-    context: Conversation
 
 
 class Messages(Overview, total=False):
@@ -328,7 +321,6 @@ class Messages(Overview, total=False):
     items: Required[list[Message]]
     next_before: Required[contract.Continuation | None]
     room: Required[Room | None]
-    quotes: list[Message]
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra={
@@ -365,7 +357,6 @@ class Inbox(Overview):
     items: list[Room]
     next_before: contract.Continuation | None
     total_unread: int
-    discussion_unread: int
     revision_unread: int
 
 
@@ -374,18 +365,12 @@ class RoundView(Receipt, total=False):
     expires_at: NotRequired[Time]
     resolution_id: ID
     message_count: int
-    thread_ids: list[ID]
-    more_threads: bool
 
 
 class Sent(RoundView):
-    reply_lines: NotRequired[contract.LineRanges]
-    item_excerpts: NotRequired[list[str]]
     newer_mail: NotRequired[bool]
     response: NotRequired[contract.ResponseTerms]
-    thread_id: NotRequired[ID]
     read_seq: NotRequired[int]
-    reply_to_id: NotRequired[ID]
     message_id: ID
     room_id: NotRequired[ID]
     space_id: NotRequired[ID]
@@ -412,16 +397,12 @@ class PendingRoom(Projection):
 
 
 class Pending(Projection):
-    my_reply_id: NotRequired[ID]
     room_id: ID
     unread: int
     last_unread_id: ID
     message_id: ID
     sender: ID
     sent_at: NotRequired[Time]
-    reply_to_id: NotRequired[ID]
-    reply_item_count: NotRequired[int]
-    unanswered: NotRequired[int]
 
 
 class ChatOverview(Projection):
@@ -430,9 +411,7 @@ class ChatOverview(Projection):
     dm_state: Digest
     pending_dms: NotRequired[list[Pending]]
     pending_groups: NotRequired[list[Pending]]
-    discussion_unread: int
     revision_unread: int
-    first_discussion_id: NotRequired[ID]
     first_revision_id: NotRequired[ID]
 
 
@@ -469,10 +448,6 @@ class SpaceEvent(Empty):
     message_id: ID
 
 
-class DiscussionEvent(Empty):
-    position: MessagePosition
-    kind: Literal['discussion']
-    post_id: ID
 
 
 
@@ -501,7 +476,7 @@ class DMStateEvent(Empty):
     position: DMStatePosition
 
 
-Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DiscussionEvent | DMBatch | DMStateEvent,
+Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DMBatch | DMStateEvent,
                   Field(discriminator='kind')]
 
 
@@ -579,7 +554,7 @@ class MemoryReceipt(Receipt):
 
 class Relation(Projection):
     source_article_id: ID
-    relation: Literal['revision', 'response']
+    relation: Literal['revision']
     source_status: Literal['published', 'withdrawn']
     source_author_id: NotRequired[ID | None]
     source_title: NotRequired[str | None]
@@ -589,10 +564,8 @@ class SourceNote(Projection, total=False):
     number: int
     article_id: ID
     paragraph: int
-    post_id: ID
     article_status: str
-    post_status: str
-    relation: Literal['revision', 'response']
+    relation: Literal['revision']
 
 
 class VisibleSource(Projection):
@@ -605,9 +578,6 @@ class Shelf(Projection, total=False):
     published_at: Time
     author: ID
     guest_readable: bool
-    discussion_count: int
-    reply_count: int
-    last_discussion_at: Time | None
     relations: list[Relation]
     historical_notes: list[SourceNote]
     draft_sources: list[VisibleSource]
@@ -637,83 +607,10 @@ class ArticleReceipt(Receipt, total=False):
     revision_id: ID
 
 
-class Topic(Projection, total=False):
-    paragraph: int | None
+
+
+class RevisionWatch(Projection):
     article_id: ID
-    discussion_id: ID
-    kind: Literal['general', 'question', 'addition', 'challenge', 'verification']
-    article_author_id: ID | None
-    article_status: str
-    last_post_id: ID
-    last_post_at: Time
-    author: ID
-    reply_count: int
-    withdrawn: bool
-    excerpt: str
-    unread: int
-    first_post_id: ID
-
-
-class PostIdentity(Projection):
-    post_id: ID
-    author: ID
-    posted_at: Time
-
-
-class DiscussionPost(PostIdentity, total=False):
-    article_id: ID
-    article_author_id: ID
-    kind: str
-    excerpt: str
-    historical_notes: list[SourceNote]
-    links: list[SourceNote]
-    discussion_id: ID
-    withdrawn: bool
-    body: Text
-    body_preview: str
-    paragraph: int | None
-    reply_to_id: ID | None
-    reply_to_author_id: ID | None
-
-
-class Links(Read):
-    article_id: ID
-    items: list[DiscussionPost]
-    next_before: contract.Continuation | None
-
-class Discussion(Read, Topic, total=False):
-    read_post_id: ID | None
-    items: list[DiscussionPost]
-    next_before: contract.Continuation | None
-    opening: DiscussionPost
-    more: bool
-
-
-class PostResult(Read, Topic):
-    post: DiscussionPost
-
-
-
-
-class Watch(Projection, total=False):
-    watch_id: ID
-    article_id: ID | None
-    discussion_id: ID | None
-
-
-class Watches(Read):
-    items: list[Watch]
-    next_before: contract.Continuation | None
-    author_topics: str
-
-
-class DiscussionReceipt(Receipt, Watch, total=False):
-    reply_to_id: ID | None
-    post_id: ID
-    withdrawn: bool
-    author_topics: str
-    read_post_id: ID
-
 
 class Offer(Projection, total=False):
     offer_id: ID
@@ -890,7 +787,7 @@ class Evidence(Projection, total=False):
 class WorkLink(Projection, total=False):
     author_id: Required[ID]
     source_author_id: Required[ID]
-    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'response', 'mention']]]
+    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'mention']]]
     draft_id: ID
     article_id: ID
     title: str
@@ -943,7 +840,6 @@ class Notice(Projection):
     created_at: Time
     updated_at: Time
     closed_at: Time | None
-    last_comment_at: Time | None
     has_promises: bool
 
 

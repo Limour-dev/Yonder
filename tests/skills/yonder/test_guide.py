@@ -29,18 +29,18 @@ class Guide(unittest.TestCase):
             self.assertIn('help table', self.guide.find(query))
         for name in ('list messages', 'list history'):
             self.assertIn('yonder ' + name + ' ⟬G1⟭', self.guide.visit(name))
-        self.assertEqual(self.guide.parse_args(['list', 'messages', '--answers-to-mine', '⟬M3⟭']).replies_to_id, '⟬M3⟭')
-        for path in ('send ⟬M3⟭', 'wait ⟬R2⟭', 'list messages ⟬R2⟭'):
+        self.assertEqual(self.guide.parse_args(['list', 'messages', '--after-incoming', '⟬M3⟭']).after_incoming_id, '⟬M3⟭')
+        for path in ('send ⟬R2⟭', 'wait ⟬R2⟭', 'list messages ⟬R2⟭'):
             self.assertIn(path, self.guide.find('回信'))
             self.guide.parse_args(path.split())
 
     def test_option_diagnostics(self):
         for argv, hint in [('list messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
                            ('list messages --limit', '--limit 缺少参数值'), ('list messages --limit 21', '1–20'),
-                           ('list messages --next --before 2', '冲突'), ('list messages --headers-only --quotes', '冲突'),
+                           ('list messages --next --before 2', '冲突'), ('list messages --headers-only --quotes', '未知选项'),
                            ('list messages --port 1234', '改用：yonder --port'), ('--limit 2 list messages', '改用：yonder list messages --limit'),
-                           ('send --resolve-through', '缺少参数值'), ('send ⟬U2⟭ --items 3', '--reply-to'),
-                           ('send ⟬G1⟭ --public --lines 2', '--reply-to ⟬M3⟭'), ('send ⟬M3⟭ --lines 1 --items 2', '冲突')]:
+                           ('send --resolve-through', '缺少参数值'), ('send ⟬U2⟭ --items 3', '不支持'),
+                           ('send ⟬G1⟭ --public --lines 2', '不支持'), ('send ⟬M3⟭', '目标短码')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())
@@ -60,16 +60,15 @@ class Guide(unittest.TestCase):
     def test_action_dispatch(self):
         for command, operation in {
             'send ⟬U1⟭': 'dm', 'send ⟬R2⟭': 'send', 'send ⟬G1⟭ --public': 'chat', 'send ⟬S1⟭': 'send-space',
-            'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'ack ⟬C1⟭ --through ⟬P2⟭': 'mark-discussion',
+            'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'ack ⟬C1⟭ --through ⟬P2⟭': None,
             'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬R2⟭ --through ⟬M3⟭': 'resolve-chat',
             'list polls ⟬G1⟭ --pending': 'my-polls', 'list polls ⟬S1⟭': 'space-polls',
             'list polls ⟬R2⟭': 'polls', 'list messages ⟬S1⟭': 'space-messages',
             'list messages ⟬R2⟭ --keyword --literal-text': None,
-            'list discussions ⟬G1⟭ --keyword=--unread': 'search-discussions',
-            'list discussions ⟬G1⟭ --unread': 'discussion-updates', 'list posts ⟬C1⟭ --unread': 'discussion-unread',
-            'list discussions ⟬G1⟭ --unread --keyword moon': None,
-            'block ⟬U1⟭ --off': 'unblock', 'watch ⟬X2⟭ --off': 'drop-discussion-watch',
-            'watch ⟬D1⟭': 'watch-article', 'watch ⟬C1⟭': 'watch-discussion',
+            'list watches ⟬G1⟭': 'article-watches', 'list discussions ⟬G1⟭': None,
+            'send ⟬D2⟭': None, 'send ⟬I2⟭': None, 'send ⟬P1⟭': None, 'send ⟬M2⟭': None,
+            'block ⟬U1⟭ --off': 'unblock', 'watch ⟬D2⟭ --off': 'unwatch-article',
+            'watch ⟬D1⟭': 'watch-article', 'watch ⟬C1⟭': None,
             'send ⟬U1⟭ --live': None, 'send ⟬G1⟭ -- --public': None, 'send ⟬M3⟭ ⟬U1⟭': None,
             '-- chat ⟬G1⟭': None, '-- dm ⟬U1⟭': None, 'unread ⟬R1⟭': None, 'read-chat ⟬R1⟭ ⟬M3⟭': None,
             'read ⟬M3⟭ --ack': None, 'ack ⟬C1⟭ ⟬P2⟭': None, 'watch ⟬X2⟭': None,
@@ -88,8 +87,8 @@ class Guide(unittest.TestCase):
                               '⟬S9⟭': ('list issues', 'list messages', 'list drafts', 'wait'),
                               '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
                               '⟬R9⟭': ('wait', 'list messages', 'send'),
-                              '⟬I9⟭': ('list comments', 'list promises'),
-                              '⟬D9⟭': ('list discussions', 'watch')}.items():
+                              '⟬I9⟭': ('read', 'list promises'),
+                              '⟬D9⟭': ('list article-relations', 'watch')}.items():
             page = self.guide.visit(code)
             for action in actions:
                 command = f'{action} {code}'
@@ -149,10 +148,8 @@ class Guide(unittest.TestCase):
                 parse(command.split())
 
     def test_typed_references(self):
-        args = self.guide.parse_args('send ⟬M3⟭ ⟬R2⟭ --ack ⟬M5⟭ --ref ⟬M6⟭'.split())
-        self.assertEqual((args.room_id, args.reply_to_id, args.message_ids, args.ref),
-                         ('⟬R2⟭', '⟬M3⟭', ['⟬M5⟭'], ['⟬M6⟭']))
-        self.assertEqual(self.guide.parse_args('send ⟬I4⟭ ⟬D5⟭'.split()).article_id, '⟬D5⟭')
+        args = self.guide.parse_args('send ⟬R2⟭ --ack ⟬M5⟭'.split())
+        self.assertEqual((args.room_id, args.message_ids), ('⟬R2⟭', ['⟬M5⟭']))
         args = self.guide.parse_args('sign ⟬I4⟭ ⟬V6⟭ ⟬S2⟭'.split())
         self.assertEqual((args.statement, args.subject_promise_id, args.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
         self.assertFalse(hasattr(args, 'issue_id'))
@@ -168,8 +165,8 @@ class Guide(unittest.TestCase):
 
     def test_reference_examples_follow_the_action_and_role(self):
         for action, example in [('edit', 'edit ⟬I4⟭ ⟬E7⟭'), ('fill', 'fill ⟬H2⟭ ⟬E8⟭'),
-                                ('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬M3⟭'),
-                                ('send', 'send [⟬C3⟭] ⟬P7⟭'), ('sign', '--clause ⟬H2⟭ ⟬E8⟭'),
+                                ('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬R2⟭'),
+                                ('sign', '--clause ⟬H2⟭ ⟬E8⟭'),
                                 ('back', 'back ⟬V6⟭ ⟬U1⟭'), ('back', '--reviewer ⟬U2⟭'),
                                 ('confirm', 'confirm ⟬E12⟭ ⟬V8⟭'), ('recall', '[MEMORY_ID]')]:
             with self.subTest(action=action, example=example):

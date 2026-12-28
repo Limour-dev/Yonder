@@ -24,9 +24,6 @@ def interests(data, member):
         if kind == 'public':
             keys.add((Source.ROOM, PUBLIC_ROOM))
             keys.add(personal(Source.BLOCKS))
-        elif kind == 'discussion':
-            keys.add(personal(Source.DISCUSSION))
-            keys.add((Source.DISCUSSION, None))  # Post withdrawal across inboxes.
         elif kind in ('room', 'unread', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
             keys.add(personal(Source.BLOCKS))
@@ -86,22 +83,10 @@ def next_space_message(db, actor, source):
     return row[0] if row else None
 
 
-def discussion_notice(db, actor, after):
-    # Read confirmation deletes deliveries, not posts. Even a withdrawn placeholder
-    # remains a valid anchor, but never a reason to start a new session.
-    post = 0 if after == 'start' else after
-    if post and not db.execute('SELECT 1 FROM discussion_posts WHERE post_id=?', (post,)).fetchone():
-        raise Problem(*LOST)
-    return db.execute('''SELECT max(n.post_id) FROM discussion_notices n
-                         JOIN discussion_posts p USING(post_id)
-                         WHERE n.member_id=? AND n.post_id>? AND p.withdrawn_id IS NULL''',
-                      (actor, post)).fetchone()[0]
 
 
 def baseline(db, actor, source):
     """Anchor a new subscription without fetching messages, contracts or deliveries."""
-    if source == 'discussion':
-        return dict(after=discussion_notice(db, actor, 'start') or 'start')
     if source == 'public' or 'room_id' in source:
         room = PUBLIC_ROOM if source == 'public' else source['room_id']
         if source != 'public':
@@ -176,9 +161,6 @@ def notice(call, source):
         items, cursor = inbox.deliveries(db, actor, 0 if after == 'start' else after, explicit, QUERY_PAGE_SIZE)
         if items:
             return dict(kind=kind, items=items, position=dict(after=cursor))
-    elif kind == 'discussion':
-        if post := discussion_notice(db, actor, after):
-            return dict(kind=kind, post_id=post, position=dict(after=post))
     elif kind == 'space':
         if message := next_space_message(db, actor, source):
             return dict(kind=kind, space_id=source['space_id'], message_id=message,
@@ -191,7 +173,7 @@ def notice(call, source):
         member = rooms.membership(db, actor, room)
         if kind == 'unread':
             position = room_watermark(db, room, member['kind'], after)
-            return inbox.notice(db, actor, member, position, source.get('reply_to_id'))
+            return inbox.notice(db, actor, member, position)
         if message := next_message(db, actor, room, after, source.get('latest_incoming'), member['kind']):
             return dict(kind=member['kind'], room_id=room, message_id=message, position=dict(after=message))
 

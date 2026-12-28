@@ -10,22 +10,24 @@ from pathlib import Path
 from typing import NamedTuple
 
 from .codes import ACTION
-from .store import MAX_G, Problem
+from .store import Problem
 
 MARK = '\ufffc'.encode()
-FRAME = re.compile(rb'\x00\{([UDIVHMCP]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([1-9][0-9]{0,15}))?\}')
+NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
+LOCATOR = NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?'
+FRAME = re.compile(rb'\x00\{([UDIVHM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}')
 WIDTH = 55
-MAX_WIDTH = WIDTH + 1 + len(str(MAX_G))
+MAX_WIDTH = WIDTH + len(':L1000000000000000-1000000000000000')
 INVALID = ('invalid_reference', 'check the object address and audience')
 
 
 class Reference(NamedTuple):
     address: tuple[str, int, int, int]
-    paragraph: int | None
+    locator: int | str | None
 
     def wire(self):
         kind, node, guild, target = self.address
-        suffix = f':{self.paragraph}' if self.paragraph else ''
+        suffix = f':{self.locator}' if self.locator else ''
         return f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()
 
 
@@ -33,7 +35,7 @@ def matches(ref: Reference | None, query: Reference | None):
     # A literal U+FFFC matches only another literal. An unlocated query accepts any paragraph.
     if ref is None or query is None:
         return ref is query
-    return ref.address == query.address and (query.paragraph is None or ref.paragraph == query.paragraph)
+    return ref.address == query.address and (query.locator is None or ref.locator == query.locator)
 
 
 def schema(store):
@@ -57,10 +59,20 @@ def segments(chunks):
                 raise Problem(*INVALID)
             kind, *ids, locator = match.groups()
             address = kind.decode(), *(int(field, 16) for field in ids)
-            paragraph = int(locator) if locator else None
-            if not all(address) or (paragraph and (kind != b'D' or paragraph > MAX_G)):
+            if not all(address):
                 raise Problem(*INVALID)
-            yield MARK, Reference(address, paragraph)
+            place = None
+            if locator:
+                if locator.isdigit() and kind in (b'D', b'M'):
+                    place = int(locator)
+                elif kind == b'M':
+                    place = locator.decode()
+                    first, _, last = place[1:].partition('-')
+                    if last and int(first) > int(last):
+                        raise Problem(*INVALID)
+                else:
+                    raise Problem(*INVALID)
+            yield MARK, Reference(address, place)
             start = match.end()
         else:
             if start < len(raw):
@@ -94,12 +106,10 @@ PUBLIC = {
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
-    'C': 'SELECT 1 FROM article_discussions WHERE discussion_id=target.value',
-    'P': 'SELECT 1 FROM discussion_posts WHERE post_id=target.value AND withdrawn_id IS NULL',
 }
 
 
-def check(call, body, room=None):
+def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
@@ -120,6 +130,13 @@ def check(call, body, room=None):
                 if db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE message_id IN
                         (SELECT value FROM json_each(?))''', (ids,)).fetchone():
                     temporary = True
+            elif kind == 'M' and space is not None:
+                count, = db.execute('''SELECT count(*) FROM space_messages WHERE space_id=? AND version>=?
+                    AND message_id IN (SELECT value FROM json_each(?))''',
+                                    (space['space_id'], space['joined_version'], ids)).fetchone()
+            elif kind == 'I' and space is not None:
+                count, = db.execute('''SELECT count(*) FROM issues WHERE (space_id IS NULL OR space_id=?)
+                    AND issue_id IN (SELECT value FROM json_each(?))''', (space['space_id'], ids)).fetchone()
             elif kind in PUBLIC:
                 # A correlated lookup per distinct target, not a scan of all visible objects.
                 count, = db.execute(f'''SELECT count(*) FROM json_each(?) AS target
@@ -138,7 +155,7 @@ def save(db, event, source, block, append_original):
     table = db.schema + '.object_addresses'
     for raw, ref in segments(iter(lambda: source.read(block), b'')):
         if ref:
-            address, paragraph = ref
+            address, locator = ref
             if address not in cache:
                 if len(cache) >= 2048:
                     cache.clear()
@@ -146,8 +163,10 @@ def save(db, event, source, block, append_original):
                 cache[address], = db.execute(f'''SELECT id FROM {table}
                     WHERE kind=? AND node_id=? AND guild_id=? AND object_id=?''', address).fetchone()
             db.execute(f'''INSERT INTO {db.schema}.original_references
-                           (event_id,offset,address_id,paragraph) VALUES(?,?,?,?)''',
-                       (event, offset + len(pending), cache[address], paragraph))
+                           (event_id,offset,address_id,paragraph,selection) VALUES(?,?,?,?,?)''',
+                       (event, offset + len(pending), cache[address],
+                        locator if isinstance(locator, int) else None,
+                        locator if isinstance(locator, str) else None))
         pending.extend(raw)
         if len(pending) >= block:
             append_original(db, event, offset, bytes(pending[:block]))
@@ -159,13 +178,13 @@ def save(db, event, source, block, append_original):
 
 
 def expansion(db, event, start, size):
-    return db.execute('''SELECT coalesce(sum(? + coalesce(1+length(paragraph),0)),0) FROM mentions
+    return db.execute('''SELECT coalesce(sum(? + coalesce(1+length(coalesce(paragraph,selection)),0)),0) FROM mentions
                          WHERE event_id=? AND offset>=? AND offset<?''',
                       (WIDTH - len(MARK), event, start, start + size)).fetchone()[0]
 
 
 def positions(db, event, start, raw):
-    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id,paragraph FROM mentions
+    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id,coalesce(paragraph,selection) FROM mentions
                          WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
                       (event, start, start + len(raw)))
     for pos, kind, node, guild, target, paragraph in rows:

@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 
-from .api_generated import (ARTICLE_RELATIONS, DISCUSSION, ID_PATTERN,
+from .api_generated import (ARTICLE_RELATIONS, ID_PATTERN,
                             ID_ROLES as ROLE_NAMES, INVITE_ALPHABET, INVITE_PATTERN, KEY_PATTERN,
                             MEMORY_PREFIX, ORIGINAL_FIELDS, PORT,
                             READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)

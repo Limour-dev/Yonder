@@ -108,8 +108,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await evaluate(`Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '排版阅读').click()`);
     assert.equal((await evaluate(`q('messages').querySelector('td').textContent`)).value, '1');
     await evaluate(`const section = q('messages').querySelector('select'); section.selectedIndex = 1; section.onchange();
-      Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '回复这些行').click()`);
-    assert.match((await evaluate(`q('replyLabel').textContent`)).value, /\[L2-5\]/);
+      Array.from(q('messages').querySelectorAll('button')).find(b => b.textContent === '提及这些行').click()`);
+    assert.match((await evaluate(`q('chatBody').value`)).value, /:L2-5⟭/);
     host.ready();
     assert.equal(host.status().used, 0);
     await evaluate(`q('logout').click()`);

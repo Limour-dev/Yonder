@@ -12,8 +12,8 @@ def fields(record, names):
     return {key: record[key] for key in names.split() if key in record}
 
 
-ANNOTATIONS = 'reply_lines item_excerpts references annotation expires_at'
-LETTER = ('message_id sender name sent_at body body_preview thread_id reply_to_id my_reply_id sent_later '
+ANNOTATIONS = 'annotation expires_at'
+LETTER = ('message_id sender name sent_at body body_preview paragraph '
           'profile_published retention ' + ANNOTATIONS)
 SCOPE = 'after_message_id relation'
 
@@ -40,8 +40,7 @@ def mail(page):
 
 
 def notification(event):
-    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id version state '
-                        'discussion_id post_id')
+    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id version state')
     if 'mail' in event:
         out['mail'] = mail(event['mail'])
     return out
@@ -76,11 +75,10 @@ def identity(action, result):
         if result['private_memory']['enabled']:
             out['private_memory'] = fields(result['private_memory'], 'count letter pins')
         chat = result['chat']
-        out['chat'] = fields(chat, 'unread discussion_unread revision_unread first_discussion_id first_revision_id')
+        out['chat'] = fields(chat, 'unread revision_unread first_revision_id')
         for queue in ('pending_dms', 'pending_groups'):
             if chat.get(queue):
-                out['chat'][queue] = [fields(item, 'room_id unread unanswered sender sent_at message_id my_reply_id '
-                                                   'reply_to_id reply_item_count') for item in chat[queue]]
+                out['chat'][queue] = [fields(item, 'room_id unread sender sent_at message_id') for item in chat[queue]]
         if result.get('context'):
             out['context'] = mail(result['context'])
     return out
@@ -108,12 +106,12 @@ def structured(action, status, result):
         return out
 
     if write:
-        out = fields(result, 'response remaining_seconds resolution_id message_count thread_ids more_threads '
+        out = fields(result, 'response remaining_seconds resolution_id message_count '
                      'newer_mail record_id state published share_record ' + ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=action in COMMAND_WRITES and result.get('retention') != 'temporary')
-        for key in ('message', 'room', 'space', 'reply_to'):
+        for key in ('message', 'room', 'space'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']
         if 'read_seq' in result:
@@ -122,21 +120,16 @@ def structured(action, status, result):
         out = waiting(result)
     elif action == 'message':
         out = fields(result, LETTER + ' ' + SCOPE + ' items first last total_lines')
-        out.update(id=out.pop('message_id'), room=result['room_id'], reply_to=out.pop('reply_to_id', None))
+        out.update(id=out.pop('message_id'), room='public' if result.get('public') else result['room_id'])
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
-        out.setdefault('references', [])
     elif action == 'messages':
         out = fields(result, SCOPE + ' headers_only filtered')
         if result.get('room'):
             out['room'] = room(result['room'])
-        for key in ('items', 'quotes'):
-            if key in result:
-                out[key] = [fields(item, LETTER) for item in result[key]]
+        out['items'] = [fields(item, LETTER) for item in result['items']]
     elif action == 'unread':
         out = mail(result)
-    elif action == 'context':
-        out = dict(context=mail(result['context']))
     elif action in ('me', 'wake'):
         out = identity(action, result)
     elif action == 'people':
@@ -192,7 +185,7 @@ def transport_error(action, connection, reason):
 
 
 def page(result):
-    for item in result['items'] + result.get('quotes', []):
+    for item in result['items']:
         item.pop('seq', None)
         for key in list(item):
             if item[key] is None:

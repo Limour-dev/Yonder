@@ -13,7 +13,7 @@ class GuestAccess(GuildTest):
     def setUp(self):
         super().setUp()
         self.source = self.call(self.a, 'publish-article', ARTICLE | dict(title='internal'))['article_id']
-        self.article = self.call(self.b, 'publish-article', ARTICLE | dict(relations=[dict(source_article_id=self.source, relation='response')]))['article_id']
+        self.article = self.call(self.b, 'publish-article', ARTICLE)['article_id']
         self.ref = dict(article_id=self.article)
         self.grant = self.b, 'article-access', self.ref | OPEN, 'grant'
 
@@ -36,7 +36,7 @@ class GuestAccess(GuildTest):
         self.assertIsNone(guest.article(self.path, self.article))
 
     def test_minimal_fields_revision_retry_and_withdrawal(self):
-        self.call(self.a, 'discuss', self.ref | dict(body='private discussion', share_with_guild=True))
+        self.call(self.a, 'send', dict(public=True, body='private discussion'))
         self.assertEqual(guest.catalogue(self.path), dict(items=[], next_before=None))
         receipt, replay = self.race(self.grant, self.grant)
         self.assertEqual(receipt, replay)
@@ -83,11 +83,10 @@ class ArticleRelations(GuildTest):
         for ref in (left, right):
             self.call(self.b, 'watch-article', dict(article_id=ref), ref)
         links = [dict(source_article_id=left, relation='revision'),
-                 dict(source_article_id=other, relation='response'),
                  dict(source_article_id=right, relation='revision')]
         for code, bad in [('invalid_fields', dict(links[0], paragraph=2)),
-                          ('forbidden', dict(links[1], relation='revision')),
-                          ('forbidden', dict(links[2], relation='response'))]:
+                          ('forbidden', dict(source_article_id=other, relation='revision')),
+                          ('invalid_fields', dict(links[1], relation='response'))]:
             self.reject(code, self.a, 'publish-article', ARTICLE | dict(relations=links + [bad]))
         self.assertFalse(self.read(self.b, 'revision-updates')['items'])
         essay = self.publish(self.a, 'essay', links)
@@ -101,11 +100,11 @@ class ArticleRelations(GuildTest):
         self.call(self.a, 'withdraw-article', dict(article_id=left))
         self.reject('not_found', self.a, 'publish-article', ARTICLE | dict(relations=links))
         self.reject('not_found', self.b, 'article-relations', dict(article_id=left))
-        first, answer, third = self.read(self.b, 'article-relations', article_id=essay)['relations']
+        first, third = self.read(self.b, 'article-relations', article_id=essay)['relations']
         self.assertEqual(first['source_status'], 'withdrawn')
         self.assertIsNone(first['source_author_id'])
         self.assertIsNone(first['source_title'])
-        self.assertEqual(answer['relation'], 'response')
+        self.assertEqual(third['relation'], 'revision')
         notice, = self.read(self.b, 'revision-updates')['items']
         self.assertEqual([link['source_article_id'] for link in notice['relations']], [left, right])
         self.assertEqual(third['source_title'], 'right')
@@ -118,9 +117,6 @@ class ArticleRelations(GuildTest):
         old = self.publish(self.a, 'old')
         revision = self.publish(self.a, 'revision', [dict(source_article_id=old, relation='revision')])
         indirect = self.publish(self.a, 'indirect', [dict(source_article_id=revision, relation='revision')])
-        response = dict(source_article_id=old, relation='response')
-        # Newer responses would fill the whole first unfiltered page.
-        ids = [self.publish(self.b, str(i), [response]) for i in range(21)]
         query = dict(article_id=old)
         self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='other'))
         page = self.read(self.b, 'article-relations', **query, relation='revision')
@@ -128,11 +124,7 @@ class ArticleRelations(GuildTest):
         self.assertEqual(item['article_id'], revision)
         self.assertEqual(item['relations'][0]['relation'], 'revision')
         self.assertIsNone(page['next_before'])
-        page = self.read(self.b, 'article-relations', **query, relation='response')
-        self.assertEqual([row['article_id'] for row in page['items']], ids[:0:-1])
-        query['before'] = page['next_before']
-        last, = self.read(self.b, 'article-relations', **query, relation='response')['items']
-        self.assertEqual(last['article_id'], ids[0])
+        self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='response'))
         self.call(self.a, 'withdraw-article', dict(article_id=revision))
         self.assertFalse(self.read(self.b, 'article-relations', article_id=old, relation='revision')['items'])
         note, = self.read(self.b, 'article', article_id=indirect)['relations']

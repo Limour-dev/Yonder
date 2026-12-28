@@ -153,7 +153,7 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 return inbox(slow=1, fast=1)
             if op == 'unread':
                 return {'items': [{'message_id': data['room_id'], 'body': 'hello'}]}
-            self.assertEqual((op, data['reply_to_id'], data['body']), ('send', 'fast', 'ok'))
+            self.assertEqual((op, data['room_id'], data['body']), ('send', 'fast', 'ok'))
             answered.set()
 
         async def handle(letter):
@@ -179,13 +179,13 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         async def handle(letter):
             if letter.room_id == 'slow':
                 raise httpx.ReadTimeout('private provider timeout')
-            return runtime.Reply({'ok': True}, references=['ref'])
+            return runtime.Reply({'ok': True}, resolve_through_id='b')
 
         with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr') as log:
             self.assertEqual(await runtime.poll(client, handle), 1)
         self.assertNotIn('private', str(log.write.call_args_list))
-        client.call.assert_awaited_with('send', {'reply_to_id': 'b', 'message_ids': ['b'],
-                                                'body': '{"ok":true}', 'references': ['ref']}, 'reply:b')
+        client.call.assert_awaited_with('send', {'room_id': 'other', 'message_ids': ['b'],
+                                                'body': '{"ok":true}', 'resolve_through_id': 'b'}, 'reply:b')
 
     async def test_guild_timeout_is_a_transport_failure_even_during_challenge(self):
         with TemporaryDirectory() as root:

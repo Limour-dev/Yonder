@@ -53,7 +53,7 @@ async function catalogue() {
   results.replaceChildren();
   for (const item of items) {
     const entry = text('article', '', 'panel entry');
-    const link = text('a', item.title);
+    const link = text('a', item.title || '无题');
     link.href = linkTo(articlePath(item.article_id));
     link.dir = 'auto';
     entry.append(link, published(item));

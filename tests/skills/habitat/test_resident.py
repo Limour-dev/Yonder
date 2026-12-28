@@ -161,10 +161,9 @@ class HomeSignals(ResidentCLI):
         self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], self.voice)
         self.assertNotIn('When is', self.voice)
         self.assertIn('Which peak?', read(issue))
-        read('send', issue, body=b'At dawn.')
-        self.assertIn(issue, read('list', 'comments', issue))
+        audience = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertEqual(self.cli(member, 'inbox')['total_unread'], 1)
-        read('send', mid, body=f'{issue} at dawn'.encode())
+        read('send', audience, body=f'{issue} at dawn'.encode())
         answer, = self.cli('A', '--brief', 'unread', room)['items']
         self.assertEqual(answer['body'], f'{question} at dawn')
 

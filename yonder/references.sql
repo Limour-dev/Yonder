@@ -11,13 +11,14 @@ CREATE TABLE main.original_references (
     offset INTEGER CHECK(offset>=0),
     address_id INTEGER NOT NULL REFERENCES object_addresses(id),
     paragraph INTEGER CHECK(paragraph BETWEEN 1 AND 1000000000000000),
+    selection TEXT CHECK(selection IS NULL OR paragraph IS NULL),
     -- Earlier editions also had detached notes. Never invent a byte position for one.
     note_number INTEGER CHECK(note_number>=0),
     CHECK ((offset IS NULL) != (note_number IS NULL)),
     UNIQUE(event_id,offset)
 ) STRICT;
 CREATE INDEX main.by_target ON original_references(address_id,event_id);
-CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,note_number
+CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,note_number,selection
     FROM original_references JOIN object_addresses ON id=address_id;
 CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals WHEN OLD.offset=0 BEGIN
     DELETE FROM original_references WHERE event_id=OLD.event_id;

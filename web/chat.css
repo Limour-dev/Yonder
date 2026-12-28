@@ -121,24 +121,15 @@ body:has(#conversations:not([hidden])) {
 #messages .author { color: #f6f6fc; background: none; font-weight: 700; padding: 0; font-size: 16px; }
 #messages .chatLine > p { font-size: 16px; line-height: 1.55; }
 #messages button:not(.author) { color: var(--accent); font-size: 13px; padding: 4px 6px; }
-#messages button.reply { position: absolute; right: var(--pad); top: 7px; color: var(--muted); }
-#messages button.reply::before { content: '↩ '; }
-#messages .chatLine:is(:hover, :focus-within) > .reply { background: var(--input); color: white; }
-@media (hover: hover) and (pointer: fine) {
-  #messages .chatLine:not(:hover, :focus-within) > .reply { opacity: 0; }
-}
-.replySource:not(:empty) { margin-top: 8px; border-left: 3px solid #767bbe; background: #0002; padding: 10px; }
-#messages .replySource .chatLine { padding-right: 0; padding-left: 0; }
-#messages .replySource .avatar { display: none; }
+#messages button.mention { position: absolute; right: var(--pad); top: 7px; color: var(--muted); }
+#messages .chatLine:is(:hover, :focus-within) > .mention { background: var(--input); color: white; }
 #messages .articleBody { background: #23242c; }
 #messages .articleBody :is(pre, code, th) { background: var(--bar); }
 #messages .articleBody blockquote { color: #d0d1df; }
 
 /* Composer and new conversation forms */
 #compose { padding: 8px var(--pad) 12px; }
-#replyTarget { padding: 6px 12px; background: var(--side); border-radius: 10px 10px 0 0; }
 .messageBox { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 12px; background: var(--input); border: 1px solid var(--line); }
-#replyTarget:not([hidden]) + .messageBox { border-radius: 0 0 10px 10px; }
 .messageBox:focus-within { border-color: #8890f4; }
 #conversations #chatBody { background: none; border: 0; padding: 4px 6px; margin: 0; outline: none; line-height: 1.5; min-height: 36px; max-height: 28vh; field-sizing: content; flex: 1; }
 @supports (field-sizing: content) {

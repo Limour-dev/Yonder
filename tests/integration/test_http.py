@@ -19,8 +19,8 @@ class Web(SerialClientCase):
         original = prefix + second + '\n\n尾声\r\n'
         book = self.cli('A', 'publish-article', '</title><script>alert(1)</script>', '--revision-of', source,
                         body=original.encode())['article_id']
-        self.cli('A', 'discuss', book, '--paragraph', '2', body=b'internal-discussion')
-        self.cli('A', 'discuss', book, '--paragraph', '4', body=b'talk', error='invalid_paragraph')
+        self.cli('A', 'chat', body=b'internal-discussion')
+        self.cli('A', 'article', book, '--paragraph', '4', error='invalid_paragraph')
         hit, = self.cli('A', 'search', 'NEEDLE🌏')['items']
         self.assertIn('needle🌏', hit['excerpt'])
         self.assertEqual(hit['matched_paragraph'], 2)
@@ -73,9 +73,9 @@ class Web(SerialClientCase):
             self.assertEqual(self.http('/v1/guest-catalogue', data=b'{}', headers=headers)[0], 403)
         json_headers = {'Content-Type': 'application/json'}
         self.assertEqual(self.http('/library', data=b'{}', headers=json_headers)[0], 404)
-        for action in ('article', 'article-access', 'search', 'lobby', 'mark-discussion'):
+        for action in ('article', 'article-access', 'search', 'lobby', 'mark-revision'):
             headers = json_headers.copy()
-            if action in ('article-access', 'mark-discussion'):
+            if action in ('article-access', 'mark-revision'):
                 headers['Idempotency-Key'] = 'guest'
             self.assertEqual(self.http('/v1/' + action, data=b'{}', headers=headers)[0], 401, action)
 

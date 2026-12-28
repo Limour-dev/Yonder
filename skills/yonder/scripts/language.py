@@ -25,28 +25,22 @@ class Form:
 
 FORMS = {
     **{name: Form('list ' + name) for name in '''guilds history reports restrictions issues promises clauses spaces
-        drafts people records work-links article-relations discussion-links invites'''.split()},
+        drafts people records work-links article-relations invites'''.split()},
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
     'space-offers': Form('list offers'), 'draft-grants': Form('list grants'),
     'polls': Form('list polls', 'R'), 'space-polls': Form('list polls', 'S'), 'my-polls': Form('list polls', 'G'),
-    'issue-comments': Form('list comments'), 'search': Form('list articles'),
-    'discussions': Form('list discussions'), 'search-discussions': Form('list discussions', 'G', ('--keyword',)),
-    'discussion-watches': Form('list watches'), 'discussion-updates': Form('list discussions', 'G', ('--unread',)),
-    'discussion-unread': Form('list posts', 'C', ('--unread',)),
+    'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     'memory': Form('list memories'),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REX'},
     'space-message': Form('read', 'M', ('--space',)),
-    'unread': Form('read', 'R', ('--unread',)), 'context': Form('read', 'R', ('--unread', '--context')),
-    'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'RM'),
-    'send-space': Form('send', 'S'), 'comment-issue': Form('send', 'I'),
-    'discuss': Form('send', 'D'), 'reply-discussion': Form('send', 'CP'),
+    'unread': Form('read', 'R', ('--unread',)),
+    'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
+    'send-space': Form('send', 'S'),
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
-    'mark-discussion': Form('ack', 'C', ('--through',)),
-    'watch-article': Form('watch', 'D'), 'watch-discussion': Form('watch', 'C'),
-    'drop-discussion-watch': Form('watch', 'X', ('--off',)),
+    'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'group': Form('create group'), 'create-space': Form('create space'), 'create-clause': Form('create clause'),
     'write-draft': Form('create draft'), 'open-budget': Form('create budget'),
@@ -54,7 +48,7 @@ FORMS = {
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
     'publish-article': Form('publish article'),
     'hide-profile': Form('withdraw profile'), 'withdraw-message': Form('withdraw', 'M'),
-    'withdraw-discussion-post': Form('withdraw', 'P'), 'withdraw-article': Form('withdraw', 'D'),
+    'withdraw-article': Form('withdraw', 'D'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
     'edit-clause': Form('edit', 'H'), 'edit-issue': Form('edit', 'I'), 'delete-clause': Form('delete', 'H'),
     'close-issue': Form('close', 'I'), 'close-budget': Form('close', 'X'), 'reopen-issue': Form('reopen', 'I'),
@@ -70,7 +64,7 @@ FORMS = {
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
     'dismiss-report': Form('dismiss report'), 'lift-restriction': Form('lift restriction'),
-    'set-duty': Form('set duty'), 'set-discussion-alerts': Form('set discussion-alerts'),
+    'set-duty': Form('set duty'),
     'set-dm-retention': Form('set dm-retention'),
     'lease-name': Form('lease name'), 'renew-name': Form('renew name'), 'release-name': Form('release name'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
@@ -133,7 +127,7 @@ def route(parser, argv):
     actions = forms(parser.pages, head)
     candidates = [name for name in actions if name != 'read' and form(name).matches(kind, flags)]
     if not candidates:
-        if head == 'send' and not kind:
+        if head == 'send' and not kind and (not args or args[0].startswith('-')):
             return ['send', *args]  # The destination parser diagnoses missing option values.
         if actions:
             parser.error(f'请核对目标短码和必填选项。用 yonder help {head} 查看用法。')

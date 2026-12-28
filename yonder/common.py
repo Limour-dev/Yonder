@@ -11,9 +11,7 @@ PORT = 8787
 RELAY_BLOCK = 32 * 1024
 RELAY_KEY = 'volatile'  # Signed controls and scoped relay streams, never a bearer session or durable receipt.
 OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
-# Tuple positions are stored in article_discussions.kind; append only.
-DISCUSSION = ('general', 'question', 'addition', 'challenge', 'verification')
-ARTICLE_RELATIONS = ('revision', 'response')
+ARTICLE_RELATIONS = ('revision',)
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MEMORY_PREFIX = 'ym2:'
 REQUEST_KEY = re.compile(r'[A-Za-z0-9_.:-]{1,96}')

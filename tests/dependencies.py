@@ -20,7 +20,7 @@ GROUPS = {
     'storage': 'store mailbox transaction codes outages originals references parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
-    'library': 'library discussion_inbox guest_library',
+    'library': 'library guest_library',
     'memory': 'memory',
     'social': 'social correspondence rooms inbox profiles',
     'cooperation': 'spaces manuscripts polls',
@@ -30,7 +30,7 @@ GROUPS = {
     'dashboard': 'dashboard',
     'assembly': 'access domains service validation projection contract commons_api responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
-    'lifecycle': 'genesis ownership inspection',
+    'lifecycle': 'genesis ownership inspection upgrade_121',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}

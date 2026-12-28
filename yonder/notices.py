@@ -5,8 +5,6 @@ from .store import FORBIDDEN, Problem
 MISSING = ('not_found', 'check the reference and its audience', 404)
 CHANGED = ('state_changed', 'read the current declaration or notice again', 409)
 BOARD = '''SELECT i.*,e.created_at,r.created_at updated_at,
-           (SELECT created_at FROM events WHERE id=(SELECT max(note_id) FROM issue_notes
-                                                     WHERE issue_id=i.issue_id)) last_comment_at,
            EXISTS(SELECT 1 FROM promise_links WHERE issue_id=i.issue_id) has_promises
            FROM issues i JOIN events e ON e.id=i.issue_id JOIN events r ON r.id=i.revision_id '''
 
@@ -44,17 +42,8 @@ def query(call):
         return result
     ref = data['issue_id']
     row = visible(call, ref)
-    if call.action == 'issue':
-        row['body'] = originals.Source(row['revision_id'], 0, row.pop('body_bytes'))
-        return row
-    result = call.page(db, '''SELECT n.note_id,e.actor author,e.created_at,n.body_bytes,a.article_id
-                            FROM issue_notes n JOIN events e ON e.id=n.note_id
-                            LEFT JOIN articles a ON a.article_id=n.article_id
-                            WHERE n.issue_id=? AND n.note_id<? ORDER BY n.note_id DESC LIMIT ?''',
-                       (ref, before), cursor='note_id')
-    for note in result['items']:
-        note['body'] = originals.Source(note['note_id'], 0, note.pop('body_bytes'))
-    return result
+    row['body'] = originals.Source(row['revision_id'], 0, row.pop('body_bytes'))
+    return row
 
 
 def mutate(call, event):
@@ -66,12 +55,7 @@ def mutate(call, event):
         return event, dict(issue_id=event)
     ref = data['issue_id']
     row = visible(call, ref)
-    if action == 'comment-issue':
-        article = data.get('article_id')
-        if article and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (article,)).fetchone():
-            raise Problem(*MISSING)
-        db.execute('INSERT INTO issue_notes VALUES (?,?,?,?)', (event, ref, article, originals.save(db, event, data['body'])))
-    elif actor != row['author']:
+    if actor != row['author']:
         raise Problem(*FORBIDDEN)
     elif action == 'edit-issue':
         if data['revision_id'] != row['revision_id']:

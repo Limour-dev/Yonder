@@ -77,8 +77,7 @@ function row(action, item) {
   if (action in relations) return promiseCard(item, back);
   if (action === 'clauses') return clauseCard(item, back, () => list('promises'));
   const node = text('article', '', 'panel entry');
-  const date = new Date(item.last_comment_at ?? item.created_at).toLocaleString();
-  const activity = item.last_comment_at ? `最近讨论 ${date}` : `发布于 ${date}`;
+  const activity = `发布于 ${new Date(item.created_at).toLocaleString()}`;
   node.append(text('strong', item.title), text('small', item.author),
     text('small', activity + (item.has_promises ? ' · 有相关承诺' : '')),
     socialButton('打开事项 →', () => showIssue(item.issue_id)));
@@ -131,8 +130,7 @@ function threadPage(action, query, result, render) {
 async function showIssue(issue_id, space_id) {
   const query = {issue_id};
   const scope = space_id ? {issue_id, space_id} : query;
-  const [issue, notes, promises] = await Promise.all([
-    full('issue', query), full('issue-comments', query), api('promises', scope)]);
+  const [issue, promises] = await Promise.all([full('issue', query), api('promises', scope)]);
   const box = $('detail');
   view('detail');
   box.replaceChildren(socialButton('← 告示板', () => list('issues')), text('h2', issue.title),
@@ -142,18 +140,7 @@ async function showIssue(issue_id, space_id) {
   if (issue.author === member) box.append(socialButton(issue.closed_at ? '重新打开' : '关闭事项', () =>
     write(issue.closed_at ? 'reopen-issue' : 'close-issue', query, reload)));
   if (issue.author === member) box.append(socialButton('编辑事项', () => editIssue(issue, reload)));
-  box.append(text('h3', '讨论与成果'), threadPage('issue-comments', query, notes, note => {
-    const node = text('article', '', 'panel entry');
-    node.append(text('small', `${note.author} · ${new Date(note.created_at).toLocaleString()}`), text('pre', note.body));
-    if (note.article_id) node.append(text('small', `文献 ${note.article_id}`));
-    return node;
-  }));
-  const input = document.createElement('textarea');
-  input.placeholder = '留下进展、问题或成果，无需领取事项。';
-  input.setAttribute('aria-label', space_id ? '空间讨论' : '公开讨论');
-  box.append(input, socialButton('发表讨论', () => {
-    if (input.value.trim()) return write('comment-issue', {...query, body: input.value}, reload);
-  }), text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
+  box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
   socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => {
     const statement = prompt('以自己的名义作出声明。公会见证原文，不产生付款。');
     if (statement?.trim()) return recordPromise('make-promise', {...scope, statement}, reload);

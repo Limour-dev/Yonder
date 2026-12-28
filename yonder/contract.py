@@ -42,7 +42,7 @@ Signed reads may include read_session=true; use the returned bearer token only f
 `expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
 On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
-For send, use public=true or address a member, room or reply. Before first dispatch of a non-public
+For send, use public=true or address a member or room. Before first dispatch of a non-public
 address, obtain mail_epoch from mail-window. Persist it with the key and keep both unchanged across
 retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
 if the epoch changed. If it cannot be recovered, 409 receipt_lost refuses a stale delivery. This
@@ -227,11 +227,10 @@ class RoomSource(Timeline):
 
 
 class UnreadSource(Empty):
-    """Only mail still unread. Optionally restrict to replies to one of your messages."""
+    """Only mail still unread."""
     kind: Literal['unread']
     room_id: Identifier
     after: Anchor
-    reply_to_id: NotRequired[Identifier]
 
 
 class SpaceSource(Timeline):
@@ -240,10 +239,6 @@ class SpaceSource(Timeline):
     joined_version: Annotated[Positive, Field(le=MAX_G)]
 
 
-class DiscussionSource(Empty):
-    """Latest outstanding discussion notice."""
-    kind: Literal['discussion']
-    after: Anchor
 
 
 class DMSource(Empty):
@@ -258,7 +253,7 @@ class DMStateSource(Empty):
     state: Literal['start'] | Digest
 
 
-WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource | DiscussionSource |
+WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource |
                        DMSource | DMStateSource, Field(discriminator='kind')]
 
 
@@ -288,8 +283,9 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'D optionally takes a paragraph: {D:node:guild:object:N}, decimal 1..1000000000000000 without leading zeros. '
-    'Unprefixed braces and U+FFFC are literal. K is U,D,I,V,H,C,P or M (same conversation).'))]
+    'K is U,D,I,V,H or M. M requires a visible original in the same conversation or space. '
+    'D and M accept a paragraph suffix :N. M also accepts :L3, :L3-8 (inclusive LF lines) or :I3 (item). '
+    'Each number is decimal 1..1000000000000000 without leading zeros. Unprefixed braces and U+FFFC are literal.'))]
 Original = Annotated[Prose, Field(description='Complete UTF-8 prose with explicit object frames. Use multipart upload for large originals.')]
 SpaceAccess = Literal['none', 'read', 'continue']
 
@@ -310,16 +306,6 @@ class ResponseTerms(Empty, total=False):
     accepts_follow_up: bool
 
 
-class ReferMember(Empty):
-    member_id: Identifier
-
-
-class ReferMessage(Empty):
-    message_id: Identifier
-
-
-class ReferArticle(Empty):
-    article_id: Identifier
 
 
 class IssueId(Empty):
@@ -334,38 +320,10 @@ class ClauseId(Empty):
     clause_id: Identifier
 
 
-LetterReference = ReferMember | ReferMessage | ReferArticle | IssueId | PromiseId | ClauseId
-
-
-class LineRange(Empty):
-    """Inclusive LF-delimited lines in the exact original, numbered from one."""
-    first: Version
-    last: Version
-
-    @model_validator(mode='after')
-    def ordered(self):
-        if self['first'] > self['last']:
-            raise ValueError('reversed line range')
-        return self
-
-
-LineRanges = Annotated[list[LineRange], Field(min_length=1)]
 
 
 class Body(Empty):
     body: Original
-    reply_to_id: NotRequired[Identifier]
-
-
-class Letter(Body, total=False):
-    references: Annotated[list[LetterReference], Field(min_length=1)]
-    reply_lines: LineRanges
-
-    @model_validator(mode='after')
-    def check_reply(self):
-        if 'reply_lines' in self and 'reply_to_id' not in self:
-            raise ValueError('select a message to reply to')
-        return self
 
 
 class RecordProposal(RoomAnchor):
@@ -379,24 +337,20 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-class PublicLetter(Letter):
+class PublicLetter(Body):
     public: Flag
 
 
-class Send(Letter):
+class Send(Body):
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
-        'DM only: last reviewed message in this room, independent of reply_to_id. '
+        'DM only: last reviewed message in this room. '
         'Close with this letter unless newer incoming mail intervened; then send only and return newer_mail.'))]]
 
 
 class SendToRoom(Send):
     room_id: Identifier
-
-
-class SendToReply(Send):
-    reply_to_id: Identifier
 
 
 class ShareArticle(Empty):
@@ -581,7 +535,7 @@ def distinct_sources(sources):
 
 class Positions(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
-    baseline: Annotated[list[Literal['public', 'discussion'] | RoomAnchor | SpaceAnchor],
+    baseline: Annotated[list[Literal['public'] | RoomAnchor | SpaceAnchor],
                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
 
     _distinct = field_validator('baseline')(distinct_sources)
@@ -760,29 +714,10 @@ class AccountPage(AccountRead, Page):
     pass
 
 
-class DiscussionUnread(ReadOptions):
-    discussion_id: Identifier
-    page_size: NotRequired[PageSize]
-
-
-class DiscussionId(Empty):
-    discussion_id: Identifier
-
-
-class MarkDiscussion(DiscussionId):
-    post_id: Identifier
-
-
-class Watch(Empty):
-    watch_id: Identifier
-
-
-class Alerts(Empty):
-    author_topics: Literal['on', 'off']
 
 
 class PublishArticle(Empty):
-    title: Text
+    title: NotRequired[Text]
     body: Original
     share_with_guild: Flag
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
@@ -807,43 +742,6 @@ class Search(Page, total=False):
     draft_id: Identifier
 
 
-class DiscussionText(Empty):
-    body: Original
-    share_with_guild: Flag
-    paragraph: NotRequired[Version]
-
-
-class Discuss(DiscussionText, ArticleQuery):
-    kind: NotRequired[Literal[*common.DISCUSSION]]
-
-
-class ReplyDiscussion(DiscussionText, DiscussionId):
-    reply_to_id: Identifier
-
-
-class PostId(Empty):
-    post_id: Identifier
-
-
-class DiscussionPost(PostId, ReadOptions):
-    pass
-
-
-class Discussions(Page, total=False):
-    article_id: Identifier
-    kind: Literal[*common.DISCUSSION]
-
-
-class Discussion(Page, DiscussionId):
-    preview: NotRequired[Preview]
-
-
-class SearchDiscussion(Page):
-    keyword: Prose
-
-
-class Links(Page, ArticleQuery):
-    pass
 
 
 class Memory(Page, total=False):
@@ -910,56 +808,32 @@ def exclusive(fields, *, conflicts=()):
 
 
 MESSAGE_SCOPES = ('room_id', 'after_message_id')
-MailRelation = Literal['direct', 'other', 'later']
+MailRelation = Literal['later']
 AFTER_MAIL = {'dependentRequired': {'after_message_id': ['relation'], 'relation': ['after_message_id']}}
 PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id')
-NO_QUOTES = ('headers_only', *(key for key in PAGE_SCOPES if key not in ('room_id', 'member_id')))
 
 
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
     after_message_id: Identifier
-    relation: Annotated[MailRelation, Field(description='Incoming DMs only. direct and other split replies to your sent anchor from other mail; later follows an incoming anchor.')]
+    relation: MailRelation
 
     @model_validator(mode='after')
     def single_scope(self):
         if ('after_message_id' in self) != ('relation' in self):
             raise ValueError('choose an anchor and its relation together')
-        if len(self.keys() & PAGE_SCOPES) > 1 or ('quotes' in self and self.keys() & NO_QUOTES):
-            raise ValueError('choose one scope; expand quotes only in a conversation')
+        if len(self.keys() & PAGE_SCOPES) > 1:
+            raise ValueError('choose one scope')
         return self
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra={
-    'dependentRequired': {**AFTER_MAIL['dependentRequired'], 'cited_paragraph': ['cited_article_id']},
-} | exclusive(
-    (*PAGE_SCOPES, 'thread_id'), conflicts=[('thread_id', 'reply_to_id'), ('cited_message_id', 'cited_article_id'),
-                                            *(('quotes', key) for key in NO_QUOTES)]))
+@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(PAGE_SCOPES))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
     headers_only: Flag
     preview: Preview
     keyword: Prose
     sender_id: Identifier
-    reply_to_id: Identifier
-    quotes: Flag
-    thread_id: Identifier
-    reply_lines: LineRanges
-    cited_message_id: Identifier
-    cited_article_id: Identifier
-    cited_paragraph: Version
-
-    @model_validator(mode='after')
-    def filters(self):
-        if 'thread_id' in self and self.keys() & (*PAGE_SCOPES, 'reply_to_id'):
-            raise ValueError('thread selects its own conversation')
-        if 'reply_lines' in self and not (self.keys() & {'reply_to_id', 'thread_id'} or self.get('relation') == 'direct'):
-            raise ValueError('reply_lines requires a direct reply target or thread')
-        if 'cited_paragraph' in self and 'cited_article_id' not in self:
-            raise ValueError('a paragraph requires an article')
-        if 'cited_message_id' in self and 'cited_article_id' in self:
-            raise ValueError('choose one citation target')
-        return self
 
 
 class MessageId(Empty):
@@ -968,7 +842,7 @@ class MessageId(Empty):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
-    pass
+    paragraph: NotRequired[Version]
 
 
 class Conversation(RoomAnchor, ReadOptions):
@@ -1039,7 +913,7 @@ class SpaceMessages(SpacePage):
 
 
 class SpaceMessage(SpaceQuery, MessageId):
-    pass
+    paragraph: NotRequired[Version]
 
 
 class Decision(Empty):

@@ -200,13 +200,12 @@ class PrivateBodies(SerialClientCase):
         text = '\ufeff字🌏\r\n' + '\x01' * 70000 + '尾'
         original = remote('A', 'dm', peer, body=text.encode())
         room, mid = original['room_id'], original['message_id']
-        reply = remote('B', 'send', room, '--reply-to', mid, body=b'answer')
-        page = remote('A', 'messages', room, '--quotes', '--keyword', 'answer')
-        self.assertEqual(page['quotes'][0]['body'], text)
+        reply = remote('B', 'send', room, body=b'answer')
+        page = remote('A', 'messages', room, '--keyword', 'answer')
+        self.assertEqual([m['body'] for m in page['items']], ['answer'])
         self.assertEqual(remote('B', 'message', mid, '--room-id', room)['body'], text)
-        context = remote('A', 'context', room)['context']
-        self.assertEqual(context['unread_ids'], [reply['message_id']])
-        self.assertEqual([m['body'] for m in context['items']], [text, 'answer'])
+        context = remote('A', 'unread', room, '--peek')
+        self.assertEqual([m['message_id'] for m in context['items']], [reply['message_id']])
         self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
 
     def test_large_structured_metadata(self):
