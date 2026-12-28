@@ -11,6 +11,84 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
+    def test_relation_core_not_query_spelling_or_current_answers(self):
+        me = self.read(self.a, 'me')
+        author = address('U', me, 'member_id')
+        table = address('K', me | dict(relation_id=hex_id(1)), 'relation_id')
+        doc = address('D', self.call(self.b, 'publish-article', dict(body='book', share_with_guild=True)), 'article_id')
+
+        def ask(sql, *deps, **options):
+            text = search('ask', sql=sql)
+            return self.read(self.a, 'answers', questions=[*deps, text], question_id=hex_id(questions.identity(text)), **options)
+
+        direct = self.read(self.a, 'find', relation_id=hex_id(1), bindings=pairs(文献=doc, 作者=author))
+        subset = ask(f'SELECT 作者 AS Author, 文献 FROM {table} WHERE {author} = 作者')
+        q = address('Q', subset, 'question_id')
+        for result in [ask(f'SELECT * FROM {q} WHERE 文献 = {doc}', subset['definition']),
+                       ask(f'SELECT DISTINCT p.* FROM {table} p JOIN {table} b ON b.作者=p.作者 '
+                           f'WHERE p.作者={author} AND {doc}=p.文献')]:
+            self.assertEqual(result['items'], [])
+            self.assertEqual(result['mathematical_id'], direct['mathematical_id'])
+        self.assertNotEqual(subset['mathematical_id'], direct['mathematical_id'])
+        one = ask(f'SELECT 作者 FROM {table} WHERE 文献 IN (SELECT 文献 FROM {table})')
+        self.assertEqual(one['mathematical_id'], ask(f'SELECT 作者 FROM {table}')['mathematical_id'])
+        self.reject('not_found', self.a, 'question', dict(question_id=one['question_id']))
+        for sql in ['SELECT * FROM events', 'SELECT * FROM sqlite_schema', f'SELECT count(*) FROM {table}',
+                    f'SELECT * FROM {table}; DELETE FROM articles', f'SELECT * FROM {table} WHERE 文献 = {author}',
+                    f'SELECT * FROM {table} WHERE 文献 IS NULL', f'SELECT * FROM {table} WHERE 作者=\'U1\'',
+                    f'SELECT 作者 FROM {table} p JOIN {table} q ON p.作者=q.作者']:
+            text = search('ask', sql=sql)
+            self.reject('invalid_question', self.a, 'answers', dict(questions=[text], question_id=hex_id(questions.identity(text))), '')
+
+    def test_discover_only_roles_of_one_visible_record(self):
+        me = self.read(self.a, 'me')
+        author = address('U', me, 'member_id')
+        other = address('U', self.read(self.b, 'me'), 'member_id')
+        first = self.call(self.a, 'publish-article', dict(body='first', share_with_guild=True))
+        doc = address('D', first, 'article_id')
+        self.call(self.b, 'publish-article', dict(body='second', share_with_guild=True))
+        sql = ('SELECT a.关系, a.角色 AS LeftRole, b.角色 AS RightRole FROM bindings a '
+               f'JOIN bindings b ON a.记录=b.记录 WHERE a.对象={author} AND b.对象={doc}')
+
+        def ask(sql):
+            text = search('ask', sql=sql)
+            return self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)))['items']
+
+        row, = ask(sql)
+        self.assertEqual([p['value'] for p in row['bindings'][1:]], ["'作者'", "'文献'"])
+        self.assertFalse(ask(sql.replace(author, other)))
+        self.assertEqual(len(ask("SELECT 角色 FROM roles WHERE 类型='D'")), 3)
+        table = address('K', me | dict(relation_id=hex_id(2)), 'relation_id')
+        self.call(self.b, 'publish-article', dict(body=doc[:-1] + ':1}', share_with_guild=True), 'cite')
+        self.assertFalse(ask(f'SELECT * FROM {table} WHERE 目标={doc}'))
+        self.assertEqual(len(self.read(self.a, 'find', relation_id=hex_id(2), bindings=pairs(目标=doc))['items']), 1)
+
+    def test_scalar_proofs_have_an_audience_and_a_lifetime(self):
+        info = self.call(self.a, 'define-relation', dict(title='观测', roles=[
+            dict(name='地点', kind='text'), dict(name='时间', kind='time'), dict(name='温度', kind='number')]))
+        table = address('K', info, 'relation_id')
+        bindings = pairs(地点="'湖，北）''岸'", 时间="TIMESTAMP '2030-01-02T03:04:05+08:00'", 温度='-2.50')
+        body = table + '（' + '，'.join(b['name'] + '：' + b['value'] for b in bindings) + '）'
+        note = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=body))
+        sql = f"SELECT * FROM {table} WHERE 温度=-2.5 AND 时间=TIMESTAMP '2030-01-01T19:04:05Z'"
+        private = search('ask', sql=sql, scope=dict(room_id=note['room_id']))
+        public = search('ask', sql=sql)
+
+        def args(text):
+            return dict(questions=[text], question_id=hex_id(questions.identity(text)))
+
+        self.call(self.c, 'join', self.invitation())
+        self.assertEqual(self.read(self.b, 'answers', **args(private))['items'][0]['source'], address('M', note, 'message_id', ':1'))
+        self.reject('not_found', self.c, 'answers', args(private), '')
+        self.reject('private_question', self.b, 'register-question', dict(definitions=[private]))
+        self.assertFalse(self.read(self.b, 'answers', **args(public))['items'])
+        events = [self.call(who, 'relate', dict(relation_id=info['relation_id'], bindings=bindings)) for who in (self.a, self.b)]
+        self.assertEqual(len(self.read(self.c, 'answers', **args(public))['items']), 1)
+        paths = self.read(self.c, 'answers', evidence=True, **args(public))['items']
+        self.assertEqual({p['source'] for p in paths}, {address('A', e, 'assertion_id') for e in events})
+        self.call(self.a, 'withdraw-assertion', dict(assertion_id=events[0]['assertion_id']))
+        self.assertEqual(len(self.read(self.c, 'answers', evidence=True, **args(public))['items']), 1)
+
     def test_correlated_roles_and_live_provenance(self):
         first = self.call(self.a, 'publish-article', dict(body='ice', share_with_guild=True))
         second = self.call(self.b, 'publish-article', dict(body='ice', share_with_guild=True))

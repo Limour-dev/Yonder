@@ -101,6 +101,10 @@ def structured(action, status, result):
             out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
         return out
 
+    if action == 'name':
+        return fields(result, 'vocabulary')
+    if result.get('expression') or result.get('columns') and not result.get('projection'):
+        return fields(result, 'question_id answer_roles mathematical_id columns items expression filters evidence saved_only conditions') | dict(has_more=bool(result.get('next_before')))
     if result.get('projection'):
         return fields(result, 'projection question_id answer_roles conditions items') | dict(has_more=bool(result.get('next_before')))
     if action in ('article-relations', 'search'):
@@ -109,7 +113,7 @@ def structured(action, status, result):
         return fields(result, 'question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail record_id state published share_record ' + ANNOTATIONS)
+                     'newer_mail relation_id assertion_id record_id state published share_record ' + ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
@@ -132,7 +136,7 @@ def structured(action, status, result):
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
     elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion', 'withdraw-assertion'):
-        out = fields(result, 'relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
+        out = fields(result, 'mathematical_id relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':

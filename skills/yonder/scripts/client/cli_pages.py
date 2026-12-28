@@ -107,6 +107,8 @@ def pages(commands, *, skill=False):
                               ('records', 'mutually published collaboration summaries'),
                               ('relations', 'browse definitions or discover an object’s roles'),
                               ('find', 'match any subset of named roles'),
+                              ('ask', 'compose a relation with SELECT on stdin'),
+                              ('show', 'read a question definition or follow its evidence'),
                               ('mentions', 'find originals explicitly mentioning all these references'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
@@ -124,6 +126,12 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action == 'ask':
+            page.add_argument('--in', dest='place', default=argparse.SUPPRESS)
+            page.add_argument('--save-only', action='store_true', default=argparse.SUPPRESS)
+        if action == 'show':
+            page.add_argument('question_id')
+            page.add_argument('--evidence', action='store_true', default=argparse.SUPPRESS)
         if action in ('relations', 'find'):
             if action == 'relations':
                 page.add_argument('focus', metavar='⟬G1⟭|⟬D5⟭', **({} if skill else {'nargs': '?'}))

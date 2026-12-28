@@ -20,7 +20,8 @@ def bind(info, pairs, *, writing=False):
     for pair in pairs:
         name = pair['name']
         source = info['relation_id'] == MENTIONED and name == '出处' and not writing
-        ref = mentions.parse(pair['value'], source=source)
+        value = pair['value']
+        ref = mentions.parse(value, source=source) if value.startswith('\0') else statements.scalar(value)
         if name in values or not statements.accepts(info['roles'], name, ref):
             raise Problem(*statements.INVALID)
         values[name] = ref
@@ -123,18 +124,20 @@ class Walk:
         if self.single:
             sql += ' AND event_id=?'
             args.append(self.single)
-        if wanted:
+        if address := next((v.address for v in wanted.values() if isinstance(v, references.Reference)), None):
             sql += ''' AND event_id IN (SELECT event_id FROM mentions
                       WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?))'''
-            args.extend(next(iter(wanted.values())).address)
+            args.extend(address)
         for event, offset, bindings in self.db.execute(sql + ' ORDER BY event_id DESC,offset', args):
             row = self.visible(event)
             if not row:
                 continue
             parts = self.db.execute('''SELECT b.key,kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
-                FROM json_each(?) b JOIN mentions m ON m.event_id=? AND m.offset=b.value''', (bindings, event))
+                FROM json_each(?) b JOIN mentions m ON m.event_id=? AND m.offset=b.value WHERE b.type='integer' ''', (bindings, event))
             values = {name: references.Reference((kind, n, g, i), loc) for name, kind, n, g, i, loc in parts}
-            if all(references.matches(values.get(k), v) for k, v in wanted.items()):
+            values.update((k, statements.scalar(v)) for k, v in json.loads(bindings).items() if isinstance(v, str))
+            if all(values.get(k) == v if isinstance(v, statements.Scalar) else references.matches(values.get(k), v)
+                   for k, v in wanted.items()):
                 yield event, values, self.proof(event, row, offset, None)
 
     def proof(self, event, row, offset, note):
@@ -143,6 +146,7 @@ class Walk:
             number, _, _ = mentions.location(self.db, event, row['code'], offset)
         result = dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
                       author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
+        result['occurrence'] = offset if offset is not None else f'n{note}'
         if note is not None:
             result['note_number'] = note
         return result
@@ -211,7 +215,13 @@ def discover(call):
     return page
 
 
-def query(call, *, constraints=()):
+def scope(call, key, wanted):
+    # The source, not what it mentions, determines where we read.
+    source = wanted.get('出处') if key == MENTIONED else None
+    return Walk(call, [source] if source else [v for v in wanted.values() if isinstance(v, references.Reference)])
+
+
+def query(call):
     data = call.data
     if call.action == 'relations':
         return discover(call)
@@ -223,18 +233,11 @@ def query(call, *, constraints=()):
     if call.action == 'relation':
         return describe(info)
     wanted = bind(info, data.get('bindings', []))
-    # A known source determines where to read. Its attachments may have other audiences.
-    source = wanted.get('出处') if info['relation_id'] == MENTIONED else None
-    walk = Walk(call, [source] if source else list(wanted.values()))
+    walk = scope(call, info['relation_id'], wanted)
     result = dict(relation=describe(info), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
     ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (MAX_ID, 0)
     last, index = None, 0
     for event, values, proof in walk.records(data['relation_id'], wanted, ceiling):
-        if constraints:
-            paths = [test(values) for test in constraints]
-            if not all(paths):
-                continue
-            proof['witnesses'] = list(dict.fromkeys(ref for path in paths for ref in path))
         if len(result['items']) == page_size(data):
             result['next_before'] = f'{last}:{index}'
             break
@@ -242,6 +245,7 @@ def query(call, *, constraints=()):
         last = event
         if event == ceiling and index <= skip:
             continue
+        proof.pop('occurrence', None)
         bindings = [dict(name=k, value=values[k].wire().decode()) for k in info['roles']]
         result['items'].append(proof | dict(source=proof['source'].wire().decode(), bindings=bindings))
     return result

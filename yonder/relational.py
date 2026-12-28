@@ -1,0 +1,229 @@
+"""Lower a resolved relation graph to a single reader-scoped SQLite join."""
+from dataclasses import dataclass
+import json
+import sqlite3
+from time import monotonic
+
+from . import mentions, references, relations, statements
+from .parameters import page_size
+from .store import Problem
+
+
+CATALOG = {
+    'roles': {'关系': 'K', '序号': 'number', '角色': 'text', '类型': 'text'},
+    'bindings': {'记录': 'text', '关系': 'K', '角色': 'text', '对象': '*', '出处': '*', '声明者': 'U'},
+}
+
+
+@dataclass
+class Source:
+    key: int | str
+    walk: relations.Walk
+
+    @property
+    def predicate(self):
+        return json.dumps([self.key, self.walk.scope])
+
+    @property
+    def located(self):
+        return self.key not in (relations.PUBLISHED, relations.REVISED)
+
+    def records(self):
+        """Metadata is finite: enumerate visible base records, never registered expressions."""
+        walk = self.walk
+        if self.key == 'roles':
+            for key, roles in walk.db.execute('SELECT relation_id, roles FROM relations'):
+                ref = walk.local('K', key)
+                for index, (role, kind) in enumerate(json.loads(roles).items(), 1):
+                    yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], (ref.wire().decode(),)
+            return
+        if self.key == 'bindings':
+            for key, in walk.db.execute('SELECT relation_id FROM relations'):
+                for event, values, proof in walk.records(key, {}, relations.MAX_ID):
+                    index = values['原文献'].address[3] if key == relations.REVISED else 0
+                    # Event IDs are unique within the origin. An occurrence, not a row number,
+                    # identifies one declaration even if other records disappear.
+                    record = f"'{key}:{event}:{proof.get('occurrence', index)}'"
+                    for name, ref in values.items():
+                        if isinstance(ref, references.Reference):
+                            yield event, [record, walk.local('K', key), f"'{name}'", ref, proof['source'],
+                                          walk.local('U', proof['author_id'])], (proof['source'].wire().decode(),)
+            return
+        for event, values, proof in walk.records(self.key, {}, relations.MAX_ID):
+            yield event, list(values.values()), [proof['source'].wire().decode(), proof.get('note_number')]
+
+    def proof(self, event, position):
+        if self.key in (relations.PUBLISHED, relations.REVISED):
+            return (self.walk.local('D', event).wire().decode(),)
+        row = self.walk.visible(event)
+        proof = self.walk.proof(event, row, position, None)
+        return (proof['source'].wire().decode(),)
+
+
+def source(call, key, wanted=None):
+    return Source(key, relations.scope(call, key, wanted or {}))
+
+
+def wire(value):
+    return value if isinstance(value, str) else value.wire().decode().removeprefix('\0')
+
+
+def frame(value):
+    return '\0' + value if value.startswith('{') else value
+
+
+class Plan:
+    def __init__(self, db, query):
+        self.db, self.query = db, query
+        self.args = {}
+        self.materialized = {}
+
+    def param(self, value):
+        name = f'p{len(self.args)}'
+        self.args[name] = value
+        return ':' + name
+
+    def local(self, kind, field):
+        prefix = self.param('{%s:%016x:%016x:' % (kind, *self.query.origin))
+        return f"{prefix}||printf('%016x}}',{field})"
+
+    def native(self, atom):
+        key, walk = atom.source.key, atom.source.walk
+        if key in (relations.PUBLISHED, relations.REVISED):
+            tables = 'articles a'
+            values = [self.local('U', 'a.author'), self.local('D', 'a.article_id')]
+            if key == relations.REVISED:
+                tables += ' JOIN article_relations USING(article_id)'
+                values = [values[1], self.local('D', 'source_id')]
+            where = '1' if walk.scope[0] in ('G', 'D') else '0'
+            if walk.single:
+                where += ' AND a.article_id=' + self.param(walk.single)
+            proof = 'a.article_id e,0 pos'
+        else:
+            # Use the very same audience predicates as reading the original. Correlate
+            # every arm to the claim event, including revisions and temporary mail.
+            tables = 'claims claim'
+            visible = walk.sql.replace(':event', 'claim.event_id')
+            for name, value in walk.params.items():
+                visible = visible.replace(':' + name, self.param(value))
+            where = f'claim.relation_id={self.param(key)} AND EXISTS ({visible})'
+            if walk.single:
+                where += ' AND claim.event_id=' + self.param(walk.single)
+            proof = 'claim.event_id e,claim.offset pos'
+            values = []
+            for i, (name, col) in enumerate(atom.columns.items()):
+                offset = f'json_extract(claim.bindings,{self.param("$." + name)})'
+                if self.query.kinds[col] in statements.SCALARS:
+                    values.append(offset)
+                else:
+                    m = f'm{i}'
+                    tables += f' JOIN mentions {m} ON {m}.event_id=claim.event_id AND {m}.offset={offset}'
+                    values.append(f"printf('{{%s:%016x:%016x:%016x%s}}',{m}.kind,{m}.node_id,{m}.guild_id,"
+                                  f"{m}.object_id,coalesce(':'||coalesce({m}.paragraph,{m}.selection),''))")
+        fields = ','.join(f'{v} c{i}' for i, v in enumerate(values))
+        return f'(SELECT {proof},{fields} FROM {tables} WHERE {where})'
+
+    def table(self, atom):
+        if isinstance(atom.source, Source) and isinstance(atom.source.key, int) and atom.source.key != relations.MENTIONED:
+            return self.native(atom)
+        # Search ports with their own semantics (e.g. excerpts, keyword searches)
+        # stream one visible leaf into SQLite, not a list per intermediate question.
+        if atom.predicate not in self.materialized:
+            name = f'temp.leaf{len(self.materialized)}'
+            columns = ','.join(f'c{i} TEXT' for i in range(len(atom.columns)))
+            self.db.execute(f'CREATE TEMP TABLE {name}(e INTEGER,pos TEXT,{columns})')
+            self.materialized[atom.predicate] = name
+            rows = atom.source.records() if isinstance(atom.source, Source) else atom.source()
+            marks = ','.join('?' for _ in range(len(atom.columns) + 2))
+            self.db.executemany(f'INSERT INTO {name} VALUES({marks})',
+                                ((event, json.dumps(path), *map(wire, vals)) for event, vals, path in rows))
+        return self.materialized[atom.predicate]
+
+    def rows(self, head, limit, skip, *, evidence=False, ceiling=None):
+        facts = ceiling is not None
+        sources, columns, proofs = [], {}, []
+        for i, atom in enumerate(self.query.atoms):
+            sources.append(f'{self.table(atom)} r{i}')
+            columns.update({col: f'r{i}.c{j}' for j, col in enumerate(atom.columns.values())})
+            proofs.extend([f'r{i}.e', f'r{i}.pos'])
+
+        def term(v):
+            return columns[v] if isinstance(v, int) else self.param(v.removeprefix('\0'))
+
+        tests = []
+        if facts:
+            tests.append('r0.e<=' + self.param(ceiling))
+        for a, b, parts in self.query.tests:
+            x, y = term(a), term(b)
+            test = f'{x}={y}'
+            if parts:
+                # A wire address without its leading NUL has 54 characters, including braces.
+                test = f"({test} OR (length({y})=54 AND substr({x},1,53)||'}}'={y}))"
+            tests.append(test)
+        outputs = ','.join(columns[col] for col in head.values())
+        proof = ','.join(proofs)
+        sql = f'SELECT {outputs},{proof} FROM ' + ','.join(sources)
+        if tests:
+            sql += ' WHERE ' + ' AND '.join(tests)
+        if facts:
+            sql += ' GROUP BY r0.e,r0.pos,' + outputs + ' ORDER BY r0.e DESC,r0.pos,' + outputs
+        elif not evidence:
+            # All bare proof columns come from one matching row (never independent minima).
+            sql += f' GROUP BY {outputs} ORDER BY max(r0.e) DESC,{outputs}'
+        else:
+            sql += ' ORDER BY r0.e DESC,' + proof
+        sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
+        for row in self.db.execute(sql, self.args):
+            path = {}
+            for atom, event, pos in zip(self.query.atoms, row[len(head)::2], row[len(head)+1::2]):
+                refs = json.loads(pos) if atom.predicate in self.materialized else atom.source.proof(event, pos)
+                if isinstance(atom.source, Source) and atom.source.key == relations.MENTIONED:
+                    refs = refs[:1]
+                path.update(dict.fromkeys(refs))
+            bindings = [dict(name=name, value=frame(v)) for name, v in zip(head, row)]
+            first, *rest = path
+            answer = dict(bindings=bindings, source=first) | (dict(witnesses=rest) if rest else {})
+            if facts:
+                walk = self.query.atoms[0].source.walk
+                event, pos = row[len(head):len(head)+2]
+                info = walk.visible(event)
+                answer.update(author_id=info['author_id'], written_at=info['written_at'], source_kind=info['kind'])
+                if isinstance(pos, str) and (note := json.loads(pos)[1]) is not None:
+                    answer['note_number'] = note
+                answer['event'] = event
+            yield answer
+
+
+def facts(call, query, definition):
+    # Keep the record cursor and all primary declarations, even when projected answers coincide.
+    walk = query.atoms[0].source.walk
+    result = evaluate(call, query, query.head, facts=True)
+    result.update(relation=relations.describe(definition), scope=mentions.frame(walk.origin, *walk.scope))
+    return result
+
+
+def evaluate(call, query, head, *, facts=False):
+    plan = Plan(call.db, query)
+    deadline = monotonic() + 5
+    call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
+    limit, skip = page_size(call.data), call.data['before']
+    try:
+        if facts:
+            ceiling, skipped = map(int, skip.split(':')) if skip else (relations.MAX_ID, 0)
+            page = list(plan.rows(head, limit, skipped, ceiling=ceiling))
+            last, count = ceiling, skipped
+            for item in page[:limit]:
+                event = item.pop('event')
+                count = count + 1 if last == event else 1
+                last = event
+            return dict(items=page[:limit], next_before=f'{last}:{count}' if len(page) > limit else None)
+        page = list(plan.rows(head, limit, skip, evidence=call.data.get('evidence', False)))
+        return dict(items=page[:limit], next_before=skip + limit if len(page) > limit else None)
+    except (sqlite3.OperationalError, sqlite3.DataError) as err:
+        if not any(word in str(err) for word in ('interrupt', 'too many', 'too large', 'too deep', 'at most', 'too big')):
+            raise
+        raise Problem('resource_unavailable', 'not enough resources for this query', 503) from None
+    finally:
+        call.db.set_progress_handler(None, 0)
+        for name in plan.materialized.values():
+            call.db.execute(f'DROP TABLE IF EXISTS {name}')

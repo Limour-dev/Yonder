@@ -55,13 +55,16 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_social.publishing(commands, skill=skill)
     cli_member.economy(commands, skill=skill)
     cli_pages.pages(commands, skill=skill)
+    name = commands.add_parser('name', help='choose local role names for a relation or question')
+    name.add_argument('object_id')
+    name.add_argument('labels', nargs='*', metavar='角色=本地名称')
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
-                 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
+                 'ask', 'show', 'name', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
                  'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
@@ -192,8 +195,16 @@ def execute(data, output, roll):
     target = brief.Target()
     if action == 'mentions':
         cli_refs.mentions(target, data)
-    if action in ('relations', 'find', 'relate', 'define-relation'):
+    if action == 'name':
+        subject = brief.Address.parse(brief.resolve([data['object_id']])['refs'][0])
+        if subject.kind not in 'KQ':
+            raise brief.WrongType
+    if action == 'ask':
+        data['sql'] = text_refs.expand(read_input(sys.stdin.buffer).decode().strip())
+    if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
         cli_refs.relations(target, action, data)
+        if 'sql' in data:
+            action = 'ask'
     if action in ('article', 'draft', 'message', 'space-message'):
         field = 'message_id' if action == 'space-message' else action + '_id'
         if field in data:
@@ -379,6 +390,14 @@ def execute(data, output, roll):
             return status, refs.unread_detail(result)
         return reply
 
+    if action == 'name':
+        notebook = cli_questions.Notebook(home, scope, member, send, current_origin())
+        return finish(notebook.name(subject, data['labels']))
+    if action in ('ask', 'show'):
+        cli_pages.prepare(action, data, view, page)
+        notebook = cli_questions.Notebook(home, scope, member, send, current_origin())
+        reply = notebook.ask(data) if action == 'ask' else notebook.show(data)
+        return finish(reply)
     if action == 'me' and target.origin:
         return finish(membership())
     if action in ('enroll-recovery', 'recover'):

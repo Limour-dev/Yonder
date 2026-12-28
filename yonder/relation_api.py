@@ -1,4 +1,4 @@
-"""Roles have resident-defined names; only values are addresses."""
+"""Typed relation roles and repeatable, reader-scoped questions."""
 from typing import Annotated, Literal, NotRequired
 from pydantic import Field
 
@@ -7,7 +7,7 @@ from . import contract as q, responses as r
 
 class Role(q.Empty):
     name: q.Text
-    kind: Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', '*']
+    kind: Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', '*', 'text', 'number', 'time']
 
 
 class Define(q.Title):
@@ -46,7 +46,7 @@ class Detail(Definition, r.Read):
 
 class Binding(q.Empty):
     name: q.Text
-    value: q.Prose
+    value: Annotated[q.Prose, Field(description="An object frame or a typed SQL literal: 'text' (double apostrophes), decimal number, TIMESTAMP 'ISO-8601 with offset'.")]
 
 
 class Relate(RelationId):
@@ -100,10 +100,11 @@ class Facts(r.PageInfo):
     relation: Definition
     scope: str
     items: list[Fact]
+    mathematical_id: NotRequired[str | None]
 
 
 class Register(q.Empty):
-    definitions: Annotated[list[q.Text], Field(min_length=1, description='Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]
+    definitions: Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]
 
 
 class Registered(r.Receipt):
@@ -124,6 +125,13 @@ class AnswersQuery(q.Page):
     question_id: q.Identifier
     role: NotRequired[q.Text]
     questions: NotRequired[list[q.Text]]
+    describe_only: NotRequired[q.Flag]
+    evidence: NotRequired[q.Flag]
+
+
+class Ask(Scoped):
+    sql: q.Prose
+    bindings: NotRequired[list[Binding]]
 
 
 class Answer(r.Projection):
@@ -137,3 +145,5 @@ class Answers(r.PageInfo):
     definition: str
     roles: list[str]
     items: list[Answer]
+    mathematical_id: NotRequired[str | None]
+    columns: NotRequired[list[Role]]

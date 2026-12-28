@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 
 from . import clauses, commons_api, contract, library, mentions, notices, profiles, promises
-from . import references, relation_api, relations, statements
+from . import cq, references, relation_api, relational, relations, statements
 from .common import encode
 from .store import Problem
 from .parameters import page_size
@@ -12,6 +12,7 @@ from .parameters import page_size
 
 # Explicit read ports, not a dispatch mechanism for arbitrary operations.
 SEARCHES = {
+    'ask': (relation_api.Ask, None, {}),
     'find': (relation_api.Find, relations.query, {}),
     'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
     'relations': (relation_api.Discover, relations.query, {'关系': ('K', 'relation_id')}),
@@ -57,37 +58,20 @@ def load(db, key):
     return dict(question_id=key, definition=row[0], roles=json.loads(row[1]))
 
 
-def schema(db, action, data):
-    if action == 'find':
-        return statements.definition(db, data['relation_id'])['roles']
-    return {role: kind for role, (kind, _) in SEARCHES[action][2].items()}
-
-
-def separate(call, resolve):
-    """Split literal arguments from correlated, typed existential conditions."""
-    origin = call.guild['node_id'], call.guild['guild_id']
-    info = statements.definition(call.db, call.data['relation_id'])
+def split(data):
+    """One shared range variable per question used in find, not one per role."""
     literals, groups, seen = [], {}, set()
-    for pair in call.data.get('bindings', []):
-        name = pair['name']
-        if name in seen or name not in info['roles']:
+    for pair in data.get('bindings', []):
+        name, value = pair['name'], pair['value']
+        if name in seen:
             raise Problem(*statements.INVALID)
         seen.add(name)
-        ref = mentions.parse(pair['value'], source=True)
-        kind, node, guild, key = ref.address
-        if kind != 'Q' or not ref.locator:
-            literals.append(pair)
-            continue
-        if (node, guild) != origin:
-            raise Problem(*references.INVALID)
-        roles = resolve(key)
-        if ref.locator not in roles:
-            raise Problem(*INVALID)
-        target, source = info['roles'][name], roles[ref.locator]
-        if '*' not in (target, source) and target != source:
-            raise Problem(*statements.INVALID)
-        groups.setdefault(key, []).append((name, ref.locator))
-    relations.bind(info, literals)
+        if value.startswith('\0'):
+            ref = mentions.parse(value, source=True)
+            if ref.address[0] == 'Q' and ref.locator:
+                groups.setdefault(ref.address, []).append((name, ref.locator))
+                continue
+        literals.append(pair)
     return literals, groups
 
 
@@ -95,8 +79,7 @@ def mutate(call, event):
     origin = call.guild['node_id'], call.guild['guild_id']
     db = call.db
 
-    def registered(key):
-        return schema(db, *decode(load(db, key)['definition']))
+    snapshot = Snapshot(call)
 
     for text in call.data['definitions']:
         action, data = decode(text)
@@ -105,8 +88,8 @@ def mutate(call, event):
         if (scope != 'guild' and 'article_id' not in scope or 'draft_id' in data or 'space_id' in data
                 or data.get('include_spaces') or data.get('personal')):
             raise Problem(*PRIVATE)
-        if action == 'find':
-            separate(replace(call, action=action, data=data), registered)
+        if action == 'ask':
+            references.check(call, data['sql'])
         for name, kind in [('article_id', 'D'), ('issue_id', 'I'), ('subject_promise_id', 'V')]:
             if name in data:
                 references.check(call, mentions.frame(origin, kind, data[name]))
@@ -122,26 +105,11 @@ def mutate(call, event):
             references.check(call, target)
         for pair in data.get('bindings', []):
             references.check(call, pair['value'])
-        roles = list(schema(db, action, data))
+        roles = list(snapshot.build(action, data).head)
         db.execute('INSERT OR IGNORE INTO questions VALUES (?,?,?)', (key, text, json.dumps(roles)))
         if load(db, key)['definition'] != text:
             raise Problem('address_conflict', 'question address already occupied', 409)
     return key, dict(question_id=key)
-
-
-def condition(rows, pairs):
-    # Index by whole addresses. A located value on the right still requires the exact location.
-    index = {}
-    for row, path in rows:
-        values = tuple(row[role] for _, role in pairs)
-        index.setdefault(tuple(v.address for v in values), {}).setdefault(values, path)
-
-    def accepts(fact):
-        values = tuple(fact[name] for name, _ in pairs)
-        candidates = index.get(tuple(v.address for v in values), {})
-        return next((path for candidate, path in candidates.items()
-                     if all(map(references.matches, values, candidate))), None)
-    return accepts
 
 
 class Snapshot:
@@ -150,7 +118,7 @@ class Snapshot:
         self.origin = call.guild['node_id'], call.guild['guild_id']
         self.definitions = {}
         self.cache = {}
-        self.results = {}
+        self.active = set()
         for text in call.data.get('questions', []):
             key = identity(text)
             prior = call.db.execute('SELECT definition FROM questions WHERE question_id=?', (key,)).fetchone()
@@ -164,42 +132,89 @@ class Snapshot:
                 raise Problem(*INVALID)
             action, data = decode(text)
             self.definitions[key] = text
-            self.cache[key] = (schema(self.call.db, action, data), action, data)
-        return self.cache[key][0]
+            self.cache[key] = (action, data)
+        return self.cache[key]
 
-    def prepare(self, call):
-        if call.action != 'find':
-            return call, ()
-        literals, groups = separate(call, self.resolve)
-        constraints = [condition(self.rows(key), pairs) for key, pairs in groups.items()]
-        return replace(call, data=call.data | dict(bindings=literals)), constraints
+    def build(self, action, data):
+        graph = cq.Query(self.origin)
+        try:
+            graph.head = self.expand(graph, action, data)
+        except RecursionError:
+            raise Problem(*cq.LIMIT) from None
+        return graph
 
-    def rows(self, key):
-        if key not in self.results:
-            _, action, data = self.cache[key]
-            self.results[key] = None  # A dependency cannot use its own unfinished answers.
-            self.results[key] = list(self.iterate(action, data))
-        if self.results[key] is None:
+    def dependency(self, graph, address):
+        kind, node, guild, key = address
+        if kind != 'Q' or (node, guild) != self.origin or key in self.active:
             raise Problem(*INVALID)
-        return self.results[key]
+        self.active.add(key)
+        try:
+            return self.expand(graph, *self.resolve(key))
+        finally:
+            self.active.remove(key)
+
+    def expand(self, graph, action, data):
+        if len(graph.atoms) > 1024 or len(graph.kinds) > 65536:
+            raise Problem(*cq.LIMIT)
+        call = replace(self.call, action=action, data=data)
+
+        def base(key, wanted=None):
+            roles = relational.CATALOG[key] if isinstance(key, str) else statements.definition(call.db, key)['roles']
+            leaf = relational.source(call, key, wanted)
+            return graph.atom(leaf.predicate, roles, leaf, located=leaf.located)
+
+        def table(value):
+            if value in relational.CATALOG:
+                return base(value)
+            ref = cq.reference(value)
+            if ref.locator or ref.address[1:3] != self.origin:
+                raise Problem(*INVALID)
+            if ref.address[0] == 'K':
+                return base(ref.address[3])
+            return self.dependency(graph, ref.address)
+
+        if action not in ('ask', 'find'):
+            def records():
+                for i, (row, path) in enumerate(self.iterate(action, data)):
+                    yield -i, list(row.values()), path
+            fields = {name: kind for name, (kind, _) in SEARCHES[action][2].items()}
+            return graph.atom(encode([action, data]).decode(), fields, records)
+        literals, groups = split(data)
+        if action == 'find':
+            info = statements.definition(call.db, data['relation_id'])
+            wanted = relations.bind(info, literals)
+            head = base(data['relation_id'], wanted)
+        else:
+            head = graph.select(cq.parse(data['sql']), table)
+        for pair in literals:
+            name, value = pair['name'], pair['value']
+            if name not in head:
+                raise Problem(*INVALID)
+            if not value.startswith('\0'):
+                value = statements.scalar(value).literal
+            graph.compare(head[name], value, fill=True)
+        for address, pairs in groups.items():
+            upstream = self.dependency(graph, address)
+            for name, role in pairs:
+                if role not in upstream or name not in head:
+                    raise Problem(*INVALID)
+                graph.compare(head[name], upstream[role], fill=True)
+        return head
 
     def iterate(self, action, data):
         _, reader, fields = SEARCHES[action]
-        sub, constraints = self.prepare(replace(self.call, action=action, data=data | dict(before=0)))
+        sub = replace(self.call, action=action, data=data | dict(before=0))
         if action == 'mentions':
             for source, path in reader(sub):
                 yield {'原件': source}, path
             return
         while True:
-            page = reader(sub, constraints=constraints) if action == 'find' else reader(sub)
+            page = reader(sub)
             for item in page['items']:
-                if action == 'find':
-                    row = {b['name']: mentions.parse(b['value'], source=True) for b in item['bindings']}
-                else:
-                    row = {}
-                    for role, (kind, name) in fields.items():
-                        value = data['article_id'] if name == 'original' else item[name]
-                        row[role] = references.Reference((kind, *self.origin, value), None)
+                row = {}
+                for role, (kind, name) in fields.items():
+                    value = data['article_id'] if name == 'original' else item[name]
+                    row[role] = references.Reference((kind, *self.origin, value), None)
                 source = item.get('source') or next(iter(row.values())).wire().decode()
                 path = [source, *item.get('witnesses', ())]
                 yield row, tuple(dict.fromkeys(path))
@@ -210,11 +225,18 @@ class Snapshot:
     def answers(self):
         data = self.call.data
         key, selected = data['question_id'], data.get('role')
-        roles = self.resolve(key)
+        action, args = self.resolve(key)
+        graph = self.build(action, args)
+        roles = graph.schema()
         if selected and selected not in roles:
             raise Problem(*INVALID)
-        _, action, args = self.cache[key]
-        result = dict(question_id=key, definition=self.definitions[key], roles=list(roles), items=[], next_before=None)
+        result = dict(question_id=key, definition=self.definitions[key], roles=list(roles), items=[], next_before=None,
+                      columns=[dict(name=name, kind=kind) for name, kind in roles.items()], mathematical_id=graph.identity())
+        if data.get('describe_only'):
+            return result
+        if action in ('find', 'ask'):
+            head = {selected: graph.head[selected]} if selected else graph.head
+            return result | relational.evaluate(self.call, graph, head)
         seen = set()
         offset = 0
         for row, path in self.iterate(action, args):
@@ -245,7 +267,11 @@ def query(call):
     try:
         if call.action == 'answers':
             return Snapshot(call).answers()
-        prepared, constraints = Snapshot(call).prepare(call)
+        graph = Snapshot(call).build('find', call.data)
+        if len(graph.atoms) == 1:
+            page = relations.query(call)
+        else:
+            page = relational.facts(call, graph, statements.definition(call.db, call.data['relation_id']))
+        return page | dict(mathematical_id=graph.identity())
     except RecursionError:
-        raise Problem('resource_unavailable', 'question exceeds evaluation stack', 503) from None
-    return relations.query(prepared, constraints=constraints)
+        raise Problem(*cq.LIMIT) from None

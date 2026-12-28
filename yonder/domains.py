@@ -131,7 +131,7 @@ OPERATIONS = {
     'find': read(questions, k.Find, k.Facts, 'Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only.'),
     'register-question': write(questions, k.Register, k.Registered, 'Intern immutable public searches on first transmission. Never stores results.'),
     'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
-    'answers': read(questions, k.AnswersQuery, k.Answers, 'Re-ask under the current reader. Omit role for correlated rows or select one role for distinct objects. Each row includes a witness.'),
+    'answers': read(questions, k.AnswersQuery, k.Answers, 'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with K/Q frames via questions. SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. describe_only validates without evaluating; evidence enumerates visible witnesses instead of distinct tuples. mathematical_id is independent of question_id, null if minimization exceeds budget.'),
     'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
     'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
     'withdraw-assertion': write(relations, k.AssertionId, k.Claimed, 'Withdraw your standalone assertion.'),

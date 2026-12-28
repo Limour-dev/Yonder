@@ -137,7 +137,7 @@ class References:
                 for i, v in enumerate(value):
                     seq.append(visit(key, v, seq, i))
                 return seq
-            if valid_id(value) and (id_field(key) or (key == 'name' and action not in ('find', 'relation', 'relations'))):
+            if valid_id(value) and (id_field(key) or (key == 'name' and action not in ('find', 'ask', 'show', 'relation', 'relations'))):
                 if kind := kind_of(key, action):
                     slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
             if isinstance(value, str):
@@ -154,6 +154,18 @@ class References:
                 parent[index] = text_refs.render(parent[index], frames, codes)
             for parent, index, address in slots:
                 parent[index] = codes[address]
+            if action in ('ask', 'find', 'relation', 'show'):
+                address = next((a for _, field, a in slots if field == 'question_id'), None)
+                if action == 'relation' or action == 'find' and not output.get('columns'):
+                    address = next((a for _, field, a in slots if field == 'relation_id'), address)
+                if address and (names := AddressBook().names(address)):
+                    fields = output.get('columns', output.get('relation', output).get('roles', []))
+                    for field in fields:
+                        if isinstance(field, dict):
+                            field['name'] = names.get(field['name'], field['name'])
+                    for row in output.get('items', []):
+                        for field in row.get('bindings', []):
+                            field['name'] = names.get(field['name'], field['name'])
             return output
         except (OSError, ValueError, OverflowError):
             # A completed write must not look like a failed request.

@@ -1,6 +1,9 @@
 """Recognize declarations only between genuine address frames, never by interpreting prose as IDs."""
 import json
 import re
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import NamedTuple
 
 from .store import Problem
 
@@ -10,6 +13,36 @@ OPEN = '（'.encode()
 COLON = '：'.encode()
 CLOSE = '）'.encode()
 DELIMITER = re.compile(COLON + b'|' + CLOSE)
+SCALARS = {'number', 'text', 'time'}
+LITERAL = re.compile(r"(?:TIMESTAMP )?'(?:[^'\x00]|'')*'|[+-]?[0-9]+(?:\.[0-9]+)?")
+
+
+class Scalar(NamedTuple):
+    kind: str
+    literal: str
+
+    def wire(self):
+        return self.literal.encode()
+
+
+def scalar(value):
+    if not LITERAL.fullmatch(value):
+        raise Problem(*INVALID)
+    if value.startswith("'"):
+        return Scalar('text', value)
+    if value.startswith('TIMESTAMP '):
+        stamp = value[11:-1]
+        if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)', stamp):
+            try:
+                utc = datetime.fromisoformat(stamp).astimezone(UTC)
+                return Scalar('time', "TIMESTAMP '" + utc.isoformat().replace('+00:00', 'Z') + "'")
+            except (ValueError, OverflowError):
+                pass
+        raise Problem(*INVALID)
+    number = format(Decimal(value), 'f')
+    if '.' in number:
+        number = number.rstrip('0').rstrip('.')
+    return Scalar('number', '0' if number == '-0' else number)
 
 
 def definition(db, relation):
@@ -20,11 +53,13 @@ def definition(db, relation):
 
 
 def accepts(roles, name, ref):
+    if isinstance(ref, Scalar):
+        return roles.get(name) == ref.kind
     return roles.get(name) in ('*', ref.address[0])
 
 
 class Declarations:
-    """K（role：ref，role：ref）. Buffer only punctuation and one role across block boundaries."""
+    """K（role：value，…）. Address frames are always indexed by their original byte offsets."""
     def __init__(self, db, event):
         self.db, self.event = db, event
         self.head = None
@@ -46,6 +81,8 @@ class Declarations:
             self.roles = info['roles']
             self.builtin = info['creator'] is None
             self.width = len(OPEN) + max(len(key.encode()) for key in self.roles) + len(COLON)
+            self.mixed = bool(SCALARS.intersection(self.roles.values()))
+            self.quoted = False
             raw = raw[take:]
         if not self.started:
             # Only the first delimiter matters. Even a misspelled, overlong role
@@ -58,16 +95,48 @@ class Declarations:
             if not self.started and len(self.gap) + len(raw) > self.width:
                 self.gap[:] = (self.gap + raw)[-self.width-1:]
                 return
+        if self.mixed and self.started:
+            # A quoted scalar may itself contain commas, closing parentheses and doubled quotes.
+            start = len(self.gap)
+            self.gap.extend(raw)
+            for mark in re.finditer(b"'|" + CLOSE, self.gap[max(0, start-2):]):
+                end = max(0, start-2) + mark.end()
+                if end <= start:
+                    continue
+                if mark[0] == b"'":
+                    self.quoted = not self.quoted
+                elif not self.quoted:
+                    self.consume(self.gap[:end].decode(), None, None)
+                    break
+            return
         self.gap.extend(raw[:self.width + 1 - len(self.gap)])
         if self.gap.startswith(CLOSE):
-            if self.roles.keys() != self.bindings.keys():
-                raise Problem(*INVALID)
-            self.db.execute(f'INSERT INTO {self.db.schema}.claims VALUES(?,?,?,?)',
-                            (self.event, self.at, self.head, json.dumps(self.bindings)))
-            self.head = self.roles = None
-            self.started = False
+            self.consume('）', None, None)
         elif len(self.gap) > self.width:
             raise Problem(*INVALID)
+
+    def consume(self, text, ref, offset):
+        # Values in the claim index are either integer frame offsets or typed literal strings.
+        while text != '）':
+            name, sep, rest = text[1:].partition('：')
+            if (self.builtin or not sep or not text.startswith('，' if self.bindings else '（')
+                    or name in self.bindings or name not in self.roles):
+                raise Problem(*INVALID)
+            if not rest and ref and accepts(self.roles, name, ref):
+                self.bindings[name] = offset
+                self.gap.clear()
+                return
+            value = LITERAL.match(rest)
+            if not value or not accepts(self.roles, name, literal := scalar(value[0])):
+                raise Problem(*INVALID)
+            self.bindings[name] = literal.literal
+            text = rest[value.end():]
+        if ref or self.roles.keys() != self.bindings.keys():
+            raise Problem(*INVALID)
+        self.db.execute(f'INSERT INTO {self.db.schema}.claims VALUES(?,?,?,?)',
+                        (self.event, self.at, self.head, json.dumps(self.bindings)))
+        self.head = self.roles = None
+        self.started = False
 
     def feed(self, raw, ref, offset):
         if self.head:
@@ -75,14 +144,7 @@ class Declarations:
                 self.punctuation(raw)
                 return
             if self.started:
-                label = self.gap.decode()
-                if self.builtin or not label.startswith('，' if self.bindings else '（') or not label.endswith('：'):
-                    raise Problem(*INVALID)
-                name = label[1:-1]
-                if name in self.bindings or not accepts(self.roles, name, ref):
-                    raise Problem(*INVALID)
-                self.bindings[name] = offset
-                self.gap.clear()
+                self.consume(self.gap.decode(), ref, offset)
                 return
             self.head = self.roles = None
         if ref and ref.address[0] == 'K':

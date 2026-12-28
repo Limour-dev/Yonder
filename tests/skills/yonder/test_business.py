@@ -57,6 +57,47 @@ class Business(SkillCase):
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
 
+    def test_a_relation_in_a_letter(self):
+        def ask(*args, sql=''):
+            return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
+
+        guild = self.guild_code
+        book = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]
+        published = next(row['relation_id'] for row in ask('relations', guild)['items'] if row['title'] == '发表')
+        k = ask('define', 'relation', guild, '观测', '--role', '记录:D', '--role', '温度:number',
+                '--role', '地点:text')['relation_id']
+        sql = f'SELECT p.作者 AS Observer, o.记录, o.温度 FROM {k} o JOIN {published} p ON p.文献=o.记录'
+        saved = ask('ask', '--save-only', sql=sql)
+        self.assertTrue(saved['saved_only'])
+        empty = ask('ask', sql=sql)
+        self.assertFalse(empty['items'])
+        q = empty['question_id']
+        self.assertEqual(saved['question_id'], q)
+        self.assertIn(sql, self.view('show', q))
+        receipt = ask('relate', k, '记录=' + book, '温度=-2.50', "地点='北湖'", '--evidence', book)
+        filled = ask('find', q, '记录=' + book)
+        self.assertEqual(filled['items'][0]['source'], receipt['assertion_id'])
+        self.assertIn('-2.5', self.view(q))
+        self.assertIn(book, self.view('show', filled['question_id'], '--evidence'))
+        self.assertEqual(ask(empty['answer_roles'][2])['items'][0]['value'], '-2.5')
+        alias = ask('ask', sql=sql.replace('Observer', '观测者'))
+        self.assertEqual(alias['mathematical_id'], empty['mathematical_id'])
+        self.assertEqual(ask('find', published, '文献=' + book)['mathematical_id'],
+                         ask('ask', sql=f'SELECT * FROM {published} WHERE 文献={book}')['mathematical_id'])
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        letter = json.loads(self.view('send', peer, '--format', 'json', body=filled['question_id'].encode()))
+        self.home = self.root / 'B'
+        self.assertIn(filled['question_id'], self.view(letter['message']))
+        self.assertIn('Observer', self.view(filled['question_id']))
+        self.assertIn(book, self.view('find', q, '温度=-2.5'))
+        self.view('name', q, '温度=Temperature')
+        alias = q[:-1] + ':Temperature⟭'
+        self.assertIn(alias, self.view(q))
+        self.assertEqual(ask(q)['columns'][2]['name'], 'Temperature')
+        self.assertEqual(ask(alias)['items'][0]['value'], '-2.5')
+        self.assertEqual(ask('find', q, 'Temperature=-2.5')['items'], ask('find', q, '温度=-2.5')['items'])
+        self.view('name', q)
+
     def test_questions_follow_the_world_and_travel_without_answers(self):
         guild = self.guild_code
 
@@ -96,6 +137,7 @@ class Business(SkillCase):
         self.assertIn('依此找到', self.view(author))
         self.assertEqual(len(ask(q)['items']), 2)
         mail = ask('list', 'mail', guild, '--keyword', 'secret')['question_id']
+        self.assertIn('private_question', self.view('ask', body=f'SELECT * FROM {mail}'.encode(), failed=True))
         sender = mail[:-1] + ':发件人⟭'
         scoped = ask('find', k, '作者=' + sender)
         self.assertFalse(scoped['items'])

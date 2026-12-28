@@ -3,6 +3,8 @@ from hashlib import sha256
 import hmac
 import json
 import os
+import sqlite3
+from contextlib import closing
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -15,7 +17,7 @@ from .common import encode, hex_id
 
 
 # Public searches can be interned. The rest are repeatable on this member's device only.
-PUBLIC = {'find', 'relations', 'mentions', 'search', 'article-relations', 'people', 'issues', 'clauses', 'promises'}
+PUBLIC = {'ask', 'find', 'relations', 'mentions', 'search', 'article-relations', 'people', 'issues', 'clauses', 'promises'}
 FIELDS = {
     'mentions': {'原件': 'source'}, 'relations': {'关系': 'relation_id'},
     'search': {'文献': 'article_id', '作者': 'author'}, 'people': {'居民': 'member_id'},
@@ -93,6 +95,8 @@ def describe(action, data, result):
 
 
 def roles(action, data, result):
+    if action == 'ask':
+        return result['roles']
     if action == 'find':
         return [r['name'] for r in result['relation']['roles']]
     if data.get('tags_only'):
@@ -107,22 +111,40 @@ def local_only(action, data):
             or any(frames(data, 'MFL')))
 
 
-def local_condition(pairs, rows):
-    # Index correlated tuples by address. Only a located condition requires the exact position.
-    def split(values):
-        return zip(*(text_refs.FRAME.fullmatch(v).groups() for v in values))
+class LocalConditions:
+    """Private leaf relations live only for this command, never at the guild."""
+    def __init__(self, db):
+        self.db = db
+        self.sources = []
+        self.roles = []
+        self.conditions = []
 
-    index = {}
-    for values, path in rows.items():
-        addresses, positions = split(values)
-        index.setdefault(addresses, []).append((positions, path))
+    def relation(self, pairs):
+        table = f'q{len(self.sources)}'
+        self.sources.append(table)
+        cols = []
+        for index, (role, _) in enumerate(pairs):
+            cols.append(f'v{index}')
+            self.roles.append(role)
+            self.conditions.append(f'{table}.v{index} IN (?,?)')
+        keys = ','.join(cols)
+        self.db.execute(f'CREATE TABLE {table} ({keys}, path, PRIMARY KEY({keys})) WITHOUT ROWID')
+        marks = ','.join('?' for _ in range(len(cols) + 1))
 
-    def accepts(fact):
-        addresses, positions = split(fact[name] for name, _ in pairs)
-        for wanted, path in index.get(addresses, ()):
-            if all(q is None or q == p for q, p in zip(wanted, positions)):
-                return path
-    return accepts
+        def insert(values, path):
+            self.db.execute(f'INSERT OR IGNORE INTO {table} VALUES ({marks})', (*values, encode(path)))
+        return insert
+
+    def witnesses(self, fact):
+        params = []
+        for role in self.roles:
+            value = fact[role]
+            match = text_refs.FRAME.fullmatch(value)
+            params.extend([value, f'\0{{{match[1]}}}' if match and match[2] else value])
+        paths = ','.join(t + '.path' for t in self.sources)
+        sql = f"SELECT {paths} FROM {','.join(self.sources)} WHERE " + ' AND '.join(self.conditions) + ' LIMIT 1'
+        row = self.db.execute(sql, params).fetchone()
+        return [json.loads(v) for v in row] if row else None
 
 
 class Notebook:
@@ -165,7 +187,7 @@ class Notebook:
                     raise InvalidRequest(*PRIVATE) from None
             db.execute('INSERT OR REPLACE INTO questions VALUES (?,?)', (slot, payload))
 
-    def dependencies(self, targets, *, sharing=False):
+    def dependencies(self, targets, *, sharing=False, tables=False):
         ordered = {}
 
         def visit(address):
@@ -179,12 +201,12 @@ class Notebook:
             if sharing and local_only(action, data):
                 raise InvalidRequest(*PRIVATE)
             for dep, role in frames(data):
-                if dep[:2] == self.origin and (sharing or role and action == 'find'):
+                if dep[:2] == self.origin and (sharing or action == 'ask' or role and action == 'find'):
                     visit(dep)
             ordered[key] = text
 
         for address, role in targets:
-            if sharing or role:
+            if sharing or tables or role:
                 visit(address)
         return ordered
 
@@ -202,7 +224,90 @@ class Notebook:
             if status != 200:
                 raise InvalidRequest(reply.get('error', 'question_unavailable'), '问题未能登记，未传递正文。请核对条件是否可公开。')
 
+    def relational(self, key, text, options):
+        action, args = json.loads(text)
+        deps = self.dependencies(frames(args), tables=action == 'ask')
+        if action not in PUBLIC or any(json.loads(d)[0] not in PUBLIC for d in deps.values()):
+            raise InvalidRequest(*PRIVATE)
+        query = dict(question_id=key, questions=[*deps.values(), text], **options)
+        status, result = self.send(self.member, 'answers', query, '')
+        if status == 200:
+            if result.pop('definition') != text or result['question_id'] != key:
+                raise InvalidRequest(*INVALID)
+            if options.get('role'):
+                for row in result['items']:
+                    row['value'] = row.pop('bindings')[0]['value']
+        return status, result
+
+    def ask(self, data):
+        save = data.pop('save_only', False)
+        text = describe('ask', data, {})
+        options = {k: data[k] for k in ('page_size', 'before') if k in data}
+        if save:
+            options['describe_only'] = True
+        status, result = self.relational(identity(text), text, options)
+        if status == 200 and save:
+            result['saved_only'] = True
+        return status, result
+
+    def name(self, subject, labels):
+        key = hex_id(subject.object_id)
+        if subject.kind == 'K':
+            status, result = self.send(self.member, 'relation', dict(relation_id=key), '')
+        else:
+            status, result = self.show(dict(question_id=key))
+        if status != 200:
+            return status, result
+        columns = result.get('columns', result.get('roles'))
+        if not columns:
+            raise InvalidRequest(*INVALID)
+        names = {col['name'] for col in columns}
+        mapping = {}
+        for pair in labels:
+            role, _, label = pair.partition('=')
+            if role not in names or role in mapping or not label.isidentifier() or label in names or label in mapping.values():
+                raise InvalidRequest('invalid_fields', '按原角色名=本地名填写，不能重名。')
+            mapping[role] = label
+        brief.AddressBook().names(subject, adopt=mapping)
+        return 200, dict(vocabulary=[dict(name=k, label=v) for k, v in mapping.items()],
+                         node_id=hex_id(subject.node), guild_id=hex_id(subject.guild))
+
+    def show(self, data):
+        key = data['question_id']
+        if saved := self.stored(key):
+            text = saved[0]
+        else:
+            status, item = self.send(self.member, 'question', dict(question_id=key), '')
+            if status != 200:
+                return status, item
+            text = item['definition']
+            if identity(text) != key or local_only(*json.loads(text)):
+                raise InvalidRequest(*INVALID)
+        action, args = json.loads(text)
+        if data.get('evidence'):
+            if action not in ('ask', 'find'):
+                raise InvalidRequest(*INVALID)
+            opts = {k: v for k, v in data.items() if k != 'question_id'}
+            status, result = self.relational(key, text, opts)
+            if status != 200:
+                return status, result
+        elif action == 'ask':
+            status, result = self.relational(key, text, dict(describe_only=True))
+            if status != 200:
+                return status, result
+        else:
+            result = dict(question_id=key, node_id=hex_id(self.origin[0]), guild_id=hex_id(self.origin[1]))
+            if action == 'find':
+                status, info = self.send(self.member, 'relation', dict(relation_id=args['relation_id']), '')
+                if status != 200:
+                    return status, info
+                result['columns'] = info['roles']
+        result.update(expression=action, filters=args, evidence=bool(data.get('evidence')))
+        return 200, result
+
     def fetch(self, action, data):
+        if action == 'ask':
+            return self.ask(data)
         if action == 'messages' and data.get('mailbox'):
             return memory_client.mail(self.home, self.scope, self.member, self.send, data)
         if action == 'find':
@@ -214,7 +319,7 @@ class Notebook:
         return self.send(self.member, action, data, '')
 
     def value(self, action, data, item, role):
-        if action == 'find':
+        if action in ('find', 'ask'):
             return next(p['value'] for p in item['bindings'] if p['name'] == role)
         field = FIELDS[action][role]
         if field == 'source':
@@ -232,6 +337,10 @@ class Notebook:
         return tuple(dict.fromkeys([source, *item.get('witnesses', ())]))
 
     def local_find(self, data, deps):
+        with closing(sqlite3.connect(':memory:')) as db:
+            return self.intersect(data, deps, LocalConditions(db))
+
+    def intersect(self, data, deps, tests):
         # Neither mailbox keywords nor the resulting selection may be sent to the guild.
         # Ask only for the ordinary visible facts and intersect here, one tuple per row.
         literals, groups, names = [], {}, set()
@@ -245,13 +354,12 @@ class Notebook:
                 literals.append(binding)
             else:
                 groups.setdefault(hex_id(address.object_id), []).append((name, role))
-        tests = []
         for key, pairs in groups.items():
             action, query = json.loads(deps[key])
             query.update(page_size=PAGE_LIMIT)
             if action in ('messages', 'space-messages'):
                 query['preview'] = True
-            rows = {}
+            insert = tests.relation(pairs)
             while True:
                 status, page = self.fetch(action, query)
                 if status != 200:
@@ -261,11 +369,10 @@ class Notebook:
                 for item in page['items']:
                     values = tuple(self.value(action, query, item, role) for _, role in pairs)
                     if all(values):
-                        rows.setdefault(values, self.path_for(action, query, item))
+                        insert(values, self.path_for(action, query, item))
                 if not page.get('next_before'):
                     break
                 query['before'] = page['next_before']
-            tests.append(local_condition(pairs, rows))
         query = data | dict(bindings=literals, page_size=PAGE_LIMIT)
         skip = query.pop('before', 0)
         limit = data.get('page_size', PAGE_LIMIT)
@@ -274,12 +381,12 @@ class Notebook:
             status, page = self.send(self.member, 'find', query, '')
             if status != 200:
                 return status, page
+            page.pop('mathematical_id', None)  # The public leaf alone is not this private intersection.
             if not names <= {r['name'] for r in page['relation']['roles']}:
                 raise InvalidRequest(*INVALID)
             for item in page['items']:
                 fact = {pair['name']: pair['value'] for pair in item['bindings']}
-                paths = [test(fact) for test in tests]
-                if all(paths):
+                if paths := tests.witnesses(fact):
                     if skip:
                         skip -= 1
                     elif len(items) == limit:
@@ -300,7 +407,7 @@ class Notebook:
         address = Address(*self.origin, 'Q', int(key, 16)).stable
         names = result['roles'] if role and 'roles' in result else roles(action, data, result)
         result.update(question_id=key, answer_roles=[f'\0{{{address}:{name}}}' for name in names])
-        if action == 'find':
+        if action in ('find', 'ask'):
             result['conditions'] = data.get('bindings', [])
         elif action in ('search', 'people'):
             labels = {'keyword': '关键词', 'skill': '技能', 'mine': '仅本人'}
@@ -332,7 +439,14 @@ class Notebook:
         position = dict(key=key, role=role, continue_page=resume)
         remember = cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
         data.update(options)
-        if role:
+        if action == 'ask':
+            opts = dict(page_size=options.get('page_size', 5))
+            if role:
+                opts['role'] = role
+            if resume:
+                opts['before'] = position['before']
+            status, result = self.relational(key, text, opts)
+        elif role:
             deps = self.dependencies(frames(data)) if action == 'find' else {}
             if action in PUBLIC and not local_only(action, data) and all(json.loads(d)[0] in PUBLIC for d in deps.values()):
                 query = dict(question_id=key, role=role, page_size=options.get('page_size', 5))
@@ -363,7 +477,12 @@ class Notebook:
     def project(self, action, data, role, skip):
         # Deduplicate across page boundaries, not just in the page being displayed.
         limit = data.get('page_size', 5)
-        query, seen, items = data | dict(page_size=PAGE_LIMIT), set(), []
+        with closing(sqlite3.connect(':memory:')) as seen:
+            seen.execute('CREATE TABLE projected (value TEXT PRIMARY KEY) WITHOUT ROWID')
+            return self.distinct(action, data, role, skip, limit, seen)
+
+    def distinct(self, action, data, role, skip, limit, seen):
+        query, items = data | dict(page_size=PAGE_LIMIT), []
         while True:
             status, page = self.fetch(action, query)
             if status != 200:
@@ -372,9 +491,8 @@ class Notebook:
                 raise InvalidRequest(*INVALID)
             for item in page['items']:
                 value = self.value(action, data, item, role)
-                if value and value not in seen:
-                    seen.add(value)
-                    if len(seen) > skip:
+                if value and seen.execute('INSERT OR IGNORE INTO projected VALUES (?)', (value,)).rowcount:
+                    if seen.total_changes > skip:
                         if len(items) == limit:
                             return 200, page | dict(items=items, next_before=skip + limit)
                         source, *path = self.path_for(action, data, item)

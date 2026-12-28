@@ -99,7 +99,11 @@ def render(text, frames, codes):
         if match[1][0] in 'CP':
             return match[0][1:]
         code = codes[frames[match[0]]]
-        return code[:-1] + (match[2] or '') + '⟭'
+        suffix = match[2] or ''
+        if suffix and match[1][0] == 'Q':
+            names = AddressBook().names(frames[match[0]])
+            suffix = ':' + names.get(suffix[1:], suffix[1:])
+        return code[:-1] + suffix + '⟭'
     return FRAME.sub(local, text)
 
 

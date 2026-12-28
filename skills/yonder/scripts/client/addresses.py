@@ -63,6 +63,9 @@ def split_location(value):
     else:
         return value, ''
     if match[1] == 'Q' and location.isidentifier():
+        if base.startswith('⟬'):
+            book = AddressBook()
+            location = book.role(book.lookup([base])[base], location)
         return base, ':' + location
     if not re.fullmatch(LOCATOR, location):
         raise UnknownReference
@@ -119,14 +122,17 @@ CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
 # Rendering, prose expansion and object lookup share one book for the entire request.
 _resident = ContextVar('resident', default=None)
+_vocabulary = ContextVar('vocabulary', default=None)
 
 
 @contextmanager
 def address_scope(root):
     token = _resident.set(root)
+    names = _vocabulary.set({})
     try:
         yield
     finally:
+        _vocabulary.reset(names)
         _resident.reset(token)
 
 
@@ -215,6 +221,30 @@ class AddressBook:
                 yield db
         except (OSError, sqlite3.Error, RuntimeError) as exc:
             raise BookUnavailable('address book unavailable') from exc
+
+    def names(self, address, *, adopt=None):
+        """Local display labels. Original slot names remain valid and cannot be shadowed."""
+        cache = _vocabulary.get()
+        if cache is not None and adopt is None and address in cache:
+            return cache[address]
+        with self.database(create=adopt is not None) as db:
+            if adopt is not None:
+                db.execute('''CREATE TABLE IF NOT EXISTS vocabulary(
+                    address TEXT, role TEXT, label TEXT, PRIMARY KEY(address, role), UNIQUE(address, label))''')
+                db.execute('DELETE FROM vocabulary WHERE address=?', (address.stable,))
+                db.executemany('INSERT INTO vocabulary VALUES (?,?,?)',
+                               ((address.stable, role, label) for role, label in adopt.items()))
+            result = {}
+            if db.execute("SELECT 1 FROM sqlite_schema WHERE name='vocabulary'").fetchone():
+                result = dict(db.execute('SELECT role,label FROM vocabulary WHERE address=?', (address.stable,)))
+        if cache is not None:
+            cache[address] = result
+        return result
+
+    def role(self, address, label):
+        if address.kind not in 'KQ':
+            return label
+        return next((k for k, v in self.names(address).items() if v == label), label)
 
     def lookup(self, codes):
         numbers = {}

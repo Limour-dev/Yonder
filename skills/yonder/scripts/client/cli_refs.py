@@ -27,8 +27,8 @@ def relations(target, action, data):
         data['roles'] = []
         for role in data.pop('role'):
             name, _, kind = role.partition(':')
-            if not name.isidentifier() or kind not in (*text_refs.CROSS_GUILD, 'M', '*'):
-                raise InvalidRequest('invalid_fields', '角色写作 --role 原研究:D，类型为可提及的短码字母或 *。')
+            if not name.isidentifier() or kind not in (*text_refs.CROSS_GUILD, 'M', '*', 'text', 'number', 'time'):
+                raise InvalidRequest('invalid_fields', '用 --role 原研究:D，类型为可提及的短码字母、*、text、number 或 time。')
             data['roles'].append(dict(name=name, kind=kind))
         return
     if place := data.pop('place', None):
@@ -38,6 +38,15 @@ def relations(target, action, data):
         target.origin = obj[:2]
         fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
         data['scope'] = 'guild' if obj.kind == 'G' else {fields[obj.kind]: f'{obj.object_id:016x}'}
+    if action == 'ask':
+        sql = data['sql']
+        origins = {Address.parse(match[1])[:2] for match in text_refs.FRAME.finditer(sql)}
+        if target.origin:
+            origins.add(target.origin)
+        if len(origins) != 1:
+            raise InvalidRequest('scope_required', '请用同一公会的短码；查目录时用 --in 指明公会。')
+        target.origin = origins.pop()
+        return
     if action == 'relations':
         if focus := data.pop('focus', None):
             obj, _ = address(focus)
@@ -48,14 +57,26 @@ def relations(target, action, data):
                 raise InvalidRequest('invalid_scope', '浏览公会关系无需 --in。')
         return
     relation = data['relation_id']
+    labels = {}
+    if relation.startswith('⟬'):
+        obj, _ = address(relation)
+        labels = {label: role for role, label in AddressBook().names(obj).items()}
     if relation.startswith('⟬') or ':' in relation:
+        if action == 'find' and (relation.startswith('⟬Q') or relation.startswith('Q:')):
+            obj, suffix = address(relation)
+            if suffix or target.origin not in (None, obj[:2]) or place:
+                raise InvalidRequest('invalid_scope', '用整个问题继续找；问题沿用原来的范围。')
+            target.origin = obj[:2]
+            data['sql'] = 'SELECT * FROM ' + frame(data.pop('relation_id'))
         target.expand(data, action)  # Check the definition's origin before disclosing any role value.
     data['bindings'] = []
     for pair in data.pop('pairs'):
         name, _, code = pair.partition('=')
         if not name or not code:
             raise InvalidRequest('invalid_fields', '用 角色=短码 填写，留空的角色不用写。')
-        data['bindings'].append(dict(name=name, value=frame(code)))
+        name = labels.get(name, name)
+        literal = code.startswith(("'", "TIMESTAMP '", '+', '-')) or code[0].isdigit()
+        data['bindings'].append(dict(name=name, value=code if literal else frame(code)))
     if 'evidence' in data:
         data['evidence'] = frame(data['evidence'])
 

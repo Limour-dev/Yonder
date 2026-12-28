@@ -160,10 +160,39 @@ def commons(action, result):
 
 
 def lines(action, r):
-    if r.get('question_id'):
+    if action == 'name':
+        yield '本机角色名称：' + ('，'.join(f"{v['name']} → {v['label']}" for v in r['vocabulary']) or '已恢复原名')
+        return
+    if r.get('expression'):
+        yield f"{r['question_id']} · {r['expression']}"
+        for field, value in r['filters'].items():
+            if field == 'sql':
+                yield value
+            elif field == 'bindings':
+                for pair in value:
+                    yield f"  {pair['name']}={pair['value']}"
+            else:
+                yield f'  {field}　{value}'
+        if not r.get('evidence'):
+            return
+    elif r.get('question_id'):
         yield from question(r)
         if r.get('projection'):
             return
+    if r.get('columns'):
+        yield '　'.join(f"{role['name']}:{role['kind']}" for role in r['columns'])
+        for row in r['items']:
+            yield '  ' + '　'.join(f"{b['name']}={b['value']}" for b in row['bindings'])
+            yield '    出处 ' + row['source']
+            yield from evidence(row)
+        if r.get('saved_only'):
+            yield '  已保存问题，尚未求值。'
+        elif not r['items']:
+            yield '  暂未找到符合条件的记录。'
+        if r.get('next_before'):
+            cmd = f"show {r['question_id']} --evidence" if r.get('evidence') else r['question_id']
+            yield f'翻页　yonder {cmd} --next'
+        return
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
         yield from commons(action, r)
         return

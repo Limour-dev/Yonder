@@ -27,8 +27,8 @@ GROUPS = {
     'realtime': 'relay wait_sources',
     'commons': 'notices promises clauses pledges transitions',
     'economy': 'economy income fund',
-    'dashboard': 'dashboard mentions relations',
-    'assembly': 'access delivery domains service validation projection contract commons_api relation_api questions responses sessions',
+    'dashboard': 'dashboard mentions relations relational',
+    'assembly': 'access delivery domains service validation projection contract commons_api relation_api questions cq responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
@@ -47,6 +47,7 @@ LOWER = {
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
     'questions': {'relations': 'query bind', 'mentions': 'parse frame evidence', 'profiles': 'query',
+                  'relational': 'source CATALOG evaluate facts',
                   'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
