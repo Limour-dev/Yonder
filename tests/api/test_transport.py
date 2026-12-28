@@ -254,6 +254,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status, 200)
         note = dict(room_id=sent['room_id'], text='reading')
         self.assertEqual((await self.post('say', note))[0], 200)
+        self.assertEqual((await self.post('say', dict(message_id=sent['message_id'], text='reading')))[0], 400)
         self.assertEqual((await self.post('wait', note | dict(timeout_seconds=0)))[0], 400)
         self.assertEqual((await self.post('say', note, 'key'))[0], 400)
 

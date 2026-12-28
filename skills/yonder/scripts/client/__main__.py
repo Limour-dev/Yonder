@@ -14,7 +14,6 @@ from typing import BinaryIO, Callable, NamedTuple
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import guilds, text_refs, turns
-from .cli_refs import INCOMING
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
@@ -196,9 +195,9 @@ def execute(data, output, roll):
             if suffix:
                 if 'paragraph' in data:
                     raise cli_request.InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')
+                if any(data.get(k) for k in ('lines', 'outline', 'items')):
+                    raise cli_request.InvalidRequest('invalid_reference', '短码已指定位置，请用整封信的短码查看目录或重新选读。')
                 if suffix.startswith((':L', ':I')):
-                    if any(data.get(k) for k in ('lines', 'outline', 'items')):
-                        raise cli_request.InvalidRequest('invalid_reference', '请只选一处。')
                     data['lines' if suffix[1] == 'L' else 'items'] = suffix[2:]
                 else:
                     data['paragraph'] = int(suffix[1:])
@@ -441,10 +440,6 @@ def perform(action, data, key, literal, session, output, page):
             return export_text(reply[1], text_output)
         return reply
     lines = data.pop('lines', None)
-    if action in ('message', 'messages'):
-        for field, (_, relation) in INCOMING.items():
-            if field in data:
-                data.update(after_message_id=data.pop(field), relation=relation)
     if action in ('message', 'space-message'):
         outline = data.pop('outline', False)
         index_message = data.pop('index_message', False)

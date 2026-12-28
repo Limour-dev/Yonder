@@ -1,6 +1,6 @@
 """Lobby, library and public profiles."""
 
-from .records import inline, passage, person, quote, wallet, when
+from .records import inline, located, passage, person, quote, wallet, when
 from .social import messages, response, terms
 
 
@@ -46,13 +46,7 @@ def mailbox(chat, guild):
         yield f"  {count} 篇修订未读　list revisions {guild} --unread　read {chat['first_revision_id']}"
 
 
-
-
 RELATIONS = {'revision': '修订'}
-
-
-def located(ref, number):
-    return f'{ref[:-1]}:{number}⟭' if number else ref
 
 
 def sources(work, *, receipt=False):

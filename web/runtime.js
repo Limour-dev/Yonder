@@ -32,7 +32,11 @@ export function proseInput(value) {
     if (raw.length === 2) return raw[0];
     const located = kind === 'M' ? /^(?:I?\d+|L\d+(?:-\d+)?)$/ : /^\d+$/;
     if (!kind || /^0{16}$/.test(id) || (paragraph && (!['D', 'M'].includes(kind) || !located.test(paragraph)))) {
-      throw Error('请核对引用的完整编号与段号。原样写出括号请双写。');
+      throw Error('请核对引用的完整编号和位置。原样写出括号请双写。');
+    }
+    if (paragraph) {
+      const [first, last = first] = paragraph.replace(/^[LI]/, '').split('-').map(Number);
+      if (last < first || last > 1e15) throw Error('请核对引用的位置和行号顺序。');
     }
     if (!localOrigin) throw Error('请先确认当前公会。');
     return `\0{${kind}:${origin ?? localOrigin}:${id}${paragraph ? ':' + paragraph : ''}}`;

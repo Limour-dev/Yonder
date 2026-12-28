@@ -15,12 +15,8 @@ def object_arg(parser, field, *, skill, required=False, role=None, help=None):
         parser.add_argument(field, nargs='?', default=argparse.SUPPRESS, help=help)
 
 
-INCOMING = {'after_incoming_id': ('--after-incoming', 'later')}
-
-
 def incoming(group):
-    for field, (flag, _) in INCOMING.items():
-        group.add_argument(flag, dest=field, metavar='MESSAGE_ID', default=argparse.SUPPRESS)
+    group.add_argument('--after-incoming', dest='after_message_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS)
 
 
 class TypedRefs(argparse.Action):

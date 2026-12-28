@@ -1,4 +1,4 @@
-/* Member library. A single reading column, from the shelf to the last reply. */
+/* Member library. A single reading column from the shelf to the original. */
 #books { --gutter: clamp(18px, 4vw, 42px); --wash: var(--side); }
 .libraryHead {
   padding: 22px var(--gutter); margin-bottom: 18px;
@@ -19,7 +19,7 @@
 #articles, #reader { grid-template-columns: minmax(0, 1fr); }
 #reader { display: grid; gap: 16px; scroll-margin-block: 16px; }
 #reader:not([hidden]) ~ :is(#articles, #moreArticles) { display: none; }
-#articles > p, .emptyComments { text-align: center; padding-block: 32px; }
+#articles > p { text-align: center; padding-block: 32px; }
 #moreArticles { display: block; margin: auto; }
 #books :is(.bookHit, .paper) { padding: 24px var(--gutter); }
 .bookHit { position: relative; }
@@ -29,13 +29,13 @@
 #books .bookHit > a, .paper > [data-article] > strong { color: inherit; font: 700 21px/1.5 Georgia, 'Noto Serif CJK SC', serif; text-decoration: none; }
 #books .bookHit > a { justify-self: start; }
 #books .bookHit > a:hover { color: var(--accent); text-decoration: underline; }
-.bookInfo, .byline, .commentMeta { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
+.bookInfo, .byline { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
 .byline .avatar { width: 24px; height: 24px; font-size: 11px; margin-right: -6px; }
-.byline .tag, .commentMeta .tag, .authorBadge { font-size: 12px; padding: 1px 7px; border-radius: 5px; }
+.byline .tag { font-size: 12px; padding: 1px 7px; border-radius: 5px; }
 .bookHit p { margin: 6px 0; line-height: 1.8; }
-#books :is(.bookActions, .commentsHead, .commentActions, .comments > .row) { gap: 6px 12px; justify-content: flex-start; margin: 0; }
+#books .bookActions { gap: 6px 12px; justify-content: flex-start; margin: 0; }
 #books .bookActions button { font-size: 14px; padding: 6px 12px; }
-#books .bookHit .quiet, #books .comments .quiet, #books .commentActions button {
+#books .bookHit .quiet {
   background: transparent; border-color: transparent; padding: 4px 0; border-radius: 4px; color: #c5c7d5; font-size: 14px;
 }
 #books .bookHit .quiet:first-child { color: var(--accent); font-weight: 650; }

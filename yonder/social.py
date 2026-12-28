@@ -31,7 +31,7 @@ def query(call):
 def history(db, actor, action, data, now, page):
     """Apply the same audience and anchor checks to individual and paged reads."""
     room_id = data.get('room_id', PUBLIC_ROOM)
-    scope = {key: data[key] for key in ('after_message_id', 'relation', 'headers_only') if key in data}
+    scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
     after = data.get('after_message_id')
     if 'keyword' in data or 'sender_id' in data:
         scope['filtered'] = True
@@ -92,8 +92,6 @@ def history_room(db, actor, room_id, now):
         room = membership(db, actor, room_id, count_unread=True)
         room['members'] = roster(db, room_id, now)
     return room
-
-
 
 
 def search(db, rows, keyword, limit, headers, preview):

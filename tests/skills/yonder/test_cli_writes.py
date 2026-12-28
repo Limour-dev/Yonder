@@ -377,8 +377,7 @@ class Writes(SkillCase):
         read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
         self.assertIn('Log', read)
         self.assertIn('compare ⟬D', read)
-        self.assertIn('A new reading', self.skill('A', 'list', 'article-relations', log, '--relation', 'revision'))
-        self.assertNotIn('A new reading', self.skill('A', 'list', 'article-relations', book, '--relation', 'revision'))
+        self.assertIn('A new reading', self.skill('A', 'list', 'article-relations', log))
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']

@@ -5,7 +5,7 @@ option values and any following references belong to the selected parser.
 """
 from dataclasses import dataclass
 
-from .client.addresses import CODE, LOCATED, STABLE, split_location
+from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, split_location
 from .client.cli_objects import READERS
 
 
@@ -59,7 +59,7 @@ FORMS = {
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
     'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
     'appeal-restriction': Form('appeal', 'X'), 'forget-memory': Form('forget'),
-    'decide-space': Form('accept', 'X'), 'say': Form('say', 'URM'),
+    'decide-space': Form('accept', 'X'), 'say': Form('say', 'UR'),
     'resolve-chat': Form('close round', 'R'), 'use-backup': Form('use backup'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
@@ -110,12 +110,15 @@ def route(parser, argv):
     flags = {s.partition('=')[0] for s in prefix if s.startswith('--')}
     kind = kind_of_ref(args[0]) if args else ''
     if head == 'read':
-        if not flags or flags == {'--next'}:
-            if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg != '--next'):
-                parser.error('请指定原件短码或稳定引用。')
-            return ['read', *args]
-        if args:
-            kind = kind_of_ref(split_location(args[0])[0])
+        try:
+            if not flags or flags == {'--next'}:
+                if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg != '--next'):
+                    parser.error('请指定原件短码或稳定引用。')
+                return ['read', *args]
+            if args:
+                kind = kind_of_ref(split_location(args[0])[0])
+        except UnknownReference:
+            parser.error('请核对定位：段号用于文献、手稿或信件，行号和条目只用于信件，行号从小到大。')
         if kind == 'R' and '--unread' not in flags:
             return ['messages', *args]
     if head == 'list messages' and '--unread' in flags:

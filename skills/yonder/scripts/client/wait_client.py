@@ -39,11 +39,11 @@ def command(commands, *, skill):
     parser.add_argument('--timeout', type=int, help='total seconds; by default wait until notified; 0 checks once')
     say = commands.add_parser('say', help='speak now from stdin; no mail or wake')
     if skill:
-        say.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='⟬U3⟭|⟬R7⟭|⟬M2⟭',
-                         fields=('peer_id', 'room_id', 'message_id'), hint='请选择成员、私聊或原信。')
+        say.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='⟬U3⟭|⟬R7⟭',
+                         fields=('peer_id', 'room_id'), hint='请选择成员或私聊。')
     else:
         targets = say.add_mutually_exclusive_group(required=True)
-        for field in ('peer', 'room', 'message'):
+        for field in ('peer', 'room'):
             targets.add_argument('--' + field, dest=field + '_id', default=argparse.SUPPRESS)
     quiet = commands.add_parser('quiet', help='decline passive interruptions for 30m, 1h, or off')
     quiet.add_argument('duration')

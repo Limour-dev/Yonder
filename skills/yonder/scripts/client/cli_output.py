@@ -1,5 +1,4 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
-from . import text_refs
 from .common import COMMAND_WRITES, encode
 
 
@@ -15,11 +14,11 @@ def fields(record, names):
 ANNOTATIONS = 'annotation expires_at'
 LETTER = ('message_id sender name sent_at body body_preview paragraph '
           'profile_published retention ' + ANNOTATIONS)
-SCOPE = 'after_message_id relation'
+SCOPE = 'after_message_id'
 
 
 def room(record):
-    out = fields(record, 'room_id kind title unread unread_by_label')
+    out = fields(record, 'room_id kind title unread')
     if 'members' in record:
         out['members'] = [fields(m, 'member_id name') for m in record['members']]
     return out
@@ -29,13 +28,9 @@ def mail(page):
     out = fields(page, 'auto_read remaining next_after_id through_id skipped peer_id pending_records resolution_id')
     out['room'] = room(page['room'])
     out['items'] = [fields(item, LETTER) for item in page['items']]
-    if 'unread_ids' in page:
-        # Context also carries quoted originals. Only the unread letters can be marked read.
-        unread = set(page['unread_ids'])
-        for item in out['items']:
-            item['unread'] = item['message_id'] in unread
-            if not isinstance(item.get('body'), str):
-                item.pop('body', None)  # Deferred original, not a downloadable reference for the agent.
+    for item in out['items']:
+        if not isinstance(item.get('body'), str):
+            item.pop('body', None)  # A deferred original is not a downloadable reference for the agent.
     return out
 
 
@@ -194,16 +189,6 @@ def page(result):
 
 def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
-    # Clip wire prose before local codes or escaped literal brackets change its width.
-    if business and (context := result.get('context')) and 'unread_ids' in context:
-        unread = set(context['unread_ids'])
-        for item in context['items']:
-            body = item.get('body')
-            if item['message_id'] not in unread and isinstance(body, str) and len(body) > 180:
-                preview = text_refs.clip(body, 180)
-                if preview != body:
-                    del item['body']
-                    item['body_preview'] = preview
     if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):

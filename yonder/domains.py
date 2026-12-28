@@ -203,7 +203,7 @@ OPERATIONS = {
     'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
     'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
     'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
-    'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayLetter, r.Signal,
+    'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember, r.Signal,
                      'Sign once with empty key. Speak now, never retry uncertain delivery. Wait and steer mean accepted, not read.'),
     'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
                        'Decline passive interruptions on this node for seconds; zero resumes.'),

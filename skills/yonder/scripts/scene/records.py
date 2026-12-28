@@ -3,6 +3,20 @@
 from datetime import datetime
 
 
+def located(ref, location):
+    return f'{ref[:-1]}:{location}⟭' if location else ref
+
+
+def message_ref(item):
+    if 'first' in item:
+        location = 'L' + str(item['first'])
+        if item['last'] != item['first']:
+            location += '-' + str(item['last'])
+    elif item.get('selection') and len(item['items']) == 1:
+        location = 'I' + str(int(item['items'][0]['id']))
+    else:
+        location = item.get('paragraph')
+    return located(item['message_id'], location)
 
 
 def inline(value):

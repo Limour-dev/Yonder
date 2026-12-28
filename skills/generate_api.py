@@ -193,8 +193,7 @@ def generate(api, rpc):
                      STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
                      SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(sorted(roles)),
-                     ARTICLE_RELATIONS=(field('article-relations', 'relation')['const'],))
+                     ID_ROLES=tuple(sorted(roles)))
     py = [f'# {STAMP}']
     for name, value in constants.items():
         py.append(f'{name} = {pformat(value, width=110, compact=True)}')

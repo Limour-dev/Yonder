@@ -122,12 +122,12 @@ class Cooperation(GuildTest):
         start = self.call(self.a, 'send', dict(member_id=bob, body='question'))
         reply = self.call(self.b, 'send', dict(room_id=start['room_id'], body='answer'))
         later = self.call(self.b, 'send', dict(room_id=start['room_id'], body='more'), 'more')
-        scope = dict(relation='later', after_message_id=reply['message_id'])
+        scope = dict(after_message_id=reply['message_id'])
         item, = self.read(self.a, 'messages', **scope)['items']
         self.assertEqual(item['message_id'], later['message_id'])
         self.assertNotIn('body', item)
         args = dict(scope, message_id=item['message_id'])
-        self.assertEqual(self.read(self.a, 'message', **args)['relation'], 'later')
+        self.assertEqual(self.read(self.a, 'message', **args)['after_message_id'], reply['message_id'])
         self.reject('not_found', self.b, 'message', args)
 
     def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):

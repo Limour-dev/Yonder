@@ -578,8 +578,6 @@ class SayMember(SayText):
     peer_id: Identifier
 
 
-class SayLetter(SayText):
-    message_id: Identifier
 
 
 class Quiet(Empty):
@@ -729,7 +727,7 @@ class Article(ArticleQuery, ReadOptions):
 
 
 class Relations(Page, ArticleQuery):
-    relation: NotRequired[Literal[*common.ARTICLE_RELATIONS]]
+    pass
 
 
 class Revision(Empty):
@@ -808,26 +806,21 @@ def exclusive(fields, *, conflicts=()):
 
 
 MESSAGE_SCOPES = ('room_id', 'after_message_id')
-MailRelation = Literal['later']
-AFTER_MAIL = {'dependentRequired': {'after_message_id': ['relation'], 'relation': ['after_message_id']}}
 PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id')
 
 
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
     after_message_id: Identifier
-    relation: MailRelation
 
     @model_validator(mode='after')
     def single_scope(self):
-        if ('after_message_id' in self) != ('relation' in self):
-            raise ValueError('choose an anchor and its relation together')
         if len(self.keys() & PAGE_SCOPES) > 1:
             raise ValueError('choose one scope')
         return self
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(PAGE_SCOPES))
+@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(PAGE_SCOPES))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
     headers_only: Flag
@@ -840,7 +833,7 @@ class MessageId(Empty):
     message_id: Identifier
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=AFTER_MAIL | exclusive(MESSAGE_SCOPES))
+@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
     paragraph: NotRequired[Version]
 

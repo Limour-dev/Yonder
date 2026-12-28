@@ -29,7 +29,7 @@ class Guide(unittest.TestCase):
             self.assertIn('help table', self.guide.find(query))
         for name in ('list messages', 'list history'):
             self.assertIn('yonder ' + name + ' ⟬G1⟭', self.guide.visit(name))
-        self.assertEqual(self.guide.parse_args(['list', 'messages', '--after-incoming', '⟬M3⟭']).after_incoming_id, '⟬M3⟭')
+        self.assertEqual(self.guide.parse_args(['list', 'messages', '--after-incoming', '⟬M3⟭']).after_message_id, '⟬M3⟭')
         for path in ('send ⟬R2⟭', 'wait ⟬R2⟭', 'list messages ⟬R2⟭'):
             self.assertIn(path, self.guide.find('回信'))
             self.guide.parse_args(path.split())
@@ -60,7 +60,7 @@ class Guide(unittest.TestCase):
     def test_action_dispatch(self):
         for command, operation in {
             'send ⟬U1⟭': 'dm', 'send ⟬R2⟭': 'send', 'send ⟬G1⟭ --public': 'chat', 'send ⟬S1⟭': 'send-space',
-            'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'ack ⟬C1⟭ --through ⟬P2⟭': None,
+            'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'say ⟬M1⟭': None,
             'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬R2⟭ --through ⟬M3⟭': 'resolve-chat',
             'list polls ⟬G1⟭ --pending': 'my-polls', 'list polls ⟬S1⟭': 'space-polls',
             'list polls ⟬R2⟭': 'polls', 'list messages ⟬S1⟭': 'space-messages',
@@ -143,6 +143,7 @@ class Guide(unittest.TestCase):
         self.assertEqual((wait.room_ids, wait.space_ids, wait.public), (['⟬R2⟭', '⟬R4⟭'], ['⟬S3⟭'], True))
         self.assertEqual(parse(['wait', '⟬G1⟭', '--public']).room_ids, [])
         for command in ('⟬D5⟭ send ⟬M3⟭', '⟬D5⟭ ⟬I0⟭', 'wait', 'wait ⟬U1⟭',
+                        '⟬D5:I3⟭', 'read ⟬M3:L5-2⟭', 'read ⟬F1:L2⟭ --text',
                         'list messages ⟬M3⟭', 'list messages ⟬U1⟭ --thread ⟬M3⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse(command.split())

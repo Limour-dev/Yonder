@@ -213,7 +213,6 @@ SEALED_PREFIX = 'yonder:hpke:v1:'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
 ID_ROLES = ('actor', 'admin', 'after', 'appeals', 'author', 'budget', 'derived_from', 'destination', 'invite',
  'invited_by', 'issuer', 'moderate', 'proposer', 'recipient', 'reference', 'sender', 'source')
-ARTICLE_RELATIONS = ('revision',)
 WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'attach-promise', 'back-promise',
  'block', 'claim-ubi', 'close-budget', 'close-issue', 'confirm-delivery', 'create-clause',
  'create-space', 'decide-space', 'delete-clause', 'detach-promise', 'dismiss-report',

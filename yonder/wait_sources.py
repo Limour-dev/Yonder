@@ -114,11 +114,9 @@ def signal(call, _):
                 raise Problem('not_found', 'choose another member', 404)
             _, room = rooms.find_dm(db, actor, peer)
         else:
-            room = data.get('room_id') or rooms.message_room(db, actor, data['message_id'])
+            room = data['room_id']
             if rooms.membership(db, actor, room)['kind'] != 'dm':
                 raise Problem('invalid_fields', 'choose a DM')
-            if 'message_id' in data:
-                rooms.find_message(db, room, data['message_id'], call.now)
             peer = rooms.dm_peer(db, room, actor)
         correspondence.require_open(db, actor, peer)
         # Count each typed mention as one object, not the expanded wire address.

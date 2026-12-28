@@ -277,7 +277,6 @@ class MessageResult(Read, Message, total=False):
     body: Required[Text]
     annotation: str
     after_message_id: ID
-    relation: contract.MailRelation
     space_id: ID
 
 
@@ -299,7 +298,6 @@ class Room(Projection, total=False):
 class Conversation(Projection, total=False):
     room: Room
     items: list[Message]
-    unread_ids: list[ID]
     remaining: int
     peer_id: ID
     member_id: ID
@@ -315,7 +313,6 @@ class Conversation(Projection, total=False):
 
 class Messages(Overview, total=False):
     after_message_id: ID
-    relation: contract.MailRelation
     filtered: bool
     headers_only: bool
     items: Required[list[Message]]
@@ -594,7 +591,6 @@ class Article(Read, Shelf):
 
 
 class Relations(Read, Shelf):
-    relation: NotRequired[str]
     items: list[Shelf]
     next_before: contract.Continuation | None
 

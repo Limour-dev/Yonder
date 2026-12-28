@@ -41,7 +41,7 @@ class Budgets(GuildTest):
             self.assertNotIn('issues', desk)
             self.assertEqual(len(lobby['chat']['public']), 5)
             self.assertEqual(len(lobby['issues']['items']), 5)
-            self.assertEqual(len(desk['context']['unread_ids']), 5)
+            self.assertEqual([item['body'] for item in desk['context']['items']], ['private'] * 5)
             with patch('yonder.notices.query', side_effect=AssertionError('unrequested board')):
                 self.assertNotIn('issues', self.read(self.b, 'lobby', issue_limit=0))
             self.now = '2030-01-16T03:04:05.000+00:00'

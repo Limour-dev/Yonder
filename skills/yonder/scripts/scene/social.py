@@ -146,15 +146,12 @@ def continuation(page, room):
 
 
 def context(r, guild):
-    room = r['room']
-    code = room['room_id']
-    mode = '输出后自动标读' if r.get('auto_read') else '不标读'
-    yield f"公会 {guild} · {address(room)} · 未读 {room['unread']} · {mode}"
+    code = r['room']['room_id']
+    yield from unread(r, guild)
     if r.get('resolution_id'):
         yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款'
     if r.get('pending_records'):
         yield f"待确认互助提议 {r['pending_records']} 条 · list records {r['peer_id']} --pending"
-    yield from unread(r, guild)
     yield f'私下续稿 sheet {code}　说一句 say {code}'
 
 
@@ -162,7 +159,7 @@ def conversation(action, r):
     place = r.get('room')
     after = r.get('after_message_id')
     if after:
-        yield f'私信 · 收到 {after} 后的来信，不限引用或标注，不一定与本轮有关。'
+        yield f'私信 · 收到 {after} 后的来信，不一定与本轮有关。'
     headers = r.get('headers_only')
     if not place:
         yield '信箱 · 你们还没有私信往来。\n写第一封私信 help send'

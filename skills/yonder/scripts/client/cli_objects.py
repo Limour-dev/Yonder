@@ -65,7 +65,7 @@ def parse(raw):
 
 
 PAGED = {'messages', 'history', 'budget'}
-# Only evidence from a structured reply, never from prose. Keep these hints
+# Use structured IDs and server-validated frames, never literal text. Keep hints
 # private to a membership; the shared address book knows nothing of its rooms.
 ROLES = {'invite_id': '请从 list invites 查请帖。', 'offer_id': '请从 list offers 或空间名单核对邀请。',
          'watch_id': '请从 list watches 核对关注。', 'ruling_id': '用 list restrictions 加裁定短码核对。',
@@ -88,6 +88,14 @@ def observe(home, scope, action, result, after_output, view):
             for key, value in node.items():
                 if isinstance(value, (dict, list)):
                     visit(value, space)
+                elif (action in ('space-message', 'space-messages') and key in ('body', 'body_preview')
+                      and valid_id(space) and isinstance(value, str)):
+                    # The server confines M frames to this space. The mentioned
+                    # original may be on a page the reader has never visited.
+                    for frame in text_refs.FRAME.finditer(value):
+                        if frame[1].startswith('M:'):
+                            target = frame[1].rsplit(':', 1)[1]
+                            hints.add((cli_writes.index(scope, 'M', target), space))
                 elif valid_id(value):
                     kind = brief.kind_of(key, action)
                     if kind in ('X', 'E') and (key in ROLES or key in ('event_id', 'budget_id')):

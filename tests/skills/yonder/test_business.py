@@ -129,7 +129,7 @@ class Business(SkillCase):
         room = sent['room']
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         peer = self.cli('B', '--brief', 'me')['member_id']
-        for target in room, sent['message'], peer:
+        for target in room, peer:
             self.assertEqual(call('say', target, body=f'see {sent["message"]}'.encode())['outcome'], 'faded')
         silent = call('wait', room, '--timeout', '0')
         self.assertNotIn('speech', silent)
@@ -455,6 +455,8 @@ class Business(SkillCase):
         passage = question[:-1] + ':2⟭'
         self.assertIn('tomorrow?', self.view(passage))
         self.assertNotIn('how high?', self.view(passage))
+        self.assertIn(f'正文可提及 {passage}', self.view(passage))
+        self.assertIn('invalid_reference', self.view('read', passage, '--lines', '1', failed=True))
         self.view('send', self.guild_code, '--public', body=f'{passage} and {article}'.encode())
         self.assertIn(passage, self.view('list', 'messages', self.guild_code))
         sent = self.cli('B', '--brief', 'dm', self.a, body=b'# Header\n- first\n- second')
@@ -465,16 +467,31 @@ class Business(SkillCase):
         self.assertIn(lines, self.view(sent['room_id']))
         self.assertNotIn('first', self.view(item))
         self.assertIn('second', self.view(item))
+        self.assertIn(item, self.view(item))
+        self.assertIn(lines, self.view(lines))
         self.assertEqual(self.view('read', lines, '--text'), '- first\n- second')
+
+    def test_follow_space_passage_without_visiting_the_original_page(self):
+        space = self.cli('A', '--brief', 'create-space', 'Notes')['space_id']
+        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
+        self.cli('B', 'decide-space', offer['offer_id'], 'accept')
+        first = self.cli('B', '--brief', 'send-space', space, '--version', '2', body=b'Notes\n- one\n- two')
+        self.cli('B', 'send-space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
+        page = self.view('list', 'messages', space, '--limit', '1')
+        self.assertNotIn('- two', page)
+        ref = re.search(r'⟬M\d+:I2⟭', page)[0]
+        selected = self.view(ref)
+        self.assertIn(ref, selected)
+        self.assertIn('- two', selected)
+        self.assertNotIn('- one', selected)
 
     def test_research_passages_private_drafts_and_shared_original(self):
         room = self.cli('A', 'dm', self.b, body=b'question')['room_id']
         report = '# Table\r\n| rank | name |\n| 1 | 🌏 |\n## Sources\nhttps://example.invalid\nuncertain\n'
         mid = self.cli('B', '--brief', 'send', room, body=report.encode())['message_id']
         index = self.view('read', mid, '--outline')
-        self.assertIn('--lines 4-7', index)
-        ref = re.search(r'⟬M[1-9][0-9]*⟭', index)[0]
-        selection = self.view('read', ref, '--lines', '4-5', '--text')
+        self.assertIn(f'{mid[:-1]}:L4-7⟭', index)
+        selection = self.view('read', mid, '--lines', '4-5', '--text')
         self.assertEqual(selection, '## Sources\nhttps://example.invalid')
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
         data = '## comparison\n- 来源：example\n- 尚不能确认：date'.encode()

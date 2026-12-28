@@ -118,15 +118,14 @@ class ArticleRelations(GuildTest):
         revision = self.publish(self.a, 'revision', [dict(source_article_id=old, relation='revision')])
         indirect = self.publish(self.a, 'indirect', [dict(source_article_id=revision, relation='revision')])
         query = dict(article_id=old)
-        self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='other'))
-        page = self.read(self.b, 'article-relations', **query, relation='revision')
+        page = self.read(self.b, 'article-relations', **query)
         item, = page['items']
         self.assertEqual(item['article_id'], revision)
         self.assertEqual(item['relations'][0]['relation'], 'revision')
         self.assertIsNone(page['next_before'])
         self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='response'))
         self.call(self.a, 'withdraw-article', dict(article_id=revision))
-        self.assertFalse(self.read(self.b, 'article-relations', article_id=old, relation='revision')['items'])
+        self.assertFalse(self.read(self.b, 'article-relations', article_id=old)['items'])
         note, = self.read(self.b, 'article', article_id=indirect)['relations']
         self.assertEqual(note['source_article_id'], revision)
         self.assertIsNone(note['source_title'])

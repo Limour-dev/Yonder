@@ -4,7 +4,6 @@ import json
 from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
 
-# Select the page and its references before spending any reply space on originals.
 MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,
                            EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes'''
 MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
@@ -75,8 +74,6 @@ def find_message(db, room_id, message_id, now, *, where='', args=(), details=Fal
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
     return message(db, row, details=details)
-
-
 
 
 def roster(db, room, now):

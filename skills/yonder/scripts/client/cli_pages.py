@@ -7,8 +7,8 @@ import json
 
 from .api_generated import PAGE_LIMIT
 from .brief import private_database
-from .cli_refs import INCOMING, TypedRefs, incoming, object_arg, promise_refs
-from .common import ARTICLE_RELATIONS, encode
+from .cli_refs import TypedRefs, incoming, object_arg, promise_refs
+from .common import encode
 
 
 class NoNextPage(ValueError):
@@ -143,9 +143,6 @@ def pages(commands, *, skill=False):
             page.add_argument('member_id')
         if action == 'article-relations':
             page.add_argument('article_id')
-        if action == 'article-relations':
-            page.add_argument('--relation', choices=ARTICLE_RELATIONS, default=argparse.SUPPRESS,
-                              help='only later works with this direct relation to the selected article')
         if action == 'budget':
             page.add_argument('budget_id')
         if action == 'draft-grants':
@@ -191,7 +188,7 @@ def pages(commands, *, skill=False):
                                     help='my existing DM with this member ID; does not mark read')
             incoming(target)
             if skill:
-                page.scope_fields = ('guild_id', 'room_id', 'member_id', *INCOMING)
+                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'after_message_id')
                 page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
             page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',

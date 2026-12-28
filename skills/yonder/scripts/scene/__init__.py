@@ -2,7 +2,7 @@
 
 from .cooperation import drafts, polls, spaces
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
-from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
+from .records import HEADINGS, entries, history, inline, located, message_ref, passage, person, quote, wallet, when
 from ..language import form
 from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, unread
 
@@ -324,13 +324,14 @@ def lines(action, r):
         if r.get('selection'):
             yield '所选条目 · ' + mid + ' · 不标读'
             for row in r['items']:
-                yield f"  {row['id']} · {quote(row['text'])}"
+                ref = located(mid, 'I' + str(int(row['id'])))
+                yield f"  {ref} · {quote(row['text'])}"
             return
         if 'outline' in r:
             yield '目录 · 不标读，标题为来信内容。'
             for section in r['outline']:
                 span = f"{section['first']}-{section['last']}"
-                yield f"read {mid} --lines {span}　│ {inline(section['heading'])}" + ('… 节选' if section['excerpt'] else '')
+                yield f"read {located(mid, 'L' + span)}　│ {inline(section['heading'])}" + ('… 节选' if section['excerpt'] else '')
             return
         if 'first' in r:
             span = f"{r['first']}-{r['last']}"
@@ -347,7 +348,7 @@ def lines(action, r):
             yield f"向全公会发言 send {r['guild_id']} --public"
         else:
             yield f'看谁在场 yonder {code}　写信 send {code}'
-        yield f'正文可提及 {mid}'
+        yield f'正文可提及 {message_ref(r)}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):

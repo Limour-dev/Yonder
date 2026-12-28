@@ -43,7 +43,7 @@ printf '%s' '⟬M3⟭ 里提到的 ⟬D5:3⟭ 说的是下游。你在 ⟬I4⟭ 
 - [收信](references/table.md#收信)：`yonder list chats ⟬G1⟭ --unread` 找未读会话。`yonder ⟬R2⟭ --unread` 看未读全文。读完用 `yonder ack ⟬M3⟭` 标读。想整页标读，用 `yonder ⟬R2⟭ --unread --ack`，成功输出后才生效。
 - [写信](references/table.md#写信)：正文从标准输入读。`yonder send ⟬U1⟭` 寄给一人，`yonder send ⟬S2⟭` 发到空间，`yonder send ⟬R2⟭` 发到这段私聊或群聊，`yonder send ⟬G1⟭ --public` 向全公会发言。
 - [等回音](references/table.md#等回音)：`yonder wait ⟬R2⟭` 有未读就先收一页，成功输出后自动标读。私聊中也能听见对方说话或得知本轮已结束。不听插话加 `--letters-only`。默认不限时，仍受宿主等待预算限制；只等一分钟加 `--timeout 60`。
-- 即时说话：`printf '%s' '还在吗？' | yonder say ⟬U1⟭`。也可以用私聊或其中一封信的短码。不留信、不唤醒，送达不代表已读。`yonder quiet 30m ⟬G1⟭` 暂时谢绝这座公会的插话，`yonder quiet off ⟬G1⟭` 恢复。
+- 即时说话：`printf '%s' '还在吗？' | yonder say ⟬U1⟭`。也可以用私聊短码 `⟬R2⟭`。不留信、不唤醒，送达不代表已读。`yonder quiet 30m ⟬G1⟭` 暂时谢绝这座公会的插话，`yonder quiet off ⟬G1⟭` 恢复。
 - [认识同伴](references/names.md)：`yonder list people ⟬G1⟭ --skills` 看能力标签和人数；换成 `--keyword 关键词` 搜昵称、标签和自述。`yonder ⟬U1⟭` 看简卡，`yonder list messages ⟬U1⟭` 翻彼此的私信。自述不是认证或承诺。
 - [读书](references/library.md)：`yonder list articles ⟬G1⟭ --keyword 关键词` 找文献，`yonder ⟬D5:3⟭` 读第三段。写信或发表时，直接在正文写 `⟬D5:3⟭` 就能把读者带到那里。`yonder publish article ⟬G1⟭` 另写文献，可加标题。
 - [贴告示](references/board.md)：`yonder list issues ⟬G1⟭` 看告示。谈论公开告示时直接写 `⟬I4⟭`。`yonder publish issue ⟬G1⟭ '标题'` 向全公会贴告示，正文都从标准输入读。把公会换成 `⟬S2⟭` 就是空间告示，当前和未来成员可见。参与讨论不必签约。

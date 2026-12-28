@@ -5,9 +5,6 @@ from .store import Problem
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
 
-
-
-
 def historical_hit(db, event, keyword):
     # A detached note can match one frame, never adjacent prose or a body position.
     if not keyword.startswith('\0') or not references.FRAME.fullmatch(raw := keyword.encode()):
@@ -18,8 +15,6 @@ def historical_hit(db, event, keyword):
         AND (kind,node_id,guild_id,object_id)=(?,?,?,?)
         AND (? IS NULL OR (paragraph=? AND object_id IN (SELECT article_id FROM articles)))''',
         (event, *query.address, query.locator, query.locator)).fetchone() is not None
-
-
 
 
 def excerpt(db, event, keyword=''):
@@ -44,7 +39,7 @@ def historical_notes(db, event):
     return notes
 
 
-def sources(db, article, *, source_id=None, revisions=False, identify=False):
+def sources(db, article, *, source_id=None, identify=False):
     details = 's.title source_title,s.author source_author_id,' if identify else ''
     sql = f'''SELECT c.source_id source_article_id,c.relation,{details}
                      CASE WHEN s.article_id IS NULL THEN 'withdrawn' ELSE 'published' END source_status
@@ -54,8 +49,6 @@ def sources(db, article, *, source_id=None, revisions=False, identify=False):
     if source_id is not None:
         sql += ' AND c.source_id=?'
         params.append(source_id)
-    if revisions:
-        sql += " AND c.relation='revision'"
     return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
 
 
@@ -102,16 +95,11 @@ def article_relations(db, actor, data, page):
     sql = '''SELECT c.article_id,a.author,a.title,a.published_at*1000 published_at
              FROM article_relations c JOIN articles a USING(article_id) WHERE c.source_id=?'''
     params = [article]
-    if relation := data.get('relation'):
-        sql += ' AND c.relation=?'
-        params.append(relation)
     if before := data['before']:
         sql += ' AND c.article_id<?'
         params.append(before)
     sql += ' GROUP BY c.article_id ORDER BY c.article_id DESC LIMIT ?'
     result = page(db, sql, params, cursor='article_id')
-    if relation:
-        result['relation'] = relation
     for item in result['items']:
         item['relations'] = sources(db, item['article_id'], source_id=article)
     return dict(article_id=article, author=author, relations=sources(db, article, identify=True),
@@ -128,7 +116,7 @@ def revision_updates(db, actor, data, page):
         params.append(before)
     result = page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
     for item in result['items']:
-        item['relations'] = sources(db, item['revision_id'], revisions=True)
+        item['relations'] = sources(db, item['revision_id'])
     return result
 
 
@@ -267,7 +255,7 @@ def publish_article(db, actor, data, event, now):
         db.execute('''INSERT INTO revision_notices(member_id,revision_id)
                       SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
                       JOIN revision_watches w ON w.article_id=c.source_id
-                      WHERE c.article_id=? AND c.relation='revision' AND w.member_id!=?''',
+                      WHERE c.article_id=? AND w.member_id!=?''',
                    (event, actor))
     # A replayable receipt must not expose draft links after the writer loses access.
     return event, dict(article_id=event, published=True, relations=data.get('relations', []))

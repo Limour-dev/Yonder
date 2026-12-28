@@ -137,18 +137,15 @@ def window(db, actor, room, now, limit, after=0, through=None):
 
 
 def dm_context(db, actor, room_id, now, *, after=0, through=None, prefetch=False):
-    """One bounded set of originals. Only unread_ids identify incoming mail, not the quoted texts."""
+    """Open one unread window; prefetch omits the roster and private round state."""
     room = membership(db, actor, room_id, count_unread=True)
     if room['kind'] != 'dm':
         raise Problem('not_found', 'choose a private conversation', 404)
     page = window(db, actor, room, now, DM_UNREAD_WINDOW, after, through)
-    incoming_page = page['items']
-    page['unread_ids'] = [item['message_id'] for item in incoming_page]
+    originals.fill(db, page['items'])
     if prefetch:
-        originals.fill(db, incoming_page)
         return page
     room['members'] = roster(db, room_id, now)
-    originals.fill(db, incoming_page)
     peer, = (m['member_id'] for m in room['members'] if m['member_id'] != actor)
     return page | dict(as_of=now, member_id=actor, peer_id=peer,
                        **correspondence.private(db, room_id))
