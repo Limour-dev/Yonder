@@ -144,8 +144,38 @@ def mutate(call, event):
 def prepare_letter(call):
     if 'enclosures' not in call.data:
         return call
-    roles = {key: names for key, _, names in definitions(call, call.data['enclosures'], private=True)}
-    return replace(call, data=call.data | {'_enclosed': roles})
+    texts, commands = [], {}
+    for text in call.data['enclosures']:
+        # A command is inert correspondence, never a query, an action or a grant.
+        if text.startswith('["command",'):
+            try:
+                tag, spec = json.loads(text)
+                key = identity(text)
+                if (tag != 'command' or not key or key in commands or not isinstance(spec, dict)
+                        or set(spec) != {'type', 'values'} or not isinstance(spec['type'], str)
+                        or not isinstance(spec['values'], dict) or encode([tag, spec]).decode() != text):
+                    raise Problem(*INVALID)
+                for role, value in spec['values'].items():
+                    if not role.isidentifier() or not isinstance(value, str):
+                        raise Problem(*INVALID)
+                    references.check(call, value)
+                commands[key] = []
+            except (ValueError, TypeError, RecursionError, OverflowError):
+                raise Problem(*INVALID) from None
+        else:
+            texts.append(text)
+    if commands:
+        if call.data.get('public'):
+            raise Problem(*PRIVATE)
+        origin = call.guild['node_id'], call.guild['guild_id']
+        mentioned = {ref.address[3] for ref in references.addresses(call.data['body'], 65536)
+                     if ref.address[:3] == ('C', *origin)}
+        if commands.keys() != mentioned:
+            raise Problem(*INVALID)
+    roles = {key: names for key, _, names in definitions(call, texts, private=True)}
+    if roles.keys() & commands.keys():
+        raise Problem(*INVALID)
+    return replace(call, data=call.data | {'_enclosed': roles, '_commands': commands})
 
 
 def with_enclosures(write):
@@ -154,7 +184,7 @@ def with_enclosures(write):
         result = write(prepared, event)
         if 'enclosures' in call.data:
             db = call.db
-            roles = prepared.data['_enclosed']
+            roles = prepared.data['_enclosed'] | prepared.data['_commands']
             db.executemany(f'''INSERT INTO {db.schema}.enclosures(question_id,message_id,definition,roles)
                                VALUES (?,?,?,?)''',
                            [(key, event, text, json.dumps(roles[key])) for text in call.data['enclosures']

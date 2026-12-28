@@ -18,7 +18,14 @@ from .common import encode, hex_id
 
 # Public searches can be interned. The rest are repeatable on this member's device only.
 PUBLIC = {'ask', 'find', 'relations', 'mentions', 'search', 'article-relations', 'people', 'issues', 'clauses', 'promises'}
+TABLES = {
+    'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
+    'effects': {'命令': 'C', '关系': 'K'},
+    'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
+}
 FIELDS = {
+    # Port names below name fields in the source response. Local tables are
+    # already rows of bindings, with their own typed schemas.
     'mentions': {'原件': 'source'}, 'relations': {'关系': 'relation_id'},
     'search': {'文献': 'article_id', '作者': 'author'}, 'people': {'居民': 'member_id'},
     'article-relations': {'新文献': 'article_id', '原文献': 'original', '作者': 'author'},
@@ -31,7 +38,7 @@ FIELDS = {
     'history': {'流水': 'event_id'}, 'invites': {'请帖': 'invite_id'}, 'reports': {'举报': 'report_id'},
     'space-offers': {'邀请': 'offer_id'}, 'restrictions': {'裁定': 'ruling_id'},
 }
-LOCAL = {'history', 'fund', 'budget', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
+LOCAL = {*TABLES, 'history', 'fund', 'budget', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
          'pending-mail', 'spaces', 'space-offers', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
          'records', 'work-links', 'revision-updates', 'article-watches', 'invites'}
 OPTIONS = {'page_size', 'headers_only', 'preview'}
@@ -54,7 +61,7 @@ def frames(value, kinds='Q'):
 
 
 def attachments(data, source):
-    found = set(frames(data))
+    found = set(frames(data, 'QC'))
     if source is not None:
         # A spooled upload is already framed. A frame can straddle a block boundary.
         tail = b''
@@ -67,7 +74,7 @@ def attachments(data, source):
                     stop = raw.find(b'}', pos)
                     if stop < 0:
                         break
-                    found.update(frames(raw[pos:stop+1].decode()))
+                    found.update(frames(raw[pos:stop+1].decode(), 'QC'))
                     start = stop + 1
                 tail = raw[pos:] if pos >= 0 else b''
         finally:
@@ -101,7 +108,7 @@ def roles(action, data, result):
         return [r['name'] for r in result['relation']['roles']]
     if data.get('tags_only'):
         return []
-    return list(FIELDS.get(action, {}))
+    return list(TABLES.get(action) or FIELDS.get(action, {}))
 
 
 def local_only(action, data):
@@ -441,7 +448,7 @@ class Notebook:
         return self.send(self.member, action, data, '')
 
     def value(self, action, data, item, role):
-        if action in ('find', 'ask'):
+        if action in ('find', 'ask', *TABLES):
             return next(p['value'] for p in item['bindings'] if p['name'] == role)
         field = FIELDS[action][role]
         if field == 'source':
@@ -528,9 +535,16 @@ class Notebook:
             self.store(key, text, {k: v for k, v in data.items() if k in OPTIONS})
         key = result.get('question_id', key)
         address = Address(*self.origin, 'Q', int(key, 16)).stable
+        if action in ('find', 'relations'):
+            for info in result.get('items', []) if action == 'relations' and not role else [result.get('relation')]:
+                if info and 'roles' in info and info.get('creator_id'):
+                    definition = {k: info[k] for k in ('title', 'roles')}
+                    self.store('K:' + info['relation_id'], encode(definition).decode(), {})
+        if result.get('columns') and not role:
+            self.store('columns:' + key, encode(result['columns']).decode(), {})
         names = result['roles'] if role and 'roles' in result else roles(action, data, result)
         result.update(question_id=key, answer_roles=[f'\0{{{address}:{name}}}' for name in names])
-        if action in ('find', 'ask'):
+        if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
         elif action in ('search', 'people'):
             labels = {'keyword': '关键词', 'skill': '技能', 'mine': '仅本人'}
@@ -594,6 +608,8 @@ class Notebook:
             position['before'] = cursor
         if action == 'issues' and 'space_id' in data:
             result['space_id'] = data['space_id']
+        if (canonical := result.get('question_id', key)) != identity(text):
+            self.cache(encode(['canonical', identity(text)]), canonical)
         self.annotate(action, data | options, result, after_output, key=key, role=role, remember=remember)
         result['search_action'] = action
         return 200, result

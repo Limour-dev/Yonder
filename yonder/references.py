@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from .statements import Declarations
+from .statements import BUILTINS, Declarations, definition
 from .codes import ACTION
 from .store import Problem
 
@@ -17,7 +17,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQ'
+PROSE_KINDS = b'UDIVHMKAQC'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
@@ -71,7 +71,7 @@ def from_frame(match):
         raise Problem(*INVALID)
     if not locator:
         return Reference(address, None)
-    if kind == b'Q':
+    if kind in (b'Q', b'K'):
         role = locator.decode(errors='replace')
         if role.isidentifier():
             return Reference(address, role)
@@ -99,7 +99,7 @@ def segments(chunks):
             start = pos
             match = FRAME.match(raw, pos)
             if not match:
-                if len(raw) - pos < MAX_WIDTH or (raw.startswith(b'\0{Q:', pos) and b'}' not in raw[pos:]):
+                if len(raw) - pos < MAX_WIDTH or (raw.startswith((b'\0{Q:', b'\0{K:'), pos) and b'}' not in raw[pos:]):
                     break
                 raise Problem(*INVALID)
             yield MARK, from_frame(match)
@@ -149,6 +149,15 @@ def check(call, body, room=None, *, space=None):
         for ref in batch:
             kind, node, guild, target = ref.address
             if (node, guild) == origin:
+                if kind == 'K' and ref.locator:
+                    if ref.locator not in definition(db, target)['roles']:
+                        raise Problem(*INVALID)
+                if kind == 'K' and target in BUILTINS:
+                    continue
+                if kind == 'C':
+                    if target not in call.data.get('_commands', ()):
+                        raise Problem(*INVALID)
+                    continue
                 if kind == 'Q' and (roles := call.data.get('_enclosed', {}).get(target)) is not None:
                     if ref.locator and ref.locator not in roles:
                         raise Problem(*INVALID)

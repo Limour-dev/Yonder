@@ -88,6 +88,8 @@ def profile(item):
 def structured(action, status, result):
     """Render business data, never the protocol envelope (including on failures)."""
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
+    if action == 'form' and status == 200:
+        return result
     if action == 'read' and len(result.get('items', [])) == 1:
         entry, = result['items']
         return structured(entry.get('command', 'question'), entry['status'], entry['result'])
@@ -115,7 +117,7 @@ def structured(action, status, result):
         return fields(result, 'question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail relation_id assertion_id record_id state published share_record ' + ANNOTATIONS)
+                     'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')

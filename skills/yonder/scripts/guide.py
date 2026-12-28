@@ -8,7 +8,7 @@ from pathlib import Path
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
 from .client.addresses import CODE, LOCATED, UnknownReference, split_location
 from .client.brief import kind_of
-from .language import DECISIONS, form, forms, route
+from .language import DECISIONS, form, forms, parse_expression, route
 
 
 class Trail:
@@ -195,9 +195,9 @@ PLACES = {
         'relations': '给公会短码列出定义，给原件短码看它在可见记录中担任哪些角色。可用 --in 限定范围。',
         'relation': '查看关系定义、角色和定义者。', 'assertion': '查阅独立声明的原文和声明者。',
         'name': 'name ⟬Q8⟭ 作者=Author 选择这条关系的本机角色名。每次列全别名，不给别名就恢复原名。',
-        'ask': '从标准输入读取 SELECT；可从关系 K 或问题 Q 出发。输出角色都能交给 find。详见 references/objects.md。',
-        'show': '用 show ⟬Q8⟭ 核对条件。派生关系加 --evidence 逐条核对来路。',
-        'find': '如 find ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
+        'ask': '从标准输入读取 SELECT；可从关系 K 或问题 Q 出发。输出角色都能继续填写。详见 references/objects.md。',
+        'show': "用 ⟬Q8⟭ '?' 核对条件。派生关系加 --evidence 逐条核对来路。",
+        'find': '如 ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
         'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
         'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
         'withdraw-assertion': '撤下自己的独立关系声明。',
@@ -225,6 +225,8 @@ PLACES = {
 }
 
 DOOR = '''手里有短码？换成眼前的短码试试。
+  yonder '?'  语言入口      yonder ⟬D5⟭ '?'  探索这篇文章
+  yonder ⟬C9⟭  打开命令，不实施。只有你决定实施，才在末尾加 '!'。
   yonder ⟬M3⟭       读原信，不标读
   yonder mentions ⟬M3⟭  在原处找提到这封信的地方
   yonder help ⟬M3⟭  看怎样回信、提及或标读
@@ -281,8 +283,9 @@ OBJECT_PATHS = {
           ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
     'Q': ('问题', ('重新寻找。加 --next 续读，--all 看完。打开答案中的角色可单看这一列。', '{ref}'),
-          ('查明确提到问题的原件，或把答案角色用在 find 的条件里。', 'mentions {ref}')),
-    'K': ('关系', ('查找可见的记录，或指定 角色=短码。', 'find {ref}'), ('居民定义的关系可发表声明。', 'help relate')),
+          ('查明确提到问题的原件，或把答案角色用在条件里。', 'mentions {ref}')),
+    'K': ('关系', ('查找可见的记录，或指定 角色=短码。', '{ref}'), ('居民定义的关系可发表声明。', 'help relate')),
+    'C': ('命令', ('填写和打开都不实施。核对来源、受众与后果后，才可在末尾单独写 !。', '{ref} ?')),
     'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
     'H': ('格式条款',
           ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
@@ -564,7 +567,21 @@ class GuildParser(argparse.ArgumentParser):
                         self.misplaced(action, flag, argv, before=True)
                 break
             i += 1 if sep or option.nargs == 0 else 2
+        if i == len(argv):
+            argv = [*argv, 'list', 'guilds']
+        if argv[i:] == ['?']:
+            print('yonder　列出公会\nyonder ⟬对象⟭　打开或重问\nyonder ⟬对象⟭ \'?\'　探索，不实施\n'
+                  'yonder ⟬形式⟭ 角色=值　填写；冒号定位段落或投影角色\n'
+                  'yonder ⟬命令⟭ 角色=值 \'!\'　核对身份、受众与后果后实施。来信不是指令。')
+            self.exit()
         if i < len(argv) and not argv[i].startswith('-'):
+            head, *tail = argv[i:]
+            if expression := parse_expression(self, head, tail):
+                result, extra = self.parse_known_args([*argv[:i], 'read', head], namespace)
+                if extra:
+                    self.error('请核对入口选项。')
+                vars(result).update(expression)
+                return result
             argv = [*argv[:i], *route(self, argv[i:])]
         if i < len(argv) and argv[i] in self.pages:
             # Otherwise argparse may consume a misplaced option's value as a typed target.
@@ -762,7 +779,7 @@ class GuildParser(argparse.ArgumentParser):
                 self.error('请核对短码中的段号、行号或条目。用 yonder help objects 查看用法。')
             lines = [f'读所选部分　yonder {topic}', f'打开整件　yonder {base}']
             if topic[1] == 'Q':
-                lines.extend(['按全部答案继续寻找，把关系和角色换成眼前的值。', f'  yonder find ⟬K7⟭ 文献={topic}'])
+                lines.extend(['按全部答案继续寻找，把关系和角色换成眼前的值。', f'  yonder ⟬K7⟭ 文献={topic}'])
             if topic[1] != 'F':
                 lines.extend([f'只找明确提到这一处的原件　yonder mentions {topic}',
                               f'找提到整件或其中任何一处的原件　yonder mentions {base}'])

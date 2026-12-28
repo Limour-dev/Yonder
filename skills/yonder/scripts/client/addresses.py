@@ -43,7 +43,7 @@ ROLES = {
     'L': 'poll',
     'E': 'event note resolution record delivery completion', 'F': 'draft',
     'X': 'decision lease credential recovery invite report ruling delegation entry budget offer watch',
-    'B': 'parcel',
+    'B': 'parcel', 'C': 'command',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES)
@@ -52,7 +52,7 @@ STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
 SUFFIX = r'(?:' + LOCATOR + r'|[^:{}⟬⟭\x00]+)'
-LOCATED = re.compile(r'⟬([DFMQ])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
+LOCATED = re.compile(r'⟬([DFMKQ])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
 STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + SUFFIX + ')')
 
 
@@ -63,7 +63,7 @@ def split_location(value):
         base, location = value.rsplit(':', 1)
     else:
         return value, ''
-    if match[1] == 'Q' and location.isidentifier():
+    if match[1] in 'KQ' and location.isidentifier():
         if base.startswith('⟬'):
             book = AddressBook()
             location = book.role(book.lookup([base])[base], location)
@@ -196,7 +196,9 @@ def upgrade_kinds(db):
     original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
     if KINDS in original:
         return
-    if not any(KINDS.replace(extra, '') in original for extra in ('Q', 'KA', 'KAQ', 'B', 'QB', 'KAB', 'KAQB')):
+    bases = (KINDS, KINDS.removesuffix('C'))
+    if not any(base.replace(extra, '') in original for base in bases
+               for extra in ('', 'Q', 'KA', 'KAQ', 'B', 'QB', 'KAB', 'KAQB')):
         raise OSError('unrecognized address book')
     db.execute('ALTER TABLE refs RENAME TO previous_refs')
     db.execute(REFS)
@@ -277,7 +279,7 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind in 'KAQB' for a in missing):
+                    if any(a.kind in 'KAQBC' for a in missing):
                         upgrade_kinds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:

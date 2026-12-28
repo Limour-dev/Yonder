@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, split_location
 from .client.cli_objects import READERS
+from .client.api_generated import PAGE_LIMIT
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ FORMS = {
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
-    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQB'},
+    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBC'},
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'send-space': Form('send', 'S'),
@@ -88,8 +89,49 @@ def forms(pages, head):
     return [name for name in pages if form(name).head == head]
 
 
+def parse_expression(parser, ref, tail):
+    """Interpret punctuation only in the last argv slot of an address expression."""
+    if not (CODE.fullmatch(ref) or LOCATED.fullmatch(ref)):
+        return
+    mode = tail.pop() if tail and tail[-1] in ('?', '!') else ''
+    kind = ref[1]
+    if not mode:
+        if any(CODE.fullmatch(a) or LOCATED.fullmatch(a) for a in tail[:1]):
+            return  # Multiple originals have no shared bindings or intent.
+        if kind != 'C' and not (kind in 'KQ' and any('=' in a or a in ('--in', '--limit') for a in tail)):
+            return
+    if mode == '!' and kind != 'C':
+        parser.error('只有命令 C 可以实施。')
+    expr = dict(ref=ref, mode=mode, pairs=[])
+    result = dict(expression=expr)
+    args = iter(tail)
+    for arg in args:
+        if arg == '--format' and next(args, None) == 'json':
+            result['output_format'] = 'json'
+        elif arg == '--in' and kind == 'K' and 'place' not in expr:
+            if not (place := next(args, None)) or not CODE.fullmatch(place):
+                parser.error('--in 需要一个范围短码。')
+            expr['place'] = place
+        elif arg == '--limit' and kind in 'KQ' and not mode:
+            size = next(args, '')
+            if not size.isdecimal() or len(size) > 9 or not 1 <= int(size) <= PAGE_LIMIT:
+                parser.error(f'每页请指定 1 到 {PAGE_LIMIT} 条。')
+            expr['page_size'] = int(size)
+        elif arg in ('--next', '--all') and not mode and kind in 'KQ':
+            result['continue_page' if arg == '--next' else 'all_pages'] = True
+        elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
+            expr['pairs'].append(arg)
+        else:
+            parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
+    return result
+
+
 def route(parser, argv):
     """Return the internal operation with arguments for its own strict parser."""
+    if argv[0] in ('find', 'show'):
+        parser.error("请直接用 ⟬关系或问题⟭ 角色=值；核对条件在末尾加 '?'。")
+    if CODE.fullmatch(argv[0]) and argv[0][1] == 'Q' and '--evidence' in argv:
+        return ['show', *argv]
     if CODE.fullmatch(argv[0]) or LOCATED.fullmatch(argv[0]):
         argv = ['read', *argv]
     head, *args = argv
@@ -117,7 +159,7 @@ def route(parser, argv):
             parser.error('请指定自己的信箱：send me ⟬G1⟭。')
         return ['dm', 'me', '--guild', *args[1:]]
     if head == 'read':
-        if '--format' in flags and args and args[0].startswith(('⟬Q', 'Q:')):
+        if '--format' in flags and args and args[0].startswith(('⟬Q', 'Q:', '⟬K', 'K:', '⟬C', 'C:')):
             return ['read', *args]
         try:
             if flags <= {'--next', '--all'}:

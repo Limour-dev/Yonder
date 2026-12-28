@@ -119,6 +119,24 @@ class Walk:
         if relation == MENTIONED:
             yield from self.links(wanted, ceiling)
             return
+        if relation in statements.BUILTINS:
+            _, roles, sql = statements.BUILTINS[relation]
+            if self.scope[0] not in ('G', 'R', 'S'):
+                return
+            params = dict(room=None, space=None, floor=None) | self.params
+            for event, *values in self.db.execute(sql, params):
+                if event > ceiling:
+                    continue
+                pairs = {name: statements.Scalar('text', "'" + v.replace("'", "''") + "'") if kind == 'text'
+                         else self.local(kind, v) for (name, kind), v in zip(roles.items(), values, strict=True)}
+                if any(pairs.get(name) != v for name, v in wanted.items()):
+                    continue
+                # The very same predicates as the underlying original, including
+                # the current board, membership floor and withdrawn messages.
+                if row := self.visible(event):
+                    yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
+                                              written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))
+            return
         sql = 'SELECT event_id,offset,bindings FROM claims WHERE '
         args = []
         if address := next((v.address for v in wanted.values() if isinstance(v, references.Reference)), None):
@@ -196,12 +214,12 @@ def discover(call):
     focus = references.resolve(call.db, focus)
     ceiling = data['before'] or MAX_ID
     if not focus:
-        page = call.page(call.db, 'SELECT * FROM relations WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
+        page = call.page(call.db, f'SELECT * FROM {statements.catalog()} WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
                          (ceiling,), cursor='relation_id')
         page['items'] = [describe(row | dict(roles=json.loads(row['roles']))) for row in page['items']]
         return page
     walk = Walk(call, [focus])
-    candidates = call.db.execute(f'''SELECT relation_id FROM relations WHERE relation_id<?5 AND (creator IS NULL OR
+    candidates = call.db.execute(f'''SELECT relation_id FROM {statements.catalog()} WHERE relation_id<?5 AND (creator IS NULL OR
         relation_id IN (SELECT relation_id FROM claims WHERE event_id IN (SELECT event_id FROM mentions
         WHERE {references.TARGET}))) ORDER BY relation_id DESC''', (*focus.address, ceiling))
     page = dict(focus=focus.wire().decode(), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)

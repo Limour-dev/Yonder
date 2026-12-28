@@ -99,7 +99,7 @@ def prepare(action, data, view, page):
         if action in previews and not data.get('headers_only'):
             data['preview'] = True
         if page:
-            data.setdefault('page_size', data.get('sample', 5))
+            data.setdefault('page_size', data.get('sample', 20 if action == 'relations' else 5))
     if data.get('before') is None:
         data.pop('before', None)
 

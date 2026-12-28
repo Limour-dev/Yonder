@@ -208,7 +208,7 @@ def lines(action, r):
         elif not r['items']:
             yield '  暂未找到符合条件的记录。'
         if r.get('next_before'):
-            cmd = f"show {r['question_id']} --evidence" if r.get('evidence') else r['question_id']
+            cmd = f"{r['question_id']} --evidence" if r.get('evidence') else r['question_id']
             yield f'翻页　yonder {cmd} --next'
         return
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
@@ -270,9 +270,9 @@ def lines(action, r):
             yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
             for role in info.get('occupied', ()):
                 scope = '' if r['scope'].startswith('⟬F') else ' --in ' + r['scope']
-                yield f"  作为{role}　yonder find {info['relation_id']} {role}={r['focus']}{scope}"
+                yield f"  作为{role}　yonder {info['relation_id']} {role}={r['focus']}{scope}"
         if action == 'relation':
-            yield f"查找：yonder find {r['relation_id']} {r['roles'][0]['name']}=短码　任意角色均可留空。"
+            yield f"查找：yonder {r['relation_id']} {r['roles'][0]['name']}=短码　任意角色均可留空。"
         if action == 'find':
             yield f"范围 {r['scope']}"
             for fact in r['items']:
@@ -283,7 +283,7 @@ def lines(action, r):
         if not r.get('items', [r]):
             yield '  未找到可见的记录。'
     elif action == 'define-relation':
-        yield f"已定义 {r['relation_id']} · 打开核对角色，或用 find {r['relation_id']} 查找。"
+        yield f"已定义 {r['relation_id']} · 打开核对角色，或用 {r['relation_id']} 查找。"
     elif action == 'relate':
         yield f"已向公会成员发表声明 {r['assertion_id']}"
     elif action == 'withdraw-assertion':
@@ -513,6 +513,31 @@ def record_lines(record, indent='  '):
             yield f'{label}　│ {value!r}'
 
 
+def form_text(result):
+    title = result.get('title', '')
+    rows = [result.get('command_id', result.get('subject', '')) + '　' + inline(title)]
+    if 'command_id' in result:
+        for role in result['roles']:
+            value = inline(role['value']) if role['value'] is not None else '____'
+            rows.append(f"  {role['name']}:{role['kind']}　{value}")
+        rows.extend(['未实施。' + result['effect']])
+        if result.get('consent'):
+            rows.append('实施时须亲自填写 确认=' + result['consent'])
+    if result.get('expression'):
+        rows.append('条件　' + result['expression'])
+        for name, value in result['filters'].items():
+            if name == 'bindings':
+                rows.extend('  ' + inline(p['name']) + '=' + inline(p['value']) for p in value)
+            else:
+                rows.append(f'  {name}={inline(str(value))}')
+    if result.get('columns'):
+        rows.append('角色　' + '　'.join(result['columns']))
+    if result.get('help'):
+        rows.append(result['help'])
+    rows.extend(f"  {path['title']}　{path['ref']}" for path in result.get('paths', []))
+    return '\n'.join(rows)
+
+
 def render(action, result, *, detail=False):
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
@@ -542,6 +567,8 @@ def render(action, result, *, detail=False):
             else:
                 parts.append('部分操作失败。请核对各项结果。原批次可接续，不要另发已确认的项。')
         return '\n'.join(parts)
+    if action == 'form':
+        return form_text(result)
     if action == 'guilds':
         names = result.get('names', {})
         return '\n'.join(f"{code}　{names.get(code, '公会')}" for code in result['guilds']) or '尚无公会。'

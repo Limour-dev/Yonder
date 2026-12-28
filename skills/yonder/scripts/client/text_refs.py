@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownRefer
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVHKAQ'
+CROSS_GUILD = 'UDIVHKAQC'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})(:' + SUFFIX + r')?\}')
 
@@ -38,7 +38,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                 codes[code] = None
                 parts.append(code)
                 start = match.end()
-            elif pos + 1 == len(text) or (text[pos] == '⟬' and (len(text)-pos < 60 or text.startswith('⟬Q', pos)) and '⟭' not in text[pos:]):
+            elif pos + 1 == len(text) or (text[pos] == '⟬' and (len(text)-pos < 60 or text.startswith(('⟬Q', '⟬K'), pos)) and '⟭' not in text[pos:]):
                 start = pos
                 break
             else:
@@ -161,7 +161,7 @@ def collect(text, frames):
     for match in FRAME.finditer(text):
         # Retired addresses can remain in immutable originals. Show them as
         # inert addresses without allocating a code or enabling a new write.
-        if match[1][0] in 'CP' and re.fullmatch(r'[CP](?::[0-7][0-9a-f]{15}){3}', match[1]):
+        if match[1][0] == 'P' and re.fullmatch(r'P(?::[0-7][0-9a-f]{15}){3}', match[1]):
             continue
         if match[0] not in frames:
             if match[2]:
@@ -171,11 +171,11 @@ def collect(text, frames):
 
 def render(text, frames, codes):
     def local(match):
-        if match[1][0] in 'CP':
+        if match[1][0] == 'P':
             return match[0][1:]
         code = codes[frames[match[0]]]
         suffix = match[2] or ''
-        if suffix and match[1][0] == 'Q':
+        if suffix and match[1][0] in 'KQ':
             names = AddressBook().names(frames[match[0]])
             suffix = ':' + names.get(suffix[1:], suffix[1:])
         return code[:-1] + suffix + '⟭'

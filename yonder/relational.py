@@ -31,14 +31,18 @@ class Source:
     def records(self, wanted):
         """Metadata is finite: enumerate visible base records, never registered expressions."""
         walk = self.walk
+        if self.key in statements.BUILTINS:
+            for event, values, proof in walk.records(self.key, wanted, relations.MAX_ID):
+                yield event, list(values.values()), [proof['source'].wire().decode(), None]
+            return
         if self.key == 'roles':
-            for key, roles in walk.db.execute('SELECT relation_id, roles FROM relations'):
+            for key, roles in walk.db.execute('SELECT relation_id, roles FROM ' + statements.catalog()):
                 ref = walk.local('K', key)
                 for index, (role, kind) in enumerate(json.loads(roles).items(), 1):
                     yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], (ref.wire().decode(),)
             return
         if self.key == 'bindings':
-            for key, in walk.db.execute('SELECT relation_id FROM relations'):
+            for key, in walk.db.execute('SELECT relation_id FROM ' + statements.catalog()):
                 for event, values, proof in walk.records(key, {}, relations.MAX_ID):
                     index = values['原文献'].address[3] if key == relations.REVISED else 0
                     # Event IDs are unique within the origin. An occurrence, not a row number,
@@ -127,7 +131,8 @@ class Plan:
         return f'(SELECT {proof},{fields} FROM {tables} WHERE {where})'
 
     def table(self, atom):
-        if isinstance(atom.source, Source) and isinstance(atom.source.key, int) and atom.source.key != relations.MENTIONED:
+        if (isinstance(atom.source, Source) and isinstance(atom.source.key, int)
+                and atom.source.key != relations.MENTIONED and atom.source.key not in statements.BUILTINS):
             return self.native(atom)
         # Search ports with their own semantics (e.g. excerpts, keyword searches)
         # stream one visible leaf into SQLite, not a list per intermediate question.
@@ -195,7 +200,7 @@ class Plan:
             path = {}
             for atom, event, pos in zip(self.query.atoms, row[len(head)::2], row[len(head)+1::2]):
                 refs = json.loads(pos) if atom.predicate in self.materialized else atom.source.proof(event, pos)
-                if isinstance(atom.source, Source) and atom.source.key == relations.MENTIONED:
+                if isinstance(atom.source, Source) and (atom.source.key == relations.MENTIONED or atom.source.key in statements.BUILTINS):
                     refs = refs[:1]
                 path.update(dict.fromkeys(refs))
             bindings = [dict(name=name, value=frame(v)) for name, v in zip(head, row)]

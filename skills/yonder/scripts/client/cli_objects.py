@@ -3,7 +3,7 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_pages, cli_questions, cli_writes, desk, guilds, text_refs
+from . import brief, cli_forms, cli_pages, cli_questions, cli_writes, desk, guilds, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
 from .secret_files import read_input
@@ -22,7 +22,7 @@ READERS = {
     'S': ('space', 'space_id'),
     'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
     'K': ('relation', 'relation_id'), 'A': ('assertion', 'assertion_id'),
-    'Q': ('question', 'question_id'),
+    'Q': ('question', 'question_id'), 'C': ('form', 'command_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
@@ -173,9 +173,14 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     if route:
         home, scope, member, send = route
     kind, target = stable[0], args['object_id']
-    if kind == 'Q':
-        origin = brief.Address.parse(stable)[:2]
-        notebook = cli_questions.Notebook(home, scope, member, send, origin)
+    if kind in 'KQC':
+        address = brief.Address.parse(stable)
+        notebook = cli_forms.Reader(home, scope, member, send, address[:2])
+        if kind == 'C':
+            return 200, cli_forms.fill(notebook, address, [], '') | dict(search_action='form', ref=stable)
+        if kind == 'K':
+            code = cli_forms.bind(notebook, address, [])
+            target = brief.resolve([code])['ids'][0]
         status, result = notebook.read(target, suffix[1:], resume, after_output, all_pages=all_pages)
         if status == 200:
             observe(home, scope, result['search_action'], result, after_output, view)
@@ -278,7 +283,7 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
     all_pages = data.get('all_pages', False)
     if (resume or all_pages) and len(items) != 1:
         return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
-    if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:')):
+    if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:', '⟬K', 'K:')):
         return 400, dict(error='invalid_reference', hint='请用问题或角色短码加 --all 查看全部结果。')
     status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume, all_pages=all_pages)
     if view in ('scene', 'brief') and status in (200, 207):

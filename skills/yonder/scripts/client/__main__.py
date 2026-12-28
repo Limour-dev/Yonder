@@ -6,6 +6,7 @@ from difflib import unified_diff
 from getpass import getpass
 from functools import lru_cache
 from http.client import HTTPException
+from io import BytesIO
 from pathlib import Path
 import sys
 from tempfile import TemporaryFile
@@ -13,7 +14,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_questions, guilds, text_refs, turns
+from . import cli_forms, cli_questions, guilds, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
@@ -125,7 +126,13 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
                 raise StateConflict('use an absolute --resident directory without --home or --key')
             check_layout(root, resident=True)
         with address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
-            return execute(data, Output(view, after_output, text_output, resources), guilds.Roll(root))
+            roll = guilds.Roll(root)
+            if expression := data.pop('expression', None):
+                result = prepare_expression(expression, data, roll)
+                if result is not None:
+                    expression['action'] = 'form'
+                    return 200, result
+            return execute(data, Output(view, after_output, text_output, resources), roll)
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
@@ -140,6 +147,52 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
         return 400, {'error': 'wrong_reference_origin', 'hint': '核对操作目标所属公会和已授权的身份。'}
     except brief.UnknownReference:
         return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的本机引用，或双写括号表示普通文字。'}
+
+
+def prepare_expression(expr, data, roll):
+    base, suffix = text_refs.split_location(expr['ref'])
+    address = brief.AddressBook().lookup([base])[base]
+    origin = address[:2]
+    if roll.root:
+        paths, member, expected = roll.load(origin)
+    else:
+        paths = MemberPaths.select(data.get('home'), data.get('member_file'))
+        check_layout(paths.home, resident=False)
+        member, expected = paths.load(), None
+    if not member:
+        raise brief.WrongOrigin
+
+    def fetch(identity, action, args, key):
+        # Only an address received without a local definition needs the original.
+        status, connection = client_rpc.connection(paths, identity.connection,
+                                                  None if roll.root else data.get('port'),
+                                                  None if roll.root else data.get('url'))
+        if status != 200:
+            return status, connection
+        if guilds.verified(client_rpc.send(*connection[:3], identity, 'me', {}, ''), expected) != origin:
+            raise brief.WrongOrigin
+        return client_rpc.send(*connection[:3], identity, action, args, key)
+
+    book = cli_questions.Notebook(paths.home, None, member, fetch, origin)
+    if address.kind == 'C':
+        request = cli_forms.fill(book, address, expr['pairs'], expr['mode'])
+        if expr['mode'] != '!':
+            return request
+        expr['action'] = request['action']
+        data.pop('refs')
+        if 'body' in request:
+            request['_body'] = request.pop('body').encode()
+        data.update(request)
+        return
+    if expr['pairs'] or 'page_size' in expr or expr.get('place'):
+        code = cli_forms.bind(book, address, expr['pairs'], expr.get('place'))
+        address = brief.AddressBook().lookup([code])[code]
+        if 'page_size' in expr:
+            key = cli_forms.hex_id(address.object_id)
+            book.store(key, book.stored(key)[0], dict(page_size=expr['page_size']))
+        data['refs'] = [code[:-1] + suffix + '⟭']
+    if expr['mode'] == '?':
+        return cli_forms.explore(book, address, suffix)
 
 
 def expand_fields(action, data, target):
@@ -202,7 +255,8 @@ def execute(data, output, roll):
         if subject.kind not in 'KQ':
             raise brief.WrongType
     if action == 'ask':
-        data['sql'] = text_refs.expand_sql(read_input(sys.stdin.buffer).decode().strip())
+        sql = data.pop('sql') if 'sql' in data else read_input(sys.stdin.buffer).decode()
+        data['sql'] = text_refs.expand_sql(sql.strip())
     if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
         cli_refs.relations(target, action, data)
         if 'sql' in data:
@@ -289,6 +343,14 @@ def execute(data, output, roll):
                 data.setdefault('chat_limit', 0)
         if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
             refs = cli_questions.attachments(data, options.get('source'))
+            commands = sorted(a for a, _ in refs if a.kind == 'C')
+            if commands:
+                pair = current_origin()
+                if (action not in ('send', 'send-space') or data.get('public') or any(a[:2] != pair for a in commands)):
+                    raise cli_request.InvalidRequest(*cli_forms.LOCAL)
+                book = cli_questions.Notebook(home, scope, identity, send, pair)
+                data = data | dict(enclosures=[cli_forms.enclosure(book, a) for a in commands])
+                refs = {(a, role) for a, role in refs if a.kind == 'Q'}
             public_write = (action == 'send' and data.get('public') or action in {
                 'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
                 or action == 'post-issue' and 'space_id' not in data)
@@ -308,7 +370,7 @@ def execute(data, output, roll):
                 if not public_write:
                     if action in ('send', 'send-space') and pair == current_origin():
                         if packet := notebook.enclosures(targets):
-                            data = data | dict(enclosures=packet)
+                            data = data | dict(enclosures=data.get('enclosures', []) + packet)
                     else:
                         notebook.require_public(targets)
                 else:
@@ -429,7 +491,8 @@ def execute(data, output, roll):
     if to_self:
         if key is not None:
             key = cli_request.retry_key(action, data, key)
-        return finish(memory_client.post(home, scope, member, send, me, data, key, literal, sys.stdin.buffer, after_output))
+        source = BytesIO(data.pop('_body')) if '_body' in data else sys.stdin.buffer
+        return finish(memory_client.post(home, scope, member, send, me, data, key, literal, source, after_output))
     if action == 'messages' and data.get('mailbox'):
         cli_pages.prepare(action, data, view, page)
         return finish(memory_client.mail(home, scope, member, send, data))
@@ -573,7 +636,8 @@ def perform(action, data, key, literal, session, output, page):
         data['skills'] = list(dict.fromkeys(tags))
     raw = None
     if cli_request.needs_input(action, data):
-        raw = sys.stdin.buffer.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(sys.stdin.buffer)
+        source_input = BytesIO(data.pop('_body')) if '_body' in data else sys.stdin.buffer
+        raw = source_input.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(source_input)
     sealed = data.get('ciphertext_sha256') is not None
     if not sealed:
         data.pop('ciphertext_sha256', None)
@@ -582,7 +646,7 @@ def perform(action, data, key, literal, session, output, page):
             if sealed:
                 cli_writes.spool_sealed(source, raw, sys.stdin.buffer, data)
             else:
-                cli_writes.spool(source, raw, sys.stdin.buffer, data, literal=literal)
+                cli_writes.spool(source, raw, source_input, data, literal=literal)
             return cli_writes.submit(home, scope, send, member, action, data, key, after_output, source)
     data = cli_request.payload(action, data, raw)
     if raw is not None:
@@ -629,7 +693,7 @@ def perform(action, data, key, literal, session, output, page):
         return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
     cli_pages.prepare(action, data, view, page)
     if action == 'find':
-        return cli_questions.Notebook(home, scope, member, send, session.current_origin()).fetch(action, data)
+        return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
 
 
@@ -751,6 +815,7 @@ def command(scene, parser_class, resources, binding):
         status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check the member file (0600), passphrase, endpoint, UTF-8 input and server; verify any write before retrying'}
+    action = data.get('expression', {}).get('action', action)
     if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
         result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
     if action == 'say' and status != 200 and cli_output.uncertain(status, result):

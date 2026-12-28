@@ -208,6 +208,7 @@ class Declaration(r.Projection):
     completed_at: r.Time | None
     outcome: Literal['fulfilled', 'withdrawn', 'paid', 'refunded'] | None
     guarantee: NotRequired[Guarantee]
+    delivery_id: NotRequired[r.ID]  # Only when reviewing a guarantee with an actual delivery.
 
 
 class PromiseResult(Declaration, r.Read):

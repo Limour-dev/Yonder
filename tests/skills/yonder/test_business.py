@@ -34,12 +34,91 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_follow_a_form_without_acting_for_its_recipient(self):
+        def path(ref, title):
+            page = json.loads(self.view(ref, '--format', 'json', '?'))
+            return next(p['ref'] for p in page['paths'] if p['title'].startswith(title))
+
+        guild = self.guild_code
+        self.assertIn(guild, self.view())
+        self.assertIn('实施', self.view('?'))
+        doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]
+        author = self.cli('A', '--brief', 'me')['member_id']
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        published = path(guild, '发表')
+        watch = path(doc, '关注修订')
+        self.assertNotIn(watch, self.view(doc))
+        self.assertIn('未实施', self.view(watch))
+        self.assertIn(doc, self.view(watch, '?'))
+        self.assertNotIn(doc, self.view('list', 'watches', guild))
+        self.assertIn(author, self.view(published[:-1] + ':作者⟭', '文献=' + doc))
+        q = path(doc, '作者')
+        self.assertIn(q, self.view(published, '文献=' + doc, '?'))
+        self.assertIn(doc, self.view(q, '作者=' + author))
+        self.view(q, '!', failed=True)
+        send = path(peer, '寄信')
+        self.view(send, '!', failed=True)
+        self.view(send, '收件人=' + author, '正文=hi', '!', failed=True)
+        body = f'看看 {watch} 和 {q} !'
+        filled = json.loads(self.view(send, '正文=' + body, '--format', 'json'))['command_id']
+        self.assertIn(body, self.view(filled))
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM enclosures').fetchone()[0], 0)
+        letter = json.loads(self.view(filled, '--format', 'json', '!'))['message']
+        self.home = self.root / 'B'
+        self.assertIn(body, self.view(letter))
+        self.assertIn(doc, self.view(watch))
+        self.assertIn(author, self.view(q))
+        self.assertNotIn(doc, self.view('list', 'watches', guild))
+        self.view(watch, '!')
+        self.assertIn(doc, self.view('list', 'watches', guild))
+        self.home = self.root / 'A'
+        self.assertNotIn(doc, self.view('list', 'watches', guild))
+
+    def test_an_answer_can_be_a_command_but_never_a_decision(self):
+        def path(code, label):
+            paths = json.loads(self.view(code, '--format', 'json', '?'))['paths']
+            return next(p['ref'] for p in paths if p['title'].startswith(label))
+
+        guild = self.guild_code
+        directory = path(guild, '命令目录')
+        publish = path(guild, '发表文献')
+        self.view(publish, '标题=北湖', '正文=初雪', '!', failed=True)
+        published = self.view(publish, '标题=北湖', '正文=初雪', '确认=公开', '--format', 'json', '!')
+        doc = json.loads(published)['article_id']
+        self.assertIn('初雪', self.view(doc))
+        create = path(guild, '留下问题')
+        query = f"SELECT 文献 FROM {path(guild, '发表')}"
+        saved = json.loads(self.view(create, '查询=' + query, '--format', 'json', '!'))
+        self.assertTrue(saved['saved_only'])
+        self.assertIn(doc, self.view(saved['question_id']))
+        sign = re.search(r'⟬C\d+⟭', self.view(directory[:-1] + ':命令⟭', "名称='签署承诺'"))[0]
+        issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', guild, '索引', body=b'check'))[0]
+        prepared = path(issue, '签署承诺')
+        self.assertIn(prepared, self.view(sign, '告示=' + issue))
+        display = path(prepared, '可能建立 · 展示')
+        effects = path(guild, '可能建立')
+        self.assertIn(sign, self.view(effects[:-1] + ':命令⟭', '关系=' + display))
+        self.assertIn(display, self.view(effects[:-1] + ':关系⟭', '命令=' + sign))
+        filled = json.loads(self.view(prepared, '声明=我来复核', '--format', 'json'))['command_id']
+        self.assertIn('未找到', self.view(display, '告示=' + issue))
+        promise = re.search(r'⟬V\d+⟭', self.view(filled, '!'))[0]
+        self.assertIn(promise, self.view(display[:-1] + ':承诺⟭', '告示=' + issue))
+        self.assertIn(issue, self.view(display[:-1] + ':告示⟭', '承诺=' + promise))
+        self.view('relate', display, '告示=' + issue, '承诺=' + promise, failed=True)
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        gift = path(peer, '赠送')
+        self.view(gift, '金额=1', '确认=付款', failed=True)
+        self.assertIn('confirmation_required', self.view(gift, '金额=1', '!', failed=True))
+        self.view('send', guild, '--public', body=gift.encode(), failed=True)
+
     def test_relations_from_a_book_and_back(self):
         guild = self.guild_code
         doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]
         definitions = json.loads(self.view('relations', guild, '--format', 'json'))['items']
         published = next(k['relation_id'] for k in definitions if k['title'] == '发表')
-        self.assertIn('作者=⟬U', self.view('find', published, '文献=' + doc))
+        self.assertIn('作者=⟬U', self.view(published, '文献=' + doc))
         k = re.search(r'⟬K\d+⟭', self.view('define', 'relation', guild, '取材', '--role', '原作:D', '--role', '后作:D'))[0]
         self.assertIn('原作:D', self.view(k))
         second = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '冬天', body=b'snow'))[0]
@@ -48,14 +127,14 @@ class Business(SkillCase):
         self.assertIn('原作：' + doc, self.view(receipt))
         self.assertIn(receipt, self.view('mentions', k))
         discovery = self.view('relations', doc)
-        follow = f'find {k} 原作={doc} --in {guild}'
+        follow = f'{k} 原作={doc} --in {guild}'
         self.assertIn('作为原作　yonder ' + follow, discovery)
         self.assertIn(second, self.view(*follow.split()))
-        self.assertIn(doc, self.view('find', k, '后作=' + second))
+        self.assertIn(doc, self.view(k, '后作=' + second))
         self.view('withdraw', receipt)
-        self.assertNotIn(receipt, self.view('find', k))
+        self.assertNotIn(receipt, self.view(k))
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
-        self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
+        self.assertIn(second, self.view(k, '原作=' + doc, '--in', guild))
 
     def test_reader_unifies_already_registered_questions_with_permuted_leaves(self):
         guild = self.guild_code
@@ -93,7 +172,7 @@ class Business(SkillCase):
             self.assertEqual(db.execute('SELECT count(*) FROM question_aliases').fetchone()[0], 1)
         self.assertEqual(json.loads(self.view(two, '--format', 'json'))['question_id'], one)
         self.view('send', guild, '--public', body=two.encode())
-        self.assertEqual(json.loads(self.view('show', two, '--format', 'json'))['question_id'], one)
+        self.assertEqual(json.loads(self.view(two, '--format', 'json', '?'))['question_id'], one)
 
     def test_plan_cache_failure_does_not_lose_the_question(self):
         def ask():
@@ -131,7 +210,7 @@ class Business(SkillCase):
             self.assertEqual(joined['mathematical_id'], identity)
             q = joined['question_id']
         small = ask(f'SELECT a.作者 FROM {k} a JOIN {k} b ON a.作者=b.作者')
-        proofs = json.loads(self.view('show', small['question_id'], '--evidence', '--format', 'json'))
+        proofs = json.loads(self.view(small['question_id'], '--evidence', '--format', 'json'))
         self.assertEqual(len(proofs['items']), 4)
         self.assertEqual(proofs['mathematical_id'], identity)
 
@@ -151,35 +230,35 @@ class Business(SkillCase):
         self.assertFalse(empty['items'])
         q = empty['question_id']
         self.assertEqual(saved['question_id'], q)
-        self.assertIn(sql, self.view('show', q))
+        self.assertIn(sql, self.view(q, '?'))
         receipt = ask('relate', k, '记录=' + book, '温度=-2.50', "地点='北湖'", '--evidence', book)
-        filled = ask('find', q, '记录=' + book)
+        filled = ask(q, '记录=' + book)
         self.assertEqual(filled['items'][0]['source'], receipt['assertion_id'])
         self.assertIn('-2.5', self.view(q))
-        self.assertIn(book, self.view('show', filled['question_id'], '--evidence'))
+        self.assertIn(book, self.view(filled['question_id'], '--evidence'))
         self.assertEqual(ask(empty['answer_roles'][2])['items'][0]['value'], '-2.5')
         alias = ask('ask', sql=sql.replace('Observer', '观测者'))
         self.assertEqual(alias['mathematical_id'], empty['mathematical_id'])
-        self.assertEqual(ask('find', published, '文献=' + book)['mathematical_id'],
+        self.assertEqual(ask(published, '文献=' + book)['mathematical_id'],
                          ask('ask', sql=f'SELECT * FROM {published} WHERE 文献={book}')['mathematical_id'])
         peer = self.cli('B', '--brief', 'me')['member_id']
         letter = json.loads(self.view('send', peer, '--format', 'json', body=filled['question_id'].encode()))
         self.home = self.root / 'B'
         self.assertIn(filled['question_id'], self.view(letter['message']))
         self.assertIn('Observer', self.view(filled['question_id']))
-        self.assertIn(book, self.view('find', q, '温度=-2.5'))
+        self.assertIn(book, self.view(q, '温度=-2.5'))
         self.view('name', q, '温度=Temperature')
         alias = q[:-1] + ':Temperature⟭'
         self.assertIn(alias, self.view(q))
         self.assertEqual(ask(q)['columns'][2]['name'], 'Temperature')
         self.assertEqual(ask(alias)['items'][0]['value'], '-2.5')
-        self.assertEqual(ask('find', q, 'Temperature=-2.5')['items'], ask('find', q, '温度=-2.5')['items'])
+        self.assertEqual(ask(q, 'Temperature=-2.5')['items'], ask(q, '温度=-2.5')['items'])
         local = f'SELECT o.Temperature AS Reading FROM {q} o WHERE o.Temperature=-2.5'
         using_label = ask('ask', sql=local)
         canonical = ask('ask', sql=local.replace('Temperature', '温度'))
         self.assertEqual(using_label['question_id'], canonical['question_id'])
-        self.assertIn(local, self.view('show', canonical['question_id']))
-        self.assertIn('Temperature:number', self.view('show', q))
+        self.assertIn(local, self.view(canonical['question_id'], '?'))
+        self.assertIn('Temperature:number', self.view(q, '?'))
         self.view('name', q)
 
     def test_questions_follow_the_world_and_travel_without_answers(self):
@@ -195,16 +274,16 @@ class Business(SkillCase):
         k = next(r['relation_id'] for r in ask('relations', guild)['items'] if r['title'] == '发表')
         original = ask('mentions', left, right)['answer_roles'][0]
         self.assertEqual(original, ask('mentions', right, left, '--in', guild)['answer_roles'][0])
-        empty = ask('find', k, '文献=' + original, '--limit', '1')
+        empty = ask(k, '文献=' + original, '--limit', '1')
         q, author = empty['question_id'], empty['answer_roles'][0]
         self.assertEqual(ask(author)['items'], [])
-        self.assertEqual(ask('find', k, '作者=' + author)['items'], [])
+        self.assertEqual(ask(k, '作者=' + author)['items'], [])
         one = publish('湖底', f'{left}\n\n{right}')
         two = publish('春天', f'{left} · {right}')
         self.assertIn(two, self.view(q))
         self.assertIn(one, self.view(q, '--next'))
         self.assertEqual(len(ask(author)['items']), 1)
-        self.assertEqual(len(ask('find', k, '作者=' + author)['items']), 4)
+        self.assertEqual(len(ask(k, '作者=' + author)['items']), 4)
         with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
             peer = self.cli('B', '--brief', 'me')['member_id']
@@ -227,7 +306,7 @@ class Business(SkillCase):
         mail = ask('list', 'mail', guild, '--keyword', 'secret')['question_id']
         self.assertIn('private_question', self.view('ask', body=f'SELECT * FROM {mail}'.encode(), failed=True))
         sender = mail[:-1] + ':发件人⟭'
-        scoped = ask('find', k, '作者=' + sender)
+        scoped = ask(k, '作者=' + sender)
         self.assertFalse(scoped['items'])
         self.assertIn('private_question', self.view('send', guild, '--public', body=scoped['question_id'].encode(), failed=True))
         self.assertIn('private_question', self.view('send', guild, '--public', body=mail.encode(), failed=True))
@@ -241,7 +320,7 @@ class Business(SkillCase):
         relation = next(r['relation_id'] for r in ask('relations', guild)['items'] if r['title'] == '提及')
         note = ask('send', peer, body=f'私下核对\n\n出处 {peer}'.encode())
         letter = ask('list', 'mail', guild, '--keyword', '私下核对')['answer_roles'][0]
-        found = ask('find', relation, '出处=' + letter, '--in', note['room'])
+        found = ask(relation, '出处=' + letter, '--in', note['room'])
         row, = found['items']
         self.assertEqual(row['source'], note['message'][:-1] + ':2⟭')
         self.assertEqual(row['witnesses'], [note['message']])
@@ -258,7 +337,7 @@ class Business(SkillCase):
         sql = f'SELECT 内容 FROM {k} WHERE 内容={literal}'
         page = json.loads(self.view('ask', '--format', 'json', body=sql.encode()))
         self.assertEqual(page['items'][0]['bindings'][0]['value'], literal)
-        self.assertIn(sql, self.view('show', page['question_id']))
+        self.assertIn(sql, self.view(page['question_id'], '?'))
 
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code
@@ -347,7 +426,17 @@ class Business(SkillCase):
         self.assertIn(f'交付凭据 {delivery}', result)
         self.assertIn(f'promises {work}', result)
         self.assertIn(pledge, self.view('list', 'promises', work))
-        confirmation = self.view('confirm', delivery, pledge)
+        paths = json.loads(self.view(guild, '--format', 'json', '?'))['paths']
+        reviews = next(p['ref'] for p in paths if p['title'] == '等待我确认的交付')
+        pending = self.view(reviews)
+        self.assertIn(work, pending)
+        self.assertIn(delivery, pending)
+        self.assertIn(pledge, pending)
+        review = code('C', self.view(reviews[:-1] + ':确认此项⟭'))
+        self.assertIn('不可撤销', self.view(review))
+        self.assertIn('confirmation_required', self.view(review, '!', failed=True))
+        confirmation = self.view(review, '确认=确认交付', '!')
+        self.assertNotIn(pledge, self.view(reviews))
         self.assertIn(f'确认交付 {delivery}', confirmation)
         self.assertIn(f'本次付款：{pledge}', confirmation)
         settled = self.view(pledge)

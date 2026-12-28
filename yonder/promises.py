@@ -105,6 +105,14 @@ def page(call, where, args):
     result = call.page(call.db, sql, args, cursor='promise_id')
     for row in result['items']:
         describe(call.db, row)
+        if call.data.get('personal') == 'review':
+            # Expose only the receipt, not the contents of the work. Review invitations
+            # can precede delivery, and a withdrawal is not a delivery.
+            delivery = call.db.execute('''SELECT completion_id FROM promises
+                WHERE promise_id=? AND space_id IS NULL AND delivery_bytes IS NOT NULL''',
+                (row['subject_promise_id'],)).fetchone()
+            if delivery:
+                row['delivery_id'] = delivery[0]
     return result
 
 
