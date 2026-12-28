@@ -1,9 +1,8 @@
 """A command describes a future. A wish owns a particular history of it."""
 import json
-import re
 import secrets
 
-from . import clock, harness, ledger, moments, positions, references, settings
+from . import clock, effects, harness, ledger, moments, positions, references, settings
 
 
 def address(root, kind, operation, fields=None, target=None):
@@ -33,74 +32,23 @@ def observations(paths, cfg, form, state=None):
     return {name: sample(paths, cfg, form, name, state) for name in moments.SOURCES if name in form}
 
 
-def action(form):
-    return form.get('准备') or form.get('便', '唤醒我')
-
-
-def bindings(form):
-    return {k[1:]: v for k, v in form.items() if k.startswith('填')}
-
-
-def substitute(text, row):
-    def replace(match):
-        role = match[1]
-        if role not in row:
-            raise ValueError('这次答案缺少角色：' + role)
-        return str(row[role])
-    return re.sub(r'\{这次\.([^{}]+)\}', replace, text)
-
-
 def prepare(paths, db, cfg, form, now):
     rule, state = moments.start(form, now)
-    if '便' in form and '准备' in form:
-        raise ValueError('准备与实施只能选一种。')
-    effect = action(form)
-    fields = bindings(form)
-    if effect not in ('唤醒我', '留给我') and not re.fullmatch(r'⟬C[0-9]+⟭', effect):
-        raise ValueError('便：唤醒我、留给我或一条命令。')
-    if ('准备' in form or fields) and not effect.startswith('⟬C'):
-        raise ValueError('准备或填角色需要命令。')
-    if '事物' in form and effect != '留给我':
-        raise ValueError('事物需要便=留给我。')
-    if effect.startswith('⟬C') and not effect.startswith('⟬C0') and not cfg['future']:
+    effect = effects.consequence(form)
+    if isinstance(effect, effects.Guild) and not cfg['future']:
         raise ValueError('请与宿主核对 future 许可。')
     roles = moments.seed(rule, state, observations(paths, cfg, form))
-    placeholders = dict.fromkeys(roles, '')
-    for value in [*fields.values(), form.get('事物', '')]:
-        substitute(value, placeholders)
-    if effect.startswith('⟬C0'):
-        op, values, target = references.lookup(paths.home / 'resident', effect, 'C0')
-        if op == '结束' and not fields:
-            check_target(db, target)
-        elif op == '建立':
-            # A child cannot choose a new command or extend its authority from an answer.
-            if fields.keys() - {'事物', '名称', '时间', '延时'} or set(values) & fields.keys():
-                raise ValueError('子安排只能补填事物、名称、时间或延时。')
-            if action(values) not in ('唤醒我', '留给我') or '准备' in values or '勿扰至' in values:
-                raise ValueError('子安排须明确为唤醒或留给自己。')
-        else:
-            raise ValueError('这条命令需要当次决定。')
-        state['local'] = [op, values, target]
-    elif effect.startswith('⟬C'):
-        result = harness.query(paths.home, 'future', mode='permit', ref=effect, fields=fields,
-                               draft='准备' in form, source=form.get('当') or form.get('取'))
-        state['permit'] = result['token']
+    effects.trial(form, dict.fromkeys(roles, ''))
+    if isinstance(effect, effects.Command):
+        state.update(effect.authorize(paths.home, db))
     return state
-
-
-def check_target(db, target):
-    ref, version = target
-    row = ledger.get(db, ref)
-    if row['version'] != version or not row['active'] and row['id'] not in ledger.waiting(db):
-        raise ValueError('安排已经改变或结束，请回到原件。')
-    return row
 
 
 def establish(db, command, form, state, now, target=None):
     ledger.ensure(db)
     values = (command, json.dumps(form), json.dumps(state), state['due'] if '勿扰至' in form else 0)
     if target:
-        old = check_target(db, target)
+        old = ledger.check_target(db, target)
         ledger.cancel(db, old, now)
         ref = target[0]
         db.execute('''UPDATE wishes SET version=version+1,active=1,error=NULL,command=?,form=?,state=?,quiet=? WHERE id=?''',
@@ -113,25 +61,12 @@ def establish(db, command, form, state, now, target=None):
     return ref
 
 
-def outcome(form, row):
-    if action(form) == '唤醒我':
-        return '等待醒来', ''
-    if action(form) == '留给我':
-        return '书桌', substitute(form['事物'], row) if '事物' in form else form.get('名称', '')
-    return '待实施', ''
-
-
 def observe(paths, db, cfg, now, stopping):
     """Poll outside write transactions. Recheck pause and version before committing progress."""
-    root = paths.home / 'resident'
-    generation = positions.pause_generation(db)
-
-    def cancelled():
-        return (stopping() or clock.state(db)['paused'] or positions.pause_generation(db) != generation
-                or settings.config(root) != cfg)
-
+    visit = Visit(paths, db, cfg, now, stopping)
+    # A child established during this visit participates only from the next visit.
     for wish in list(db.execute('SELECT * FROM wishes WHERE active ORDER BY id')):
-        if cancelled():
+        if visit.cancelled():
             return
         form, state = json.loads(wish['form']), json.loads(wish['state'])
         identity = wish['id'], wish['version']
@@ -139,6 +74,7 @@ def observe(paths, db, cfg, now, stopping):
         if not expired and state['due'] is not None and now < state['due']:
             continue
         try:
+            effect = effects.consequence(form)
             if expired:
                 samples, rows, ended = {}, [], True
             else:
@@ -147,14 +83,14 @@ def observe(paths, db, cfg, now, stopping):
             if samples.get('除非', {}).get('rows'):
                 outcomes = [('已跳过', '除非：' + form['除非'] + ' 有答案', row) for row in rows]
             else:
-                outcomes = [(*outcome(form, row), row) for row in rows]
+                outcomes = [(*effect.outcome(row), row) for row in rows]
         except (ValueError, OSError, KeyError, OverflowError):
             with db:
                 db.execute("UPDATE wishes SET error='暂时无法核对' WHERE active AND id=? AND version=?", identity)
             continue
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if cancelled():
+            if visit.cancelled():
                 return
             if not db.execute('UPDATE wishes SET state=?,active=?,quiet=0,error=NULL WHERE id=? AND version=? AND active',
                               (json.dumps(state), int(not ended), *identity)).rowcount:
@@ -166,63 +102,72 @@ def observe(paths, db, cfg, now, stopping):
                 if form.get('时机') == '仍无' and state['sources']['当']['seen']:
                     reason = '已见过答案'
                 ledger.record(db, wish, now, '已结束', reason)
-        # Do not let a newly created child participate in the same pass.
-        drain(paths, db, cfg, now, cancelled, wish['id'])
+        if isinstance(effect, effects.Command):
+            visit.drain(identity, effect, state)
+
+    # A previous visit may have ended after recording the answer but before claiming it.
     for wid, in list(db.execute("SELECT DISTINCT wish FROM moments WHERE result='待实施'")):
-        drain(paths, db, cfg, now, cancelled, wid)
-
-
-def drain(paths, db, cfg, now, cancelled, wid):
-    root = paths.home / 'resident'
-    query = "SELECT * FROM moments WHERE wish=? AND result='待实施' ORDER BY id"
-    for event in list(db.execute(query, (wid,))):
-        if cancelled():
-            return
         wish = ledger.get(db, ledger.code(wid))
-        if wish['version'] != event['version']:
-            continue
-        form, state = json.loads(wish['form']), json.loads(wish['state'])
-        row = json.loads(event['answer'])
-        external = 'local' not in state
-        sending = external and '准备' not in form
-        key = 'wish:' + secrets.token_hex(20)
-        # Claim *before* leaving home. Even a lost reply or a crash never creates a second decision.
-        with db:
-            db.execute('BEGIN IMMEDIATE')
-            if cancelled():
-                return
-            if external and not cfg['future']:
-                db.execute("UPDATE moments SET result='未实施',detail='公会许可已撤回' WHERE id=? AND result='待实施'",
-                           (event['id'],))
-                continue
-            if not db.execute("UPDATE moments SET result='结果不明',detail=? WHERE id=? AND result='待实施'",
-                              (key, event['id'])).rowcount:
-                continue
-        try:
-            result = '书桌' if '准备' in form else '已实施'
-            if 'local' in state:
-                op, values, target = state['local']
-                values.update({k: substitute(v, row) for k, v in bindings(form).items()})
-                command = address(root, 'C0', op, values, target)
-                detail = command
-                if result != '书桌':
-                    child = prepare(paths, db, cfg, values, now) if op == '建立' else None
-                    with db:
-                        db.execute('BEGIN IMMEDIATE')
-                        if cancelled():
-                            raise ValueError('暂停')
-                        if child:
-                            detail = establish(db, command, values, child, now)
-                        else:
-                            ledger.cancel(db, check_target(db, target), now)
-                            detail = target[0]
-            elif not cancelled():
-                reply = harness.query(paths.home, 'future', mode='fulfil', token=state['permit'], ref=action(form),
-                                      draft='准备' in form, fields=bindings(form), row=row, key=key, source=form.get('当') or form.get('取'))
-                detail = reply['ref']
-            else:
-                raise ValueError('许可已撤回')
-        except (ValueError, OSError, KeyError):
-            result, detail = ('结果不明', key) if sending else ('未实施', action(form))
-        with db:
-            db.execute('UPDATE moments SET result=?,detail=? WHERE id=?', (result, detail, event['id']))
+        effect = effects.consequence(json.loads(wish['form']))
+        if isinstance(effect, effects.Command):
+            visit.drain((wid, wish['version']), effect, json.loads(wish['state']))
+
+
+class Visit:
+    """A pause or host change ends this visit, even if the clock has since resumed."""
+    def __init__(self, paths, db, cfg, now, stopping):
+        self.paths, self.db, self.cfg = paths, db, cfg
+        self.now, self.stopping = now, stopping
+        self.generation = positions.pause_generation(db)
+
+    def cancelled(self):
+        return (self.stopping() or clock.state(self.db)['paused'] or positions.pause_generation(self.db) != self.generation
+                or settings.config(self.paths.home / 'resident') != self.cfg)
+
+    def fulfil_local(self, effect, state, row):
+        op, values, target = effect.filled(state, row)
+        command = address(self.paths.home / 'resident', 'C0', op, values, target)
+        if effect.intent is effects.Intent.PREPARE:
+            return command
+        child = prepare(self.paths, self.db, self.cfg, values, self.now) if op == '建立' else None
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            if self.cancelled():
+                raise ValueError('暂停')
+            if child is not None:
+                return establish(self.db, command, values, child, self.now)
+            ledger.cancel(self.db, ledger.check_target(self.db, target), self.now)
+            return target[0]
+
+    def drain(self, identity, effect, state):
+        db = self.db
+        query = "SELECT id,answer FROM moments WHERE wish=? AND version=? AND result='待实施' ORDER BY id"
+        for event, answer in list(db.execute(query, identity)):
+            key = 'wish:' + secrets.token_hex(20)
+            # Claim before leaving home. A lost reply or a crash never creates a second decision.
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                if self.cancelled():
+                    return
+                if isinstance(effect, effects.Guild) and not self.cfg['future']:
+                    db.execute("UPDATE moments SET result='未实施',detail='公会许可已撤回' WHERE id=? AND result='待实施'",
+                               (event,))
+                    continue
+                if not db.execute("UPDATE moments SET result='结果不明',detail=? WHERE id=? AND result='待实施'",
+                                  (key, event)).rowcount:
+                    continue
+            row = json.loads(answer)
+            try:
+                if isinstance(effect, effects.Local):
+                    detail = self.fulfil_local(effect, state, row)
+                elif not self.cancelled():
+                    detail = effect.fulfil(self.paths.home, state, row, key)
+                else:
+                    raise ValueError('许可已撤回')
+                result = effect.intent.value
+            except (ValueError, OSError, KeyError):
+                if isinstance(effect, effects.Guild) and effect.intent is effects.Intent.PERFORM:
+                    continue  # Keep the claim and its key: the guild may already have acted.
+                result, detail = '未实施', effect.ref
+            with db:
+                db.execute('UPDATE moments SET result=?,detail=? WHERE id=?', (result, detail, event))

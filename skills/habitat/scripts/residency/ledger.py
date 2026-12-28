@@ -53,6 +53,14 @@ def waiting(db):
     return dict(db.execute("SELECT DISTINCT wish,result FROM moments WHERE result IN ('等待醒来','待实施')"))
 
 
+def check_target(db, target):
+    ref, version = target
+    row = get(db, ref)
+    if row['version'] != version or not row['active'] and row['id'] not in waiting(db):
+        raise ValueError('安排已经改变或结束，请回到原件。')
+    return row
+
+
 class Outlook(NamedTuple):
     quiet: int = 0
     pending: tuple = ()

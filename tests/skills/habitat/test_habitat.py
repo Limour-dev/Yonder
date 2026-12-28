@@ -171,6 +171,73 @@ class Habitat(unittest.TestCase):
             wishes.observe(paths, db, cfg, now + 2, lambda: False)
             self.assertTrue(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0].startswith('来自'))
 
+    def test_preparing_a_child_does_not_start_its_clock(self):
+        from skills.habitat.scripts.residency import references, settings, store, wishes
+        root = self.settle('nest') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        child = wishes.address(root, 'C0', '建立', dict(延时='1s', 便='留给我'))
+        form = dict(延时='1s', 准备=child, 填事物='来自{这次.时间}')
+        with store.open_home(root) as db:
+            for extra in (dict(填便='⟬C9⟭'), dict(填延时='2s')):
+                with self.assertRaisesRegex(ValueError, '子安排'):
+                    wishes.prepare(paths, db, cfg, form | extra, 100)
+            state = wishes.prepare(paths, db, cfg, form, 100)
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+            wishes.observe(paths, db, cfg, 101, lambda: False)
+            self.assertEqual(db.execute('SELECT count(*) FROM wishes').fetchone()[0], 1)
+            ref = db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0]
+            self.assertEqual(references.lookup(root, ref, 'C0')[1],
+                             dict(延时='1s', 便='留给我', 事物='来自1970-01-01T00:01:41+00:00'))
+
+    def test_a_draft_resumes_with_its_original_answer_and_permission(self):
+        from skills.habitat.scripts.residency import language, settings, store, wishes
+        root = self.settle('reed', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(当='⟬Q2⟭', 准备='⟬C9⟭', 填正文='读读{这次.文献}')
+        row = dict(文献='⟬D1⟭')
+        page = dict(token='reader', rows=[], roles=['文献'])
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query') as query:
+            query.side_effect = [page, dict(token='writer'), dict(page, rows=[row])]
+            state = wishes.prepare(paths, db, cfg, form, 100)
+            permit = query.call_args.kwargs
+            self.assertTrue(permit['draft'])
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+            with patch.object(wishes.Visit, 'drain'):
+                wishes.observe(paths, db, cfg, 101, lambda: False)
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query', return_value=dict(ref='⟬C10⟭')) as query:
+            wishes.observe(paths, db, cfg, 102, lambda: False)
+            query.assert_called_once()
+            self.assertEqual(query.call_args.kwargs, permit | dict(mode='fulfil', token='writer', row=row,
+                                                                   key=query.call_args.kwargs['key']))
+            self.assertEqual(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0], '⟬C10⟭')
+            # Keeping the same command keeps the fields, not the earlier decision.
+            changed = language.fill('改变', form, dict(便='⟬C9⟭'))
+            query.side_effect = [page, ValueError('不能代寄')]
+            with self.assertRaisesRegex(ValueError, '不能代寄'):
+                wishes.prepare(paths, db, cfg, changed, 103)
+            self.assertEqual(query.call_args.kwargs, permit | dict(draft=False))
+
+    def test_host_can_withdraw_permission_before_a_command_falls_due(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('bank', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query', return_value=dict(token='owner')) as query:
+            for form in (dict(延时='1s', 便='⟬C9⟭'), dict(延时='1s', 准备='⟬C9⟭')):
+                state = wishes.prepare(paths, db, cfg, form, 100)
+                with db:
+                    wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+            config = root / 'resident.toml'
+            config.write_text(config.read_text().replace('future=true', 'future=false'))
+            query.reset_mock()
+            wishes.observe(paths, db, settings.config(root), 101, lambda: False)
+            query.assert_not_called()
+            self.assertEqual(db.execute("SELECT count(*) FROM moments WHERE result='未实施'").fetchone()[0], 2)
+
     def test_unclaimed_action_can_still_be_withdrawn(self):
         from skills.habitat.scripts.residency import ledger, settings, store, wishes
         root = self.settle('shore', '\nfuture=true\n') / 'resident'
@@ -181,11 +248,11 @@ class Habitat(unittest.TestCase):
             with db:
                 ref = wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
                                        wishes.prepare(paths, db, cfg, form, 100), 100)
-            with patch.object(wishes, 'drain'):  # Stopped after recording the answer, before claiming the action.
+            with patch.object(wishes.Visit, 'drain'):  # Stopped after recording the answer, before claiming the action.
                 wishes.observe(paths, db, cfg, 101, lambda: False)
             self.assertEqual(ledger.waiting(db), {1: '待实施'})
             with db:
-                ledger.cancel(db, wishes.check_target(db, [ref, 1]), 102)
+                ledger.cancel(db, ledger.check_target(db, [ref, 1]), 102)
             wishes.observe(paths, db, cfg, 103, lambda: False)
             self.assertFalse(ledger.waiting(db))
             self.assertEqual(send.call_count, 1)  # Only the original permission check.

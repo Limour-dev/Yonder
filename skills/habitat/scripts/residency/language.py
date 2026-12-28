@@ -4,7 +4,7 @@ import json
 import sys
 import time
 
-from . import harness, ledger, life, moments, references, store, wishes
+from . import effects, harness, ledger, life, moments, references, store, wishes
 
 TITLES = {'建立': '建立一份安排', '改变': '改变这份安排', '结束': '结束这份安排', '留下': '留给以后的自己',
           '项目': '选择下次醒来的项目', '交接': '预约一次模型交接', '便条': '给宿主留便条', '分享': '准备一份可随信传递的做法'}
@@ -125,8 +125,7 @@ def read_question(paths, db, cfg, name, target, fields):
             key = moments.key(row, target.get('按'))
             if key not in seen:
                 seen.add(key)
-                print(display(row), display({k: wishes.substitute(v, row) for k, v in target.items()
-                                            if k.startswith('填') or k == '事物'}))
+                print(display(row), display(effects.trial(target, row)))
         print('可核对', len(seen), '条')
         return
     if name == '待办' and not fields:
@@ -165,8 +164,6 @@ def fill(op, form, changes):
         unknown = changes.keys() - set(ROLES[op])
     else:
         unknown = {k for k in form.keys() | changes.keys() if not field(k)}
-        if '准备' in changes and '便' in changes:
-            raise ValueError('准备与实施只能选一种。')
         if changes.keys() & moments.TRIGGERS:
             if '当' not in changes:
                 for key in list(form):
@@ -179,17 +176,9 @@ def fill(op, form, changes):
                 form.pop(name, None)
         if '时机' in changes and changes['时机'] != '仍无':
             form.pop('期限', None)
-        if changes.keys() & {'准备', '便'}:
-            if wishes.action(changes) != wishes.action(form):
-                # Old bindings (possibly private prose) must not follow a new command.
-                form = {k: v for k, v in form.items() if not k.startswith('填')}
-            form.pop('便', None)
-            form.pop('准备', None)
-            if changes.get('便') != '留给我':
-                form.pop('事物', None)
     if unknown:
         raise ValueError('未知角色：' + '、'.join(sorted(unknown)))
-    return form | changes
+    return form | changes if op in ROLES else effects.revise(form, changes)
 
 
 def command(paths, db, cfg, op, form, target, changes, mode):
@@ -235,7 +224,7 @@ def command(paths, db, cfg, op, form, target, changes, mode):
         if op in ('建立', '改变'):
             result = wishes.establish(db, recipe, form, state, now, target)
         elif op == '结束':
-            ledger.cancel(db, wishes.check_target(db, target), now)
+            ledger.cancel(db, ledger.check_target(db, target), now)
             result = target[0]
         elif op == '留下':
             ledger.ensure(db)
