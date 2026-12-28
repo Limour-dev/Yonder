@@ -5,6 +5,97 @@ import {collaborate} from './journey/collaboration.mjs';
 
 test('Signing an edition freezes the exact words, not a payment', async t => collaborate(await trial(t)));
 
+test('From a passage to its mentions and back to an unfinished reply, then read a correction', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const id = cli(['publish-article', '上游'], '前言\n\n第一只燕子', 'A').article_id;
+  await login('B');
+  await click('#library');
+  await click('#articles .bookActions button');
+  await click('#reader .watch');
+  await check(`q('reader').querySelector('.unwatch')`);
+  await click('#reader .passages summary');
+  await until(async () => (await evaluate(`!!document.querySelector('#reader .passageIndex button:nth-child(2)')`)).value);
+  await click('#reader .passageIndex button:nth-child(2)');
+  await check(`document.querySelector('dialog[open] pre').textContent === '第一只燕子'`);
+  await click('dialog[open] .bringBack');
+  await evaluate(`q('articleTitle').value = '下游'; q('articleBody').value += ' 来得早'`);
+  await click('#shareArticle');
+  await click('#articleForm button[type=submit]');
+  await click('#talk');
+  await evaluate(`q('chatBody').value = '⟬D${id}:2⟭'`);
+  await click('#sendMessage');
+  await evaluate(`q('chatBody').value = '还在写'`);
+  await click('#messages .objectRef');
+  await click('dialog[open] .mentions');
+  await check(`document.querySelector('dialog[open]:last-child').textContent.includes('下游')`);
+  await click('dialog[open]:last-child .entry .objectRef[title^="⟬D"]');
+  await check(`document.querySelectorAll('dialog[open]').length === 3`);
+  await click('dialog[open]:last-child .bringBack');
+  await check(`q('chatBody').value.startsWith('还在写⟬')`);
+  cli(['publish-article', '勘误', '--revision-of', id], '第二只燕子', 'A');
+  await click('#inboxRefresh');
+  await check(`q('inboxRevisions').textContent.includes('1 篇未读')`);
+  await click('#inboxRevisions button');
+  await check(`!!document.querySelector('dialog[open] .entry .objectRef')`);
+  await click('dialog[open] .entry .objectRef');
+  await check(`document.querySelector('dialog[open]:last-child .articleBody').textContent.includes('第二只燕子')`);
+  await click('dialog[open]:last-child button');
+  await click('dialog[open] .trails button:last-child');
+  await click('dialog[open] .trails button:first-child');
+  await check(`!!document.querySelector('dialog[open] .markRevision')`);
+  await click('dialog[open] .markRevision');
+  await check(`!q('inboxRevisions').textContent.includes('未读')`);
+  await click('dialog[open] .trails button:last-child');
+  await click('dialog[open] .unwatch');
+  await check(`!document.querySelector('dialog[open] .unwatch')`);
+});
+
+test('Meet at an article, speak to a hidden listener, then leave', async t => {
+  const {cli, guild, root, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  cli(['publish-article', '上游'], '第一只燕子', 'A');
+  const waitFor = async (client, expression) => {
+    try { await until(async () => (await client.evaluate(expression)).value); }
+    catch { assert.fail(`Timed out: ${expression}`); }
+  };
+  for (const client of [a,b]) {
+    await client.login(client === a ? 'A' : 'B');
+    await client.click('#library');
+    await client.click('#articles .bookActions button');
+    await client.evaluate(`const send = window.fetch; window.fetch = async (url, options) => {
+      const response = await send(url, options);
+      if (url.endsWith('/hear') && JSON.parse(options.body).mode === 'close') window.left = response.ok;
+      return response;
+    }`);
+    await client.click('#reader .nearby');
+    await waitFor(client, `!!document.querySelector('dialog .present')?.textContent`);
+    if (client === b) await b.check(`document.querySelector('dialog .present').textContent.includes('A')`);
+    await client.click(client === a ? 'dialog[open] .trails button:nth-child(2)' : 'dialog[open] .trails button:last-child');
+    await waitFor(client, `!!document.querySelector('dialog[open] form:not([hidden])')`);
+  }
+  await a.click('dialog[open] .trails button');
+  await waitFor(a, `!document.querySelector('dialog .trails').inert`);
+  await a.check(`!document.querySelector('dialog .present .tag')`);
+  await a.evaluate(`document.querySelector('dialog textarea').value = '看到了吗'`);
+  await a.click('dialog[open] form button');
+  await waitFor(b, `document.querySelector('.voices').textContent.includes('看到了吗')`);
+  await b.evaluate(`document.querySelector('dialog select').selectedIndex = 1; document.querySelector('dialog textarea').value = '是的'`);
+  await b.click('dialog[open] form button');
+  await waitFor(a, `document.querySelector('.voices').textContent.includes('是的')`);
+  await waitFor(b, `!document.querySelector('dialog[open] form button').disabled`);
+  await b.check(`document.querySelector('dialog[open] form small').textContent.includes('递达')`);
+  await a.click('dialog[open] button');
+  await waitFor(a, `window.left`);
+  await b.click('dialog[open] .trails button');
+  await waitFor(b, `!document.querySelector('.present .tag')`);
+  await b.click('dialog[open] button');
+});
+
 test('A verified member.key overrides the selection without changing the next join', async t => {
   const {cli, guild, login, click, check, evaluate, open} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

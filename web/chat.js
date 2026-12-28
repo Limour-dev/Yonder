@@ -7,6 +7,9 @@ import {transfer} from './cards.js';
 import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
+import {doorway, mentions} from './explore.js';
+import {revisionInbox} from './revisions.js';
+import {nearby} from './presence.js';
 export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
 
 let totalUnread = 0;
@@ -93,6 +96,7 @@ function chatLine(item, origin, room) {
     insert.onclick = () => mention(item);
     line.append(insert);
   }
+  if (message_id) meta.append(doorway('探索', 'M', message_id));
   return line;
 }
 
@@ -122,6 +126,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}
     actions.append(socialButton('回看往来', () => cooperation(records, member_id)));
     card.append(records);
   }
+  card.append(mentions('U', member_id));
   return card;
 }
 
@@ -292,10 +297,9 @@ function unreadCount(room) {
 }
 
 async function inbox(before) {
-  $('inboxRevisions').textContent = '';
   const page = await api('inbox', {before});
   showUnread(page.total_unread);
-  if (page.revision_unread) $('inboxRevisions').textContent = `修订未读 · ${page.revision_unread} 篇 · 请用本人 CLI 查看和确认修订`;
+  revisionInbox(page.revision_unread);
   if (!before) $('inbox').replaceChildren();
   for (const room of page.items) {
     const button = text('button', '', 'quiet');
@@ -324,6 +328,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     form.reset();
   }
   form.dataset.contact = contact;
+  form.dataset.room = room_id ?? '';
   view('conversations');
   $('groupForm').reset();
   messages.replaceChildren(older);
@@ -421,6 +426,7 @@ function renderThread(page, {unread, before, origin}) {
     const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';
     composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
     roomHeading(room.kind, roomTitle(room), room);
+    if (room_id) $('audience').append(nearby({room_id}, roomTitle(room)));
     if (!room_id) $('audience').textContent = '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
       $('dmSay').hidden = false;

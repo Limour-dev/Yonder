@@ -9,6 +9,7 @@ import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {bindNavigation} from './navigation.js';
 import {showProfile} from './chat.js';
+import {inspect} from './explore.js';
 import './market.js';
 
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
@@ -137,7 +138,7 @@ $('login').onsubmit = event => {
 };
 
 async function enter(joined = false) {
-  const me = await loadLobby();
+  const me = await loadLobby(inspect);
   $('leasePolicy').textContent = `一人一名，免费租用 ${me.rules.lease_days} 天，最后 ${me.rules.renewal_days} 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。`;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;

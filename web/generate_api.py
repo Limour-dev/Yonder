@@ -15,7 +15,8 @@ lobby me message messages people profile publish-article publish-profile read-ch
 report reports restrictions revoke-invite search send ubi unread wait say quiet wallet
 withdraw-article issues issue post-issue edit-issue close-issue reopen-issue
 promises promise make-promise fulfil-promise withdraw-promise attach-promise detach-promise clauses clause fill-clause
-relation assertion answers
+relation assertion answers mentions hear heard presence
+watch-article unwatch-article article-watches revision-updates mark-revision
 create-clause edit-clause delete-clause back-promise confirm-delivery
 '''.split())
 
@@ -68,7 +69,8 @@ def generate(api):
     session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
     proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    fixed = {'protocol': [], 'say': [proof], 'quiet': [proof], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
+    fixed = {'protocol': [], 'challenge': [], 'guest-article': [], 'guest-catalogue': [], 'end-session': [session]}
+    fixed.update({name: [proof] for name in ('say', 'quiet', 'hear', 'heard', 'presence')})
     reads, writes, keys = [], [], set()
     for name, op in ops.items():
         security = op.get('security', api.get('security', []))

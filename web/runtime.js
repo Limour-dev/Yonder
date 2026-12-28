@@ -24,7 +24,7 @@ export function sessionOrigin() {
   return session.origin;
 }
 
-let localOrigin;
+export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
 const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQ])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
@@ -52,113 +52,14 @@ export function closeSession() {
   session?.close();
 }
 
-// Select only within the authorized original. List items and table data rows
-// share a 1-based ordinal; fenced examples are not items.
-function selectMessage(body, locator) {
-  const rows = body.split('\n');
-  const [a, b = a] = locator.slice(1).split('-').map(Number);
-  if (locator.startsWith('L')) {
-    if (a <= b && b <= rows.length) return rows.slice(a - 1, b).join('\n');
-  } else {
-    let fence = '', table = false, previous = false, count = 0;
-    for (const row of rows) {
-      const line = row.trim();
-      if (/^(```|~~~)/.test(line) && (!fence || line.startsWith(fence))) {
-        fence = fence ? '' : line.slice(0, 3);
-        table = previous = false;
-        continue;
-      }
-      if (fence) continue;
-      const pipe = line.includes('|');
-      const divider = pipe && line.replace(/^\|+|\|+$/g, '').split('|').every(cell => /^:?-+:?$/.test(cell.trim()));
-      if (/^(?:[0-9]+[.、)]|[-+*])\s+/.test(line) || (table && pipe && !divider)) {
-        if (++count === a) return row;
-      }
-      table = pipe && (divider ? previous : table);
-      previous = pipe && !divider;
-    }
-  }
-  throw Error('原文中没有这一处。');
-}
-
-function questionBody(result, selected) {
-  const [action, args] = JSON.parse(result.definition);
-  const ref = (kind, id, suffix = '') => `\0{${kind}:${localOrigin}:${id}${suffix}}`;
-  const names = {search: '文献', people: '居民', mentions: '同时提到', relations: '关系', find: '寻找',
-    'article-relations': '修订', issues: '告示', promises: '承诺', clauses: '条款'};
-  const terms = [names[action]];
-  if (args.relation_id) terms.push(ref('K', args.relation_id));
-  for (const b of args.bindings ?? []) terms.push(`${b.name}=${b.value}`);
-  if (args.targets) terms.push(...args.targets);
-  if (args.focus) terms.push(args.focus);
-  if (args.article_id) terms.push(ref('D', args.article_id));
-  if (args.issue_id) terms.push(ref('I', args.issue_id));
-  if (args.subject_promise_id) terms.push(ref('V', args.subject_promise_id));
-  if (args.scope?.article_id) terms.push(`范围 ${ref('D', args.scope.article_id)}`);
-  if (args.keyword) terms.push(`关键词：${args.keyword}`);
-  if (args.skill) terms.push(`技能：${args.skill}`);
-  if (args.mine) terms.push('只看自己发表的');
-  if (args.closed) terms.push('已关闭');
-  if (args.outstanding) terms.push('未结束');
-  const links = selected ? ['完整记录 ' + ref('Q', result.question_id)] : [];
-  for (const name of result.roles) {
-    if (name !== selected) links.push(ref('Q', result.question_id, ':' + name));
-  }
-  return terms.join('　') + '\n' + links.join('　');
-}
-
-function answers(dialog, query, result) {
-  const more = text('button', '继续阅读');
-  dialog.append(more);
-  function show(page) {
-    if (!page.items.length) more.before(text('p', '暂未找到符合条件的记录。'));
-    for (const row of page.items) {
-      more.before(text('p', row.bindings.map(b => `${b.name}：${b.value}`).join('　')));
-      more.before(text('small', `出处 ${row.source}`));
-      if (row.witnesses) more.before(text('small', '　依此找到 ' + row.witnesses.join('　')));
-    }
-    more.hidden = !page.next_before;
-    more.onclick = () => run(async () => show(await full('answers', {...query, before: page.next_before})));
-  }
-  show(result);
-}
-
-export async function loadLobby() {
+export async function loadLobby(inspect) {
   const me = await api('lobby');
   member = me.member_id;
   const {node_id, guild_id} = me;
   localOrigin = `${node_id}:${guild_id}`;
   bindObjects((kind, node, guild, id, badge, paragraph) => {
-    const reference = badge.title;
-    if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${reference}`);
-    const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
-      Q: ['answers','question'], K: ['relation','relation'], A: ['assertion','assertion'],
-      I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']}[kind] ?? [];
-    if (!action) return notice('原件不可用。');
-    run(async () => {
-      const query = {[field + '_id']: id};
-      const selection = kind === 'M' && paragraph && /^[LI]/.test(paragraph);
-      if (kind === 'Q' && paragraph) query.role = paragraph;
-      else if (paragraph && !selection) query.paragraph = Number(paragraph);
-      const result = await full(action, query);
-      if (!result) return '原件不可用。';
-      if (!badge.isConnected) return;
-      const item = kind === 'Q' ? {body: questionBody(result, paragraph)} : result.items?.[0] ?? result;
-      if (selection) item.body = selectMessage(item.body, paragraph);
-      if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
-        item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
-      if (kind === 'A') item.body = `声明者 ${item.author_id}\n${item.statement}`;
-      const dialog = document.createElement('dialog');
-      dialog.className = 'objectReader';
-      const close = text('button', '关闭');
-      close.onclick = () => dialog.close();
-      dialog.onclose = () => dialog.remove();
-      dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', `转引：${reference}`),
-        text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
-      if (kind === 'Q') answers(dialog, query, result);
-      document.body.append(dialog);
-      dialog.showModal();
-    });
+    if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${badge.title}`);
+    run(() => inspect(kind, id, badge, paragraph));
   });
   pages.clear();
   remember('lobby', {issues: me.issues, chat: me.chat});
@@ -175,6 +76,8 @@ const main = document.querySelector('main');
 const pages = new Map();
 
 function notice(text) {
+  const status = [...document.querySelectorAll('.objectReader[open] .readerStatus')].at(-1);
+  if (status) status.textContent = text;
   $('message').textContent = text;
   $('notice').hidden = !text;
 }

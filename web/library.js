@@ -4,8 +4,10 @@ import {active, api, finish, full, member, proseInput, run, sessionOrigin, socia
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
-import {disclosure, related} from './related.js';
 import {showProfile} from './navigation.js';
+import {doorway, draftLink, mentions, passages} from './explore.js';
+import {nearby} from './presence.js';
+import {watch} from './revisions.js';
 
 const reader = $('reader'), form = $('articleForm');
 const relationLabels = {revision: '修订'};
@@ -135,6 +137,7 @@ async function readParagraph(link, panel) {
   }
   panel.dataset.article = article_id;
   panel.append(text('small', `${article.title || '无题'} · ${article_id} · 第 ${article.paragraph} 段`), text('pre', article.body));
+  panel.append(doorway('引用与探索', 'D', article_id, link.paragraph));
   panel.scrollIntoView();
 }
 
@@ -160,22 +163,6 @@ function declaration(link) {
     note.append(source);
   }
   return note;
-}
-
-function draftLink({draft_id, paragraph}) {
-  const label = `手稿 ${draft_id}` + (paragraph ? ` · 第 ${paragraph} 段` : '');
-  return disclosure(label, async panel => {
-    const draft = await full('draft', {draft_id, paragraph: paragraph ?? undefined});
-    panel.append(text('small', `作者 ${draft.author_id} · ${draft.written_at}`), text('pre', draft.body));
-    if (paragraph) panel.append(draftLink({draft_id}));
-    if (draft.parent_draft_id) panel.append(text('small', '续自'), draftLink({draft_id: draft.parent_draft_id}));
-    for (const source of draft.citations) panel.append(text('small', '引用'), draftLink(source));
-    if (draft.continued) panel.append(related('直接续稿', 'drafts', {parent_draft_id: draft_id}, draftLink, '暂无可见续稿。'));
-    if (draft.cited) panel.append(related('引用这一版的手稿', 'drafts', {cited_draft_id: draft_id}, draftLink, '暂无可见引文。'));
-    if (draft.has_articles || draft.continued || draft.cited) {
-      panel.append(related('沿续写和引用找文献', 'search', {draft_id}, workButton, '暂无可见文献。'));
-    }
-  });
 }
 
 function workButton(item) {
@@ -220,7 +207,8 @@ async function readArticle(article_id) {
   const later = text('div', '', 'later');
   const follow = socialButton('查看修订', () => backlinks(article_id, later));
   follow.classList.add('backlinks');
-  actions.append(follow);
+  actions.append(follow, watch(article_id), mentions('D', article_id), nearby({article_id}, item.title || '无题'),
+    doorway('作者档案', 'U', item.author));
   if (item.author === member) {
     actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {
@@ -232,7 +220,7 @@ async function readArticle(article_id) {
       });
     }));
   }
-  card.append(actions, later);
+  card.append(actions, passages(item), later);
   for (const link of item.relations) card.append(declaration(link));
   for (const note of item.historical_notes) card.append(historicalNote(note));
   if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, null, true)));

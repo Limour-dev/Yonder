@@ -2,6 +2,7 @@
 import {$, money, text} from './ui.js';
 import {api, full, member, socialButton, write} from './runtime.js';
 import {refreshAccount, view} from './account.js';
+import {doorway} from './explore.js';
 
 // Refresh balances and open signatures only after a definite receipt, including on retry.
 export function recordPromise(action, data, done) {
@@ -129,6 +130,7 @@ export function clauseCard(c, back, signed) {
   if (member === c.author) node.append(socialButton('修改', () => compose(back, c)), socialButton('删除', () => {
     if (confirm('删除这份公开表格？已有签名和副本不受影响。')) return write('delete-clause', edition(c), back);
   }));
+  node.append(doorway('探索条款', 'H', c.clause_id));
   return node;
 }
 

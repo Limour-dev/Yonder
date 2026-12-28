@@ -4,6 +4,9 @@ import {view, renderAccount, invitation} from './account.js';
 import {transfer} from './cards.js';
 import {disclosure, related} from './related.js';
 import {showUnread, chatLine} from './chat.js';
+import {doorway} from './explore.js';
+import {nearby} from './presence.js';
+import {revisionInbox} from './revisions.js';
 
 import {clauseCard, compose, editIssue, offer, outcome, recordPromise, review} from './declarations.js';
 
@@ -19,9 +22,12 @@ export let listing;
 
 export function renderLobby(snapshot) {
   renderAccount(snapshot, snapshot.wallet);
+  const hall = $('square').querySelector('.hallHead');
+  if (!hall.querySelector('.nearby')) hall.append(nearby({guild_id: snapshot.guild_id}, '公会大厅'));
   paint('issues', snapshot.issues);
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
+  revisionInbox(snapshot.chat.revision_unread);
   $('chatter').replaceChildren(...lines.map(item => chatLine(item)));
   if (!lines.length) $('chatter').append(text('p', '暂无公屏摘录。来打个招呼吧。'));
 }
@@ -67,6 +73,7 @@ function promiseCard(p, back, linked) {
         return recordPromise('withdraw-promise', {promise_id: p.promise_id}, back);
     }));
   }
+  card.append(doorway('探索承诺', 'V', p.promise_id));
   return card;
 }
 
@@ -140,6 +147,7 @@ async function showIssue(issue_id, space_id) {
   if (issue.author === member) box.append(socialButton(issue.closed_at ? '重新打开' : '关闭事项', () =>
     write(issue.closed_at ? 'reopen-issue' : 'close-issue', query, reload)));
   if (issue.author === member) box.append(socialButton('编辑事项', () => editIssue(issue, reload)));
+  box.append(doorway('探索事项', 'I', issue_id), nearby({issue_id}, issue.title));
   box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
   socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => {
     const statement = prompt('以自己的名义作出声明。公会见证原文，不产生付款。');
