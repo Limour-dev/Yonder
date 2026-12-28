@@ -86,12 +86,12 @@ if selected and 'resident' in selected:
     args = sys.argv[1:]
     if args[:1] == ['read']:
         args = args[1:]
-    if len(args) == 1 and re.fullmatch(r'⟬[NT][1-9][0-9]{0,18}⟭', args[0]):
+    if args and re.fullmatch(r'⟬(?:[NTW]|[CQ]0)[1-9][0-9]{0,18}⟭', args[0]):
         worker = scripts.parents[1] / 'habitat/scripts/run.py'
         entry = selected['resident'].parent / 'bin/habitat'
         if not worker.is_file() or not entry.is_file():
             sys.exit('本机来信和安排请用家里的 bin/habitat self read 加短码。')
-        os.execv(sys.executable, [sys.executable, '-I', '-B', worker, '--self-entry', entry, 'self', 'read', args[0]])
+        os.execv(sys.executable, [sys.executable, '-I', '-B', worker, '--self-entry', entry, *args])
 from scripts.guide import GuildParser
 from scripts.scene import render
 

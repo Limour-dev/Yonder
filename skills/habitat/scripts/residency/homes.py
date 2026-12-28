@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 import time
 
 from ..backends import MODES
-from . import clock, delivery, harness, settings, store
+from . import clock, delivery, harness, ledger, settings, store
 
 
 def commands(subs):
@@ -63,9 +63,9 @@ def self_command(entry, argv):
     if path != home / 'bin/habitat' or path.resolve(strict=True) != path:
         raise ValueError('use the original bin/habitat, not a link')
     settings.private(path.parent, directory=True)
-    if argv and argv[0].startswith('⟬') and argv[0].endswith('⟭'):
-        if argv[0][1:2] in ('T', 'N'):
-            return ['--home', str(home), 'self', 'read', *argv]
+    if not argv or argv == ['?'] or (argv[0].startswith('⟬') and argv[0].endswith('⟭')):
+        if not argv or argv == ['?'] or argv[0].startswith(('⟬C0', '⟬Q0', '⟬W', '⟬T', '⟬N')):
+            return ['--home', str(home), 'self', 'open', *argv]
         entry = home / 'bin/yonder'
         if not entry.is_file():
             raise ValueError('此原件需要家里的 Yonder。')
@@ -152,7 +152,7 @@ def visit(paths, args):
         if not acquired:
             raise ValueError('busy')
         with store.open_home(root, readonly=True) as db:
-            if store.get(db, 'plan', {}).get('quiet_until', 0) > time.time():
+            if max(store.get(db, 'plan', {}).get('quiet_until', 0), ledger.outlook(db).quiet) > time.time():
                 print('quiet')
                 return 1
         work = args.workspace if args.workspace is not None else destination.directory

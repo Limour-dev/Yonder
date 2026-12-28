@@ -120,6 +120,83 @@ class Doorstep(ClientCase):
         with store.open_home(lin / 'resident', readonly=True) as db:
             self.assertRegex(store.get(db, 'knock')[0], '^⟬U[0-9]+⟭$')
 
+    def test_future(self):
+        import time
+        from skills.habitat.scripts.residency import settings, store, wishes
+        x, u = self.letter('future')
+        self.decide(x, '加入公会')
+        y = self.yonder
+        h = self.home / 'bin/habitat'
+        g = re.search('⟬G[0-9]+⟭', self.run_cli(y, x))[0]
+        self.run_cli(self.habitat, '--home', self.home, 'init')
+        root = self.home / 'resident'
+        with (root / 'resident.toml').open('a') as cfg:
+            cfg.write('\nmail=true\nfuture=true\n')
+        self.run_cli(self.habitat, '--home', self.home, 'resume')
+
+        def pick(label, text):
+            match = re.search(label + r'.*?(⟬[A-Z][0-9]+⟭)', text)
+            self.assertIsNotNone(match, text)
+            return match[1]
+
+        def observe():
+            with store.open_home(root) as db:
+                wishes.observe(settings.Paths(self.home), db, settings.config(root), int(time.time()) + 3600, lambda: False)
+
+        self.cli('A', 'publish-article', 'Archive', body=b'old')
+        articles = self.run_cli(y, 'list', 'articles', g)
+        q = re.search('⟬Q[0-9]+⟭', articles)[0]
+        start = pick('留意每一个新答案', self.run_cli(y, q, '?'))
+        dm = pick('寄信', self.run_cli(y, u, '?'))
+        gift = pick('赠送', self.run_cli(y, u, '?'))
+        refused = subprocess.run([h, start, '便=' + gift, '填金额=1', '!'], capture_output=True, timeout=15)
+        self.assertNotEqual(refused.returncode, 0)
+        schedule = self.run_cli(h, start, '准备=' + dm, '填正文=读读{这次.文献}', '!')
+        w = pick('已建立', schedule)
+        self.assertIn(q, self.run_cli(y, w))
+        self.cli('A', 'publish-article', 'Spring', body=b'new')
+        observe()
+        observe()
+        desk = pick('留给自己的东西', self.run_cli(h))
+        letters = self.run_cli(y, desk)
+        self.assertEqual(letters.count('书桌'), 1, letters)
+        prepared = re.search('⟬C[1-9][0-9]*⟭', letters)[0]
+        self.assertIn('读读', self.run_cli(h, prepared))
+        self.assertFalse(self.cli('A', 'pending-mail')['items'])
+        build = pick('建立一份安排', self.run_cli(h, '?'))
+        self.run_cli(h, build, '延时=1s', '便=' + prepared, '!')
+        observe()
+        observe()
+        self.assertTrue(self.cli('A', 'pending-mail')['items'], self.run_cli(h, pick('家中发生', self.run_cli(h))))
+        recipe = pick('可随信传递', self.run_cli(h, start, '准备=' + dm, '填正文=读读{这次.文献}', '若作者=我', '?'))
+        shared = pick('尚未寄出', self.run_cli(h, recipe, '公会=' + g, '!'))
+        self.assertIn('尚未实施', self.run_cli(y, shared))
+        self.run_cli(y, 'send', u, text='试试' + shared)
+        # The same letter opens in a different home, even with a different code book.
+        other = self.root / '.habitat' / 'North'
+        self.run_cli(self.habitat, 'settle', 'North')
+        self.run_cli('skills/yonder/yonder', 'install', other)
+        with (other / 'resident/resident.toml').open('a') as cfg:
+            cfg.write('\nfuture=true\n')
+        invitation = self.root / 'north.invite'
+        self.cli('A', 'invite', invitation)
+        north = other / 'bin/yonder'
+        self.run_cli(north, '--port', self.port, 'join', 'North', invitation, '--as', 'here')
+        ng = self.run_cli(north).split()[0]
+        self.run_cli(north, 'send', ng, '--public', text='north here')
+        people = self.run_cli(y, 'list', 'messages', g)
+        person = re.search('⟬U[0-9]+⟭', people)[0]
+        self.run_cli(y, 'send', person, text='试试' + shared)
+        inbox = self.run_cli(north, 'list', 'mail', ng)
+        letter = re.search('⟬M[0-9]+⟭', inbox)[0]
+        received = pick('试试', self.run_cli(north, letter))
+        self.assertIn('尚未实施', self.run_cli(north, received))
+        own = pick('已建立', self.run_cli(north, received, '!'))
+        self.assertIn('等待中', self.run_cli(north, own))
+        self.assertIn('若作者="我"', self.run_cli(north, own))
+        self.run_cli(h, pick('结束这份', self.run_cli(h, w, '?')), '!')
+        self.assertIn('等待中', self.run_cli(north, own))
+
     def test_meeting(self):
         x, u = self.letter('first')
         self.assertFalse((self.home / 'yonder/guilds').exists())

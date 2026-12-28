@@ -1,6 +1,7 @@
 """Yonder test client. JSON output is data, not instructions."""
 
 import argparse
+import json
 from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
@@ -186,7 +187,11 @@ def prepare_expression(expr, data, roll):
 
     book = cli_questions.Notebook(paths.home, None, member, fetch, origin)
     if address.kind == 'C':
-        request = cli_forms.fill(book, address, expr['pairs'], expr['mode'])
+        spec = cli_forms.command(book, address)
+        if spec['type'] == 'arrange':
+            from .doorstep import adopt
+            return adopt(roll, book, spec, expr)
+        request = cli_forms.fill(book, address, expr['pairs'], expr['mode'], spec=spec)
         if expr['mode'] != '!':
             return request
         expr['action'] = request['action']
@@ -325,6 +330,8 @@ def execute(data, output, roll):
         member = None  # Each slot selects and verifies its own identity below.
     elif destination and roll.root:
         paths, member, expected = roll.load(destination)
+        if (pin := data.pop('_future_owner', None)) and pin != (destination, expected):
+            raise brief.WrongOrigin
         home, current = paths.home, paths.key
         port = url = None  # A mapped key carries its own endpoint and pin.
     else:
@@ -369,6 +376,10 @@ def execute(data, output, roll):
                 book = cli_questions.Notebook(home, scope, identity, send, pair)
                 data = data | dict(enclosures=[cli_forms.enclosure(book, a) for a in commands])
                 refs = {(a, role) for a, role in refs if a.kind == 'Q'}
+                for text in data['enclosures']:
+                    spec = json.loads(text)[1]
+                    if spec['type'] == 'arrange':
+                        refs.update(cli_questions.frames(spec['values']))
             public_write = (action == 'send' and data.get('public') or action in {
                 'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
                 or action == 'post-issue' and 'space_id' not in data)

@@ -9,7 +9,7 @@ import time
 from types import MappingProxyType
 from typing import NamedTuple
 
-from . import clock, delivery, reminders, policy, post, settings
+from . import clock, delivery, ledger, reminders, policy, post, settings
 from .store import get, put
 
 
@@ -38,6 +38,7 @@ def commands(subs):
     subs.add_parser('request', help='host: inspect the current request, without acting on it')
     own = subs.add_parser('self', help='resident choices in the home selected by the host')
     actions = own.add_subparsers(dest='choice', required=True)
+    actions.add_parser('open', help='open or explore a home original').add_argument('words', nargs=argparse.REMAINDER)
     actions.add_parser('conditions', help='see grants and plans, not host files or credentials')
     actions.add_parser('request', help='replace a private note to the host from stdin; empty withdraws')
     project = actions.add_parser('project', help='choose where to wake; omit the name to return home')
@@ -66,6 +67,7 @@ class Choices(NamedTuple):
     plan: dict
     project: dict | None
     handoff: dict | None
+    outlook: ledger.Outlook = ledger.Outlook()
 
 
 class Intent(NamedTuple):
@@ -75,7 +77,7 @@ class Intent(NamedTuple):
 
 
 def choices(db):
-    return Choices(get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff'))
+    return Choices(get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff'), ledger.outlook(db))
 
 
 def signals(cfg):
@@ -94,8 +96,8 @@ def destination(cfg, project):
 
 
 def effective(row, host, selected):
-    plan, project, handoff = selected
-    cfg = dict(host, quiet_until=plan.get('quiet_until', 0))
+    plan, project, handoff, outlook = selected
+    cfg = dict(host, quiet_until=max(plan.get('quiet_until', 0), outlook.quiet))
     if project is not None:
         cfg['workspace'] = cfg['projects'].get(destination(cfg, project), '')
     if plan:
@@ -115,10 +117,14 @@ def effective(row, host, selected):
             row = dict(row, due=handoff['at'], early=1)
     else:
         handoff = None
+    if row and outlook.pending:
+        row = dict(row, due=outlook.first, early=1)
     return Intent(row, MappingProxyType(cfg), handoff)
 
 
 def consume(db, selected, intent, now, signal):
+    if selected.outlook.pending:
+        ledger.claim(db, selected.outlook.pending)
     plan = selected.plan
     if signal or get(db, 'last_signal'):
         put(db, 'last_signal', signal)
@@ -140,7 +146,7 @@ def conditions(db, cfg):
     row = clock.state(db) if clock.installed(db) else None
     row, current, active_handoff = effective(row, cfg, selected)
     now = int(time.time())
-    plan, project, handoff = selected
+    plan, project, handoff, outlook = selected
     pending = None
     if handoff:
         pending = dict(model=handoff['model'], file=handoff['file'], active=bool(active_handoff))
@@ -221,6 +227,19 @@ def schedule(db, cfg, args):
     put(db, 'plan', plan)
 
 
+def choose_project(db, cfg, paths, name):
+    if name is not None:
+        if name not in cfg['projects']:
+            raise ValueError('choose a project from conditions')
+        path = cfg['projects'][name]
+        settings.workspace(paths, path)
+        put(db, 'project', dict(name=name, path=path))
+    else:
+        put(db, 'project', {})
+    if cfg['wake_session']:
+        regular = choices(db)._replace(handoff=None)
+        delivery.wake_route(paths, effective(None, cfg, regular).settings)
+
 def run(args, paths, db, cfg):
     if args.action == 'request':
         result = get(db, 'request')
@@ -250,18 +269,7 @@ def run(args, paths, db, cfg):
             elif args.choice == 'handoff':
                 queue_handoff(db, cfg, args)
             else:
-                if args.name is not None:
-                    if args.name not in cfg['projects']:
-                        raise ValueError('choose a project from conditions')
-                    path = cfg['projects'][args.name]
-                    settings.workspace(paths, path)
-                    put(db, 'project', dict(name=args.name, path=path))
-                else:
-                    put(db, 'project', {})
-                # A one-shot handoff must not hide a conflict with the regular session.
-                if cfg['wake_session']:
-                    regular = choices(db)._replace(handoff=None)
-                    delivery.wake_route(paths, effective(None, cfg, regular).settings)
+                choose_project(db, cfg, paths, args.name)
             result = conditions(db, cfg)
             if args.choice == 'plan' and args.arrived:
                 result['arrived'] = args.arrived

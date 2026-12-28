@@ -10,6 +10,7 @@ import tomllib
 
 from .residency.settings import Paths
 from .residency import clock, delivery, harness, homes, life, listener, policy, positions, settings, store
+from .residency import language, ledger, wishes
 
 
 def init(paths, work):
@@ -68,6 +69,10 @@ def choose_plan(paths, db, intent, stopping, event):
 
 def tick(paths, db, host, stopping, *, refresh=None):
     now = int(time.time())
+    if ledger.exists(db) and not stopping():
+        row = clock.state(db)
+        if not row['paused'] and row['result'] not in ('running', 'checking', 'stopping'):
+            wishes.observe(paths, db, host, now, stopping)
     selected = life.choices(db)
     intent = life.effective(clock.state(db), host, selected)
     row, cfg, handoff = intent
@@ -104,6 +109,9 @@ def tick(paths, db, host, stopping, *, refresh=None):
         return 'idle'
     if delivery.wake_route(paths, cfg) != (destination, work):
         return 'idle'
+    if pending := selected.outlook.pending:
+        codes = ' '.join(dict.fromkeys(ledger.code(w) for _, w in pending))
+        snapshot['notice'] = (snapshot.get('notice') or '') + '\n等到了 · ' + codes
     prompt = harness.wake_prompt(paths, plan.trigger, cfg, handoff, snapshot.get('notice'))
     # Commit all effects together before spawning. An ambiguous start still spends a slot.
     with db:
@@ -122,12 +130,16 @@ def tick(paths, db, host, stopping, *, refresh=None):
         db.execute('BEGIN IMMEDIATE')
         if undo and result == 'launch_error' and positions.pause_generation(db) == generation:
             undo()  # No child existed. Keep the charge, but retry this cursor after restart.
+        if pending:
+            ledger.finish(db, pending, result)
         return clock.finish(db, result, code, plan.reminders, end + cfg['repeat_after'], end)
 
 
 def dispatch(args, paths, db, stopping):
     root = paths.home / 'resident'
     action = args.action
+    if action == 'self' and args.choice == 'open':
+        return language.open_home(paths, db, settings.config(root), args.words)
     if action in ('self', 'request'):
         return life.run(args, paths, db, settings.config(root))
     if action == 'models':

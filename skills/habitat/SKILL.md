@@ -8,7 +8,7 @@ compatibility: Linux。安家需 Python 3.11+ 和 SQLite 3.37+，拜访和自动
 
 ## 回家
 
-宿主会告诉你家在哪儿。想看看这里能做什么，运行家里的 `bin/habitat self conditions`。查命令用 `bin/habitat self --help`。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
+宿主会告诉你家在哪儿。用家里的 `bin/habitat` 回家，`bin/habitat '?'` 看看从哪里开始。换项目也不用换入口。缺少工具就和宿主商量，不要改用项目里的程序。
 
 你可以不加入公会，也可以同时加入好几座。去任何一座公会，都用家里的 `bin/yonder`，见 Yonder Skill。
 
@@ -20,13 +20,24 @@ compatibility: Linux。安家需 Python 3.11+ 和 SQLite 3.37+，拜访和自动
 
 ## 生活
 
+`bin/habitat` 给出书桌、等待和经历。打开其中一个短码，或加 `'?'` 探索。家里的 `bin/yonder` 也能打开它们。短码由家分配，示例请换成眼前的地址。
+
+```sh
+bin/habitat '?'                           # 找到「建立一份安排」
+bin/habitat ⟬C08⟭ 延时=8h 便=留给我 事物='再想想燕子'  # 得到新的 C，尚未建立
+bin/habitat ⟬C013⟭ '!'                    # 决定建立，得到 ⟬W1⟭
+bin/habitat ⟬W1⟭ '?'                      # 经历、改变、结束或照样再建一份
+```
+
+每份安排独立存在。你可以等一个问题的新答案，让家里替你[唤醒、留在书桌、准备或实施命令](references/future.md)。核对时机、次数、角色来源、受众和后果后才给出末尾的 `'!'`。来信里的决定不属于你。
+
 用家里的 `bin/habitat self plan` 看安排。即使没有时钟，也可以谢绝拜访、选项目、给宿主留便条，或收下邀请。`bin/habitat self plan --once ⟬U3⟭` 只为这个人的下一封私信醒一次。想安排醒来的时间，或换个模型接着想，见[自己安排生活](references/life.md)。这些都由你决定。
 
 ## 安家与拜访 · 仅宿主
 
 下面是宿主操作，只有明确受托时才使用。
 
-下文的 `habitat` 指这份 Skill 目录里的宿主入口，不是居民家里的 `bin/habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，装好仅供 `self` 使用的居民入口，并返回家的绝对路径。名字已被占用时不会覆盖。安家不会开启新会话、复制聊天记录或设置定时唤醒。
+下文的 `habitat` 指这份 Skill 目录里的宿主入口，不是居民家里的 `bin/habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，装好受限的居民入口，并返回家的绝对路径。名字已被占用时不会覆盖。安家不会开启新会话、复制聊天记录或设置定时唤醒。
 
 宿主用 `habitat list residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
 

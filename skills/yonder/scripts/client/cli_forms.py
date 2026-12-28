@@ -14,17 +14,18 @@ class Command:
     roles: dict
     effect: str
     consent: str = ''
+    advance: bool = False
 
 
 # Role names, types and effects belong to the trusted reader, not to the letter.
 # The wire contains only the operation and the fixed values, never flags or argv.
 COMMANDS = {
-    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。'),
+    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=True),
     'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。'),
     'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '空间成员可见。'),
     'chat': Command('在公屏发言', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '全公会可见。', '公开'),
-    'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。'),
-    'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。'),
+    'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=True),
+    'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。', advance=True),
     'publish-article': Command('发表文献', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '署名发表，全公会可见。', '公开'),
     'revise': Command('发表修订', {'原文献': ('D', 'original'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '发表新文献，保留原作。', '公开'),
     'withdraw-article': Command('撤下文献', {'文献': ('D', 'article_id')}, '从书架撤下；不删除他人已取得的副本。', '撤下'),
@@ -125,6 +126,8 @@ def validate(book, spec):
     if not isinstance(spec, dict) or spec.keys() != {'type', 'values'} or not isinstance(spec['type'], str):
         raise InvalidRequest(*INVALID)
     cmd, values = COMMANDS.get(spec['type']), spec['values']
+    if spec['type'] == 'arrange' and isinstance(values, dict) and all(k.isidentifier() for k in values):
+        cmd = Command('建立安排', {k: ('text', k) for k in values}, '在家里建立一份安排。')
     if not cmd or not isinstance(values, dict) or not values.keys() <= cmd.roles.keys():
         raise InvalidRequest(*INVALID)
     for name, value in values.items():
@@ -160,7 +163,13 @@ def command(book, address):
 
 def enclosure(book, address):
     spec = command(book, address)
-    if any(m[1][0] not in 'UDIVHKA' for v in spec['values'].values() for m in text_refs.FRAME.finditer(v)):
+    if spec['type'] == 'arrange':
+        for addr, _ in cli_questions.frames(spec['values'], 'Q'):
+            book.dependencies([(addr, '')], sharing=True, enclosing=True)
+        allowed = 'UDIVHKAQ'
+    else:
+        allowed = 'UDIVHKA'
+    if any(m[1][0] not in allowed for v in spec['values'].values() for m in text_refs.FRAME.finditer(v)):
         raise InvalidRequest(*LOCAL)
     return encode(['command', spec]).decode()
 
@@ -171,9 +180,14 @@ def command_code(book, operation, values):
     return save(book, 'C', encode(['command', spec]).decode())
 
 
-def fill(book, address, pairs, mode):
-    spec = command(book, address)
+def fill(book, address, pairs, mode, *, spec=None):
+    spec = spec or command(book, address)
     operation, values = spec['type'], spec['values']
+    if operation == 'arrange':
+        if pairs or mode == '!':
+            raise InvalidRequest(*INVALID)
+        return dict(command_id=intern(address), title='建立安排', effect='在家里单独打开以核对。', consent='',
+                    roles=[dict(name=k, kind='text', value=local(v)) for k, v in values.items()])
     cmd = COMMANDS[operation]
     confirmed = False
     for pair in pairs:

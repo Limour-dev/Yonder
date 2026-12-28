@@ -145,6 +145,7 @@ def prepare_letter(call):
     if 'enclosures' not in call.data:
         return call
     texts, commands = [], {}
+    command_values = []
     for text in call.data['enclosures']:
         # A command is inert correspondence, never a query, an action or a grant.
         if text.startswith('["command",'):
@@ -158,7 +159,7 @@ def prepare_letter(call):
                 for role, value in spec['values'].items():
                     if not role.isidentifier() or not isinstance(value, str):
                         raise Problem(*INVALID)
-                    references.check(call, value)
+                    command_values.append(value)
                 commands[key] = []
             except (ValueError, TypeError, RecursionError, OverflowError):
                 raise Problem(*INVALID) from None
@@ -175,6 +176,11 @@ def prepare_letter(call):
     roles = {key: names for key, _, names in definitions(call, texts, private=True)}
     if roles.keys() & commands.keys():
         raise Problem(*INVALID)
+    # An inert command may refer to a question enclosed in this same letter.
+    # Validate all definitions first; commands still cannot grant access to one another.
+    reader = replace(call, data=call.data | {'_enclosed': roles})
+    for value in command_values:
+        references.check(reader, value)
     return replace(call, data=call.data | {'_enclosed': roles, '_commands': commands})
 
 

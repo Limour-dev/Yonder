@@ -488,9 +488,13 @@ def habitat(roll):
 
 
 def arrangements(roll, addr):
-    if addr.kind not in 'URM' or not habitat(roll):
+    import subprocess
+    if addr.kind not in 'QURM' or not (cmd := habitat(roll)):
         return []
-    paths = []
+    result = subprocess.run([*cmd, 'open', code(addr), '?'], stdin=subprocess.DEVNULL, capture_output=True)
+    paths = [] if result.returncode else json.loads(result.stdout)
+    if addr.kind == 'Q':
+        return paths
     for action, title in ARRANGEMENTS.items():
         if action == 'knock' and addr.kind != 'U':
             continue
@@ -532,3 +536,32 @@ def local_action(roll, data):
     if notice := json.loads(result.stdout).get('arrived', {}).get(code(addr)):
         return page(f'{code(addr)} 已经有回音了。{notice}')
     return page(f'已安排 · {title} · {code(addr)}')
+
+
+def adopt(roll, book, spec, expr):
+    """Translate inert, typed correspondence. Punctuation comes only from the reader."""
+    import subprocess
+    from . import cli_forms
+    if not roll.root or not (cmd := habitat(roll)):
+        raise StateConflict('建立安排需要家里的 Habitat。')
+    values = {k: cli_forms.local(v) for k, v in spec['values'].items()}
+    for k, v in values.items():
+        if not k.isidentifier() or '⟬⟬' in v or '⟭⟭' in v:
+            raise StateConflict('请核对安排的角色和地址。')
+    if '动作' in values:
+        operation = values.pop('动作')
+        effect = values.pop('方式', '')
+        if operation not in cli_forms.COMMANDS or effect not in ('便', '准备') or {'便', '准备'} & values.keys():
+            raise StateConflict('无法核对安排的后果。')
+        fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
+        values[effect] = cli_forms.command_code(book, operation, fixed)
+    for pair in expr['pairs']:
+        name, _, value = pair.partition('=')
+        values[name] = value
+    args = [*cmd, 'open', '建立', *(k + '=' + v for k, v in values.items())]
+    if expr['mode']:
+        args.append(expr['mode'])
+    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True)
+    if result.returncode:
+        raise StateConflict(result.stderr.decode().strip())
+    return dict(subject=expr['ref'], help=result.stdout.decode().strip(), paths=[])

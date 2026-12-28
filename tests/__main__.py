@@ -25,6 +25,8 @@ GENERATED = 'tests.integration.test_openapi.Contract'
 # the launching test, not its dependents (e.g. other users of ResidentCase).
 LAUNCHERS = {
     **{f'{SCRIPTS}/cq/{name}': {f'{SCRIPTS}/client/cq_native.py'} for name in ('cq.c', 'cq.h', 'Makefile')},
+    **{f'{SCRIPTS}/{name}': {'tests/skills/habitat/test_doorstep.py'}
+       for name in ('future.py', 'host.py', 'client/doorstep.py', 'client/cli_forms.py', 'client/__main__.py')},
     f'{SCRIPTS}/run.py': {'tests/skills/habitat/test_resident.py', 'tests/skills/yonder/test_wait_client.py',
                           'tests/skills/yonder/test_cli_writes.py', 'tests/skills/yonder/test_entry.py'},
     **{f'bridge/{name}': {'tests/bridge/test_calculator.py'} for name in (

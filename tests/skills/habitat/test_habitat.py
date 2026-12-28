@@ -59,6 +59,154 @@ class Habitat(unittest.TestCase):
             cfg.write(grants)
         return home
 
+    def test_home_language(self):
+        import re
+        home = self.settle('spring')
+        self.cli('self', 'plan', '--sleep')
+
+        def open_home(*args, success=True):
+            result = subprocess.run([home / 'bin/habitat', *args], cwd=self.project, env=self.env,
+                                    text=True, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode == 0, success, result.stderr)
+            return result.stdout
+
+        def pick(label, text):
+            return re.search(label + r'.*?(⟬[A-Z][0-9]+⟭)', text)[1]
+
+        desk = pick('留给自己的东西', open_home())
+        create = pick('建立一份安排', open_home('?'))
+        pending = pick('仍在等待', open_home())
+        form = pick('', open_home(create, '延时=2d', '事物=燕子', '便=留给我'))
+        self.assertNotIn('燕子', open_home(pending))
+        first, second = [pick('已建立', open_home(form, '!')) for _ in range(2)]
+        self.assertNotEqual(first, second)
+        change = pick('改变这份', open_home(first, '?'))
+        stale = pick('结束这份', open_home(first, '?'))
+        self.assertIn(first, open_home(change, '延时=1s', '!'))
+        open_home(stale, '!', success=False)
+        open_home(second, '!', success=False)
+        open_home(create, '延时=1s', '每隔=2d', '!', success=False)
+        open_home(create, '时间=明天', '!', success=False)
+        stop = pick('结束这份', open_home(second, '?'))
+        open_home(stop, '!')
+        self.assertIn('已结束', open_home(second))
+        time.sleep(1)
+        self.cli('tick')
+        self.assertNotIn('燕子', open_home(desk))
+        self.cli('resume')
+        self.assertEqual(self.cli('tick'), b'idle')
+        self.cli('tick')
+        self.assertEqual(open_home(desk).count('燕子'), 1)
+        self.assertNotIn(first, open_home(pending))
+        self.assertIn('已改变', open_home(pick('它的经历', open_home(first, '?'))))
+        replay = pick('按现存答案试问', open_home(form, '?'))
+        self.assertIn('可核对 1 条', open_home(replay, '据=' + first))
+        self.assertEqual(open_home(desk).count('燕子'), 1)
+
+    def test_waiting_is_not_authority_to_wake(self):
+        from skills.habitat.scripts.residency import ledger, life, settings, store, wishes
+        home = self.settle('autumn')
+        self.cli('self', 'plan', '--sleep')
+        self.cli('resume')
+        now = int(time.time())
+        root = home / 'resident'
+        cfg = settings.config(root)
+        paths = settings.Paths(home)
+        with store.open_home(root) as db:
+            for form in ({'延时': '1s'}, {'延时': '2s'}, {'勿扰至': str(now + 1000)}):
+                with db:
+                    wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                     wishes.prepare(paths, db, cfg, form, now), now)
+            wishes.observe(paths, db, cfg, now + 10, lambda: False)
+            self.assertEqual(len(ledger.outlook(db).pending), 2)
+            self.assertEqual(self.cli('tick'), b'idle')
+            self.assertEqual(life.conditions(db, cfg)['used_today'], 0)
+            self.assertEqual(len(ledger.outlook(db).pending), 2)
+
+    def test_last_swallow_is_known_only_after_year_end(self):
+        from skills.habitat.scripts.residency import moments
+        form = dict(年末='+08:00', 取='⟬Q1⟭', 最晚='时间')
+        samples = {'取': dict(token='owner', rows=[dict(时间=date + 'T20:00+08:00')
+                                                for date in ('2030-10-03', '2031-01-01', '2030-09-27')])}
+        state = moments.start(form, 1900000000, samples)
+        end = state['due']
+        self.assertEqual(moments.instant(end), '2030-12-31T16:00:00+00:00')
+        self.assertEqual(moments.advance(form, state, end-1, samples), ([], False))
+        self.assertEqual(moments.advance(form, state, end, samples), ([samples['取']['rows'][0]], False))
+        self.assertEqual(moments.instant(state['due']), '2031-12-31T16:00:00+00:00')
+
+    def test_wishes_can_establish_and_end_others(self):
+        from skills.habitat.scripts.residency import ledger, settings, store, wishes
+        root = self.settle('winter') / 'resident'
+        self.cli('resume')
+        cfg = settings.config(root)
+        paths = settings.Paths(self.home)
+        now = int(time.time())
+        with store.open_home(root) as db:
+            def establish(form):
+                command = wishes.address(root, 'C0', '建立', form)
+                state = wishes.prepare(paths, db, cfg, form, now)
+                with db:
+                    return wishes.establish(db, command, form, state, now)
+
+            child = wishes.address(root, 'C0', '建立', dict(延时='1s', 便='留给我'))
+            first = establish(dict(延时='1s', 便=child, 填事物='来自{这次.时间}'))
+            last = establish(dict(延时='5h'))
+            stop = wishes.address(root, 'C0', '结束', target=[last, 1])
+            establish(dict(延时='1s', 便=stop))
+            wishes.observe(paths, db, cfg, now + 1, lambda: False)
+            self.assertFalse(ledger.get(db, first)['active'])
+            self.assertFalse(ledger.get(db, last)['active'])
+            self.assertEqual(db.execute('SELECT sum(active) FROM wishes').fetchone()[0], 1)
+            wishes.observe(paths, db, cfg, now + 2, lambda: False)
+            self.assertTrue(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0].startswith('来自'))
+
+    def test_lost_reply_is_not_a_new_decision(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('island', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        cfg, paths = settings.config(root), settings.Paths(self.home)
+        now = int(time.time())
+        form = dict(延时='1s', 便='⟬C9⟭')
+        with store.open_home(root) as db:
+            with patch.object(wishes.harness, 'query', return_value=dict(token='member')):
+                with db:
+                    wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                     wishes.prepare(paths, db, cfg, form, now), now)
+            with patch.object(wishes.harness, 'query', side_effect=OSError) as post:
+                for tick in (1, 2, 3):
+                    wishes.observe(paths, db, cfg, now + tick, lambda: False)
+                post.assert_called_once()
+                key = post.call_args.kwargs['key']
+            self.assertEqual(db.execute("SELECT detail FROM moments WHERE result='结果不明'").fetchone()[0], key)
+
+    def test_answer_identity_and_no_negative_inference_offline(self):
+        from skills.habitat.scripts.residency import moments, settings, store, wishes
+        home = self.settle('lake', '\nfuture=true\n')
+        self.cli('resume')
+        root = home / 'resident'
+        cfg = settings.config(root)
+        paths = settings.Paths(home)
+        now = int(time.time())
+        form = {'当': '⟬Q3⟭', '时机': '仍无', '期限': '7d', '便': '留给我', '事物': '无回音'}
+        empty = dict(token='owner', rows=[], roles=['作者', '文献'])
+        with store.open_home(root) as db:
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                 moments.start(form, now, {'当': empty}), now)
+            with patch.object(wishes.harness, 'query', side_effect=ValueError):
+                wishes.observe(paths, db, cfg, now + 700000, lambda: False)
+            self.assertEqual(db.execute('SELECT active,error FROM wishes').fetchone()[:], (1, '暂时无法核对'))
+            with patch.object(wishes.harness, 'query', return_value=empty):
+                wishes.observe(paths, db, cfg, now + 700001, lambda: False)
+            self.assertEqual(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0], '无回音')
+        form = dict(当='⟬Q3⟭', 时机='每次', 按='作者')
+        state = moments.start(form, now, {'当': empty})
+        rows = [dict(作者='甲', 文献='春'), dict(作者='甲', 文献='夏'), dict(作者='乙', 文献='秋')]
+        page = {'当': dict(empty, rows=rows)}
+        self.assertEqual(moments.advance(form, state, now, page), ([rows[0], rows[2]], False))
+        self.assertEqual(moments.advance(form, state, now, page), ([], False))
+
     def test_installed_backend_contract(self):
         # A non-HTTP backend in the test Skill copy knows neither the worker
         # protocol nor how a greeting or receipt is assembled.
