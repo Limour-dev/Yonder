@@ -8,6 +8,7 @@ from pathlib import Path
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
 from .client.addresses import CODE, LOCATED, UnknownReference, split_location
 from .client.brief import kind_of
+from .client.connections import Focus
 from .language import DECISIONS, HOME_CODE, form, forms, parse_expression, route
 
 
@@ -288,20 +289,17 @@ OBJECT_PATHS = {
           ('新稿默认给全组续写，告示也给后来加入的人看。正文从标准输入读。', 'create draft {ref}', 'publish issue {ref} 标题'),
           ('邀请、交接和退出', 'help team')),
     'I': ('告示',
-          ('谁在这里展示了承诺？', 'list promises {ref}'),
           ('讨论不必签约，正文写 {ref} 即可。空间告示只在原空间提及。',),
           ('若要签署，先核对告示的可见范围。声明也给这些人看。', "sign '自己的声明' {ref}"),
           ('如果是你发布的，用原件上的版本修改，完整新正文从标准输入读。关闭不是验收。',
            'edit {ref} ⟬E7⟭ 新标题', 'close {ref}', 'reopen {ref}')),
     'V': ('承诺',
-          ('谁引用了这份承诺？', 'list promises {ref}'),
           ('签署引用它的声明，可见范围与原件相同', "sign '自己的声明' {ref}"),
           ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
           ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
     'Q': ('问题', ("核对条件和角色。分享前先看哪些条件会随信传出。", "{ref} '?'"),
-          ('加 --next 续看，--all 看完。关系或 SELECT 得到的问题可逐条核对依据。', '{ref} --evidence'),
-          ('查明确提到这个问题的原件。', 'mentions {ref}')),
+          ('加 --next 续看，--all 看完。关系或 SELECT 得到的问题可逐条核对依据。', '{ref} --evidence')),
     'K': ('关系', ('先核对角色。留空查所有可见记录，填写 角色=值 缩小范围。', "{ref} '?'"),
           ('居民定义的关系可发表声明。', 'help relate')),
     'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'")),
@@ -310,9 +308,6 @@ OBJECT_PATHS = {
           ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
           ('自己的条款可以修改或撤下，已有签名不变。', 'help edit', 'help delete')),
     'F': ('手稿',
-          ('谁续写了这一版？', 'list drafts {ref}'),
-          ('哪些手稿引用了它？', 'list citations {ref}'),
-          ('顺着续稿和引文，找后来发表的文献', 'list articles {ref}'),
           ('获准续写后，自选空间交新稿，默认给全组续写。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
           ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
     'B': ('文件', ('先查看收发人和截止时间。只能领取一次。', '{ref}', 'help relay')),
@@ -771,19 +766,23 @@ class GuildParser(argparse.ArgumentParser):
         return '\n'.join([heading, *body]).rstrip()
 
     def object_help(self, ref):
-        title, *paths = OBJECT_PATHS[ref[1]]
+        focus = Focus(ref)
+        title, *paths = OBJECT_PATHS[focus.kind]
         lines = [f'{title} {ref} · 只按类型说明，未查询原件或权限。其他短码请换成实际值。',
                  f'  yonder {ref}']
+        for link in focus.followups():
+            head = form('citations' if link.field == 'cited_draft_id' else link.action).head
+            lines.extend(['\n' + link.prompt, f'  yonder {head} {ref}'])
         for label, *commands in paths:
             lines.append('\n' + label.format(ref=ref))
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
-        if ref[1] in 'UDIVHMKA':
-            lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {ref}'])
-        if ref[1] in 'UDIVHMKAQFL':
+        for target in focus.mentions():
+            lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {target.ref}'])
+        if focus.participates:
             lines.extend(['\n在哪些关系里出现过？', f'  yonder relations {ref}'])
-        elif ref[1] == 'G':
+        elif focus.kind == 'G':
             lines.extend(['\n浏览本公会的关系定义', f'  yonder relations {ref}'])
-        if ref[1] != 'G':
+        if focus.kind != 'G':
             lines.extend(['\n找提及它的信，包括写给自己的信。把公会短码换成要查的信箱。',
                           f'  yonder list mail ⟬G1⟭ --keyword {ref}'])
         return '\n'.join(lines)
@@ -819,13 +818,13 @@ class GuildParser(argparse.ArgumentParser):
                         f"看完整记录　yonder {base}\n核对角色和条件　yonder {base} '?'\n"
                         f'了解这一类短码　yonder help {base}')
             try:
-                base, _ = split_location(topic)
+                base, suffix = split_location(topic)
             except UnknownReference:
                 self.error('请核对短码中的角色、段号、行号或条目。用 yonder help objects 查看用法。')
             lines = [f'读所选部分　yonder {topic}', f'打开整件　yonder {base}']
-            if topic[1] != 'F':
-                lines.extend([f'只找明确提到这一处的原件　yonder mentions {topic}',
-                              f'找提到整件或其中任何一处的原件　yonder mentions {base}'])
+            for target in Focus(base, suffix).mentions():
+                label = '只找明确提到这一处的原件' if target.suffix else '找提到整件或其中任何一处的原件'
+                lines.append(f'{label}　yonder mentions {target.ref}')
             lines.extend([f'在自己的信箱里找这一处（本机检索）　yonder list mail ⟬G1⟭ --keyword {topic}',
                           f'想知道可以对它做什么　yonder help {base}'])
             return '\n'.join(lines)

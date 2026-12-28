@@ -536,6 +536,7 @@ QUESTION_TITLES = {
 FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
     'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
+    'parent_draft_id': '续写自', 'cited_draft_id': '引用了', 'draft_id': '追溯到手稿',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }
 

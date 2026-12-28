@@ -12,7 +12,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, cli_questions, guilds, letters, text_refs, turns
+from . import cli_forms, cli_questions, explore, guilds, letters, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import COMMAND_WRITES, digest, encode
@@ -175,7 +175,7 @@ def prepare_expression(expr, data, roll):
             paths, member, expected = roll.load(origin)
         except guilds.MissingMembership:
             if expr['mode'] == '?' and not expr['pairs'] and not expr.get('place'):
-                return cli_forms.distant(address, suffix)
+                return explore.distant(address, suffix)
             raise
     else:
         paths = MemberPaths.select(data.get('home'), data.get('member_file'))
@@ -216,7 +216,7 @@ def prepare_expression(expr, data, roll):
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
-        result = cli_forms.explore(book, address, suffix)
+        result = explore.nearby(book, address, suffix)
         if roll.root and not suffix:
             from .doorstep import arrangements
             result['paths'].extend(arrangements(roll, address))

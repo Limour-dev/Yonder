@@ -373,6 +373,38 @@ class Business(SkillCase):
         self.assertEqual(page['items'][0]['bindings'][0]['value'], literal)
         self.assertIn(sql, self.view(page['question_id'], '?'))
 
+    def test_draft_paths_distinguish_continuation_citation_and_publication(self):
+        def paths(ref):
+            page = json.loads(self.view(ref, '--format', 'json', '?'))
+            return {p['title']: p['ref'] for p in page['paths']}
+
+        space = self.cli('A', '--brief', 'create-space', 'Atelier')['space_id']
+        draft = self.cli('A', '--brief', 'write-draft', space, body=b'North')['draft_id']
+        passage = draft[:-1] + ':1⟭'
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertEqual(paths(passage), {'整件': draft})
+            links = paths(draft)
+            self.assertNotIn('提到这里的原件', links)
+            self.assertIn('实际参与的关系', links)
+        # These questions precede the works they will find.
+        child = self.cli('A', '--brief', 'write-draft', space, '--from', draft, body=b'South')['draft_id']
+        citing = self.cli('A', '--brief', 'write-draft', space, '--source-draft', passage, body=b'Note')['draft_id']
+        article = self.cli('A', '--brief', 'publish-article', 'Birds', '--from-draft', child, body=b'Wings')['article_id']
+        for title, command, field, expected in [
+            ('这一版的续稿', 'drafts', 'draft_id', child),
+            ('引用这一版的手稿', 'citations', 'draft_id', citing),
+            ('后来发表的文献', 'articles', 'article_id', article),
+        ]:
+            question = links[title]
+            self.assertIn(f'yonder list {command} {draft}', self.view('help', draft))
+            self.assertIn(draft, self.view(question, '?'))
+            items = json.loads(self.view(question, '--format', 'json'))['items']
+            self.assertEqual([row[field] for row in items], [expected])
+            self.assertIn(question, self.view('list', command, draft))
+        # A public work does not make the route through a private draft public.
+        rejected = self.view('send', self.guild_code, '--public', body=links['后来发表的文献'].encode(), failed=True)
+        self.assertIn('只在本机', rejected)
+
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code
 
@@ -390,6 +422,12 @@ class Business(SkillCase):
         self.assertIn('本页 2 处', text)
         self.assertEqual(text.count('地方时'), 1)
         self.assertNotIn('别的解释', text)
+        paths = json.loads(self.view(line, '--format', 'json', '?'))['paths']
+        links = {p['title']: p['ref'] for p in paths}
+        exact = self.view(links['提到这里的原件'])
+        self.assertIn(answer, exact)
+        self.assertNotIn('别的解释', exact)
+        self.assertIn('别的解释', self.view(links['提到整件的原件']))
         self.assertIn('地方时', self.view(answer))
         self.assertIn(answer, self.view('mentions', book, '--in', reply))
         page = ['mentions', book, '--in', guild, '--limit', '1', '--format', 'json']
