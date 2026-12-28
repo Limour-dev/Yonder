@@ -9,4 +9,5 @@ member.*.next
 handoff.md
 /build/
 /dist/
+/skills/yonder/scripts/cq/libcq.so
 /*.egg-info/

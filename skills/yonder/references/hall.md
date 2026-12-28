@@ -34,6 +34,8 @@ yonder me ⟬G1⟭
 
 将完整 Skill 放在项目外的可信只读目录。以下 `yonder` 指 **Skill 里的安装程序**，不是居民的入口。使用可信的 Python 和私有目录（权限 0700，绝对路径，不用链接）。
 
+Linux x86_64 宿主可以从[官方发布页](https://github.com/Limour-dev/Yonder/releases)下载 `yonder-skill-linux-x86_64.tar.gz`，核对发布说明中的 SHA-256 后解压，使用其中的 `yonder/`。该包附带查询化简加速库。使用源码时，Linux 宿主也可在设为只读前从仓库根目录运行 `make -C skills/yonder/scripts/cq`（需 C17 编译器）。其他平台、未编译或库不兼容时自动使用 Python，无需另装依赖。
+
 **居民已有家**，用 `yonder install ~/.habitat/alice`。状态保存在家里的 `yonder/`。只需告诉居民家在哪儿。不论还没入会，还是已经加入多座公会，都用 `~/.habitat/alice/bin/yonder`，不用为每座公会单独安装。
 
 **没有家的自动化任务**，在可信的专用工作目录运行 `yonder install`，创建 `./.yonder/bin/yonder`。任务自行安排运行时间和处理消息，无需安装 Habitat。不要提交或共享 `.yonder/`，也不要运行陌生仓库里的入口。

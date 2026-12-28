@@ -5,6 +5,7 @@ from itertools import chain, count
 from time import monotonic
 from typing import NamedTuple
 
+from . import cq_native
 from .common import encode
 
 
@@ -72,17 +73,22 @@ def expand(node, earlier):
     return Graph(tuple(map(term, node['head'])), body, empty)
 
 
-def retraction(drop, body, choices, fixed, uses, check, *, local):
+def check(deadline):
+    if monotonic() >= deadline:
+        raise TimeoutError
+
+
+def retraction(drop, body, choices, fixed, uses, deadline, *, local):
     """Only atoms mentioning a moved variable need a new witness. All other
     occurrences stay put. Fix the image pointwise as we choose it.
     """
     result = {}
 
     def visit(pending, env):
-        i = min(pending, key=lambda k: len(choices[body[k][0]]))
+        i = min(pending, key=lambda k: (len(choices[body[k][0]]), k))
         p, xs = body[i]
         for j in choices[p]:
-            check()
+            check(deadline)
             if j == drop or j == i:
                 continue
             ys = body[j][1]
@@ -106,8 +112,10 @@ def retraction(drop, body, choices, fixed, uses, check, *, local):
         return result
 
 
-def reduce_graph(graph, targets, check, *, execution):
+def reduce_graph(graph, targets, deadline, *, execution):
     """Compose each successful fold immediately, including on a later timeout."""
+    if cq_native.search(graph.head, graph.atoms, deadline, targets=targets, execution=execution) is not None:
+        return
     fixed = set(graph.head)
     if execution:
         fixed.update(graph.atoms[0][1])
@@ -121,10 +129,10 @@ def reduce_graph(graph, targets, check, *, execution):
     # Exhaust easy wins across the whole query before a hard branch eats the budget.
     for local in (True, False):
         for i in reversed(tuple(body)):
-            check()
+            check(deadline)
             if i not in body or (execution and not i) or len(choices[body[i][0]]) == 1:
                 continue
-            step = retraction(i, body, choices, fixed, uses, check, local=local)
+            step = retraction(i, body, choices, fixed, uses, deadline, local=local)
             if not step:
                 continue
             targets[:] = [step.get(j, j) for j in targets]
@@ -135,7 +143,7 @@ def reduce_graph(graph, targets, check, *, execution):
                 del choices[p][j]
 
 
-def canonical(head, body, check):
+def canonical(head, body, deadline):
     """Least first-occurrence labeling of the core. Explore every tied prefix."""
     def label(terms, names):
         return tuple((0, names.setdefault(x, len(names))) if isinstance(x, int) else (1, x) for x in terms)
@@ -149,7 +157,7 @@ def canonical(head, body, check):
             for i in range(len(atoms) - 1, -1, -1):
                 if atoms[i][0] != pred:
                     break
-                check()
+                check(deadline)
                 names = env.copy()
                 candidate = label(atoms[i][1], names)
                 if best is None or candidate < best:
@@ -164,15 +172,17 @@ def canonical(head, body, check):
         return prefix
 
     names = {}
-    return label(head, names), visit(sorted(set(body), key=lambda a: a[0], reverse=True), names)
+    output = label(head, names)
+    atoms = sorted(set(body), key=lambda a: a[0])
+    order = cq_native.search(head, atoms, deadline)
+    if order is not None:
+        return output, [(atoms[i][0], label(atoms[i][1], names)) for i in order]
+    atoms.reverse()
+    return output, visit(atoms, names)
 
 
 def plan(origin, outline, cache):
     until = monotonic() + SECONDS
-
-    def check():
-        if monotonic() >= deadline:
-            raise TimeoutError
 
     earlier, proofs = [], []
     for index, node in enumerate(outline):
@@ -195,7 +205,7 @@ def plan(origin, outline, cache):
             targets, complete, identity = list(range(len(graph.atoms))), graph.empty, None
         if not graph.empty and not complete:
             try:
-                reduce_graph(graph, targets, check, execution=True)
+                reduce_graph(graph, targets, deadline, execution=True)
                 complete = True
             except (TimeoutError, RecursionError):
                 pass
@@ -211,8 +221,8 @@ def plan(origin, outline, cache):
                 else:
                     # The primary proof is an execution detail, not part of mathematical identity.
                     core = targets.copy()
-                    reduce_graph(graph, core, check, execution=False)
-                    form = canonical(graph.head, [a for i, a in enumerate(graph.atoms) if core[i] == i], check)
+                    reduce_graph(graph, core, deadline, execution=False)
+                    form = canonical(graph.head, [a for i, a in enumerate(graph.atoms) if core[i] == i], deadline)
                 identity = sha256(encode(['cq1', origin, node['kinds'], form])).hexdigest()
             except (TimeoutError, RecursionError):
                 pass

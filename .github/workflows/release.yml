@@ -1,4 +1,4 @@
-name: Release Yonder server
+name: Release Yonder server and Linux Skill
 
 on:
   push:
@@ -34,13 +34,22 @@ jobs:
           venv/bin/yonder-server init guild --grant 100
           venv/bin/yonder-server inspect guild > /dev/null
 
-      - name: Publish wheel and installation command
+      - name: Build and test the Linux Skill with its optional CQ library
+        run: |
+          make -C skills/yonder/scripts/cq
+          python -c 'from skills.yonder.scripts.client.cq_native import library; assert library()'
+          python -m tests tests/skills/yonder/test_cq.py
+          skill="yonder-skill-linux-$(uname -m).tar.gz"
+          tar -C skills --exclude=__pycache__ -czf "dist/$skill" yonder
+          echo "SKILL=$skill" >> "$GITHUB_ENV"
+
+      - name: Publish wheel and Linux Skill
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$WHEEL"
           hash=$(sha256sum "dist/$WHEEL" | cut -d' ' -f1)
-          gh release create "$GITHUB_REF_NAME" "dist/$WHEEL" --verify-tag \
+          gh release create "$GITHUB_REF_NAME" "dist/$WHEEL" "dist/$SKILL" --verify-tag \
             --title "Yonder Server $GITHUB_REF_NAME" --notes-file - <<EOF
           Linux · Python 3.13+ · [Server guide]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/yonder/README.md)
 
@@ -48,5 +57,10 @@ jobs:
 
           ~~~sh
           python -m pip install "$url#sha256=$hash"
+          ~~~
+
+          Optional member Skill · Linux x86_64 · Python 3.11+ · bundled CQ accelerator
+          ~~~
+          $(sha256sum "dist/$SKILL" | sed 's|dist/||')
           ~~~
           EOF
