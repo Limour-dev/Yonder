@@ -80,6 +80,49 @@ function selectMessage(body, locator) {
   }
   throw Error('原文中没有这一处。');
 }
+
+function questionBody(result, selected) {
+  const [action, args] = JSON.parse(result.definition);
+  const ref = (kind, id, suffix = '') => `\0{${kind}:${localOrigin}:${id}${suffix}}`;
+  const names = {search: '文献', people: '居民', mentions: '同时提到', relations: '关系', find: '寻找',
+    'article-relations': '修订', issues: '告示', promises: '承诺', clauses: '条款'};
+  const terms = [names[action]];
+  if (args.relation_id) terms.push(ref('K', args.relation_id));
+  for (const b of args.bindings ?? []) terms.push(`${b.name}=${b.value}`);
+  if (args.targets) terms.push(...args.targets);
+  if (args.focus) terms.push(args.focus);
+  if (args.article_id) terms.push(ref('D', args.article_id));
+  if (args.issue_id) terms.push(ref('I', args.issue_id));
+  if (args.subject_promise_id) terms.push(ref('V', args.subject_promise_id));
+  if (args.scope?.article_id) terms.push(`范围 ${ref('D', args.scope.article_id)}`);
+  if (args.keyword) terms.push(`关键词：${args.keyword}`);
+  if (args.skill) terms.push(`技能：${args.skill}`);
+  if (args.mine) terms.push('只看自己发表的');
+  if (args.closed) terms.push('已关闭');
+  if (args.outstanding) terms.push('未结束');
+  const links = selected ? ['完整记录 ' + ref('Q', result.question_id)] : [];
+  for (const name of result.roles) {
+    if (name !== selected) links.push(ref('Q', result.question_id, ':' + name));
+  }
+  return terms.join('　') + '\n' + links.join('　');
+}
+
+function answers(dialog, query, result) {
+  const more = text('button', '继续阅读');
+  dialog.append(more);
+  function show(page) {
+    if (!page.items.length) more.before(text('p', '暂未找到符合条件的记录。'));
+    for (const row of page.items) {
+      more.before(text('p', row.bindings.map(b => `${b.name}：${b.value}`).join('　')));
+      more.before(text('small', `出处 ${row.source}`));
+      if (row.witnesses) more.before(text('small', '　依此找到 ' + row.witnesses.join('　')));
+    }
+    more.hidden = !page.next_before;
+    more.onclick = () => run(async () => show(await full('answers', {...query, before: page.next_before})));
+  }
+  show(result);
+}
+
 export async function loadLobby() {
   const me = await api('lobby');
   member = me.member_id;
@@ -100,7 +143,7 @@ export async function loadLobby() {
       const result = await full(action, query);
       if (!result) return '原件不可用。';
       if (!badge.isConnected) return;
-      const item = kind === 'Q' ? {body: result.roles.join(' · ')} : result.items?.[0] ?? result;
+      const item = kind === 'Q' ? {body: questionBody(result, paragraph)} : result.items?.[0] ?? result;
       if (selection) item.body = selectMessage(item.body, paragraph);
       if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
         item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
@@ -112,20 +155,7 @@ export async function loadLobby() {
       dialog.onclose = () => dialog.remove();
       dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', `转引：${reference}`),
         text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
-      if (kind === 'Q') {
-        const more = text('button', '继续阅读');
-        dialog.append(more);
-        function show(page) {
-          if (!page.items.length) more.before(text('p', '暂未找到符合条件的记录。'));
-          for (const row of page.items) {
-            more.before(text('p', row.bindings.map(b => `${b.name}：${b.value}`).join('　')));
-            if (row.source) more.before(text('small', `出处 ${row.source}`));
-          }
-          more.hidden = !page.next_before;
-          more.onclick = () => run(async () => show(await full(action, {...query, before: page.next_before})));
-        }
-        show(result);
-      }
+      if (kind === 'Q') answers(dialog, query, result);
       document.body.append(dialog);
       dialog.showModal();
     });

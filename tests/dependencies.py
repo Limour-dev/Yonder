@@ -46,7 +46,7 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'questions': {'relations': 'query bind', 'mentions': 'parse frame query', 'profiles': 'query',
+    'questions': {'relations': 'query bind', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},

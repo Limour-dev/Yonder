@@ -219,24 +219,54 @@ def describe(db, origin, event, row, hits):
     return item | dict(source=source, places=places)
 
 
-def query(call):
-    data, db = call.data, call.db
-    origin = call.guild['node_id'], call.guild['guild_id']
-    targets = list(dict.fromkeys(map(parse, data['targets'])))
-    kind, ref = audience(call, origin, targets)
+def visible(call, targets, kind, ref, ceiling):
+    db = call.db
     sql, params = sources(call, kind, ref)
-    result = dict(scope=frame(origin, kind, ref), targets=[t.wire().decode() for t in targets], items=[], next_before=None)
-    ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (2**63-1, 0)
-    limit = page_size(data)
-    budget = limit if kind == 'D' else QUERY_PAGE_SIZE
-    wanted = set(targets)
-    cursor = None
     for event in candidates(db, targets[0], ceiling, ref if kind == 'D' else None):
         row = db.execute(sql, params | dict(event=event)).fetchone()
         if not row:
             if kind == 'D':  # A missing search location is not an empty page of a readable book.
                 raise Problem(*library.MISSING)
             continue
+        yield event, row
+
+
+def evidence(call):
+    """One original per answer, with a place for each target, independent of excerpt pagination."""
+    db = call.db
+    origin = call.guild['node_id'], call.guild['guild_id']
+    targets = list(dict.fromkeys(map(parse, call.data['targets'])))
+    kind, ref = audience(call, origin, targets)
+    wanted = set(targets)
+    for event, row in visible(call, targets, kind, ref, 2**63 - 1):
+        missing = wanted.copy()
+        code, key = row['code'], row['ref']
+        source = references.Reference((code, *origin, key), None)
+        path = [source.wire().decode()]
+        for offset, _, target, whole in positions(db, event, wanted):
+            if target not in missing and whole not in missing:
+                continue
+            missing.difference_update((target, whole))
+            if offset is not None:
+                number, _, _ = location(db, event, code, offset)
+                path.append(frame(origin, code, key, number))
+            if not missing:
+                yield source, tuple(dict.fromkeys(path))
+                break
+
+
+def query(call):
+    data, db = call.data, call.db
+    origin = call.guild['node_id'], call.guild['guild_id']
+    targets = list(dict.fromkeys(map(parse, data['targets'])))
+    kind, ref = audience(call, origin, targets)
+    result = dict(scope=frame(origin, kind, ref), targets=[t.wire().decode() for t in targets], items=[], next_before=None)
+    ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (2**63-1, 0)
+    limit = page_size(data)
+    budget = limit if kind == 'D' else QUERY_PAGE_SIZE
+    wanted = set(targets)
+    cursor = None
+    for event, row in visible(call, targets, kind, ref, ceiling):
         passed = skip if event == ceiling else 0
         hits = matches(db, event, wanted, passed, budget)
         if not hits:

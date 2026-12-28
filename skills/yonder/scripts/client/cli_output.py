@@ -102,7 +102,7 @@ def structured(action, status, result):
         return out
 
     if result.get('projection'):
-        return fields(result, 'projection question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
+        return fields(result, 'projection question_id answer_roles conditions items') | dict(has_more=bool(result.get('next_before')))
     if action in ('article-relations', 'search'):
         return fields(result, 'question_id answer_roles conditions items article_id relations') | dict(has_more=bool(result.get('next_before')))
     if result.get('search_action') and action not in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
@@ -223,7 +223,7 @@ def summary(action, result, *, business=False):
                 del result[key]
         if not result['chat']['public']:
             del result['chat']['public']
-    if action == 'history':
+    if action == 'history' and not result.get('projection'):
         for movement in result['items']:
             if movement['kind'] in ('reserve', 'honour', 'release'):
                 movement['promise_id'] = movement.pop('reference')

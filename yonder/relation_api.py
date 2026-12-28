@@ -129,9 +129,11 @@ class AnswersQuery(q.Page):
 class Answer(r.Projection):
     bindings: list[Binding]
     source: str
+    witnesses: NotRequired[list[str]]
 
 
 class Answers(r.PageInfo):
     question_id: r.ID
+    definition: str
     roles: list[str]
     items: list[Answer]

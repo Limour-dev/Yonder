@@ -48,6 +48,20 @@ class Questions(GuildTest):
         self.assertEqual(len(self.read(self.a, 'find', **query)['items']), 1)
         self.reject('invalid_reference', self.b, 'send', dict(public=True, body=authors.replace('作者', '读者')))
 
+    def test_one_witness_per_target_even_across_excerpt_pages(self):
+        targets = sorted(address('U', self.read(who, 'me'), 'member_id') for who in (self.a, self.b))
+        book = self.call(self.a, 'publish-article', dict(body=targets[0] * 23 + '\n\n' + targets[1], share_with_guild=True))
+        text = search('mentions', scope='guild', targets=targets)
+        q = self.call(self.a, 'register-question', dict(definitions=[text]))
+        places = [address('D', book, 'article_id', ':' + n) for n in '12']
+        original = address('D', book, 'article_id')
+        page = self.read(self.b, 'answers', question_id=q['question_id'], role='原件')
+        self.assertEqual(page['definition'], text)
+        self.assertEqual(page['items'], [dict(bindings=pairs(原件=original), source=original, witnesses=places)])
+        follow = search('find', relation_id=hex_id(1), bindings=pairs(文献=address('Q', q, 'question_id', ':原件')))
+        row, = self.read(self.b, 'answers', questions=[follow], question_id=hex_id(questions.identity(follow)), role='作者')['items']
+        self.assertEqual(row['witnesses'], places)
+
     def test_private_dependencies_are_not_registered(self):
         member = self.read(self.b, 'me')['member_id']
         letter = self.call(self.a, 'send', dict(member_id=member, body='quiet'))

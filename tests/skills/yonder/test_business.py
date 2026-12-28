@@ -90,7 +90,10 @@ class Business(SkillCase):
         self.assertIn(author, self.view(sent['message']))
         self.assertIn(note, self.view('mentions', q))
         self.assertIn(author, self.view(note))
-        self.assertEqual(len(ask(author)['items']), 1)
+        row, = ask(author)['items']
+        self.assertEqual(row['witnesses'], [two[:-1] + ':1⟭'])
+        self.assertIn(original, self.view(author))
+        self.assertIn('依此找到', self.view(author))
         self.assertEqual(len(ask(q)['items']), 2)
         mail = ask('list', 'mail', guild, '--keyword', 'secret')['question_id']
         sender = mail[:-1] + ':发件人⟭'
@@ -98,6 +101,24 @@ class Business(SkillCase):
         self.assertFalse(scoped['items'])
         self.assertIn('private_question', self.view('send', guild, '--public', body=scoped['question_id'].encode(), failed=True))
         self.assertIn('private_question', self.view('send', guild, '--public', body=mail.encode(), failed=True))
+
+    def test_private_question_matches_passages_without_sending_the_selection(self):
+        def ask(*args, body=b''):
+            return json.loads(self.view(*args, '--format', 'json', body=body))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        relation = next(r['relation_id'] for r in ask('relations', guild)['items'] if r['title'] == '提及')
+        note = ask('send', peer, body=f'私下核对\n\n出处 {peer}'.encode())
+        letter = ask('list', 'mail', guild, '--keyword', '私下核对')['answer_roles'][0]
+        found = ask('find', relation, '出处=' + letter, '--in', note['room'])
+        row, = found['items']
+        self.assertEqual(row['source'], note['message'][:-1] + ':2⟭')
+        self.assertEqual(row['witnesses'], [note['message']])
+        target, = ask(found['answer_roles'][1])['items']
+        self.assertEqual(target['value'], peer)
+        self.assertEqual(target['source'], row['source'])
+        self.assertIn('private_question', self.view('send', guild, '--public', body=found['question_id'].encode(), failed=True))
 
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code

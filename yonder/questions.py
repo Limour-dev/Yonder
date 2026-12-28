@@ -13,7 +13,7 @@ from .parameters import page_size
 # Explicit read ports, not a dispatch mechanism for arbitrary operations.
 SEARCHES = {
     'find': (relation_api.Find, relations.query, {}),
-    'mentions': (contract.Mentions, mentions.query, {'原件': ('', 'source')}),
+    'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
     'relations': (relation_api.Discover, relations.query, {'关系': ('K', 'relation_id')}),
     'search': (contract.Search, library.query, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
@@ -60,7 +60,7 @@ def load(db, key):
 def schema(db, action, data):
     if action == 'find':
         return statements.definition(db, data['relation_id'])['roles']
-    return {role: kind or '*' for role, (kind, _) in SEARCHES[action][2].items()}
+    return {role: kind for role, (kind, _) in SEARCHES[action][2].items()}
 
 
 def separate(call, resolve):
@@ -150,6 +150,7 @@ class Snapshot:
         self.origin = call.guild['node_id'], call.guild['guild_id']
         self.definitions = {}
         self.cache = {}
+        self.results = {}
         for text in call.data.get('questions', []):
             key = identity(text)
             prior = call.db.execute('SELECT definition FROM questions WHERE question_id=?', (key,)).fetchone()
@@ -162,6 +163,7 @@ class Snapshot:
             if identity(text) != key:
                 raise Problem(*INVALID)
             action, data = decode(text)
+            self.definitions[key] = text
             self.cache[key] = (schema(self.call.db, action, data), action, data)
         return self.cache[key][0]
 
@@ -173,19 +175,21 @@ class Snapshot:
         return replace(call, data=call.data | dict(bindings=literals)), constraints
 
     def rows(self, key):
-        roles, action, data = self.cache[key]
-        if action is None:
-            return data
-        if action == 'active':
+        if key not in self.results:
+            _, action, data = self.cache[key]
+            self.results[key] = None  # A dependency cannot use its own unfinished answers.
+            self.results[key] = list(self.iterate(action, data))
+        if self.results[key] is None:
             raise Problem(*INVALID)
-        self.cache[key] = roles, 'active', None
-        rows = list(self.iterate(action, data))
-        self.cache[key] = roles, None, rows
-        return rows
+        return self.results[key]
 
     def iterate(self, action, data):
         _, reader, fields = SEARCHES[action]
         sub, constraints = self.prepare(replace(self.call, action=action, data=data | dict(before=0)))
+        if action == 'mentions':
+            for source, path in reader(sub):
+                yield {'原件': source}, path
+            return
         while True:
             page = reader(sub, constraints=constraints) if action == 'find' else reader(sub)
             for item in page['items']:
@@ -195,12 +199,9 @@ class Snapshot:
                     row = {}
                     for role, (kind, name) in fields.items():
                         value = data['article_id'] if name == 'original' else item[name]
-                        row[role] = (references.Reference((kind, *self.origin, value), None) if kind
-                                     else mentions.parse(value, source=True))
+                        row[role] = references.Reference((kind, *self.origin, value), None)
                 source = item.get('source') or next(iter(row.values())).wire().decode()
                 path = [source, *item.get('witnesses', ())]
-                if action == 'mentions':
-                    path.extend(place['at'] for place in item['places'])
                 yield row, tuple(dict.fromkeys(path))
             if not page['next_before']:
                 break
@@ -213,7 +214,7 @@ class Snapshot:
         if selected and selected not in roles:
             raise Problem(*INVALID)
         _, action, args = self.cache[key]
-        result = dict(question_id=key, roles=list(roles), items=[], next_before=None)
+        result = dict(question_id=key, definition=self.definitions[key], roles=list(roles), items=[], next_before=None)
         seen = set()
         offset = 0
         for row, path in self.iterate(action, args):
@@ -231,7 +232,10 @@ class Snapshot:
                 result['next_before'] = offset - 1
                 break
             bindings = [dict(name=k, value=v.wire().decode()) for k, v in row.items()]
-            result['items'].append(dict(bindings=bindings, source=path[0]))
+            answer = dict(bindings=bindings, source=path[0])
+            if len(path) > 1:
+                answer['witnesses'] = list(path[1:])
+            result['items'].append(answer)
         return result
 
 

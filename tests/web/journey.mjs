@@ -78,6 +78,25 @@ test('An editor can carry a remote paragraph through a profile without interpret
   await check(`q('message').textContent.includes('未联网') && q('message').textContent.includes('${address}')`);
 });
 
+test('An empty question in an article leads back from a role to the matching records', async t => {
+  const {cli, guild, login, click, check, skillClient} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const skill = skillClient('A');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const search = JSON.parse(skill(['list', 'articles', hall, '--keyword', '冬季观测', '--format', 'json']));
+  assert.deepEqual(search.items, []);
+  skill(['publish', 'article', hall, '线索'], `请读 ${search.answer_roles[0]}`);
+  const book = cli(['publish-article', '冬季观测'], '三月的水位', 'A');
+  await login('A');
+  await click('#library');
+  await click('#articles article:nth-of-type(2) .bookActions button');
+  await click('#reader .objectRef');
+  await check(`document.querySelector('.objectReader pre').textContent.includes('关键词：冬季观测')`);
+  await check(`document.querySelector('.objectReader p').textContent.includes('${book.article_id}')`);
+  await click('.objectReader pre .objectRef');
+  await check(`document.querySelectorAll('.objectReader').length === 2 && document.querySelector('.objectReader:last-child p').textContent.includes('作者：')`);
+});
+
 test('A handwritten note opens only the named paragraph', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

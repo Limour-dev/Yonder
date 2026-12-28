@@ -107,6 +107,24 @@ def local_only(action, data):
             or any(frames(data, 'MFL')))
 
 
+def local_condition(pairs, rows):
+    # Index correlated tuples by address. Only a located condition requires the exact position.
+    def split(values):
+        return zip(*(text_refs.FRAME.fullmatch(v).groups() for v in values))
+
+    index = {}
+    for values, path in rows.items():
+        addresses, positions = split(values)
+        index.setdefault(addresses, []).append((positions, path))
+
+    def accepts(fact):
+        addresses, positions = split(fact[name] for name, _ in pairs)
+        for wanted, path in index.get(addresses, ()):
+            if all(q is None or q == p for q, p in zip(wanted, positions)):
+                return path
+    return accepts
+
+
 class Notebook:
     def __init__(self, home, scope, member, send, origin):
         self.home, self.scope, self.member, self.send, self.origin = home, scope, member, send, origin
@@ -209,6 +227,10 @@ class Notebook:
         ref = Address(*self.origin, kind, int(item[field], 16))
         return f'\0{{{ref.stable}}}'
 
+    def path_for(self, action, data, item):
+        source = item.get('source') or self.value(action, data, item, next(iter(FIELDS[action])))
+        return tuple(dict.fromkeys([source, *item.get('witnesses', ())]))
+
     def local_find(self, data, deps):
         # Neither mailbox keywords nor the resulting selection may be sent to the guild.
         # Ask only for the ordinary visible facts and intersect here, one tuple per row.
@@ -229,7 +251,7 @@ class Notebook:
             query.update(page_size=PAGE_LIMIT)
             if action in ('messages', 'space-messages'):
                 query['preview'] = True
-            rows = set()
+            rows = {}
             while True:
                 status, page = self.fetch(action, query)
                 if status != 200:
@@ -237,11 +259,13 @@ class Notebook:
                 if any(role not in roles(action, query, page) for _, role in pairs):
                     raise InvalidRequest(*INVALID)
                 for item in page['items']:
-                    rows.add(tuple(self.value(action, query, item, role) for _, role in pairs))
+                    values = tuple(self.value(action, query, item, role) for _, role in pairs)
+                    if all(values):
+                        rows.setdefault(values, self.path_for(action, query, item))
                 if not page.get('next_before'):
                     break
                 query['before'] = page['next_before']
-            tests.append((pairs, rows))
+            tests.append(local_condition(pairs, rows))
         query = data | dict(bindings=literals, page_size=PAGE_LIMIT)
         skip = query.pop('before', 0)
         limit = data.get('page_size', PAGE_LIMIT)
@@ -254,18 +278,21 @@ class Notebook:
                 raise InvalidRequest(*INVALID)
             for item in page['items']:
                 fact = {pair['name']: pair['value'] for pair in item['bindings']}
-                if all(tuple(fact[name] for name, _ in pairs) in rows for pairs, rows in tests):
+                paths = [test(fact) for test in tests]
+                if all(paths):
                     if skip:
                         skip -= 1
                     elif len(items) == limit:
                         return 200, page | dict(items=items, next_before=data.get('before', 0) + limit)
                     else:
+                        paths.append(item.get('witnesses', ()))
+                        item['witnesses'] = list(dict.fromkeys(ref for path in paths for ref in path))
                         items.append(item)
             if not page.get('next_before'):
                 return 200, page | dict(items=items, next_before=None)
             query['before'] = page['next_before']
 
-    def annotate(self, action, data, result, after_output, *, key=None, role=''):
+    def annotate(self, action, data, result, after_output, *, key=None, role='', remember=None):
         if not key:
             text = describe(action, data, result)
             key = identity(text)
@@ -280,8 +307,13 @@ class Notebook:
             result['conditions'] = [dict(name=label, value=data[k]) for k, label in labels.items() if k in data]
         if role:
             result['projection'] = f'\0{{{address}:{role}}}'
-        cursor = result.get('next_before')
-        cli_pages.Pages(self.home, self.scope).page('question', dict(key=key, role=role), after_output)(cursor)
+            if action == 'mentions':
+                result['conditions'] = [dict(name='提及', value=v) for v in data['targets']]
+            elif action == 'relations' and 'focus' in data:
+                result['conditions'] = [dict(name='原件', value=data['focus'])]
+        if remember is None:
+            remember = cli_pages.Pages(self.home, self.scope).page('question', dict(key=key, role=role), after_output)
+        remember(result.get('next_before'))
 
     def read(self, key, role, resume, after_output):
         saved = self.stored(key)
@@ -298,7 +330,7 @@ class Notebook:
         if action not in PUBLIC | LOCAL or not saved and local_only(action, data):
             raise InvalidRequest(*INVALID)
         position = dict(key=key, role=role, continue_page=resume)
-        cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
+        remember = cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
         data.update(options)
         if role:
             deps = self.dependencies(frames(data)) if action == 'find' else {}
@@ -310,7 +342,9 @@ class Notebook:
                     query['before'] = position['before']
                 status, result = self.send(self.member, 'answers', query, '')
                 if status == 200:
-                    result['items'] = [dict(value=row['bindings'][0]['value'], source=row['source']) for row in result['items']]
+                    result.pop('definition')
+                    for row in result['items']:
+                        row['value'] = row.pop('bindings')[0]['value']
             else:
                 status, result = self.project(action, data, role, position.get('before', 0))
         else:
@@ -322,7 +356,7 @@ class Notebook:
                 raise brief.WrongOrigin
             if action == 'issues' and 'space_id' in data:
                 result['space_id'] = data['space_id']
-            self.annotate(action, data, result, after_output, key=key, role=role)
+            self.annotate(action, data, result, after_output, key=key, role=role, remember=remember)
             result['search_action'] = action
         return status, result
 
@@ -343,7 +377,11 @@ class Notebook:
                     if len(seen) > skip:
                         if len(items) == limit:
                             return 200, page | dict(items=items, next_before=skip + limit)
-                        items.append(dict(value=value))
+                        source, *path = self.path_for(action, data, item)
+                        answer = dict(value=value, source=source)
+                        if path:
+                            answer['witnesses'] = path
+                        items.append(answer)
             if not page.get('next_before'):
                 return 200, page | dict(items=items, next_before=None)
             query['before'] = page['next_before']
