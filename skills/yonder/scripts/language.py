@@ -1,5 +1,4 @@
-"""The resident grammar. Bind a verb, optional noun and typed destination to one request parser.
-
+"""Resident grammar: an address, bindings and optional intent; route named operations separately.
 Only inspect the command head and standalone selectors. Titles, prose, filenames,
 option values and any following references belong to the selected parser.
 """
@@ -112,9 +111,9 @@ def parse_expression(parser, ref, tail):
             if not (place := next(args, None)) or not CODE.fullmatch(place):
                 parser.error('--in 需要一个范围短码。')
             expr['place'] = place
-        elif arg == '--limit' and kind in 'KQ' and not mode:
+        elif arg == '--limit' and kind in 'KQ' and not mode and 'page_size' not in expr:
             size = next(args, '')
-            if not size.isdecimal() or len(size) > 9 or not 1 <= int(size) <= PAGE_LIMIT:
+            if not size.isascii() or not size.isdecimal() or len(size) > 3 or not 1 <= int(size) <= PAGE_LIMIT:
                 parser.error(f'每页请指定 1 到 {PAGE_LIMIT} 条。')
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind in 'KQ':

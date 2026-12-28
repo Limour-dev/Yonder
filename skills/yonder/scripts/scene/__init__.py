@@ -122,9 +122,9 @@ def commons(action, result):
         if field in r:
             yield passage(r, field)
     if r.get('has_promises'):
-        yield f"已有承诺 · list promises {r['issue_id']}"
+        yield '已有承诺。'
     if action == 'issue':
-        yield f"同一块告示板 · list issues {r.get('space_id') or r['guild_id']}"
+        yield '所在告示板 ' + (r.get('space_id') or r['guild_id'])
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
     if 'backing' in r:
@@ -146,8 +146,6 @@ def commons(action, result):
         yield f"{label} · 凭据 {r['completion_id']} · {r['completed_at']}"
         if r.get('guarantee'):
             yield f"核账 list history {r['completion_id']}"
-    if action == 'promise':
-        yield f"查引用此声明的承诺 · list promises {r['promise_id']}"
     g = r.get('guarantee', r)
     if 'reviewer_ids' in g:
         yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"
@@ -283,7 +281,7 @@ def lines(action, r):
         if not r.get('items', [r]):
             yield '  未找到可见的记录。'
     elif action == 'define-relation':
-        yield f"已定义 {r['relation_id']} · 打开核对角色，或用 {r['relation_id']} 查找。"
+        yield f"已定义 {r['relation_id']} · 加 '?' 核对角色，直接打开查找事实。"
     elif action == 'relate':
         yield f"已向公会成员发表声明 {r['assertion_id']}"
     elif action == 'withdraw-assertion':
@@ -513,6 +511,19 @@ def record_lines(record, indent='  '):
             yield f'{label}　│ {value!r}'
 
 
+QUESTION_TITLES = {
+    'ask': '派生问题', 'find': '查找事实', 'choices': '命令与角色', 'effects': '可能建立', 'reviews': '等待我确认的交付',
+    'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
+    'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
+    'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
+}
+FILTER_NAMES = {
+    'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
+    'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
+    'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
+}
+
+
 def form_text(result):
     title = result.get('title', '')
     rows = [result.get('command_id', result.get('subject', '')) + '　' + inline(title)]
@@ -524,12 +535,28 @@ def form_text(result):
         if result.get('consent'):
             rows.append('实施时须亲自填写 确认=' + result['consent'])
     if result.get('expression'):
-        rows.append('条件　' + result['expression'])
+        if not title:
+            rows[0] += QUESTION_TITLES.get(result['expression'], '问题')
         for name, value in result['filters'].items():
+            if name == 'relation_id' and result['expression'] == 'find':
+                continue  # Already linked under 依据关系.
             if name == 'bindings':
                 rows.extend('  ' + inline(p['name']) + '=' + inline(p['value']) for p in value)
+            elif name == 'sql':
+                rows.append('  ' + inline(value))
             else:
-                rows.append(f'  {name}={inline(str(value))}')
+                label = FILTER_NAMES.get(name, name)
+                if isinstance(value, list):
+                    value = '、'.join(map(str, value))
+                elif isinstance(value, dict):
+                    value = '、'.join(map(str, value.values()))
+                elif isinstance(value, bool):
+                    value = '是' if value else '否'
+                elif name == 'scope' and value == 'guild':
+                    value = '公会'
+                elif name == 'personal':
+                    value = {'issued': '我签署的', 'review': '请我确认的', 'beneficiary': '由我受益的'}.get(value, value)
+                rows.append(f'  {label}　{inline(value)}')
     if result.get('columns'):
         rows.append('角色　' + '　'.join(result['columns']))
     if result.get('help'):

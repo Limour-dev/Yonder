@@ -104,8 +104,6 @@ def library(action, r):
                 yield f'    核对原段 read {located(ref, number)}'
         if action == 'article':
             yield from sources(item)
-    if action == 'article':
-        yield f"修订与出处 list revisions {r['article_id']}"
 
 
 def tenure(days):

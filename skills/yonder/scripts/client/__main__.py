@@ -154,7 +154,12 @@ def prepare_expression(expr, data, roll):
     address = brief.AddressBook().lookup([base])[base]
     origin = address[:2]
     if roll.root:
-        paths, member, expected = roll.load(origin)
+        try:
+            paths, member, expected = roll.load(origin)
+        except guilds.MissingMembership:
+            if expr['mode'] == '?' and not expr['pairs'] and not expr.get('place'):
+                return cli_forms.distant(address, suffix)
+            raise
     else:
         paths = MemberPaths.select(data.get('home'), data.get('member_file'))
         check_layout(paths.home, resident=False)
@@ -184,13 +189,12 @@ def prepare_expression(expr, data, roll):
             request['_body'] = request.pop('body').encode()
         data.update(request)
         return
-    if expr['pairs'] or 'page_size' in expr or expr.get('place'):
-        code = cli_forms.bind(book, address, expr['pairs'], expr.get('place'))
+    if expr['pairs'] or expr.get('place'):
+        code = cli_forms.bind(book, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
         address = brief.AddressBook().lookup([code])[code]
-        if 'page_size' in expr:
-            key = cli_forms.hex_id(address.object_id)
-            book.store(key, book.stored(key)[0], dict(page_size=expr['page_size']))
         data['refs'] = [code[:-1] + suffix + '⟭']
+    if 'page_size' in expr:
+        data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
         return cli_forms.explore(book, address, suffix)
 
@@ -399,7 +403,7 @@ def execute(data, output, roll):
                 raise brief.WrongOrigin
             return memory_client.generate(home / 'memory.key')
         if action in ('read', 'batch'):
-            slots = slot_resolver(roll, member, current_origin)
+            slots = slot_resolver(roll, member, current_origin, local=(home, scope, send))
             return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
         if action in ('dm', 'messages') and (to_self or data.get('own_letters') or 'member_id' in data):
             status, me = membership()
@@ -734,7 +738,7 @@ def wait_for_mail(session, data, output):
     return status, result
 
 
-def slot_resolver(roll, member, current_origin):
+def slot_resolver(roll, member, current_origin, *, local=None):
     """Each read can choose a verified identity; writes stay with the batch owner."""
     @lru_cache(maxsize=None)
     def read_route(pair):
@@ -754,17 +758,39 @@ def slot_resolver(roll, member, current_origin):
                 return memory_client.open_letter(other.home, reply, query.get('paragraph'))
             return code, reply
 
-        if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
-            raise brief.WrongOrigin
-        return other.home, private_scope(who, url_key), who, fetch
+        @lru_cache(maxsize=1)
+        def verify():
+            if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
+                raise brief.WrongOrigin
+
+        def checked(identity, command, query, key):
+            verify()
+            return fetch(identity, command, query, key)
+
+        return (other.home, private_scope(who, url_key), who, checked), verify
 
     def expand(args, name=None):
         slot = brief.Target()
+        # Only form readers can answer locally (e.g. the installed command directory).
+        form = local and name is None and args.get('object_id', '').startswith(('Q:', 'K:', 'C:'))
         slot.expand(args, name)
         if name is None and slot.origin and roll.root:
-            return read_route(slot.origin)
+            route, verify = read_route(slot.origin)
+            if not form:
+                verify()
+            return route
         if not member:
             raise brief.WrongOrigin
+        if form and slot.origin:
+            # A local catalogue has no remote reader. Check the origin before
+            # the first actual request, just as for a resident with a roll.
+            home, scope, send = local
+
+            def checked(*args):
+                slot.check(current_origin)
+                return send(*args)
+
+            return home, scope, member, checked
         slot.check(current_origin)
 
     return expand

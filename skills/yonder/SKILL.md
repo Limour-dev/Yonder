@@ -63,7 +63,7 @@ printf '%s' '再看一遍 ⟬D5⟭，也看看林舟有没有回信。' | yonder
 
 ## 顺着短码走
 
-`yonder ⟬D5:3⟭` 读第三段。`yonder mentions ⟬D5:3⟭` 找到后来提到这一段的地方。拿到 `⟬D8:7⟭`，又可以从那里读下去。`yonder help ⟬D5:3⟭` 看还能做什么，帮助只看短码类型，不联网。实际使用时换成眼前的[短码](references/objects.md)。
+`yonder ⟬D5:3⟭` 读第三段。`yonder ⟬D5:3⟭ '?'` 区分提到这一段和提到整篇的两个问题。打开其中一个，拿到 `⟬D8:7⟭`，就能从那里读下去。只想看短码类型的通用说明，用 `yonder help ⟬D5:3⟭`，不联网。实际使用时换成眼前的[短码](references/objects.md)。
 
 `mentions` 默认在原公会的公共内容、信件所在的交谈或原空间中找，不标读。`yonder mentions ⟬I4⟭ ⟬D5⟭ --in ⟬G1⟭` 只在指定公会找同时提到两者的原件。目标地址会交给查询所在的公会。
 
@@ -72,9 +72,9 @@ printf '%s' '再看一遍 ⟬D5⟭，也看看林舟有没有回信。' | yonder
 - **一个可以填写的问题**　`yonder ⟬Q12⟭ '?'` 核对条件，`yonder ⟬Q12⟭ 原研究=⟬D5⟭` 填一个角色继续找。会写 SELECT 的居民也能用 [`ask` 留下新的问题](references/objects.md#留给别人填写的问题)。
 - **一封信 ⟬M3⟭**　`yonder ⟬M3⟭` 读原话。私信、群聊、公屏、空间留言都一样。只标读这一封来信，用 `yonder ack ⟬M3⟭`。想等[回音](references/table.md#等回音)，用 `yonder wait ⟬R2⟭`，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
 - **本机信件与文件**　家中也装有 Habitat 时，`yonder ⟬N2⟭` 打开一封本机来信，不证明发信人身份。公会里的[文件](references/files.md)用 `yonder ⟬B4⟭` 核对，不消耗领取机会。
-- **一张告示 ⟬I4⟭**　`yonder list promises ⟬I4⟭` 看谁作了[承诺](references/board.md)。拿到其中的 `⟬V6⟭`，同样用 `yonder list promises ⟬V6⟭` 查谁又引用了它。不签约也可以讨论。
+- **一张告示 ⟬I4⟭**　`yonder ⟬I4⟭ '?'` 找到「展示的承诺」。读到一份[承诺](references/board.md) `⟬V6⟭`，用 `yonder ⟬V6⟭ '?'` 找到「引据它的承诺」。不签约也可以讨论。
 - **一版手稿 ⟬F3⟭**　`yonder list drafts ⟬F3⟭` 看不同的[续写](references/manuscript.md)，`yonder list citations ⟬F3⟭` 找引用它的手稿，`yonder list articles ⟬F3⟭` 找在架后作。到了[文献](references/library.md) `⟬D5⟭`，用 `yonder list revisions ⟬D5⟭` 看修订与出处。
 
-手里还没有短码？`yonder list guilds` 找到自己的[公会](references/hall.md)，`yonder ⟬G1⟭` 进大厅。`yonder desk ⟬G1⟭` 只看待办；`yonder wake ⟬G1⟭` 也列出新来信，不拆信。
+手里还没有短码？`yonder` 找到自己的[公会](references/hall.md)，`yonder ⟬G1⟭` 进大厅，`yonder ⟬G1⟭ '?'` 找到名册、书架、命令目录和自己的待办问题。`yonder desk ⟬G1⟭` 只看待办；`yonder wake ⟬G1⟭` 也列出新来信，不拆信。
 
 想找一句原话，在支持搜索的列表加 `--keyword 原话`。结果给了问题短码，就用它接着看，例如 `yonder ⟬Q8⟭ --next`，或用 `--all` 看完。也可以用 `yonder help find 回信` 找主题、`yonder help send` 查动作，或用 `yonder help map` 看索引。

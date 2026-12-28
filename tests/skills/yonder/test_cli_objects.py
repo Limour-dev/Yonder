@@ -6,7 +6,7 @@ import re
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
-from skills.yonder.scripts.client.addresses import AddressBook, Address, address_directory
+from skills.yonder.scripts.client.addresses import AddressBook, Address, address_directory, address_scope
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
 from .command import SkillCase
@@ -25,6 +25,18 @@ class Objects(SkillCase):
         self.cli('A', 'invite', self.root / 'invite')
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
+
+    def test_explore_a_distant_notice_without_joining(self):
+        resident = self.root / 'visitor'
+        with address_scope(resident):
+            issue = Address(100, 101, 'I', 8192)
+            code = AddressBook().intern([issue])[issue]
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('offline')):
+            reply = self.skill_command('--resident', resident, code, '?')
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            self.assertIn('签署承诺', reply.stdout.decode())
+            self.assertNotIn('⟬C', reply.stdout.decode())
+            self.assertNotEqual(self.skill_command('--resident', resident, code).returncode, 0)
 
     def test_private_residences_with_shared_skill(self):
         def skill(*args, body=b'', error=False):

@@ -89,12 +89,12 @@ def intern(address):
     return AddressBook().intern([address])[address]
 
 
-def save(book, kind, text):
+def save(book, kind, text, page_size=5):
     key = cli_questions.identity(text)
     slot = 'C:' + key if kind == 'C' else key
     prior = book.stored(slot)
     if not prior or prior[0] != text:
-        book.store(slot, text, {'page_size': 5} if kind == 'Q' else {})
+        book.store(slot, text, {'page_size': page_size} if kind == 'Q' else {})
     return intern(Address(*book.origin, kind, int(key, 16)))
 
 
@@ -196,7 +196,7 @@ def fill(book, address, pairs, mode):
             values[name] = frame(AddressBook().lookup([raw])[raw])
     validate(book, spec)
     if mode != '!':
-        code = command_code(book, operation, values) if pairs else intern(address)
+        code = save(book, 'C', encode(['command', spec]).decode()) if pairs else intern(address)
         roles = [dict(name=name, kind=kind, value=local(values[name]) if name in values else None)
                  for name, (kind, _) in cmd.roles.items()]
         result = dict(command_id=code, title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
@@ -242,7 +242,27 @@ def fill(book, address, pairs, mode):
     return request
 
 
-def bind(book, address, pairs, place=None):
+def relation_info(book, key):
+    if key in RELATIONS:
+        title, roles = RELATIONS[key]
+        return title, dict(role.split(':') for role in roles.split())
+    if cached := book.stored('K:' + hex_id(key)):
+        info = json.loads(cached[0])
+        return info['title'], {r['name']: r['kind'] for r in info['roles']}
+    return '', {}
+
+
+def bound_address(book, value, kind):
+    ref = text_refs.FRAME.fullmatch(value)
+    if not ref or ref[1][0] != kind or ref[2]:
+        raise InvalidRequest(*INVALID)
+    address = Address.parse(ref[1])
+    if address[:2] != book.origin:
+        raise brief.WrongOrigin
+    return address
+
+
+def bind(book, address, pairs, place=None, page_size=5):
     data = dict(relation_id=intern(address), pairs=pairs)
     if place:
         data['place'] = place
@@ -250,30 +270,59 @@ def bind(book, address, pairs, place=None):
     cli_refs.relations(target, 'find', data)
     if target.origin != book.origin:
         raise brief.WrongOrigin
-    if len({p['name'] for p in data['bindings']}) != len(pairs):
-        raise InvalidRequest(*INVALID)
+    bindings = data['bindings']
     action = 'ask' if 'sql' in data else 'find'
-    if address.kind == 'K' and address.object_id == EFFECTS:
-        if place:
-            raise InvalidRequest(*INVALID)
-        return save(book, 'Q', cli_questions.describe('effects', {'bindings': sorted(data['bindings'], key=lambda p: p['name'])}, {}))
-    if address.kind == 'Q' and (saved := book.stored(hex_id(address.object_id))):
-        source, args = json.loads(saved[0])
-        if source in cli_questions.TABLES:
-            combined = args.get('bindings', []) + data['bindings']
-            if len({p['name'] for p in combined}) != len(combined):
+    fields = {}
+    if address.kind == 'K':
+        _, fields = relation_info(book, address.object_id)
+        if address.object_id == EFFECTS:
+            if place:
                 raise InvalidRequest(*INVALID)
-            args['bindings'] = sorted(combined, key=lambda p: p['name'])
-            return save(book, 'Q', cli_questions.describe(source, args, {}))
-    return save(book, 'Q', cli_questions.describe(action, data, {}))
+            action, data = 'effects', {}
+    elif saved := book.stored(hex_id(address.object_id)):
+        source, args = json.loads(saved[0])
+        if source == 'promises' and args.get('include_spaces'):
+            # A particular board fixes the audience. Preserve the personal and
+            # outstanding predicates, not the cross-board enumeration mode.
+            if len(bindings) != 1 or bindings[0]['name'] != '告示':
+                raise InvalidRequest(*INVALID)
+            issue = bound_address(book, bindings[0]['value'], 'I')
+            del args['include_spaces']
+            args['issue_id'] = hex_id(issue.object_id)
+            return save(book, 'Q', cli_questions.describe(source, args, {}), page_size)
+        if source in cli_questions.TABLES:
+            action, data = source, args
+            fields = cli_questions.TABLES[source]
+            bindings = args.get('bindings', []) + bindings
+    names = {p['name'] for p in bindings}
+    if len(names) != len(bindings) or fields and not names <= fields.keys():
+        raise InvalidRequest(*INVALID)
+    for pair in bindings:
+        # A K column denotes the same set as the column of its unbound question.
+        match = text_refs.FRAME.fullmatch(pair['value'])
+        if match and match[1][0] == 'K' and match[2]:
+            source = Address.parse(match[1])
+            if source[:2] != book.origin:
+                raise brief.WrongOrigin
+            code = bind(book, source, [])
+            pair['value'] = frame(AddressBook().lookup([code])[code], match[2])
+    data['bindings'] = sorted(bindings, key=lambda p: p['name'])
+    return save(book, 'Q', cli_questions.describe(action, data, {}), page_size)
 
 
-def catalogue(book, action, focus):
-    for op, cmd in COMMANDS.items():
-        if action == 'effects':
+def catalogue(book, action, focus, selected):
+    if action == 'effects':
+        # Filling a command does not change its operation. Keep the actual C in the answer.
+        operations = ESTABLISHES
+        if selected:
+            address = bound_address(book, selected, 'C')
+            operations = [command(book, address)['type']]
+        for op in operations:
+            code = selected or text_refs.expand(command_code(book, op, {}))
             for n in ESTABLISHES.get(op, ()):
-                yield {'命令': text_refs.expand(command_code(book, op, {})), '关系': frame(Address(*book.origin, 'K', n))}
-            continue
+                yield {'命令': code, '关系': frame(Address(*book.origin, 'K', n))}
+        return
+    for op, cmd in COMMANDS.items():
         for name, (kind, _) in cmd.roles.items():
             if focus and focus[2] not in kind:
                 continue
@@ -311,7 +360,7 @@ def choices(book, action, args, role, skip, limit):
         raise InvalidRequest(*INVALID)
     focus = args.get('focus')
     items, seen = [], set()
-    rows = reviews(book) if action == 'reviews' else catalogue(book, action, focus)
+    rows = reviews(book) if action == 'reviews' else catalogue(book, action, focus, filters.get('命令'))
     for values in rows:
         source = values.get('工作承诺') or values['命令']
         if any(values[k] != v for k, v in filters.items()):
@@ -344,6 +393,17 @@ class Reader(cli_questions.Notebook):
         return super().answer(key, action, data, text, options, role, position, saved)
 
 
+def distant(address, suffix):
+    """A type is enough to explain a doorway, even without a local membership."""
+    code = intern(address)
+    paths = [dict(title='整件', ref=code)] if suffix else []
+    uses = [COMMANDS[op].title for op in TRAILS.get(address.kind, ())]
+    hint = '本机没有原公会的身份。这里只说明类型，不核对原件或权限。'
+    if uses:
+        hint += '\n常见行动　' + '、'.join(uses)
+    return dict(subject=code[:-1] + suffix + '⟭', paths=paths, help=hint + f'\n类型说明　yonder help {code}')
+
+
 def explore(book, address, suffix):
     kind, key = address.kind, address.object_id
     result = dict(subject=intern(address)[:-1] + suffix + '⟭', paths=[])
@@ -368,31 +428,39 @@ def explore(book, address, suffix):
         canonical = book.cache(encode(['canonical', hex_id(key)])) or hex_id(key)
         result['question_id'] = intern(Address(*book.origin, 'Q', int(canonical, 16)))
         result.update(expression=action, filters=brief.References(book.origin).shorten(args, 'show'))
-        names = list(cli_questions.TABLES.get(action) or cli_questions.FIELDS.get(action, {}))
+        aliases = AddressBook().names(address)
+        fields = cli_questions.TABLES.get(action, {})
         if action == 'find':
-            address = relation(int(args['relation_id'], 16))
-            kind, key = 'K', address.object_id
-            path('依据关系', intern(address))
+            source = relation(int(args['relation_id'], 16))
+            result['title'], fields = relation_info(book, source.object_id)
+            path('依据关系', intern(source))
+        elif cached := book.stored('columns:' + hex_id(key)):
+            fields = {c['name']: c['kind'] for c in json.loads(cached[0])}
+        if fields:
+            result['columns'] = [f'{aliases.get(n, n)}:{t}' for n, t in fields.items()]
         else:
-            if cached := book.stored('columns:' + hex_id(key)):
-                aliases = AddressBook().names(address)
-                names = [aliases.get(c['name'], c['name']) + ':' + c['kind'] for c in json.loads(cached[0])]
-            result['columns'] = names
-            return result
+            result['columns'] = list(cli_questions.FIELDS.get(action, {}))
+        if action == 'promises' and args.get('include_spaces'):
+            result['help'] = '可填 告示=告示短码，只找展示在那里的承诺。'
+        return result
     if kind == 'K':
-        if key in RELATIONS:
-            title, roles = RELATIONS[key]
-            result.update(title=title, columns=roles.split())
+        title, fields = relation_info(book, key)
+        if fields:
+            aliases = AddressBook().names(address)
+            result.update(title=title, columns=[f'{aliases.get(n, n)}:{t}' for n, t in fields.items()])
             if key == EFFECTS:
                 return result
-            path('可能建立这类事实的命令', bind(book, relation(EFFECTS), ['关系=' + intern(address)]))
-        elif cached := book.stored('K:' + hex_id(key)):
-            info = json.loads(cached[0])
-            result.update(title=info['title'], columns=[r['name'] + ':' + r['kind'] for r in info['roles']])
+            if key in RELATIONS:
+                path('可能建立这类事实的命令', bind(book, relation(EFFECTS), ['关系=' + intern(address)]))
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
             path('发表声明', command_code(book, 'relate', {'关系': frame(address)}))
+    if suffix:
+        if kind in 'DM':
+            question('提到这里的原件', 'mentions', targets=[frame(address, suffix)])
+            question('提到整件的原件', 'mentions', targets=[frame(address)])
+        return result
     if kind == 'G':
         for n in (1, 2, 3, EFFECTS):
             path(RELATIONS[n][0], intern(relation(n)))
@@ -411,11 +479,13 @@ def explore(book, address, suffix):
     elif kind in 'IV':
         field = 'issue_id' if kind == 'I' else 'subject_promise_id'
         question('展示的承诺' if kind == 'I' else '引据它的承诺', 'promises', **{field: hex_id(key)})
-    if kind in 'UDIVHKAM' and not (kind == 'K' and suffix):
-        question('提到这里的原件', 'mentions', targets=[frame(address, suffix)])
-        question('实际参与的关系', 'relations', focus=frame(address, suffix))
-    if kind != 'G':
+    if kind in 'UDIVHKAM':
+        question('提到这里的原件', 'mentions', targets=[frame(address)])
+        question('实际参与的关系', 'relations', focus=frame(address))
+    if kind != 'G' and any(kind in t for cmd in COMMANDS.values() for t, _ in cmd.roles.values()):
         question('相关命令与角色', 'choices', focus=frame(address))
+    if not paths:
+        result['help'] = '类型说明　yonder help ' + intern(address)
     # A few paths, not an exhaustive menu. The directory remains queryable.
     for op in TRAILS.get(kind, ()):
         cmd = COMMANDS[op]

@@ -561,7 +561,7 @@ class Notebook:
         options = {k: v for k, v in data.items() if k in OPTIONS}
         remember(dict(before=cursor, options=options) if cursor else None)
 
-    def read(self, key, role, resume, after_output, *, all_pages=False):
+    def read(self, key, role, resume, after_output, *, all_pages=False, limit=None):
         saved = self.stored(key)
         if saved:
             text, options = saved
@@ -583,6 +583,8 @@ class Notebook:
         position = dict(key=key, role=role, continue_page=resume)
         remember = cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
         options = {k: v for k, v in position.get('options', options).items() if k in OPTIONS}
+        if limit is not None:
+            options['page_size'] = limit
         if all_pages:
             options['page_size'] = PAGE_LIMIT
         result, seen = None, set()

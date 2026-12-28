@@ -34,6 +34,38 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_explore_local_rules_and_read_a_question_one_page_at_a_time(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        def paths(code):
+            return {p['title']: p['ref'] for p in read(code, mode=('?',))['paths']}
+
+        guild = self.guild_code
+        doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            hall = paths(guild)
+            author = paths(doc)['作者']
+            passage = paths(doc[:-1] + ':1⟭')
+            self.assertEqual(passage['整件'], doc)
+            self.assertNotEqual(passage['提到这里的原件'], passage['提到整件的原件'])
+            self.assertFalse(any('⟬C' in code for code in passage.values()))
+            self.assertIn('发表', self.view(author, '?'))
+            self.assertNotIn('relation_id', self.view(author, '?'))
+            self.assertNotIn('find', self.view(author, '?'))
+            directory = hall['命令目录']
+            page = read(directory, '--limit', '1')
+            self.assertEqual(page['question_id'], directory)
+            self.assertEqual(len(page['items']), 1)
+            self.assertNotEqual(read(directory, '--next')['items'], page['items'])
+            revision = paths(doc)['发表修订 · 原文献']
+            effects = hall['可能建立']
+            self.assertIn(hall['修订'], self.view(effects[:-1] + ':关系⟭', '命令=' + revision))
+            self.view(hall['发表'], '不存在=' + doc, '?', failed=True)
+        self.assertEqual(read(author, '--limit', '1')['question_id'], author)
+        published = hall['发表']
+        self.assertIn(doc, self.view(published, '作者=' + published[:-1] + ':作者⟭'))
+
     def test_follow_a_form_without_acting_for_its_recipient(self):
         def path(ref, title):
             page = json.loads(self.view(ref, '--format', 'json', '?'))
@@ -47,7 +79,9 @@ class Business(SkillCase):
         peer = self.cli('B', '--brief', 'me')['member_id']
         published = path(guild, '发表')
         watch = path(doc, '关注修订')
-        self.assertNotIn(watch, self.view(doc))
+        article = self.view(doc)
+        self.assertNotIn(watch, article)
+        self.assertNotIn('list revisions', article)
         self.assertIn('未实施', self.view(watch))
         self.assertIn(doc, self.view(watch, '?'))
         self.assertNotIn(doc, self.view('list', 'watches', guild))
@@ -424,7 +458,10 @@ class Business(SkillCase):
         result = self.view(work)
         self.assertIn('Results', result)
         self.assertIn(f'交付凭据 {delivery}', result)
-        self.assertIn(f'promises {work}', result)
+        self.assertNotIn('list promises', result)
+        paths = json.loads(self.view(work, '--format', 'json', '?'))['paths']
+        citations = next(p['ref'] for p in paths if p['title'] == '引据它的承诺')
+        self.assertIn(pledge, self.view(citations))
         self.assertIn(pledge, self.view('list', 'promises', work))
         paths = json.loads(self.view(guild, '--format', 'json', '?'))['paths']
         reviews = next(p['ref'] for p in paths if p['title'] == '等待我确认的交付')
@@ -451,11 +488,20 @@ class Business(SkillCase):
         space = self.cli('A', '--brief', 'create-space', 'atelier')['space_id']
         issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', space, 'Index', body=b'Review'))[0]
         self.view('sign', 'studio only', issue)
-        self.assertIn(f'list promises {issue}', self.view(issue))
+        self.assertIn('已有承诺', self.view(issue))
+        paths = json.loads(self.view(issue, '--format', 'json', '?'))['paths']
+        displayed = next(p['ref'] for p in paths if p['title'] == '展示的承诺')
         self.assertNotIn('publish issue', self.view('list', 'issues', space))
-        work = re.search(r'⟬V\d+⟭', self.view('list', 'promises', issue))[0]
-        self.assertIn(f'list promises {work}', self.view(work))
+        work = re.search(r'⟬V\d+⟭', self.view(displayed))[0]
+        self.assertIn('studio only', self.view(work))
         self.assertNotIn('studio only', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))
+        paths = json.loads(self.view(self.guild_code, '--format', 'json', '?'))['paths']
+        mine = next(p['ref'] for p in paths if p['title'] == '我尚未结束的承诺')
+        self.assertIn('告示=', self.view(mine, '?'))
+        scoped = self.view(mine, '告示=' + issue)
+        self.assertIn(work, scoped)
+        self.assertIn('studio only', scoped)
+        self.view(mine, '告示=' + work, failed=True)
         for action in ('wake', 'desk'):
             overview = self.view(action, self.guild_code)
             self.assertIn('未结束承诺 1', overview)

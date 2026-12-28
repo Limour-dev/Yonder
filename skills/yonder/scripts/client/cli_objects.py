@@ -155,7 +155,7 @@ def on_list(member, send, action, field, target):
         query['before'] = page['next_before']
 
 
-def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json', all_pages=False):
+def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json', all_pages=False, limit=None):
     ref, suffix = text_refs.split_location(ref)
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
@@ -181,7 +181,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if kind == 'K':
             code = cli_forms.bind(notebook, address, [])
             target = brief.resolve([code])['ids'][0]
-        status, result = notebook.read(target, suffix[1:], resume, after_output, all_pages=all_pages)
+        status, result = notebook.read(target, suffix[1:], resume, after_output, all_pages=all_pages, limit=limit)
         if status == 200:
             observe(home, scope, result['search_action'], result, after_output, view)
         return status, result | {'ref': stable + suffix}
@@ -285,7 +285,8 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
         return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
     if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:', '⟬K', 'K:')):
         return 400, dict(error='invalid_reference', hint='请用问题或角色短码加 --all 查看全部结果。')
-    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume, all_pages=all_pages)
+    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume,
+                             all_pages=all_pages, limit=data.get('question_limit'))
     if view in ('scene', 'brief') and status in (200, 207):
         for entry in result['items']:
             if entry['status'] != 200:
@@ -308,7 +309,7 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
     return status, result
 
 
-def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False, all_pages=False):
+def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False, all_pages=False, limit=None):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     # Bind the retry intent to world identities, never to mutable presentation text.
@@ -326,7 +327,7 @@ def execute(home, scope, expand, member, send, items, after_output, *, view='jso
         try:
             if item['action'] == 'read':
                 status, result = original(home, scope, expand, member, send, item['ref'], after_output,
-                                          resume=resume, view=view, all_pages=all_pages)
+                                          resume=resume, view=view, all_pages=all_pages, limit=limit)
             else:
                 status, result = batch.write(str(i), item, expand, member, send)
         except cli_pages.NoNextPage:
