@@ -80,7 +80,7 @@ class GuildServer:
         except (sqlite3.Error, OSError) as err:
             raise Problem('storage_error', 'library unavailable', 503) from err
 
-    async def outcome(self, handle, action, data, key, *, source=None):
+    async def outcome(self, handle, action, data, key, *, source=None, live=None):
         try:
             if OPERATIONS[action].serialized:
                 async with self.writer:
@@ -88,7 +88,7 @@ class GuildServer:
                         raise self.scanner_failure()
                     return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
             async with self.readers:
-                return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source,
+                return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source, live=live,
                                                connection=self.worker.reader())
         except Problem:
             raise

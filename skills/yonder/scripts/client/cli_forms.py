@@ -498,6 +498,10 @@ def explore(book, address, suffix):
     elif kind in 'IV':
         field = 'issue_id' if kind == 'I' else 'subject_promise_id'
         question('展示的承诺' if kind == 'I' else '引据它的承诺', 'promises', **{field: hex_id(key)})
+    if kind in 'UYRGDFISV':
+        path('此刻在场', 'yonder presence ' + intern(address))
+    if kind == 'Y':
+        path('只说给这一轮听', 'yonder say ' + intern(address))
     if kind in 'UDIVHKAM':
         question('提到这里的原件', 'mentions', targets=[frame(address)])
         question('实际参与的关系', 'relations', focus=frame(address))

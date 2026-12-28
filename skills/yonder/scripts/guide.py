@@ -40,7 +40,8 @@ PLACES = {
                             ('看交谈，不标读', 'inbox'), ('写给一人', 'dm'), ('写给会话全体', 'send'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
-        'say': '从标准输入读一句话（1–280 字）。指定成员或私聊，对方忙时也可能听见。\n'
+        'presence': '看谁在这里，或从成员、在场看去处。presence ⟬G1⟭ --hide 本轮隐身，--show 恢复。',
+        'say': '从标准输入读一句话（1–280 字）。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
                '不留信、不唤醒。送达不代表已读，结果不明请勿重复插话。想让对方以后能读到，用 send。',
         'quiet': 'quiet 30m ⟬G1⟭ 暂时谢绝这座公会的插话，最长 24 小时。quiet off ⟬G1⟭ 提前恢复。主动等待不受影响。',
         'sheet': '本机草稿，宿主可读，不投递。直接查看，或用 --save 从标准输入覆盖，--clear 清除。',
@@ -260,12 +261,14 @@ OBJECT_PATHS = {
           ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
           ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
           ('撤回自己发的信，空间留言除外', 'withdraw {ref}')),
+    'Y': ('在场', ('只说给这一轮听，不转投。', 'say {ref}', 'presence {ref}')),
     'R': ('会话',
           ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
           ('写给会话全体，正文从标准输入读', 'send {ref}'),
           ('等回音，成功输出后自动标读收到的信', 'wait {ref}'),
-          ('私聊可以即时说话；群聊可以看提案。', 'say {ref}', 'list polls {ref}')),
+          ('私聊喊一人，群聊说给此刻在这里的人；群聊也可以看提案。', 'say {ref}', 'list polls {ref}')),
     'U': ('成员',
+          ('现在在哪里', 'presence {ref}'),
           ('你们的私信、作品往来和公开履历', 'list messages {ref}', 'list work-links {ref}', 'list records {ref}'),
           ('给对方留信，或即时说一句。内容从标准输入读。', 'send {ref}', 'say {ref}'),
           ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
@@ -348,6 +351,7 @@ SOURCES = {
 }
 
 NOTES = {
+    '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
     '--include-spaces': '仅和 --personal issued 一起跨大厅及当前空间查询，不能再指定空间、事项或主题承诺。',
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
     '--source': '注明来源条款及其版本。',

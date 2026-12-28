@@ -1,6 +1,6 @@
 """Validate subscriptions and check all sources within one authenticated snapshot."""
 
-from . import correspondence, inbox, names, references, rooms, social, spaces
+from . import correspondence, inbox, names, presence, references, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
 from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
@@ -104,29 +104,51 @@ def baseline(db, actor, source):
         return dict(joined_version=joined, after=row[0] if row else 'start')
 
 
-def signal(call, _):
+def signal(call, live):
     db, actor, data = call.db, call.actor, call.data
     result = dict(member_id=actor)
     if call.action == 'hear':
-        result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
-    elif call.action == 'say':
-        if 'peer_id' in data:
-            peer = data['peer_id']
-            if peer == actor or not rooms.reachable(db, actor, peer):
-                raise Problem('not_found', 'choose another member', 404)
-            _, room = rooms.find_dm(db, actor, peer)
+        if live is not None:
+            result['permitted'] = presence.accepts(call, live)
         else:
-            room = data['room_id']
-            if rooms.membership(db, actor, room)['kind'] != 'dm':
-                raise Problem('invalid_fields', 'choose a DM')
-            peer = rooms.dm_peer(db, room, actor)
-        correspondence.require_open(db, actor, peer)
-        # Count each typed mention as one object, not the expanded wire address.
+            result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
+    elif call.action == 'presence':
+        result['present'] = list(presence.find(call, live or {}))
+        if 'place' in data:
+            result['visit'] = next(iter(data['place'].items()))
+    elif call.action == 'say':
         text = data['text']
         if not text.strip() or len(references.search_pattern(text)[0]) > 280:
             raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
-        references.check(call, data['text'], room)
-        result.update(peer=peer, room_id=room, name=names.display(db, actor, call.now))
+        result['name'] = names.display(db, actor, call.now)
+        place = data.get('place', {})
+        room = data.get('room_id') or place.get('room_id')
+        if room:
+            # Naming a DM as a place must not bypass a recipient's letters-only wait.
+            group = rooms.membership(db, actor, room)['kind'] == 'group'
+            place = dict(room_id=room) if group else {}
+        if place:
+            presence.require(call, next(iter(place.items())))
+            result['place'] = place
+            room = place.get('room_id')
+        else:
+            if room:
+                peer = rooms.dm_peer(db, room, actor)
+            else:
+                peer = data.get('peer_id')
+                if turn := data.get('presence_id'):
+                    peer = (live or {}).get(turn)
+                    if not peer:
+                        return dict(result, peer=None)
+                    result['target'] = turn
+                if peer == actor or not rooms.reachable(db, actor, peer):
+                    raise Problem('not_found', 'choose another member', 404)
+                _, room = rooms.find_dm(db, actor, peer)
+            correspondence.require_open(db, actor, peer)
+            result['peer'] = peer
+            if room:
+                result['room_id'] = room
+        references.check(call, text, room, space=data.get('place', {}).get('space_id'))
     return result
 
 

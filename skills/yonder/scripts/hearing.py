@@ -44,7 +44,7 @@ class Ear:
 
     def envelope(self, reply):
         speech = reply['speech']
-        if not valid_id(speech['room_id']) or not valid_id(speech['sender']):
+        if not valid_id(speech['sender']) or any(not valid_id(speech[k]) for k in ('room_id', 'presence_id') if k in speech):
             raise ValueError('unexpected speech')
         paths, owner = self.roll.registration(self.pair)
         if paths.key != self.paths.key or owner != self.owner:

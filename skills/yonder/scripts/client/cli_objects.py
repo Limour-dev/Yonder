@@ -25,6 +25,7 @@ READERS = {
     'Q': ('question', 'question_id'), 'C': ('form', 'command_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
+    'Y': ('presence', 'presence_id'),
 }
 
 
@@ -73,6 +74,31 @@ ROLES = {'invite_id': '请从 list invites 查请帖。', 'offer_id': '请从 li
          'watch_id': '请从 list watches 核对关注。', 'ruling_id': '用 list restrictions 加裁定短码核对。',
          'revision_id': '请从事项或条款原件核对版本。', 'delivery_id': '请从承诺原件核对交付。',
          'credential_id': '请用 me 的 --account 核对凭证。', 'record_id': '请从 list records 核对履历。'}
+
+
+VISITS = {
+    'lobby': 'guild_id', 'article': 'article_id', 'draft': 'draft_id', 'issue': 'issue_id',
+    'promise': 'promise_id', 'space': 'space_id', 'messages': 'room_id', 'message': 'room_id',
+    'dm': 'room_id', 'send': 'room_id', 'send-space': 'space_id', 'space-messages': 'space_id',
+    'space-message': 'space_id', 'publish-article': 'article_id', 'post-issue': 'issue_id',
+    'edit-issue': 'issue_id', 'write-draft': 'draft_id', 'make-promise': 'promise_id',
+    'unread': 'room_id', 'group': 'room_id', 'create-space': 'space_id',
+}
+
+
+def visit(route, member, send, action, data, result):
+    """Only a successful, user-facing activity marks a place. Never replay the original action."""
+    field = VISITS.get(action)
+    if not route or not field or not valid_id(ref := result.get(field) or data.get(field)):
+        return
+    try:
+        status, reply = send(member, 'presence', dict(route=route, place={field: ref}), '')
+        if status == 200 and brief.origin_of(reply) == brief.origin_of(result):
+            others = [row for row in reply.get('present', ()) if row['member_id'] != reply['member_id']]
+            if others:
+                result['nearby'] = others
+    except (OSError, ValueError, HTTPException, EOFError, KeyError, TypeError):
+        pass  # A missed encounter must never obscure a successful read or receipt.
 
 
 def observe(home, scope, action, result, after_output, view):
@@ -220,6 +246,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         data.update(before=None, continue_page=resume)
         page = cli_pages.Pages(home, scope).page(action, data, after_output)
         cli_pages.prepare(action, data, view, page)
+    turn = cli_pages.reader(home) if action in VISITS else None
     status, result = send(member, action, data, '')
     if status == 200:
         if suffix.startswith(':L'):
@@ -229,6 +256,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if page and (origin := brief.origin_of(result)):
             notebook = cli_questions.Notebook(home, scope, member, send, origin)
             notebook.annotate(action, data, result, after_output)
+        visit(turn, member, send, action, data, result)
         observe(home, scope, action, result, after_output, view)
         if page:
             page(brief.continuation(action, result))

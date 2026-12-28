@@ -1,15 +1,17 @@
 """One event loop owns live listeners. No speech is retained between requests."""
 import asyncio
 from collections import Counter
-from itertools import count
 from math import ceil
-from secrets import token_hex
+from secrets import randbelow, token_hex
 from time import monotonic
 
 from .common import digest
 from .store import Problem
 from .wait_sources import interests
 from .transaction import Source
+
+
+PRESENCE_TTL = 30 * 60
 
 
 class Wake(asyncio.Event):
@@ -49,7 +51,17 @@ class Route:
     def __init__(self):
         self.poll = None
         self.expires = 0
-        self.rooms = {}
+        self.address = randbelow(2**63 - 1) + 1
+        self.places = {}
+        self.hidden = False
+
+    def visit(self, place, now):
+        self.places[place] = now + PRESENCE_TTL
+
+    def expire(self, now):
+        for place, until in list(self.places.items()):
+            if until <= now:
+                del self.places[place]
 
     @property
     def ready(self):
@@ -65,41 +77,50 @@ class Waits:
         self.passive = {}
         self.offers = {}
         self.quiet = {}
-        self.cooldown = {}
-        self.spoken = {}
-        self.order = count()
 
     def sweep(self):
         now = monotonic()
         for actor in list(self.passive):
             self.routes(actor, now)
-        for table in self.quiet, self.cooldown:
-            for key in list(table):
-                if table[key] <= now:
-                    del table[key]
+        for actor, until in list(self.quiet.items()):
+            if until <= now:
+                del self.quiet[actor]
 
     def routes(self, actor, now):
         turns = self.passive.get(actor, {})
         for key, route in list(turns.items()):
+            route.expire(now)
             if route.poll is None and route.expires <= now:
                 del turns[key]
         if not turns:
             self.passive.pop(actor, None)
         return turns
 
-    def focus(self, actor, key, rooms, order):
-        if not key or not rooms:
-            return
-        turns = self.routes(actor, monotonic())
-        if key not in turns:
-            return
-        for room in rooms:
-            # An older offer can be acknowledged after another turn takes over.
-            if any(r.rooms.get(room, -1) > order for r in turns.values()):
+    def visit(self, actor, key, rooms):
+        now = monotonic()
+        if key and (route := self.routes(actor, now).get(key)):
+            for room in rooms:
+                route.visit(('room_id', room), now)
+
+    def turns(self):
+        now = monotonic()
+        for owner in list(self.passive):
+            for route in self.routes(owner, now).values():
+                yield owner, route
+
+    def snapshot(self, data):
+        # Send only immutable candidate addresses to the authenticated database reader.
+        peer, turn = (int(data[k], 16) if k in data else None for k in ('peer_id', 'presence_id'))
+        place = None
+        if 'place' in data:
+            key, ref = next(iter(data['place'].items()))
+            place = key, int(ref, 16)
+        for owner, route in self.turns():
+            if route.hidden or peer and owner != peer or turn and route.address != turn:
                 continue
-            for route in turns.values():
-                route.rooms.pop(room, None)
-            turns[key].rooms[room] = order
+            if place and place not in route.places:
+                continue
+            yield route.address, (owner, (place,) if place else tuple(route.places))
 
     def notify(self, changed):
         scopes = {kind for kind, _ in changed}
@@ -120,8 +141,26 @@ class Waits:
             del self.active[member]
 
     async def signal(self, reader, action, data, authorize):
-        result = await authorize()
+        if action == 'presence' and 'hidden' not in data:
+            result = await authorize(dict(self.snapshot(data)))
+        elif action == 'say' and 'presence_id' in data:
+            result = await authorize({r.address: owner for owner, r in self.turns() if not r.hidden})
+        else:
+            result = await authorize()
         actor = result['member_id']
+        if action == 'presence':
+            place = result.pop('visit', None)
+            if key := data.get('route'):
+                now = monotonic()
+                route = self.routes(actor, now).get(key)
+                if not route:
+                    raise Problem('expired', 'no active turn', 410)
+                if 'hidden' in data:
+                    route.hidden = data['hidden']
+                    return dict(result, hidden=route.hidden, outcome='ready')
+                route.visit(place, now)
+            active = {r.address for _, r in self.turns() if not r.hidden}
+            return dict(result, present=[p for p in result['present'] if p['presence_id'] in active], outcome='ready')
         if action == 'quiet':
             seconds = data['seconds']
             self.quiet[actor] = monotonic() + seconds
@@ -134,13 +173,29 @@ class Waits:
             return dict(result, outcome='ready')
         if action == 'hear':
             return await self.hear(reader, result, authorize, data)
-        peer, name = result.pop('peer'), result.pop('name')
-        if not result['room_id']:
-            del result['room_id']
+        peer, target = result.pop('peer', None), result.pop('target', None)
+        speech = dict(sender=actor, name=result.pop('name', ''), text=data['text'])
+        now = monotonic()
+        source = self.routes(actor, now).get(data.get('route'))
+        if source and not source.hidden:
+            speech['presence_id'] = source.address
+        if place := result.pop('place', None):
+            location = next(iter(place.items()))
+            if source:
+                source.visit(location, now)
+            speech['place'] = place
+            # No recipient count or receipt: a hidden listener must remain invisible.
+            await asyncio.gather(*(self.offer(owner, route, speech) for owner, route in self.turns()
+                                   if owner != actor and location in route.places and route.ready
+                                   and self.quiet.get(owner, 0) <= now))
+            return dict(result, outcome='spoken')
+        if not peer:
             return dict(result, outcome='faded')
-        self.focus(actor, data.get('route'), [result['room_id']], next(self.order))
-        speech = dict(sender=actor, name=name, room_id=result['room_id'], text=data['text'])
-        return result | await self.say(peer, speech)
+        if room := result.get('room_id'):
+            speech['room_id'] = room
+            if source:
+                source.visit(('room_id', room), now)
+        return result | await self.say(peer, speech, target)
 
     async def hear(self, reader, result, authorize, data):
         actor, rooms = result['member_id'], result.pop('rooms')
@@ -152,9 +207,6 @@ class Waits:
                 del turns[key]
                 if route.ready:
                     route.poll.set_result(None)
-            return dict(result, outcome='ready')
-        if data.get('mode') == 'focus':
-            self.focus(actor, key, rooms, next(self.order))
             return dict(result, outcome='ready')
         if route and route.poll:
             raise Problem('busy', 'already listening on this route', 409)
@@ -168,100 +220,83 @@ class Waits:
         disconnected = asyncio.create_task(reader.receive())
         future = route.poll = asyncio.get_running_loop().create_future()
         if first_poll:
-            # A repeated wake hint after a broken poll must not steal the DM back.
-            self.focus(actor, key, rooms, next(self.order))
+            self.visit(actor, key, rooms)
         try:
             await asyncio.wait((future, disconnected), timeout=10, return_when=asyncio.FIRST_COMPLETED)
             if not future.done() or disconnected.done() or future.result() is None:
                 return dict(result, outcome='timeout')
             ticket, speech = future.result()
-            # Recheck the credential and DM after parking, before releasing any text.
-            checked = await authorize(speech['room_id'])
-            permitted = (turns.get(key) is route and checked['member_id'] == actor and
-                         speech['room_id'] in checked['rooms'] and not disconnected.done())
+            checked = await authorize(speech)
             if ticket not in self.offers:
                 return dict(result, outcome='timeout')
-            # A foreground wait (or a refusal) may have arrived during reauthorization.
-            outcome = self.foreground(actor, speech, monotonic()) if permitted else 'faded'
-            # A newer outgoing message may have moved the conversation while
-            # we checked access. Do not deliver to the old turn or try twice.
-            if not outcome and any(r is not route and speech['room_id'] in r.rooms for r in turns.values()):
-                outcome = 'faded'
+            _, target, ack = self.offers[ticket]
+            now = monotonic()
+            permitted = (turns.get(key) is route and checked['member_id'] == actor and
+                         checked['permitted'] and not disconnected.done())
+            if 'place' in speech:
+                permitted &= route.places.get(next(iter(speech['place'].items())), 0) > now
+            if target:
+                permitted &= not route.hidden
+            outcome = self.foreground(actor, speech, now, key if target else None) if permitted else 'faded'
             if outcome:
-                ack = self.offers[ticket][2]
                 if not ack.done():
                     ack.set_result(outcome)
                 return dict(result, outcome='timeout')
             return dict(result, outcome='offer', ticket=ticket, speech=speech)
         finally:
             route.poll = None
-            # A broken HTTP request is not an explicit close. Keep the same
-            # turn through the client's 2s reconnect delay, never the speech.
-            route.expires = monotonic() + (10 if future.done() else 5)
+            # A broken poll is not a departure. Never renew individual places here.
+            route.expires = monotonic() + PRESENCE_TTL
             self.release(actor)
             disconnected.cancel()
             await asyncio.gather(disconnected, return_exceptions=True)
 
-    def foreground(self, peer, speech, now):
+    def foreground(self, peer, speech, now, key=None):
         targets = (s for s in reversed(self.listeners.values()) if s.member == peer and
-                   speech['room_id'] in s.rooms and s.deadline > now)
+                   (key is None or s.route == key) and speech.get('room_id') in s.rooms and s.deadline > now)
         target = min(targets, key=lambda s: ('listen', 'letters', 'view').index(s.mode), default=None)
         if target:
-            outcome = target.accept(speech, now)
-            if outcome == 'wait':
-                self.focus(peer, target.route, [speech['room_id']], next(self.order))
-            return outcome
+            return target.accept(speech, now)
         if self.quiet.get(peer, 0) > now:
             return 'quiet'
 
-    def permitted(self, actor, peer, now):
-        # Compare speaking order, not timestamps or the order in which backends reply.
-        last = self.spoken.get((peer, actor))
-        if not last:
-            return False
-        own = self.spoken.get((actor, peer))
-        return now - last[1] < 180 or not own or last[0] > own[0]
-
-    async def say(self, peer, speech):
-        actor, room = speech['sender'], speech['room_id']
-        now, order = monotonic(), next(self.order)
-        outcome = self.foreground(peer, speech, now)
-        if not outcome:
-            free = self.permitted(actor, peer, now)
-            remaining = self.cooldown.get((actor, peer), 0) - now
-            if not free and remaining > 0:
-                return dict(outcome='cooldown', seconds=ceil(remaining))
-            if any(pair == (actor, peer) for _, pair, _ in self.offers.values()):
-                return dict(outcome='busy')
-            turns = self.routes(peer, now)
-            key = next((k for k, r in turns.items() if room in r.rooms), None)
-            if key is None:
-                # Registration order is stable across poll renewals.
-                key = next((k for k in reversed(turns) if turns[k].ready), None)
-            if key is None:
+    async def say(self, peer, speech, target=None):
+        now = monotonic()
+        turns = self.routes(peer, now)
+        key = None
+        if target:
+            key = next((k for k, r in turns.items() if r.address == target and not r.hidden), None)
+            if not key:
                 return dict(outcome='faded')
+        if outcome := self.foreground(peer, speech, now, key):
+            result = dict(outcome=outcome)
+            if outcome == 'quiet':
+                result['seconds'] = ceil(self.quiet[peer] - now)
+            return result
+        if not key:
+            # A call to a person reaches one available turn, never every workspace.
+            ready = [r for r in reversed(turns.values()) if r.ready]
+            if not ready:
+                return dict(outcome='faded')
+            place = 'room_id', speech.get('room_id')
+            route = next((r for r in ready if place in r.places), ready[0])
+        else:
             route = turns[key]
-            if not route.ready:
-                return dict(outcome='busy')
-            ticket = token_hex(32)
-            ack = asyncio.get_running_loop().create_future()
-            self.offers[ticket] = peer, (actor, peer), ack
-            route.poll.set_result((ticket, speech))
-            try:
-                outcome = await asyncio.wait_for(ack, 8)
-            except TimeoutError:
-                outcome = 'unknown'
-            finally:
-                del self.offers[ticket]
-            if outcome == 'steer' and turns.get(key) is route:
-                self.focus(peer, key, [room], order)
-            if outcome in ('steer', 'unknown') and not free:
-                self.cooldown[actor, peer] = monotonic() + 600
-        if outcome in ('wait', 'view', 'steer'):
-            self.spoken[actor, peer] = max((order, monotonic()), self.spoken.get((actor, peer), ()))
-        elif outcome == 'quiet' and (remaining := self.quiet.get(peer, 0) - monotonic()) > 0:
-            return dict(outcome=outcome, seconds=ceil(remaining))
-        return dict(outcome=outcome)
+        return dict(outcome=await self.offer(peer, route, speech, target))
+
+    async def offer(self, peer, route, speech, target=None):
+        if not route.ready:
+            return 'busy'
+        ticket = token_hex(32)
+        ack = asyncio.get_running_loop().create_future()
+        self.offers[ticket] = peer, target, ack
+        route.poll.set_result((ticket, speech))
+        try:
+            return await asyncio.wait_for(ack, 8)
+        except TimeoutError:
+            return 'unknown'
+        finally:
+            del self.offers[ticket]
 
     async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
         timeout = data['timeout_seconds']
@@ -295,7 +330,7 @@ class Waits:
                     subscribe(member)
                     listener = Listening(member, data.get('hearing'), deadline, signal, data.get('route'))
                     self.listeners[signal] = listener
-                    self.focus(member, listener.route, rooms, next(self.order))
+                    self.visit(member, listener.route, rooms)
                 listener.rooms = rooms
                 if signal.is_set():
                     if not final:

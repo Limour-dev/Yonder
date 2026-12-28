@@ -21,7 +21,7 @@ records resolve-chat propose-record approve-record withdraw-record
 article-watches unwatch-article draft draft-grants drafts fund history inbox invites invitation
 attention lobby me memory message messages my-polls people poll polls profile
 read-memory reports restrictions revision-updates search space
-space-message space-messages space-offers space-polls spaces ubi unread wait say quiet hear heard pending-mail set-dm-retention wallet
+space-message space-messages space-offers space-polls spaces ubi unread wait say presence quiet hear heard pending-mail set-dm-retention wallet
 appeal-restriction article-access block claim-ubi close-budget create-space decide-space dismiss-report
 mail-window draft-access enroll-recovery forget-memory gift group
 hide-profile invite introduce meet decline-invite join lease-name leave-space lift-restriction mark-revision
@@ -66,7 +66,7 @@ def generate(api, rpc):
     session_name, = [k for k, s in schemes.items() if s['type'] == 'http' and s['scheme'] == 'bearer']
     proof, session = {proof_name: []}, {session_name: []}
     auth = schemes[proof_name]
-    fixed = {'protocol': [], 'challenge': [], 'relay-stream': [], 'end-session': [session], 'relay': [proof], **dict.fromkeys(('say', 'quiet', 'hear', 'heard'), [proof])}
+    fixed = {'protocol': [], 'challenge': [], 'relay-stream': [], 'end-session': [session], 'relay': [proof], **dict.fromkeys(('say', 'presence', 'quiet', 'hear', 'heard'), [proof])}
     reads, writes = [], []
     for name, op in ops.items():
         security = op.get('security', api.get('security', []))

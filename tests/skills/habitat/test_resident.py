@@ -456,8 +456,22 @@ class MailDelivery(ResidentCase):
                     self.assertTrue(marker.exists())
                 env = dict(os.environ, PI_SESSION_ID='test')
                 subprocess.check_output([tool, 'send', room], input=b'how is it?', env=env, timeout=10)
+                subprocess.check_output([tool, guild], env=env, timeout=10)
+                def presence(*args):
+                    raw = subprocess.check_output([tool, 'presence', *args, '--format', 'json'], env=env, timeout=10)
+                    return json.loads(raw)
+                here, = presence(guild)['present']
+                address = here['presence_id']
+                self.assertRegex(address, r'⟬Y\d+⟭')
+                self.assertIn(room, subprocess.check_output([tool, address], env=env, timeout=10).decode())
+                self.assertTrue(presence(guild, '--hide')['hidden'])
+                self.assertFalse(presence(room)['present'])
+                self.assertFalse(presence(guild, '--show')['hidden'])
+                self.assertEqual(presence(room)['present'][0]['presence_id'], address)
                 web.acceptance['sessionId'] = 'test'
-                result = self.cli('A', 'say', '--peer', self.owner.split(':')[1], body=b'fine')
+                peer = self.owner.split(':')[1]
+                turn, = self.cli('A', 'presence', '--peer', peer)['present']
+                result = self.cli('A', 'say', '--presence', turn['presence_id'], body=b'fine')
                 self.assertEqual(result['outcome'], 'steer')
                 self.assertEqual([c[0] for c in calls if len(c) == 3 and c[2].get('type') == 'steer'],
                                  ['/api/agent/test'])
@@ -467,6 +481,7 @@ class MailDelivery(ResidentCase):
                 while any(p.exists() for p in markers) and time.monotonic() < deadline:
                     time.sleep(.02)
             self.assertFalse(any(p.exists() for p in markers))
+            self.assertFalse(presence(guild)['present'])
 
     def test_speech_follows_dm_to_only_the_woken_session(self):
         with self.pi_web() as (web, calls):
@@ -490,6 +505,7 @@ class MailDelivery(ResidentCase):
                             results.append(reply['outcome'])
                             break
                         time.sleep(.15)
+                    time.sleep(1.05)  # Respect the host's shared interruption budget.
                     results.append(self.cli('A', 'say', '--room', room, body=b'again')['outcome'])
                 finally:
                     web.after = (200, web.idle)
@@ -498,8 +514,9 @@ class MailDelivery(ResidentCase):
             sender.start()
             self.listen_once('ok')
             sender.join(5)
-            self.assertEqual(results, ['steer', 'cooldown'])
-            voice, = [c[2] for c in calls if c[0] == '/api/agent/test']
+            self.assertEqual(results, ['steer', 'steer'])
+            voice, again = [c[2] for c in calls if c[0] == '/api/agent/test']
+            self.assertIn('again', again['message'])
             self.assertEqual(voice['type'], 'steer')
             self.assertRegex(voice['message'], r'⟬R\d+⟭.*⟬U\d+⟭')
             self.assertIn('are you there?', voice['message'])

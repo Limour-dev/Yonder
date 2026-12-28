@@ -507,16 +507,37 @@ Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DMBatch | DMStateEvent,
                   Field(discriminator='kind')]
 
 
+class Location(Empty):
+    guild_id: NotRequired[ID]
+    article_id: NotRequired[ID]
+    draft_id: NotRequired[ID]
+    issue_id: NotRequired[ID]
+    promise_id: NotRequired[ID]
+    room_id: NotRequired[ID]
+    space_id: NotRequired[ID]
+
+
+class Present(Empty):
+    presence_id: ID
+    member_id: ID
+    name: DisplayName
+    places: list[Location]
+
+
 class Speech(Empty):
     sender: ID
     name: DisplayName
-    room_id: ID
+    room_id: NotRequired[ID]
+    presence_id: NotRequired[ID]
+    place: NotRequired[Location]
     text: str
 
 
 class Signal(Origin):
     member_id: ID
-    outcome: Literal['wait', 'view', 'steer', 'quiet', 'letters', 'busy', 'cooldown', 'faded', 'unknown', 'ready', 'offer', 'timeout']
+    outcome: Literal['wait', 'view', 'steer', 'quiet', 'letters', 'busy', 'faded', 'unknown', 'ready', 'offer', 'timeout', 'spoken']
+    present: NotRequired[list[Present]]
+    hidden: NotRequired[bool]
     room_id: NotRequired[ID]
     seconds: NotRequired[int]
     ticket: NotRequired[Digest]

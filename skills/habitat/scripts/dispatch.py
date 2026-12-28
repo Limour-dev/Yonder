@@ -75,7 +75,7 @@ def main(action):
     if action == 'visit':
         print(json.dumps({'accepted': sid}), flush=True)
         # A visit returns on acceptance. Only a new turn needs an observer;
-        # steering an existing one must not add a second route or reset affinity.
+        # steering an existing one must not add a second route or create another presence.
         if mode != 'prompt' or 'hearing' not in payload:
             return
         if not perception.enabled(config_dir) or os.fork():

@@ -105,6 +105,8 @@ def structured(action, status, result):
             out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
         return out
 
+    if action == 'presence':
+        return fields(result, 'present hidden')
     if action == 'link':
         return fields(result, 'guest_readable link')
     if action == 'name':
@@ -165,7 +167,7 @@ def structured(action, status, result):
         raise ValueError('no business JSON renderer')
     if action in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
         out['has_more'] = bool(result.get('next_before'))
-    return out | fields(result, 'warning question_id answer_roles conditions')
+    return out | fields(result, 'warning question_id answer_roles conditions nearby')
 
 
 def output(action, result, view, scene):

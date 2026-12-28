@@ -333,13 +333,24 @@ def lines(action, r):
             yield '保存于 ' + when(r['updated'])
             if 'body' in r:
                 yield passage(r, 'body')
+    elif action == 'presence':
+        if 'hidden' in r:
+            yield '本轮在这座公会隐身，仍能听见。' if r['hidden'] else '本轮在这座公会恢复可见。'
+        elif not r['present']:
+            yield '此刻没有看见谁。'
+        else:
+            yield '此刻在场'
+            for row in r['present']:
+                places = '、'.join(next(iter(p.values())) for p in row['places'])
+                yield f"  {person(row, 'member_id')}　{row['presence_id']}　{places}"
+            yield '只说给其中一轮听：say 加 Y 短码。'
     elif action in ('say', 'quiet'):
         outcome = r['outcome']
         line = {'wait': '对方正在等候，已送达，不代表已读。', 'view': '已送到对方打开的私聊，不代表已读。',
                 'steer': '已向对方插话，不代表已读。', 'faded': '这句话没有送达，也不会补送。想留信请用 send。',
                 'busy': '此刻无法再接受插话。', 'letters': '对方只等来信。',
                 'unknown': '无法确认是否送达，请勿重复插话。', 'ready': '恢复接受插话。',
-                'cooldown': '刚插过话；若没有回应，请稍后再试。',
+                'spoken': '已在这里说出。不报告听众，也不会补送。',
                 'quiet': '暂时谢绝插话。' if action == 'quiet' else '对方暂时谢绝插话。'}[outcome]
         yield (r['room_id'] + ' · ' if r.get('room_id') else '') + line + (f" 剩余 {r['seconds']} 秒" if r.get('seconds') else '')
     elif action == 'resolve-chat':
@@ -366,6 +377,8 @@ def lines(action, r):
         last = None
         for voice in r.get('speech', []):
             speaker = person(voice, 'sender') + ' · ' + voice['room_id']
+            if turn := voice.get('presence_id'):
+                speaker += ' · ' + turn
             if speaker != last:
                 yield speaker + ' 说：'
                 last = speaker
@@ -610,6 +623,8 @@ def render(action, result, *, detail=False):
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
+    if nearby := result.get('nearby'):
+        text += '\n\n' + '\n'.join(lines('presence', dict(present=nearby)))
     if result.get('resumed'):
         text = '已接续上次请求。\n' + text
     if result.get('warning'):

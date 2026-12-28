@@ -218,42 +218,100 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         window.accept('two', 68)
         self.assertEqual(window.deadline, 83)
 
-    async def test_sticky_dm_renews_without_stealing_and_closes_with_the_turn(self):
-        waits = self.waits
+    async def signal(self, key, action, **data):
+        async def authorize(live=None):
+            return service.execute(self.path, key, action, data, '', live=live, clock=lambda: self.now)
+        return await self.waits.signal(Reader(), action, data, authorize)
 
-        async def authorize(room):
-            return dict(member_id=2, rooms=[room])
+    async def test_visits_expire_independently_and_close_by_turn(self):
+        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
+        peer = self.read(self.b, 'me')['member_id']
+        hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
+        private = dict(room_id=self.call(self.a, 'send', dict(member_id=peer, body='hi'))['room_id'])
+        self.call(self.c, 'join', self.invitation())
+        one, two = 'a' * 64, 'b' * 64
+        polls = [asyncio.create_task(self.signal(self.b, 'hear', route=k)) for k in (one, two)]
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=one, place=private)
+        clock.return_value += 60
+        for key in (one, two):
+            await self.signal(self.b, 'presence', route=key, place=hall)
+        rows = (await self.signal(self.a, 'presence', peer_id=peer))['present']
+        self.assertEqual([len(r['places']) for r in rows], [2, 1])
+        self.assertNotEqual(rows[0]['presence_id'], rows[1]['presence_id'])
+        outsider = await self.signal(self.c, 'presence', peer_id=peer)
+        self.assertEqual([len(r['places']) for r in outsider['present']], [1, 1])
+        with self.assertRaises(Problem):
+            await self.signal(self.c, 'say', place=private, text='not a participant')
+        clock.return_value += 1740
+        self.assertEqual((await self.signal(self.a, 'presence', place=private))['present'], [])
+        self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 2)
+        await self.signal(self.b, 'hear', route=one, mode='close')
+        self.assertEqual((await self.signal(self.a, 'presence', place=hall))['present'], rows[1:])
+        expired = f"{rows[0]['presence_id']:016x}"
+        self.assertEqual((await self.signal(self.a, 'say', presence_id=expired, text='hi'))['outcome'], 'faded')
+        self.assertFalse(polls[1].done())
+        await self.signal(self.b, 'hear', route=two, mode='close')
+        await asyncio.gather(*polls)
+        self.assertFalse(self.waits.active)
 
-        async def hear(key, *rooms):
-            result = dict(member_id=2, rooms=rooms)
-            task = asyncio.create_task(waits.hear(Reader(), result, authorize, dict(route=key)))
-            await asyncio.sleep(0)
-            return task
+    async def test_revoked_draft_access_stops_discovery_and_delivery(self):
+        space = self.call(self.a, 'create-space', dict(title='Desk'))['space_id']
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='notes', share_with_future=True,
+                                                     share_with_guild=True))['draft_id']
+        place = dict(draft_id=draft)
+        route = 'd' * 64
+        listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=route, place=place)
+        self.assertEqual(len((await self.signal(self.a, 'presence', place=place))['present']), 1)
+        self.call(self.a, 'draft-access', dict(draft_id=draft, space_only=True))
+        self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
+        with self.assertRaises(Problem):
+            await self.signal(self.b, 'presence', place=place)
+        await self.signal(self.a, 'say', place=place, text='private')
+        self.assertNotIn('speech', await listener)
 
-        async def speak(task, sender, room):
-            say = asyncio.create_task(waits.say(2, dict(sender=sender, room_id=room)))
-            offer = await asyncio.wait_for(task, 1)
-            self.assertEqual(offer['speech']['room_id'], room)
-            waits.offers[offer['ticket']][2].set_result('steer')
-            self.assertEqual((await say)['outcome'], 'steer')
-            waits.cooldown.clear()
+    async def test_group_speech_carries_a_return_address_without_claiming_the_room(self):
+        room = self.call(self.a, 'group', dict(member_ids=[self.read(self.b, 'me')['member_id']], title='study'))['room_id']
+        a, b = 'a' * 64, 'b' * 64
+        first = asyncio.create_task(self.signal(self.a, 'hear', route=a))
+        second = asyncio.create_task(self.signal(self.b, 'hear', route=b))
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=b, place=dict(room_id=room))
+        say = asyncio.create_task(self.signal(self.a, 'say', route=a, room_id=room, text='hi'))
+        heard = await asyncio.wait_for(second, 2)
+        speech = heard['speech']
+        self.assertEqual(speech['place'], dict(room_id=int(room, 16)))
+        await self.signal(self.b, 'heard', ticket=heard['ticket'], outcome='steer')
+        self.assertEqual((await say)['outcome'], 'spoken')
+        reply = asyncio.create_task(self.signal(self.b, 'say', route=b, presence_id=f"{speech['presence_id']:016x}", text='hello'))
+        response = await asyncio.wait_for(first, 2)
+        self.assertNotIn('place', response['speech'])
+        self.assertNotIn('room_id', response['speech'])
+        await self.signal(self.a, 'heard', ticket=response['ticket'], outcome='steer')
+        self.assertEqual((await reply)['outcome'], 'steer')
 
-        first = await hear('first', 7)
-        second = await hear('second')
-        await speak(first, 1, 7)  # wake affinity, not the newer turn
-        first = await hear('first', 8)  # repeating the initial hint cannot claim a new DM
-        await speak(second, 3, 8)  # renewing first did not make it newer
-        second = await hear('second')
-        third = await hear('third')
-        await speak(second, 3, 8)  # accepted speech bound the room
-        self.assertEqual(await waits.say(2, dict(sender=3, room_id=8)), dict(outcome='busy'))
-        await waits.hear(None, dict(member_id=2, rooms=[8]), None, dict(route='first', mode='focus'))
-        await speak(first, 3, 8)
-        await waits.hear(None, dict(member_id=2, rooms=[]), None, dict(route='first', mode='close'))
-        await speak(third, 3, 8)
-        self.assertFalse(waits.active)
+    async def test_hidden_visitor_can_hear_without_becoming_visible_or_creating_mail(self):
+        hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
+        route = 'a' * 64
+        listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=route, hidden=True)
+        await self.signal(self.b, 'presence', route=route, place=hall)
+        self.assertEqual((await self.signal(self.a, 'presence', place=hall))['present'], [])
+        task = asyncio.create_task(self.signal(self.a, 'say', place=hall, text='hello'))
+        offer = await asyncio.wait_for(listener, 2)
+        self.assertEqual(offer['speech']['place'], {'guild_id': int(hall['guild_id'], 16)})
+        self.assertNotIn('room_id', offer['speech'])
+        await self.signal(self.b, 'heard', ticket=offer['ticket'], outcome='steer')
+        self.assertEqual((await task)['outcome'], 'spoken')
+        await self.signal(self.b, 'presence', route=route, hidden=False)
+        self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 1)
+        self.call(self.a, 'block', dict(member_id=self.read(self.b, 'me')['member_id']))
+        self.assertEqual((await self.signal(self.a, 'presence', place=hall))['present'], [])
 
-    async def test_disconnect_preserves_focus_but_never_buffers_speech(self):
+    async def test_disconnect_never_buffers_or_redirects_an_addressed_word(self):
         waits = self.waits
         clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
         disconnected = asyncio.Event()
@@ -265,40 +323,40 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         new.poll = asyncio.get_running_loop().create_future()
         waits.passive[2]['new'] = new
         speech = dict(sender=1, room_id=7)
-        self.assertEqual(await waits.say(2, speech), dict(outcome='busy'))
+        target = waits.passive[2]['first'].address
+        self.assertEqual(await waits.say(2, speech, target), dict(outcome='busy'))
         self.assertTrue(new.ready)
         self.assertFalse(waits.offers)
-        clock.return_value += 6
+        clock.return_value += 1800
         waits.sweep()
         self.assertEqual(list(waits.passive[2]), ['new'])
         self.assertTrue(new.ready)
 
-    async def test_moving_focus_during_authorization_cancels_the_old_offer(self):
+    async def test_hiding_during_authorization_cancels_direct_offer(self):
         waits = self.waits
 
         async def authorize(room):
-            waits.focus(2, 'new', [room], next(waits.order))
-            return dict(member_id=2, rooms=[room])
+            waits.passive[2]['old'].hidden = True
+            return dict(member_id=2, permitted=True)
 
         old = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[7]), authorize, dict(route='old')))
         await asyncio.sleep(0)
         new = Route()
         new.poll = asyncio.get_running_loop().create_future()
         waits.passive[2]['new'] = new
-        self.assertEqual(await waits.say(2, dict(sender=1, room_id=7)), dict(outcome='faded'))
+        address = waits.passive[2]['old'].address
+        self.assertEqual(await waits.say(2, dict(sender=1, room_id=7), address), dict(outcome='faded'))
         self.assertEqual((await old)['outcome'], 'timeout')
         self.assertTrue(new.ready)
-        self.assertIn(7, new.rooms)
 
     async def test_wait_opens_while_the_passive_route_is_being_checked(self):
         waits = self.waits
         listener = Listening(2, 'listen', float('inf'), asyncio.Event())
         listener.rooms = {7}
-        waits.cooldown[2, 1] = float('inf')
 
         async def authorize(room):
             waits.listeners[1] = listener
-            return dict(member_id=2, rooms=[room])
+            return dict(member_id=2, permitted=True)
 
         hearing = asyncio.create_task(waits.hear(Reader(), dict(member_id=2, rooms=[]), authorize, dict(route='a')))
         await asyncio.sleep(0)
@@ -306,62 +364,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await waits.say(2, speech), dict(outcome='wait'))
         self.assertEqual((await hearing)['outcome'], 'timeout')
         self.assertEqual(listener.speech, [speech])
-        self.assertNotIn((1, 2), waits.cooldown)
         self.assertFalse(waits.offers)
 
-    async def test_late_ack_does_not_turn_a_reply_into_another_invitation(self):
-        waits = self.waits
-        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
-        route = asyncio.get_running_loop().create_future()
-        waits.passive[2] = {'a': Route()}
-        waits.passive[2]['a'].poll = route
-        first = asyncio.create_task(waits.say(2, dict(sender=1, room_id=7)))
-        ticket, _ = await route
-        waits.listeners[1] = listener = Listening(1, 'listen', 60, asyncio.Event())
-        listener.rooms = {7}
-        self.assertEqual(await waits.say(1, dict(sender=2, room_id=7)), dict(outcome='wait'))
-        clock.return_value += 1
-        waits.offers[ticket][2].set_result('steer')
-        await first
-        self.assertTrue(waits.permitted(1, 2, 300))
-        self.assertFalse(waits.permitted(2, 1, 300))
-
-    async def test_wait_precedes_steer_and_permission_is_directional(self):
-        waits = self.waits
-        clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
-
-        async def say(sender, outcome='steer'):
-            peer = 3 - sender
-            route = asyncio.get_running_loop().create_future()
-            waits.passive[peer] = {'a': Route()}
-            waits.passive[peer]['a'].poll = route
-            task = asyncio.create_task(waits.say(peer, dict(sender=sender, room_id=7)))
-            await asyncio.wait((task, route), timeout=1, return_when=asyncio.FIRST_COMPLETED)
-            if route.done():
-                ticket, _ = route.result()
-                waits.offers[ticket][2].set_result(outcome)
-            else:
-                self.assertTrue(task.done())
-            del waits.passive[peer]
-            return (await task)['outcome']
-
-        self.assertEqual(await say(1), 'steer')
-        self.assertEqual(await say(1), 'cooldown')
-        self.assertEqual(await say(2), 'steer')
-        self.assertEqual(await say(1), 'steer')
-        self.assertEqual(await say(1), 'steer')
-        clock.return_value += 200
-        self.assertEqual(await say(1), 'cooldown')
-        waits.listeners[1] = listener = Listening(1, 'letters', 300, asyncio.Event())
-        listener.rooms = {7}
-        self.assertEqual(await say(2), 'letters')
-        listener.mode = 'listen'
-        self.assertEqual(await say(2), 'wait')
-        waits.listeners.clear()
-        clock.return_value += 200
-        self.assertEqual(await say(1, 'busy'), 'busy')
-        self.assertEqual(await say(1), 'steer')  # delayed first reply, despite cooldown
-        self.assertEqual(await say(1), 'cooldown')
 
     async def test_live_speech_is_private_ordered_and_not_replayed(self):
         peer = self.read(self.b, 'me')['member_id']

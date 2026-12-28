@@ -67,7 +67,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
+    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'messages',
                  'ask', 'show', 'name', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
                  'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
@@ -303,9 +303,16 @@ def execute(data, output, roll):
         raise brief.WrongOrigin
     if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
         data['mailbox'] = True
-    guilds.destination(target, data)
+    # For speech and visits G is itself a place, not just a credential selector.
+    if action not in ('presence', 'say'):
+        guilds.destination(target, data)
     cli_tasks.prepare(action, data)
     target.expand(data, action)
+    if action in ('presence', 'say'):
+        for field in ('guild_id', 'article_id', 'draft_id', 'issue_id', 'promise_id', 'space_id', 'room_id'):
+            if field in data and not (action == 'say' and field == 'room_id'):
+                data['place'] = {field: data.pop(field)}
+                break
     # Only a destination selects an identity. Attachments, citations and
     # forms below must agree with it, but cannot redirect a public write.
     destination = target.origin
@@ -458,6 +465,9 @@ def execute(data, output, roll):
     if action == 'me':
         account = data.pop('account', False)
 
+    # An upload can outlive its turn. Never attribute the receipt to a later one.
+    turn = cli_pages.reader(home) if action in cli_objects.VISITS else None
+
     def finish(reply):
         status, result = reply
         if status != 200:
@@ -488,6 +498,7 @@ def execute(data, output, roll):
         if page and refs.origin and action in cli_questions.PUBLIC | cli_questions.LOCAL:
             notebook = cli_questions.Notebook(home, scope, member, send, refs.origin)
             notebook.annotate(action, data, result, after_output)
+        cli_objects.visit(turn, member, send, action, data, result)
         cli_objects.observe(home, scope, action, result, after_output, view)
         if business or compact:
             return status, refs.render(action, result, page, business=business)
@@ -611,15 +622,7 @@ def execute(data, output, roll):
     session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
     if action == 'wait':
         return finish(wait_for_mail(session, data, output))
-    # Capture the sending turn before the write; a slow upload can outlive it.
-    route = cli_pages.reader(home) if action in ('dm', 'send') else None
     reply = perform(action, data, key, literal, session, output, page)
-    if route and reply[0] == 200 and (room := reply[1].get('room_id')):
-        # A transient hint is neither part of a durable write nor its retry identity.
-        try:
-            send(member, 'hear', dict(route=route, mode='focus', rooms=[room]), '')
-        except (OSError, ValueError, HTTPException, EOFError):
-            pass  # Never obscure a successful receipt.
     return reply if output.text is not None else finish(reply)
 
 
@@ -627,6 +630,13 @@ def perform(action, data, key, literal, session, output, page):
     view, after_output, text_output, _ = output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
     business, compact = view == 'scene', view == 'brief'
+    if action == 'presence':
+        if 'hidden' in data:
+            route = cli_pages.reader(home)
+            if not route or set(data.get('place', {})) != {'guild_id'}:
+                return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会。')
+            data = dict(route=route, hidden=data['hidden'])
+        return send(member, action, data, '')
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)

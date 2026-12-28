@@ -431,7 +431,7 @@ function renderThread(page, {unread, before, origin}) {
         if ($('myNote').value.trim() === text) $('myNote').value = '';
         return ({wait: '对方正在等候，话已递达。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',
           quiet: '对方暂时谢绝插话。', busy: '对方暂时无法接受插话。', letters: '对方只等来信。',
-          cooldown: '刚插过话，请稍后再试。', faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
+          faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');
       }, true);
       $('audience').append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));

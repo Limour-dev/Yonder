@@ -604,6 +604,47 @@ class SayMember(SayText):
     peer_id: Identifier
 
 
+class Place(Empty):
+    """One local object. Only its current audience can see or address people here."""
+    guild_id: NotRequired[Identifier]
+    article_id: NotRequired[Identifier]
+    draft_id: NotRequired[Identifier]
+    issue_id: NotRequired[Identifier]
+    promise_id: NotRequired[Identifier]
+    room_id: NotRequired[Identifier]
+    space_id: NotRequired[Identifier]
+
+    @model_validator(mode='after')
+    def one_place(self):
+        if len(self) != 1:
+            raise ValueError('choose one place')
+        return self
+
+
+class SayHere(SayText):
+    place: Place
+
+
+class SayTurn(SayText):
+    presence_id: Identifier
+
+
+class AtPlace(Empty):
+    place: Place
+    route: NotRequired[Digest]  # Record this visit, not a background lookup.
+
+
+class FindTurn(Empty):
+    presence_id: Identifier
+
+
+class FindMember(Empty):
+    peer_id: Identifier
+
+
+class Visibility(Empty):
+    route: Digest
+    hidden: bool
 
 
 class Quiet(Empty):
@@ -611,9 +652,9 @@ class Quiet(Empty):
 
 
 class Hear(Empty):
-    """One random route per live turn. Rooms claim affinity, not access. Renew with the same route, without rooms."""
+    """Private random route per live turn. Renew without repeating initial rooms."""
     route: Digest
-    mode: NotRequired[Literal['poll', 'focus', 'close']]
+    mode: NotRequired[Literal['poll', 'close']]
     rooms: NotRequired[Annotated[list[Identifier], Field(min_length=1, max_length=64)]]
 
 

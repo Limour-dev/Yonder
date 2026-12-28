@@ -29,6 +29,14 @@ class Addresses(unittest.TestCase):
         self.path = a.address_directory() / a.BOOK
         self.book = a.AddressBook()
 
+    def test_first_encounter_keeps_old_codes_and_clause_kind(self):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('Y'))):
+            clause = USER._replace(kind='H')
+            old = self.book.intern([clause])[clause]
+        turn = USER._replace(kind='Y')
+        new = self.book.intern([turn])[turn]
+        self.assertEqual(self.book.lookup([old, new]), {old: clause, new: turn})
+
     def test_new_kinds_preserve_existing_numbers_and_guards(self):
         with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.replace('KA', ''))):
             old = self.book.intern([USER])[USER]

@@ -113,7 +113,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
             return encrypted_request(origin, public, identity, action, data, key, timeout=timeout, **options)
         return request(port, identity, action, data, key, origin, timeout=timeout, **options)
 
-    if action in ('say', 'hear', 'heard', 'quiet'):
+    if action in ('say', 'presence', 'hear', 'heard', 'quiet'):
         return attempt(15)  # Live only: never repeat a possibly accepted interruption.
     read = not key and (action in READ_ACTIONS or action.startswith('download-'))
     # Both upload transports rewind the same staged original. Never ask for

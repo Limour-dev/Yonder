@@ -27,5 +27,5 @@ def current(home):
         if re.fullmatch(rb'[0-9a-f]{64}\n', turn):
             return route(turn.rstrip().decode('ascii'), home.name)
     except (OSError, subprocess.SubprocessError):
-        pass  # Missing affinity never prevents speaking, writing or waiting.
+        pass  # An unidentified turn never prevents speaking, writing or waiting.
     return None

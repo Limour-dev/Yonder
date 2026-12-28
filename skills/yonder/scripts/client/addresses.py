@@ -43,7 +43,7 @@ ROLES = {
     'L': 'poll',
     'E': 'event note resolution record delivery completion', 'F': 'draft',
     'X': 'decision lease credential recovery invite report ruling delegation entry budget offer watch',
-    'B': 'parcel', 'C': 'command',
+    'B': 'parcel', 'C': 'command', 'Y': 'presence',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES)
@@ -196,7 +196,7 @@ def upgrade_kinds(db):
     original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
     if KINDS in original:
         return
-    bases = (KINDS, KINDS.removesuffix('C'))
+    bases = (KINDS.removesuffix('Y'), KINDS.removesuffix('CY'))
     if not any(base.replace(extra, '') in original for base in bases
                for extra in ('', 'Q', 'KA', 'KAQ', 'B', 'QB', 'KAB', 'KAQB')):
         raise OSError('unrecognized address book')
@@ -279,7 +279,7 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind in 'KAQBC' for a in missing):
+                    if any(a.kind in 'KAQBCY' for a in missing):
                         upgrade_kinds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:

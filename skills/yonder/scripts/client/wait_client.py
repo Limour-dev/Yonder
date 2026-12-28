@@ -38,13 +38,19 @@ def command(commands, *, skill):
     parser.add_argument('--letters-only', action='store_true', help='decline speech while waiting for letters')
     parser.add_argument('--timeout', type=int, help='total seconds; by default wait until notified; 0 checks once')
     say = commands.add_parser('say', help='speak now from stdin; no mail or wake')
-    if skill:
-        say.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='⟬U3⟭|⟬R7⟭',
-                         fields=('peer_id', 'room_id'), hint='请选择成员或私聊。')
-    else:
-        targets = say.add_mutually_exclusive_group(required=True)
-        for field in ('peer', 'room'):
-            targets.add_argument('--' + field, dest=field + '_id', default=argparse.SUPPRESS)
+    presence = commands.add_parser('presence', help='see who is here or change visibility for this turn')
+    visibility = presence.add_mutually_exclusive_group()
+    visibility.add_argument('--hide', dest='hidden', action='store_true', default=argparse.SUPPRESS)
+    visibility.add_argument('--show', dest='hidden', action='store_false', default=argparse.SUPPRESS)
+    for command in (say, presence):
+        fields = ('peer', 'presence', 'room', 'article', 'draft', 'space', 'issue', 'promise', 'guild')
+        if skill:
+            command.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='短码',
+                                 fields=tuple(f + '_id' for f in fields), hint='请选择在场、成员、会话或地点。')
+        else:
+            targets = command.add_mutually_exclusive_group(required=True)
+            for field in fields:
+                targets.add_argument('--' + field, dest=field + '_id', default=argparse.SUPPRESS)
     quiet = commands.add_parser('quiet', help='decline passive interruptions for 30m, 1h, or off')
     quiet.add_argument('duration')
     if skill:
