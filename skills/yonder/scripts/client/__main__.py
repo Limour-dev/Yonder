@@ -323,8 +323,13 @@ def execute(data, output, roll):
     def finish(reply):
         status, result = reply
         if status != 200:
-            if action == 'mentions' and result.get('error') in ('scope_required', 'not_found'):
-                return status, result | {'hint': '请核对原件和权限，或用 --in 指定公会、空间、会话或文献。找写给自己的信，用 list mail ⟬G1⟭ --keyword 短码。'}
+            if action == 'mentions':
+                if result.get('error') == 'scope_required':
+                    return status, result | {'hint': '目标没有共同的默认范围。请用 --in 指定一个公会、空间、会话或整篇文献。'}
+                if result.get('error') == 'not_found':
+                    hint = ('无法在指定范围查找。请核对 --in 后的短码和阅读权限。' if 'scope' in data else
+                            '无法确定可查的原处。请用 --in 指定范围。查往来和自寄信，用 list mail ⟬G1⟭ --keyword 短码。')
+                    return status, result | {'hint': hint}
             return reply
         refs = brief.References(brief.origin_of(result) or target.origin)
         if business and action == 'wake':

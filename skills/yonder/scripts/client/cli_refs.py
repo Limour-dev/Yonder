@@ -13,6 +13,8 @@ def mentions(target, data):
     scopes = data.pop('within', [])
     if len(scopes) > 1:
         raise InvalidRequest('scope_required', '每次只选一个 --in 范围。')
+    if scopes and split_location(scopes[0])[1]:
+        raise InvalidRequest('invalid_scope', '--in 后请用整件短码。要找某一段的提及，把它放在 mentions 后。')
     codes = {base for base, _ in refs} | set(scopes)
     book = AddressBook().lookup({c for c in codes if c.startswith('⟬')})
     addresses = {c: book[c] if c in book else Address.parse(c) for c in codes}

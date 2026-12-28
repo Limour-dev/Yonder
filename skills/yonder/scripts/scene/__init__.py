@@ -198,13 +198,16 @@ def lines(action, r):
         for item in r['items']:
             title = ' · ' + inline(item['title']) if item.get('title') else ''
             yield f"\n{item['source']}  {labels[item['kind']]}{title}　{item['author_id']} · {when(item['written_at'])}"
-            for (at, text, note), hits in groupby(item['places'], lambda p: (p['at'], p.get('excerpt'), p.get('note_number'))):
+            for (at, note), group in groupby(item['places'], lambda p: (p['at'], p.get('note_number'))):
+                hits = list(group)
                 targets = '、'.join(dict.fromkeys(p['target'] for p in hits))
                 if note is not None:
                     yield f"  旧注{note or ''} → {targets}"
-                else:
-                    if at != item['source']:
-                        yield f'  {at} → {targets}'
+                    continue
+                if at != item['source'] or len(hits) > 1:
+                    count = f'（本页 {len(hits)} 处）' if len(hits) > 1 else ''
+                    yield f'  {at} → {targets}{count}'
+                for text in dict.fromkeys(p['excerpt'] for p in hits):
                     yield passage({'excerpt': text}, 'excerpt')
     elif action == 'work-links':
         yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'

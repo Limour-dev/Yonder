@@ -133,7 +133,9 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     except guilds.MissingMembership:
         hint = '本机没有原件所属公会的身份。'
         if ref.startswith('⟬') and stable[0] in text_refs.CROSS_GUILD:
-            hint += f'仍可在信的正文里提及 {ref[:-1]}{suffix}⟭，传递的是原件地址，不是阅读权限。'
+            code = f'{ref[:-1]}{suffix}⟭'
+            hint += (f'仍可在信的正文里提及 {code}，传递的是原件地址，不是阅读权限。'
+                     f'要在别处找提及，用 yonder mentions {code} --in ⟬G1⟭，换成愿意向其透露地址的公会。')
         return 400, dict(error='wrong_reference_origin', hint=hint)
     if route:
         home, scope, member, send = route

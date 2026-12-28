@@ -1,6 +1,6 @@
 """Walk from an address to visible originals, never from an event to an access grant."""
 
-from . import manuscripts, notices, originals, polls, references, rooms, spaces
+from . import library, manuscripts, notices, originals, polls, references, rooms, spaces
 from .parameters import QUERY_PAGE_SIZE, page_size
 from .store import PUBLIC_ROOM, Problem
 
@@ -211,6 +211,8 @@ def query(call):
     for event in candidates(db, targets[0], ceiling, ref if kind == 'D' else None):
         row = db.execute(sql, params | dict(event=event)).fetchone()
         if not row:
+            if kind == 'D':  # A missing search location is not an empty page of a readable book.
+                raise Problem(*library.MISSING)
             continue
         passed = skip if event == ceiling else 0
         hits = matches(db, event, wanted, passed, budget)

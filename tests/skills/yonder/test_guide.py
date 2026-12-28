@@ -100,6 +100,14 @@ class Guide(unittest.TestCase):
         self.assertIn('create draft ⟬S2⟭ --from ⟬F9⟭', self.guide.visit('⟬F9⟭'))
         self.assertIn('close round ⟬M9⟭', self.guide.visit('⟬M9⟭'))
         self.assertIn('list mail ⟬G1⟭ --keyword ⟬D9⟭', self.guide.visit('⟬D9⟭'))
+        for location in ('⟬D9:3⟭', '⟬M9:L3-8⟭', '⟬F9:7⟭'):
+            page = self.guide.visit(location)
+            self.assertIn(f'list mail ⟬G1⟭ --keyword {location}', page)
+            if location[1] == 'F':
+                self.assertNotIn('yonder mentions', page)
+            else:
+                self.assertIn(f'yonder mentions {location}', page)
+                self.assertIn('yonder mentions ' + location.partition(':')[0] + '⟭', page)
         self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
         self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
         self.assertIn('help table', self.guide.find('messages'))

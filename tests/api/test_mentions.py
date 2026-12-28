@@ -30,6 +30,7 @@ class Mentions(GuildTest):
         self.assertEqual([p['target'] for p in page['items'][0]['places']], [second, target])
         self.call(self.b, 'withdraw-article', dict(article_id=source['article_id']))
         self.assertFalse(self.read(self.a, 'mentions', targets=[target])['items'])
+        self.reject('not_found', self.a, 'mentions', dict(targets=[target], scope=dict(article_id=source['article_id'])), '')
         for bad in [target[1:], target + REMOTE, target + 'x', target[:-1] + ':I2}']:
             self.reject('invalid_reference', self.a, 'mentions', dict(targets=[bad]), '')
 
@@ -74,6 +75,8 @@ class Mentions(GuildTest):
         self.assertEqual(page['scope'], address('R', msg, 'room_id'))
         self.assertEqual(page['items'][0]['places'][0]['at'], address('M', answer, 'message_id', ':2'))
         self.assertFalse(self.read(self.a, 'mentions', targets=[item])['items'])
+        member = address('U', msg | dict(member_id=peer), 'member_id')
+        self.reject('scope_required', self.a, 'mentions', dict(targets=[line, member]), '')
         self.assertTrue(self.read(self.a, 'mentions', targets=[line, REMOTE], scope=dict(room_id=room))['items'])
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'mentions', q, '')

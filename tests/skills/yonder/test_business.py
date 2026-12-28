@@ -42,12 +42,14 @@ class Business(SkillCase):
 
         book = publish('候鸟', '北岸\n\n早三天')
         line = book[:-1] + ':2⟭'
-        reply = publish('复核', f'两座钟\n\n{line} 用的是地方时。')
+        reply = publish('复核', f'两座钟\n\n{line} 用的是地方时。对照 {line}。')
         answer = reply[:-1] + ':2⟭'
         self.view('send', guild, '--public', body=f'{book} 还有别的解释吗？'.encode())
         self.assertIn(f'yonder mentions {line}', self.view('help', line))
         text = self.view('mentions', line)
-        self.assertIn(answer, text)
+        self.assertEqual(text.count(answer), 1)
+        self.assertIn('本页 2 处', text)
+        self.assertEqual(text.count('地方时'), 1)
         self.assertNotIn('别的解释', text)
         self.assertIn('地方时', self.view(answer))
         self.assertIn(answer, self.view('mentions', book, '--in', reply))
@@ -60,6 +62,9 @@ class Business(SkillCase):
         self.assertFalse(last['has_more'])
         self.assertIn('没有找到', self.view('mentions', book, reply))
         self.assertIn('--in', self.view('mentions', book, '--in', guild, '--in', reply, failed=True))
+        self.assertIn('整件短码', self.view('mentions', book, '--in', answer, failed=True))
+        self.view('withdraw', reply)
+        self.assertIn('核对 --in', self.view('mentions', book, '--in', reply, failed=True))
 
     def test_hand_off_public_objects_between_address_books(self):
         issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
