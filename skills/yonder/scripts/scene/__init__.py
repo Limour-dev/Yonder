@@ -189,14 +189,17 @@ def lines(action, r):
         yield HEADINGS[action]
         yield from history(r)
     elif action in ('relations', 'relation', 'find'):
+        if action == 'relations' and 'focus' in r:
+            yield f"{r['focus']} · 查找范围 {r['scope']}"
         for info in r['items'] if action == 'relations' else [r.get('relation', r)]:
             who = '公会记录' if not info.get('creator_id') else '定义者 ' + info['creator_id']
             roles = '，'.join(f"{v['name']}:{v['kind']}" for v in info['roles'])
             yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
-            if info.get('occupied'):
-                yield '  作为' + '、'.join(info['occupied'])
+            for role in info.get('occupied', ()):
+                scope = '' if r['scope'].startswith('⟬F') else ' --in ' + r['scope']
+                yield f"  作为{role}　yonder find {info['relation_id']} {role}={r['focus']}{scope}"
         if action == 'relation':
-            yield f"查找：find {r['relation_id']} 角色=短码　未指定的角色由公会寻找。"
+            yield f"查找：yonder find {r['relation_id']} {r['roles'][0]['name']}=短码　任意角色均可留空。"
         if action == 'find':
             yield f"范围 {r['scope']}"
             for fact in r['items']:

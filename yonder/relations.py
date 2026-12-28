@@ -15,21 +15,12 @@ def describe(info):
                 roles=[dict(name=k, kind=v) for k, v in info['roles'].items()])
 
 
-def parse(value):
-    # Polls and manuscripts can be sources, not prose attachments.
-    if value.startswith(('\0{F:', '\0{L:')):
-        ref = mentions.parse('\0{D' + value[3:])
-        if value[2] == 'L' and ref.locator:
-            raise Problem(*references.INVALID)
-        return references.Reference((value[2], *ref.address[1:]), ref.locator)
-    return mentions.parse(value)
-
-
 def bind(info, pairs, *, writing=False):
     values = {}
     for pair in pairs:
         name = pair['name']
-        ref = (mentions.parse if writing else parse)(pair['value'])
+        source = info['relation_id'] == MENTIONED and name == '出处' and not writing
+        ref = mentions.parse(pair['value'], source=source)
         if name in values or not statements.accepts(info['roles'], name, ref):
             raise Problem(*statements.INVALID)
         values[name] = ref
@@ -65,7 +56,7 @@ def mutate(call, event):
     bindings = bind(info, data['bindings'], writing=True)
     origin = call.guild['node_id'], call.guild['guild_id']
     head = mentions.frame(origin, 'K', data['relation_id'])
-    text = head + '（' + '，'.join(name + '：' + ref.wire().decode() for name, ref in bindings.items()) + '）'
+    text = head + '（' + '，'.join(name + '：' + bindings[name].wire().decode() for name in info['roles']) + '）'
     if evidence := data.get('evidence'):
         text += '\n' + mentions.parse(evidence).wire().decode()
     references.check(call, text)
@@ -80,12 +71,12 @@ class Walk:
         self.scope = (mentions.audience(call, self.origin, anchors)
                       if call.data.get('scope') or anchors else ('G', self.origin[1]))
         self.sql, self.params = mentions.sources(call, *self.scope)
-        self.article = self.scope[1] if self.scope[0] == 'D' else None
-        if self.article and not self.visible(self.article):
-            raise Problem('not_found', 'check the article address', 404)
+        self.single = self.scope[1] if self.scope[0] in ('D', 'F') else None
+        if self.single and not self.visible(self.single):
+            raise Problem('not_found', 'check the original and your access', 404)
 
     def visible(self, event):
-        if not self.article or event == self.article:
+        if not self.single or event == self.single:
             return self.db.execute(self.sql, self.params | dict(event=event)).fetchone()
 
     def local(self, kind, key):
@@ -103,9 +94,9 @@ class Walk:
             fields = {'原文献': 'source_id', '新文献': 'a.article_id'}
         sql += ' WHERE a.article_id<=?'
         params = [ceiling]
-        if self.article:
+        if self.single:
             sql += ' AND a.article_id=?'
-            params.append(self.article)
+            params.append(self.single)
         for key, ref in wanted.items():
             if ref.address[1:3] != self.origin or ref.locator:
                 return
@@ -118,7 +109,7 @@ class Walk:
             doc = self.local('D', book)
             pairs = ({'作者': self.local('U', author), '文献': doc} if relation == PUBLISHED else
                      {'新文献': doc, '原文献': self.local('D', parent)})
-            yield book, pairs, dict(source=doc.wire().decode(), author_id=author, written_at=at, source_kind='article')
+            yield book, pairs, dict(source=doc, author_id=author, written_at=at, source_kind='article')
 
     def records(self, relation, wanted, ceiling):
         if relation in (PUBLISHED, REVISED):
@@ -129,9 +120,9 @@ class Walk:
             return
         sql = 'SELECT event_id,offset,bindings FROM claims WHERE relation_id=? AND event_id<=?'
         args = [relation, ceiling]
-        if self.article:
+        if self.single:
             sql += ' AND event_id=?'
-            args.append(self.article)
+            args.append(self.single)
         if wanted:
             sql += ''' AND event_id IN (SELECT event_id FROM mentions
                       WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?))'''
@@ -150,7 +141,7 @@ class Walk:
         number = None
         if offset is not None:
             number, _, _ = mentions.location(self.db, event, row['code'], offset)
-        result = dict(source=mentions.frame(self.origin, row['code'], row['ref'], number),
+        result = dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
                       author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
         if note is not None:
             result['note_number'] = note
@@ -164,9 +155,9 @@ class Walk:
             key = source.address[3]
             events = [key] if key <= ceiling else []
         elif target:
-            events = mentions.candidates(self.db, target, ceiling, self.article)
-        elif self.article:
-            events = [self.article] if self.article <= ceiling else []
+            events = mentions.candidates(self.db, target, ceiling, self.single)
+        elif self.single:
+            events = [self.single] if self.single <= ceiling else []
         elif source:
             # An edited profile or issue has a stable source but a different current event.
             sql = {
@@ -189,14 +180,14 @@ class Walk:
                 continue
             for offset, note, ref, _ in mentions.positions(self.db, event, {target} if target else None):
                 proof = self.proof(event, row, offset, note)
-                at = parse(proof['source'])
+                at = proof['source']
                 if source is None or references.matches(at, source):
                     yield event, {'出处': at, '目标': ref}, proof
 
 
 def discover(call):
     data = call.data
-    focus = parse(data['focus']) if 'focus' in data else None
+    focus = mentions.parse(data['focus'], source=True) if 'focus' in data else None
     ceiling = data['before'] or MAX_ID
     if not focus:
         page = call.page(call.db, 'SELECT * FROM relations WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
@@ -207,16 +198,17 @@ def discover(call):
     candidates = call.db.execute('''SELECT relation_id FROM relations WHERE relation_id<? AND (creator IS NULL OR
         relation_id IN (SELECT relation_id FROM claims WHERE event_id IN (SELECT event_id FROM mentions
         WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?)))) ORDER BY relation_id DESC''', (ceiling, *focus.address))
-    items = []
+    page = dict(focus=data['focus'], scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
     for key, in candidates:
         info = statements.definition(call.db, key)
         roles = [name for name in info['roles'] if statements.accepts(info['roles'], name, focus)
                  and next(walk.records(key, {name: focus}, MAX_ID), None)]
         if roles:
-            if len(items) == page_size(data):
-                return dict(items=items, next_before=items[-1]['relation_id'])
-            items.append(describe(info) | dict(occupied=roles))
-    return dict(items=items, next_before=None)
+            if len(page['items']) == page_size(data):
+                page['next_before'] = page['items'][-1]['relation_id']
+                break
+            page['items'].append(describe(info) | dict(occupied=roles))
+    return page
 
 
 def query(call):
@@ -231,7 +223,9 @@ def query(call):
     if call.action == 'relation':
         return describe(info)
     wanted = bind(info, data.get('bindings', []))
-    walk = Walk(call, list(wanted.values()))
+    # A known source determines where to read. Its attachments may have other audiences.
+    source = wanted.get('出处') if info['relation_id'] == MENTIONED else None
+    walk = Walk(call, [source] if source else list(wanted.values()))
     result = dict(relation=describe(info), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
     ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (MAX_ID, 0)
     last, index = None, 0
@@ -244,5 +238,5 @@ def query(call):
         if event == ceiling and index <= skip:
             continue
         bindings = [dict(name=k, value=values[k].wire().decode()) for k in info['roles']]
-        result['items'].append(proof | dict(bindings=bindings))
+        result['items'].append(proof | dict(source=proof['source'].wire().decode(), bindings=bindings))
     return result

@@ -123,7 +123,7 @@ def structured(action, status, result):
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
     elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion', 'withdraw-assertion'):
-        out = fields(result, 'relation_id assertion_id title creator_id roles statement author_id written_at relation scope items event_id')
+        out = fields(result, 'relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':

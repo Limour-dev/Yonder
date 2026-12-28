@@ -16,7 +16,11 @@ from .store import Problem
 MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?'
-FRAME = re.compile(rb'\x00\{([UDIVHMKA]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}')
+ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
+PROSE_KINDS = b'UDIVHMKA'
+FRAME = re.compile(ADDRESS % PROSE_KINDS)
+# A manuscript or poll can be the source of a mention, never an attachment in prose.
+SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'FL'))
 WIDTH = 55
 MAX_WIDTH = WIDTH + len(':L1000000000000000-1000000000000000')
 INVALID = ('invalid_reference', 'check the object address and audience')
@@ -43,6 +47,23 @@ def schema(store):
     return Path(__file__).with_name('references.sql').read_text(encoding='utf8').replace('main.', store + '.')
 
 
+def from_frame(match):
+    kind, *ids, locator = match.groups()
+    address = kind.decode(), *(int(field, 16) for field in ids)
+    if not all(address):
+        raise Problem(*INVALID)
+    if not locator:
+        return Reference(address, None)
+    if locator.isdigit() and kind in (b'D', b'F', b'M'):
+        return Reference(address, int(locator))
+    if kind == b'M':
+        place = locator.decode()
+        first, _, last = place[1:].partition('-')
+        if not last or int(first) <= int(last):
+            return Reference(address, place)
+    raise Problem(*INVALID)
+
+
 def segments(chunks):
     """One pass with at most one unfinished frame. Text bytes may split UTF-8."""
     tail = b''
@@ -58,22 +79,7 @@ def segments(chunks):
                 if len(raw) - pos < MAX_WIDTH:
                     break
                 raise Problem(*INVALID)
-            kind, *ids, locator = match.groups()
-            address = kind.decode(), *(int(field, 16) for field in ids)
-            if not all(address):
-                raise Problem(*INVALID)
-            place = None
-            if locator:
-                if locator.isdigit() and kind in (b'D', b'M'):
-                    place = int(locator)
-                elif kind == b'M':
-                    place = locator.decode()
-                    first, _, last = place[1:].partition('-')
-                    if last and int(first) > int(last):
-                        raise Problem(*INVALID)
-                else:
-                    raise Problem(*INVALID)
-            yield MARK, Reference(address, place)
+            yield MARK, from_frame(match)
             start = match.end()
         else:
             if start < len(raw):

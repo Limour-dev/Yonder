@@ -34,6 +34,12 @@ class Definition(r.Projection):
     occupied: NotRequired[list[str]]
 
 
+class Discoveries(r.PageInfo):
+    items: list[Definition]
+    focus: NotRequired[str]
+    scope: NotRequired[str]
+
+
 class Detail(Definition, r.Read):
     pass
 

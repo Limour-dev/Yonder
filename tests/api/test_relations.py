@@ -65,12 +65,38 @@ class Relations(GuildTest):
     def test_reserved_roles_and_complete_claims(self):
         roles = [dict(name='原作', kind='D')] * 2
         self.reject('invalid_fields', self.a, 'define-relation', dict(title='重复', roles=roles))
-        for text in [self.form[:-1], self.form.replace('译本', '原作'), self.form.replace(self.user, self.doc)]:
+        for text in [self.form[:-1], self.form.replace('译本', '原作'), self.form.replace(self.user, self.doc),
+                     self.form.replace('原作', '不存在的角色')]:
             self.reject('invalid_relation', self.b, 'publish-article', dict(body=text, share_with_guild=True))
         self.reject('invalid_relation', self.b, 'relate', self.query | dict(bindings=pairs(原作=self.doc)))
         self.reject('invalid_relation', self.b, 'find', self.query | dict(bindings=pairs(原作=self.user)), '')
-        self.call(self.b, 'publish-article', dict(body=self.k + '，不是声明。', share_with_guild=True))
-        self.assertFalse(self.read(self.a, 'find', **self.query)['items'])
+        aside = self.k + '（译介）和' + self.k + '（这段话只是在解释它的名字）'
+        with patch('yonder.originals.BLOCK', 5):
+            self.call(self.b, 'publish-article', dict(body=aside, share_with_guild=True))
+            self.assertEqual(len(self.read(self.a, 'mentions', targets=[self.k])['items'][0]['places']), 2)
+            self.assertFalse(self.read(self.a, 'find', **self.query)['items'])
+
+    def test_read_mentions_from_a_private_source_without_widening_its_audience(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        poll = self.call(self.a, 'open-poll', dict(room_id=room, title='vote', body=self.doc,
+                                                rule='survey', duration_seconds=30))
+        space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='ice\n\n' + self.doc,
+                                                   share_with_future=True, space_access='none'))
+        self.call(self.c, 'join', self.invitation())
+        manuscript = address('F', draft, 'draft_id')
+        for source, scope in [(address('L', poll, 'poll_id'), address('R', poll | dict(room_id=room), 'room_id')),
+                              (address('F', draft, 'draft_id', ':2'), manuscript)]:
+            page = self.read(self.a, 'relations', focus=source)
+            self.assertEqual((page['focus'], page['scope']), (source, scope))
+            info, = page['items']
+            self.assertEqual(info['occupied'], ['出处'])
+            query = dict(relation_id=info['relation_id'], bindings=pairs(出处=source, 目标=self.doc))
+            hit, = self.read(self.a, 'find', **query)['items']
+            self.assertEqual(hit['source'], source)
+            self.reject('not_found', self.c, 'find', query, '')
+            self.reject('invalid_reference', self.a, 'mentions', dict(targets=[source]), '')
 
     def test_native_relations(self):
         ids = {r['title']: r['relation_id'] for r in self.read(self.a, 'relations')['items']}

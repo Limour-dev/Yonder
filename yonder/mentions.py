@@ -8,11 +8,11 @@ from .store import PUBLIC_ROOM, Problem
 SCOPE_REQUIRED = ('scope_required', 'choose one guild, room, space or article to search')
 
 
-def parse(text):
-    raw = text.encode()
-    if not references.FRAME.fullmatch(raw):
+def parse(text, *, source=False):
+    pattern = references.SOURCE_FRAME if source else references.FRAME
+    if not (match := pattern.fullmatch(text.encode())):
         raise Problem(*references.INVALID)
-    return next(references.segments([raw]))[1]
+    return references.from_frame(match)
 
 
 def frame(origin, kind, ref, paragraph=None):
@@ -21,6 +21,15 @@ def frame(origin, kind, ref, paragraph=None):
 
 def native(call, address):
     kind, _, guild, ref = address
+    if kind == 'L':
+        row = call.db.execute('SELECT p.room_id,p.space_id' + polls.VISIBLE + ' AND p.poll_id=?',
+                              (call.actor, ref)).fetchone()
+        if not row:
+            raise Problem(*polls.MISSING)
+        return ('R', row[0]) if row[0] else ('S', row[1])
+    if kind == 'F':
+        # Personal access to a draft need not reveal its home space.
+        return 'F', ref
     if kind == 'M':
         if row := spaces.message_row(call.db, call.actor, ref):
             return 'S', row['space_id']
@@ -40,7 +49,7 @@ def native(call, address):
 def audience(call, origin, targets):
     scope = call.data.get('scope')
     addresses = {ref.address for ref in targets}
-    if any(addr[0] == 'M' and addr[1:3] != origin for addr in addresses):
+    if any(addr[0] in 'MFL' and addr[1:3] != origin for addr in addresses):
         raise Problem(*references.INVALID)
     if not scope:
         if any(addr[1:3] != origin for addr in addresses):
@@ -88,6 +97,9 @@ DRAFT = """SELECT 'F', draft_id, 'draft', author_id, written_at, NULL, NULL FROM
 def sources(call, kind, ref):
     """Authorize the scope even for an empty index. Use the owners' audience predicates."""
     params = dict(space=None, room=None, actor=call.actor)
+    if kind == 'F':
+        return (manuscripts.VISIBLE.replace('?1', ':actor') +
+                "SELECT 'F' code,draft_id ref,'draft' kind,author_id,written_at FROM visible WHERE draft_id=:event"), params
     if kind == 'D':
         return ARTICLE, params
     if kind == 'G':

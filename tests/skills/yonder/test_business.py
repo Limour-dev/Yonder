@@ -47,7 +47,10 @@ class Business(SkillCase):
         receipt = re.search(r'⟬A\d+⟭', claim)[0]
         self.assertIn('原作：' + doc, self.view(receipt))
         self.assertIn(receipt, self.view('mentions', k))
-        self.assertIn('作为原作', self.view('relations', doc))
+        discovery = self.view('relations', doc)
+        follow = f'find {k} 原作={doc} --in {guild}'
+        self.assertIn('作为原作　yonder ' + follow, discovery)
+        self.assertIn(second, self.view(*follow.split()))
         self.assertIn(doc, self.view('find', k, '后作=' + second))
         self.view('withdraw', receipt)
         self.assertNotIn(receipt, self.view('find', k))

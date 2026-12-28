@@ -126,7 +126,7 @@ OPERATIONS = {
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
     'define-relation': write(relations, k.Define, k.Defined, 'Publish an immutable guild relation with unique named roles. Use * for any prose reference.'),
     'relation': read(relations, k.RelationQuery, k.Detail, 'Read the role types and creator. Null creator denotes a guild fact.'),
-    'relations': read(relations, k.Discover, r.Page[k.Definition], 'List definitions or discover roles occupied by a focus frame in visible facts.'),
+    'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
     'find': read(relations, k.Find, k.Facts, 'Match any subset of roles in one fact. Values are reference frames. Read only the chosen audience.'),
     'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
     'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
