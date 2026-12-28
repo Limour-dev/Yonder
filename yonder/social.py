@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals, references, spaces
+from . import correspondence, mailbox, originals, post, references, spaces
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, roster)
@@ -23,6 +23,10 @@ def round_state(db, room, peer):
 
 def query(call):
     db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
+    if data.get('mailbox') or (action == 'messages' and data.get('member_id') == actor):
+        return post.page(call)
+    if data.get('unread_only'):
+        raise Problem('invalid_fields', 'choose mailbox')
     if action == 'records':
         return correspondence.directory(db, actor, data, page)
     return history(db, actor, action, data, now, page)
@@ -56,6 +60,8 @@ def history(db, actor, action, data, now, page):
                 raise Problem('not_found', 'check the message ID in this conversation', 404)
             return scope | {'room': None, 'items': [], 'next_before': None}
     elif 'room_id' not in data and (mid := data.get('message_id')):
+        if item := post.lookup(db, actor, mid):
+            return item
         if item := spaces.message(db, actor, data):
             return item
         room_id = message_room(db, actor, mid)
@@ -139,13 +145,17 @@ def audience(db, actor, data):
 
 def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    if action == 'read-chat' and 'message_id' in data:
+        return post.mark(call, data['message_id'])
+    if action == 'send' and data.get('member_id') == actor:
+        return post.deliver(call, event, data.get('notify', False))
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
     if action == 'withdraw-message':
         mid = data['message_id']
         message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
         if not message:
-            raise Problem('not_found', 'choose a message you sent', 404)
+            return post.mark(call, mid, remove=True)
         mailbox.withdraw(db, message['room_id'], mid)
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
@@ -165,6 +175,10 @@ def mutate(call, event):
     room, peer = audience(db, actor, data)
     room_id = room['room_id']
     temporary = action == 'send' and references.check(call, data['body'], room_id)
+    if data.get('temporary'):
+        if peer is None or not db.mailbox:
+            raise Problem('invalid_fields', 'temporary delivery requires a live private mailbox')
+        temporary = True
     if peer is not None:
         if action != 'read-chat':
             correspondence.require_open(db, actor, peer)
@@ -190,6 +204,9 @@ def mutate(call, event):
     mailbox.store(db, room_id, seq, event, actor, size, now)
     if peer is not None:
         db.changed(Source.UNREAD, peer)
+        if db.mailbox:
+            db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
+                          WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (peer, actor, now))
     receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
     receipt.update(mailbox.delivery(db, now))
     if through:

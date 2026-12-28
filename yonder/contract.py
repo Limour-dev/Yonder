@@ -47,6 +47,15 @@ address, obtain mail_epoch from mail-window. Persist it with the key and keep bo
 retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
 if the epoch changed. If it cannot be recovered, 409 receipt_lost refuses a stale delivery. This
 does not establish whether an earlier attempt succeeded. Never silently refresh this epoch.
+For self-addressed mail supply your member_id, a client-generated memory_id and a sealed body
+in the envelope format below. Immediate self mail is quiet. after_seconds, on_sender_id (next DM)
+and on_article_id (next revision) race; unless_sender_id instead cancels a timer on incoming DM.
+A queued receipt is not a letter. Pending envelopes and conditions are volatile. At dispatch the
+node rechecks access; only the delivered letter gets a message_id. temporary governs retention
+after delivery. Subscribe to self for unread conditional deliveries, not immediate self mail.
+Use messages with mailbox=true for chronological correspondence, optionally unread_only=true.
+Decrypt entries carrying memory_id and search locally. Use message and withdraw-message with
+the letter's message_id. For a self-delivery read-chat takes just message_id.
 For wait and snapshot merge each event.position into the corresponding source. Notification
 positions never acknowledge mail. In unread/context use after_id (exclusive) and through_id
 (inclusive) for a bounded page. room_tail_id anchors the whole visible conversation, not the unread queue.
@@ -253,8 +262,13 @@ class DMStateSource(Empty):
     state: Literal['start'] | Digest
 
 
+class SelfMailSource(Empty):
+    """Unread conditional self-deliveries only. Immediate notes never ring."""
+    kind: Literal['self']
+    after: Identifier | Literal['start']
+
 WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource |
-                       DMSource | DMStateSource, Field(discriminator='kind')]
+                       SelfMailSource | DMSource | DMStateSource, Field(discriminator='kind')]
 
 
 
@@ -347,6 +361,11 @@ class PublicLetter(Body):
 
 class Send(Body):
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
+    after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
+    on_sender_id: NotRequired[Identifier]
+    unless_sender_id: NotRequired[Identifier]
+    on_article_id: NotRequired[Identifier]
+    temporary: NotRequired[Flag]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
         'DM only: last reviewed message in this room. '
@@ -539,7 +558,7 @@ def distinct_sources(sources):
 
 class Positions(ReadOptions):
     """Capture positions in source order without waiting or returning content."""
-    baseline: Annotated[list[Literal['public'] | RoomAnchor | SpaceAnchor],
+    baseline: Annotated[list[Literal['public', 'self'] | RoomAnchor | SpaceAnchor],
                         Field(min_length=1, json_schema_extra={'uniqueItems': True})]
 
     _distinct = field_validator('baseline')(distinct_sources)
@@ -794,6 +813,7 @@ class WorkLinks(ReadOptions, MemberId):
 class DirectMessage(Send, MemberId):
     """Address a letter by member, opening the DM if needed."""
 
+    memory_id: NotRequired[Identifier]  # Required for self, with a sealed body.
 
 class Title(Empty):
     title: Text
@@ -827,6 +847,8 @@ class MessageScope(ReadOptions, total=False):
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(PAGE_SCOPES))
 class Messages(MessageScope, Page, total=False):
     member_id: Identifier
+    mailbox: Flag
+    unread_only: Flag
     headers_only: Flag
     preview: Preview
     keyword: Prose

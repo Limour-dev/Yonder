@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from . import access, dashboard, kernel, originals
+from . import access, dashboard, delivery, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
 from .store import utc_now, wallet
@@ -46,4 +46,4 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
         return originals.project(call.db, result, source)
 
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=read, op=op, on_commit=on_commit)
+                         access=access, read=read, op=op, defer=delivery.defer, on_commit=on_commit)

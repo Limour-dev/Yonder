@@ -11,10 +11,20 @@ class ArticleRelation(argparse.Action):
         links.append(dict(source_article_id=values, relation=self.const))
 
 
+def delay(value):
+    units = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
+    if value[-1:] in units and value[:-1].isascii() and value[:-1].isdigit():
+        seconds = int(value[:-1]) * units[value[-1]]
+        if seconds > 0:
+            return seconds
+    raise argparse.ArgumentTypeError('请用正整数和 s、m、h 或 d，例如 5h。')
+
 def conversations(commands, *, skill=False):
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
+    if skill:
+        dm.add_argument('--guild', dest='guild_id', default=argparse.SUPPRESS, help='寄给自己时选择公会')
     group = commands.add_parser('group', help='create a fixed group with the listed other members')
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
@@ -98,6 +108,11 @@ def conversations(commands, *, skill=False):
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
     for command in (dm, send):
+        command.add_argument('--after', dest='after_seconds', type=delay, default=argparse.SUPPRESS, metavar='5h')
+        command.add_argument('--on-mail', dest='on_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
+        command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
+        command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
+        command.add_argument('--temporary', action='store_true', default=argparse.SUPPRESS)
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

@@ -170,6 +170,8 @@ def dispatch(path, send, member, action, data, key, source=None):
         status, window = send(member, 'mail-window', {}, '')
         if status != 200:
             return status, window
+        if 'member_id' in data and data['member_id'] == window.get('member_id') and 'memory_id' not in data:
+            raise InvalidRequest('invalid_fields', '自寄请用 send me 单独加密。')
         action, data = 'send', dict(data, mail_epoch=delivery_window(path, key, window))
     return deliver(send, member, action, data, key, source)
 

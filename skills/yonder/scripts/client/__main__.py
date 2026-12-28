@@ -71,7 +71,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
                              default=None, help='explicit request ID instead of local recovery; reuse on retries only')
-    for name in (cli_request.TEXT | {'poll-vote', 'remember', 'make-promise', 'back-promise', 'create-clause',
+    for name in (cli_request.TEXT | {'poll-vote', 'make-promise', 'back-promise', 'create-clause',
                                      'edit-clause', 'fill-clause'}) & commands.choices.keys():
         commands.choices[name].add_argument('--literal', action='store_true', default=argparse.SUPPRESS,
                                            help='treat the entire prose input as literal text')
@@ -150,10 +150,8 @@ def expand_fields(action, data, target):
                 raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
             data.setdefault(field, []).append(source)
     if 'keyword' in data:
-        data['keyword'] = text_refs.expand(data['keyword'])
+        data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')))
     literal = data.pop('literal', False)
-    if action == 'remember':
-        data['literal'] = literal
     for field in ('statement', 'template'):
         if field in data:
             data[field] = text_refs.expand(data[field], verbatim=literal)
@@ -201,6 +199,15 @@ def execute(data, output, roll):
                     data['lines' if suffix[1] == 'L' else 'items'] = suffix[2:]
                 else:
                     data['paragraph'] = int(suffix[1:])
+    to_self = action == 'dm' and data.get('member_id') == 'me'
+    if to_self:
+        del data['member_id']
+        if roll.root and 'guild_id' not in data:
+            raise brief.WrongOrigin
+    elif action == 'dm' and 'guild_id' in data:
+        raise brief.WrongOrigin
+    if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
+        data['mailbox'] = True
     guilds.destination(target, data)
     cli_tasks.prepare(action, data)
     target.expand(data, action)
@@ -257,7 +264,10 @@ def execute(data, output, roll):
             data.setdefault('issue_limit', 3 if business else 0)
             if compact:
                 data.setdefault('chat_limit', 0)
-        return client_rpc.send(port, origin, public, identity, action, data, key, **options)
+        status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
+        if status == 200 and action == 'message' and result.get('memory_id'):
+            return memory_client.open_letter(home, result, data.get('paragraph'))
+        return status, result
 
     @lru_cache(maxsize=1)
     def membership():
@@ -279,7 +289,20 @@ def execute(data, output, roll):
         if action in ('read', 'batch'):
             slots = slot_resolver(roll, member, current_origin)
             return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
-        if 'before' in data and (action != 'recall' or not data.get('memory_id')):
+        if action in ('dm', 'messages') and (to_self or data.get('own_letters') or 'member_id' in data):
+            status, me = membership()
+            if status != 200:
+                return status, me
+            if to_self or data.pop('own_letters', False):
+                if 'member_id' in data:
+                    raise brief.WrongType
+                data['member_id'] = me['member_id']
+            if data.get('member_id') == me['member_id']:
+                if action == 'dm':
+                    to_self = True
+                else:
+                    data['mailbox'] = True
+        if 'before' in data:
             page = cli_pages.Pages(home, scope).page(action, data, after_output)
 
 
@@ -327,11 +350,20 @@ def execute(data, output, roll):
         return finish(membership())
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
-    if action in ('save-memory', 'retry-memory', 'read-memory', *memory_client.JOURNAL):
+    if action == 'wake':
+        return finish(send(member, 'desk', {}, ''))
+    if action in ('save-memory', 'retry-memory', 'read-memory'):
         if not member:
             raise ValueError('missing member.key')
         return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
                                         scope=scope, after_output=after_output))
+    if to_self:
+        if key is not None:
+            key = cli_request.retry_key(action, data, key)
+        return finish(memory_client.post(home, scope, member, send, me, data, key, literal, sys.stdin.buffer, after_output))
+    if action == 'messages' and data.get('mailbox'):
+        cli_pages.prepare(action, data, view, page)
+        return finish(memory_client.mail(home, scope, member, send, data))
     if key is not None:
         key = cli_request.retry_key(action, data, key)
     after_join = None
@@ -414,7 +446,12 @@ def perform(action, data, key, literal, session, output, page):
         status, original = send(member, 'message', dict(message_id=data['message_ids'][0]), '')
         if status != 200:
             return status, original
-        data['room_id'] = original['room_id']
+        if original.get('sealed') and len(data['message_ids']) == 1:
+            data = dict(message_id=data['message_ids'][0])
+        elif 'room_id' in original:
+            data['room_id'] = original['room_id']
+        else:
+            return 400, dict(error='invalid_fields', hint='请逐封确认写给自己的信。')
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
@@ -485,6 +522,9 @@ def perform(action, data, key, literal, session, output, page):
     if raw is not None:
         data['body'] = text_refs.expand(data['body'], verbatim=literal)
     if text_output is not None:
+        if action == 'message':
+            status, result = send(member, action, data, '')
+            return export_text(result, text_output) if status == 200 else (status, result)
         return client_rpc.export((*session.connection[:3], member), action, data, text_output)
     if action == 'draft' and 'compare_draft_id' in data:
         base = data.pop('compare_draft_id')
@@ -563,6 +603,8 @@ def slot_resolver(roll, member, current_origin):
             code, reply = client_rpc.send(port, site, pin, identity, command, query, key)
             if code == 200 and brief.origin_of(reply) != pair:
                 raise brief.WrongOrigin
+            if code == 200 and command == 'message' and reply.get('memory_id'):
+                return memory_client.open_letter(other.home, reply, query.get('paragraph'))
             return code, reply
 
         if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:

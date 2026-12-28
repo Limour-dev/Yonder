@@ -258,6 +258,9 @@ class MessageIdentity(Projection):
 
 
 class Message(MessageIdentity, total=False):
+    memory_id: ID
+    unread: bool
+    peer_id: ID
     paragraph: int
     retention: contract.Retention
     expires_at: Time
@@ -312,6 +315,8 @@ class Conversation(Projection, total=False):
 
 
 class Messages(Overview, total=False):
+    mailbox: bool
+    member_id: ID
     after_message_id: ID
     filtered: bool
     headers_only: bool
@@ -365,10 +370,12 @@ class RoundView(Receipt, total=False):
 
 
 class Sent(RoundView):
+    queued: NotRequired[bool]
+    sealed: NotRequired[bool]
     newer_mail: NotRequired[bool]
     response: NotRequired[contract.ResponseTerms]
     read_seq: NotRequired[int]
-    message_id: ID
+    message_id: NotRequired[ID]
     room_id: NotRequired[ID]
     space_id: NotRequired[ID]
     seq: NotRequired[int]
@@ -377,7 +384,8 @@ class Sent(RoundView):
 
 
 class RoomReceipt(RoundView):
-    room_id: ID
+    room_id: NotRequired[ID]
+    message_id: NotRequired[ID]
     read_seq: NotRequired[int]
 
 
@@ -406,6 +414,7 @@ class ChatOverview(Projection):
     public: list[Message]
     unread: dict[Literal['dm', 'group'], int]
     dm_state: Digest
+    pending_self: NotRequired[list[MessageIdentity]]
     pending_dms: NotRequired[list[Pending]]
     pending_groups: NotRequired[list[Pending]]
     revision_unread: int
@@ -424,7 +433,7 @@ class SpacePosition(MessagePosition):
 
 class PublicEvent(Empty):
     position: MessagePosition
-    kind: Literal['public']
+    kind: Literal['public', 'self']
     message_id: ID
 
 

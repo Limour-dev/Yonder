@@ -252,6 +252,9 @@ def publish_article(db, actor, data, event, now):
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)
+        if db.mailbox:
+            db.execute('''UPDATE live.outbox SET due=0,article=NULL,sender=NULL
+                          WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
         db.execute('''INSERT INTO revision_notices(member_id,revision_id)
                       SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
                       JOIN revision_watches w ON w.article_id=c.source_id

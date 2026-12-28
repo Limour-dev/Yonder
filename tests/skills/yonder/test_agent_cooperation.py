@@ -30,31 +30,30 @@ class Everyday(SerialClientCase):
         doc = self.cli('B', '--brief', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
         doc = doc[:-1] + ':7⟭'
         original = self.cli('B', 'resolve', doc)['refs']
-        self.cli('B', 'remember', '--kind', 'wake', body=f'Ask about {doc}.'.encode())
-        note, = self.cli('B', 'recall')['items']
+        self.cli('B', 'dm', 'me', body=f'Ask about {doc}.'.encode())
+        note, = self.cli('B', 'messages', '--self')['items']
         with patch.dict(os.environ, HOME=str(self.root / 'fresh')):
             self.cli('B', '--brief', 'me')
-            restored = self.cli('B', '--brief', 'recall', note['memory_id'])['body']
+            restored = self.cli('B', '--brief', 'message', note['message_id'])['body']
             code = restored.removeprefix('Ask about ').removesuffix('.')
             self.assertEqual(self.cli('B', 'resolve', code)['refs'], original)
             # A name is searchable on the new device, but its wire spelling isn't prose.
             query = f'Ask about {code}.'
-            self.assertEqual(self.cli('B', 'recall', '--find', query)['items'], [note])
+            self.assertEqual(self.cli('B', 'messages', '--self', '--keyword', query)['items'], [note])
             self.assertIn(':7⟭', code)
-            self.assertEqual(self.cli('B', 'recall', '--find', query.replace(':7', ''))['items'], [note])
-            self.assertEqual(self.cli('B', 'recall', '--find', query.replace(':7', ':8'))['items'], [])
+            self.assertEqual(self.cli('B', 'messages', '--self', '--keyword', query.replace(':7', ''))['items'], [note])
+            self.assertEqual(self.cli('B', 'messages', '--self', '--keyword', query.replace(':7', ':8'))['items'], [])
             literal = '{' + original[0] + '}'
-            self.assertEqual(self.cli('B', 'recall', '--find', literal)['items'], [])
-            self.cli('B', 'remember', body=literal.encode())
-            found, = self.cli('B', 'recall', '--find', literal)['items']
-            self.assertNotEqual(found['memory_id'], note['memory_id'])
+            self.assertEqual(self.cli('B', 'messages', '--self', '--keyword', literal)['items'], [])
+            self.cli('B', 'dm', 'me', body=literal.encode())
+            found, = self.cli('B', 'messages', '--self', '--keyword', literal)['items']
+            self.assertNotEqual(found['message_id'], note['message_id'])
 
     def test_history_after_restart(self):
         self.assertFalse(self.cli('A', 'search')['items'])
         self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
         note = b'Compare the second tide.'
-        self.cli('B', 'remember', self.root / 'retry.sealed', '--kind', 'wake', body=note)
-        entry, = self.cli('B', 'recall')['items']
+        entry = self.cli('B', 'dm', 'me', body=note)
         book = self.cli('A', 'publish-article', 'Tides', body=b'Two peaks')['article_id']
         code = self.cli('B', '--brief', 'article', book)['article_id']
         citation = self.cli('B', 'publish-article', 'Comparison', body=f'One lag {code}'.encode())['article_id']
@@ -68,8 +67,8 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('A', 'profile', self.reader)['bio'], '\x01' * 12000 + '校对🌏')
         msg, = self.cli('B', 'unread', dm['room_id'])['items']
         self.assertEqual((msg['message_id'], msg['body']), (dm['message_id'], 'Check page two'))
-        self.assertEqual(self.cli('B', 'recall', entry['memory_id'])['body'].encode(), note)
-        self.assertEqual(self.cli('B', 'wake')['private_memory']['letter']['body'].encode(), note)
+        self.assertEqual(self.cli('B', 'message', entry['message_id'])['body'].encode(), note)
+        self.assertNotIn('private_memory', self.cli('B', 'wake'))
         self.assertFalse(self.cli('A', 'memory')['items'])
         self.assertIn(book, self.cli('A', 'article', citation)['body'])
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')

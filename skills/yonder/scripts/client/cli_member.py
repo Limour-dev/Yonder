@@ -39,8 +39,9 @@ def membership(commands, *, skill):
     revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
     revoke.add_argument('invite_id', help='ID or local reference from invites, not the secret; same ID retries')
     memory_client.commands(commands, skill=skill)
-    forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
-    forget.add_argument('memory_id')
+    if not skill:
+        forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
+        forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     commands.add_parser('attention', help='count unread DMs and outstanding promises')
     commands.add_parser('desk', help='work, queues and inbox without private memory or public content')

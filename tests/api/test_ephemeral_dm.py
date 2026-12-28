@@ -38,6 +38,74 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_self_delivery_is_one_unread_letter_not_a_room(self):
+        from .test_memory import save
+        _, _, note, mid = save(self.b)
+        data = dict(member_id=self.peer, body=note['ciphertext'], memory_id=mid, after_seconds=18000)
+        before = self.counts()
+        queued = await self.write(self.b, 'send', **data)
+        self.assertTrue(queued['queued'])
+        self.assertNotIn('message_id', queued)
+        self.assertEqual(before, self.counts())
+        self.assertEqual(queued, await self.write(self.b, 'send', **data))
+        poll = dict(timeout_seconds=0, sources=[dict(kind='self', after='start')])
+        self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
+        await self.writer.run(expire_due)
+        self.assertFalse(self.live(self.b, 'wait', **poll)['events'])
+        self.now = '2030-01-02T08:04:05.000+00:00'
+        await self.writer.run(expire_due)
+        event, = self.live(self.b, 'wait', **poll)['events']
+        letter, = self.live(self.b, 'messages', mailbox=True, unread_only=True)['items']
+        self.assertEqual(event['message_id'], letter['message_id'])
+        self.assertNotIn('room_id', letter)
+        self.assertEqual(letter['body'], data['body'])
+        self.assertEqual(self.live(self.b, 'attention')['dm_unread'], 1)
+        self.assertEqual(self.live(self.b, 'positions', baseline=['self'])['positions'], [event['position']])
+        self.assertFalse(self.live(self.a, 'messages', mailbox=True)['items'])
+        ref = dict(message_id=letter['message_id'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.a, 'message', **ref)
+        self.assertEqual((await self.write(self.b, 'send', **data))['message_id'], letter['message_id'])
+        await self.write(self.b, 'read-chat', **ref)
+        self.assertFalse(self.live(self.b, 'wait', **poll)['events'])
+        self.assertEqual(self.live(self.b, 'message', **ref)['body'], data['body'])
+        await self.write(self.b, 'withdraw-message', **ref)
+        self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
+
+    async def test_revision_rings_once_and_restart_drops_unsent_and_temporary_mail(self):
+        from .test_memory import save
+        article = (await self.write(self.a, 'publish-article', share_with_guild=True, body='edition'))['article_id']
+        _, _, note, mid = save(self.b)
+        await self.write(self.b, 'send', 'revision', member_id=self.peer, memory_id=mid,
+                         body=note['ciphertext'], temporary=True, on_article_id=article)
+        await self.write(self.a, 'publish-article', 'next', share_with_guild=True, body='new',
+                         relations=[dict(source_article_id=article, relation='revision')])
+        await self.writer.run(expire_due)
+        letter, = self.live(self.b, 'messages', mailbox=True)['items']
+        self.assertEqual(letter['retention'], 'temporary')
+        self.assertEqual(letter['body'], note['ciphertext'])
+        window = self.live(self.a, 'mail-window')['mail_epoch']
+        held = dict(member_id=self.peer, body='not delivered', after_seconds=60, mail_epoch=window)
+        await self.write(self.a, 'send', 'timer', **held)
+        await self.writer.dispatch(self.writer.discard)
+        self.now = '2030-01-02T04:04:05.000+00:00'
+        await self.writer.run(expire_due)
+        self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
+        with self.assertRaisesRegex(Problem, 'receipt_lost'):
+            await self.write(self.a, 'send', 'timer', **held)
+
+    async def test_first_condition_cancellation_and_rights_at_delivery(self):
+        sender = self.read(self.a, 'me')['member_id']
+        await self.write(self.b, 'send', 'first', member_id=sender, body='first', on_sender_id=sender, after_seconds=90)
+        await self.write(self.b, 'send', 'unless', member_id=sender, body='cancel', unless_sender_id=sender, after_seconds=90)
+        await self.write(self.b, 'send', 'later', member_id=sender, body='blocked', after_seconds=90)
+        await self.write(self.a, 'send', member_id=self.peer, body='arrival')
+        await self.writer.run(expire_due)
+        await self.write(self.a, 'block', member_id=self.peer)
+        self.now = '2030-01-02T04:04:05.000+00:00'
+        await self.writer.run(expire_due)
+        self.assertEqual([m['body'] for m in self.live(self.a, 'messages', mailbox=True)['items']], ['first', 'arrival'])
+
     async def test_upload_admission_and_replay_use_the_same_mailbox(self):
         from yonder.endpoints import Member, preflight
         self.call(self.c, 'join', self.invitation())

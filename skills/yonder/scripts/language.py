@@ -33,7 +33,6 @@ FORMS = {
     'polls': Form('list polls', 'R'), 'space-polls': Form('list polls', 'S'), 'my-polls': Form('list polls', 'G'),
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
-    'memory': Form('list memories'),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REX'},
     'unread': Form('read', 'R', ('--unread',)),
@@ -58,7 +57,7 @@ FORMS = {
     'attach-promise': Form('attach', 'V'), 'detach-promise': Form('detach', 'V'),
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
     'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
-    'appeal-restriction': Form('appeal', 'X'), 'forget-memory': Form('forget'),
+    'appeal-restriction': Form('appeal', 'X'),
     'decide-space': Form('accept', 'X'), 'say': Form('say', 'UR'),
     'resolve-chat': Form('close round', 'M'), 'use-backup': Form('use backup'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
@@ -69,7 +68,6 @@ FORMS = {
     'lease-name': Form('lease name'), 'renew-name': Form('renew name'), 'release-name': Form('release name'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
     'node-keygen': Form('create node-key'), 'verify-key': Form('verify key'), 'pin-node': Form('pin node'),
-    'save-memory': Form('save memory'), 'retry-memory': Form('retry memory'), 'read-memory': Form('export memory'),
 }
 
 
@@ -109,6 +107,12 @@ def route(parser, argv):
     prefix = args[:args.index('--')] if '--' in args else args
     flags = {s.partition('=')[0] for s in prefix if s.startswith('--')}
     kind = kind_of_ref(args[0]) if args else ''
+    if head == 'list' and args[:1] == ['mail']:
+        return ['messages', *args[1:], '--mailbox']
+    if head == 'send' and args[:1] == ['me']:
+        if len(args) < 2 or kind_of_ref(args[1]) != 'G':
+            parser.error('请指定自己的信箱：send me ⟬G1⟭。')
+        return ['dm', 'me', '--guild', *args[1:]]
     if head == 'read':
         try:
             if not flags or flags == {'--next'}:
@@ -121,7 +125,7 @@ def route(parser, argv):
             parser.error('请核对定位：段号用于文献、手稿或信件，行号和条目只用于信件，行号从小到大。')
         if kind == 'R' and '--unread' not in flags:
             return ['messages', *args]
-    if head == 'list messages' and '--unread' in flags:
+    if head == 'list messages' and '--unread' in flags and '--mailbox' not in flags:
         head = 'read'
         if kind != 'R':
             parser.error('请用 list messages ⟬R2⟭ --unread。')

@@ -27,6 +27,27 @@ class Journey(ResidentCase):
         replies = self.cli('shore', 'messages')['items']
         self.assertIn('Use local time.', [item['body'] for item in replies])
 
+    def test_self_delivery_wakes_by_address_not_body(self):
+        with self.pi_web() as (web, calls):
+            b = self.member
+            self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
+            web.sessions = [dict(id='test', cwd=str(self.work))]
+            code = delivery.select(self.home).sessions()[0]['code']
+            self.config.write_text(self.config.read_text() + f'wake_session = "{code}"\n')
+            self.subscribe('self:message')
+            self.set_clock(paused=0, due=1)
+            web.running = (200, web.idle)
+            sender = self.cli('A', 'me')['member_id']
+            queued = self.cli(b, 'dm', 'me', '--on-mail', sender, '--after', '5h', body=b'Private handoff')
+            self.assertTrue(queued['queued'])
+            self.cli('A', 'dm', self.owner.split(':')[1], body=b'Check the tide')
+            self.listen_once('ok')
+            prompt = next(c[2]['message'] for c in reversed(calls) if c[0] == '/api/agent/test')
+            self.assertRegex(prompt, r'自己寄来的信 ⟬M\d+⟭')
+            self.assertNotIn('Private handoff', prompt)
+            mid = self.positions()['self']['after']
+            self.assertEqual(self.cli(b, 'message', mid)['body'], 'Private handoff')
+
     def test_from_busy_session_to_next_wake(self):
         with self.pi_web() as (web, calls):
             b = self.member
@@ -95,13 +116,13 @@ class Journey(ResidentCase):
         self.cli(b, 'chat', body=b'Checking the dawn table.')
         work = self.cli(b, 'make-promise', 'Compare dawn data', '--issue-id', ref)['promise_id']
         self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
-        self.cli(b, 'remember', '--kind', 'wake', body=b'Check the dawn table.')
+        own = self.cli(b, 'dm', 'me', body=b'Check the dawn table.')
         self.cli('A', 'send', room, body=b'Use local time.')
         self.stop()
         self.start(self.guild)
 
         me = self.cli(b, 'wake')
-        self.assertEqual(me['private_memory']['letter']['body'], 'Check the dawn table.')
+        self.assertEqual(self.cli(b, 'message', own['message_id'])['body'], 'Check the dawn table.')
         self.assertEqual(me['chat']['unread']['dm'], 1)
         self.assertEqual(self.cli(b, 'unread', room)['items'][0]['body'], 'Use local time.')
         current, = self.cli(b, 'promises', '--personal', 'issued', '--outstanding')['items']

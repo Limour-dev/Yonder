@@ -34,7 +34,7 @@ class Call:
         return {'items': rows[:limit], 'next_before': more}
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, defer):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
@@ -58,7 +58,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
                 request_hash = originals.verified_digest(data, op.upload, upload)
             else:
                 request_hash = request_digest(data)
-            result = _record(call, origin, access, op.handler, request_hash, op.receipt_view)
+            result = _record(call, origin, access, op.handler, request_hash, op.receipt_view, defer)
         else:
             projection = read(call)
             if isinstance(projection, originals.Source):
@@ -69,7 +69,7 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
     return result
 
 
-def _record(call, origin, access, write, request_hash, receipt_view):
+def _record(call, origin, access, write, request_hash, receipt_view, defer):
     db, now = call.db, call.now
     scope = (call.actor, ACTION[call.action], call.key)
     prior = mailbox.receipt(db, scope)
@@ -86,6 +86,8 @@ def _record(call, origin, access, write, request_hash, receipt_view):
     if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(db, call.actor):
         raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
     event = uid(db)
+    if call.action == 'send' and (queued := defer(call, event, origin, request_hash)):
+        return queued
     if call.action not in ('send', 'send-space') and 'body' in call.data:
         references.check(call, call.data['body'])
     for field in ('statement', 'template'):

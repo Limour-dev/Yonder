@@ -1,4 +1,4 @@
-"""Local memory encryption, exports and opt-in recall. Never upload keys or plaintext."""
+"""Self-addressed envelopes and local, authenticated reference indexes."""
 import hmac
 import json
 import os
@@ -13,47 +13,31 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from . import text_refs
 from .api_generated import MEMORY_PREFIX
 from .brief import private_database
-from .cli_writes import deliver
+from .cli_writes import deliver, submit
 from .client_paths import journal_key
 from .common import encode, hex_id, valid_id, unique_fields, unpack_memory
 from .secret_files import private_file, read_input
 from .identity import b64
 
 
-JOURNAL = ('wake', 'remember', 'recall')
 KINDS = ('wake', 'core', 'story', 'pin')
 ROUTES = KINDS + tuple('tags:' + kind for kind in KINDS)
-PREFETCH = {'wake': 4096, 'pin': 1024}
-PINS = 3
 
 
 def commands(parsers, *, skill):
     keygen = parsers.add_parser('memory-keygen', help='create a new independent private memory key')
+    parsers.add_parser('wake', help='show desk and incoming letters without opening them')
+    if skill:
+        return
     save = parsers.add_parser('save-memory', help='encrypt UTF-8 stdin locally, persist retry file, then upload')
     retry = parsers.add_parser('retry-memory', help='verify and resend the exact saved ciphertext')
     read = parsers.add_parser('read-memory', help='decrypt one entry into a NEW private file, not stdout')
     read.add_argument('memory_id')
-    if not skill:
-        for parser in (keygen, save, retry, read):
-            parser.add_argument('secret', type=Path, help='private memory key file (not member.key)')
+    for parser in (keygen, save, retry, read):
+        parser.add_argument('secret', type=Path, help='private memory key file (not member.key)')
     for parser in (save, retry):
         parser.add_argument('retry_file', type=Path, help='encrypted retry file; must not exist on first save')
     read.add_argument('output', type=Path)
-    parsers.add_parser('wake', help='desk plus the latest private letter if memory.key is present')
-    remember = parsers.add_parser('remember', help='encrypt private UTF-8 stdin for a future session')
-    remember.add_argument('retry_file', type=Path, nargs='?', help='optional manual retry file instead of automatic recovery')
-    remember.add_argument('--kind', choices=KINDS, help='wake: latest letter; pin: three latest pins; default story')
-    remember.add_argument('--revise', dest='memory_id', metavar='MEMORY_ID', help='replace this entry; inherit kind and tags')
-    tags = remember.add_mutually_exclusive_group()
-    tags.add_argument('--tag', action='append', help='set private labels (repeatable)')
-    tags.add_argument('--clear-tags', action='store_true', help='remove inherited labels')
-    recall = parsers.add_parser('recall', help='search private notes locally, or decrypt one to stdout for the owner')
-    recall.add_argument('memory_id', nargs='?')
-    recall.add_argument('--tag', action='append', help='require each private label')
-    recall.add_argument('--find', help='literal substring in body, matched locally')
-    cursor = recall.add_mutually_exclusive_group()
-    cursor.add_argument('--before', help='directory cursor from previous page')
-    cursor.add_argument('--next', dest='continue_page', action='store_true', help='continue the same search on this device')
 
 
 def persist(path, raw):
@@ -110,8 +94,6 @@ def decrypt(cipher, me, note, expected=None):
 
 def run(action, data, stdin, member, send, home=None, *, scope=None, after_output=None):
     try:
-        if action in JOURNAL:
-            return journal(action, data, stdin, member, send, home, scope, after_output)
         cipher = AESGCM(load_key(data['secret'] if 'secret' in data else home / 'memory.key'))
         status, me = send(member, 'me', {}, '')
         if status != 200:
@@ -180,48 +162,6 @@ def unpack_entry(me, cipher, note, mid, index_key):
     return dict(memory_id=mid, kind=kind, tags=tags, body=raw.decode('utf8'))
 
 
-def read_entry(member, send, me, cipher, mid, index_key):
-    status, note = send(member, 'read-memory', {'memory_id': mid}, '')
-    if status != 200:
-        return status, note
-    return 200, unpack_entry(me, cipher, note, mid, index_key)
-
-
-def journal(action, data, stdin, member, send, home, scope, after_output):
-    waking = action == 'wake'
-    unavailable = {'error': 'memory_key_unavailable', 'hint': 'check private key path, permissions and format'}
-    try:
-        path = journal_key(home)
-    except (OSError, ValueError):
-        return 400, unavailable
-    if not waking and path is None:
-        return 403, {'error': 'memory_not_enabled', 'hint': 'check memory.key in the member directory'}
-    status, me = send(member, 'desk' if waking else 'me', {}, '')
-    if status != 200:
-        return status, me
-    if path is None:
-        return 200, me | {'private_memory': {'enabled': False}}
-    owner = f"{me['guild_id']}:{me['member_id']}"
-    try:
-        secret = load_key(path)
-    except (OSError, ValueError):
-        return 400, unavailable
-    cipher = AESGCM(secret)
-    index_key = hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
-    if waking:
-        return selection(None, member, send, me, cipher, index_key, home, scope)
-    if action == 'remember':
-        return remember(data, stdin, member, send, me, cipher, index_key, home, scope, after_output)
-    if data.get('memory_id') is not None:
-        if data['before'] is not None or data.get('continue_page') or data['tag'] or data['find'] is not None:
-            return 400, {'error': 'invalid_fields', 'hint': 'use filters only with the directory'}
-        status, result = read_entry(member, send, me, cipher, data['memory_id'], index_key)
-        if status == 200:
-            result.update(node_id=me['node_id'], guild_id=me['guild_id'])
-        return status, result
-    return selection(data, member, send, me, cipher, index_key, home, scope)
-
-
 def pending(path, index_key, intent, candidate=None):
     # Two passes for revisions: a replay must not need the consumed original.
     # Only the reservation is serialized, never network I/O.
@@ -242,68 +182,129 @@ def pending(path, index_key, intent, candidate=None):
         return candidate, False
 
 
-def remember(data, stdin, member, send, me, cipher, index_key, home, scope, after_output):
-    previous, manual = data['memory_id'], data['retry_file']
-    if previous is not None and not valid_id(previous):
-        return 400, {'error': 'invalid_memory_id'}
-    if previous and manual:
-        return 400, {'error': 'invalid_fields', 'hint': 'omit the manual retry file for revisions'}
-    if not valid_tags(data['tag'] or []):
-        return 400, {'error': 'invalid_memory_tags', 'hint': 'use distinct printable labels'}
-    body = text_refs.expand(read_input(stdin).decode(), private=True, verbatim=data.pop('literal', False)).encode()
-    if not body.decode('utf8').strip():
-        return 400, {'error': 'invalid_memory_size'}
-    note = None
-    if not manual:
-        path = home / 'writes.sqlite3'
-        intent = hmac.digest(index_key, b'remember:' + scope + encode(data) + body, 'sha256')
-        if previous:
-            note, resumed = pending(path, index_key, intent)
-    if note is None:
-        original = {}
-        if previous:
-            status, original = read_entry(member, send, me, cipher, previous, index_key)
-            if status != 200:
-                return status, original
-        kind = data['kind'] or original.get('kind', 'story')
-        if kind == 'plain':
-            kind = 'story'
-        tags = [] if data['clear_tags'] else data['tag'] or original.get('tags', [])
-        route = 'tags:' + kind if tags else kind
-        prefix = header(route) + (encode(tags) + b'\n' if tags else b'')
-        if manual:
-            return save(prefix + body, manual, cipher, me, member, send, index_key=index_key, route=route)
-        candidate = seal(prefix + body, cipher, me, index_key, route)
-        if previous:
-            candidate['previous_memory_id'] = previous
-        note, resumed = pending(path, index_key, intent, candidate)
+def keys(home, me):
+    path = journal_key(home)
+    if path is None:
+        raise ValueError('missing memory.key')
+    secret = load_key(path)
+    owner = f"{me['guild_id']}:{me['member_id']}"
+    return AESGCM(secret), hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
 
-    def clear(*, exclusive=False):
-        with private_database(path) as db:
-            db.execute('DELETE FROM sealed WHERE intent=? AND note=? AND (shared=0 OR ?)',
-                       (intent, encode(note), not exclusive))
 
-    mid = note['memory_id']
-    status, result = deliver(send, member, 'save-memory', note, mid)
-    if status == 200:
-        if result.get('memory_id') != mid or not valid_id(result.get('event_id')):
-            return 1, {'error': 'invalid_receipt'}
+def post(home, scope, member, send, me, data, key, literal, stdin, after_output):
+    try:
+        cipher, index = keys(home, me)
+    except (ValueError, OSError):
+        return 403, dict(error='memory_not_enabled', hint='请核对本公会的 memory.key，切勿覆盖旧钥匙。')
+    body = text_refs.expand(read_input(stdin).decode(), private=True, verbatim=literal)
+    if not body.strip():
+        return 400, dict(error='invalid_text')
+    path = home / 'writes.sqlite3'
+    intent = hmac.digest(index, b'letter:' + scope + encode([key, data, body]), 'sha256')
+    try:
+        note, _ = pending(path, index, intent, seal(body.encode(), cipher, me))
+    except InvalidTag:
+        return 400, dict(error='memory_auth_failed')
+    payload = data | dict(memory_id=note['memory_id'], body=note['ciphertext'])
+    status, result = submit(home, scope, send, member, 'dm', payload, key, after_output)
+    if status == 200 and key is None:
+        def clear():
+            with private_database(path) as db:
+                db.execute('DELETE FROM sealed WHERE intent=? AND note=?', (intent, encode(note)))
         if after_output is None:
             clear()
         else:
             after_output.append(clear)
-        if resumed:
-            result['resumed'] = True
-    elif status in (400, 404) and result.get('error') in ('memory_missing', 'invalid_fields'):
-        clear()
     return status, result
 
 
+def open_letter(home, item, paragraph=None, *, me=None, material=None):
+    me = me or dict(guild_id=item['guild_id'], member_id=item['sender'])
+    try:
+        cipher, index = material or keys(home, me)
+        note = dict(ciphertext=item['body'], memory_id=item['memory_id'])
+        entry = unpack_entry(me, cipher, note, note['memory_id'], index)
+    except (OSError, ValueError, InvalidTag):
+        return 403, dict(error='memory_auth_failed', hint='请核对本公会的 memory.key。')
+    body = entry['body']
+    if paragraph:
+        paragraphs = re.split(r'\n[ \t\r]*\n(?:[ \t\r]*\n)*', body.strip('\r\n'))
+        if not 1 <= paragraph <= len(paragraphs):
+            return 404, dict(error='not_found')
+        body = paragraphs[paragraph - 1]
+        item['paragraph'] = paragraph
+    del item['memory_id']
+    item.update(body=body, sealed=True)
+    return 200, item
+
+
+def mail(home, scope, member, send, options):
+    query = options.copy()
+    preview = query.pop('preview', False)
+    term = query.pop('keyword', None)
+    headers = query.pop('headers_only', False)
+    if headers and not term:
+        query['headers_only'] = True
+    matches, unreadable = [], 0
+    limit = query.get('page_size', 20)
+    material = None
+    while True:
+        query['page_size'] = limit - len(matches)
+        status, page = send(member, 'messages', query, '')
+        if status != 200:
+            return status, page
+        cache = None
+        links = {}
+        if term and text_refs.FRAME.fullmatch(term):
+            envelopes = [(i['message_id'], i['memory_id'], i['body']) for i in page['items'] if 'memory_id' in i]
+            if envelopes:
+                try:
+                    material = keys(home, page)
+                    cache = SelectionCache(home, material[1], scope, envelopes)
+                    links = cache.load() or {}
+                except (OSError, ValueError):
+                    material = False
+        changed = False
+        for item in page['items']:
+            if 'memory_id' in item:
+                if 'body' in item:
+                    mid = item['message_id']
+                    if mid in links and not any(text_refs.contains(ref, term) for ref in links[mid]):
+                        continue
+                    if material is None:
+                        try:
+                            material = keys(home, page)
+                        except (OSError, ValueError):
+                            material = False
+                    if not material or open_letter(home, item, me=page, material=material)[0] != 200:
+                        unreadable += 1
+                        item.pop('body')
+                        item['locked'] = True
+                    elif cache and mid not in links:
+                        links[mid] = sorted({ref[0] for ref in text_refs.FRAME.finditer(item['body'])})
+                        changed = True
+                item.pop('memory_id', None)
+                item['sealed'] = True
+            if term and not text_refs.contains(item.get('body', ''), term):
+                continue
+            if headers:
+                item.pop('body', None)
+            elif preview and 'body' in item:
+                body = item.pop('body')
+                excerpt = text_refs.clip(body, 160)
+                item['body_preview'] = excerpt + ('…' if len(excerpt) < len(body) else '')
+            matches.append(item)
+        if changed:
+            cache.store(links)
+        if not term or not page['next_before'] or len(matches) >= limit:
+            return 200, page | dict(items=matches, unreadable=unreadable)
+        query['before'] = page['next_before']
+
 class SelectionCache:
-    """Only encrypted first-page matches, never bodies, filters or memory keys."""
+    """Encrypted page of private backlinks, keyed by the exact visible envelopes."""
     def __init__(self, home, index_key, scope, query):
         self.path = home / 'memory-cache.sqlite3'
-        self.slot = hmac.digest(index_key, b'selection:v3:' + (scope or b'') + encode(query), 'sha256')
+        self.slot = hmac.digest(index_key, b'backlinks:v1:' + (scope or b'') + encode(query), 'sha256')
         self.cipher = AESGCM(hmac.digest(index_key, b'selection-cache:v1', 'sha256'))
 
     def load(self):
@@ -326,121 +327,3 @@ class SelectionCache:
                 db.execute('DELETE FROM pages WHERE rowid NOT IN (SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 32)')
         except (OSError, OverflowError, MemoryError):
             pass
-
-
-def selection(data, member, send, me, cipher, index_key, home, scope):
-    waking = data is None
-    tags, text = ([], None) if waking else (data['tag'] or [], data['find'])
-    if text:
-        text = text_refs.expand(text, private=True)
-    if not valid_tags(tags) or text == '':
-        return 400, {'error': 'invalid_memory_filter'}
-    before = None if waking else data['before']
-    seen = {before}
-    cache = None if before else SelectionCache(home, index_key, scope, [waking, tags, text])
-    saved = cache and cache.load()
-    matches, skipped = [], 0
-    head = count = cursor = None
-    limits = {'wake': 1, 'pin': PINS} if waking else {'all': 20}
-
-    def add(item, unreadable):
-        group = item['kind'] if waking else 'all'
-        if limits.get(group):
-            matches.append((item, unreadable))
-            limits[group] -= 1
-        return not any(limits.values())
-
-    while True:
-        query = {} if before is None else dict(before=before)
-        if not waking:
-            query['sealed'] = True
-            # Stop only on a page boundary: a sequence number is not a continuation.
-            if matches:
-                query['page_size'] = limits['all']
-        if saved:
-            query['after'] = saved['seq']
-        status, page = send(member, 'memory', query, '')
-        if status != 200:
-            return status, page
-        # Entries are immutable and seq never reused. The anchor alone cannot
-        # detect removal/revision of an older pin. Check the entire old count.
-        # A changed directory needs fresh page boundaries for filtered recall.
-        if saved and (page.pop('anchor_id', None) != saved['mid'] or page.pop('retained', None) != saved['count']
-                      or (not waking and page['items'])):
-            if count is not None:
-                return 409, {'error': 'memory_directory_changed'}
-            saved = None
-            continue
-        if count is None:
-            count = page['usage']['items']
-            if page['items']:
-                first = page['items'][0]
-                head = dict(seq=first['seq'], mid=first['memory_id'], count=count)
-        elif count != page['usage']['items']:
-            return 409, {'error': 'memory_directory_changed'}
-        cursor = page['next_before']
-        for item in page['items']:
-            mid = item['memory_id']
-            if waking:
-                kind = kind_of(index_key, mid, bytes.fromhex(item['iv'])).removeprefix('tags:')
-                if add(item | dict(kind=kind), 0):
-                    break
-                continue
-            if 'ciphertext' not in item:
-                status, note = send(member, 'read-memory', {'memory_id': mid}, '')
-                if status != 200:
-                    return status, note
-                item['ciphertext'] = note['ciphertext']
-            try:
-                entry = unpack_entry(me, cipher, item, mid, index_key)
-            except InvalidTag:
-                skipped += 1
-                if tags or text:
-                    continue
-                entry = dict(kind='unreadable', tags=[])
-            if not all(t in entry['tags'] for t in tags) or (text and not text_refs.contains(entry['body'], text)):
-                continue
-            del item['ciphertext']
-            if add(item | dict(kind=entry['kind'], tags=entry['tags']), skipped):
-                break
-        if not any(limits.values()):
-            break
-        if cursor is None:
-            if saved:
-                cursor = saved['cursor']
-                for item, prior in saved['matches']:
-                    if add(item, skipped + prior):
-                        skipped += prior
-                        break
-                else:
-                    skipped += saved['skipped']
-            break
-        if not isinstance(cursor, str) or not cursor or cursor in seen:
-            return 400, {'error': 'memory_directory_incomplete'}
-        seen.add(cursor)
-        before = cursor
-    if cache and head:
-        cache.store(head | dict(matches=matches, cursor=cursor, skipped=skipped))
-    if waking:
-        return wake(me, member, send, cipher, index_key, count, matches)
-    return 200, page | dict(items=[item for item, _ in matches], next_before=cursor, unreadable=skipped)
-
-
-def wake(me, member, send, cipher, index_key, count, matches):
-    summary = dict(enabled=True, count=count)
-    for item, _ in matches:
-        mid, kind = item['memory_id'], item['kind']
-        if item['size_bytes'] > PREFETCH[kind] + len(header(kind)) + 28:
-            entry = dict(memory_id=mid, kind=kind, deferred=True, size_bytes=item['size_bytes'])
-        else:
-            status, entry = read_entry(member, send, me, cipher, mid, index_key)
-            if status != 200:
-                return status, entry
-            if entry['kind'] != kind:
-                raise InvalidTag
-        entry['created_at'] = item['created_at']
-        if kind == 'wake':
-            summary['letter'] = entry
-        else:
-            summary.setdefault('pins', []).append(entry)
-    return 200, me | {'private_memory': summary}

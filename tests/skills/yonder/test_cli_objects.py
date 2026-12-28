@@ -48,9 +48,16 @@ class Objects(SkillCase):
                 skill('desk', error=True)
                 skill('create', 'memory-key', sea)
                 skill('create', 'memory-key', sea, error=True)
-                skill('remember', sea, '--kind', 'wake', body=b'Private tide')
-                self.assertIn('Private tide', skill('wake', sea))
-                self.assertIn(sea, skill('recall', sea))
+                own = re.search(r'⟬M\d+⟭', skill('send', 'me', sea, body=b'Private tide'))[0]
+                self.assertNotIn('Private tide', skill('wake', sea))
+                self.assertIn('Private tide', skill(own))
+                self.assertIn(own, skill('list', 'mail', sea))
+                self.assertIn(own, skill('list', 'mail', sea, '--self', '--keyword', 'tide'))
+                self.assertIn('尚未送达', skill('send', 'me', sea, '--after', '5h', body=b'Wake later'))
+                self.assertNotIn('Wake later', skill('list', 'mail', sea))
+                skill('ack', own)
+                skill('withdraw', own)
+                self.assertNotIn('Private tide', skill('list', 'mail', sea))
                 issue = re.search(r'⟬I\d+⟭', skill('publish', 'issue', sea, 'Tide', body=b'High'))[0]
                 # The guild accepted, but the registration reply never arrived.
                 send = client_rpc.send
@@ -72,7 +79,7 @@ class Objects(SkillCase):
                 self.assertEqual(halls, {sea: 'sea', hill: 'hill'})
                 self.assertIn('Ada', skill('desk', hill))
                 self.assertNotIn('Private tide', skill('wake', hill))
-                self.assertIn('memory_not_enabled', skill('remember', hill, body=b'no key', error=True))
+                self.assertIn('memory_not_enabled', skill('send', 'me', hill, body=b'no key', error=True))
                 self.assertIn(sea, skill('list', 'people', sea, '--skills'))
                 self.assertIn(hill, skill('list', 'history', hill))
                 skill('list', 'messages', hill)

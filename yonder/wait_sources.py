@@ -19,7 +19,7 @@ def interests(data, member):
     keys = {personal(Source.CREDENTIAL)}
     for source in data['sources']:
         kind = source['kind']
-        if kind in ('dms', 'dm_state', 'unread'):
+        if kind in ('self', 'dms', 'dm_state', 'unread'):
             keys.add(personal(Source.UNREAD))
         if kind == 'public':
             keys.add((Source.ROOM, PUBLIC_ROOM))
@@ -87,6 +87,8 @@ def next_space_message(db, actor, source):
 
 def baseline(db, actor, source):
     """Anchor a new subscription without fetching messages, contracts or deliveries."""
+    if source == 'self':
+        return dict(after=inbox.last_self(db, actor) or 'start')
     if source == 'public' or 'room_id' in source:
         room = PUBLIC_ROOM if source == 'public' else source['room_id']
         if source != 'public':
@@ -153,6 +155,11 @@ def notice(call, source):
         return None
 
     after = source['after']
+    if kind == 'self':
+        mid = inbox.last_self(db, actor)
+        if mid and (after == 'start' or mid > after):
+            return dict(kind=kind, message_id=mid, position=dict(after=mid))
+        return None
     if kind == 'dms':
         # Exclude explicit rooms before LIMIT, independent of subscription order.
         explicit = [s['room_id'] for s in call.data['sources'] if s['kind'] in ('room', 'unread')]

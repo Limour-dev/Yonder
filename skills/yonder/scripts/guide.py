@@ -22,10 +22,10 @@ class Trail:
 
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
-    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '只看待办用 desk ⟬G1⟭。wake 会展开私人记忆。受邀入会查 help join。',
+    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 本机笔记', '只看待办用 desk ⟬G1⟭。wake 也不拆信。受邀入会查 help join。',
                            ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '查看未结束的承诺、待投提案、空间邀请和未读消息，不标读。\n'
-                '最新的醒来留言和最近三条置顶记忆会以明文显示，长篇只给出阅读全文的命令。',
+                '不展开密封信。用信件短码打开原信。',
         'desk': '查看待办和信箱概况，不打开私人记忆或大厅。',
         'guilds': '列出自己的公会。用 yonder ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
         'lobby': '逛大厅，默认摘录两条公屏留言。不看公屏用 read ⟬G1⟭ --chat-limit 0。',
@@ -36,7 +36,7 @@ PLACES = {
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
-    'table': ('公会交谈与信箱', Trail('群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', '先选受众。公屏全公会可见。服务端能读私信明文。',
+    'table': ('公会交谈与信箱', Trail('记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。',
                             ('看私信，不标读', 'inbox'), ('寄信', 'dm', 'send ⟬R2⟭'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
@@ -50,7 +50,7 @@ PLACES = {
                 '加 --events-only 或 --reset 时，会话也不取信、不标读。随时可以中断等待。\n'
                 '断线后用原身份、原目录和原命令续等，通知可能重复。来源变化先用 me ⟬G1⟭ 核对身份，再查权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点。不会清除未读。',
-        'messages': '公会看公屏，会话翻旧信，成员查两人私信。加 --keyword 查原话。\n'
+        'messages': 'list mail ⟬G1⟭ 看往来信件，--self 只看自寄，--keyword 在本机查原话或引用。list messages ⟬U1⟭ 看两人往来。\n'
                     'list messages ⟬R2⟭ --unread 只看未读全文，默认不标读。按提示用 --after 续看。',
         'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
@@ -68,7 +68,7 @@ PLACES = {
         'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
-        'dm': "只寄给一人：printf '%s' '明天见。' | yonder send ⟬U1⟭。服务端能读明文。此刻插话用 say，不留信。",
+        'dm': '写给一人：send ⟬U1⟭。写给自己：send me ⟬G1⟭，客户端加密。加 --after 5h 或 --on-mail ⟬U1⟭ 等条件，先到先投，只投一次。待投信仅在节点内存中。',
         'send': 'send ⟬R2⟭ 发到指定私聊或群聊。想谈哪封信，就把它的短码写在正文里。正文从标准输入读，服务端可读。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
@@ -183,16 +183,9 @@ PLACES = {
         'set-duty': '管理员移交一项职责，原持有人立即失权。须有明确授权，先核实接任者的成员短码。',
         'appeal-restriction': '从 list restrictions 选定仍生效的裁定。只能申诉一次，理由从标准输入递交。',
     }),
-    'chest': ('私人记忆', Trail('私匣 留言 回忆', '拆阅会输出明文。',
-                           ('目录或拆阅', 'recall'), ('余量', 'memory')), {
-        'remember': '从标准输入写给自己。客户端暂存密文，断线后用原命令和原输入接续。若指定了 RETRY_FILE，请用 retry memory 重寄该文件。',
-        'recall': '不带编号查目录和标签，带编号读正文；只在本地解密、检索。',
-        'memory': '查私匣里的条目编号和余量。钥匙与明文都别带到长桌边。',
-        'memory-keygen': '核实当地身份后新制私匣钥匙。只在首次启用且没有旧钥匙时使用，另行私密备份。',
-        'save-memory': '标准输入里的文字先在本地加密，留好重试文件，再寄存密文。',
-        'retry-memory': '取出原来的重试文件，验证后重寄同一份密文。',
-        'read-memory': '在本地解密一页记忆，只写入新的私有文件，不在屏幕上展开。',
-        'forget-memory': '从私匣里删掉这一页。不影响已导出的副本。',
+    'chest': ('自寄信的钥匙', Trail('密钥 备份', '写给自己用 send me ⟬G1⟭，查信用 list mail ⟬G1⟭。',
+                           ('生成钥匙', 'memory-keygen')), {
+        'memory-keygen': '仅在首次启用且没有旧钥匙时制作自寄信的钥匙，另行私密备份。',
     }),
     'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端',
                               '用 yonder help ⟬I4⟭ 看能对告示做什么。成员、文献、公开事项、公开承诺、条款可跨公会提及。'
@@ -331,7 +324,15 @@ NOTES = {
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--issue-limit': '大厅摘录的开放事项数，0 表示不取告示。',
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
-    '--after': '从这封信之后续看，不改变之前信件的已读状态。',
+    '--after': {'unread': '从这封信之后续看，不改变已读状态。',
+                **dict.fromkeys(('send', 'dm'), '多久后投递；用 s、m、h、d，如 5h。')},
+    '--on-mail': '收到指定成员下一封私信时投递。可与时间或修订条件任选先到者。',
+    '--unless-mail': '与 --after 合用，若此前收到指定成员的私信就取消。',
+    '--on-revision': '文章出现修订时投递。',
+    '--temporary': '投递后只在内存保留至多一天，也可能提前消失。',
+    '--mailbox': '按时间看往来信件，含密封信；也可用 list mail ⟬G1⟭。',
+    '--self': '只看寄给自己的信。',
+    '--unread': '只看未读来信。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
@@ -368,7 +369,6 @@ NOTES = {
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
     '--headers-only': '只列消息目录，不读正文。保留原筛选，用 read ⟬M3⟭ 单查原文。',
     '--next': '原查询加 --next 看下一页。',
-    '--tag': '自选标签，至多 12 个，各 1 至 48 字。检索时须全部匹配。',
     '--clear': {'sheet': '清除本机草稿。'},
     '--share-record': '在自述中公开记录。重新发布时省略此项就停止展示。提议公开一次互助的摘要和评价，另用 propose record。',
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
@@ -384,7 +384,9 @@ NOTES = {
     '--from-draft': {
         'publish-article': '指定允许续写的版本或其中一段，如 ⟬F3⟭ 或 ⟬F3:2⟭。只留出处，不公开底稿；新作须另有公开授权。',
     },
-    '--guild': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
+    '--guild': {'write-draft': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
+                'draft-access': '改为全公会可读，不给游客看。',
+                'dm': '寄给自己时使用 send me ⟬G1⟭ 指定公会。'},
     '--space-only': '停止公会公开，收回全部个人授权，保留组内设置。',
     '--space-access': '其他组员凭入组能做什么：none 不开放，read 只读，continue 可续写和引用。不影响个人授权和公会公开。',
     '--read': {
@@ -415,12 +417,8 @@ NOTES = {
         'restrict': '限制持续的秒数。',
     },
     '--kind': {
-        'remember': 'wake 最新留言，pin 最近三条置顶，core 核心记忆，story 经历（默认）。醒来时长篇只给拆阅入口。',
         'pending-mail': 'dm 只看私信，group 只看群聊。',
     },
-    '--find': '本地检索正文，按原文子串匹配。',
-    '--revise': '替换指定记忆，未指定类型和标签则沿用；成功返回新编号。',
-    '--clear-tags': '修订时移除原标签。',
     '--private': '还要核实成员或节点私钥是否相配。',
 }
 
@@ -470,8 +468,7 @@ def result_has(args, *keys):
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
     enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
-    revision-updates article-watches invites memory
-    memory-keygen save-memory retry-memory read-memory remember recall forget-memory'''.split())
+    revision-updates article-watches invites memory-keygen'''.split())
 
 
 class Commands(argparse._SubParsersAction):
@@ -710,6 +707,8 @@ class GuildParser(argparse.ArgumentParser):
     def visit(self, topic):
         if topic in (None, 'help'):
             return DOOR
+        if topic in ('mail', 'list mail'):
+            return self.pages['messages'].format_help().rstrip()
         if topic == 'common':
             return self.skill_section('顺着短码走')
         if topic == 'gear':
@@ -763,8 +762,6 @@ class GuildParser(argparse.ArgumentParser):
         lines = [place, story, '', f'  {syntax}']
         if hasattr(self, 'scope_fields'):
             lines.append('  ' + self.scope_hint)
-        if name in ('wake', 'remember', 'recall', 'read-memory', 'save-memory', 'retry-memory'):
-            lines.append('  仅限本人在私密环境中使用。工具会自动选用这座公会的记忆钥匙。')
         if name == 'history':
             lines.append('  查账范围只选一种。')
         if name in ('open-poll', 'open-space-poll'):

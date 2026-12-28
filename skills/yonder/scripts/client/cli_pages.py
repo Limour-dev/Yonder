@@ -112,7 +112,7 @@ def pages(commands, *, skill=False):
                               ('article-watches', 'articles watched for revisions'),
                               ('invites', 'my issued invitations and their status'),
                               ('memory', 'my private entries')]:
-        if not skill and action == 'citations':
+        if (not skill and action == 'citations') or (skill and action == 'memory'):
             continue
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
@@ -182,6 +182,9 @@ def pages(commands, *, skill=False):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
         if action == 'messages':
+            page.add_argument('--mailbox', action='store_true', default=argparse.SUPPRESS)
+            page.add_argument('--self', dest='own_letters', action='store_true', default=argparse.SUPPRESS)
+            page.add_argument('--unread', dest='unread_only', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--from', dest='sender_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
                               help='only messages from this sender in the selected history')
             page.add_argument('--headers-only', action='store_true', default=argparse.SUPPRESS,

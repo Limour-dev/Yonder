@@ -67,10 +67,8 @@ def identity(action, result):
     if action == 'wake':
         out.update(fields(result, 'wallet outstanding_promises collaboration pending_poll_count pending_space_count '
                           'remaining_seconds sheet_room_ids sheet_error'))
-        if result['private_memory']['enabled']:
-            out['private_memory'] = fields(result['private_memory'], 'count letter pins')
         chat = result['chat']
-        out['chat'] = fields(chat, 'unread revision_unread first_revision_id')
+        out['chat'] = fields(chat, 'unread revision_unread first_revision_id pending_self')
         for queue in ('pending_dms', 'pending_groups'):
             if chat.get(queue):
                 out['chat'][queue] = [fields(item, 'room_id unread sender sent_at message_id') for item in chat[queue]]
@@ -101,11 +99,11 @@ def structured(action, status, result):
         return out
 
     if write:
-        out = fields(result, 'response remaining_seconds resolution_id message_count '
+        out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
                      'newer_mail record_id state published share_record ' + ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
-                   durable=action in COMMAND_WRITES and result.get('retention') != 'temporary')
+                   durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
         for key in ('message', 'room', 'space'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']
@@ -118,6 +116,8 @@ def structured(action, status, result):
         out['id'] = out.pop('message_id')
         if 'space_id' in result:
             out['space'] = result['space_id']
+        elif result.get('sealed'):
+            out['sealed'] = True
         else:
             out['room'] = 'public' if result.get('public') else result['room_id']
         if not result.get('selection') and 'first' not in result:
@@ -126,7 +126,7 @@ def structured(action, status, result):
         out = fields(result, SCOPE + ' headers_only filtered')
         if result.get('room'):
             out['room'] = room(result['room'])
-        out['items'] = [fields(item, LETTER) for item in result['items']]
+        out['items'] = [fields(item, LETTER + ' room_id peer_id sealed locked unread') for item in result['items']]
     elif action == 'unread':
         out = mail(result)
     elif action in ('me', 'wake'):

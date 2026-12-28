@@ -91,8 +91,9 @@ def workspace(paths, value):
 def subscriptions(rules):
     sources = {}
     for rule in rules:
-        if rule == 'public:message':
-            sources['public'] = 'public'
+        if rule in ('public:message', 'self:message'):
+            source = rule.split(':')[0]
+            sources[source] = source
             continue
         parts = rule.split(':')
         if (len(parts) != 3 or parts[0] not in ('room', 'space') or

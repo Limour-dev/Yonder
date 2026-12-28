@@ -15,6 +15,7 @@ from .transaction import Source
 
 FULL = ('resource_unavailable', 'not enough temporary mailbox space', 503)
 
+CONDITIONS = {'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id'}
 SCHEMA = '''
 CREATE TABLE live.generations (actor INTEGER PRIMARY KEY, nonce BLOB NOT NULL);
 CREATE TABLE live.receipts (
@@ -22,6 +23,19 @@ CREATE TABLE live.receipts (
     request_hash BLOB, result TEXT, expires_at INTEGER, UNIQUE(actor,action,request_key)
 );
 CREATE INDEX live.receipt_expiry ON receipts(expires_at);
+CREATE TABLE live.outbox (
+    id INTEGER PRIMARY KEY, actor INTEGER, credential INTEGER, action INTEGER, request_key TEXT,
+    request_hash BLOB, result TEXT, payload TEXT, due INTEGER, sender INTEGER, cancel INTEGER,
+    article INTEGER, UNIQUE(actor,action,request_key)
+);
+CREATE INDEX live.due ON outbox(due);
+CREATE INDEX live.awaiting ON outbox(actor,sender);
+CREATE INDEX live.revisions ON outbox(article);
+CREATE TABLE live.sealed_mail (
+    event_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    owner INTEGER, memory_id INTEGER, created_at INTEGER, size_bytes INTEGER, unread INTEGER,
+    UNIQUE(owner,memory_id)
+);
 CREATE TABLE live.messages (
     room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
         ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
@@ -82,6 +96,8 @@ def receipt(db, scope):
     prior = db.execute('SELECT request_hash,result FROM events' + where, scope).fetchone()
     if prior is None and db.mailbox:
         prior = db.execute('SELECT request_hash,result FROM live.receipts' + where, scope).fetchone()
+    if prior is None and db.mailbox:
+        prior = db.execute('SELECT request_hash,result FROM live.outbox' + where, scope).fetchone()
     return prior
 
 
@@ -215,6 +231,8 @@ def acknowledge(db, actor, room, ids):
 
 def private_upload(db, action, data):
     """Spool only immutable non-DM audiences. Preferences can change before commit."""
+    if data.keys() & CONDITIONS:
+        return True
     if action != 'send':
         return False
     if 'member_id' in data or 'public' in data:
@@ -224,7 +242,8 @@ def private_upload(db, action, data):
 
 
 def original_store(db, event):
-    if db.mailbox and db.execute('SELECT 1 FROM live.messages WHERE message_id=?', (event,)).fetchone():
+    if db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE message_id=?1 UNION ALL
+                                    SELECT 1 FROM live.sealed_mail WHERE event_id=?1''', (event,)).fetchone():
         return db.mailbox
 
 
@@ -258,6 +277,8 @@ def attach(db, uri, *, initialize=False):
 
 
 def evict(db, through):
+    for owner, in db.execute('SELECT DISTINCT owner FROM live.sealed_mail WHERE unread AND event_id<=?', (through,)):
+        db.changed(Source.UNREAD, owner)
     rooms = db.execute('''SELECT DISTINCT m.room_id,p.member_id FROM live.messages m
                           JOIN participants p USING(room_id) WHERE m.message_id<=? AND p.member_id<>m.sender''', (through,))
     for room, reader in rooms:

@@ -217,7 +217,7 @@ def subscription(source, cursor, latest_incoming=False):
 
 def source_key(item):
     kind = item['kind']
-    if kind == 'public':
+    if kind in ('public', 'self'):
         return kind
     if kind == 'resolution':
         return kind + ':' + item['room_id']

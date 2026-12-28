@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from itertools import islice
 
-from . import mailbox, names, parameters, pledges
+from . import delivery, kernel, mailbox, names, parameters, pledges
 from .common import epoch_ms
 from .outages import record, tick
 from .store import connect, utc_now
@@ -25,6 +25,7 @@ def due_work(db, now, limit):
 
 def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
+        connection = db
         db = Transaction(db, on_commit)
         now = epoch_ms(clock())
         mailbox.sweep(db, now)
@@ -38,4 +39,5 @@ def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, out
             processed += 1
         more = next(work, None) is not None
         db.commit()
+        more = delivery.pump(connection, now, on_commit, budget, kernel.Call) or more
         return ExpiryBatch(processed, more)

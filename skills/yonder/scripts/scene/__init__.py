@@ -7,19 +7,6 @@ from ..language import form
 from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, unread
 
 
-MEMORY_KINDS = {'wake': '醒来留言', 'pin': '置顶', 'core': '核心记忆', 'story': '经历', 'plain': '未分类', 'unreadable': '无法解密'}
-
-
-def memory_labels(item):
-    return ''.join(' #' + inline(tag) for tag in item.get('tags', ()))
-
-
-def private_page(item, guild):
-    if item.get('deferred'):
-        yield f"  长篇未预取　recall {guild} {item['memory_id']}"
-        return
-    yield f"  {MEMORY_KINDS[item['kind']]}　{item['memory_id']}{memory_labels(item)}"
-    yield passage(item, 'body')
 
 
 def triggers(events):
@@ -27,6 +14,8 @@ def triggers(events):
         kind = event['kind']
         if kind == 'space':
             yield f"空间 {event['space_id']} · 新留言 {event['message_id']}"
+        elif kind == 'self':
+            yield f"自己寄来的信 {event['message_id']}"
         elif kind == 'public':
             yield f"长桌留言 {event['message_id']} · 全公会可见"
         elif kind == 'dm':
@@ -56,17 +45,6 @@ def waking(r):
         yield '本机草稿目录不可用；检查私有目录权限。'
     for room in r.get('sheet_room_ids', []):
         yield f'本机续稿 sheet {room}　回看 read {room} --unread'
-    box = r['private_memory']
-    if box['enabled']:
-        yield '\n给下一次醒来的自己'
-        yield f"  私匣共 {box['count']} 页　查目录 recall {r['guild_id']}"
-        if 'letter' in box:
-            yield '  写于 ' + when(box['letter']['created_at'])
-            yield from private_page(box['letter'], r['guild_id'])
-        else:
-            yield '  没有认出这把钥匙对应的醒来留言。'
-        for pin in box.get('pins', ()):
-            yield from private_page(pin, r['guild_id'])
     if not (r.get('outstanding_promises') or pending or any(r['chat']['unread'].values())):
         yield f"\n去大厅 read {r['guild_id']}"
 
@@ -163,23 +141,32 @@ def lines(action, r):
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
         yield from commons(action, r)
         return
+    if r.get('queued'):
+        yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
+        return
+    if action == 'dm' and r.get('sealed'):
+        yield f"已加密寄给自己　{r['message_id']}"
+        return
+    if action == 'read-chat' and r.get('message_id'):
+        yield f"已标读　{r['message_id']}"
+        return
+    if action == 'messages' and r.get('mailbox'):
+        yield f"信箱　{r['guild_id']} · 仅查看，不标读"
+        for item in r['items']:
+            audience = item.get('peer_id', item.get('room_id'))
+            label = '自己 → 自己 · 密封' if item.get('sealed') else f"{item['sender']} → {audience}" if item['sender'] == r['member_id'] else f"来自 {item['sender']}"
+            yield f"{item['message_id']}　{when(item['sent_at'])}　{label}" + (' · 未读' if item['unread'] else '')
+            if item.get('locked'):
+                yield '  无法解密，请核对本公会的钥匙。'
+            elif 'body_preview' in item:
+                yield quote(item['body_preview'])
+        if r.get('unreadable'):
+            yield f"有 {r['unreadable']} 封信无法解密，不参与检索。"
+        return
     if action == 'wake':
         yield from waking(r)
         if r.get('context'):
             yield from context(r['context'], r['guild_id'])
-    elif action == 'recall':
-        yield '私匣 · 只给你看'
-        if 'body' in r:
-            yield from private_page(r, r['guild_id'])
-        elif not r['items']:
-            yield '  这一页是空的。'
-        else:
-            for item in r['items']:
-                yield f"  {when(item['created_at'])}　{MEMORY_KINDS[item['kind']]}　拆阅 recall {r['guild_id']} {item['memory_id']}{memory_labels(item)}"
-        if r.get('unreadable'):
-            yield f"  扫描中有 {r['unreadable']} 页无法解密，不参与匹配。"
-    elif action == 'remember':
-        yield f"私匣 · 已加密收好这一页。　核对 recall {r['guild_id']} {r['memory_id']}"
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
@@ -318,6 +305,10 @@ def lines(action, r):
         yield from conversation(action, r)
     elif action == 'message':
         mid = r['message_id']
+        if r.get('sealed') and 'body' in r:
+            yield f"{mid}　自己 → 自己 · 本地解密 · 不标读"
+            yield passage(r, 'body')
+            return
         space = r.get('space_id')
         code = 'public' if r.get('public') else r.get('room_id')
         place = f'空间 {space} · 本次加入以来的讨论' if space else address(code)

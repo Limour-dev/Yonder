@@ -19,7 +19,7 @@ class Guide(unittest.TestCase):
 
     def test_explicit_destinations_even_with_one_identity(self):
         for action in ('me', 'desk', 'wake', 'list articles', 'list people --keyword hello', 'list history',
-                       'list promises', 'remember', 'recall', 'wait --public', 'list issues', 'read wallet',
+                       'list promises', 'wait --public', 'list issues', 'read wallet',
                        'list chats', 'publish issue Title', 'read ⟬G1⟭ --join', 'send ⟬G1⟭', 'ack ⟬R2⟭'):
             with self.subTest(action=action), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(action.split())
@@ -199,7 +199,7 @@ class Guide(unittest.TestCase):
                                 ('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬R2⟭'),
                                 ('sign', '--clause ⟬H2⟭ ⟬E8⟭'),
                                 ('back', 'back ⟬V6⟭ ⟬U1⟭'), ('back', '--reviewer ⟬U2⟭'),
-                                ('confirm', 'confirm ⟬E12⟭ ⟬V8⟭'), ('recall', '[MEMORY_ID]')]:
+                                ('confirm', 'confirm ⟬E12⟭ ⟬V8⟭')]:
             with self.subTest(action=action, example=example):
                 self.assertIn(example, self.guide.visit(action))
 

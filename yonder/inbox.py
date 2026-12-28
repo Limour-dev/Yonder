@@ -3,6 +3,7 @@ import hashlib
 import json
 
 from . import correspondence, mailbox, originals
+from . import post
 from .parameters import page_size
 from .rooms import MESSAGES, MESSAGE_FIELDS, ROOMS, membership, message, roster
 from .store import PUBLIC_ROOM, Problem
@@ -52,8 +53,12 @@ def dm_summary(db, actor):
     summary = UnreadDMs()
     for room, _, count, first, last in db.execute(PENDING + ' AND r.kind=1 GROUP BY m.room_id ORDER BY m.room_id', (actor,)):
         summary.add(room, count, first, last)
+    post.pending(db, actor, summary)
     return summary
 
+
+def last_self(db, actor):
+    return db.execute(f'SELECT max(message_id) FROM ({post.sealed(db)}) WHERE unread', (actor,)).fetchone()[0]
 
 def snapshot(db, actor, now, data):
     result = dict(chat=preview(db, actor, now, 0))
@@ -89,6 +94,8 @@ def preview(db, actor, now, limit):
         if len(pending) < 5:
             pending.append(dict(room_id=room, unread=count, last_unread_id=last,
                                 message_id=message_id, sender=sender, sent_at=sent_at))
+    if own := post.pending(db, actor, dms):
+        result['pending_self'] = own
     counts['dm'] = dms.count
     result['dm_state'] = dms.state
     return result
