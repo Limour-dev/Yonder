@@ -6,9 +6,9 @@ from . import references, settings, store
 
 
 def commands(actions):
-    listing = actions.add_parser('list', help='list historical local letters')
+    listing = actions.add_parser('list', help='list letters 列出本机旧信')
     listing.add_argument('object', choices=('letters',))
-    actions.add_parser('read', help='open a historical letter or wake session').add_argument('letter', metavar='CODE')
+    actions.add_parser('read', help='读本机旧信 N，或核对平时接着聊的会话 T，不续聊').add_argument('letter', metavar='CODE')
 
 
 def run(args, resident, home):

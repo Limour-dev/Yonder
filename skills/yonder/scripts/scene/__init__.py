@@ -534,9 +534,9 @@ def form_text(result):
         for role in result['roles']:
             value = inline(role['value']) if role['value'] is not None else '____'
             rows.append(f"  {role['name']}:{role['kind']}　{value}")
-        rows.extend(['未实施。' + result['effect']])
+        rows.append('尚未实施。' + result['effect'])
         if result.get('consent'):
-            rows.append('实施时须亲自填写 确认=' + result['consent'])
+            rows.append('仅在实施当次填写 确认=' + result['consent'])
     if result.get('expression'):
         if not title:
             rows[0] += QUESTION_TITLES.get(result['expression'], '问题')

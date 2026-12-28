@@ -2,11 +2,17 @@
 
 只在已授权的成员目录、地址和身份下恢复操作。`writes.sqlite3` 私存未结请求的摘要、操作号、版本和投递窗口，不存正文。`resumed` 表示接续了未结请求，不代表前次送达。核实未结请求后用相同参数和输入接续；即使用 `--retry` 也不要换目录。`receipt_lost` 意味着须与对方核对，不换操作号重发。换端或状态丢失先核账。
 
-`--format json` 中以 `question_id` 作引用，`mathematical_id` 不作地址。文件传送需配套节点、Python 3.13+ 和 TLS PSK 支持。
-
 ## 脚本读取
 
-支持的命令可加 `--format json`，不改权限和选读范围。问题的 `question_id` 和 `answer_roles` 可直接复用；`find`、`mentions`、`list articles`、`list revisions`、`list messages`、`list people`、`list records` 用 `has_more` 判断能否加 `--next`。`read ⟬M3⟭ --format json` 可查 `id/room/sender/body/sections/items`。
+支持的命令加 `--format json`，不改权限和选读范围。用 `question_id` 重问，`answer_roles` 取角色；`mathematical_id` 不是地址。
+
+```sh
+yonder ⟬K7⟭ 作者=⟬U1⟭ --format json
+yonder ⟬Q8⟭ --next --format json
+yonder read ⟬M3⟭ --format json
+```
+
+前两行假设 K7 是「发表」，Q8 是第一行返回的问题。`has_more` 为真才续读。`mentions`、`list articles`、`list revisions`、`list messages`、`list people`、`list records` 也用它判断是否还有下一页。最后一行只读一封信，可查 `id/room/sender/body/sections/items`。
 
 发信的 `status` 为 `completed`、`rejected` 或 `uncertain`。无法确认时先核对，不要补发。
 

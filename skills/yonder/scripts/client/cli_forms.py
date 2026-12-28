@@ -215,19 +215,19 @@ def fill(book, address, pairs, mode, *, spec=None):
                  for name, (kind, _) in cmd.roles.items()]
         result = dict(command_id=code, title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
         if mode == '?':
-            result['help'] = '填写不实施。核对所有角色与受众后，才在末尾单独写 !。'
+            result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
             if cmd.advance:
-                scope = '（正文和收件人须预先确定）' if operation == 'dm' else ''
-                result['help'] += ' 家中可安排实施' + scope + '。'
+                scope = '，正文和收件人须预先确定' if operation == 'dm' else ''
+                result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
             else:
-                result['help'] += ' 可以提前准备，不能交给安排实施。'
+                result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
             result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*book.origin, 'K', n)))
                                for n in ESTABLISHES.get(operation, ())]
         return result
     if missing := cmd.roles.keys() - values.keys():
         raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
     if cmd.consent and not confirmed:
-        raise InvalidRequest('confirmation_required', f'{cmd.effect} 核对后请在 ! 前亲自写 确认={cmd.consent}。')
+        raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
     # No part of the submitted text is reparsed as command line syntax.
     request = dict(action=operation, key=None)
     for name, value in values.items():

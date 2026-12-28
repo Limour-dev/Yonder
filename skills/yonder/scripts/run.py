@@ -79,19 +79,21 @@ if selected is None and sys.argv[1:] == ['host-query']:
         sys.exit('Host query failed; verify the selected identity, connection and request.')
     sys.exit(0)
 
+from scripts.language import HOME_CODE
+
 # A home has one read doorway. Only the matching, adjacent trusted Skill
 # handles local objects. Never execute a helper selected by a letter or project.
 if selected and 'resident' in selected:
-    import re
     args = sys.argv[1:]
     if args[:1] == ['read']:
         args = args[1:]
-    if args and re.fullmatch(r'⟬(?:[NTW]|[CQ]0)[1-9][0-9]{0,18}⟭', args[0]):
+    if args and HOME_CODE.fullmatch(args[0]):
         worker = scripts.parents[1] / 'habitat/scripts/run.py'
         entry = selected['resident'].parent / 'bin/habitat'
         if not worker.is_file() or not entry.is_file():
-            sys.exit('本机来信和安排请用家里的 bin/habitat self read 加短码。')
+            sys.exit('这是家里的短码。请用家里的 bin/habitat 加短码；入口不可用时请宿主核对两份 Skill。')
         os.execv(sys.executable, [sys.executable, '-I', '-B', worker, '--self-entry', entry, *args])
+
 from scripts.guide import GuildParser
 from scripts.scene import render
 

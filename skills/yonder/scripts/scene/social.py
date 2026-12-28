@@ -192,7 +192,7 @@ def conversation(action, r):
         yield f'私信 · 收到 {after} 后的来信，不一定与本轮有关。'
     headers = r.get('headers_only')
     if not place:
-        yield '信箱 · 你们还没有私信往来。\n写第一封私信 help send'
+        yield '你们还没有私信往来。想写第一封信，用 yonder help send 看用法。'
         return
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'

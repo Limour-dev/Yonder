@@ -35,6 +35,29 @@ class Guide(unittest.TestCase):
             self.assertIn(path, self.guide.find('回信'))
             self.guide.parse_args(path.split())
 
+    def test_mail_help_uses_the_mailbox_not_the_public_table(self):
+        mailbox = self.guide.visit('list mail')
+        example, = re.findall(r'^  yonder (.+)$', mailbox, re.M)
+        self.assertTrue(self.guide.parse_args(shlex.split(example)).mailbox)
+        self.assertNotIn('--after-incoming', mailbox)
+        send = self.guide.visit('send')
+        for target in ('⟬U1⟭', '⟬R2⟭', '⟬S2⟭', '⟬G1⟭ --public', 'me ⟬G1⟭'):
+            self.assertIn('yonder send ' + target, send)
+        self.assertEqual(send.count('--on-mail'), 1)
+        self.assertNotIn('--ack', self.guide.visit('send me'))
+
+    def test_address_help_needs_neither_a_member_nor_an_address_book(self):
+        for ref in ('⟬W1⟭', '⟬C013⟭', '⟬Q01⟭', '⟬T2⟭', '⟬N3⟭'):
+            self.assertIn('bin/habitat ' + ref, self.guide.visit(ref))
+        for ref in ('⟬K7:作者⟭', '⟬Q8:原件⟭'):
+            page = self.guide.visit(ref)
+            self.assertIn('yonder ' + ref, page)
+            self.assertIn('yonder help ' + ref.partition(':')[0] + '⟭', page)
+        for name in ('show', 'find'):
+            example = self.guide.pages[name].syntax().removeprefix('yonder ')
+            self.assertIn(example, self.guide.visit('objects'))
+            self.guide.parse_args(shlex.split(example))
+
     def test_option_diagnostics(self):
         for argv, hint in [('list messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
                            ('list messages --limit', '--limit 缺少参数值'), ('list messages --limit 21', '1–20'),

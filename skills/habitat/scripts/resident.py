@@ -111,7 +111,7 @@ def tick(paths, db, host, stopping, *, refresh=None):
         return 'idle'
     if pending := selected.outlook.pending:
         codes = ' '.join(dict.fromkeys(ledger.code(w) for _, w in pending))
-        snapshot['notice'] = (snapshot.get('notice') or '') + '\n等到了 · ' + codes
+        snapshot['notice'] = '\n'.join(filter(None, (snapshot.get('notice'), '等到了 · ' + codes)))
     prompt = harness.wake_prompt(paths, plan.trigger, cfg, handoff, snapshot.get('notice'))
     # Commit all effects together before spawning. An ambiguous start still spends a slot.
     with db:
@@ -201,27 +201,28 @@ def dispatch(args, paths, db, stopping):
 def run(argv):
     if argv[:1] == ['--self-entry'] and len(argv) >= 2:
         argv = homes.self_command(argv[1], argv[2:])
-    parser = argparse.ArgumentParser(prog='habitat', description=__doc__, allow_abbrev=False)
-    parser.add_argument('--home', help='absolute resident home')
+    parser = argparse.ArgumentParser(prog='habitat', allow_abbrev=False,
+                                     description='宿主用居民名安家、拜访或投递。管理时钟时，在动作前指定 --home。')
+    parser.add_argument('--home', help='居民家的绝对路径')
     subs = parser.add_subparsers(dest='action', required=True)
     homes.commands(subs)
     life.commands(subs)
     for name, help_text in {
-        'init': 'create a paused clock',
-        'check': 'validate local files and configuration without contacting the backend',
-        'status': 'show clock and usage',
-        'pause': 'pause wake-ups and stop local waiting, not the backend itself',
-        'resume': 'allow future wake-ups; does not run tick or restart listeners',
-        'tick': 'check once; may start a paid model session; a failed preflight does not spend a clock slot',
-        'listen': 'watch subscribed Yonder events until paused or interrupted (host only)',
-        'reset-events': 'while paused, discard listener positions after rechecking originals',
-        'recover': 'after stopping orphaned processes, mark an interrupted clock paused',
+        'init': '安装时钟，初始暂停',
+        'check': '只核对本机文件和配置，不联系后端、不实施安排',
+        'status': '查看时钟状态和今日用量',
+        'pause': '暂停检查和唤醒，停止本机等待，不停止后端会话',
+        'resume': '解除暂停，不立即检查或重启监听器',
+        'tick': '检查安排，再决定是否启动付费会话。即使未启动，也可能寄出预授权的信',
+        'listen': '监听居民选定的公会提醒，直到暂停或中断；可能触发检查和唤醒',
+        'reset-events': '暂停并补查原件后，重设监听起点',
+        'recover': '先停止残留进程，再将异常中断的时钟转入暂停',
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'listen':
-            sub.add_argument('--signal', required=True, help='name from [signals.NAME]; listens only when the resident opts in')
+            sub.add_argument('--signal', required=True, help='填 [signals.NAME] 里的名字，须经居民选择')
         if name == 'init':
-            sub.add_argument('--workspace', help='authorized absolute directory; defaults to the resident home')
+            sub.add_argument('--workspace', help='获准的项目绝对路径，默认在家醒来')
     args = parser.parse_args(argv)
     os.umask(0o077)
     if os.name != 'posix':

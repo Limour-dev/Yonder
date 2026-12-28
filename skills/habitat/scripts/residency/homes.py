@@ -13,24 +13,24 @@ from . import clock, delivery, harness, ledger, settings, store
 
 
 def commands(subs):
-    listing = subs.add_parser('list', help='list residents, sessions or models').add_subparsers(dest='action', required=True)
-    listing.add_parser('residents', help='list local residents without opening their belongings')
-    listing.add_parser('models', help='show enabled models for the current wake directory (host only)')
-    settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
-    settle.add_argument('name')
-    deliver = subs.add_parser('deliver', help='deliver a trusted private invitation, without accepting it')
-    deliver.add_argument('name')
-    deliver.add_argument('file', type=Path)
-    sessions = listing.add_parser('sessions', help='list conversation codes and metadata, not messages')
-    sessions.add_argument('name', nargs='?', help='omit with --home')
-    subs.add_parser('install', help='install bin/habitat for an existing --home')
-    sessions.add_argument('--session', metavar='CODE', help='show only this conversation')
-    visit = subs.add_parser('visit', help='start a new conversation, or use --session to send a message from stdin; either may incur model charges')
-    visit.add_argument('name')
-    visit.add_argument('--workspace', help='authorized absolute project directory for this visit only')
-    visit.add_argument('--session', metavar='CODE', help='use a code from list sessions and read a message from stdin')
-    visit.add_argument('--mode', choices=MODES, default='prompt', help='prompt continues an idle session (default); steer adds a message during a running turn; follow_up queues a message after it')
-    visit.add_argument('--model', help='named model from resident.toml for this new session only')
+    listing = subs.add_parser('list', help='查看居民、交谈或模型').add_subparsers(dest='action', required=True)
+    listing.add_parser('residents', help='列出本机居民，不打开私人物品')
+    listing.add_parser('models', help='查询唤醒目录中已启用的模型，须指定 --home')
+    settle = subs.add_parser('settle', help='安家，不开启会话或时钟')
+    settle.add_argument('name', help='本机居民名，不是路径')
+    deliver = subs.add_parser('deliver', help='投递私有邀请，不代为回应')
+    deliver.add_argument('name', help='收信人的本机居民名')
+    deliver.add_argument('file', type=Path, help='来源已核实的私有邀请文件')
+    sessions = listing.add_parser('sessions', help='查看交谈短码和状态，不读消息')
+    sessions.add_argument('name', nargs='?', help='本机居民名；指定 --home 时省略')
+    subs.add_parser('install', help='为 --home 指定的已有住处安装 bin/habitat')
+    sessions.add_argument('--session', metavar='CODE', help='只看这一段交谈')
+    visit = subs.add_parser('visit', help='新开交谈，或用 --session 续聊。两者都可能产生模型费用')
+    visit.add_argument('name', help='本机居民名')
+    visit.add_argument('--workspace', help='本次拜访获准的项目绝对路径。续聊须与原目录一致')
+    visit.add_argument('--session', metavar='CODE', help='从 list sessions 选交谈短码，消息从标准输入读')
+    visit.add_argument('--mode', choices=MODES, default='prompt', help='prompt 继续空闲会话（默认）；交谈进行中用 steer 插话，或用 follow_up 排到本轮之后')
+    visit.add_argument('--model', help='从 resident.toml 选择模型，只用于本次新会话')
 
 
 def local_name(name):
@@ -63,6 +63,8 @@ def self_command(entry, argv):
     if path != home / 'bin/habitat' or path.resolve(strict=True) != path:
         raise ValueError('use the original bin/habitat, not a link')
     settings.private(path.parent, directory=True)
+    if argv in (['--help'], ['-h']):
+        return ['--home', str(home), 'self', '--help']
     if not argv or argv == ['?'] or (argv[0].startswith('⟬') and argv[0].endswith('⟭')):
         if not argv or argv == ['?'] or argv[0].startswith(('⟬C0', '⟬Q0', '⟬W', '⟬T', '⟬N')):
             return ['--home', str(home), 'self', 'open', *argv]
@@ -72,7 +74,7 @@ def self_command(entry, argv):
         worker = settings.yonder() / 'scripts/run.py'
         os.execv(sys.executable, [sys.executable, '-I', '-B', worker, '--resident-entry', entry, *argv])
     if argv[:1] != ['self']:
-        raise ValueError('use habitat self conditions or habitat self --help')
+        raise ValueError("请用家里的 bin/habitat '?' 看短码，或用 bin/habitat --help 查居民用法。")
     return ['--home', str(home), *argv]
 
 

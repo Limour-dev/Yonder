@@ -3,10 +3,13 @@ Only inspect the command head and standalone selectors. Titles, prose, filenames
 option values and any following references belong to the selected parser.
 """
 from dataclasses import dataclass
+import re
 
 from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, split_location
 from .client.cli_objects import READERS
 from .client.api_generated import PAGE_LIMIT
+
+HOME_CODE = re.compile(r'⟬([NTW]|[CQ]0)[1-9][0-9]{0,18}⟭')
 
 
 @dataclass(frozen=True)
@@ -140,6 +143,8 @@ def route(parser, argv):
         return argv
     if args:
         phrase = head + ' ' + args[0]
+        if phrase in ('send me', 'list mail') and args[1:] in (['--help'], ['-h']):
+            return ['help', head, args[0]]
         if phrase in DECISIONS or forms(parser.pages, phrase):
             head, args = phrase, args[1:]
     if args in (['--help'], ['-h']):

@@ -209,13 +209,16 @@ def command(paths, db, cfg, op, form, target, changes, mode):
             elif form.get('便', '').startswith('⟬C'):
                 print('届时直接实施，不再询问。请先打开命令核对内容、受众和后果。')
             if mode == '?':
-                print('当=问题或来信短码　时机=下一次 / 每次 / 首次有 / 变化 / 仍无　按=角色')
-                print('便=唤醒我 / 留给我 / 命令　或 准备=命令　填文献={这次.文献}')
+                print('延时=8h　便=唤醒我（默认）或 便=留给我 事物=…')
+                print('当=U、R、M 或问题 Q 的短码　时机=下一次 / 每次 / 首次有 / 变化 / 仍无　按=角色')
+                print('准备=命令短码 只放上书桌；便=命令短码 到时直接实施。可补填角色，如 填文献={这次.文献}')
                 print('按现存答案试问', wishes.address(root, 'Q0', '试问', target=form))
                 if (paths.home / 'bin/yonder').is_file():
                     print(TITLES['分享'], wishes.address(root, 'C0', '分享', target=form))
         else:
-            print(display(form), ' '.join(k + '=_____' for k in ROLES[op] if k not in form))
+            fields = [display(form), *(k + '=_____' for k in ROLES[op] if k not in form)]
+            if any(fields):
+                print('　'.join(filter(None, fields)))
             if op == '分享':
                 print(description(target), '· 只生成公会 C，不寄出。')
         return
@@ -275,6 +278,7 @@ def open_home(paths, db, cfg, words):
                 print('平时接着聊的交谈', cfg['wake_session'])
             for op in ('建立', '留下', '项目', '交接', '便条'):
                 path(TITLES[op], op)
+            print("打开或填写 C 不实施。核对后，决定实施才在末尾单独加 '!'。")
         return 0
     # The adjacent reader asks only for paths. No question is evaluated here.
     if mode == '?' and head.startswith(('⟬U', '⟬M', '⟬R', '⟬Q')) and not head.startswith('⟬Q0'):

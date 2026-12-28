@@ -29,10 +29,11 @@ def binding(entry, resident):
 
 
 def install(argv):
-    parser = argparse.ArgumentParser(prog='yonder install', description=__doc__, allow_abbrev=False)
+    parser = argparse.ArgumentParser(prog='yonder install', allow_abbrev=False,
+                                     description='宿主为居民安装入口，不复制凭据，不注册身份。目录须为私有绝对路径，不用链接。')
     target = parser.add_mutually_exclusive_group()
-    target.add_argument('home', nargs='?', type=Path, help='existing resident home; omit for ./.yonder')
-    target.add_argument('--member', type=Path, help='existing single-member directory')
+    target.add_argument('home', nargs='?', type=Path, help='已有的家。省略则在当前专用目录安装单成员入口 ./.yonder/bin/yonder')
+    target.add_argument('--member', type=Path, help='已有的单成员目录')
     args = parser.parse_args(argv)
     base = args.home or args.member
     if base is None:

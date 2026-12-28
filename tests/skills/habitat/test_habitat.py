@@ -73,6 +73,12 @@ class Habitat(unittest.TestCase):
         def pick(label, text):
             return re.search(label + r'.*?(⟬[A-Z][0-9]+⟭)', text)[1]
 
+        help_text = open_home('--help')
+        self.assertIn('self', help_text)
+        self.assertIn('书桌', help_text)
+        self.assertNotIn('settle', help_text)
+        self.assertNotIn('--home', help_text)
+
         desk = pick('留给自己的东西', open_home())
         create = pick('建立一份安排', open_home('?'))
         pending = pick('仍在等待', open_home())
@@ -760,6 +766,14 @@ class Local:
             self.assertNotIn('Birch', body['message'])
         run('self', 'project')
         self.assertIsNone(json.loads(run('self', 'conditions'))['project'])
+
+    def test_wake_notice_leads_to_the_home_without_yonder(self):
+        from skills.habitat.scripts.residency import harness, settings
+        home = self.settle('海 风')
+        prompt = harness.wake_prompt(settings.Paths(home), '定时唤醒', settings.config(home / 'resident'),
+                                     notice='等到了 · ⟬W1⟭')
+        self.assertIn(f"'{home}/bin/habitat'", prompt)
+        self.assertNotIn('bin/yonder', prompt)
 
     def test_home_entry_only_accepts_self(self):
         home = self.settle('海 风', 'model="local"\n')
