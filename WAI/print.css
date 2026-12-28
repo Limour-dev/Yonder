@@ -1,0 +1,101 @@
+@page {
+  size: A4;
+  margin: 22mm 24mm 21mm;
+  font: 8pt 'Noto Sans', sans-serif;
+  color: #486171;
+  @top-left { content: 'Skill as a World'; font-weight: bold; }
+  @top-right { content: 'World–Agent Interface'; }
+  @bottom-left { content: 'Zhuolin Liu'; }
+  @bottom-right { content: counter(page) '  /  ' counter(pages); }
+}
+@page :first {
+  margin-top: 18mm;
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-left { content: none; }
+}
+
+:root {
+  --ink: #20394d;
+  --teal: #11685f;
+  --sans: 'Noto Sans', 'Noto Sans Math', 'Droid Sans Fallback', sans-serif;
+  print-color-adjust: exact;
+}
+body {
+  margin: 0;
+  color: #18242c;
+  font: 10.5pt/1.48 'Noto Serif', 'Noto Sans Math', 'Droid Sans Fallback', serif;
+}
+p, ul, ol { margin: 0 0 5.5pt; orphans: 2; widows: 2; }
+ul, ol { padding-left: 1.6em; }
+li { margin-bottom: 2pt; break-inside: avoid; }
+li::marker, a { color: var(--teal); }
+a { text-decoration: none; overflow-wrap: anywhere; }
+strong { color: var(--ink); }
+blockquote {
+  break-inside: avoid;
+  margin: 9pt 0;
+  padding: 3pt 15pt;
+  border-left: 1.6pt solid var(--teal);
+  color: var(--ink);
+  font-style: italic;
+}
+blockquote p:last-child { margin: 0; }
+
+/* Title page */
+.front { break-after: page; font-size: 10pt; line-height: 1.44; }
+.front h1 {
+  margin: 0;
+  white-space: pre-line;
+  font-size: 23pt;
+  letter-spacing: -.6pt;
+  border-top: 2pt solid var(--ink);
+  padding-top: 12pt;
+}
+.front p:nth-of-type(-n+3) { font: 9pt/1.4 var(--sans); margin-bottom: 3pt; }
+.front p.subtitle { font-size: 11pt; color: var(--teal); margin: 7pt 0 14pt; }
+.front p:nth-of-type(4) { margin: 14pt 0 10pt; color: var(--ink); font-size: 11pt; }
+#abstract { border-top: .7pt solid #a9b9c2; padding-top: 10pt; margin: 0 0 6pt; font-size: 12pt; }
+.front p:last-child { margin-top: 10pt; color: #435966; font: 9pt/1.45 var(--sans); }
+
+/* Keep headings, examples and their lead-ins attached to the relevant text. */
+h1, h2, h3, .part, .lead { break-after: avoid; break-inside: avoid; }
+h1, h2, h3 { color: var(--ink); line-height: 1.25; text-wrap: balance; }
+h1 { font-size: 21pt; margin: 0 0 13pt; }
+h2, h3, .part { font-family: var(--sans); }
+h2 { font-size: 15pt; margin: 17pt 0 9pt; }
+h3 { font-size: 11.5pt; margin: 13pt 0 6pt; color: var(--teal); }
+.part, body > h1:not(.part + h1) { break-before: page; }
+.part { font-size: 11pt; color: var(--teal); letter-spacing: 1pt; font-weight: bold; margin-bottom: 3pt; }
+.part + h1 { padding-bottom: 10pt; border-bottom: .7pt solid #a9b9c2; }
+#part-viii ~ :is(p, li):has(~ #part-ix) { line-height: 1.45; }
+h2 + h3, h1 + h2 { margin-top: 0; }
+math { font-family: 'DejaVu Math TeX Gyre', 'Noto Sans Math', math; }
+math[display=block] { margin: 10pt auto; font-size: 12pt; }
+code { color: var(--ink); font: 9.5pt/1.4 'Liberation Mono', 'Noto Sans Math', 'Droid Sans Fallback', monospace; }
+pre { white-space: pre-wrap; background: #f0f5f6; padding: 5pt 9pt; margin: 6pt 0 8pt; line-height: 1.2; }
+p:has(+ pre), p:has(+ blockquote) { break-after: avoid; }
+
+/* Tables and diagrams */
+pre, .reference, table, .tabular, .plate, .diagram { break-inside: avoid; }
+.tabular, .plate { margin: 12pt 0; }
+.tabular > p, .plate > p:first-child { font: bold 10pt/1.4 var(--sans); }
+table { width: 100%; border-collapse: collapse; font: 9pt/1.38 var(--sans); margin: 7pt 0; }
+th, td { text-align: left; padding: 4pt 6pt; vertical-align: top; border-bottom: .5pt solid #c5d1d5; }
+th { background: #e4eeef; color: var(--ink); border-top: 1pt solid var(--ink); }
+td:first-child { color: var(--ink); }
+td code, td a { white-space: nowrap; }
+img { display: block; width: 100%; height: auto; margin: 9pt auto; }
+.plate img { width: 82%; }
+.plate p:last-child { font-size: 9.5pt; color: #435966; }
+
+/* References and appendices */
+.reference { margin-bottom: 10pt; font-size: 9.8pt; line-height: 1.36; }
+.reference p { margin: 0; }
+.reference a, a.uri { font: 8.8pt/1.35 var(--sans); }
+h1[id^=appendix] { font-size: 18pt; }
+h1[id^=appendix] ~ h2 { font-size: 11pt; margin: 6pt 0 2pt; }
+h1[id^=appendix-a] ~ p:has(~ h1[id^=appendix-b]) { font-size: 9.5pt; line-height: 1.33; margin-bottom: 3pt; }
+h1[id^=appendix-c] ~ table :is(td, th) { padding: 3pt 6pt; line-height: 1.25; }
+.bibtex { margin: 18pt 0 32pt; padding: 12pt; }
+.bibtex ~ p { font-size: 12pt; color: var(--teal); }
