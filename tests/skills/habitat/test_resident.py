@@ -431,6 +431,50 @@ class MailDelivery(ResidentCase):
             self.assertEqual([c[2]['type'] for c in calls if c[0] == '/api/agent/test'], ['steer'])
             self.assertFalse(list(self.home.glob('listening-*')))
 
+    def test_article_encounter_is_not_a_private_message_or_a_visit_by_lookup(self):
+        article = self.cli('A', 'publish-article', 'Swallows', body=b'Upstream\n\nDownstream')['article_id']
+        self.setup_home()
+        tool = self.paths.home / 'bin/yonder'
+        env = dict(os.environ, PI_SESSION_ID='test')
+
+        def run(*args):
+            return subprocess.check_output([tool, *args], env=env, timeout=10).decode()
+
+        guild = run('list', 'guilds').split()[0]
+        doc = re.search(r'⟬D\d+⟭', run('list', 'articles', guild, '--keyword', 'Swallows'))[0]
+        paragraph = doc[:-1] + ':2⟭'
+        with pi_web(self.home) as (web, calls):
+            web.sessions = [dict(id='test', cwd=str(self.work))]
+            web.turn = []
+            web.after = (200, web.idle | dict(runningSessionIds=['test']))
+            destination = resident.delivery.select(self.home)
+            marker = turns.marker(self.home, destination.name, destination.target, 'test')
+            try:
+                self.assertEqual(destination.visit(self.work, 'hello')[0], 'accepted')
+                deadline = time.monotonic() + 4
+                while not marker.exists() and time.monotonic() < deadline:
+                    time.sleep(.02)
+                self.assertIn('presence ' + doc, run(paragraph, '?'))
+                self.assertIn('没有看见', run('presence', doc))
+                self.assertIn('Downstream', run(paragraph))
+                self.assertIn('⟬Y', run('presence', doc))
+                self.assertEqual(self.cli('A', 'say', '--article', article, body=b'Which bank?')['outcome'], 'spoken')
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline:
+                    voices = [c[2]['message'] for c in calls if len(c) == 3 and c[2].get('type') == 'steer']
+                    if voices:
+                        break
+                    time.sleep(.02)
+                voice, = voices
+                self.assertIn(doc, voice)
+                self.assertIn('其他在场者', voice)
+                self.assertIn('Which bank?', voice)
+            finally:
+                web.after = (200, web.idle)
+                deadline = time.monotonic() + 4
+                while marker.exists() and time.monotonic() < deadline:
+                    time.sleep(.02)
+
     def test_visit_reply_returns_to_sender_instead_of_newer_session(self):
         with self.pi_web() as (web, calls):
             tool = self.paths.home / 'bin/yonder'

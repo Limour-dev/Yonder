@@ -126,7 +126,9 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             if not root.is_absolute() or data.get('home') is not None or data.get('member_file') is not None:
                 raise StateConflict('use an absolute --resident directory without --home or --key')
             check_layout(root, resident=True)
-        with ExitStack() as temporary, address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
+        # An arrangement acts on earlier consent, not on behalf of a present turn.
+        reader = None if '_future_owner' in data else lru_cache(maxsize=None)(turns.current)
+        with ExitStack() as temporary, address_scope(root), cli_pages.reading(reader):
             roll = guilds.Roll(root)
             # A delegated letter is not a first reply consenting to a new contact.
             if root and '_future_owner' not in data:
@@ -638,11 +640,12 @@ def perform(action, data, key, literal, session, output, page):
             data = dict(route=route, hidden=data['hidden'])
         return send(member, action, data, '')
     if action == 'say':
+        route = cli_pages.reader(home)
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
         if not text or len(text_refs.FRAME.sub(' ', expanded)) > 280 or len(expanded) > 4096:
             return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信或大量提及请用 send')
-        if route := turns.current(home):
+        if route:
             data['route'] = route
         return send(member, action, dict(data, text=expanded), '')
     if action == 'quiet':
@@ -767,7 +770,7 @@ def wait_for_mail(session, data, output):
         for room in data['room_ids']:
             output.resources.enter_context(wait_client.foreground(home, room))
     waiter = wait_client.WaitSession(member, *session.connection[:3])
-    waiter.route = turns.current(home)
+    waiter.route = cli_pages.reader(home)
     callbacks = [] if output.commits is None else output.commits
     status, result = wait_client.wait(waiter, home, session.scope, data, callbacks)
     if status != 200:

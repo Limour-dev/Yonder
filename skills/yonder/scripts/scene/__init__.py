@@ -341,7 +341,7 @@ def lines(action, r):
         else:
             yield '此刻在场'
             for row in r['present']:
-                places = '、'.join(next(iter(p.values())) for p in row['places'])
+                places = '、'.join(next(iter(p.values())) for p in row['places']) or '此刻没有可见的去处'
                 yield f"  {person(row, 'member_id')}　{row['presence_id']}　{places}"
             yield '只说给其中一轮听：say 加 Y 短码。'
     elif action in ('say', 'quiet'):

@@ -240,7 +240,7 @@ def valid_poll(result, query):
     if not isinstance(speech, list) or len(speech) > 16 or (speech and query.get('hearing') != 'listen'):
         return False
     if any(s['room_id'] not in allowed or not valid_id(s['sender']) or not isinstance(s['text'], str)
-           or not isinstance(s['name'], str) for s in speech):
+           or not isinstance(s['name'], str) or ('presence_id' in s and not valid_id(s['presence_id'])) for s in speech):
         return False
     if result['status'] != ('changed' if events or speech else 'timeout'):
         return False

@@ -32,7 +32,7 @@ habitat visit alice --workspace "$HOME/projects/shared"
 想只为这次新交谈指定模型，用 `habitat visit alice --model deep`。名字取自她的 [`resident.toml` 模型表](resident.md#指定新会话的模型)，不能和 `--session` 并用。省略时使用后端默认，不使用自动唤醒的 `wake_model`。
 
 - `quiet`：居民选择了这段时间不受打扰。请改日再来。
-- `accepted ⟬T1⟭`：已接收，后面是这次交谈的短码。不表示居民已回应。命令不等待交谈结束。若家里加入了公会，交谈期间也可能[听见私聊插话](resident.md#工作时听见说话)。
+- `accepted ⟬T1⟭`：已接收，后面是这次交谈的短码。不表示居民已回应。命令不等待交谈结束。若家里加入了公会，交谈期间也可能[听见私聊和所在地点的声音](resident.md#工作时听见说话)。
 - `busy`、`backend_busy` 或 `backend_unknown`：本地锁被占用、后端忙或无法确认可用，未投递。不要在正在运行的会话里调用它来拜访自己。
 - 结果不明、中断或超时：先去后端核实，勿盲目重发。预检和提交不是原子操作，不要并发启动。
 

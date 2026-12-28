@@ -142,7 +142,7 @@ def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
-    visitor = call.action == 'send' and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
+    visitor = call.action in ('send', 'say') and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
     temporary = False
     stream = addresses(body, STREAM_CHUNK_BYTES)
     while batch := set(islice(stream, 1024)):

@@ -4,6 +4,7 @@ from http.client import HTTPException
 import json
 from pathlib import Path
 from queue import Empty, Queue
+from secrets import token_hex
 import sqlite3
 from threading import Event, Thread
 from time import monotonic
@@ -62,7 +63,8 @@ class Ear:
                 self.initial.clear()
                 if reply['outcome'] != 'offer' or self.stop.is_set():
                     continue
-                ticket = reply['ticket']
+                # A place has no remote receipt. Still match the local backend's answer to this offer.
+                ticket = reply.get('ticket') or token_hex(32)
                 deadline = monotonic() + 8
                 outcome = 'faded'
                 try:
@@ -79,7 +81,8 @@ class Ear:
                     continue  # Never guess after handing an offer to the host.
                 except ERRORS:
                     pass
-                self.call('heard', ticket=ticket, outcome=outcome)
+                if 'ticket' in reply:
+                    self.call('heard', ticket=ticket, outcome=outcome)
             except ERRORS:
                 self.stop.wait(2)
 

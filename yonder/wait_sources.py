@@ -128,7 +128,7 @@ def signal(call, live):
             group = rooms.membership(db, actor, room)['kind'] == 'group'
             place = dict(room_id=room) if group else {}
         if place:
-            presence.require(call, next(iter(place.items())))
+            space = presence.require(call, next(iter(place.items())))
             result['place'] = place
             room = place.get('room_id')
         else:
@@ -141,14 +141,14 @@ def signal(call, live):
                     if not peer:
                         return dict(result, peer=None)
                     result['target'] = turn
-                if peer == actor or not rooms.reachable(db, actor, peer):
+                if peer == actor or not rooms.reachable(db, actor, peer) or not rooms.reachable(db, peer, actor):
                     raise Problem('not_found', 'choose another member', 404)
                 _, room = rooms.find_dm(db, actor, peer)
             correspondence.require_open(db, actor, peer)
             result['peer'] = peer
             if room:
                 result['room_id'] = room
-        references.check(call, text, room, space=data.get('place', {}).get('space_id'))
+        references.check(call, text, room, space=space if place else None)
     return result
 
 

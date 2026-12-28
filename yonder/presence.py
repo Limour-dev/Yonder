@@ -15,7 +15,7 @@ def require(call, place):
     if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
         raise Problem('forbidden', 'members only', 403)
     if field == 'space_id':
-        spaces.current(db, actor, ref)
+        return spaces.current(db, actor, ref)
     elif field == 'draft_id':
         manuscripts.require(db, actor, ref)
     elif field == 'issue_id':

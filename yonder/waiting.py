@@ -159,8 +159,15 @@ class Waits:
                     route.hidden = data['hidden']
                     return dict(result, hidden=route.hidden, outcome='ready')
                 route.visit(place, now)
-            active = {r.address for _, r in self.turns() if not r.hidden}
-            return dict(result, present=[p for p in result['present'] if p['presence_id'] in active], outcome='ready')
+            # The database check can straddle a departure or one place's deadline.
+            active = {r.address: r for _, r in self.turns() if not r.hidden}
+            present = []
+            for row in result.pop('present'):
+                if current := active.get(row['presence_id']):
+                    places = [p for p in row['places'] if next(iter(p.items())) in current.places]
+                    if places or 'presence_id' in data:
+                        present.append(dict(row, places=places))
+            return dict(result, present=present, outcome='ready')
         if action == 'quiet':
             seconds = data['seconds']
             self.quiet[actor] = monotonic() + seconds
@@ -185,9 +192,9 @@ class Waits:
                 source.visit(location, now)
             speech['place'] = place
             # No recipient count or receipt: a hidden listener must remain invisible.
-            await asyncio.gather(*(self.offer(owner, route, speech) for owner, route in self.turns()
-                                   if owner != actor and location in route.places and route.ready
-                                   and self.quiet.get(owner, 0) <= now))
+            for owner, route in self.turns():
+                if owner != actor and location in route.places and route.ready and self.quiet.get(owner, 0) <= now:
+                    route.poll.set_result((None, speech))
             return dict(result, outcome='spoken')
         if not peer:
             return dict(result, outcome='faded')
@@ -227,14 +234,17 @@ class Waits:
                 return dict(result, outcome='timeout')
             ticket, speech = future.result()
             checked = await authorize(speech)
-            if ticket not in self.offers:
-                return dict(result, outcome='timeout')
-            _, target, ack = self.offers[ticket]
             now = monotonic()
             permitted = (turns.get(key) is route and checked['member_id'] == actor and
                          checked['permitted'] and not disconnected.done())
-            if 'place' in speech:
-                permitted &= route.places.get(next(iter(speech['place'].items())), 0) > now
+            if ticket is None:
+                location = next(iter(speech['place'].items()))
+                if permitted and route.places.get(location, 0) > now and self.quiet.get(actor, 0) <= now:
+                    return dict(result, outcome='offer', speech=speech)
+                return dict(result, outcome='timeout')
+            if ticket not in self.offers:
+                return dict(result, outcome='timeout')
+            _, target, ack = self.offers[ticket]
             if target:
                 permitted &= not route.hidden
             outcome = self.foreground(actor, speech, now, key if target else None) if permitted else 'faded'

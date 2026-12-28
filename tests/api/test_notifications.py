@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from yonder import service
+from yonder.common import digest
+from yonder.secret_files import invite_code
 from yonder.domains import OPERATIONS
 from yonder.store import PUBLIC_ROOM, Problem
 from yonder.transaction import Source
@@ -243,8 +245,12 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([len(r['places']) for r in outsider['present']], [1, 1])
         with self.assertRaises(Problem):
             await self.signal(self.c, 'say', place=private, text='not a participant')
-        clock.return_value += 1740
-        self.assertEqual((await self.signal(self.a, 'presence', place=private))['present'], [])
+        async def cross_deadline(snapshot):
+            clock.return_value += 1740
+            return service.execute(self.path, self.a, 'presence', dict(place=private), '', live=snapshot, clock=lambda: self.now)
+
+        crossing = await self.waits.signal(Reader(), 'presence', dict(place=private), cross_deadline)
+        self.assertFalse(crossing['present'])
         self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 2)
         await self.signal(self.b, 'hear', route=one, mode='close')
         self.assertEqual((await self.signal(self.a, 'presence', place=hall))['present'], rows[1:])
@@ -254,6 +260,36 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.b, 'hear', route=two, mode='close')
         await asyncio.gather(*polls)
         self.assertFalse(self.waits.active)
+
+    async def test_space_speech_can_point_back_to_the_original_here_only(self):
+        space = self.call(self.a, 'create-space', dict(title='Desk'))
+        message = self.call(self.a, 'send-space', dict(space_id=space['space_id'], version=space['version'], body='hello'))
+        text = f"\0{{M:{message['node_id']}:{message['guild_id']}:{message['message_id']}}}"
+        here = await self.signal(self.a, 'say', place=dict(space_id=space['space_id']), text=text)
+        self.assertEqual(here['outcome'], 'spoken')
+        with self.assertRaises(Problem):
+            await self.signal(self.a, 'say', place=dict(guild_id=message['guild_id']), text=text)
+
+    async def test_private_contact_can_hide_but_not_browse_or_call_a_stranger_by_turn(self):
+        code = invite_code()
+        hashes = dict(invite_hash=digest(code), description_hash=digest('map'))
+        ref = self.call(self.b, 'introduce', hashes)['invite_id']
+        host = self.read(self.b, 'me')['member_id']
+        self.call(self.c, 'meet', dict(invite=code, invite_id=ref, issuer=host, description_hash=hashes['description_hash']))
+        route = 'c' * 64
+        listener = asyncio.create_task(self.signal(self.c, 'hear', route=route))
+        await asyncio.sleep(0)
+        self.assertTrue((await self.signal(self.c, 'presence', route=route, hidden=True))['hidden'])
+        with self.assertRaisesRegex(Problem, 'forbidden'):
+            await self.signal(self.c, 'presence', peer_id=host)
+        stranger = int(self.read(self.a, 'me')['member_id'], 16)
+        other = Route()
+        other.expires = float('inf')
+        self.waits.passive[stranger] = {'other': other}
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.signal(self.c, 'say', presence_id=f'{other.address:016x}', text='hello')
+        await self.signal(self.c, 'hear', route=route, mode='close')
+        await listener
 
     async def test_revoked_draft_access_stops_discovery_and_delivery(self):
         space = self.call(self.a, 'create-space', dict(title='Desk'))['space_id']
@@ -283,7 +319,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         heard = await asyncio.wait_for(second, 2)
         speech = heard['speech']
         self.assertEqual(speech['place'], dict(room_id=int(room, 16)))
-        await self.signal(self.b, 'heard', ticket=heard['ticket'], outcome='steer')
+        self.assertNotIn('ticket', heard)
         self.assertEqual((await say)['outcome'], 'spoken')
         reply = asyncio.create_task(self.signal(self.b, 'say', route=b, presence_id=f"{speech['presence_id']:016x}", text='hello'))
         response = await asyncio.wait_for(first, 2)
@@ -300,12 +336,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.b, 'presence', route=route, hidden=True)
         await self.signal(self.b, 'presence', route=route, place=hall)
         self.assertEqual((await self.signal(self.a, 'presence', place=hall))['present'], [])
-        task = asyncio.create_task(self.signal(self.a, 'say', place=hall, text='hello'))
+        result = await asyncio.wait_for(self.signal(self.a, 'say', place=hall, text='hello'), 1)
+        self.assertEqual(result['outcome'], 'spoken')
+        self.assertFalse(self.waits.offers)
         offer = await asyncio.wait_for(listener, 2)
         self.assertEqual(offer['speech']['place'], {'guild_id': int(hall['guild_id'], 16)})
         self.assertNotIn('room_id', offer['speech'])
-        await self.signal(self.b, 'heard', ticket=offer['ticket'], outcome='steer')
-        self.assertEqual((await task)['outcome'], 'spoken')
+        self.assertNotIn('ticket', offer)
         await self.signal(self.b, 'presence', route=route, hidden=False)
         self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 1)
         self.call(self.a, 'block', dict(member_id=self.read(self.b, 'me')['member_id']))

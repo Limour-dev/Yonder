@@ -478,6 +478,8 @@ def explore(book, address, suffix):
     if suffix:
         if kind in 'DM':
             question('提到这里的原件', 'mentions', targets=[frame(address, suffix)])
+            if kind == 'D':
+                path('谁也在读这篇文章', 'yonder presence ' + intern(address))
             question('提到整件的原件', 'mentions', targets=[frame(address)])
         return result
     if kind == 'G':
@@ -499,9 +501,12 @@ def explore(book, address, suffix):
         field = 'issue_id' if kind == 'I' else 'subject_promise_id'
         question('展示的承诺' if kind == 'I' else '引据它的承诺', 'promises', **{field: hex_id(key)})
     if kind in 'UYRGDFISV':
-        path('此刻在场', 'yonder presence ' + intern(address))
-    if kind == 'Y':
-        path('只说给这一轮听', 'yonder say ' + intern(address))
+        code = intern(address)
+        path('此刻在哪里' if kind in 'UY' else '谁也在这里', 'yonder presence ' + code)
+        if kind == 'Y':
+            path('只说给这一轮听', 'yonder say ' + code)
+        elif kind in 'GDFISV':
+            path('在这里说一句，隐身的人也可能听见', 'yonder say ' + code)
     if kind in 'UDIVHKAM':
         question('提到这里的原件', 'mentions', targets=[frame(address)])
         question('实际参与的关系', 'relations', focus=frame(address))

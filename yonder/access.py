@@ -70,6 +70,8 @@ def check_write(call):
 
 def visitor(call):
     action, data = call.action, call.data
+    if action == 'presence' and 'hidden' in data:
+        return  # A contact can hide their own return address, not browse the guild.
     if action not in {'join', 'meet', 'decline-invite', 'me', 'attention', 'mail-window', 'send',
                       'messages', 'message', 'profile', 'pending-mail', 'inbox', 'unread', 'read-chat',
                       'withdraw-message', 'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
