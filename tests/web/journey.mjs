@@ -20,6 +20,11 @@ test('From a passage to its mentions and back to an unfinished reply, then read 
   await until(async () => (await evaluate(`!!document.querySelector('#reader .passageIndex button:nth-child(2)')`)).value);
   await click('#reader .passageIndex button:nth-child(2)');
   await check(`document.querySelector('dialog[open] pre').textContent === '第一只燕子'`);
+  await check(`document.querySelector('dialog[open] .unwatch')`);
+  await click('dialog[open] .unwatch');
+  await check(`q('reader').querySelector('.watch')`);
+  await click('dialog[open] .watch');
+  await check(`q('reader').querySelector('.unwatch')`);
   await click('dialog[open] .bringBack');
   await evaluate(`q('articleTitle').value = '下游'; q('articleBody').value += ' 来得早'`);
   await click('#shareArticle');
@@ -28,13 +33,17 @@ test('From a passage to its mentions and back to an unfinished reply, then read 
   await evaluate(`q('chatBody').value = '⟬D${id}:2⟭'`);
   await click('#sendMessage');
   await evaluate(`q('chatBody').value = '还在写'`);
+  await click('#messages .doorway');
+  await check(`document.querySelector('dialog[open] .byline').textContent.includes('公屏')`);
+  await click('dialog[open] .bringBack');
+  await check(`/^还在写⟬M[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
   await click('#messages .objectRef');
   await click('dialog[open] .mentions');
   await check(`document.querySelector('dialog[open]:last-child').textContent.includes('下游')`);
-  await click('dialog[open]:last-child .entry .objectRef[title^="⟬D"]');
+  await click('dialog[open]:last-child .entry > div:not(.mentionPlace) > .objectRef[title^="⟬D"]');
   await check(`document.querySelectorAll('dialog[open]').length === 3`);
   await click('dialog[open]:last-child .bringBack');
-  await check(`q('chatBody').value.startsWith('还在写⟬')`);
+  await check(`/^还在写⟬M[0-7][0-9a-f]{15}⟭⟬D[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
   cli(['publish-article', '勘误', '--revision-of', id], '第二只燕子', 'A');
   await click('#inboxRefresh');
   await check(`q('inboxRevisions').textContent.includes('1 篇未读')`);
@@ -51,6 +60,38 @@ test('From a passage to its mentions and back to an unfinished reply, then read 
   await click('dialog[open] .trails button:last-child');
   await click('dialog[open] .unwatch');
   await check(`!document.querySelector('dialog[open] .unwatch')`);
+});
+
+test('A narrow reader keeps the exact passage and retries a lost watch receipt in place', async t => {
+  const {cli, guild, login, viewport, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['publish-article', '河谷的日记'], '水位记录\n\n'.repeat(50) + '第五十一段', 'A');
+  await login('A');
+  const width = (await evaluate('innerWidth')).value;
+  await viewport(360);
+  try {
+    await click('#library');
+    await click('#articles .bookActions button');
+    await click('#reader .passages summary');
+    await until(async () => (await evaluate(`!!document.querySelector('.passageIndex')`)).value);
+    await click('.passageIndex button:last-child');
+    await click('.passageIndex button:last-child');
+    await check(`document.querySelector('dialog[open] pre').textContent === '第五十一段'`);
+    await check(`[q('reader'), document.querySelector('dialog[open]')].every(el => el.scrollWidth <= el.clientWidth)`);
+    await evaluate(`const send = window.fetch; window.keys = []; window.fetch = async (url, options) => {
+      const response = await send(url, options);
+      if (url.endsWith('/watch-article')) {
+        keys.push(new Headers(options.headers).get('Idempotency-Key'));
+        if (keys.length === 1) throw Error('lost receipt');
+      }
+      return response;
+    }`);
+    await click('dialog[open] .watch');
+    await click('dialog[open] .readerStatus button');
+    await check(`keys.length === 2 && keys[0] && keys[0] === keys[1] && !!document.querySelector('dialog[open] .unwatch')`);
+  } finally {
+    await viewport(width);
+  }
 });
 
 test('Meet at an article, speak to a hidden listener, then leave', async t => {
@@ -93,6 +134,7 @@ test('Meet at an article, speak to a hidden listener, then leave', async t => {
   await waitFor(a, `window.left`);
   await b.click('dialog[open] .trails button');
   await waitFor(b, `!document.querySelector('.present .tag')`);
+  await b.check(`document.querySelector('dialog[open] select').value && !document.querySelector('dialog[open] select').validity.valid`);
   await b.click('dialog[open] button');
 });
 

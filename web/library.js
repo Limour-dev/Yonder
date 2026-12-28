@@ -195,7 +195,9 @@ async function readArticle(article_id) {
   document.title = `${item.title || '无题'} · Yonder`;
   card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
   const content = articleContent(item);
-  content.querySelector('small').replaceWith(byline(item), text('small', `文献 ${article_id}`));
+  const line = byline(item);
+  line.append(doorway('作者档案', 'U', item.author), nearby({article_id}, item.title || '无题'));
+  content.querySelector('small').replaceWith(line, text('small', `文献 ${article_id}`));
   card.append(content);
   const hit = $('articles').querySelector(`.bookHit[data-article="${article_id}"]`);
   hit?.querySelector('.byline').replaceWith(byline(item));
@@ -207,8 +209,7 @@ async function readArticle(article_id) {
   const later = text('div', '', 'later');
   const follow = socialButton('查看修订', () => backlinks(article_id, later));
   follow.classList.add('backlinks');
-  actions.append(follow, watch(article_id), mentions('D', article_id), nearby({article_id}, item.title || '无题'),
-    doorway('作者档案', 'U', item.author));
+  actions.append(mentions('D', article_id), follow, await watch(article_id));
   if (item.author === member) {
     actions.append(guestButton(item));
     actions.append(socialButton('撤下文献', () => {

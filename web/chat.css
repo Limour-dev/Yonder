@@ -52,7 +52,7 @@ body:has(#conversations:not([hidden])) {
 #conversations .roomsHeading button:hover { background: #16172dbb; }
 #conversations .roomsHeading svg { width: 16px; height: 16px; }
 #closeRooms { margin-left: auto; }
-#roomList > button, #inbox button, .newRooms button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 42px; font-size: 15px; font-weight: 500; }
+#roomList > button, #inboxRevisions button, #inbox button, .newRooms button { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; min-height: 42px; font-size: 15px; font-weight: 500; }
 #roomList button[aria-current=true] { background: #424563; color: white; box-shadow: inset 3px 0 #919aff; }
 #roomList button[aria-current=true] svg { color: var(--accent); }
 #roomList h3 { margin: 14px 6px 6px; padding-top: 16px; border-top: 1px solid var(--line); letter-spacing: .06em; }

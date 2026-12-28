@@ -77,7 +77,10 @@ const pages = new Map();
 
 function notice(text) {
   const status = [...document.querySelectorAll('.objectReader[open] .readerStatus')].at(-1);
-  if (status) status.textContent = text;
+  if (status) {
+    status.textContent = text;
+    if (pending && text) status.append(socialButton('原样重试', pending));
+  }
   $('message').textContent = text;
   $('notice').hidden = !text;
 }
@@ -92,6 +95,7 @@ function finish(op) {
   if (active !== op) return;
   active = null;
   clearTimeout(op.delay);
+  op.sheet?.removeAttribute('aria-busy');
   op.controller.abort();
   for (const node of op.held) node.inert = false;
   main.removeAttribute('aria-busy');
@@ -121,6 +125,8 @@ async function run(fn, exclusive = false) {
   notice('');
   op.delay = setTimeout(() => {
     if (op.preview && !$('pageStatus').hidden) return;
+    op.sheet = [...document.querySelectorAll('.objectReader[open]')].at(-1);
+    if (op.sheet) return op.sheet.setAttribute('aria-busy', 'true');
     $('progress').textContent = op.exclusive ? '处理中…' : '加载中…';
     $('progress').hidden = false;
   }, 300);

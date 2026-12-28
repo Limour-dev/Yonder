@@ -1,5 +1,5 @@
 // Reading a reference never changes the underlying page, its audience or its draft.
-import {$, editable, text} from './ui.js';
+import {$, editable, objects, position, text} from './ui.js';
 import {api, full, localOrigin, notice, proseInput, run, socialButton} from './runtime.js';
 import {disclosure, related} from './related.js';
 import {nearby} from './presence.js';
@@ -111,11 +111,14 @@ export function draftLink({draft_id, paragraph}) {
 
 function sourceCard(item) {
   const card = text('div', '', 'panel entry');
-  card.append(text('strong', item.title || '提及出处'), text('div', item.source),
+  if (item.title) card.append(text('strong', item.title));
+  card.append(text('div', item.source),
     text('small', `${new Date(item.written_at).toLocaleString()} · ${proseInput(address('U', item.author_id))}`));
   for (const place of item.places) {
-    card.append(text('div', `${place.at} → ${place.target}`));
-    if (place.excerpt) card.append(text('p', place.excerpt));
+    const passage = text('div', '', 'mentionPlace');
+    passage.append(text('small', `${place.at} → ${place.target}`));
+    if (place.excerpt) passage.append(text('p', place.excerpt));
+    card.append(passage);
   }
   return card;
 }
@@ -125,8 +128,9 @@ export function mentions(kind, id, part) {
   const open = socialButton(part ? '谁提到这一处' : '谁提到过', async () => {
     const page = await api('mentions', {targets: [ref]});
     if (!open.isConnected || open.closest('dialog:not([open])')) return;
-    const dialog = sheet(part ? '明确提到这一处' : '明确提到这件原件');
-    dialog.append(text('small', `查找 ${ref} · 只看原范围内可见的明确引用`));
+    const dialog = sheet(part ? '谁提到这一处' : '谁提到过');
+    const scope = {G: '本公会的公开内容', R: '原会话', S: '原空间'}[page.scope?.[2]] ?? '原范围';
+    dialog.append(text('small', `${ref} · 只查${scope}中的明确引用`));
     function append(result) {
       if (!result.items.length) dialog.append(text('p', '暂时没有找到提及。'));
       for (const item of result.items) dialog.append(sourceCard(item));
@@ -157,8 +161,9 @@ function take(dialog, kind, id, part, item) {
   actions.append(mentions(kind, id, part), copy);
   const chatting = !$('conversations').hidden && !$('compose').hidden;
   const writing = !$('books').hidden && kind !== 'M';
-  if (!item.space_id && (writing || (chatting && (kind !== 'M' ||
-      (!$('thread').hidden && (item.room_id ?? '') === $('compose').dataset.room))))) {
+  // Public messages have an internal room ID, but the public composer has none.
+  const sameRoom = !$('thread').hidden && (item.public ? '' : item.room_id) === $('compose').dataset.room;
+  if (!item.space_id && (writing || (chatting && (kind !== 'M' || sameRoom)))) {
     const insert = text('button', writing ? '引用到文献' : '带回消息框', 'quiet bringBack');
     insert.onclick = () => {
       const input = $(writing ? 'articleBody' : 'chatBody');
@@ -167,14 +172,13 @@ function take(dialog, kind, id, part, item) {
         $('shareArticle').checked = false;
         $('articleForm').hidden = false;
       }
+      if (chatting) $('roomList').classList.remove('open');
       closeSheets();
       input.focus();
     };
     actions.append(insert);
   }
-  if (part) actions.append(doorway('查看全文', kind, id));
-  if (kind === 'D') actions.append(watch(id));
-  if (['D','I','V'].includes(kind)) actions.append(nearby({[reads[kind][1] + '_id']: id}, item.title || id));
+  if (part && kind !== 'Q') actions.append(doorway('查看全文', kind, id));
   dialog.append(actions);
 }
 
@@ -202,10 +206,20 @@ export function passages(article) {
     const parts = article.body.trim().split(/\n(?:[^\S\n]*\n)+/);
     if (paragraph_count && parts.length !== paragraph_count) return;
     const index = text('div', '', 'passageIndex');
-    for (const [i, part] of parts.entries()) {
-      const label = part.replace(/\0\{[^}]+\}/g, '〔引用〕');
-      index.append(doorway(`${i + 1}　${label}`, 'D', article_id, i + 1));
-    }
+    // Keep the outline small. Any paragraph remains directly addressable.
+    let start = 0;
+    const more = text('button', '更多段落', 'quiet');
+    more.type = 'button';
+    more.onclick = () => {
+      const end = Math.min(start + 50, parts.length);
+      for (; start < end; start++) {
+        const label = parts[start].replace(/\0\{[^}]+\}/g, '〔引用〕');
+        more.before(doorway(`${start + 1}　${label}`, 'D', article_id, start + 1));
+      }
+      if (end === parts.length) more.remove();
+    };
+    index.append(more);
+    more.click();
     details.append(index);
   };
   return details;
@@ -219,29 +233,45 @@ export async function inspect(kind, id, badge, part) {
   else if (part && !selection) query.paragraph = Number(part);
   const result = await full(action, query);
   if (!result && kind !== 'U') return '原件不可用。';
+  const follow = kind === 'D' ? await watch(id) : null;
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
   const item = kind === 'Q' ? {body: questionBody(result, part)} : result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
   if (selection) item.body = selectMessage(item.body, part);
   if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
     item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
-  if (kind === 'A') item.body = `声明者 ${item.author_id}\n${item.statement}`;
-  const title = item.title || item.name || (kind === 'D' ? '无题' : badge.textContent || id);
-  const dialog = sheet(title + (part && /^\d+$/.test(part) ? ` · 第 ${part} 段` : ''));
-  dialog.append(text('small', `转引：${editable(proseInput(address(kind, id, part)))}`, 'address'),
-    kind === 'D' && !part ? articleBody(item.body) :
-      text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+  const fallback = kind === 'U' ? `成员 · ${id}` : objects[kind];
+  const title = kind === 'D' ? item.title || '无题' : kind === 'M' ? `${item.name || '成员'}的消息` :
+    item.title || item.name || fallback;
+  const dialog = sheet(title + position(kind, part));
+  const details = text('details', '', 'address');
+  details.append(text('summary', '完整引用地址'), text('small', `转引：${editable(proseInput(address(kind, id, part)))}`));
+  const line = text('div', '', 'byline');
+  const author = item.author || item.sender || item.issuer || item.author_id;
+  if (author) {
+    const role = {M: '发信人', V: '承诺人', A: '声明者'}[kind] || '作者';
+    line.append(doorway(`${role} · ${author}`, 'U', author));
+  }
+  const date = item.published_at || item.sent_at;
+  if (date) line.append(text('small', new Date(date).toLocaleString()));
+  if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
+  if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
+  if (['D', 'I', 'V'].includes(kind)) line.append(nearby({[field + '_id']: id}, title));
+  dialog.append(details, line, kind === 'D' && !part ? articleBody(item.body) :
+    text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
   if (kind === 'Q') answers(dialog, query, result);
   take(dialog, kind, id, part, item);
-  const author = item.author || item.sender || item.issuer || item.author_id;
-  if (author) dialog.append(doorway(`作者 · ${author}`, 'U', author));
   if (kind === 'D') {
     if (!part) dialog.append(passages(item));
     for (const draft of item.draft_sources ?? []) dialog.append(text('small', '手稿出处'), draftLink(draft));
     for (const source of item.relations ?? []) {
-      if (source.source_status === 'published') dialog.append(doorway(`修订自 · ${source.source_title || '无题'}`, 'D', source.source_article_id));
+      dialog.append(source.source_status === 'published'
+        ? doorway(`修订自 · ${source.source_title || '无题'}`, 'D', source.source_article_id)
+        : text('small', '修订自已撤下的文献'));
     }
-    dialog.append(related('查看修订', 'article-relations', {article_id: id},
-      a => doorway(a.title || '无题', 'D', a.article_id), '暂无可见的直接修订。'));
+    const editions = text('div', '', 'editions');
+    editions.append(related('查看修订', 'article-relations', {article_id: id},
+      a => doorway(a.title || '无题', 'D', a.article_id), '暂无可见的直接修订。'), follow);
+    dialog.append(editions);
   }
   if (item.subject_issue_id) dialog.append(doorway('原事项', 'I', item.subject_issue_id));
   if (item.subject_promise_id) dialog.append(doorway('所引承诺', 'V', item.subject_promise_id));

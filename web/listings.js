@@ -147,7 +147,9 @@ async function showIssue(issue_id, space_id) {
   if (issue.author === member) box.append(socialButton(issue.closed_at ? '重新打开' : '关闭事项', () =>
     write(issue.closed_at ? 'reopen-issue' : 'close-issue', query, reload)));
   if (issue.author === member) box.append(socialButton('编辑事项', () => editIssue(issue, reload)));
-  box.append(doorway('探索事项', 'I', issue_id), nearby({issue_id}, issue.title));
+  const trails = text('div', '', 'trails');
+  trails.append(doorway('探索事项', 'I', issue_id), nearby({issue_id}, issue.title));
+  box.append(trails);
   box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
   socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => {
     const statement = prompt('以自己的名义作出声明。公会见证原文，不产生付款。');

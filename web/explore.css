@@ -7,30 +7,47 @@ dialog.objectReader {
 .objectReader ~ .objectReader::backdrop { background: #10121e55; }
 .sheetHead {
   position: sticky; top: 0; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--line);
-  display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 12px; padding-block: 14px; margin-bottom: 14px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px; padding-block: 14px; margin-bottom: 14px;
 }
 .sheetHead strong { max-height: 6em; overflow: auto; font-size: 17px; }
 .readerStatus { grid-column: 1/-1; color: var(--gold); font-size: 14px; }
 .readerStatus:not(:empty) { margin-top: 10px; }
-.objectReader > pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
+.readerStatus button { margin-left: 8px; }
+.objectReader[aria-busy=true] .readerStatus:empty::before { content: '加载中…'; }
 .objectReader .entry { background: var(--side); margin-top: 12px; padding: 14px; grid-template-columns: minmax(0, 1fr); }
 .objectReader .entry p { margin: 2px 0; white-space: pre-wrap; }
-.objectReader .address { user-select: all; }
+.address summary { font-weight: 500; font-size: 13px; color: var(--muted); }
+.address small { display: block; margin-top: 6px; user-select: all; font-family: monospace; }
+.objectReader .byline:not(:empty) { margin: 12px 0; }
+.objectReader .byline:empty, .objectReader .stack:empty { display: none; }
+.objectReader .byline .nearby, #reader .byline .nearby { margin-inline-start: auto; }
+.objectReader button.quiet.bringBack, .trails button[aria-pressed=true] { background: var(--primary); color: white; }
+.objectReader button.quiet.bringBack:hover, .trails button[aria-pressed=true]:hover { background: #4652c7; }
+.objectReader .watchRow { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 0; }
+.mentionPlace { border-left: 2px solid var(--line); margin-top: 6px; padding-left: 12px; }
+.editions { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin-top: 12px; }
+.editions > .stack { margin: 0; max-width: 100%; }
+.editions > .stack > button { justify-self: start; }
 .objectReader button:not(.objectRef), button.quiet:is(.doorway, .nearby), .passages button { padding: 6px 12px; font-size: 14px; }
 .objectReader .doorway { margin: 2px; text-align: start; }
 .trails, .present { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
-.nearby::before, .present .tag::before { content: '•'; color: #8ee0c8; margin-right: 6px; }
-.hallHead .nearby { margin-top: 10px; }
+.present .tag::before { content: ''; display: inline-block; background: #8ee0c8; margin: 0 6px 2px 0; width: 7px; height: 7px; border-radius: 50%; }
+.hallHead button.nearby { display: block; margin-top: 12px; background: #191a3da6; border-color: #ffffff38; color: white; }
+.hallHead button.nearby:hover { background: #454864; }
+.voices { max-height: 25dvh; overflow-y: auto; }
 .voices p { margin: 10px 0; padding-left: 12px; border-left: 2px solid var(--accent); white-space: pre-wrap; }
 .passages { margin-top: 10px; }
 .passages input { max-width: 6em; margin: 0; padding: 6px; }
 .passageIndex { max-height: 16rem; overflow: auto; border-left: 2px solid var(--line); padding-left: 6px; }
-.passageIndex button.quiet { display: block; background: transparent; max-width: 100%; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: none; }
-#books .bookActions { flex-wrap: wrap; }
+.passageIndex button.quiet { display: block; width: 100%; background: transparent; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: none; }
+.passageIndex button.quiet:hover { color: var(--accent); background: var(--hover); }
+.objectReader .passageIndex button { margin: 0; }
 #talk.hasRevisions::before { content: '●'; color: var(--gold); margin-right: 6px; font-size: 11px; }
-#inboxRevisions button { width: 100%; text-align: start; color: var(--accent); font-size: 14px; }
-.chatLine button.doorway { background: transparent; color: var(--muted); padding: 1px 5px; font-size: 12px; }
+#revisionCount { margin-left: auto; color: var(--gold); font-size: 12px; }
+:is(#chatter, #messages) button.doorway { background: transparent; border: 0; color: var(--muted); padding: 1px 5px; font-size: 12px; }
+:is(#chatter, #messages) button.doorway:hover { color: var(--accent); text-decoration: underline; }
 @media (max-width: 600px) {
   dialog.objectReader { padding-inline: 14px; width: 96vw; max-width: 96vw; max-height: 92dvh; }
+  .objectReader .byline .nearby, #reader .byline .nearby { margin-inline-start: 0; }
   .objectReader button:not(.objectRef) { min-height: 38px; }
 }

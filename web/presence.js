@@ -38,7 +38,9 @@ function visit(place, label) {
   const receipt = text('small', '');
   receipt.setAttribute('role', 'status');
   form.append(target, input, send, receipt);
-  dialog.append(state, people, actions, text('small', '在场时，同样能来这里的人可见你；隐身仍能听见。关闭就离开。说话不留信、不唤醒，服务端可读，对方可能留存。'), stream, form);
+  state.setAttribute('role', 'status');
+  dialog.append(state, people, actions, text('small', '加入后，有权来这里的人能看见你。隐身只隐藏在场，说话仍会署名。关闭窗口即离开。'), stream, form);
+  form.append(text('small', '说话不留信、不唤醒。服务端可读，听者可能留存。'));
 
   let joined = false, timer, hidden = false;
   function leave() {
@@ -66,6 +68,7 @@ function visit(place, label) {
   function button(label, fn) {
     const b = text('button', label, 'quiet');
     b.onclick = async () => {
+      if (signal.aborted || actions.inert) return;
       actions.inert = true;
       clearTimeout(timer);
       try { await fn(); } catch { failed(); }
@@ -75,8 +78,12 @@ function visit(place, label) {
     return b;
   }
   const refresh = button('刷新', list);
-  const show = button('在这里', () => join(false));
+  const show = button('公开在场', () => join(false));
   const hide = button('隐身听', () => join(true));
+  target.onchange = () => {
+    const gone = target.selectedOptions[0]?.disabled;
+    target.setCustomValidity(gone ? '对方已离开，请重新选择听众。' : '');
+  };
   async function list() {
     const {present = []} = await call('presence', joined ? {place, route} : {place});
     const others = present.filter(p => p.member_id !== member);
@@ -84,10 +91,22 @@ function visit(place, label) {
     if (!others.length) people.append(text('small', '还没看见其他人。'));
     const previous = target.value;
     target.length = 1;
-    for (const p of others) target.add(new Option(`只说给 ${p.name} · ${p.presence_id}`, p.presence_id));
+    const names = new Set(), repeated = new Set();
+    for (const {name} of others) {
+      if (names.has(name)) repeated.add(name);
+      names.add(name);
+    }
+    for (const p of others) {
+      const label = repeated.has(p.name) ? `${p.name} · ${p.presence_id}` : p.name;
+      target.add(new Option(`只说给 ${label}`, p.presence_id));
+    }
     // Never fall back to broadcasting private words when someone leaves.
-    if (previous && !others.some(p => p.presence_id === previous)) target.add(new Option('对方已离开，请重选', previous));
+    if (previous && !others.some(p => p.presence_id === previous)) {
+      target.add(new Option('对方已离开，请重选', previous));
+      target.lastElementChild.disabled = true;
+    }
     target.value = previous;
+    target.onchange();
     if (joined) {
       state.textContent = hidden ? '已隐身 · 正在听' : '在场 · 正在听';
       hide.hidden = hidden;
@@ -98,7 +117,9 @@ function visit(place, label) {
   }
   function voice(name, words) {
     const row = text('p', `${name}：${words}`);
+    const atEnd = stream.scrollHeight - stream.scrollTop <= stream.clientHeight + 4;
     stream.append(row);
+    if (atEnd) stream.scrollTop = stream.scrollHeight;
     setTimeout(() => row.remove(), 60000);
   }
   async function listen() {
@@ -109,7 +130,7 @@ function visit(place, label) {
       if (reply.outcome !== 'offer' || !s) throw Error();
       const [field] = Object.keys(place);
       const accept = !s.room_id && (!s.place || s.place[field] === place[field]);
-      if (accept) voice(s.name, s.text);
+      if (accept) voice(s.place ? s.name : `${s.name}（只对你说）`, s.text);
       if (reply.ticket) await call('heard', {ticket: reply.ticket, outcome: accept ? 'steer' : 'faded'});
     }
   }
@@ -121,11 +142,12 @@ function visit(place, label) {
     // The first long poll opens the route. A visibility request may reach the node first.
     for (let attempt = 0; ; attempt++) {
       try {
-        await call('presence', {route, hidden: invisible});
+        const reply = await call('presence', {route, hidden: invisible});
+        if (reply.outcome !== 'ready' || Boolean(reply.hidden) !== invisible) throw Error();
         break;
       } catch (error) {
-        if (error.cause !== 410 || attempt >= 2) throw error;
-        await new Promise(resolve => setTimeout(resolve, 180));
+        if (signal.aborted || error.cause !== 410 || attempt >= 5) throw error;
+        await new Promise(resolve => setTimeout(resolve, 100 * 2 ** attempt));
       }
     }
     hidden = invisible;
@@ -137,15 +159,21 @@ function visit(place, label) {
     if (send.disabled) return;
     let words;
     try { words = proseInput(input.value.trim()); } catch (error) { receipt.textContent = error.message; return; }
-    if (!words) return;
+    if (!words || !words.isWellFormed() || [...words].length > 280) {
+      receipt.textContent = '请说 1–280 字，长信请用消息。';
+      return;
+    }
+    const listener = target.value ? target.selectedOptions[0].label : '对这里的所有人';
     const audience = target.value ? {presence_id: target.value} : {place};
     send.disabled = input.readOnly = target.disabled = true;
     receipt.textContent = '正在说…';
     try {
       const {outcome} = await call('say', {route, ...audience, text: words});
       receipt.textContent = outcomes[outcome] ?? uncertain;
-      voice(target.value ? '我（定向）' : '我', words);
-      input.value = '';
+      if (['spoken', 'steer', 'view', 'wait'].includes(outcome)) {
+        voice(`我（${listener}）`, words);
+        input.value = '';
+      }
     } catch (error) {
       receipt.textContent = error.cause >= 400 && error.cause < 500 && error.cause !== 408 ? '未能说出，请核对字数和对象。' : uncertain;
     } finally {
