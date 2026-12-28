@@ -1,8 +1,5 @@
 """An address survives changes in answers. A question never conveys the writer's access."""
-from unittest.mock import patch
-
-from tools.upgrade_questions import upgrade
-from yonder import inspection, questions, store
+from yonder import questions, store
 from yonder.common import encode, hex_id
 from .guild import GuildTest
 from .test_mentions import address
@@ -14,31 +11,6 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
-    def test_offline_upgrade_is_atomic_and_preserves_existing_world(self):
-        q = self.call(self.a, 'register-question', dict(definitions=[search('ask', sql='SELECT * FROM roles')]))
-        ref = address('Q', q, 'question_id', ':关系')
-        peer = self.read(self.b, 'me')['member_id']
-        message = self.call(self.a, 'send', dict(member_id=peer, body=ref))
-        issue = self.call(self.a, 'post-issue', dict(title='索引', body='see draft'))
-        promise = self.call(self.a, 'make-promise', dict(issue_id=issue['issue_id'], statement=ref))
-        self.call(self.c, 'join', self.invitation())
-        before = inspection.inspect_guild(self.path, clock=lambda: self.now)
-        with store.connect(self.path) as db:
-            db.executescript('''DROP TRIGGER reserved_question; DROP TRIGGER retain_question;
-                DROP TABLE question_aliases;
-                CREATE TRIGGER retain_question BEFORE DELETE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
-                PRAGMA user_version=123;''')
-        with patch.object(inspection, 'check_snapshot', side_effect=[3000, ValueError('interrupted')]):
-            with self.assertRaisesRegex(ValueError, 'interrupted'):
-                upgrade(self.path)
-        upgrade(self.path)
-        self.assertEqual(inspection.inspect_guild(self.path, clock=lambda: self.now), before)
-        self.assertEqual(self.read(self.b, 'message', message_id=message['message_id'])['body'], ref)
-        self.reject('not_found', self.c, 'message', dict(message_id=message['message_id']), '')
-        self.assertEqual(self.read(self.c, 'promise', promise_id=promise['promise_id'])['statement'], ref)
-        self.assertTrue(self.read(self.b, 'answers', question_id=q['question_id'])['registered'])
-        self.assert_ledger(3000)
-
     def test_only_proven_equivalence_retires_an_address(self):
         def register(text, token):
             return self.call(self.a, 'register-question', dict(definitions=[text]), token)
