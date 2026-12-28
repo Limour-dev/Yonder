@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals, references
+from . import correspondence, mailbox, originals, references, spaces
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, roster)
@@ -56,6 +56,8 @@ def history(db, actor, action, data, now, page):
                 raise Problem('not_found', 'check the message ID in this conversation', 404)
             return scope | {'room': None, 'items': [], 'next_before': None}
     elif 'room_id' not in data and (mid := data.get('message_id')):
+        if item := spaces.message(db, actor, data):
+            return item
         room_id = message_room(db, actor, mid)
     if action == 'message':
         if room_id != PUBLIC_ROOM:

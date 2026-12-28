@@ -86,9 +86,9 @@ OPERATIONS = {
     'edit-clause': write(clauses, c.Amend, c.ClauseReceipt, 'Edit your form; signed text and copies stay unchanged.'),
     'delete-clause': write(clauses, c.Edition, c.ClauseReceipt, 'Retire your form without revoking signatures.'),
     'fill-clause': read(clauses, c.Fill, c.Rendering, 'Fill any subset of blanks. Preview the statement and any backing separately. Copy both to specialize. Signing a backing form requires back-promise with all terms explicit.'),
-    'make-promise': write(promises, c.Declare, c.PromiseReceipt, 'Witness your exact statement. Optional issue or promise subject; omit space_id for public. No financial effect.'),
+    'make-promise': write(promises, c.Declare, c.PromiseReceipt, 'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.'),
     'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
-                     'List hall or space declarations. For your signatures across all current boards, use personal=issued with include_spaces=true. '
+                     'List declarations on the subject’s board, or the hall by default. All supplied scopes must agree. For your signatures across all current boards, use personal=issued with include_spaces=true. '
                      'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
                      'Set outstanding=true to omit completed declarations.'),
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
@@ -145,7 +145,7 @@ OPERATIONS = {
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
     'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True),
-    'message': read(social, q.Message, r.MessageResult, 'Choose at most one conversation scope in addition to message_id.', download=True),
+    'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space discussion since joining. An optional conversation scope restricts the read.', download=True),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),

@@ -43,6 +43,26 @@ class Commons(GuildTest):
             self.reject('invalid_fields', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
         self.assert_ledger(2000)
 
+    def test_subject_sets_board_without_changing_the_signed_request(self):
+        space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
+        issue = self.call(self.a, 'post-issue', dict(space_id=space, title='index', body='draft'), 'private')['issue_id']
+        args = dict(issue_id=issue, statement='review')
+        signed = self.call(self.a, 'make-promise', args)
+        self.assertEqual(self.call(self.a, 'make-promise', args), signed)
+        item, = self.read(self.a, 'promises', issue_id=issue)['items']
+        self.assertEqual(item['space_id'], space)
+        about = dict(subject_promise_id=signed['promise_id'])
+        reply = self.call(self.a, 'make-promise', dict(about, statement='check'), 'reply')['promise_id']
+        self.call(self.a, 'attach-promise', dict(issue_id=issue, promise_id=reply))
+        both, = self.read(self.a, 'promises', issue_id=issue, **about)['items']
+        self.assertEqual(both['promise_id'], reply)
+        self.reject('not_found', self.a, 'promises', self.notice | about, '')
+        self.reject('not_found', self.a, 'make-promise', dict(self.notice, space_id=space, statement='wrong'), 'wrong')
+        self.reject('not_found', self.b, 'promises', about, '')
+        self.reject('not_found', self.b, 'make-promise', args)
+        self.assertFalse(self.read(self.a, 'promises')['items'])
+        self.assert_ledger(2000)
+
     def test_waking_queue_follows_current_membership_even_across_pages(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
         secret = self.call(self.a, 'make-promise', dict(statement='studio', space_id=space))

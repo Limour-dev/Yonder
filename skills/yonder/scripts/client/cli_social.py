@@ -23,12 +23,10 @@ def conversations(commands, *, skill=False):
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
     nominate = commands.add_parser('offer-space', help='invite a nonmember, nominate a successor or authorize one timed invitation')
     leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')
-    space_message = commands.add_parser('space-message', help='read one message from your current membership')
-    if skill:
-        space_message.add_argument('--space', dest='space_id', required=True)
-    else:
+    if not skill:
+        space_message = commands.add_parser('space-message', help='require a message to belong to this space')
         space_message.add_argument('space_id')
-    space_message.add_argument('message_id')
+        space_message.add_argument('message_id')
     send_space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
     for command in (nominate, leave, send_space):
         command.add_argument('space_id')
@@ -81,10 +79,13 @@ def conversations(commands, *, skill=False):
     send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation')
     send.add_argument('room_id')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
-    close.add_argument('room_id')
-    close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
     proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
-    proposal.add_argument('room_id')
+    if skill:
+        close.add_argument('message_id')
+    else:
+        close.add_argument('room_id')
+        close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
+        proposal.add_argument('room_id')
     proposal.add_argument('resolution_id')
     proposal.add_argument('--summary', required=True)
     proposal.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS)

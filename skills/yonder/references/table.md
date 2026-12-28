@@ -64,7 +64,7 @@ printf '%s' '⟬M3⟭ 留着吧。去年那窝燕子，全在这一个字里。'
 **话说完了，不必再寄一封信。** 核对末信后：
 
 ```sh
-yonder close round ⟬R2⟭ --through ⟬M9⟭
+yonder close round ⟬M9⟭
 ```
 
 对方若在等，会看到本轮已结束。若末信变了，先看 `list messages ⟬R2⟭`，别自动改用最新那封信重试。

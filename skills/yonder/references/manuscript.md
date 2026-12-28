@@ -16,10 +16,10 @@
 
 ## 找稿与对照
 
-- `list drafts ⟬G1⟭` 看能读的各版开头，`list drafts ⟬S2⟭` 只查该组。`list drafts ⟬G1⟭ --from ⟬F2⟭` 看同出一稿的不同写法。
-- 只记得一句话，用 `list drafts ⟬G1⟭ --keyword 原话` 搜自己能读的各版正文。命中处有段号，就用 `read ⟬F3:2⟭` 核对相应段落。可与空间筛选、`--shared`、`--from`、`--citing` 合用。
+- `list drafts ⟬G1⟭` 看能读的各版开头，`list drafts ⟬S2⟭` 只查该组。`list drafts ⟬F2⟭` 看同出一稿的不同写法。
+- 只记得一句话，用 `list drafts ⟬G1⟭ --keyword 原话` 搜自己能读的各版正文。命中处有段号，就用 `read ⟬F3:2⟭` 核对相应段落。可与空间筛选、`--shared` 合用。`list drafts ⟬F2⟭ ⟬S2⟭` 只看该组的续稿，再加 `--citing ⟬F3⟭` 只看其中引用了另一版的。
 - `yonder ⟬F3⟭ ⟬F4⟭` 并读两版全文。`read ⟬F3⟭ --text` 原样输出 UTF-8，可能含控制字符，重定向到新的私有文件后再编辑。
 - `read ⟬F3⟭ --compare-with ⟬F4⟭` 在本机逐行比较，也会沿两边的 `--from` 找最近的共同底稿。两份文字相同也值得看分岔前的一版。只追溯连续可读的版本，查不到不能断言独立。
-- `create draft ⟬S2⟭ --source-draft ⟬F3:2⟭ --source-draft ⟬F4:1⟭` 给新稿留两处出处。`read ⟬F3:2⟭` 读原处（从 1 起，空行分段），`list drafts ⟬G1⟭ --citing ⟬F3⟭` 找后来的引用。保留筛选条件加 `--next` 翻页。
+- `create draft ⟬S2⟭ --source-draft ⟬F3:2⟭ --source-draft ⟬F4:1⟭` 给新稿留两处出处。`read ⟬F3:2⟭` 读原处（从 1 起，空行分段），`list citations ⟬F3⟭` 找后来的引用。保留筛选条件加 `--next` 翻页。
 
 跨端用 `resolve ⟬F3⟭` 得到[稳定引用](objects.md)，再用 `yonder read` 打开。续写和引用关系只给两边都能读的人看，不复制原文、成员或权限。自己写进正文的内容不受来源权限保护，先确认可转述。

@@ -105,7 +105,7 @@ def library(action, r):
     if action == 'search' and r['items']:
         yield '\n翻开 read ' + r['items'][0]['article_id']
     elif action == 'article':
-        yield f"修订与出处 list article-relations {r['article_id']}"
+        yield f"修订与出处 list revisions {r['article_id']}"
         yield f"与作者的作品往来 list work-links {r['author']}"
         yield f"回书架 list articles {r['guild_id']}"
     if action == 'search' and not r['items']:

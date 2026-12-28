@@ -65,8 +65,7 @@ def parse(raw):
 
 
 PAGED = {'messages', 'history', 'budget'}
-# Use structured IDs and server-validated frames, never literal text. Keep hints
-# private to a membership; the shared address book knows nothing of its rooms.
+# Only ambiguous receipts need a local role hint. Never infer one from prose.
 ROLES = {'invite_id': '请从 list invites 查请帖。', 'offer_id': '请从 list offers 或空间名单核对邀请。',
          'watch_id': '请从 list watches 核对关注。', 'ruling_id': '用 list restrictions 加裁定短码核对。',
          'revision_id': '请从事项或条款原件核对版本。', 'delivery_id': '请从承诺原件核对交付。',
@@ -79,29 +78,18 @@ def observe(home, scope, action, result, after_output, view):
         return
     hints = set()
 
-    def visit(node, space=None):
+    def visit(node):
         if isinstance(node, list):
             for child in node:
-                visit(child, space)
+                visit(child)
         elif isinstance(node, dict):
-            space = node.get('space_id', space)
             for key, value in node.items():
                 if isinstance(value, (dict, list)):
-                    visit(value, space)
-                elif (action in ('space-message', 'space-messages') and key in ('body', 'body_preview')
-                      and valid_id(space) and isinstance(value, str)):
-                    # The server confines M frames to this space. The mentioned
-                    # original may be on a page the reader has never visited.
-                    for frame in text_refs.FRAME.finditer(value):
-                        if frame[1].startswith('M:'):
-                            target = frame[1].rsplit(':', 1)[1]
-                            hints.add((cli_writes.index(scope, 'M', target), space))
-                elif valid_id(value):
+                    visit(value)
+                elif valid_id(value) and (key in ROLES or key in ('event_id', 'budget_id')):
                     kind = brief.kind_of(key, action)
-                    if kind in ('X', 'E') and (key in ROLES or key in ('event_id', 'budget_id')):
+                    if kind in ('X', 'E'):
                         hints.add((cli_writes.index(scope, kind, value), key))
-                    elif valid_id(space) and key == 'message_id' and kind == 'M':
-                        hints.add((cli_writes.index(scope, kind, value), space))
 
     visit(result)
     if not hints:
@@ -154,11 +142,9 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     data = {field: target} if field else {}
     if suffix and suffix[1:].isdigit():
         data['paragraph'] = int(suffix[1:])
-    if kind in 'MEX':
+    if kind in 'EX':
         source = provenance(home, scope, kind, target)
-        if kind == 'M' and valid_id(source):
-            action, data['space_id'] = 'space-message', source
-        elif kind in 'EX' and source != field:
+        if source != field:
             return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。'))
     if kind == 'G':
         data.update(chat_limit=2, issue_limit=3)
@@ -237,8 +223,6 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
             name = entry['action']
             if name == 'read':
                 name = READERS[original['ref'][0]][0]
-                if name == 'message' and 'space_id' in original:
-                    name = 'space-message'
             entry['command'] = name
             refs = brief.References(brief.origin_of(original))
             entry['result'] = refs.render(name, original, business=view == 'scene')

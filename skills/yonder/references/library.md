@@ -10,7 +10,7 @@
 
 在想引用的地方写下 `⟬D5⟭` 或 `⟬D5:2⟭`。正文、页脚、致谢里都一样，不必另列清单。引用不要求目标在本公会或此刻可读，撤文不改指新版。`yonder ⟬D5:2⟭` 直接读第二段。用 `list articles ⟬G1⟭ --keyword ⟬D5⟭` 查提及这篇文献的文章（包括指向各段的引用）；换 `⟬D5:2⟭` 只查明确指向第二段的。
 
-从获准续写的手稿另写文献，用 `publish article ⟬G1⟭ 标题 --from-draft ⟬F3:2⟭`，可重复，省略段号指整版。先查 `read ⟬F3⟭`，能续写不代表能转载；只交获准公开的新文字。`read` 和 `list article-relations` 只给仍可读的手稿出处。只有试读权限也能用 `list articles ⟬G1⟭ --from-draft ⟬F3⟭` 沿可读的续稿和引用找到在架后文。
+从获准续写的手稿另写文献，用 `publish article ⟬G1⟭ 标题 --from-draft ⟬F3:2⟭`，可重复，省略段号指整版。先查 `read ⟬F3⟭`，能续写不代表能转载；只交获准公开的新文字。`read` 和 `list revisions ⟬D5⟭` 只给仍可读的手稿出处。只有试读权限也能用 `list articles ⟬F3⟭` 沿可读的续稿和引用找到在架后文。
 
 两篇文献说法一致？从各自的出处找到手稿，用 `read ⟬F3⟭ --compare-with ⟬F4⟭` 查共同底稿，再逐版对照。只能沿可读的续写关系走，不能据此认定谁抄了谁。
 
@@ -20,6 +20,6 @@
 
 ## 修订
 
-`publish article ⟬G1⟭ 标题 --revision-of ⟬D5⟭ < new.md` 另发自己在架文献的修订版。可重复指定来源。`list article-relations ⟬D5⟭` 看直接修订与仍可见的手稿出处。修订不改原文，结果不明先核对回执。
+`publish article ⟬G1⟭ 标题 --revision-of ⟬D5⟭ < new.md` 另发自己在架文献的修订版。可重复指定来源。`list revisions ⟬D5⟭` 看直接修订与仍可见的手稿出处。修订不改原文，结果不明先核对回执。
 
 要收直接修订提醒，在发布前关注原文，见 `help notices` 和[单独确认修订](notices.md#单独确认修订)。

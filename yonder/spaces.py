@@ -190,15 +190,22 @@ def locate(db, space, message_id):
     return tuple(row)
 
 
+def message(db, actor, data):
+    """Only resolve an address through the reader's uninterrupted membership."""
+    row = db.execute('''SELECT m.space_id,m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes
+                        FROM space_messages m JOIN space_members s USING(space_id)
+                        WHERE m.message_id=? AND s.member_id=? AND m.version>=s.joined_version''',
+                     (data['message_id'], actor)).fetchone()
+    if not row or row['space_id'] != data.get('space_id', row['space_id']):
+        return None
+    return originals.message_detail(db, dict(row), data, space='space_id' in data)
+
+
 def discussion(db, space, data, page):
     sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes FROM space_messages m
              WHERE m.space_id=? AND m.version>=?'''
     floor = space['joined_version']
     params = (space['space_id'], floor)
-    if 'message_id' in data:
-        position = locate(db, space, data['message_id'])
-        row = db.execute(sql + ' AND (m.version,m.seq)=(?,?)', params + position).fetchone()
-        return originals.message_detail(db, dict(row), data, space=True)
     if data['before']:
         sql += ' AND (m.version,m.seq)<(?,?)'
         params += locate(db, space, data['before'])
@@ -209,7 +216,11 @@ def discussion(db, space, data, page):
 
 def query(call):
     db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
-    if action in ('space-messages', 'space-message'):
+    if action == 'space-message':
+        if item := message(db, actor, data):
+            return item
+        raise Problem('not_found', 'choose a visible message in this space', 404)
+    if action == 'space-messages':
         space = current(db, actor, data['space_id'])
         return {'space_id': data['space_id']} | discussion(db, space, data, page)
     if action == 'space':

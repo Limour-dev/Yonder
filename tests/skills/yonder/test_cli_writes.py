@@ -326,7 +326,9 @@ class Writes(SkillCase):
         # A different reader has only the original draft, not the continuation or article.
         start = self.cli('C', '--brief', 'draft', first)['draft_id']
         guild = self.cli('C', 'guilds')['guilds'][0]
-        self.assertIn(f'list articles {guild} --from-draft {start}', self.skill('C', start))
+        self.assertIn(f'list articles {start}', self.skill('C', start))
+        self.assertIn('Lin', self.skill('C', 'list', 'drafts', start))
+        self.assertIn('Roster watch', self.skill('C', 'list', 'articles', start))
         book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
         self.assertIn(f"read {book['article_id'][:-1]}:2⟭", self.skill('C', 'list', 'articles', guild, '--keyword', 'watch'))
         self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
@@ -345,8 +347,7 @@ class Writes(SkillCase):
         self.stop()
         self.start(self.guild, '--resume-timers')
         reader = self.cli('A', '--brief', 'draft', source)['draft_id']
-        guild = self.cli('A', 'guilds')['guilds'][0]
-        self.assertIn(f'list articles {guild} --from-draft {reader}', self.skill('A', reader))
+        self.assertIn(f'list articles {reader}', self.skill('A', reader))
         work, = self.cli('A', '--brief', 'search', '--from-draft', reader)['items']
         self.assertEqual(work['title'], 'The empty line')
         ref = work['article_id']
@@ -362,22 +363,21 @@ class Writes(SkillCase):
         self.assertIn('read ⟬D', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
-        self.assertNotIn('手稿出处', self.skill('B', 'list', 'article-relations', ref))
+        self.assertNotIn('手稿出处', self.skill('B', 'list', 'revisions', ref))
         self.assertNotIn(code, self.skill('B', 'list', 'work-links', self.a))
 
     def test_formal_declarations_from_a_second_reader(self):
-        book = self.cli('A', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
-        log = self.cli('B', 'publish-article', 'Log', body=b'second log')['article_id']
-        code = self.cli('B', '--brief', 'article', book)['article_id']
+        book = self.cli('A', '--brief', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
+        log = self.cli('B', '--brief', 'publish-article', 'Log', body=b'second log')['article_id']
         receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading',
-                             '--revision-of', log, body=f'compare {code}'.encode())
+                             '--revision-of', log, body=f'compare {book}'.encode())
         self.assertIn('修订', receipt)
-        self.assertNotIn('A new reading', self.skill('A', 'list', 'article-relations', book))
+        self.assertNotIn('A new reading', self.skill('A', 'list', 'revisions', book))
         guide, = self.cli('A', 'search', 'A new reading')['items']
         read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
         self.assertIn('Log', read)
         self.assertIn('compare ⟬D', read)
-        self.assertIn('A new reading', self.skill('A', 'list', 'article-relations', log))
+        self.assertIn('A new reading', self.skill('A', 'list', 'revisions', log))
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
@@ -444,6 +444,7 @@ class Writes(SkillCase):
         self.start(self.guild, '--resume-timers')
         backlinks = self.cli('B', '--brief', 'drafts', '--citing', left)['items']
         self.assertEqual([row['draft_id'] for row in backlinks], [essay])
+        self.assertIn(essay, self.skill('B', 'list', 'citations', left_code))
         links = self.cli('B', 'draft', essay)['citations']
         self.assertEqual(links, [dict(draft_id=right, paragraph=1), dict(draft_id=left, paragraph=2)])
         text = self.client_command('--home', self.root / 'B', '--port', self.port, 'draft', left, '--paragraph', '2', '--text')

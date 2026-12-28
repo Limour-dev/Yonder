@@ -68,6 +68,7 @@ PORTS = {
                      'spaces': 'current locate'},
     'polls': {'rooms': 'membership'},
     'notices': {'spaces': 'current'},
+    'social': {'spaces': 'message'},
     'pledges': {'income': 'check_surplus'},
     'transitions': {'names': 'due expire'},
     'audit': {'moderation': 'DUTIES', 'income': 'status'},

@@ -31,6 +31,16 @@ class PromiseReplay:
                 for key in ('subject_issue_id', 'subject_promise_id', 'space_id'):
                     if row[key] is not None:
                         request['issue_id' if key == 'subject_issue_id' else key] = row[key]
+                if row['subject_issue_id'] is not None:
+                    issue = book.db.execute('SELECT space_id FROM issues WHERE issue_id=?', (row['subject_issue_id'],)).fetchone()
+                    require(issue and issue[0] == row['space_id'], 'issue audience')
+                elif row['subject_promise_id'] is not None:
+                    subject = book.db.execute('SELECT space_id FROM promises WHERE promise_id=?', (row['subject_promise_id'],)).fetchone()
+                    require(subject and subject[0] == row['space_id'], 'promise audience')
+                if request.pop('inherited_space', False):
+                    require('space_id' in request and ('issue_id' in request or 'subject_promise_id' in request),
+                            'inherited audience')
+                    del request['space_id']
                 self.work[obj] = row['space_id'], None
             else:
                 book.restrictions.check_trade(actor, at)

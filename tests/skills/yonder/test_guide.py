@@ -61,7 +61,7 @@ class Guide(unittest.TestCase):
         for command, operation in {
             'send ⟬U1⟭': 'dm', 'send ⟬R2⟭': 'send', 'send ⟬G1⟭ --public': 'chat', 'send ⟬S1⟭': 'send-space',
             'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'say ⟬M1⟭': None,
-            'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬R2⟭ --through ⟬M3⟭': 'resolve-chat',
+            'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬M3⟭': 'resolve-chat',
             'list polls ⟬G1⟭ --pending': 'my-polls', 'list polls ⟬S1⟭': 'space-polls',
             'list polls ⟬R2⟭': 'polls', 'list messages ⟬S1⟭': 'space-messages',
             'list messages ⟬R2⟭ --keyword --literal-text': None,
@@ -88,13 +88,17 @@ class Guide(unittest.TestCase):
                               '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
                               '⟬R9⟭': ('wait', 'list messages', 'send'),
                               '⟬I9⟭': ('read', 'list promises'),
-                              '⟬D9⟭': ('list article-relations', 'watch')}.items():
+                              '⟬F9⟭': ('list drafts', 'list citations', 'list articles'),
+                              '⟬D9⟭': ('list revisions', 'watch')}.items():
             page = self.guide.visit(code)
             for action in actions:
                 command = f'{action} {code}'
                 self.assertIn('  yonder ' + command, page.splitlines())
                 self.guide.parse_args(command.split())
         self.assertIn('yonder wait ⟬G9⟭ --public', self.guide.visit('⟬G9⟭'))
+        self.assertIn("sign '自己的声明' ⟬I9⟭", self.guide.visit('⟬I9⟭'))
+        self.assertIn('create draft ⟬S2⟭ --from ⟬F9⟭', self.guide.visit('⟬F9⟭'))
+        self.assertIn('close round ⟬M9⟭', self.guide.visit('⟬M9⟭'))
         self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
         self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
         self.assertIn('help table', self.guide.find('messages'))
@@ -151,13 +155,15 @@ class Guide(unittest.TestCase):
     def test_typed_references(self):
         args = self.guide.parse_args('send ⟬R2⟭ --ack ⟬M5⟭'.split())
         self.assertEqual((args.room_id, args.message_ids), ('⟬R2⟭', ['⟬M5⟭']))
-        args = self.guide.parse_args('sign ⟬I4⟭ ⟬V6⟭ ⟬S2⟭'.split())
-        self.assertEqual((args.statement, args.subject_promise_id, args.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
+        args = self.guide.parse_args('sign ⟬I4⟭ ⟬V6⟭'.split())
+        self.assertEqual((args.statement, args.subject_promise_id), ('⟬I4⟭', '⟬V6⟭'))
         self.assertFalse(hasattr(args, 'issue_id'))
-        query = self.guide.parse_args('list promises ⟬V6⟭ ⟬I4⟭ ⟬S2⟭ --next'.split())
-        self.assertEqual((query.issue_id, query.subject_promise_id, query.space_id), ('⟬I4⟭', '⟬V6⟭', '⟬S2⟭'))
+        query = self.guide.parse_args('list promises ⟬V6⟭ ⟬I4⟭ --next'.split())
+        self.assertEqual((query.issue_id, query.subject_promise_id), ('⟬I4⟭', '⟬V6⟭'))
         self.assertTrue(query.continue_page)
         for command in ('sign review ⟬I4⟭ ⟬V6⟭', 'sign review ⟬S2⟭ ⟬S3⟭',
+                        'sign review ⟬S2⟭ ⟬I4⟭', 'list promises ⟬G1⟭ ⟬V6⟭', 'list drafts ⟬G1⟭ ⟬F3⟭',
+                        'list drafts ⟬F3⟭ ⟬F4⟭', 'list citations ⟬G1⟭', 'close round ⟬R2⟭ --through ⟬M3⟭',
                         'list promises ⟬D5⟭', 'list promises ⟬I0⟭', 'list history ⟬E13⟭ --payments',
                         'send', 'send ⟬U1⟭ --public', 'send ⟬M3⟭ ⟬M4⟭', 'send ⟬R2⟭ --lines 2',
                         'read ⟬M3⟭ --room ⟬R2⟭ --answers-to-mine ⟬M1⟭'):

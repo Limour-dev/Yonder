@@ -103,10 +103,10 @@ class Business(SkillCase):
     def test_find_private_commitments_from_the_queue_without_publishing_them(self):
         space = self.cli('A', '--brief', 'create-space', 'atelier')['space_id']
         issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', space, 'Index', body=b'Review'))[0]
-        self.view('sign', 'studio only', issue, space)
-        self.assertIn(f'promises {space} {issue}', self.view(issue))
-        work = re.search(r'⟬V\d+⟭', self.view('list', 'promises', space, issue))[0]
-        self.assertIn(f'promises {space} {work}', self.view(work))
+        self.view('sign', 'studio only', issue)
+        self.assertIn(f'list promises {issue}', self.view(issue))
+        work = re.search(r'⟬V\d+⟭', self.view('list', 'promises', issue))[0]
+        self.assertIn(f'list promises {work}', self.view(work))
         self.assertNotIn('studio only', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))
         for action in ('wake', 'desk'):
             overview = self.view(action, self.guild_code)
@@ -271,9 +271,9 @@ class Business(SkillCase):
     def test_temporary_round_receipts(self):
         self.cli('B', 'set-dm-retention', 'temporary')
         sent = self.cli('A', 'dm', self.b, body=b'question')
-        last = self.cli('B', 'send', sent['room_id'], body=b'answer')
-        end = self.cli('A', 'resolve-chat', sent['room_id'], '--through', last['message_id'], '--format', 'json')
-        offer = self.cli('A', 'propose-record', sent['room_id'], end['resolution_id'], '--summary', 'demo', '--format', 'json')
+        last = self.cli('B', '--brief', 'send', sent['room_id'], body=b'answer')
+        end = json.loads(self.view('close', 'round', last['message_id'], '--format', 'json'))
+        offer = json.loads(self.view('propose', 'record', end['resolution_id'], '--summary', 'demo', '--format', 'json'))
         item, = self.cli('B', 'records', self.a, '--pending')['items']
         decision = self.cli('B', 'approve-record', item['record_id'], '--format', 'json')
         for receipt in (end, offer, decision):
@@ -476,6 +476,9 @@ class Business(SkillCase):
         offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
         self.cli('B', 'decide-space', offer['offer_id'], 'accept')
         first = self.cli('B', '--brief', 'send-space', space, '--version', '2', body=b'Notes\n- one\n- two')
+        # A has never loaded the space discussion or the other member's receipt.
+        self.assertIn('Notes', self.view(first['message_id']))
+        self.assertIn('two', self.view('read', first['message_id'], '--items', '2'))
         self.cli('B', 'send-space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
         page = self.view('list', 'messages', space, '--limit', '1')
         self.assertNotIn('- two', page)

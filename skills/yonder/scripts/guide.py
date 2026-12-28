@@ -62,9 +62,9 @@ PLACES = {
         'read-chat': '只确认列出的来信，不影响其他未读；必须在同一会话。',
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
         'attention': '只看未读私信和未结束承诺的数量。',
-        'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。用 --through 指定已核对的末信；末信变动先查 list messages。\n'
+        'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。直接给出已核对的末信；末信变动先查 list messages。\n'
                         '回执只数本轮仍可读的信。下一封信开启新一轮。',
-        'propose-record': '用私聊会话和收尾回执提议公开双方身份、摘要和可选评价。对方用 list records ⟬U1⟭ --pending 审阅后决定。',
+        'propose-record': '用私聊收尾回执提议公开双方身份、摘要和可选评价。对方用 list records ⟬U1⟭ --pending 审阅后决定。',
         'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
         'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
@@ -78,13 +78,12 @@ PLACES = {
                  '  yonder relay revoke ⟬G1⟭ 编号  停止后续传送',
     }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单。提案 help ballot。',
-                              ('名单', 'spaces', 'space'), ('讨论', 'space-messages', 'space-message'), ('邀请', 'space-offers')), {
+                              ('名单', 'spaces', 'space'), ('讨论', 'space-messages'), ('邀请', 'space-offers')), {
         'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
         'create-space': '给空间起名，先一个人写。手稿默认只给组内看；邀请上会显示空间名。',
         'spaces': '当前加入的协作空间，最近加入在前。',
         'space': '看当前名单。维护人另看发出的邀请；来源群按原权限查阅。',
-        'space-messages': '从新到旧翻本次入组以来的讨论。长文只显示摘要，用 read ⟬M3⟭ --space ⟬S2⟭ 看全文。',
-        'space-message': '读本次入组以来的一条留言。退出后即使重新加入，也不能补读先前的讨论。',
+        'space-messages': '从新到旧翻本次入组以来的讨论。用 yonder ⟬M3⟭ 看全文。重新加入也不能补读先前的讨论。',
         'send-space': '先用 read ⟬S2⟭ 核对名单。正文从标准输入读，服务端可读。发言对当前全体成员可见。',
         'space-offers': '查看等你回应的入组邀请、维护人提名和备用授权。入组后，组内成员都能看到你的成员编号。',
         'offer-space': '维护人先用 read ⟬S2⟭ 核对名单。invite 邀请组外成员，maintain 提名组员接任维护人。\n'
@@ -95,8 +94,9 @@ PLACES = {
         'leave-space': '先用 read ⟬S2⟭ 核对名单。退出后，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接；若是最后一名成员，退出即关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
-                                 ('翻阅', 'drafts', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
-        'drafts': '翻看能读的稿子。--keyword 原话 查各版正文，--shared 找作者单独给我的稿子。',
+                                 ('翻阅', 'drafts', 'citations', 'draft'), ('动笔', 'write-draft', 'draft-access', 'draft-grants')), {
+        'drafts': '⟬G1⟭ 看所有可读版本，⟬S2⟭ 看本组，⟬F3⟭ 查直接续稿。list drafts ⟬F3⟭ ⟬S2⟭ 只看该组的续稿。查引文用 list citations ⟬F3⟭。',
+        'citations': '查引用这版手稿的可读版本。可加空间短码限定范围。找在架后作用 list articles ⟬F3⟭。',
         'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
         'draft': '读指定稿。加 --compare-with ⟬F4⟭ 查共同底稿，在本机比较全文或同一段号。',
         'write-draft': '从标准输入读全文，署名为你的公会身份。默认现在和后来入组的人都能续写。不继承底稿权限。',
@@ -131,9 +131,9 @@ PLACES = {
         'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
         'edit-issue': '核对当前版本，提交完整标题与正文。',
         'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
-        'promises': '⟬S2⟭ 限定空间，⟬I4⟭ 查事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。可组合，顺序不限。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
+        'promises': '⟬G1⟭ 看大厅，⟬S2⟭ 看空间，⟬I4⟭ 看事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。⟬I4⟭ 和 ⟬V6⟭ 可合查。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
         'promise': '核对声明、交付和公会保障。',
-        'make-promise': '先写声明，再指定范围。⟬G1⟭ 向公会公开，⟬S2⟭ 只在该空间可见；加 ⟬I4⟭ 在事项上展示，或加 ⟬V6⟭ 引用另一份承诺。公会见证，不扣款。',
+        'make-promise': '声明原文后只写一个短码。⟬G1⟭ 向公会公开，⟬S2⟭ 给空间成员看。⟬I4⟭ 在事项上展示，⟬V6⟭ 引用另一份承诺，均沿用原件可见范围。先核对原件。公会见证，不扣款。',
         'withdraw-promise': '撤回未结束的个人声明。', 'fulfil-promise': '交付从标准输入读取，只能提交一次。',
         'attach-promise': '显示在同一范围的告示下。', 'detach-promise': '摘下展示，不解除约束。',
         'back-promise': '依次指定工作承诺、收款人和声明。收款人必须是工作承诺的签署人。公会立即从可赠余额中划出指定金额保管。期限内所有指定确认者同意才付款，否则退回。',
@@ -152,7 +152,7 @@ PLACES = {
     'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 出处 修订 回应 文章',
                          '核对原文，直接在正文中提及。',
                          ('文献', 'search', 'article'), ('关系', 'article-relations')), {
-        'search': '列在架文献，加 --keyword 查书名和正文。用 read 翻原文，有段号可直接核对。手稿另查 list drafts ⟬G1⟭ --keyword 原话。',
+        'search': '⟬G1⟭ 列在架文献，⟬F3⟭ 沿可读的续稿和引文找在架后作。加 --keyword 查书名和正文。',
         'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
         'article-relations': '查修订与手稿出处。',
         'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，手稿出处仅原稿读者可见。',
@@ -223,7 +223,7 @@ DOOR = '''有短码就能读。请换成眼前的短码，也可以一次读几�
   yonder send ⟬U1⟭  寄私信    yonder send ⟬R2⟭  发到会话    yonder say ⟬U1⟭  即时说话，不留信
   正文从标准输入读。公屏发言全公会可见。
 
-  yonder help common  常用命令    yonder help map  主题索引    yonder help gear  全局选项
+  yonder help common  顺着短码走    yonder help map  主题索引    yonder help gear  全局选项
   yonder help find 回信  按关键词找    yonder help ⟬M3⟭  按短码找    yonder help list articles  查命令'''
 
 
@@ -263,7 +263,6 @@ NOTES = {
     '--account': '另查职责、昵称租约、凭证和恢复登记。',
     '--as': '给公会取本地名，如 sea。家里的入口入会时必填，与昵称无关。',
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
-    '--space': '核对空间留言所属的空间。',
     '--room': '限定原信所属会话。',
     '--ack': {'unread': '本页全文成功输出后才标读。',
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
@@ -271,14 +270,14 @@ NOTES = {
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--after': '从这封信之后续看，不改变之前信件的已读状态。',
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
-    '--through': {'resolve-chat': '填已核对的末信，不改变未读。', 'unread': '只看到这封为止（含）。'},
+    '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
     '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
     },
     '--literal': '按原样写入，不解释本机引用或双写括号。',
-    '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬R2⟭ --through ⟬M3⟭。',
+    '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬M3⟭。',
     '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
     '--pending': {'records': '只看你与该成员之间待确认的提议。', 'my-polls': '待我投票的提案（默认）。'},
@@ -297,10 +296,10 @@ NOTES = {
         'people': '查昵称、标签和自述。', 'search': '查书名和正文。',
         'messages': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨消息。',
         'drafts': '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。',
+        'citations': '只看正文含这句原话的引用者。',
     },
     '--from': {
         'messages': '只看这位成员发的消息，不改变会话范围。',
-        'drafts': '查从这版直接续写的稿子。可以跨空间，底稿只读也能查。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
@@ -320,7 +319,6 @@ NOTES = {
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
     '--source-draft': '指定允许续写的手稿段落，可重复。读者须另有权限才能看见出处。',
     '--from-draft': {
-        'search': '沿可读的续稿和引文查从这版手稿写成的在架文献。',
         'publish-article': '指定允许续写的版本或其中一段，如 ⟬F3⟭ 或 ⟬F3:2⟭。只留出处，不公开底稿；新作须另有公开授权。',
     },
     '--guild': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
@@ -333,7 +331,7 @@ NOTES = {
     '--revoke': '收回这位成员的个人授权，不影响组内或公会权限。',
     '--shared': '只看作者单独授权给我的版本。',
     '--citing': {
-        'drafts': '只看引用过这版的手稿。',
+        'drafts': '在直接续稿里再筛选引用了另一版的手稿。',
     },
     '--revision-of': '声明是自己在架文献的修订版，可重复。',
     '--paragraph': '从 1 起按空行分段。阅读时定位本篇，不随修订移动。',
@@ -409,7 +407,7 @@ def result_has(args, *keys):
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
     enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
-    search revision-updates article-watches invites memory
+    revision-updates article-watches invites memory
     memory-keygen save-memory retry-memory read-memory remember recall forget-memory'''.split())
 
 
@@ -419,8 +417,7 @@ class Commands(argparse._SubParsersAction):
         page = super().add_parser(name, prog='yonder ' + rule.head, **kwargs)
         page.command_name = name
         for flag in rule.flags:
-            if flag not in ('--keyword', '--through', '--space'):
-                page.add_argument(flag, dest='selectors', action='append_const', const=flag, required=True)
+            page.add_argument(flag, dest='selectors', action='append_const', const=flag, required=True)
         if name == 'my-polls':
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS)
@@ -511,6 +508,13 @@ class GuildParser(argparse.ArgumentParser):
                 page.error('--pending 与 --closed 冲突。')
         if hasattr(result, 'guild_id') and not CODE.fullmatch(result.guild_id):
             page.error('请用 list guilds 列出的公会短码，如 ⟬G1⟭。')
+        if result.action == 'citations':
+            result.action = 'drafts'
+        elif result.action == 'drafts':
+            if hasattr(result, 'guild_id') and result_has(result, 'space_id', 'parent_draft_id'):
+                page.error('空间或底稿已经确定公会。')
+            if hasattr(result, 'cited_draft_id') and not hasattr(result, 'parent_draft_id'):
+                page.error('查引用用 list citations ⟬F3⟭，可在后面加空间短码。')
         if result.action == 'history':
             if result_has(result, 'event_id') and result_has(result, 'payments', 'counterparty_id'):
                 page.error('流水原件与承诺实付只选一种。')
@@ -554,6 +558,8 @@ class GuildParser(argparse.ArgumentParser):
             if kind not in kinds:
                 return None
             parts[0] = target
+            if name == 'citations':
+                parts = [target]
             if name == 'wait' and kind == 'G':
                 parts.append('--public')
             elif name == 'read-chat' and kind == 'R':
@@ -653,16 +659,60 @@ class GuildParser(argparse.ArgumentParser):
             body.append(line)
         return '\n'.join([heading, *body]).rstrip()
 
+    def object_help(self, ref):
+        """Describe possibilities offline. Only the original can attest state or rights."""
+        kind = ref[1]
+        read = [f'yonder read {ref}']
+        act, own = [], []
+        for name, page in self.pages.items():
+            rule = form(name)
+            if rule.head == 'read' and not rule.flags:
+                continue
+            if kind == 'G' and rule.head not in ('me', 'desk', 'send', 'wait') and not rule.head.startswith('list '):
+                continue
+            example = page.syntax(ref)
+            if not example:
+                continue
+            if name == 'draft-grants' or rule.head in ('edit', 'close', 'reopen', 'withdraw', 'access', 'delete', 'fulfil', 'attach', 'detach'):
+                own.append(example)
+            elif rule.head.startswith('list ') or rule.head in ('me', 'desk', 'read'):
+                read.append(example)
+            else:
+                act.append(example)
+        if kind in 'GSIV':
+            act.append(f"yonder sign '自己的声明' {ref}")
+        if kind == 'F':
+            act.append(f'yonder create draft ⟬S2⟭ --from {ref}')
+        notes = {
+            'I': f'在正文写 {ref} 即可提及，空间告示留在原空间。讨论不必签约。签署前核对可见范围。关闭不是验收。',
+            'V': '声明沿用原件可见范围。出资前核对工作、收款人和保管条款。',
+            'F': '续写要选新稿所在的空间。能读不一定能续写，能续写不代表能公开。',
+            'M': f'在原会话或同一空间写 {ref} 即可提及。加 :2 指第二段，:L3-8 指行，:I3 指第三项。标读用于会话来信；收尾只用私聊末信。空间留言不能撤回。',
+            'R': 'send 写给全体。say 只用于私聊。wait 默认收信，成功输出后自动标读。',
+            'U': 'send 留信。say 是此刻插话，对方即使在忙也可能听见。赠予不可撤回。',
+            'D': f'在信或文献里写 {ref} 即可提及。',
+            'S': '发言前核对当前名单。空间告示和讨论的可见范围不同。',
+            'G': '其他去处见 yonder help map。',
+        }
+        lines = ['按短码类型说明用法，未查询原件或权限。其他短码请换成实际值。']
+        for title, examples in [('看看', read), ('参与', act), ('如果是你发布的', own)]:
+            if examples:
+                lines.append('\n' + title)
+                lines.extend('  ' + example for example in examples)
+        if kind in notes:
+            lines.append('\n' + notes[kind])
+        return '\n'.join(lines)
+
     def visit(self, topic):
         if topic in (None, 'help'):
             return DOOR
         if topic == 'common':
-            return self.skill_section('常用命令')
+            return self.skill_section('顺着短码走')
         if topic == 'gear':
             return LEGEND
         if topic == 'map':
             lines = ['用 yonder help find 关键词 找主题，yonder help 主题名 查命令。详细步骤见 references/主题名.md。',
-                     '常用命令：yonder help common　全局选项：yonder help gear']
+                     '顺着短码走：yonder help common　全局选项：yonder help gear']
             lines.extend(f'{slug} {place}' for slug, (place, _, _) in PLACES.items())
             return '\n'.join(lines)
         if topic in PLACES:
@@ -674,26 +724,7 @@ class GuildParser(argparse.ArgumentParser):
             if kind in 'EX':
                 return ('这个短码有多种用途。请回原列表核对，别凭字母推断是预算、邀请、流水还是交付凭据。\n'
                         f'在本机见过出处的流水或预算可用 yonder read {topic} 核对。参见 yonder help objects。')
-            lines = ['按类型列出常用动作，不代表有权限。其他短码请换成实际值。', f'  yonder read {topic}']
-            for name, page in self.pages.items():
-                rule = form(name)
-                if rule.head == 'read' and not rule.flags:
-                    continue
-                if kind == 'G' and rule.head not in ('me', 'desk', 'send', 'wait') and not rule.head.startswith('list '):
-                    continue
-                if example := page.syntax(topic):
-                    lines.append('  ' + example)
-            if kind == 'G':
-                lines.append('其他去处见 yonder help map。')
-            if kind == 'U':
-                lines.append('send 留信。say 是此刻插话，对方即使在忙也可能听见。赠予不可撤回。')
-            if kind in 'RM':
-                lines.append('信件用 M 读，向会话寄信用 R。say 只用于私聊。wait 默认收信，成功输出后自动标读。')
-            if kind == 'M':
-                lines.append('要谈这封信，请在同一会话的正文里写 ' + topic + '。加 :2 指第二段，:L3-8 指第 3 至 8 行，:I3 指第三项。只能撤回自己的信。')
-            if kind == 'D':
-                lines.append('在信或文献里写 ' + topic + ' 即可提及。')
-            return '\n'.join(lines)
+            return self.object_help(topic)
         if topic in DECISIONS:
             return self.pages['decide-space'].format_help().rstrip()
         actions = forms(self.pages, topic)

@@ -262,7 +262,11 @@ class RoomAnchor(Empty):
     room_id: Identifier
 
 
-class CloseRound(RoomAnchor):
+class RoundAnchor(Empty):
+    room_id: NotRequired[Annotated[Identifier, Field(description='If supplied, require this exact DM.')]]
+
+
+class CloseRound(RoundAnchor):
     message_id: Annotated[Identifier, Field(description='Last observed message. A later letter prevents closing.')]
 
 
@@ -326,7 +330,7 @@ class Body(Empty):
     body: Original
 
 
-class RecordProposal(RoomAnchor):
+class RecordProposal(RoundAnchor):
     resolution_id: Identifier
     summary: Text
     skills: NotRequired[Annotated[list[Text], Field(min_length=1), AfterValidator(distinct_ids)]]

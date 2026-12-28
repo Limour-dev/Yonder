@@ -130,7 +130,7 @@ def unread(r, guild):
     yield f'向这里写信 send {code}　可在正文中提及原信。'
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
-        yield f'读完标读 ack {code} {ids}'
+        yield f'读完标读 ack {ids}'
     if r.get('next_after_id'):
         yield continuation(r, code)
 

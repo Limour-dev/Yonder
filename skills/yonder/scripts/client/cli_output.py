@@ -115,7 +115,11 @@ def structured(action, status, result):
         out = waiting(result)
     elif action == 'message':
         out = fields(result, LETTER + ' ' + SCOPE + ' items first last total_lines')
-        out.update(id=out.pop('message_id'), room='public' if result.get('public') else result['room_id'])
+        out['id'] = out.pop('message_id')
+        if 'space_id' in result:
+            out['space'] = result['space_id']
+        else:
+            out['room'] = 'public' if result.get('public') else result['room_id']
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
     elif action == 'messages':

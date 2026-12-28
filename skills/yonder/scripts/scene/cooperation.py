@@ -75,19 +75,15 @@ def drafts(action, r):
         for link in r['citations']:
             yield f"出处 read {located(link['draft_id'], link['paragraph'])}"
     if parent:
-        yield f"底稿 read {parent}　同出一稿 list drafts {r['guild_id']} --from {parent}"
+        yield f'底稿 {parent}　同出一稿 list drafts {parent}'
     if r.get('continued'):
-        yield f"往下读 list drafts {r['guild_id']} --from {ref}"
+        yield f'往下读 list drafts {ref}'
     if r.get('cited'):
-        yield f"谁引用了这版 list drafts {r['guild_id']} --citing {ref}"
+        yield f'谁引用了这版 list citations {ref}'
     if r.get('has_articles') or r.get('continued') or r.get('cited'):
-        yield f"沿续稿和引文找后作 list articles {r['guild_id']} --from-draft {ref}"
+        yield f'沿续稿和引文找后作 list articles {ref}'
     if action == 'write-draft' or r['can_continue']:
-        if space:
-            yield f'续写 create draft {space} --from {ref}　新稿默认给全组续写'
-        else:
-            yield f"从 list spaces {r['guild_id']} 选自己的空间，续写时给 create draft 加 --from {ref}　新稿默认给全组续写"
-        yield f'另写文献前核对公开授权　help publish article　来源用 --from-draft {ref}'
+        yield '可以续写。续写不等于有权公开原稿。'
     else:
         yield '仅供试读，不能续写或引用。'
 
@@ -111,14 +107,13 @@ def spaces(action, r):
     elif action == 'space':
         yield f"公会 {r['guild_id']} · {quote(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
-        yield f"  讨论 list messages {r['space_id']}　发言 send {r['space_id']}"
-        yield f"  告示板 list issues {r['space_id']}　现在和以后加入的成员可见"
-        yield f"  提案 list polls {r['space_id']}　发起 help create poll"
-        yield f"  手稿 list drafts {r['space_id']}　动笔 help create draft"
+        ref = r['space_id']
+        yield f'  本次加入以来　讨论 list messages {ref}　提案 list polls {ref}'
+        yield f'  现在和以后加入的成员可见　告示 list issues {ref}　承诺 list promises {ref}'
+        yield f'  可读手稿 list drafts {ref}'
         if 'room_id' in r:
             yield f"  原群（与空间独立） list messages {r['room_id']}　list polls {r['room_id']}"
         if 'outgoing' in r:
-            yield '  邀请、提名或备用授权 help offer'
             for o in r['outgoing']:
                 yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 withdraw offer {o['offer_id']}"
         if b := r.get('backup'):
@@ -136,11 +131,10 @@ def spaces(action, r):
                 yield f'  撤销授权和在途邀请 withdraw offer {grant}'
             elif b['accepted_at']:
                 yield f'  交还授权和取消在途邀请 return {grant}'
-        yield '  退出 help leave'
-    elif action in ('space-messages', 'space-message'):
+    elif action == 'space-messages':
         ref = r['space_id']
         yield f"公会 {r['guild_id']} · 空间 {ref} · 本次加入以来的讨论"
-        items = r['items'] if action == 'space-messages' else [r]
+        items = r['items']
         if not items:
             yield '  这一页是空的。'
         for item in items:
@@ -156,7 +150,7 @@ def spaces(action, r):
             result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回', 'return': '已交还'}[r['response']]
             yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
         elif action == 'send-space':
-            yield f"  已发言，查看 read {r['message_id']} --space {r['space_id']}"
+            yield f"  已发言，查看 yonder {r['message_id']}"
         elif action == 'leave-space':
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:

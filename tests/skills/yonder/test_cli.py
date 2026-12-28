@@ -132,6 +132,9 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['body'], 'thanks')
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
+        renewed = self.cli('B', 'offer-space', ref, 'invite', ids['C'], '--version', '3', '--retry', 'again')
+        self.cli('C', 'decide-space', renewed['offer_id'], 'accept')
+        self.cli('C', 'message', message, error='not_found')
 
     def test_group_proposal_and_named_votes(self):
         ids = self.join_members('B', 'C')

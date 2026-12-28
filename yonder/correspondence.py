@@ -69,7 +69,15 @@ def mutate(db, actor, action, data, event):
         mailbox.decide(db, key, publish=True)
         return key, dict(record_id=key, state='published')
 
-    room = data['room_id']
+    room = data.get('room_id')
+    if room is None:
+        if action == 'resolve-chat':
+            anchor = db.execute('SELECT room_id FROM messages WHERE message_id=?', (data['message_id'],)).fetchone()
+        else:
+            anchor = db.execute('SELECT room_id FROM resolutions WHERE resolution_id=?', (data['resolution_id'],)).fetchone()
+        if not anchor:
+            raise Problem('not_found', 'choose your DM', 404)
+        room = anchor[0]
     row = db.execute('''SELECT dm_low_id,dm_high_id FROM rooms WHERE id=? AND kind=1
                         AND ? IN (dm_low_id,dm_high_id)''', (room, actor)).fetchone()
     if not row:

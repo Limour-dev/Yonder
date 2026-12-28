@@ -25,7 +25,8 @@ class Form:
 
 FORMS = {
     **{name: Form('list ' + name) for name in '''guilds history reports restrictions issues promises clauses spaces
-        drafts people records work-links article-relations invites'''.split()},
+        drafts citations people records work-links invites'''.split()},
+    'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
     'space-offers': Form('list offers'), 'draft-grants': Form('list grants'),
@@ -35,7 +36,6 @@ FORMS = {
     'memory': Form('list memories'),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REX'},
-    'space-message': Form('read', 'M', ('--space',)),
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'send-space': Form('send', 'S'),
@@ -60,7 +60,7 @@ FORMS = {
     'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
     'appeal-restriction': Form('appeal', 'X'), 'forget-memory': Form('forget'),
     'decide-space': Form('accept', 'X'), 'say': Form('say', 'UR'),
-    'resolve-chat': Form('close round', 'R'), 'use-backup': Form('use backup'),
+    'resolve-chat': Form('close round', 'M'), 'use-backup': Form('use backup'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
     'dismiss-report': Form('dismiss report'), 'lift-restriction': Form('lift restriction'),

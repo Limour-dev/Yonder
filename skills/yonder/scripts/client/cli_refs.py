@@ -47,15 +47,18 @@ class TypedRefs(argparse.Action):
 class PromiseRefs(TypedRefs):
     def __init__(self, option_strings, dest, *, signing, **kwargs):
         self.signing = signing
-        subject = '[⟬I4⟭|⟬V6⟭]' if signing else '[⟬I4⟭] [⟬V6⟭]'
-        super().__init__(option_strings, dest, nargs='+', metavar=f'⟬G1⟭ 或 [⟬S2⟭] {subject}',
+        choices = '⟬G1⟭|⟬S2⟭|⟬I4⟭|⟬V6⟭'
+        super().__init__(option_strings, dest, nargs='+', metavar=choices,
                          fields=('guild_id', 'space_id', 'issue_id', 'subject_promise_id'),
                          hint='请给出公会、空间、事项或承诺的引用。', **kwargs)
 
     def __call__(self, parser, namespace, values, option_string=None):
         super().__call__(parser, namespace, values, option_string)
-        if self.signing and hasattr(namespace, 'issue_id') and hasattr(namespace, 'subject_promise_id'):
-            parser.error('一份声明只能指定一个对象：事项或另一份承诺。')
+        if len(values) > 1:
+            if self.signing:
+                parser.error('一份声明只选一个对象。事项或承诺本身已确定可见范围。')
+            if not (hasattr(namespace, 'issue_id') and hasattr(namespace, 'subject_promise_id') and len(values) == 2):
+                parser.error('只选一个范围，或用事项和承诺一起筛选。')
 
 
 def promise_refs(parser, *, skill, signing=False):

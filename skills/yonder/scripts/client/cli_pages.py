@@ -98,6 +98,7 @@ def pages(commands, *, skill=False):
                               ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
+                              ('citations', 'readable drafts citing a particular version'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
                               ('polls', 'list proposals in a fixed group, newest first'),
                               ('space-polls', 'list proposals since joining a space, newest first'),
@@ -111,6 +112,8 @@ def pages(commands, *, skill=False):
                               ('article-watches', 'articles watched for revisions'),
                               ('invites', 'my issued invitations and their status'),
                               ('memory', 'my private entries')]:
+        if not skill and action == 'citations':
+            continue
         page = commands.add_parser(action, help=help_text)
         page.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
                           help=f'return at most N items (1..{PAGE_LIMIT}); repeat with --next')
@@ -147,18 +150,24 @@ def pages(commands, *, skill=False):
             page.add_argument('budget_id')
         if action == 'draft-grants':
             page.add_argument('draft_id')
-        if action == 'drafts':
-            if skill:
-                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'space_id'),
-                                  metavar='⟬G1⟭|⟬S2⟭', hint='请指定公会或空间。')
+        if action in ('drafts', 'citations'):
+            if action == 'citations':
+                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('cited_draft_id',),
+                                  metavar='⟬F3⟭', hint='请指定被引用的手稿。')
+                object_arg(page, 'space_id', skill=True)
+            elif skill:
+                page.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS,
+                                  fields=('guild_id', 'space_id', 'parent_draft_id'), metavar='⟬G1⟭|⟬S2⟭|⟬F3⟭',
+                                  hint='请指定公会、空间或底稿。')
             else:
                 page.add_argument('space_id', nargs='?', default=argparse.SUPPRESS, help='limit to one of my spaces')
+                page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                                  help='only direct continuations of this draft')
             page.add_argument('--shared', action='store_true', default=argparse.SUPPRESS,
                               help='only versions their authors shared with me individually')
-            page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                              help='only drafts citing a paragraph of this version')
-            page.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                              help='only direct continuations of this draft')
+            if action == 'drafts':
+                page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                                  help='only drafts citing a paragraph of this version')
         if action == 'polls':
             page.add_argument('room_id')
         if action == 'my-polls':
@@ -169,7 +178,7 @@ def pages(commands, *, skill=False):
                                help='instead list closed and cancelled polls, most recently ended first')
         if action in ('space-messages', 'space-polls'):
             page.add_argument('space_id')
-        if action in ('messages', 'drafts'):
+        if action in ('messages', 'drafts', 'citations'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
         if action == 'messages':
@@ -191,8 +200,12 @@ def pages(commands, *, skill=False):
                 page.scope_fields = ('guild_id', 'room_id', 'member_id', 'after_message_id')
                 page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
-            page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
-                              help='follow readable continuations and citations to published articles')
+            if skill:
+                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'draft_id'),
+                                  metavar='⟬G1⟭|⟬F3⟭', hint='请指定公会或手稿。')
+            else:
+                page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
+                                  help='follow readable continuations and citations to published articles')
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
         if action == 'people':
             page.add_argument('--skill', default=argparse.SUPPRESS, help='match one exact public skill tag')

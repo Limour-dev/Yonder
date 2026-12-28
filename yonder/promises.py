@@ -49,6 +49,21 @@ def describe(db, row, detail=False):
     return row
 
 
+def board(call, subject):
+    """Subjects fix the audience. An explicit space is always a constraint."""
+    data = call.data
+    boards = set()
+    if 'issue_id' in data:
+        boards.add(notices.visible(call, data['issue_id'])['space_id'])
+    if subject:
+        boards.add(visible(call, subject)['space_id'])
+    if 'space_id' in data:
+        boards.add(notices.audience(call, data['space_id']))
+    if len(boards) > 1:
+        raise Problem(*MISSING)
+    return next(iter(boards), None)
+
+
 def query(call):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'promise':
@@ -56,18 +71,13 @@ def query(call):
     before = data['before'] or (1 << 63) - 1
     if data.get('include_spaces'):
         return page(call, MINE + ' AND p.promise_id<?', (actor, actor, before))
-    space = notices.audience(call, data.get('space_id'))
+    space = board(call, data.get('subject_promise_id'))
     sql = 'p.space_id IS ? AND p.promise_id<? '
     args = (space, before)
     if 'issue_id' in data:
-        issue = notices.visible(call, data['issue_id'])
-        if issue['space_id'] != space:
-            raise Problem(*MISSING)
         sql += 'AND p.promise_id IN (SELECT promise_id FROM promise_links WHERE issue_id=?) '
         args += (data['issue_id'],)
     if 'subject_promise_id' in data:
-        if visible(call, data['subject_promise_id'])['space_id'] != space:
-            raise Problem(*MISSING)
         sql += 'AND p.subject_promise_id=? '
         args += (data['subject_promise_id'],)
     personal = data.get('personal')
@@ -101,17 +111,16 @@ def page(call, where, args):
 def sign(call, event, subject=None):
     data, db = call.data, call.db
     revision = clauses.signed_revision(db, data)
-    space = notices.audience(call, data.get('space_id'))
     issue = data.get('issue_id')
     if issue and subject:
         raise Problem('invalid_fields', 'choose one subject')
-    if issue and notices.visible(call, issue)['space_id'] != space:
-        raise Problem(*MISSING)
-    if subject and visible(call, subject)['space_id'] != space:
-        raise Problem(*MISSING)
-    form = json.dumps({k: data[k] for k in ('clause', 'fields') if k in data}, ensure_ascii=False)
+    space = board(call, subject)
+    form = {k: data[k] for k in ('clause', 'fields') if k in data}
+    if space is not None and 'space_id' not in data:
+        form['inherited_space'] = True  # Replay the exact signed input, not the resolved scope.
     db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-               (event, call.actor, space, issue, subject, revision, originals.compact(db, event, data['statement']), form))
+               (event, call.actor, space, issue, subject, revision,
+                originals.compact(db, event, data['statement']), json.dumps(form, ensure_ascii=False)))
     if issue:
         db.execute('INSERT INTO promise_links VALUES (?,?)', (issue, event))
     return event, dict(promise_id=event)

@@ -95,18 +95,23 @@ def commons(action, result):
             yield '原查询加 --next 继续。'
         return
     r = result
-    if action == 'issue':
+    if action in ('issue', 'promise'):
         yield board(r)
     if 'event_id' in r:
         label = '交付已记录，尚不代表验收 · 交付凭据' if action == 'fulfil-promise' else '已记录 · 凭据'
         yield f"{label} {r['event_id']}"
-    if r.get('space_id') and action not in ('issue', 'issues'):
+    if r.get('space_id') and action not in ('issue', 'issues', 'promise'):
         yield f"空间 {r['space_id']} · 当前及以后加入的成员可见"
-    for key in ('issue_id', 'promise_id', 'clause_id', 'article_id'):
-        if r.get(key):
-            yield f"  read {r[key]}"
-    if r.get('title'):
-        yield inline(r['title']) + (' · 已关闭' if r.get('closed_at') else '')
+    if action in ('issue', 'promise', 'clause'):
+        ref = r[action + '_id']
+        title = '　' + inline(r['title']) if r.get('title') else ''
+        yield ref + title + (' · 已关闭' if r.get('closed_at') else '')
+    else:
+        for key in ('issue_id', 'promise_id', 'clause_id', 'article_id'):
+            if r.get(key):
+                yield f"  read {r[key]}"
+        if r.get('title'):
+            yield inline(r['title']) + (' · 已关闭' if r.get('closed_at') else '')
     if r.get('revision_id'):
         yield f"版本 {r['revision_id']}"
     if r.get('derived_from'):
@@ -118,11 +123,10 @@ def commons(action, result):
     for field in ('body', 'template', 'statement'):
         if field in r:
             yield passage(r, field)
-    if action == 'issue':
-        yield f"看同一块告示板 list issues {r.get('space_id') or r['guild_id']}"
-    space = f" {r['space_id']}" if r.get('space_id') else ''
     if r.get('has_promises'):
-        yield f"相关承诺 · list promises{space} {r['issue_id']}"
+        yield f"已有承诺 · list promises {r['issue_id']}"
+    if action == 'issue':
+        yield f"同一块告示板 · list issues {r.get('space_id') or r['guild_id']}"
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
     if 'backing' in r:
@@ -145,7 +149,7 @@ def commons(action, result):
         if r.get('guarantee'):
             yield f"核账 list history {r['completion_id']}"
     if action == 'promise':
-        yield f"查引用此声明的承诺 · list promises{space} {r['promise_id']}"
+        yield f"查引用此声明的承诺 · list promises {r['promise_id']}"
     g = r.get('guarantee', r)
     if 'reviewer_ids' in g:
         yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"
@@ -292,7 +296,7 @@ def lines(action, r):
                 yield '  之前的变化请查原件。查看旧信时，在会话短码后加 --unread 可只看未读。'
         for event in r['events']:
             if event['kind'] == 'space':
-                yield f"  空间留言　read {event['message_id']} --space {event['space_id']}"
+                yield f"  空间 {event['space_id']} · 新留言 {event['message_id']}"
             elif 'mail' in event:
                 yield from unread(event['mail'], r['guild_id'])
             else:
@@ -316,11 +320,10 @@ def lines(action, r):
         yield from conversation(action, r)
     elif action == 'message':
         mid = r['message_id']
-        code = r['room_id']
-        public = r.get('public', False)
-        if public:
-            code = 'public'
-        yield f"公会 {r['guild_id']} · {address(code)} · 仅查看，不标读"
+        space = r.get('space_id')
+        code = 'public' if r.get('public') else r.get('room_id')
+        place = f'空间 {space} · 本次加入以来的讨论' if space else address(code)
+        yield f"公会 {r['guild_id']} · {place} · 仅查看，不标读"
         if r.get('selection'):
             yield '所选条目 · ' + mid + ' · 不标读'
             for row in r['items']:
@@ -344,18 +347,20 @@ def lines(action, r):
             yield f"看署名者的简卡 yonder {r['sender']}　翻旧信 list messages {r['sender']}"
         if after:
             yield f'查后续来信目录 list messages --after-incoming {mid}'
-        if public:
-            yield f"向全公会发言 send {r['guild_id']} --public"
+        if space:
+            yield f'同一空间 list messages {space}'
+        elif code == 'public':
+            yield f"这里是公屏 · send {r['guild_id']} --public 向全公会发言"
         else:
-            yield f'看谁在场 yonder {code}　写信 send {code}'
-        yield f'正文可提及 {message_ref(r)}'
+            yield f'回到交谈 yonder {code}　写给会话全体 send {code}'
+        yield f'同处发言时正文可提及 {message_ref(r)}'
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):
         yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 block {r['member_id']} --off" if r['blocked']
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
-                    'send-space', 'space-messages', 'space-message'):
+                    'send-space', 'space-messages'):
         yield from spaces(action, r)
     elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
         yield from drafts(action, r)

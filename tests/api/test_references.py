@@ -21,6 +21,10 @@ class References(GuildTest):
         self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=note['message_id'])['body'], body)
         self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=mid, paragraph=2)['body'], '- second')
         other = self.call(self.a, 'create-space', dict(title='Elsewhere'), 'other')['space_id']
+        opened = self.read(self.a, 'message', message_id=mid, paragraph=2)
+        self.assertEqual((opened['space_id'], opened['body']), (space, '- second'))
+        self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
+        self.reject('not_found', self.a, 'space-message', dict(message_id=mid, space_id=other), '')
         for ref in body.split():
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=ref))
             self.reject('invalid_reference', self.a, 'send-space', dict(audience, space_id=other, body=ref), 'cross')
