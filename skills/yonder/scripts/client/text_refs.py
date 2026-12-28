@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, CODE, LOCATED, LOCATOR, UnknownRefe
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVH'
+CROSS_GUILD = 'UDIVHKA'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})(:' + LOCATOR + r')?\}')
 

@@ -1,0 +1,248 @@
+"""Named roles over existing guild records and attributed, audience-scoped statements."""
+import json
+
+from . import mentions, originals, references, statements
+from .parameters import page_size
+from .store import Problem
+
+
+PUBLISHED, MENTIONED, REVISED = 1, 2, 3
+MAX_ID = (1 << 63) - 1
+
+
+def describe(info):
+    return dict(relation_id=info['relation_id'], creator_id=info['creator'], title=info['title'],
+                roles=[dict(name=k, kind=v) for k, v in info['roles'].items()])
+
+
+def parse(value):
+    # Polls and manuscripts can be sources, not prose attachments.
+    if value.startswith(('\0{F:', '\0{L:')):
+        ref = mentions.parse('\0{D' + value[3:])
+        if value[2] == 'L' and ref.locator:
+            raise Problem(*references.INVALID)
+        return references.Reference((value[2], *ref.address[1:]), ref.locator)
+    return mentions.parse(value)
+
+
+def bind(info, pairs, *, writing=False):
+    values = {}
+    for pair in pairs:
+        name = pair['name']
+        ref = (mentions.parse if writing else parse)(pair['value'])
+        if name in values or not statements.accepts(info['roles'], name, ref):
+            raise Problem(*statements.INVALID)
+        values[name] = ref
+    if writing and (info['creator'] is None or values.keys() != info['roles'].keys()):
+        raise Problem(*statements.INVALID)
+    return values
+
+
+def assertion(db, key):
+    row = db.execute('''SELECT assertion_id,actor author_id,created_at written_at,statement
+                        FROM assertions JOIN events ON id=assertion_id WHERE assertion_id=?''', (key,)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check the assertion address', 404)
+    return dict(row)
+
+
+def mutate(call, event):
+    db, data = call.db, call.data
+    if call.action == 'define-relation':
+        roles = {r['name']: r['kind'] for r in data['roles']}
+        if len(roles) != len(data['roles']) or not all(name.isidentifier() for name in roles):
+            raise Problem('invalid_fields', 'give each role a distinct identifier')
+        db.execute('INSERT INTO relations VALUES(?,?,?,?)', (event, call.actor, data['title'], json.dumps(roles)))
+        return event, dict(relation_id=event)
+    if call.action == 'withdraw-assertion':
+        key = data['assertion_id']
+        if assertion(db, key)['author_id'] != call.actor:
+            raise Problem('forbidden', 'only the author may withdraw a claim', 403)
+        db.execute('DELETE FROM assertions WHERE assertion_id=?', (key,))
+        db.execute('DELETE FROM original_references WHERE event_id=?', (key,))
+        return key, dict(assertion_id=key)
+    info = statements.definition(db, data['relation_id'])
+    bindings = bind(info, data['bindings'], writing=True)
+    origin = call.guild['node_id'], call.guild['guild_id']
+    head = mentions.frame(origin, 'K', data['relation_id'])
+    text = head + '（' + '，'.join(name + '：' + ref.wire().decode() for name, ref in bindings.items()) + '）'
+    if evidence := data.get('evidence'):
+        text += '\n' + mentions.parse(evidence).wire().decode()
+    references.check(call, text)
+    db.execute('INSERT INTO assertions VALUES(?,?)', (event, originals.compact(db, event, text)))
+    return event, dict(assertion_id=event)
+
+
+class Walk:
+    def __init__(self, call, anchors):
+        self.db = call.db
+        self.origin = call.guild['node_id'], call.guild['guild_id']
+        self.scope = (mentions.audience(call, self.origin, anchors)
+                      if call.data.get('scope') or anchors else ('G', self.origin[1]))
+        self.sql, self.params = mentions.sources(call, *self.scope)
+        self.article = self.scope[1] if self.scope[0] == 'D' else None
+        if self.article and not self.visible(self.article):
+            raise Problem('not_found', 'check the article address', 404)
+
+    def visible(self, event):
+        if not self.article or event == self.article:
+            return self.db.execute(self.sql, self.params | dict(event=event)).fetchone()
+
+    def local(self, kind, key):
+        return references.Reference((kind, *self.origin, key), None)
+
+    def books(self, relation, wanted, ceiling):
+        if self.scope[0] not in ('G', 'D'):
+            return
+        sql = 'SELECT a.article_id,author,published_at*1000,'
+        if relation == PUBLISHED:
+            sql += 'NULL FROM articles a'
+            fields = {'作者': 'author', '文献': 'a.article_id'}
+        else:
+            sql += 'source_id FROM articles a JOIN article_relations USING(article_id)'
+            fields = {'原文献': 'source_id', '新文献': 'a.article_id'}
+        sql += ' WHERE a.article_id<=?'
+        params = [ceiling]
+        if self.article:
+            sql += ' AND a.article_id=?'
+            params.append(self.article)
+        for key, ref in wanted.items():
+            if ref.address[1:3] != self.origin or ref.locator:
+                return
+            sql += ' AND ' + fields[key] + '=?'
+            params.append(ref.address[3])
+        sql += ' ORDER BY a.article_id DESC'
+        if relation == REVISED:
+            sql += ',position'
+        for book, author, at, parent in self.db.execute(sql, params):
+            doc = self.local('D', book)
+            pairs = ({'作者': self.local('U', author), '文献': doc} if relation == PUBLISHED else
+                     {'新文献': doc, '原文献': self.local('D', parent)})
+            yield book, pairs, dict(source=doc.wire().decode(), author_id=author, written_at=at, source_kind='article')
+
+    def records(self, relation, wanted, ceiling):
+        if relation in (PUBLISHED, REVISED):
+            yield from self.books(relation, wanted, ceiling)
+            return
+        if relation == MENTIONED:
+            yield from self.links(wanted, ceiling)
+            return
+        sql = 'SELECT event_id,offset,bindings FROM claims WHERE relation_id=? AND event_id<=?'
+        args = [relation, ceiling]
+        if self.article:
+            sql += ' AND event_id=?'
+            args.append(self.article)
+        if wanted:
+            sql += ''' AND event_id IN (SELECT event_id FROM mentions
+                      WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?))'''
+            args.extend(next(iter(wanted.values())).address)
+        for event, offset, bindings in self.db.execute(sql + ' ORDER BY event_id DESC,offset', args):
+            row = self.visible(event)
+            if not row:
+                continue
+            parts = self.db.execute('''SELECT b.key,kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
+                FROM json_each(?) b JOIN mentions m ON m.event_id=? AND m.offset=b.value''', (bindings, event))
+            values = {name: references.Reference((kind, n, g, i), loc) for name, kind, n, g, i, loc in parts}
+            if all(references.matches(values.get(k), v) for k, v in wanted.items()):
+                yield event, values, self.proof(event, row, offset, None)
+
+    def proof(self, event, row, offset, note):
+        number = None
+        if offset is not None:
+            number, _, _ = mentions.location(self.db, event, row['code'], offset)
+        result = dict(source=mentions.frame(self.origin, row['code'], row['ref'], number),
+                      author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
+        if note is not None:
+            result['note_number'] = note
+        return result
+
+    def links(self, wanted, ceiling):
+        target, source = wanted.get('目标'), wanted.get('出处')
+        if source and source.address[1:3] != self.origin:
+            return
+        if source and source.address[0] in 'DFMA':
+            key = source.address[3]
+            events = [key] if key <= ceiling else []
+        elif target:
+            events = mentions.candidates(self.db, target, ceiling, self.article)
+        elif self.article:
+            events = [self.article] if self.article <= ceiling else []
+        elif source:
+            # An edited profile or issue has a stable source but a different current event.
+            sql = {
+                'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
+                'I': 'SELECT revision_id FROM issues WHERE issue_id=?',
+                'H': 'SELECT revision_id FROM clauses WHERE clause_id=?',
+                'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
+                        SELECT completion_id FROM promises WHERE promise_id=?1''',
+                'L': '''SELECT poll_id FROM polls WHERE poll_id=?1 UNION ALL
+                        SELECT event_id FROM poll_votes WHERE poll_id=?1''',
+            }.get(source.address[0])
+            if not sql:
+                return
+            events = (e for e, in self.db.execute(sql + ' ORDER BY 1 DESC', (source.address[3],)) if e and e <= ceiling)
+        else:
+            events = (e for e, in self.db.execute('SELECT DISTINCT event_id FROM mentions WHERE event_id<=? ORDER BY event_id DESC', (ceiling,)))
+        for event in events:
+            row = self.visible(event)
+            if not row or source and self.local(row['code'], row['ref']).address != source.address:
+                continue
+            for offset, note, ref, _ in mentions.positions(self.db, event, {target} if target else None):
+                proof = self.proof(event, row, offset, note)
+                at = parse(proof['source'])
+                if source is None or references.matches(at, source):
+                    yield event, {'出处': at, '目标': ref}, proof
+
+
+def discover(call):
+    data = call.data
+    focus = parse(data['focus']) if 'focus' in data else None
+    ceiling = data['before'] or MAX_ID
+    if not focus:
+        page = call.page(call.db, 'SELECT * FROM relations WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
+                         (ceiling,), cursor='relation_id')
+        page['items'] = [describe(row | dict(roles=json.loads(row['roles']))) for row in page['items']]
+        return page
+    walk = Walk(call, [focus])
+    candidates = call.db.execute('''SELECT relation_id FROM relations WHERE relation_id<? AND (creator IS NULL OR
+        relation_id IN (SELECT relation_id FROM claims WHERE event_id IN (SELECT event_id FROM mentions
+        WHERE (kind,node_id,guild_id,object_id)=(?,?,?,?)))) ORDER BY relation_id DESC''', (ceiling, *focus.address))
+    items = []
+    for key, in candidates:
+        info = statements.definition(call.db, key)
+        roles = [name for name in info['roles'] if statements.accepts(info['roles'], name, focus)
+                 and next(walk.records(key, {name: focus}, MAX_ID), None)]
+        if roles:
+            if len(items) == page_size(data):
+                return dict(items=items, next_before=items[-1]['relation_id'])
+            items.append(describe(info) | dict(occupied=roles))
+    return dict(items=items, next_before=None)
+
+
+def query(call):
+    data = call.data
+    if call.action == 'relations':
+        return discover(call)
+    if call.action == 'assertion':
+        item = assertion(call.db, data['assertion_id'])
+        item['statement'] = references.render(call.db, item['assertion_id'], 0, item['statement'])
+        return item
+    info = statements.definition(call.db, data['relation_id'])
+    if call.action == 'relation':
+        return describe(info)
+    wanted = bind(info, data.get('bindings', []))
+    walk = Walk(call, list(wanted.values()))
+    result = dict(relation=describe(info), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
+    ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (MAX_ID, 0)
+    last, index = None, 0
+    for event, values, proof in walk.records(data['relation_id'], wanted, ceiling):
+        if len(result['items']) == page_size(data):
+            result['next_before'] = f'{last}:{index}'
+            break
+        index = index + 1 if event == last else 1
+        last = event
+        if event == ceiling and index <= skip:
+            continue
+        bindings = [dict(name=k, value=values[k].wire().decode()) for k in info['roles']]
+        result['items'].append(proof | dict(bindings=bindings))
+    return result

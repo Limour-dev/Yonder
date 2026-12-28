@@ -38,6 +38,20 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_relation_index_shares_the_lifetime_of_temporary_letters(self):
+        from .test_mentions import address
+        info = await self.write(self.a, 'define-relation', title='读者', roles=[dict(name='谁', kind='U')])
+        user = address('U', self.live(self.b, 'me'), 'member_id')
+        form = address('K', info, 'relation_id') + f'（谁：{user}）'
+        await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
+        msg = await self.write(self.a, 'send', member_id=self.peer, body=form)
+        options = dict(relation_id=info['relation_id'], scope=dict(room_id=msg['room_id']))
+        self.assertEqual(len(self.live(self.b, 'find', **options)['items']), 1)
+        with connect(self.path, readonly=True) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM claims').fetchone()[0], 0)
+        await self.write(self.a, 'withdraw-message', message_id=msg['message_id'])
+        self.assertFalse(self.live(self.b, 'find', **options)['items'])
+
     async def test_self_delivery_is_one_unread_letter_not_a_room(self):
         from .test_memory import save
         _, _, note, mid = save(self.b)

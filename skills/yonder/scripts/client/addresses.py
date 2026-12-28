@@ -38,6 +38,7 @@ ROLES = {
          'name successor invitee proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
+    'K': 'relation', 'A': 'assertion',
     'M': 'message unread recent sent confirmed after_message after next_after through room_tail',
     'L': 'poll',
     'E': 'event note resolution record delivery completion', 'F': 'draft',
@@ -97,17 +98,17 @@ class Address(NamedTuple):
         return cls(int(node, 16), int(guild, 16), kind, int(target, 16))
 
 BOOK, OWNER = 'references.sqlite3', 'references.owner'
-SCHEMA = f'''CREATE TABLE refs (
+REFS = f'''CREATE TABLE refs (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     node_id INTEGER NOT NULL CHECK(node_id > 0),
     guild_id INTEGER NOT NULL CHECK(guild_id > 0),
     kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{KINDS}',kind)>0),
     object_id INTEGER NOT NULL CHECK(object_id > 0),
     UNIQUE(node_id, guild_id, kind, object_id)
-) STRICT;
-CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
-CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;
-CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
+) STRICT;'''
+GUARDS = ("CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;",
+          "CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;")
+SCHEMA = REFS + ''.join(GUARDS) + '''CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
 CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
 
@@ -178,6 +179,21 @@ def begin(db, *, writing=False):
         raise OSError('mismatched or rolled-back address book')
 
 
+def upgrade_kinds(db):
+    """Expand the original CHECK in the same guarded transaction, keeping every local number."""
+    original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
+    if KINDS in original:
+        return
+    if KINDS.replace('KA', '') not in original:
+        raise OSError('unrecognized address book')
+    db.execute('ALTER TABLE refs RENAME TO previous_refs')
+    db.execute(REFS)
+    db.execute('INSERT INTO refs SELECT * FROM previous_refs')
+    db.execute('DROP TABLE previous_refs')
+    for trigger in GUARDS:
+        db.execute(trigger)
+
+
 class AddressBook:
     @contextmanager
     def database(self, *, create=False):
@@ -225,6 +241,8 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
+                    if any(a.kind in 'KA' for a in missing):
+                        upgrade_kinds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:
                         raise UnknownReference

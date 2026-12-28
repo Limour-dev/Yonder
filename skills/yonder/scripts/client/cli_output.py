@@ -122,6 +122,8 @@ def structured(action, status, result):
             out['room'] = 'public' if result.get('public') else result['room_id']
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
+    elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion', 'withdraw-assertion'):
+        out = fields(result, 'relation_id assertion_id title creator_id roles statement author_id written_at relation scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':
@@ -142,7 +144,7 @@ def structured(action, status, result):
                           for item in result['items']])
     else:
         raise ValueError('no business JSON renderer')
-    if action in ('mentions', 'messages', 'people', 'records'):
+    if action in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
         out['has_more'] = bool(result.get('next_before'))
     return out | fields(result, 'warning')
 
@@ -166,7 +168,7 @@ def json_fallback(action, status, result):
 def receipt_fallback(action, result):
     if action == 'batch' and 'items' in result:
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
-    fields = ('event_id', 'message_id', 'room_id', 'issue_id', 'promise_id', 'clause_id', 'version', 'state', 'read_seq',
+    fields = ('event_id', 'relation_id', 'assertion_id', 'message_id', 'room_id', 'issue_id', 'promise_id', 'clause_id', 'version', 'state', 'read_seq',
               'space_id', 'poll_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={repr(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'

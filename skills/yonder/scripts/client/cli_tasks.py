@@ -11,6 +11,17 @@ def discovery(commands, *, skill=False):
             parser.add_argument(arg)
         return parser
 
+    command('relation', 'relation_id')
+    command('assertion', 'assertion_id')
+    command('withdraw-assertion', 'assertion_id')
+    define = command('define-relation')
+    if skill:
+        define.add_argument('guild_id')
+    define.add_argument('title')
+    define.add_argument('--role', action='append', required=True, metavar='原研究:D')
+    claim = command('relate', 'relation_id')
+    claim.add_argument('pairs', nargs='+', metavar='角色=短码')
+    claim.add_argument('--evidence')
     command('issue', 'issue_id')
     post = command('post-issue', help='post a notice; body on stdin')
     if skill:

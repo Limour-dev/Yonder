@@ -27,6 +27,7 @@ ACTIONS = (
     'create-clause', 'edit-clause', 'delete-clause', 'make-promise', 'withdraw-promise',
     'fulfil-promise', 'attach-promise', 'detach-promise', 'back-promise', 'confirm-delivery',
     'unwatch-article',
+    'define-relation', 'relate', 'withdraw-assertion',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward', 'promise')

@@ -9,13 +9,14 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
+from .statements import Declarations
 from .codes import ACTION
 from .store import Problem
 
 MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?'
-FRAME = re.compile(rb'\x00\{([UDIVHM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}')
+FRAME = re.compile(rb'\x00\{([UDIVHMKA]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}')
 WIDTH = 55
 MAX_WIDTH = WIDTH + len(':L1000000000000000-1000000000000000')
 INVALID = ('invalid_reference', 'check the object address and audience')
@@ -106,6 +107,8 @@ PUBLIC = {
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
+    'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
+    'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
 }
 
 
@@ -153,6 +156,7 @@ def save(db, event, source, block, append_original):
     offset = 0
     cache = {}
     table = db.schema + '.object_addresses'
+    declarations = Declarations(db, event)
     for raw, ref in segments(iter(lambda: source.read(block), b'')):
         if ref:
             address, locator = ref
@@ -167,11 +171,13 @@ def save(db, event, source, block, append_original):
                        (event, offset + len(pending), cache[address],
                         locator if isinstance(locator, int) else None,
                         locator if isinstance(locator, str) else None))
+        declarations.feed(raw, ref, offset + len(pending))
         pending.extend(raw)
         if len(pending) >= block:
             append_original(db, event, offset, bytes(pending[:block]))
             offset += block
             del pending[:block]
+    declarations.finish()
     if pending:
         append_original(db, event, offset, bytes(pending))
     return offset + len(pending)

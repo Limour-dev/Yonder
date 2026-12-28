@@ -26,7 +26,7 @@ export function sessionOrigin() {
 
 let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUIVHM])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?⟭|[⟬⟭\0]/g;
+const object = /⟬⟬|⟭⟭|⟬([DUIVHMKA])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?⟭|[⟬⟭\0]/g;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
@@ -87,6 +87,7 @@ export async function loadLobby() {
     const reference = badge.title;
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${reference}`);
     const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
+      K: ['relation','relation'], A: ['assertion','assertion'],
       I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']}[kind] ?? [];
     if (!action) return notice('原件不可用。');
     run(async () => {
@@ -98,6 +99,9 @@ export async function loadLobby() {
       if (!badge.isConnected) return;
       const item = result.items?.[0] ?? result;
       if (selection) item.body = selectMessage(item.body, paragraph);
+      if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
+        item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
+      if (kind === 'A') item.body = `声明者 ${item.author_id}\n${item.statement}`;
       const dialog = document.createElement('dialog');
       dialog.className = 'objectReader';
       const close = text('button', '关闭');

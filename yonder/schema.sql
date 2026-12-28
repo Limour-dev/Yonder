@@ -62,7 +62,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 116), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 119), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -119,6 +119,24 @@ CREATE TABLE articles (
     published_at INTEGER NOT NULL, -- seconds
     title TEXT NOT NULL,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
+) STRICT;
+CREATE INDEX articles_by_author ON articles(author,article_id);
+CREATE TABLE relations (
+    relation_id INTEGER PRIMARY KEY,
+    creator INTEGER REFERENCES members(id),
+    title TEXT NOT NULL,
+    roles TEXT NOT NULL CHECK(json_valid(roles)),
+    CHECK((creator IS NULL) = (relation_id BETWEEN 1 AND 3))
+) STRICT;
+INSERT INTO relations VALUES
+    (1,NULL,'发表','{"作者":"U","文献":"D"}'),
+    (2,NULL,'提及','{"出处":"*","目标":"*"}'),
+    (3,NULL,'修订','{"新文献":"D","原文献":"D"}');
+CREATE TRIGGER fixed_relation BEFORE UPDATE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
+CREATE TRIGGER retain_relation BEFORE DELETE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
+CREATE TABLE assertions (
+    assertion_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    statement TEXT NOT NULL
 ) STRICT;
 CREATE TABLE article_paragraphs (
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,

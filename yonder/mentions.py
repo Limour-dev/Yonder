@@ -67,7 +67,9 @@ LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, s
 HALL = """SELECT 'U', member_id, 'profile', member_id, e.created_at, NULL, NULL
           FROM profiles JOIN events e ON e.id=bio_id WHERE bio_id=:event
           UNION ALL SELECT 'H', clause_id, 'clause', author, e.created_at, title, template
-          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id=:event AND revision_id=e.id"""
+          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id=:event AND revision_id=e.id
+          UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement
+          FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id=:event"""
 BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
            FROM events e JOIN issues ON issue_id=e.object_id
            WHERE e.id=:event AND revision_id=e.id AND space_id IS :space
@@ -133,7 +135,7 @@ def positions(db, event, wanted):
     for offset, note, kind, node, guild, obj, locator in rows:
         ref = references.Reference((kind, node, guild, obj), locator)
         whole = references.Reference(ref.address, None)
-        if ref in wanted or whole in wanted:
+        if wanted is None or ref in wanted or whole in wanted:
             yield offset, note, ref, whole
 
 
@@ -169,6 +171,20 @@ def excerpt(db, event, offset, inline, start, stop):
             + ('…' if len(text) > originals.SEARCH_WINDOW_CHARS else ''))
 
 
+def location(db, event, code, offset, paragraphs=None):
+    if code in ('D', 'F'):
+        table = 'article' if code == 'D' else 'draft'
+        return db.execute(f'''SELECT paragraph,start,end FROM {table}_paragraphs
+            WHERE {table}_id=? AND start<=? AND end>?''', (event, offset, offset)).fetchone()
+    if code == 'M':
+        if paragraphs is None:
+            paragraphs = enumerate(originals.paragraphs(db, event), 1)
+        for number, (start, end) in paragraphs:
+            if offset < end:
+                return number, start, end
+    return None, 0, None
+
+
 def describe(db, origin, event, row, hits):
     item = dict(row)
     code, ref, inline = (item.pop(k) for k in ('code', 'ref', 'inline'))
@@ -183,13 +199,8 @@ def describe(db, origin, event, row, hits):
         if note is not None:
             place['note_number'] = note
         else:
-            if code in ('D', 'F') and (end is None or offset >= end):
-                table = 'article' if code == 'D' else 'draft'
-                number, start, end = db.execute(f'''SELECT paragraph,start,end FROM {table}_paragraphs
-                    WHERE {table}_id=? AND start<=? AND end>?''', (event, offset, offset)).fetchone()
-            elif paragraphs:
-                while end is None or offset >= end:
-                    number, (start, end) = next(paragraphs)
+            if end is None or offset >= end:
+                number, start, end = location(db, event, code, offset, paragraphs)
             place['at'] = frame(origin, code, ref, number)
             place['excerpt'] = excerpt(db, event, offset, inline, start, end)
         places.append(place)

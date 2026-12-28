@@ -20,8 +20,8 @@ async function readFile(id) {
   return (await file.text()).trim();
 }
 
-const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', M: '消息'};
-const frame = /\0\{([DUIVHCPM]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?\}/g;
+const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', M: '消息', K: '关系', A: '声明'};
+const frame = /\0\{([DUIVHCPMKA]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?\}/g;
 let inspect;
 export function bindObjects(open) { inspect = open; }
 

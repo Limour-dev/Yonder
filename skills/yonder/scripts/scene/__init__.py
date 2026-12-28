@@ -188,9 +188,35 @@ def lines(action, r):
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)
+    elif action in ('relations', 'relation', 'find'):
+        for info in r['items'] if action == 'relations' else [r.get('relation', r)]:
+            who = '公会记录' if not info.get('creator_id') else '定义者 ' + info['creator_id']
+            roles = '，'.join(f"{v['name']}:{v['kind']}" for v in info['roles'])
+            yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
+            if info.get('occupied'):
+                yield '  作为' + '、'.join(info['occupied'])
+        if action == 'relation':
+            yield f"查找：find {r['relation_id']} 角色=短码　未指定的角色由公会寻找。"
+        if action == 'find':
+            yield f"范围 {r['scope']}"
+            for fact in r['items']:
+                yield '  ' + '　'.join(f"{pair['name']}={pair['value']}" for pair in fact['bindings'])
+                label = '声明者' if r['relation']['creator_id'] else '作者'
+                yield f"    出处 {fact['source']} · {label} {fact['author_id']} · {when(fact['written_at'])}"
+        if not r.get('items', [r]):
+            yield '  未找到可见的记录。'
+    elif action == 'define-relation':
+        yield f"已定义 {r['relation_id']} · 打开核对角色，或用 find {r['relation_id']} 查找。"
+    elif action == 'relate':
+        yield f"已向公会成员发表声明 {r['assertion_id']}"
+    elif action == 'withdraw-assertion':
+        yield f"已撤下声明 {r['assertion_id']}"
+    elif action == 'assertion':
+        yield f"{r['assertion_id']} · 声明者 {r['author_id']} · {when(r['written_at'])}"
+        yield r['statement']
     elif action == 'mentions':
         labels = dict(article='文献', draft='手稿', message='留言', issue='告示', profile='自述', clause='条款',
-                      promise='承诺', delivery='交付', poll='提案', vote='投票理由')
+                      assertion='关系声明', promise='承诺', delivery='交付', poll='提案', vote='投票理由')
         targets = '、'.join(r['targets'])
         yield f"{r['scope']} · {'同时' if len(r['targets']) > 1 else ''}提到 {targets} 的地方"
         if not r['items']:

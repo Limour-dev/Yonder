@@ -137,7 +137,7 @@ class References:
                 for i, v in enumerate(value):
                     seq.append(visit(key, v, seq, i))
                 return seq
-            if valid_id(value) and (id_field(key) or key == 'name'):
+            if valid_id(value) and (id_field(key) or (key == 'name' and action not in ('find', 'relation', 'relations'))):
                 if kind := kind_of(key, action):
                     slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
             if isinstance(value, str):

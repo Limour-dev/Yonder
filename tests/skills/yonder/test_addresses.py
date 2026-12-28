@@ -29,6 +29,16 @@ class Addresses(unittest.TestCase):
         self.path = a.address_directory() / a.BOOK
         self.book = a.AddressBook()
 
+    def test_new_kinds_preserve_existing_numbers_and_guards(self):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.replace('KA', ''))):
+            old = self.book.intern([USER])[USER]
+        relation = USER._replace(kind='K')
+        code = self.book.intern([relation])[relation]
+        self.assertEqual(self.book.lookup([old, code]), {old: USER, code: relation})
+        with self.book.database() as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute('DELETE FROM refs')
+
     def test_only_displayed_objects_guide_the_same_member(self):
         home = Path.home() / 'member'
         budget, offer = '0000000000000004', '0000000000000005'

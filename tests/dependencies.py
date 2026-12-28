@@ -17,7 +17,7 @@ GROUPS = {
     'presentation': 'cli_output brief addresses text_refs cli_request',
     'commands': 'desk guilds cli_refs cli_tasks cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client turns',
-    'storage': 'store mailbox transaction codes outages originals references parameters',
+    'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',
     'library': 'library guest_library',
@@ -27,10 +27,10 @@ GROUPS = {
     'realtime': 'relay wait_sources',
     'commons': 'notices promises clauses pledges transitions',
     'economy': 'economy income fund',
-    'dashboard': 'dashboard mentions',
-    'assembly': 'access delivery domains service validation projection contract commons_api responses sessions',
+    'dashboard': 'dashboard mentions relations',
+    'assembly': 'access delivery domains service validation projection contract commons_api relation_api responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
-    'lifecycle': 'genesis ownership inspection',
+    'lifecycle': 'genesis ownership inspection upgrade_relations',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
 }
 GROUP = {name: group for group, names in GROUPS.items() for name in names.split()}

@@ -61,6 +61,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
+                 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
                  'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
@@ -191,6 +192,8 @@ def execute(data, output, roll):
     target = brief.Target()
     if action == 'mentions':
         cli_refs.mentions(target, data)
+    if action in ('relations', 'find', 'relate', 'define-relation'):
+        cli_refs.relations(target, action, data)
     if action in ('article', 'draft', 'message', 'space-message'):
         field = 'message_id' if action == 'space-message' else action + '_id'
         if field in data:

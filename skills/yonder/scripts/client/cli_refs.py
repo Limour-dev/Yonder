@@ -7,6 +7,59 @@ from .brief import kind_of
 from .cli_request import InvalidRequest
 
 
+def relations(target, action, data):
+    def address(value):
+        base, suffix = split_location(value)
+        obj = AddressBook().lookup([base])[base] if base.startswith('⟬') else Address.parse(base)
+        return obj, suffix
+
+    def frame(value):
+        obj, suffix = address(value)
+        if obj.kind in 'MFL' and (action == 'relate' or target.origin != obj[:2]):
+            raise InvalidRequest('invalid_reference', '请在原公会查找；独立声明对全会公开，不可写入信件、手稿或提案地址。')
+        if action == 'find' and obj[:2] != target.origin and 'scope' not in data:
+            raise InvalidRequest('scope_required', '跨公会查找请用 --in 指明愿意向其透露地址的公会。')
+        if obj.kind not in text_refs.CROSS_GUILD + 'MFL':
+            raise InvalidRequest('invalid_reference', '请使用可提及的原件，或查提及时指定手稿或提案出处。')
+        return f'\0{{{obj.stable}{suffix}}}'
+
+    if action == 'define-relation':
+        data['roles'] = []
+        for role in data.pop('role'):
+            name, _, kind = role.partition(':')
+            if not name.isidentifier() or kind not in (*text_refs.CROSS_GUILD, 'M', '*'):
+                raise InvalidRequest('invalid_fields', '角色写作 --role 原研究:D，类型为可提及的短码字母或 *。')
+            data['roles'].append(dict(name=name, kind=kind))
+        return
+    if place := data.pop('place', None):
+        obj, suffix = address(place)
+        if obj.kind not in 'GSRD' or suffix:
+            raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
+        target.origin = obj[:2]
+        fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
+        data['scope'] = 'guild' if obj.kind == 'G' else {fields[obj.kind]: f'{obj.object_id:016x}'}
+    if action == 'relations':
+        if focus := data.pop('focus', None):
+            obj, _ = address(focus)
+            target.origin = target.origin or obj[:2]
+            if obj.kind != 'G':
+                data['focus'] = frame(focus)
+            elif place:
+                raise InvalidRequest('invalid_scope', '浏览公会关系无需 --in。')
+        return
+    relation = data['relation_id']
+    if relation.startswith('⟬') or ':' in relation:
+        target.expand(data, action)  # Check the definition's origin before disclosing any role value.
+    data['bindings'] = []
+    for pair in data.pop('pairs'):
+        name, _, code = pair.partition('=')
+        if not name or not code:
+            raise InvalidRequest('invalid_fields', '用 角色=短码 填写，留空的角色不用写。')
+        data['bindings'].append(dict(name=name, value=frame(code)))
+    if 'evidence' in data:
+        data['evidence'] = frame(data['evidence'])
+
+
 def mentions(target, data):
     """Only the search location chooses a credential. Never route via an attachment."""
     refs = [split_location(value) for value in data.pop('refs')]

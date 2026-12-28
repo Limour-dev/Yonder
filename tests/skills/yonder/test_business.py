@@ -34,6 +34,26 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_relations_from_a_book_and_back(self):
+        guild = self.guild_code
+        doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]
+        definitions = json.loads(self.view('relations', guild, '--format', 'json'))['items']
+        published = next(k['relation_id'] for k in definitions if k['title'] == '发表')
+        self.assertIn('作者=⟬U', self.view('find', published, '文献=' + doc))
+        k = re.search(r'⟬K\d+⟭', self.view('define', 'relation', guild, '取材', '--role', '原作:D', '--role', '后作:D'))[0]
+        self.assertIn('原作:D', self.view(k))
+        second = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '冬天', body=b'snow'))[0]
+        claim = self.view('relate', k, '原作=' + doc, '后作=' + second, '--evidence', doc)
+        receipt = re.search(r'⟬A\d+⟭', claim)[0]
+        self.assertIn('原作：' + doc, self.view(receipt))
+        self.assertIn(receipt, self.view('mentions', k))
+        self.assertIn('作为原作', self.view('relations', doc))
+        self.assertIn(doc, self.view('find', k, '后作=' + second))
+        self.view('withdraw', receipt)
+        self.assertNotIn(receipt, self.view('find', k))
+        self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
+        self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
+
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code
 

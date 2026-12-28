@@ -15,6 +15,7 @@ lobby me message messages people profile publish-article publish-profile read-ch
 report reports restrictions revoke-invite search send ubi unread wait say quiet wallet
 withdraw-article issues issue post-issue edit-issue close-issue reopen-issue
 promises promise make-promise fulfil-promise withdraw-promise attach-promise detach-promise clauses clause fill-clause
+relation assertion
 create-clause edit-clause delete-clause back-promise confirm-delivery
 '''.split())
 

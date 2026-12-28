@@ -10,6 +10,7 @@ from . import (dashboard, economy, fund, library, manuscripts, members, memory, 
                inbox, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
+from . import relations, relation_api as k
 
 
 class Access(Enum):
@@ -123,6 +124,13 @@ OPERATIONS = {
     'withdraw-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Remove your article from the shelves.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
+    'define-relation': write(relations, k.Define, k.Defined, 'Publish an immutable guild relation with unique named roles. Use * for any prose reference.'),
+    'relation': read(relations, k.RelationQuery, k.Detail, 'Read the role types and creator. Null creator denotes a guild fact.'),
+    'relations': read(relations, k.Discover, r.Page[k.Definition], 'List definitions or discover roles occupied by a focus frame in visible facts.'),
+    'find': read(relations, k.Find, k.Facts, 'Match any subset of roles in one fact. Values are reference frames. Read only the chosen audience.'),
+    'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
+    'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
+    'withdraw-assertion': write(relations, k.AssertionId, k.Claimed, 'Withdraw your standalone assertion.'),
     'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
     'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),

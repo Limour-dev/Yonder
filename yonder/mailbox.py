@@ -17,6 +17,7 @@ FULL = ('resource_unavailable', 'not enough temporary mailbox space', 503)
 
 CONDITIONS = {'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id'}
 SCHEMA = '''
+PRAGMA live.page_size=2048; -- Keep the many small index roots within the temporary store's budget.
 CREATE TABLE live.generations (actor INTEGER PRIMARY KEY, nonce BLOB NOT NULL);
 CREATE TABLE live.receipts (
     id INTEGER PRIMARY KEY, actor INTEGER, action INTEGER, request_key TEXT,
@@ -69,6 +70,7 @@ CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL S
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW originals AS SELECT * FROM main.originals UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
+CREATE TEMP VIEW claims AS SELECT * FROM main.claims UNION ALL SELECT * FROM live.claims;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
 );

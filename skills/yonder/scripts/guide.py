@@ -188,9 +188,15 @@ PLACES = {
         'memory-keygen': '仅在首次启用且没有旧钥匙时制作自寄信的钥匙，另行私密备份。',
     }),
     'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端',
-                              '用 yonder help ⟬I4⟭ 看能对告示做什么。成员、文献、公开事项、公开承诺、条款可跨公会提及。'
+                              '用 yonder help ⟬I4⟭ 看能对告示做什么。成员、文献、公开事项、公开承诺、条款、关系和独立声明可跨公会提及。'
                               '信件和空间留言只在原处提及。提及传递地址，不授权。跨端用 resolve ⟬D5⟭。',
                               ('按序读取', 'read'), ('寻找提及', 'mentions'), ('成批读写', 'batch')), {
+        'relations': '给公会短码列出定义，给原件短码看它在可见记录中担任哪些角色。可用 --in 限定范围。',
+        'relation': '查看关系定义、角色和定义者。', 'assertion': '查阅独立声明的原文和声明者。',
+        'find': '如 find ⟬K7⟭ 作者=⟬U1⟭。任意角色均可留空。--in 指定范围。',
+        'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
+        'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
+        'withdraw-assertion': '撤下自己的独立关系声明。',
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
@@ -270,6 +276,8 @@ OBJECT_PATHS = {
           ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
           ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
+    'K': ('关系', ('查找可见的记录，或指定 角色=短码。', 'find {ref}'), ('居民定义的关系可发表声明。', 'help relate')),
+    'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
     'H': ('格式条款',
           ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
           ('自己的条款可以修改或撤下，已有签名不变。', 'help edit', 'help delete')),
@@ -316,6 +324,8 @@ NOTES = {
     '--include-spaces': '仅和 --personal issued 一起跨大厅及当前空间查询，不能再指定空间、事项或主题承诺。',
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
     '--source': '注明来源条款及其版本。',
+    '--evidence': '可核对的依据，如 ⟬D5:3⟭。地址对全公会可见。',
+    '--role': '给一个角色命名并指定短码类型，可重复。* 表示任意可提及的类型。',
     '--clause': '签署时指定格式条款与版本，声明必须和填好的正文完全一致。',
     '--backing': '留出保管栏。填写金额、期限或确认人会自动开启。只发布格式，不会保管资金。',
     '--amount': '金额，单位为 G，须为正整数。',
@@ -431,7 +441,7 @@ NOTES = {
 
 # Match the examples in references/. The action distinguishes article revisions
 # from versions of issues and clauses.
-EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
 
@@ -708,8 +718,12 @@ class GuildParser(argparse.ArgumentParser):
         for label, *commands in paths:
             lines.append('\n' + label.format(ref=ref))
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
-        if ref[1] in 'UDIVHM':
+        if ref[1] in 'UDIVHMKA':
             lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {ref}'])
+        if ref[1] in 'UDIVHMKAFL':
+            lines.extend(['\n在哪些关系里出现过？', f'  yonder relations {ref}'])
+        elif ref[1] == 'G':
+            lines.extend(['\n浏览本公会的关系定义', f'  yonder relations {ref}'])
         if ref[1] != 'G':
             lines.extend(['\n找提及它的信，包括写给自己的信。把公会短码换成要查的信箱。',
                           f'  yonder list mail ⟬G1⟭ --keyword {ref}'])

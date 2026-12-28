@@ -798,7 +798,7 @@ class MentionPlace(Projection):
 
 class MentionSource(Projection):
     source: str
-    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'clause', 'promise', 'delivery', 'poll', 'vote']
+    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'assertion', 'clause', 'promise', 'delivery', 'poll', 'vote']
     author_id: ID
     written_at: Time
     title: NotRequired[str]

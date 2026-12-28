@@ -20,6 +20,7 @@ READERS = {
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
     'S': ('space', 'space_id'),
     'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
+    'K': ('relation', 'relation_id'), 'A': ('assertion', 'assertion_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }

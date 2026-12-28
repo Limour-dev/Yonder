@@ -41,6 +41,7 @@ FORMS = {
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
+    'define-relation': Form('define relation'), 'withdraw-assertion': Form('withdraw', 'A'),
     'group': Form('create group'), 'create-space': Form('create space'), 'create-clause': Form('create clause'),
     'write-draft': Form('create draft'), 'open-budget': Form('create budget'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),

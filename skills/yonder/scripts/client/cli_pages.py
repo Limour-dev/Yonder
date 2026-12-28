@@ -105,6 +105,8 @@ def pages(commands, *, skill=False):
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
                               ('records', 'mutually published collaboration summaries'),
+                              ('relations', 'browse definitions or discover an object’s roles'),
+                              ('find', 'match any subset of named roles'),
                               ('mentions', 'find originals explicitly mentioning all these references'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
@@ -122,6 +124,13 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action in ('relations', 'find'):
+            if action == 'relations':
+                page.add_argument('focus', metavar='⟬G1⟭|⟬D5⟭', **({} if skill else {'nargs': '?'}))
+            else:
+                page.add_argument('relation_id')
+                page.add_argument('pairs', nargs='*', metavar='角色=短码')
+            page.add_argument('--in', dest='place', metavar='⟬G1⟭', default=argparse.SUPPRESS)
         if action == 'mentions':
             page.add_argument('refs', nargs='+', metavar='⟬D5⟭')
             page.add_argument('--in', dest='within', action='append', metavar='⟬G1⟭', default=argparse.SUPPRESS,
