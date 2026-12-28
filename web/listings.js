@@ -23,8 +23,6 @@ export let listing;
 
 export function renderLobby(snapshot) {
   renderAccount(snapshot, snapshot.wallet);
-  const hall = $('square').querySelector('.hallHead');
-  if (!hall.querySelector('.nearby')) hall.append(nearby({guild_id: snapshot.guild_id}, '公会大厅'));
   paint('issues', snapshot.issues);
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);

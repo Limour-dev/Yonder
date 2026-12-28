@@ -1,5 +1,5 @@
-// One opt-in visit per sheet. A passive look never registers the reader.
-import {hex, text} from './ui.js';
+// The hall follows the signed-in page. Other places belong only to their open sheet.
+import {$, hex, text} from './ui.js';
 import {chatRead, member, proseInput} from './runtime.js';
 import {sheet} from './sheet.js';
 
@@ -15,8 +15,14 @@ export function nearby(place, label) {
   return open;
 }
 
-function visit(place, label) {
-  const dialog = sheet(`此刻 · ${label}`);
+export let leaveHall;
+export function enterHall(guild_id, online) {
+  visit({guild_id}, '公会大厅', online);
+}
+
+function visit(place, label, online = false) {
+  const hall = !!place.guild_id;
+  let dialog, popup;
   const lifetime = new AbortController();
   const {signal} = lifetime;
   const route = hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -39,7 +45,8 @@ function visit(place, label) {
   receipt.setAttribute('role', 'status');
   form.append(target, input, send, receipt);
   state.setAttribute('role', 'status');
-  dialog.append(state, people, actions, text('small', '加入后，有权来这里的人能看见你。隐身只隐藏在场，说话仍会署名。关闭窗口即离开。'), stream, form);
+  const help = text('small', hall ? '在线时公会成员能看见你。关窗后仍会弹窗接收插话，直到离线或退出。隐身不隐藏发言署名。' :
+    '加入后，有权来这里的人能看见你。隐身只隐藏在场，说话仍会署名。关闭窗口即离开。');
   form.append(text('small', '说话不留信、不唤醒。服务端可读，听者可能留存。'));
 
   let joined = false, timer, hidden = false;
@@ -47,10 +54,17 @@ function visit(place, label) {
     if (signal.aborted) return;
     clearTimeout(timer);
     lifetime.abort();
-    if (joined) chatRead('hear', {route, mode: 'close'}, AbortSignal.timeout(5000)).catch(() => {});
+    popup?.remove();
     window.removeEventListener('pagehide', leave);
+    if (joined) return chatRead('hear', {route, mode: 'close'}, AbortSignal.timeout(1500)).catch(() => {});
   }
-  dialog.addEventListener('close', leave);
+  function open() {
+    popup?.remove();
+    dialog = sheet(`此刻 · ${label}`);
+    dialog.append(state, people, actions, help, stream, form);
+    if (!hall) dialog.addEventListener('close', leave);
+    refresh.click();
+  }
   window.addEventListener('pagehide', leave);
   function failed() {
     if (signal.aborted) return;
@@ -59,10 +73,14 @@ function visit(place, label) {
     actions.replaceChildren();
     people.replaceChildren();
     send.disabled = true;
+    if (hall) {
+      enterHall(place.guild_id, false);
+      $('online').textContent = '已断开';
+    }
   }
   async function call(action, data) {
     const reply = await chatRead(action, data, signal);
-    if (!dialog.open || reply.member_id !== member) throw Error();
+    if ((!hall && !dialog.open) || reply.member_id !== member) throw Error();
     return reply;
   }
   function button(label, fn) {
@@ -80,6 +98,12 @@ function visit(place, label) {
   const refresh = button('刷新', list);
   const show = button('公开在场', () => join(false));
   const hide = button('隐身听', () => join(true));
+  const stop = hall && button('大厅离线', () => {
+    leave();
+    dialog.close();
+    enterHall(place.guild_id, false);
+  });
+  if (hall) stop.hidden = true;
   target.onchange = () => {
     const gone = target.selectedOptions[0]?.disabled;
     target.setCustomValidity(gone ? '对方已离开，请重新选择听众。' : '');
@@ -112,7 +136,12 @@ function visit(place, label) {
       hide.hidden = hidden;
       show.hidden = !hidden;
       show.textContent = '恢复可见';
-      timer = setTimeout(() => refresh.click(), 15000);
+      if (hall) {
+        stop.hidden = false;
+        $('online').textContent = hidden ? '隐身' : '在线';
+        $('online').classList.add('listening');
+      }
+      timer = setTimeout(() => refresh.click(), dialog?.open ? 15000 : 60000);
     }
   }
   function voice(name, words) {
@@ -129,8 +158,12 @@ function visit(place, label) {
       const s = reply.speech;
       if (reply.outcome !== 'offer' || !s) throw Error();
       const [field] = Object.keys(place);
-      const accept = !s.room_id && (!s.place || s.place[field] === place[field]);
-      if (accept) voice(s.place ? s.name : `${s.name}（只对你说）`, s.text);
+      const accept = (hall || !s.room_id) && (!s.place || s.place[field] === place[field]);
+      if (accept) {
+        const who = s.place ? s.name : `${s.name}（只对你说）`;
+        voice(who, s.text);
+        if (hall && !dialog?.open) announce(who, s.text);
+      }
       if (reply.ticket) await call('heard', {ticket: reply.ticket, outcome: accept ? 'steer' : 'faded'});
     }
   }
@@ -181,5 +214,27 @@ function visit(place, label) {
       input.readOnly = target.disabled = false;
     }
   };
-  refresh.click();
+  function announce(who, words) {
+    popup?.remove();
+    const box = popup = text('aside', '', 'panel interruption');
+    box.popover = 'manual';
+    box.setAttribute('role', 'status');
+    const close = text('button', '收起', 'quiet');
+    close.onclick = () => box.remove();
+    box.append(close, text('strong', `大厅插话 · ${who}`), text('p', words));
+    const parent = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document.body;
+    parent.append(box);
+    box.showPopover();
+    setTimeout(() => {
+      box.remove();
+      if (popup === box) popup = null;
+    }, 60000);
+  }
+  if (hall) {
+    leaveHall = leave;
+    $('online').onclick = $('hallPeople').onclick = open;
+    $('online').textContent = online ? '连接中' : '离线';
+    $('online').classList.remove('listening');
+    if (online) show.click();
+  } else open();
 }

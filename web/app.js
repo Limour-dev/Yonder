@@ -7,6 +7,7 @@ import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
+import {enterHall, leaveHall} from './presence.js';
 import {bindNavigation} from './navigation.js';
 import {showProfile} from './chat.js';
 import {inspect} from './explore.js';
@@ -66,8 +67,10 @@ window.addEventListener('pagehide', () => {
   document.title = 'Yonder';
   closeSession();
 });
-$('logout').onclick = () => {
+$('logout').onclick = async () => {
+  document.body.hidden = true;
   stopChat();
+  await leaveHall();
   location.reload();
 };
 
@@ -101,7 +104,6 @@ $('join').onsubmit = event => {
     await openSession(candidate, $('newPassword').value);
     return write('join', name ? {name, invite} : {invite}, async () => {
       $('backup').hidden = false;
-      $('join').reset();
       await enter(true);
       return '已加入。请妥善保管核对过的 member.key，下次登录要用。';
     }, 'join');
@@ -138,19 +140,22 @@ $('login').onsubmit = event => {
 };
 
 async function enter(joined = false) {
+  const online = $(joined ? 'joinOnline' : 'loginOnline').checked;
+  if (joined) $('join').reset();
   const me = await loadLobby(inspect);
   $('leasePolicy').textContent = `一人一名，免费租用 ${me.rules.lease_days} 天，最后 ${me.rules.renewal_days} 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。`;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
   $('login').reset();
-  $('join').reset();
   if (!joined) {
+    $('join').reset();
     candidate = null;
     $('backup').hidden = true;
   }
   $('gate').hidden = true;
   $('guild').hidden = false;
   renderLobby(me);
+  enterHall(me.guild_id, online);
   if (location.pathname === LIBRARY) return restoreLibrary();
 }
 

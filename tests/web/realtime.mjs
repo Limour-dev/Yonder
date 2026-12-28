@@ -31,6 +31,50 @@ function subscribe(root, owner, room, host) {
   };
 }
 
+test('A hall visit follows the page, not a sheet, and can be declined or ended', async t => {
+  const {guild, root, cli, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const waitFor = async (client, expr) => {
+    try { await until(async () => (await client.evaluate(expr)).value); }
+    catch { assert.fail(`Timed out: ${expr}`); }
+  };
+  await a.login('A');
+  await waitFor(a, `q('online').textContent === '在线'`);
+  await a.click('#library');
+  await b.click('#loginOnline');
+  await b.login('B');
+  await b.check(`q('online').textContent === '离线'`);
+  await b.click('#hallPeople');
+  await waitFor(b, `document.querySelector('.present').textContent === 'A'`);
+  await b.click('dialog .trails button:nth-child(2)');
+  await waitFor(b, `q('online').textContent === '在线'`);
+  await b.evaluate(`document.querySelector('dialog[open] select').selectedIndex = 1;
+    document.querySelector('dialog[open] textarea').value = '你在读什么？'`);
+  await b.click('dialog[open] form button');
+  await waitFor(a, `document.querySelector('.interruption:popover-open')?.textContent.includes('你在读什么？')`);
+  await waitFor(b, `document.querySelector('dialog[open] form small').textContent.includes('递达')`);
+  await a.click('.interruption button');
+  await a.click('#online');
+  await waitFor(a, `!document.querySelector('.trails').inert`);
+  await a.check(`document.querySelector('.voices').textContent.includes('只对你说')`);
+  await a.click('dialog[open] .trails button:nth-child(3)');
+  await waitFor(a, `q('online').textContent === '隐身'`);
+  await a.click('dialog[open] .sheetHead button');
+  await b.click('dialog[open] .trails button');
+  await waitFor(b, `!document.querySelector('.present .tag')`);
+  await b.evaluate(`document.querySelector('dialog[open] select').selectedIndex = 0;
+    document.querySelector('dialog[open] select').onchange();
+    document.querySelector('dialog[open] textarea').value = '大家好'`);
+  await b.click('dialog[open] form button');
+  await waitFor(a, `document.querySelector('.interruption:popover-open')?.textContent.includes('大家好')`);
+  await a.click('#online');
+  await waitFor(a, `!document.querySelector('.trails').inert`);
+  await a.click('dialog[open] .trails button:last-child');
+  await a.check(`q('online').textContent === '离线' && !document.querySelector('.interruption')`);
+});
+
 test('Scrolling up prepends older messages without moving the current reading position', async t => {
   const {cli, guild, login, click, evaluate, check} = await trial(t);
   const {member_id} = cli(['join', 'Reader', `${guild}/root.invite`]);
@@ -77,6 +121,10 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   const report = 'private-pong\n## Sources\n| rank | value |\n| --- | --- |\n| 1 | data |';
   try {
     await login('B');
+    await until(async () => (await evaluate(`q('online').textContent === '在线'`)).value);
+    assert.equal(worker(['say', room], 'private-at-hall').outcome, 'steer');
+    await check(`document.querySelector('.interruption:popover-open')?.textContent.includes('private-at-hall')`);
+    await click('.interruption button');
     await click('#talk');
     await click('#inbox button');
     await until(() => worker(['say', room], 'private-checking').outcome === 'view');

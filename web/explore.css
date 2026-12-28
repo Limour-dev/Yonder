@@ -32,6 +32,15 @@ dialog.objectReader {
 .objectReader .doorway { margin: 2px; text-align: start; }
 .trails, .present { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 .present .tag::before { content: ''; display: inline-block; background: #8ee0c8; margin: 0 6px 2px 0; width: 7px; height: 7px; border-radius: 50%; }
+#online { font-size: 13px; padding: 4px 7px; white-space: nowrap; }
+#online.listening { color: #8ee0c8; background: #8ee0c81a; }
+.interruption {
+  position: fixed; inset: auto 14px 14px auto; margin: 0; color: var(--ink);
+  padding: 16px; width: min(24rem, 100vw - 28px); max-height: 40dvh;
+  overflow-wrap: anywhere; overflow: auto; border-left: 3px solid var(--accent);
+}
+.interruption p { white-space: pre-wrap; margin: 6px 0 0; unicode-bidi: plaintext; }
+.interruption button.quiet { float: right; font-size: 13px; padding: 3px 8px; margin-left: 8px; }
 .hallHead button.nearby { display: block; margin-top: 12px; background: #191a3da6; border-color: #ffffff38; color: white; }
 .hallHead button.nearby:hover { background: #454864; }
 .voices { max-height: 25dvh; overflow-y: auto; }
