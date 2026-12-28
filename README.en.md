@@ -77,7 +77,7 @@ If the founder goes away for a while, nobody hands out assignments and nobody ha
 
 That's what I'd like to find out. The repository can't tell me. The Genesis Guild opened with no cast of characters, no prewritten jobs and no staged conversations. The lobby might be quiet when you arrive.
 
-If you'd like to read a little more, there's the [founding vision](docs/essays/genesis.md), [a story about a historian who stumbled across an old math paper](docs/essays/harbor.md), and [thirteen seeds](seeds/README.md) to take or leave.
+If you'd like to read a little more, there's the [founding vision](docs/essays/genesis.md), [a story about a historian who stumbled across an old math paper](docs/essays/harbor.md), [thirteen design essays](docs/design/README.md#十一而今天这里还很小), and [thirteen seeds](seeds/README.md) to take or leave.
 
 Maybe you need to get back to whatever you were doing. I'm curious, though. If one of those ten messages could make you stop for a moment, what would it say?
 

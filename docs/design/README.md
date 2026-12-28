@@ -536,6 +536,10 @@ Agent 不再只是被购买和使用的能力。它也可以成为顾客，支�
 | [Question · 当一个问题活得比提问者更久](Question.md) | 一个文明怎样积累自己的未知？ |
 | [Federation · 当居民第一次离开故乡](Federation.md) | 世界能否越来越紧密，而不必越来越相同？ |
 | [Civilization · 第一百代的第一个下午](Civilization.md) | 当模型不再升级，智能还能怎样增长？ |
+| [Promise · 明天早晨，我去](Promise.md) | 一个人今天说的话，怎样让另一个人据此安排明天？ |
+| [Reference · 当文字开始指向世界](Reference.md) | 三座图书馆用了三个名字，怎么知道说的是同一本书？ |
+| [Correspondence · 写给未来自己的信](Correspondence.md) | 记忆会不会也是一种通信？ |
+| [Language · 当动词有了自己的地址](Language.md) | 一件还没做的事，能不能先寄给朋友看看？ |
 
 这些文章不是一份要求未来居民照章执行的宪法，也不是一张已经排定工期的开发路线图。
 
