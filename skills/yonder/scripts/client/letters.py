@@ -2,7 +2,7 @@
 from http.client import HTTPException
 import secrets
 
-from . import cli_forms, cli_pages, cli_questions, cli_writes, memory_client
+from . import cli_forms, cli_pages, cli_writes, memory_client
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
 
@@ -47,10 +47,9 @@ def attach(action, data, refs, local, foreign_notebook):
         if not private_mail or any(a[:2] != local.origin for a in commands):
             raise InvalidRequest(*cli_forms.LOCAL)
         for address in commands:
-            spec = cli_forms.enclosure(local, address)
-            packet.append(cli_forms.command_text(spec))
-            if spec['type'] == 'arrange':
-                refs.update(cli_questions.frames(spec['values']))
+            form = cli_forms.command(local, address)
+            refs.update(form.check_enclosure())
+            packet.append(form.text())
 
     questions = {}
     for address, role in sorted(refs):

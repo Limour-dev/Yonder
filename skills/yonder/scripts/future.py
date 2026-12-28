@@ -58,15 +58,16 @@ def snapshot(book, address):
 def delegated(roll, book, address, request):
     if address.kind != 'C':
         raise WrongOrigin
-    spec = cli_forms.command(book, address)
-    cmd = cli_forms.COMMANDS.get(spec['type'])
-    if not cmd:
+    form = cli_forms.command(book, address)
+    cmd = form.definition
+    if form.operation == 'arrange':
         raise WrongOrigin
     fields, draft = request['fields'], request['draft']
-    vacant = cmd.roles.keys() - spec['values'].keys()
-    if not fields.keys() <= vacant or not draft and (cmd.consent or not cmd.advance or vacant != fields.keys()):
+    if not fields.keys() <= form.vacant:
         raise WrongOrigin
-    if not draft and spec['type'] == 'dm':
+    if not draft and (cmd.consent or not cmd.advance or form.vacant != fields.keys()):
+        raise WrongOrigin
+    if not draft and form.operation == 'dm':
         # Only a fixed audience and fixed prose can be sent without seeing it first.
         if fields.keys() - {'收件人'} or fields.get('收件人', '我') != '我':
             raise WrongOrigin
@@ -75,25 +76,23 @@ def delegated(roll, book, address, request):
         raise WrongOrigin
     # Check all fixed roles now, before accepting a decision about the future.
     if request['mode'] == 'permit':
-        fixed = [k + '=' + v for k, v in fields.items() if '{这次.' not in v and v != '我']
-        cli_forms.fill(book, address, fixed, '', spec=spec)
+        form.filled((k, v) for k, v in fields.items() if '{这次.' not in v and v != '我')
         return {}
     if request['mode'] != 'fulfil':
         raise WrongOrigin
-    pairs = []
+    bindings = []
     for role, template in fields.items():
         kind = cmd.roles[role][0]
         if template == '我' and 'U' in kind:
             value = cli_forms.intern(Address(*book.origin, 'U', int(book.owner, 16)))
         else:
             value = re.sub(r'\{这次\.([^{}]+)\}', lambda m: request['row'][m[1]], template)
-        pairs.append(role + '=' + value)
-    preview = cli_forms.fill(book, address, pairs, '', spec=spec)
-    ref = preview['command_id']
+        bindings.append((role, value))
+    filled = form.filled(bindings)
+    ref = filled.ref()
     if draft:
         return dict(ref=ref)
-    # Use the ordinary member write path, not an argv reconstructed from a letter.
-    data = cli_forms.fill(book, AddressBook().lookup([ref])[ref], [], '!')
+    data = filled.request()
     data.update(resident=roll.root, port=None, key=request['key'],
                 _future_owner=(book.origin, book.owner, book.member.connection))
     status, reply = run(data, view='brief')
@@ -133,18 +132,19 @@ def respond(roll, request):
             command = AddressBook().lookup([code])[code]
             if command[:2] != origin or command.kind != 'C':
                 raise WrongOrigin
-            nested = cli_forms.enclosure(book, command)
-            if nested['type'] not in cli_forms.COMMANDS:
+            nested = cli_forms.command(book, command)
+            nested.check_enclosure()
+            if nested.operation not in cli_forms.COMMANDS:
                 raise WrongOrigin
             fields['方式'] = effect
-            fields['动作'] = nested['type']
-            fields.update({'已填' + k: cli_forms.local(v) for k, v in nested['values'].items()})
+            fields['动作'] = nested.operation
+            fields.update({'已填' + k: cli_forms.local(v) for k, v in nested.fixed.items()})
         values = {k: text_refs.expand(v) for k, v in fields.items()}
         if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in cli_questions.frames(values, 'UDIVHKAQRMSFC')):
             raise WrongOrigin
-        code = cli_forms.command_code(book, 'arrange', values)
-        cli_forms.enclosure(book, AddressBook().lookup([code])[code])
-        return dict(ref=code)
+        form = cli_forms.CommandForm(book, 'arrange', values)
+        form.check_enclosure()
+        return dict(ref=form.ref())
     if guilds.verified(send(member, 'me', {}, ''), expected) != origin:
         raise WrongOrigin
     result = snapshot(book, address) if request['mode'] == 'sample' else delegated(roll, book, address, request)

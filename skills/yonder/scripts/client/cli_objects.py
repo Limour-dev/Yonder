@@ -200,7 +200,8 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         address = brief.Address.parse(stable)
         notebook = cli_forms.Reader(home, scope, member, send, address[:2])
         if kind == 'C':
-            return 200, cli_forms.fill(notebook, address, [], '') | dict(search_action='form', ref=stable)
+            form = cli_forms.command(notebook, address)
+            return 200, cli_forms.preview(form) | dict(search_action='form', ref=stable)
         if kind == 'K':
             code = cli_forms.bind(notebook, address, [])
             target = brief.resolve([code])['ids'][0]

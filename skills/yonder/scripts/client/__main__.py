@@ -197,13 +197,14 @@ def prepare_expression(expr, data, roll):
 
     book = cli_questions.Notebook(paths.home, None, member, fetch, origin)
     if address.kind == 'C':
-        spec = cli_forms.command(book, address)
-        if spec['type'] == 'arrange':
+        form = cli_forms.command(book, address)
+        if form.operation == 'arrange':
             from .doorstep import adopt
-            return adopt(roll, book, spec, expr)
-        request = cli_forms.fill(book, address, expr['pairs'], expr['mode'], spec=spec)
+            return adopt(roll, form, expr)
+        filled, confirmation = cli_forms.read_fields(form, expr['pairs'], expr['mode'])
         if expr['mode'] != '!':
-            return request
+            return cli_forms.preview(filled, explore=expr['mode'] == '?')
+        request = filled.request(confirmation=confirmation)
         expr['action'] = request['action']
         data.pop('refs')
         data.update(request)

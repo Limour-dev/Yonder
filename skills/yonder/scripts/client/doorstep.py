@@ -536,13 +536,13 @@ def local_action(roll, data):
     return page(f'已安排 · {title} · {code(addr)}')
 
 
-def adopt(roll, book, spec, expr):
+def adopt(roll, form, expr):
     """Translate inert, typed correspondence. Punctuation comes only from the reader."""
     import subprocess
     from . import cli_forms
     if not roll.root or not (cmd := habitat(roll)):
         raise StateConflict('建立安排需要家里的 Habitat。')
-    values = {k: cli_forms.local(v) for k, v in spec['values'].items()}
+    values = {k: cli_forms.local(v) for k, v in form.fixed.items()}
     for k, v in values.items():
         if not k.isidentifier() or '⟬⟬' in v or '⟭⟭' in v:
             raise StateConflict('请核对安排的角色和地址。')
@@ -552,7 +552,8 @@ def adopt(roll, book, spec, expr):
         if operation not in cli_forms.COMMANDS or effect not in ('便', '准备') or {'便', '准备'} & values.keys():
             raise StateConflict('无法核对安排的后果。')
         fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
-        values[effect] = cli_forms.command_code(book, operation, fixed)
+        nested = cli_forms.CommandForm(form.book, operation, fixed)
+        values[effect] = nested.ref()
     # Keep the correspondent's data off argv. Only the adopting resident supplies
     # edits and punctuation; the home applies the very same rules as for a local C.
     args = [*cmd, 'open', '来信', *expr['pairs']]
@@ -562,11 +563,11 @@ def adopt(roll, book, spec, expr):
     if result.returncode:
         raise StateConflict(result.stderr.decode().strip())
     help_text = result.stdout.decode().strip()
-    if expr['mode'] != '!' and '动作' in spec['values']:
+    if expr['mode'] != '!' and '动作' in form.fixed:
         # Display the fixed audience and prose only if that action survived editing.
         selected = dict(pair.split('=', 1) for pair in expr['pairs'])
         if not {'准备', '便'} & selected.keys() or values[effect] in (selected.get('准备'), selected.get('便')):
-            action = cli_forms.COMMANDS[operation]
+            action = nested.definition
             details = [values[effect] + ' ' + action.title + ' · ' + action.effect]
             for role in action.roles:
                 value = json.dumps(cli_forms.local(fixed[role]), ensure_ascii=False) if role in fixed else '_____'

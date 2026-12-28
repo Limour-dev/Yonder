@@ -1,6 +1,7 @@
 """Local forms. Only a terminal decision from the current invocation can produce a write."""
 import json
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from . import brief, cli_questions, cli_refs, text_refs
 from .addresses import Address, AddressBook
@@ -122,13 +123,13 @@ def local(value):
     return text_refs.render(text_refs.literal(value), frames, AddressBook().intern(frames.values()))
 
 
-def validate(book, spec):
-    if not isinstance(spec, dict) or spec.keys() != {'type', 'values'} or not isinstance(spec['type'], str):
+def validate(book, operation, values):
+    cmd = COMMANDS.get(operation)
+    if not isinstance(values, dict):
         raise InvalidRequest(*INVALID)
-    cmd, values = COMMANDS.get(spec['type']), spec['values']
-    if spec['type'] == 'arrange' and isinstance(values, dict) and all(k.isidentifier() for k in values):
-        cmd = Command('建立安排', {k: ('text', k) for k in values}, '在家里建立一份安排。')
-    if not cmd or not isinstance(values, dict) or not values.keys() <= cmd.roles.keys():
+    if operation == 'arrange' and all(k.isidentifier() for k in values):
+        cmd = Command('建立安排', {k: ('text', k) for k in values}, '在家里单独打开以核对。')
+    if not cmd or not values.keys() <= cmd.roles.keys():
         raise InvalidRequest(*INVALID)
     for name, value in values.items():
         kind, _ = cmd.roles[name]
@@ -152,90 +153,121 @@ def validate(book, spec):
     return cmd
 
 
-def command_text(spec):
-    return encode(['command', spec]).decode()
+class CommandForm:
+    """A C fixes values, never a decision. Filling it leaves the original intact."""
+    def __init__(self, book, operation, values, *, address=None):
+        self.definition = validate(book, operation, values)
+        self.book = book
+        self.operation = operation
+        self.fixed = MappingProxyType(values.copy())
+        self.address = address
+
+    def text(self):
+        return encode(['command', dict(type=self.operation, values=dict(self.fixed))]).decode()
+
+    def ref(self):
+        # Opening an incoming original need not copy its definition into the notebook.
+        return intern(self.address) if self.address else save(self.book, 'C', self.text())
+
+    @property
+    def vacant(self):
+        return self.definition.roles.keys() - self.fixed.keys()
+
+    def filled(self, fields):
+        if self.operation == 'arrange':
+            raise InvalidRequest(*INVALID)
+        roles = self.definition.roles
+        values = dict(self.fixed)
+        for name, raw in fields:
+            if name not in roles or name in values:
+                raise InvalidRequest(*INVALID)
+            kind = roles[name][0]
+            if kind == 'text':
+                values[name] = text_refs.expand(raw)
+            elif kind in ('number', 'vote'):
+                values[name] = raw
+            else:
+                values[name] = frame(AddressBook().lookup([raw])[raw])
+        return self if len(values) == len(self.fixed) else CommandForm(self.book, self.operation, values)
+
+    def request(self, *, confirmation=None):
+        if self.operation == 'arrange':
+            raise InvalidRequest(*INVALID)
+        cmd = self.definition
+        if missing := self.vacant:
+            raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
+        if cmd.consent and confirmation != cmd.consent:
+            raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
+        return _member_request(self)
+
+    def check_enclosure(self):
+        """Only an arrangement can carry questions along with its fixed values."""
+        questions = set()
+        allowed = 'UDIVHKA'
+        if self.operation == 'arrange':
+            allowed += 'Q'
+            for value in self.fixed.values():
+                questions.update(cli_questions.frames(value))
+            self.book.dependencies(sorted(questions), sharing=True, enclosing=True)
+        if any(m[1][0] not in allowed for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+            raise InvalidRequest(*LOCAL)
+        return questions
 
 
 def command(book, address):
     text = load(book, address)
-    tag, spec = json.loads(text)
-    if tag != 'command' or command_text(spec) != text:
+    try:
+        tag, spec = json.loads(text)
+    except (TypeError, ValueError):
+        raise InvalidRequest(*INVALID) from None
+    if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
+            or not isinstance(spec['type'], str) or encode([tag, spec]).decode() != text):
         raise InvalidRequest(*INVALID)
-    validate(book, spec)
-    return spec
+    return CommandForm(book, spec['type'], spec['values'], address=address)
 
 
-def enclosure(book, address):
-    spec = command(book, address)
-    if spec['type'] == 'arrange':
-        for addr, _ in cli_questions.frames(spec['values'], 'Q'):
-            book.dependencies([(addr, '')], sharing=True, enclosing=True)
-        allowed = 'UDIVHKAQ'
-    else:
-        allowed = 'UDIVHKA'
-    if any(m[1][0] not in allowed for v in spec['values'].values() for m in text_refs.FRAME.finditer(v)):
-        raise InvalidRequest(*LOCAL)
-    return spec
-
-
-def command_code(book, operation, values):
-    spec = dict(type=operation, values=values)
-    validate(book, spec)
-    return save(book, 'C', command_text(spec))
-
-
-def fill(book, address, pairs, mode, *, spec=None):
-    spec = spec or command(book, address)
-    operation, values = spec['type'], spec['values']
-    if operation == 'arrange':
-        if pairs or mode == '!':
-            raise InvalidRequest(*INVALID)
-        return dict(command_id=intern(address), title='建立安排', effect='在家里单独打开以核对。', consent='',
-                    roles=[dict(name=k, kind='text', value=local(v)) for k, v in values.items()])
-    cmd = COMMANDS[operation]
-    confirmed = False
+def read_fields(form, pairs, mode):
+    """Only the present reader's terminal decision may carry a confirmation."""
+    fields = []
+    confirmation = None
     for pair in pairs:
         name, _, raw = pair.partition('=')
-        if name == '确认' and mode == '!' and cmd.consent and raw == cmd.consent and not confirmed:
-            confirmed = True
+        if name == '确认':
+            if mode != '!' or confirmation is not None or not raw or raw != form.definition.consent:
+                raise InvalidRequest(*INVALID)
+            confirmation = raw
             continue
-        if operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
+        if form.operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
             if raw[1:2] != {'告示': 'I', '引据': 'V', '公会': 'G', '空间': 'S'}[name]:
                 raise InvalidRequest(*INVALID)
             name = '对象'
-        if name not in cmd.roles or name in values:
-            raise InvalidRequest(*INVALID)
-        kind = cmd.roles[name][0]
-        if kind == 'text':
-            values[name] = text_refs.expand(raw)
-        elif kind in ('number', 'vote'):
-            values[name] = raw
+        fields.append((name, raw))
+    return form.filled(fields), confirmation
+
+
+def preview(form, *, explore=False):
+    cmd = form.definition
+    roles = [dict(name=name, kind=kind, value=local(form.fixed[name]) if name in form.fixed else None)
+             for name, (kind, _) in cmd.roles.items()]
+    result = dict(command_id=form.ref(), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
+    if explore and form.operation != 'arrange':
+        result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
+        if cmd.advance:
+            scope = '，正文和收件人须预先确定' if form.operation == 'dm' else ''
+            result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
         else:
-            values[name] = frame(AddressBook().lookup([raw])[raw])
-    validate(book, spec)
-    if mode != '!':
-        code = save(book, 'C', command_text(spec)) if pairs else intern(address)
-        roles = [dict(name=name, kind=kind, value=local(values[name]) if name in values else None)
-                 for name, (kind, _) in cmd.roles.items()]
-        result = dict(command_id=code, title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
-        if mode == '?':
-            result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
-            if cmd.advance:
-                scope = '，正文和收件人须预先确定' if operation == 'dm' else ''
-                result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
-            else:
-                result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
-            result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*book.origin, 'K', n)))
-                               for n in ESTABLISHES.get(operation, ())]
-        return result
-    if missing := cmd.roles.keys() - values.keys():
-        raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
-    if cmd.consent and not confirmed:
-        raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
+            result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
+        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.book.origin, 'K', n)))
+                           for n in ESTABLISHES.get(form.operation, ())]
+    return result
+
+
+def _member_request(form):
     # No part of the submitted text is reparsed as command line syntax.
+    operation = form.operation
     request = dict(action=operation, key=None)
-    for name, value in values.items():
-        kind, field = cmd.roles[name]
+    for name, value in form.fixed.items():
+        kind, field = form.definition.roles[name]
         value = int(value) if kind == 'number' else local(value)
         if field == 'target':
             field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
@@ -252,7 +284,8 @@ def fill(book, address, pairs, mode, *, spec=None):
     elif operation in ('publish-article', 'revise'):
         request.update(action='publish-article', share_with_guild=True)
         if operation == 'revise':
-            request['guild_id'] = intern(Address(*book.origin, 'G', book.origin[1]))
+            origin = form.book.origin
+            request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
             request['relations'] = [dict(source_article_id=request.pop('original'), relation='revision')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
@@ -337,9 +370,9 @@ def catalogue(book, action, focus, selected):
         operations = ESTABLISHES
         if selected:
             address = bound_address(book, selected, 'C')
-            operations = [command(book, address)['type']]
+            operations = [command(book, address).operation]
         for op in operations:
-            code = selected or text_refs.expand(command_code(book, op, {}))
+            code = selected or text_refs.expand(CommandForm(book, op, {}).ref())
             for n in ESTABLISHES.get(op, ()):
                 yield {'命令': code, '关系': frame(Address(*book.origin, 'K', n))}
         return
@@ -347,7 +380,7 @@ def catalogue(book, action, focus, selected):
         for name, (kind, _) in cmd.roles.items():
             if focus and focus[2] not in kind:
                 continue
-            code = command_code(book, op, {name: focus} if focus else {})
+            code = CommandForm(book, op, {name: focus} if focus else {}).ref()
             yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
 
 
@@ -365,7 +398,7 @@ def reviews(book):
             def ref(kind, field):
                 return frame(Address(*book.origin, kind, int(row[field], 16)))
             values = {'交付凭据': ref('E', 'delivery_id'), '资金承诺': ref('V', 'promise_id')}
-            code = command_code(book, 'confirm-delivery', values)
+            code = CommandForm(book, 'confirm-delivery', values).ref()
             yield {'工作承诺': ref('V', 'subject_promise_id'), '资金承诺': values['资金承诺'],
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
         if not page.get('next_before'):
@@ -476,7 +509,7 @@ def explore(book, address, suffix):
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
-            path('发表声明', command_code(book, 'relate', {'关系': frame(address)}))
+            path('发表声明', CommandForm(book, 'relate', {'关系': frame(address)}).ref())
     if suffix:
         if kind in 'DM':
             question('提到这里的原件', 'mentions', targets=[frame(address, suffix)])
@@ -521,5 +554,5 @@ def explore(book, address, suffix):
         cmd = COMMANDS[op]
         for name, (accepted, _) in cmd.roles.items():
             if kind in accepted:
-                path(cmd.title + ' · ' + name, command_code(book, op, {name: frame(address)}))
+                path(cmd.title + ' · ' + name, CommandForm(book, op, {name: frame(address)}).ref())
     return result
