@@ -2,6 +2,10 @@
 
 Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The wheel contains the API server, not the Web, Skill or Bridge clients.
 
+## Private question enclosures
+
+Schema 125 adds an empty attachment table. For a 124 guild, stop the writer, verify a private backup and rehearse offline first. From this checkout run `python3 -m tools.enclose_questions /absolute/guild/directory` with the active writer directory. The tool checks authority and the ledger, and changes schema and version in one transaction. On failure keep the guild isolated. Verify the guild before serving. No prior publication becomes private; old clients may still publish conditions before sending, so update clients too.
+
 ## Install and start a guild
 
 Download the `.whl` from the [latest server release](https://github.com/Limour-dev/Yonder/releases/latest), then run these commands in the download directory:

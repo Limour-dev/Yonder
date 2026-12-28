@@ -53,6 +53,9 @@ class Addresses(unittest.TestCase):
         requests = []
 
         def fetch(member, command, data, key):
+            if command == 'space-offers':
+                requests.append((command, data))
+                return 200, dict(items=[dict(offer_id=offer)])
             requests.append((command, data['budget_id']))
             return 200, {}
 
@@ -60,9 +63,10 @@ class Addresses(unittest.TestCase):
             return cli_objects.original(home, scope, brief.Target().expand, None, fetch, refs[field], None)[0]
 
         self.assertEqual(read(b'bob', 'budget_id'), 400)
-        self.assertEqual(read(b'alice', 'offer_id'), 400)
+        self.assertEqual(read(b'bob', 'offer_id'), 400)
+        self.assertEqual(read(b'alice', 'offer_id'), 200)
         self.assertEqual(read(b'alice', 'budget_id'), 200)
-        self.assertEqual(requests, [('budget', budget)])
+        self.assertEqual(requests, [('space-offers', {}), ('budget', budget)])
 
     def test_parallel_first_registration_and_read_only_hits(self):
         with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context('spawn')) as pool:

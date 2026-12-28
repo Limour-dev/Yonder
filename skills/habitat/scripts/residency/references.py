@@ -47,11 +47,13 @@ def intern(db, kind, *parts):
     address = json.dumps([kind, *parts])
     row = db.execute('SELECT number FROM refs WHERE address=?', (address,)).fetchone()
     number = row[0] if row else db.execute('INSERT INTO refs(address) VALUES (?)', (address,)).lastrowid
-    return f'⟬{kind}{number}⟭'
+    # Stored address keys stay stable; A in the shared doorway means an assertion.
+    label = 'P' if kind == 'A' else kind
+    return f'⟬{label}{number}⟭'
 
 
 def lookup(root, code, kind, *origin):
-    number = reference_number(code, kind)
+    number = reference_number(code, 'P' if kind == 'A' else kind)
     with book(root) as db:
         row = db.execute('SELECT address FROM refs WHERE number=?', (number,)).fetchone()
     prefix = [kind, *origin]

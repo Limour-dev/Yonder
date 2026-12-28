@@ -10,7 +10,8 @@ import sys
 import ssl
 from time import monotonic, sleep
 
-from .common import RELAY_BLOCK, RELAY_KEY
+from . import brief
+from .common import RELAY_BLOCK, RELAY_KEY, hex_id
 from .transport import RelayLink, TransportError, encrypted_request, request
 
 
@@ -24,13 +25,15 @@ def command(commands, *, skill=False):
     take = ops.add_parser('take', help='claim once; automatic in-process resume')
     revoke = ops.add_parser('revoke', help='stop sending, even during download')
     if skill:
-        for page in (listing, take, revoke):
-            page.add_argument('guild_id')
-    take.add_argument('transfer')
+        listing.add_argument('guild_id')
+        for page in (take, revoke):
+            page.add_argument('parcel_id')
+    else:
+        take.add_argument('transfer')
+        revoke.add_argument('transfer')
     dest = take.add_mutually_exclusive_group(required=True)
     dest.add_argument('--out', help='new private file; never overwrite or follow links')
     dest.add_argument('--stream', action='store_true', help='pipe verified blocks to stdout; receipt on stderr')
-    revoke.add_argument('transfer')
 
 
 class Refused(Exception):
@@ -233,6 +236,41 @@ class Session:
                     self.exchange(dict(operation='abort', **self.binding), 1)
             raise
         return result | dict(recoveries=self.recoveries)
+
+
+def parcel_id(token):
+    # Relay handles are 128-bit, ephemeral and not credentials. Resolve against
+    # the live authorized manifest, never an address supplied as a filename.
+    return hex_id((int.from_bytes(sha256(token.encode()).digest()[:8]) >> 1) or 1)
+
+
+def parcels(member, connection, origin, data):
+    data = data.copy()
+    if ref := data.pop('parcel_id', None):
+        status, listing = run(member, *connection, dict(operation='list'))
+        if status != 200:
+            return status, listing
+        matches = [row for row in listing['items'] if parcel_id(row['transfer']) == ref]
+        if len(matches) != 1:
+            return 404, dict(error='relay_gone', hint='文件已不在收发清单中，不能再次领取。')
+        if data['operation'] == 'inspect':
+            return 200, metadata(matches[0]) | dict(node_id=hex_id(origin[0]), guild_id=hex_id(origin[1]))
+        data['transfer'] = matches[0]['transfer']
+    status, result = run(member, *connection, data)
+    if status != 200:
+        return status, result
+    rows = result.get('items', [result])
+    return status, brief.References(origin).shorten(dict(operation=data['operation'], items=[metadata(r) for r in rows]))
+
+
+def metadata(row):
+    info = {k: row[k] for k in ('size', 'claimed', 'uploaded', 'complete', 'expires_at') if k in row}
+    for key in ('sender', 'recipient'):
+        if key in row:
+            info[key + '_id'] = row[key]
+    if 'transfer' in row:
+        info['parcel_id'] = parcel_id(row['transfer'])
+    return info
 
 
 def run(member, port, origin, public, data):

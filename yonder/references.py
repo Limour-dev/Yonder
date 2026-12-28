@@ -149,6 +149,10 @@ def check(call, body, room=None, *, space=None):
         for ref in batch:
             kind, node, guild, target = ref.address
             if (node, guild) == origin:
+                if kind == 'Q' and (roles := call.data.get('_enclosed', {}).get(target)) is not None:
+                    if ref.locator and ref.locator not in roles:
+                        raise Problem(*INVALID)
+                    continue
                 if kind == 'Q' and ref.locator:
                     target = resolve(db, ref).address[3]
                     row = db.execute('SELECT roles FROM questions WHERE question_id=?', (target,)).fetchone()

@@ -47,6 +47,11 @@ CREATE TABLE live.originals (
     event_id INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     offset INTEGER, content BLOB, PRIMARY KEY(event_id,offset)
 ) WITHOUT ROWID;
+CREATE TABLE live.enclosures (
+    question_id INTEGER, message_id INTEGER, definition TEXT, roles TEXT,
+    first_block INTEGER DEFAULT 0 CHECK(first_block=0), PRIMARY KEY(question_id,message_id),
+    FOREIGN KEY(message_id,first_block) REFERENCES originals(event_id,offset) ON DELETE CASCADE
+) WITHOUT ROWID;
 CREATE TABLE live.read_marks (
     message_id INTEGER REFERENCES messages(message_id) ON DELETE CASCADE,
     member_id INTEGER, PRIMARY KEY(message_id,member_id)
@@ -69,6 +74,7 @@ CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT 
 CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL SELECT * FROM live.collaborations;
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW originals AS SELECT * FROM main.originals UNION ALL SELECT * FROM live.originals;
+CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures UNION ALL SELECT * FROM live.enclosures;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
 CREATE TEMP VIEW claims AS SELECT * FROM main.claims UNION ALL SELECT * FROM live.claims;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (

@@ -1,7 +1,7 @@
 """One-shot conditions. Only the actual delivery enters the recipient's history."""
 import json
 
-from . import access, mailbox, social
+from . import access, mailbox, questions, social
 from .codes import ACTION
 from .common import encode
 from .store import Problem, uid
@@ -14,6 +14,8 @@ def defer(call, event, origin, digest):
     if own != ('memory_id' in data):
         raise Problem('invalid_fields', 'use a sealed envelope only for yourself')
     later = bool(mailbox.CONDITIONS & data.keys())
+    if own and 'enclosures' in data:
+        raise Problem('invalid_fields', 'self letters are sealed')
     if (own or later) and data.keys() & {'message_ids', 'resolve_through_id'}:
         raise Problem('invalid_fields', 'acknowledge separately')
     if not later:
@@ -26,7 +28,7 @@ def defer(call, event, origin, digest):
         raise Problem('invalid_fields', 'use unless with a delay only')
     if actor in (sender, unless):
         raise Problem('invalid_fields', 'choose another member for incoming DM conditions')
-    social.check_pending(call)
+    social.check_pending(questions.prepare_letter(call))
     for peer in (sender, unless, data.get('member_id')):
         if peer and not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_members', 'choose a member')
@@ -71,7 +73,7 @@ def pump(connection, now, on_commit, limit, call_type):
                              json.loads(row['payload']) | {'notify': True}, row['request_key'])
             access.check_write(call)
             event = uid(db)
-            obj, receipt = social.mutate(call, event)
+            obj, receipt = questions.with_enclosures(social.mutate)(call, event)
             origin = json.loads(row['result'])
             del origin['queued']
             result = origin | receipt | dict(event_id=event, at=now)

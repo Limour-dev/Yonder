@@ -7,7 +7,7 @@ import secrets
 from io import BytesIO
 
 from .brief import private_database
-from . import text_refs
+from . import cli_pages, text_refs
 from .cli_request import InvalidRequest
 from .common import BLOCK, SEALED_PREFIX, encode, original_field, valid_id
 from .secret_files import read_input
@@ -49,16 +49,27 @@ def index(scope, action, target):
 
 def observe(home, scope, action, result, after_output, *, compact=False):
     """Capture the exact object displayed, not a list, notification or fresh preflight."""
-    if action != 'space':
+    if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
+        target = result[action + '_id']
+        reader = cli_pages.reader(home)
+        rows = [(index(scope, action, [reader, target]), int(result['revision_id'], 16))]
+    elif action == 'space':
+        rows = [(index(scope, action, result['space_id']), result['version'])]
+    else:
         return
-    rows = [(index(scope, action, result['space_id']), result['version'])]
     if action == 'space' and result.get('backup'):
         rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version']))
 
     def save():
         with private_database(home / 'writes.sqlite3') as db:
             schema(db)
-            db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
+            if action != 'space' and not reader:
+                # Without a turn, a different observed version might belong to a
+                # parallel reader. Require an explicit revision rather than guess.
+                db.executemany('''INSERT INTO observed VALUES (?,?) ON CONFLICT(target)
+                                  DO UPDATE SET version=NULL WHERE version IS NOT excluded.version''', rows)
+            else:
+                db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
 
     if after_output is None:
         save()
@@ -70,6 +81,19 @@ def schema(db):
     db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER)')
     db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
                   version INTEGER, shared INTEGER DEFAULT 0)''')
+
+
+def revision(home, scope, action, data):
+    if action not in ('edit-issue', 'edit-clause', 'fill-clause', 'delete-clause') or 'revision_id' in data:
+        return
+    kind = action.split('-')[1]
+    key = index(scope, kind, [cli_pages.reader(home), data[kind + '_id']])
+    with private_database(home / 'writes.sqlite3') as db:
+        schema(db)
+        row = db.execute('SELECT version FROM observed WHERE target=?', (key,)).fetchone()
+    if not row or not row[0]:
+        raise InvalidRequest('observation_required', '请先打开原件核对。读过不同版本时，请在原件后写明选定的版本短码。')
+    data['revision_id'] = f'{row[0]:016x}'
 
 
 def observed(db, scope, action, data):
@@ -240,5 +264,5 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
     else:
         if status == 200:
             status, result = 1, dict(error='invalid_receipt')
-        result['hint'] = 'outcome uncertain; check the original or receipt first. To resume, use the identical command and input in the same member directory'
+        result['hint'] = '仍不能确认结果，请先核对原件或流水，不要另发。'
     return status, result

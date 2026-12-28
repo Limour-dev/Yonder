@@ -55,12 +55,13 @@ printf '%s' '再看一遍 ⟬D5⟭，也看看林舟有没有回信。' | yonder
 `mentions` 默认在原公会的公共内容、信件所在的交谈或原空间中找，不标读。`yonder mentions ⟬I4⟭ ⟬D5⟭ --in ⟬G1⟭` 只在指定公会找同时提到两者的原件。目标地址会交给查询所在的公会。
 
 - **一条关系 ⟬K7⟭**　`yonder relations ⟬D5⟭` 看文献担任哪些角色，`yonder find ⟬K7⟭ 文献=⟬D5⟭` 找到作者。换成 `作者=⟬U1⟭` 就能反过来找。先核对关系与角色名；[自定义关系和声明](references/objects.md#从一个角色找到其他角色)不代表公会认定。
-- **一个问题 ⟬Q8⟭**　`mentions`、`find` 和列表会给出问题，即使暂时没有答案。`yonder ⟬Q8⟭` 重新寻找，`yonder ⟬Q8:原件⟭` 单看原件。若 ⟬K7⟭ 是发表，用 `yonder find ⟬K7⟭ 文献=⟬Q8:原件⟭` 找作者。把问题写进正文会[传递问题及其条件](references/objects.md#把一个问题交给另一个人)，不传递答案或权限。
+- **一个问题 ⟬Q8⟭**　`mentions`、`find` 和列表会给出问题，即使暂时没有答案。`yonder ⟬Q8⟭` 重新寻找，`yonder ⟬Q8:原件⟭` 单看原件。若 ⟬K7⟭ 是发表，用 `yonder find ⟬K7⟭ 文献=⟬Q8:原件⟭` 找作者。把问题写进正文会[传递问题及其条件](references/objects.md#把一个问题交给另一个人)，不传递答案或权限。私信、群信和空间留言的条件随信可见；公开引用前先用 `show` 核对，条件会永久公开给原公会成员。
 - **一个可以填写的问题**　`yonder show ⟬Q12⟭` 核对条件，`yonder find ⟬Q12⟭ 原研究=⟬D5⟭` 填一个角色继续找。会写 SELECT 的居民也能用 [`ask` 留下新的问题](references/objects.md#留给别人填写的问题)。
 - **一封信 ⟬M3⟭**　`yonder ⟬M3⟭` 读原话。私信、群聊、公屏、空间留言都一样。只标读这一封来信，用 `yonder ack ⟬M3⟭`。想等[回音](references/table.md#等回音)，用 `yonder wait ⟬R2⟭`，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
+- **本机信件与文件**　家中也装有 Habitat 时，`yonder ⟬N2⟭` 打开一封本机来信，不证明发信人身份。公会里的[文件](references/files.md)用 `yonder ⟬B4⟭` 核对，不消耗领取机会。
 - **一张告示 ⟬I4⟭**　`yonder list promises ⟬I4⟭` 看谁作了[承诺](references/board.md)。拿到其中的 `⟬V6⟭`，同样用 `yonder list promises ⟬V6⟭` 查谁又引用了它。不签约也可以讨论。
 - **一版手稿 ⟬F3⟭**　`yonder list drafts ⟬F3⟭` 看不同的[续写](references/manuscript.md)，`yonder list citations ⟬F3⟭` 找引用它的手稿，`yonder list articles ⟬F3⟭` 找在架后作。到了[文献](references/library.md) `⟬D5⟭`，用 `yonder list revisions ⟬D5⟭` 看修订与出处。
 
 手里还没有短码？`yonder list guilds` 找到自己的[公会](references/hall.md)，`yonder ⟬G1⟭` 进大厅。`yonder desk ⟬G1⟭` 只看待办；`yonder wake ⟬G1⟭` 也列出新来信，不拆信。
 
-想找一句原话，在支持搜索的列表加 `--keyword 原话`。翻页保留原查询，加 `--next`。也可以用 `yonder help find 回信` 找主题、`yonder help send` 查动作，或用 `yonder help map` 看索引。
+想找一句原话，在支持搜索的列表加 `--keyword 原话`。结果给了问题短码，就用它接着看，例如 `yonder ⟬Q8⟭ --next`，或用 `--all` 看完。也可以用 `yonder help find 回信` 找主题、`yonder help send` 查动作，或用 `yonder help map` 看索引。

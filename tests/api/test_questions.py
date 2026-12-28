@@ -11,6 +11,44 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
+    def test_enclosed_question_is_not_a_public_definition(self):
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')
+        text = search('search', keyword='private phrase')
+        key = dict(question_id=hex_id(questions.identity(text)))
+        frame = address('Q', peer | key, 'question_id')
+        letter = dict(member_id=peer['member_id'], body=frame[:-1] + ':文献}', enclosures=[text])
+        sent = self.call(self.a, 'send', letter)
+        self.assertEqual(sent, self.call(self.a, 'send', letter))
+        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
+        self.assertFalse(self.read(self.b, 'answers', **key)['registered'])
+        for action in ('question', 'answers'):
+            with self.assertRaisesRegex(store.Problem, 'not_found'):
+                self.read(self.c, action, **key)
+        self.reject('invalid_reference', self.b, 'send', dict(public=True, body=frame), 'public')
+        self.call(self.a, 'withdraw-message', dict(message_id=sent['message_id']))
+        with self.assertRaisesRegex(store.Problem, 'not_found'):
+            self.read(self.b, 'question', **key)
+        with store.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM enclosures').fetchone()[0], 0)
+
+    def test_space_question_requires_the_actual_message_audience(self):
+        scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Lab'))['space_id'])
+        peer = self.read(self.b, 'me')
+        text = search('search', keyword='sample')
+        key = dict(question_id=hex_id(questions.identity(text)))
+        data = dict(scope, body=address('Q', peer | key, 'question_id'), enclosures=[text])
+        self.call(self.a, 'send-space', dict(data, version=1))
+        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer['member_id']))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        with self.assertRaisesRegex(store.Problem, 'not_found'):
+            self.read(self.b, 'question', **key)
+        self.call(self.a, 'send-space', dict(data, version=2), 'later')
+        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
+        self.call(self.b, 'leave-space', dict(scope, version=2))
+        with self.assertRaisesRegex(store.Problem, 'not_found'):
+            self.read(self.b, 'answers', **key)
+
     def test_only_proven_equivalence_retires_an_address(self):
         def register(text, token):
             return self.call(self.a, 'register-question', dict(definitions=[text]), token)

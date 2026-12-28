@@ -188,16 +188,28 @@ class Notebook:
                     raise InvalidRequest(*PRIVATE) from None
             db.execute('INSERT OR REPLACE INTO questions VALUES (?,?)', (slot, payload))
 
-    def dependencies(self, targets, *, sharing=False, tables=False):
+    def dependencies(self, targets, *, sharing=False, tables=False, enclosing=False):
         ordered = {}
 
         def visit(address):
             if address[:2] != self.origin:
                 raise brief.WrongOrigin
             key = hex_id(address.object_id)
-            if key in ordered or not (saved := self.stored(key)):
+            if key in ordered:
                 return
-            text, _ = saved
+            if saved := self.stored(key):
+                text = saved[0]
+            elif enclosing:
+                status, item = self.send(self.member, 'question', dict(question_id=key), '')
+                if status != 200:
+                    raise InvalidRequest(*INVALID)
+                if not item.get('enclosed'):
+                    return  # The recipient can already resolve a public address.
+                text = item['definition']
+                if identity(text) != key:
+                    raise InvalidRequest(*INVALID)
+            else:
+                return
             action, data = json.loads(text)
             if sharing and local_only(action, data):
                 raise InvalidRequest(*PRIVATE)
@@ -211,12 +223,24 @@ class Notebook:
                 visit(address)
         return ordered
 
+    def enclosures(self, targets):
+        """Carry definitions, never results. Do not register even a prerequisite."""
+        return list(self.dependencies(targets, sharing=True, enclosing=True).values())
+
+    def require_public(self, targets):
+        """A channel without private attachments can carry a published address only."""
+        for address, _ in targets:
+            key = hex_id(address.object_id)
+            status, item = self.send(self.member, 'question', dict(question_id=key), '')
+            if status != 200 or item.get('enclosed'):
+                raise InvalidRequest('private_question', '这个问题未公开。请用原公会的信件或空间留言传递。')
+
     def share(self, targets):
         missing = []
         definitions = self.dependencies(targets, sharing=True)
         for key, text in definitions.items():
             status, result = self.send(self.member, 'question', dict(question_id=key), '')
-            if status == 404 and result.get('error') == 'not_found':
+            if (status == 404 and result.get('error') == 'not_found') or (status == 200 and result.get('enclosed')):
                 missing.append(text)
             elif status != 200 or identity(result['definition']) != result['question_id']:
                 raise InvalidRequest(*INVALID)
@@ -275,17 +299,26 @@ class Notebook:
         if origin_of(result) != self.origin:
             raise brief.WrongOrigin
         witness = {}
-        reductions, math_id = cli_cq.plan(self.origin, result.pop('outline'), self.cache, witness)
-        if retry and result.get('registered') and witness and math_id:
-            if self.unify(result, math_id, witness) != result['question_id']:
-                return self.planned(action, query, retry=False)
+        outline = result.pop('outline')
+        changed = False
+        try:
+            reductions, math_id = cli_cq.plan(self.origin, outline, self.cache, witness)
+            if retry and result.get('registered') and witness and math_id:
+                changed = self.unify(result, math_id, witness) != result['question_id']
+        except (OSError, EOFError, sqlite3.Error, RecursionError, OverflowError):
+            # Losing an optional plan cannot lose the question or change its scope.
+            reductions = math_id = None
+        if changed:
+            return self.planned(action, query, retry=False)
         if not immediate:
             request = query | dict(reductions=reductions) if reductions else query
             status, result = self.send(self.member, action, request, '')
-            if retry and status != 200 and reductions and result.get('error') == 'invalid_question':
-                return self.planned(action, query, retry=False)
+            if status != 200 and reductions and result.get('error') == 'invalid_question':
+                status, result = self.send(self.member, action, query, '')
             if status != 200:
                 return status, result
+            if origin_of(result) != self.origin:
+                raise brief.WrongOrigin
         result['mathematical_id'] = math_id
         result.pop('registered', None)
         return 200, result
@@ -510,9 +543,11 @@ class Notebook:
                 result['conditions'] = [dict(name='原件', value=data['focus'])]
         if remember is None:
             remember = cli_pages.Pages(self.home, self.scope).page('question', dict(key=key, role=role), after_output)
-        remember(result.get('next_before'))
+        cursor = result.get('next_before')
+        options = {k: v for k, v in data.items() if k in OPTIONS}
+        remember(dict(before=cursor, options=options) if cursor else None)
 
-    def read(self, key, role, resume, after_output):
+    def read(self, key, role, resume, after_output, *, all_pages=False):
         saved = self.stored(key)
         if saved:
             text, options = saved
@@ -533,6 +568,38 @@ class Notebook:
                 key = self.revisit(key) or key
         position = dict(key=key, role=role, continue_page=resume)
         remember = cli_pages.Pages(self.home, self.scope).page('question', position, after_output)
+        options = {k: v for k, v in position.get('options', options).items() if k in OPTIONS}
+        if all_pages:
+            options['page_size'] = PAGE_LIMIT
+        result, seen = None, set()
+        while True:
+            status, page = self.answer(key, action, data.copy(), text, options, role, position, saved)
+            if status != 200:
+                return status, page
+            if origin_of(page) != self.origin:
+                raise brief.WrongOrigin
+            if result is None:
+                result = page
+            else:
+                if page.get('question_id') != result.get('question_id'):
+                    raise InvalidRequest(*INVALID)
+                result['items'].extend(page['items'])
+                result['next_before'] = page.get('next_before')
+            cursor = page.get('next_before')
+            if not all_pages or not cursor:
+                break
+            if encode(cursor) in seen:
+                raise InvalidRequest('invalid_page', '续页位置没有前进，未能读完。')
+            seen.add(encode(cursor))
+            position['before'] = cursor
+        if action == 'issues' and 'space_id' in data:
+            result['space_id'] = data['space_id']
+        self.annotate(action, data | options, result, after_output, key=key, role=role, remember=remember)
+        result['search_action'] = action
+        return 200, result
+
+    def answer(self, key, action, data, text, options, role, position, saved):
+        resume = 'before' in position
         data.update(options)
         if action == 'ask':
             opts = dict(page_size=options.get('page_size', 5))
@@ -560,13 +627,6 @@ class Notebook:
             if resume:
                 data['before'] = position['before']
             status, result = self.fetch(action, data)
-        if status == 200:
-            if origin_of(result) != self.origin:
-                raise brief.WrongOrigin
-            if action == 'issues' and 'space_id' in data:
-                result['space_id'] = data['space_id']
-            self.annotate(action, data, result, after_output, key=key, role=role, remember=remember)
-            result['search_action'] = action
         return status, result
 
     def project(self, action, data, role, skip):

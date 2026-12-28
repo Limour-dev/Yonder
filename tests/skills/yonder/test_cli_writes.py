@@ -119,6 +119,24 @@ class Writes(SkillCase):
         self.assertEqual(set(error), {'status', 'error', 'hint'})
         self.assertIn('不要补发', error['hint'])
 
+    def test_lost_durable_receipt_is_recovered_in_the_same_command(self):
+        request = client_rpc.request
+        attempts = []
+
+        def disconnect(port, member, action, data, key, *args, **kwargs):
+            reply = request(port, member, action, data, key, *args, **kwargs)
+            if action == 'gift':
+                self.assertEqual(reply[0], 200)
+                attempts.append((key, reply[1]['event_id']))
+                if len(attempts) == 1:
+                    raise TransportError('direct', ConnectionResetError())
+            return reply
+
+        with patch.object(client_rpc, 'request', side_effect=disconnect):
+            self.assertEqual(self.invoke('gift', self.b, '--amount', '17')[0], 200)
+        first, second = attempts
+        self.assertEqual(first, second)
+
     def test_uncertain_timeout_keeps_the_original_key(self):
         gift = ('gift', self.b, '--amount', '17')
         with patch.object(client_rpc, 'send', return_value=(408, dict(error='timeout', recovery='retry', outcome='unknown'))) as send:

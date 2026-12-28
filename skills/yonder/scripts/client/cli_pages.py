@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 
@@ -11,6 +12,22 @@ from .cli_refs import TypedRefs, incoming, object_arg, promise_refs
 from .common import encode
 
 
+_reader = ContextVar('reader', default=None)
+
+
+@contextmanager
+def reading(resolve):
+    token = _reader.set(resolve)
+    try:
+        yield
+    finally:
+        _reader.reset(token)
+
+
+def reader(home):
+    return resolve(home) if (resolve := _reader.get()) else None
+
+
 class NoNextPage(ValueError):
     pass
 
@@ -18,7 +35,8 @@ class NoNextPage(ValueError):
 class Pages:
     def __init__(self, home, scope):
         self.path = home / 'references.sqlite3'  # Keep existing private continuations; never consult refs_v2.
-        self.scope = scope
+        turn = reader(home)
+        self.scope = scope + (encode(turn) if turn else b'')
 
     @contextmanager
     def database(self):
@@ -36,7 +54,11 @@ class Pages:
                 row = db.execute('SELECT cursor FROM pages WHERE query=?', (query,)).fetchone()
                 if not row:
                     raise NoNextPage
-                data['before'] = json.loads(row[0])
+                cursor = json.loads(row[0])
+                if action == 'question' and isinstance(cursor, dict) and 'options' in cursor:
+                    data.update(before=cursor['before'], options=cursor['options'])
+                else:
+                    data['before'] = cursor
 
         def remember(cursor):
             def save():
@@ -46,14 +68,14 @@ class Pages:
                         if resume:
                             # Another process may already have advanced past this page.
                             if not db.execute('DELETE FROM pages WHERE query=? AND cursor=?',
-                                              (query, encode(data['before']))).rowcount:
+                                              (query, row[0])).rowcount:
                                 return
                         else:
                             db.execute('DELETE FROM pages WHERE query=?', (query,))
                         if cursor:
                             db.execute('INSERT INTO pages VALUES (?,?)', (query, encode(cursor)))
                             db.execute('''DELETE FROM pages WHERE rowid <= (
-                                SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 32)''')
+                                SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 256)''')
                 except OSError:
                     pass  # next_before remains usable manually.
             if after_output is None:

@@ -155,6 +155,7 @@ class Question(r.Read):
     question_id: r.ID
     definition: str
     roles: list[str]
+    enclosed: NotRequired[bool]
 
 
 class AnswersQuery(q.Page, Planning):

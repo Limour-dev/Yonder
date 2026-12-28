@@ -40,7 +40,10 @@ def run(args, resident, home):
     if args.choice == 'close':
         handle, = references.lookup(root, args.handle, 'A', owner)
     if args.choice == 'read':
-        letter, = references.lookup(root, args.letter, 'N', owner)
+        if args.letter.startswith('⟬P'):
+            handle, = references.lookup(root, args.letter, 'A', owner)
+        else:
+            letter, = references.lookup(root, args.letter, 'N', owner)
     path = home.parent.parent / '.habitat-post.db'
     try:
         path.touch(mode=0o600, exist_ok=False)
@@ -79,6 +82,9 @@ def run(args, resident, home):
             with references.book(root, writing=True) as book:
                 return [dict(letter=references.intern(book, 'N', owner, i), handle=references.intern(book, 'A', owner, h))
                         for i, h in db.execute('SELECT id,handle FROM letters WHERE owner=? ORDER BY rowid', (owner,))]
+        if args.letter.startswith('⟬P'):
+            active = db.execute('SELECT 1 FROM addresses WHERE owner=? AND handle=?', (owner, handle)).fetchone()
+            return dict(handle=args.letter, open=bool(active))
         row = db.execute('SELECT body FROM letters WHERE owner=? AND id=?', (owner, letter)).fetchone()
         if not row:
             raise ValueError('no such letter')

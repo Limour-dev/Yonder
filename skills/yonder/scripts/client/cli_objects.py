@@ -15,6 +15,7 @@ publish article [title] body (guild only). Independent, not atomic. Partial fail
 inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'gift': {'member_id', 'amount_g'}, 'publish': {'object', 'title', 'body'}}
 READERS = {
+    'B': ('parcel', 'parcel_id'),
     'G': ('lobby', None), 'E': ('history', 'event_id'), 'X': ('budget', 'budget_id'),
     'M': ('message', 'message_id'),
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
@@ -79,12 +80,18 @@ def observe(home, scope, action, result, after_output, view):
     if view not in ('scene', 'brief') or not scope:
         return
     hints = set()
+    parents = set()
 
     def visit(node):
         if isinstance(node, list):
             for child in node:
                 visit(child)
         elif isinstance(node, dict):
+            for owner in ('issue', 'clause', 'promise'):
+                field = 'completion_id' if owner == 'promise' else 'revision_id'
+                parent, child = node.get(owner + '_id'), node.get(field)
+                if valid_id(parent) and valid_id(child) and (owner != 'promise' or node.get('outcome') == 'fulfilled'):
+                    parents.add((cli_writes.index(scope, 'E', child), owner, parent, field))
             for key, value in node.items():
                 if isinstance(value, (dict, list)):
                     visit(value)
@@ -94,7 +101,7 @@ def observe(home, scope, action, result, after_output, view):
                         hints.add((cli_writes.index(scope, kind, value), key))
 
     visit(result)
-    if not hints:
+    if not hints and not parents:
         return
 
     def save():
@@ -102,6 +109,10 @@ def observe(home, scope, action, result, after_output, view):
             with brief.private_database(home / 'references.sqlite3') as db:
                 db.execute('CREATE TABLE IF NOT EXISTS sources (target BLOB, role TEXT, PRIMARY KEY(target,role))')
                 db.executemany('INSERT OR IGNORE INTO sources VALUES (?,?)', hints)
+                if parents:
+                    db.execute('''CREATE TABLE IF NOT EXISTS owners (target BLOB, action TEXT, parent TEXT, field TEXT,
+                                  PRIMARY KEY(target,action,parent))''')
+                    db.executemany('INSERT OR IGNORE INTO owners VALUES (?,?,?,?)', parents)
         except OSError:
             pass  # Optional navigation only. Never turn a receipt into a failed write.
 
@@ -118,13 +129,33 @@ def provenance(home, scope, kind, target):
     with brief.private_database(path) as db:
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='sources'").fetchone():
             return None
+        if kind == 'E' and db.execute("SELECT 1 FROM sqlite_schema WHERE name='owners'").fetchone():
+            owners = db.execute('SELECT action,parent,field FROM owners WHERE target=?',
+                                (cli_writes.index(scope, kind, target),)).fetchall()
+            if len(owners) == 1:
+                return owners[0]
         rows = db.execute('SELECT role FROM sources WHERE target=?', (cli_writes.index(scope, kind, target),)).fetchall()
     if len(rows) > 1:
         raise InvalidRequest('context_required', '有多种用途，请从原列表指定动作。')
     return rows[0][0] if rows else None
 
 
-def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json'):
+def on_list(member, send, action, field, target):
+    # Only metadata lists. Never scan unrelated mail or obtain an invitation secret.
+    query = {}
+    while True:
+        status, page = send(member, action, query, '')
+        if status != 200:
+            return status, page
+        for item in page['items']:
+            if item.get(field) == target:
+                return 200, page | dict(items=[item], next_before=None, search_action=action)
+        if not page.get('next_before') or page['next_before'] == query.get('before'):
+            return 404, dict(error='not_found', hint='这项记录已不在当前可见的清单中。')
+        query['before'] = page['next_before']
+
+
+def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json', all_pages=False):
     ref, suffix = text_refs.split_location(ref)
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
@@ -145,7 +176,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     if kind == 'Q':
         origin = brief.Address.parse(stable)[:2]
         notebook = cli_questions.Notebook(home, scope, member, send, origin)
-        status, result = notebook.read(target, suffix[1:], resume, after_output)
+        status, result = notebook.read(target, suffix[1:], resume, after_output, all_pages=all_pages)
         if status == 200:
             observe(home, scope, result['search_action'], result, after_output, view)
         return status, result | {'ref': stable + suffix}
@@ -155,6 +186,24 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         data['paragraph'] = int(suffix[1:])
     if kind in 'EX':
         source = provenance(home, scope, kind, target)
+        if not resume and isinstance(source, tuple):
+            owner, parent, role = source
+            if owner not in ('issue', 'clause', 'promise') or not valid_id(parent) or role not in ('revision_id', 'completion_id'):
+                raise InvalidRequest('context_required', '请从原件重新核对出处。')
+            status, result = send(member, owner, {owner + '_id': parent}, '')
+            if status == 200:
+                if result.get(role) != target:
+                    return 409, dict(error='state_changed', hint='这已不是原件的当前版本。请重新查看原件。')
+                observe(home, scope, owner, result, after_output, view)
+                result['search_action'] = owner
+            return status, result | dict(ref=stable)
+        listing = {'invite_id': 'invites', 'offer_id': 'space-offers', 'watch_id': 'article-watches'}.get(source)
+        if listing and not resume:
+            status, result = on_list(member, send, listing, source, target)
+            return status, result | dict(ref=stable)
+        if source == 'ruling_id' and not resume:
+            status, result = send(member, 'restrictions', {source: target}, '')
+            return status, result | dict(ref=stable, search_action='restrictions')
         if source != field:
             return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。'))
     if kind == 'G':
@@ -226,9 +275,12 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
     items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
              else parse(read_input(stdin)))
     resume = data.get('continue_page', False)
-    if resume and len(items) != 1:
+    all_pages = data.get('all_pages', False)
+    if (resume or all_pages) and len(items) != 1:
         return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
-    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume)
+    if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:')):
+        return 400, dict(error='invalid_reference', hint='请用问题或角色短码加 --all 查看全部结果。')
+    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume, all_pages=all_pages)
     if view in ('scene', 'brief') and status in (200, 207):
         for entry in result['items']:
             if entry['status'] != 200:
@@ -251,7 +303,7 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
     return status, result
 
 
-def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False):
+def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False, all_pages=False):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     # Bind the retry intent to world identities, never to mutable presentation text.
@@ -269,7 +321,7 @@ def execute(home, scope, expand, member, send, items, after_output, *, view='jso
         try:
             if item['action'] == 'read':
                 status, result = original(home, scope, expand, member, send, item['ref'], after_output,
-                                          resume=resume, view=view)
+                                          resume=resume, view=view, all_pages=all_pages)
             else:
                 status, result = batch.write(str(i), item, expand, member, send)
         except cli_pages.NoNextPage:

@@ -1,4 +1,6 @@
 """Exercise installed tools from outside the home with no runtime configuration."""
+import json
+from pathlib import Path
 import subprocess
 import sys
 
@@ -6,6 +8,28 @@ from tests.client import SCRIPTS, SerialClientCase
 
 
 class Entries(SerialClientCase):
+    def test_home_doorway_preserves_local_mail_privacy(self):
+        env = dict(HOME=str(self.root), PATH='/usr/bin:/bin')
+        habitat = SCRIPTS.parents[1] / 'habitat/scripts/run.py'
+
+        def run(*args, body=b''):
+            return subprocess.run(args, input=body, cwd=self.root, env=env, capture_output=True,
+                                  timeout=10, check=True).stdout.strip()
+
+        python = [sys.executable, '-I', '-B']
+        home = Path(run(*python, habitat, 'settle', 'Alice').decode())
+        run(*python, habitat, '--home', home, 'init')
+        with (home / 'resident/resident.toml').open('a') as cfg:
+            cfg.write('\npost=true\n')
+        run(*python, SCRIPTS / 'run.py', 'install', home)
+        own = [home / 'bin/habitat', 'self']
+        door = home / 'bin/yonder'
+        address = json.loads(run(*own, 'create', 'address'))
+        self.assertEqual(json.loads(run(door, address['handle'])), dict(handle=address['handle'], open=True))
+        run(*own, 'send', body=address['address'].encode() + b'\nhello')
+        item, = json.loads(run(*own, 'list', 'letters'))
+        self.assertEqual(json.loads(run(door, item['letter'])), 'hello')
+
     def test_home_moves_without_adopting_the_workspace(self):
         work = self.root / 'shared'
         work.mkdir()

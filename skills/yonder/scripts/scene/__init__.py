@@ -160,6 +160,22 @@ def commons(action, result):
 
 
 def lines(action, r):
+    if action in ('relay', 'parcel'):
+        if r.get('operation') == 'revoke':
+            yield '已停止传送，已交出的部分无法收回。'
+            return
+        for item in r.get('items', [r]):
+            if item.get('complete'):
+                yield f"已完整领取 {item['size']} 字节。"
+                continue
+            state = '正在领取' if item['claimed'] else '已上传，尚未领取' if item['uploaded'] else '正在上传'
+            yield f"{item['parcel_id']}　{item['sender_id']} → {item['recipient_id']}　{item['size']} 字节 · {state} · 截止 {when(item['expires_at'])}"
+        if not r.get('items', True):
+            yield '暂无正在收发的文件。'
+        return
+    if action == 'link':
+        yield ('游客可读，任何人可保存或转发。\n' + r['link'] if r['guest_readable'] else '仅公会成员可读，没有开放游客链接。')
+        return
     if action == 'name':
         yield '本机角色名称：' + ('，'.join(f"{v['name']} → {v['label']}" for v in r['vocabulary']) or '已恢复原名')
         return
@@ -197,6 +213,8 @@ def lines(action, r):
         return
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
         yield from commons(action, r)
+        if r.get('next_before') and r.get('question_id'):
+            yield f"翻页　yonder {r['question_id']} --next"
         return
     if r.get('queued'):
         yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
@@ -476,7 +494,7 @@ def lines(action, r):
         yield from entries(r)
         yield '\n公会列表 list guilds'
     if r.get('next_before'):
-        if ref := r.get('continue_ref'):
+        if ref := r.get('continue_ref') or r.get('question_id'):
             command = 'yonder ' if ref.startswith('⟬') else 'yonder read '
             yield f'\n翻页　{command}{ref} --next'
         else:
@@ -522,7 +540,7 @@ def render(action, result, *, detail=False):
             elif any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
                 parts.append('有信件的原回执无法核实，请先与对方核对，不要自动补发。')
             else:
-                parts.append('部分操作失败。先核对各项结果。接续时用原成员目录、原地址和原顺序提交整批输入，勿单独重发已确认项。')
+                parts.append('部分操作失败。请核对各项结果。原批次可接续，不要另发已确认的项。')
         return '\n'.join(parts)
     if action == 'guilds':
         names = result.get('names', {})

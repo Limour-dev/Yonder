@@ -38,6 +38,23 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_temporary_question_never_enters_the_persistent_store(self):
+        from .test_mentions import address
+        from .test_questions import search
+        from yonder import questions
+        from yonder.common import hex_id
+        text = search('search', keyword='quiet')
+        key = dict(question_id=hex_id(questions.identity(text)))
+        body = address('Q', self.read(self.a, 'me') | key, 'question_id')
+        msg = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body=body, enclosures=[text])
+        self.assertTrue(self.live(self.b, 'question', **key)['enclosed'])
+        with connect(self.path, readonly=True) as db:
+            for table in ('questions', 'enclosures'):
+                self.assertFalse(db.execute(f'SELECT 1 FROM {table}').fetchone())
+        await self.write(self.a, 'withdraw-message', message_id=msg['message_id'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'question', **key)
+
     async def test_relation_index_shares_the_lifetime_of_temporary_letters(self):
         from .test_mentions import address
         info = await self.write(self.a, 'define-relation', title='读者', roles=[dict(name='谁', kind='U')])

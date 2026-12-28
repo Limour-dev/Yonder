@@ -42,7 +42,7 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
         db.execute('PRAGMA foreign_keys=ON')
         from .references import schema
         scripts = ''.join(Path(__file__).with_name(name).read_text(encoding='utf8')
-                          for name in ('schema.sql', 'question_aliases.sql'))
+                          for name in ('schema.sql', 'question_aliases.sql', 'enclosures.sql'))
         db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main'))
         db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
         install_guards(db)

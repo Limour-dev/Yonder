@@ -131,7 +131,11 @@ def unread(r, guild):
         ids = ' '.join(item['message_id'] for item in items)
         yield f'读完标读 ack {ids}'
     if r.get('next_after_id'):
-        yield continuation(r, code)
+        if r.get('can_continue'):
+            ack = ' --ack' if r.get('auto_read') else ''
+            yield f"另有未读 {r['remaining']} 条。续看 read {code} --unread --next{ack}"
+        else:
+            yield continuation(r, code)
 
 
 def continuation(page, room):

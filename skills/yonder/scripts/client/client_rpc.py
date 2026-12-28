@@ -1,4 +1,4 @@
-"""Resolve the member endpoint. Only replay uncertain mail with the original delivery fence."""
+"""Replay only fenced mail or durable writes, with the original identity, data and key."""
 from codecs import getincrementaldecoder
 from secrets import randbits
 from tempfile import TemporaryFile
@@ -119,6 +119,9 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     # Both upload transports rewind the same staged original. Never ask for
     # another window or reserve a second delivery while confirming this one.
     letter = action == 'send' and key and (data.get('public') or 'mail_epoch' in data)
+    replayable = letter or (key and action in WRITES and action not in {
+        'send', 'resolve-chat', 'read-chat', 'withdraw-message', 'propose-record', 'approve-record', 'withdraw-record',
+        'join', 'rotate', 'recover'})
     uncertain = False
     deadline = monotonic() + 15
     try:
@@ -126,16 +129,16 @@ def exchange(port, origin, public, identity, action, data, key, **options):
         if status == 200 or result.get('recovery') != 'retry':
             return status, result
         uncertain = result.get('outcome') == 'unknown'
-        if result.get('outcome') != 'rejected' and not (letter and uncertain):
+        if result.get('outcome') != 'rejected' and not (replayable and uncertain):
             return status, result
         if monotonic() + 0.25 >= deadline:
             return status, result
     except (TimeoutError, TransportError) as err:
-        if not (read or letter) or (isinstance(err, TransportError) and not err.transient):
+        if not (read or replayable) or (isinstance(err, TransportError) and not err.transient):
             raise
         if monotonic() + 0.25 >= deadline:
             raise
-        uncertain = bool(letter)
+        uncertain = bool(replayable)
     sleep(0.25)
     remaining = deadline - monotonic()
     if remaining <= 0:
@@ -143,7 +146,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     status, result = attempt(remaining)
     if uncertain and status != 200 and result.get('error') != 'receipt_lost':
         # A refusal on the second connection says nothing about the first.
-        return 1, dict(error='delivery_unconfirmed', outcome='unknown')
+        return 1, dict(error='delivery_unconfirmed' if letter else 'write_unconfirmed', outcome='unknown')
     return status, result
 
 

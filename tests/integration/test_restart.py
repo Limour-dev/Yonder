@@ -32,6 +32,36 @@ class Restart(SerialClientCase):
         self.start_process('-c', 'from tests.integration.test_restart import serve_source; serve_source()',
                            'serve', self.guild, *options)
 
+    def test_enclosures_upgrade_preserves_the_active_guild(self):
+        from tools.enclose_questions import convert
+        from unittest.mock import patch
+        from yonder import inspection
+        self.start_source()
+        self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
+        self.cli('A', 'invite', self.root / 'inv')
+        peer = self.cli('B', 'join', 'Bob', self.root / 'inv')['member_id']
+        mid = self.cli('A', 'dm', peer, body=b'private original')['message_id']
+        work = self.cli('B', 'make-promise', 'Read the map')['promise_id']
+        self.cli('A', 'back-promise', work, peer, 'Review', '--reviewer', peer,
+                 '--amount', '10', '--duration-seconds', '3600')
+        self.stop()
+        with store.connect(self.guild) as db:
+            db.execute('DROP TABLE enclosures')  # synthetic 124 fixture, no pre-existing attachments
+            db.execute('PRAGMA user_version=124')
+            before = list(db.iterdump())
+        with patch.object(inspection, 'check_snapshot', side_effect=[0, ValueError('interrupted')]):
+            with self.assertRaisesRegex(ValueError, 'interrupted'):
+                convert(self.guild)
+        convert(self.guild)  # both the version and the new table rolled back
+        with store.connect(self.guild) as db:
+            self.assertEqual(before, [line for line in db.iterdump() if 'enclosures' not in line])
+        inspection.inspect_guild(self.guild)
+        self.start(self.guild, '--resume-timers', '--outage-start', source_time())
+        self.assertEqual(self.cli('B', 'message', mid)['body'], 'private original')
+        self.stop()
+        with self.assertRaises(ValueError):
+            convert(self.guild)
+
     def test_single_writer(self):
         self.start_source()
         self.assert_serve_refused(self.guild, b'writer already running')

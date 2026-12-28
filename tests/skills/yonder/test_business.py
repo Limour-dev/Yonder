@@ -95,6 +95,14 @@ class Business(SkillCase):
         self.view('send', guild, '--public', body=two.encode())
         self.assertEqual(json.loads(self.view('show', two, '--format', 'json'))['question_id'], one)
 
+    def test_plan_cache_failure_does_not_lose_the_question(self):
+        def ask():
+            return self.view('ask', '--in', self.guild_code, body='SELECT 关系 FROM roles'.encode())
+
+        expected = ask()
+        with patch('skills.yonder.scripts.client.cli_cq.plan', side_effect=OSError):
+            self.assertEqual(ask(), expected)
+
     def test_redundant_joins_and_composed_questions(self):
         guild = self.guild_code
         self.view('publish', 'article', guild, '湖', body=b'ice')
@@ -201,6 +209,10 @@ class Business(SkillCase):
             self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
             peer = self.cli('B', '--brief', 'me')['member_id']
             sent = ask('send', peer, body=f'你认识 {author} 中的哪几位？'.encode())
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
+            self.home = self.root / 'B'
+            self.assertIn(original, self.view(author))
+            self.home = self.root / 'A'
             note = publish('线索', f'请问问 {author}。')
             self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 2)
         self.home = self.root / 'B'
@@ -710,14 +722,48 @@ class Business(SkillCase):
         self.assertTrue(page['auto_read'])
         self.assertEqual(self.cli('A', 'inbox')['total_unread'], 0)
 
+    def test_parcel_can_be_inspected_before_claim(self):
+        source = self.root / 'authorized'
+        source.write_bytes(b'ice')
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        self.view('relay', 'put', peer, '--file', source)
+        self.home = self.root / 'B'
+        code = re.search(r'⟬B\d+⟭', self.view('relay', 'list', self.guild_code))[0]
+        self.assertIn('尚未领取', self.view(code))
+        dest = self.root / 'received'
+        self.assertIn('已完整领取', self.view('take', code, '--out', dest))
+        self.assertEqual(dest.read_bytes(), b'ice')
+
+    def test_follow_a_search_a_version_and_a_link(self):
+        guild = self.guild_code
+        for title in ('lake', 'river'):
+            doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=b'ice'))[0]
+        self.assertIn('仅公会', self.view('link', doc))
+        self.view('access', doc, '--share-with-guests')
+        self.assertIn(f'http://127.0.0.1:{self.port}/library/', self.view('link', doc))
+        first = self.view('list', 'articles', guild, '--limit', '1')
+        q = re.search(r'⟬Q\d+⟭', first)[0]
+        self.assertIn(f'yonder {q} --next', first)
+        self.assertIn('lake', self.view(q, '--next'))
+        self.assertEqual(len(json.loads(self.view(q, '--all', '--format', 'json'))['items']), 2)
+        issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', guild, 'ice', body=b'frozen'))[0]
+        self.view('edit', issue, 'water', body=b'thaw', failed=True)
+        revision = re.search(r'⟬E\d+⟭', self.view(issue))[0]
+        self.assertIn('frozen', self.view(revision))
+        self.view('edit', issue, 'water', body=b'thaw')
+        self.assertIn('thaw', self.view(issue))
+        stale = self.skill_command('--home', self.home, '--port', self.port, revision)
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn('state_changed', stale.stdout.decode())
+        self.view('edit', issue, 'ice', body=b'stale', failed=True)
+
     def test_context_continuation_preserves_scope_and_explicit_ack(self):
         messages = [self.cli('B', '--brief', 'dm', self.a, body=f'page {i}'.encode()) for i in range(22)]
         room, bound = messages[0]['room_id'], messages[-2]['message_id']
         for ack in ([], ['--ack']):
             text = self.view(room, '--unread', '--through', bound, *ack)
             more = re.search('续看 (read .+)', text)[1].split()
-            self.assertEqual(more, ['read', room, '--unread', '--after',
-                                    messages[19]['message_id'], '--through', bound, *ack])
+            self.assertEqual(more, ['read', room, '--unread', '--next', *ack])
             self.assertIn('page 20', self.view(*more))
             self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1 if ack else 22)
 

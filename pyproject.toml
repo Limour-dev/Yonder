@@ -23,7 +23,7 @@ packages = ["yonder"]
 include-package-data = false
 
 [tool.setuptools.package-data]
-yonder = ["schema.sql", "references.sql", "question_aliases.sql"]
+yonder = ["schema.sql", "references.sql", "question_aliases.sql", "enclosures.sql"]
 
 [tool.setuptools.dynamic]
 dependencies = {file = "requirements.txt"}

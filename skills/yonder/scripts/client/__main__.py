@@ -46,6 +46,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     read = commands.add_parser('read', help='fetch originals by local reference (e.g. ⟬D5⟭) or stable reference')
     read.add_argument('refs', nargs='+')
     read.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS)
+    read.add_argument('--all', dest='all_pages', action='store_true', default=argparse.SUPPRESS)
+    commands.add_parser('link', help='check the scope and get a guest link without changing access').add_argument('article_id')
     commands.add_parser('batch', help='stdin: JSON array of independent reads and writes',
                         description=cli_objects.HELP)
     cli_tasks.discovery(commands, skill=skill)
@@ -122,14 +124,14 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             if not root.is_absolute() or data.get('home') is not None or data.get('member_file') is not None:
                 raise StateConflict('use an absolute --resident directory without --home or --key')
             check_layout(root, resident=True)
-        with address_scope(root):
+        with address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
             return execute(data, Output(view, after_output, text_output, resources), guilds.Roll(root))
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
         return 400, {'error': 'reference_cache_unavailable', 'hint': '请检查并恢复本机地址簿；不要删除或重建。'}
     except cli_pages.NoNextPage:
-        return 400, {'error': 'no_next_page', 'hint': '没有相同条件的续页。保持筛选和 --limit 不变，或去掉 --next 从头查询。'}
+        return 400, {'error': 'no_next_page', 'hint': '没有可接着看的内容。去掉 --next 可重新查找。'}
     except brief.WrongType:
         return 400, {'error': 'wrong_reference_type', 'hint': '引用类型不符，请从当前列表选取对应类型的对象。'}
     except brief.WrongOrigin:
@@ -279,13 +281,18 @@ def execute(data, output, roll):
     page = None
 
     def send(identity, action, data, key, **options):
+        if action == 'parcel':
+            return relay_client.parcels(identity, resolved[:3], current_origin(), data | dict(operation='inspect'))
         if action == 'lobby' and (business or compact):
             data.setdefault('issue_limit', 3 if business else 0)
             if compact:
                 data.setdefault('chat_limit', 0)
         if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
             refs = cli_questions.attachments(data, options.get('source'))
-            for pair in {address[:2] for address, _ in refs}:
+            public_write = (action == 'send' and data.get('public') or action in {
+                'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
+                or action == 'post-issue' and 'space_id' not in data)
+            for pair in sorted({address[:2] for address, _ in refs}):
                 if pair == current_origin():
                     notebook = cli_questions.Notebook(home, scope, identity, send, pair)
                 elif roll.root:
@@ -297,7 +304,15 @@ def execute(data, output, roll):
                         continue  # Foreign permanent addresses travel without membership.
                 else:
                     continue
-                notebook.share([(a, role) for a, role in refs if a[:2] == pair])
+                targets = sorted((a, role) for a, role in refs if a[:2] == pair)
+                if not public_write:
+                    if action in ('send', 'send-space') and pair == current_origin():
+                        if packet := notebook.enclosures(targets):
+                            data = data | dict(enclosures=packet)
+                    else:
+                        notebook.require_public(targets)
+                else:
+                    notebook.share(targets)
         status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
         if status == 200 and action == 'message' and result.get('memory_id'):
             return memory_client.open_letter(home, result, data.get('paragraph'))
@@ -316,6 +331,7 @@ def execute(data, output, roll):
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
         target.check(current_origin)
+        cli_writes.revision(home, scope, action, data)
         if action == 'memory-keygen':
             if not target.origin:
                 raise brief.WrongOrigin
@@ -343,7 +359,8 @@ def execute(data, output, roll):
     if action == 'relay':
         if not member:
             raise ValueError('missing member.key')
-        # Never pass transfer data through short codes or receipt rendering.
+        if business:
+            return relay_client.parcels(member, resolved[:3], current_origin(), data)
         return relay_client.run(member, port, origin, public, data)
 
     if action == 'me':
@@ -416,6 +433,14 @@ def execute(data, output, roll):
     if action == 'messages' and data.get('mailbox'):
         cli_pages.prepare(action, data, view, page)
         return finish(memory_client.mail(home, scope, member, send, data))
+    if action == 'link':
+        status, article = send(member, 'article', data | dict(paragraph=1), '')
+        if status != 200:
+            return status, article
+        if not article['guest_readable']:
+            return 200, dict(guest_readable=False)
+        site = endpoint if origin else f'http://127.0.0.1:{port}'
+        return 200, dict(guest_readable=True, link=f"{site}/library/{data['article_id']}")
     if key is not None:
         key = cli_request.retry_key(action, data, key)
     after_join = None
@@ -478,7 +503,7 @@ def execute(data, output, roll):
     if action == 'wait':
         return finish(wait_for_mail(session, data, output))
     # Capture the sending turn before the write; a slow upload can outlive it.
-    route = turns.current(home) if action in ('dm', 'send') else None
+    route = cli_pages.reader(home) if action in ('dm', 'send') else None
     reply = perform(action, data, key, literal, session, output, page)
     if route and reply[0] == 200 and (room := reply[1].get('room_id')):
         # A transient hint is neither part of a durable write nor its retry identity.
@@ -580,7 +605,20 @@ def perform(action, data, key, literal, session, output, page):
         return status, result
     if action == 'unread':
         peek = data.pop('peek', False)
+        resume = data.pop('continue_page', False)
+        if resume and ('after_id' in data or 'through_id' in data):
+            raise cli_request.InvalidRequest('invalid_fields', '续读不用另选起止位置。')
+        place = dict(room=data['room_id'], peek=peek, continue_page=resume)
+        remember = cli_pages.Pages(home, scope).page('unread', place, after_output)
+        if resume:
+            data.update(place['before'])
         status, result = send(member, action, data, key)
+        if status == 200:
+            position = dict(after_id=result.get('next_after_id'))
+            if 'through_id' in data:
+                position['through_id'] = data['through_id']
+            remember(position if position['after_id'] else None)
+            result['can_continue'] = True
         if status == 200 and not peek:
             mail = result
             cli_writes.mark_after_output(send, member, data['room_id'], mail, after_output)
@@ -643,6 +681,8 @@ def slot_resolver(roll, member, current_origin):
         port, site, pin, url_key = connection
 
         def fetch(identity, command, query, key):
+            if command == 'parcel':
+                return relay_client.parcels(identity, connection[:3], pair, query | dict(operation='inspect'))
             code, reply = client_rpc.send(port, site, pin, identity, command, query, key)
             if code == 200 and brief.origin_of(reply) != pair:
                 raise brief.WrongOrigin

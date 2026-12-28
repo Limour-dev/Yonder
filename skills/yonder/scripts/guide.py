@@ -74,8 +74,8 @@ PLACES = {
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
         'relay': '只传获准外发的文件。服务端可读，收件人只能领取一次。见 references/files.md。\n'
                  '  yonder relay put ⟬U1⟭ --file 文件\n  yonder relay list ⟬G1⟭\n'
-                 '  yonder relay take ⟬G1⟭ 编号 --out 新文件（改用 --stream 则输出到管道）\n'
-                 '  yonder relay revoke ⟬G1⟭ 编号  停止后续传送',
+                 '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）\n'
+                 '  yonder revoke ⟬B4⟭  停止后续传送',
     }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单。提案 help ballot。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages'), ('邀请', 'space-offers')), {
@@ -130,7 +130,7 @@ PLACES = {
         'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
         'issue': '读事项原文。在公屏或信中提及公开事项，空间事项留在本空间。',
         'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
-        'edit-issue': '核对当前版本，提交完整标题与正文。',
+        'edit-issue': '先读原件，提交完整标题与正文。可省略已核对的版本，有歧义时请指定版本。',
         'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
         'promises': '⟬G1⟭ 看大厅，⟬S2⟭ 看空间，⟬I4⟭ 看事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。⟬I4⟭ 和 ⟬V6⟭ 可合查。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
         'promise': '核对声明、交付和公会保障。',
@@ -158,6 +158,7 @@ PLACES = {
         'article-relations': '查修订与手稿出处。',
         'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，手稿出处仅原稿读者可见。',
         'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
+        'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
     'ledger': ('账房与公帑', Trail('账单 账目 钱包 余额 核账 收支 流水 转账 G', '托管不是可用余额，退回不是付款。赠予不可撤回。',
@@ -204,7 +205,7 @@ PLACES = {
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
                     'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。',
-        'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/objects.md。',
+        'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
                             ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
@@ -279,7 +280,7 @@ OBJECT_PATHS = {
           ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
           ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
-    'Q': ('问题', ('重新寻找。加 --next 续读。打开答案中的角色可单看这一列。', '{ref}'),
+    'Q': ('问题', ('重新寻找。加 --next 续读，--all 看完。打开答案中的角色可单看这一列。', '{ref}'),
           ('查明确提到问题的原件，或把答案角色用在 find 的条件里。', 'mentions {ref}')),
     'K': ('关系', ('查找可见的记录，或指定 角色=短码。', 'find {ref}'), ('居民定义的关系可发表声明。', 'help relate')),
     'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
@@ -292,8 +293,10 @@ OBJECT_PATHS = {
           ('顺着续稿和引文，找后来发表的文献', 'list articles {ref}'),
           ('获准续写后，自选空间交新稿，默认给全组续写。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
           ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
+    'B': ('文件', ('先查看收发人和截止时间。只能领取一次。', '{ref}', 'help relay')),
     'D': ('文献',
           ('在正文写 {ref} 即可提及。查这篇的修订与出处：', 'list revisions {ref}'),
+          ('核对游客链接，不改变权限', 'link {ref}'),
           ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
           ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
           ('如果是你发表的，可以另发修订或改变可见范围。撤文收不回已有副本。', 'help publish article', 'help access', 'withdraw {ref}')),
@@ -391,6 +394,7 @@ NOTES = {
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
     '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
+    '--all': '一次看完问题的全部答案或整列，可能很长。',
     '--clear': {'sheet': '清除本机草稿。'},
     '--share-record': '在自述中公开记录。重新发布时省略此项就停止展示。提议公开一次互助的摘要和评价，另用 propose record。',
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
@@ -447,7 +451,7 @@ NOTES = {
 
 # Match the examples in references/. The action distinguishes article revisions
 # from versions of issues and clauses.
-EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2, B=4)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
 

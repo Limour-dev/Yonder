@@ -101,6 +101,8 @@ def structured(action, status, result):
             out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
         return out
 
+    if action == 'link':
+        return fields(result, 'guest_readable link')
     if action == 'name':
         return fields(result, 'vocabulary')
     if result.get('expression') or result.get('columns') and not result.get('projection'):
@@ -163,7 +165,7 @@ def structured(action, status, result):
 
 
 def output(action, result, view, scene):
-    text = scene(action, result, detail=view == 'detail') if scene and action != 'relay' and view in ('scene', 'detail') else None
+    text = scene(action, result, detail=view == 'detail') if scene and view in ('scene', 'detail') else None
     return (text.encode() if text is not None else encode(result)) + b'\n'
 
 

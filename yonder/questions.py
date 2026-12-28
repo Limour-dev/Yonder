@@ -61,9 +61,19 @@ def canonical(db, key, text=None):
     return row[0] if row else key
 
 
-def load(db, key):
+def load(db, key, reader=None):
     key = canonical(db, key)
     row = db.execute('SELECT definition,roles FROM questions WHERE question_id=?', (key,)).fetchone()
+    if not row and reader is not None:
+        # A private definition is never a public dependency or a candidate for a merge.
+        row = db.execute('''SELECT definition,roles FROM enclosures e WHERE question_id=?1 AND (
+            EXISTS (SELECT 1 FROM letters m JOIN participants p USING(room_id)
+                    WHERE m.message_id=e.message_id AND p.member_id=?2)
+            OR EXISTS (SELECT 1 FROM space_messages m JOIN space_members p USING(space_id)
+                       WHERE m.message_id=e.message_id AND p.member_id=?2 AND m.version>=p.joined_version))
+            LIMIT 1''', (key, reader)).fetchone()
+        if row:
+            return dict(question_id=key, definition=row[0], roles=json.loads(row[1]), enclosed=True)
     if not row:
         raise Problem('not_found', 'check the question address or supply its definition', 404)
     return dict(question_id=key, definition=row[0], roles=json.loads(row[1]))
@@ -119,7 +129,6 @@ def merge(call, proof):
 
 
 def mutate(call, event):
-    origin = call.guild['node_id'], call.guild['guild_id']
     db = call.db
 
     if ('proof' in call.data) == ('definitions' in call.data):
@@ -127,13 +136,47 @@ def mutate(call, event):
     if 'proof' in call.data:
         key = merge(call, call.data['proof'])
         return key, dict(question_id=key)
-    snapshot = Snapshot(call)
+    for key, text, roles in definitions(call, call.data['definitions']):
+        db.execute('INSERT OR IGNORE INTO questions VALUES (?,?,?)', (key, text, json.dumps(roles)))
+    return key, dict(question_id=key)
 
-    for text in call.data['definitions']:
+
+def prepare_letter(call):
+    if 'enclosures' not in call.data:
+        return call
+    roles = {key: names for key, _, names in definitions(call, call.data['enclosures'], private=True)}
+    return replace(call, data=call.data | {'_enclosed': roles})
+
+
+def with_enclosures(write):
+    def deliver(call, event):
+        prepared = prepare_letter(call)
+        result = write(prepared, event)
+        if 'enclosures' in call.data:
+            db = call.db
+            roles = prepared.data['_enclosed']
+            db.executemany(f'''INSERT INTO {db.schema}.enclosures(question_id,message_id,definition,roles)
+                               VALUES (?,?,?,?)''',
+                           [(key, event, text, json.dumps(roles[key])) for text in call.data['enclosures']
+                            if (key := identity(text)) in roles])
+        return result
+    return deliver
+
+
+def definitions(call, texts, *, private=False):
+    db = call.db
+    origin = call.guild['node_id'], call.guild['guild_id']
+    snapshot = Snapshot(call)
+    enclosed = {}
+    if private:
+        call = replace(call, data=call.data | {'_enclosed': enclosed})
+    for text in texts:
         action, data = decode(text)
         key = identity(text)
         if (root := canonical(db, key, text)) != key:
-            key = root
+            if not private:
+                item = load(db, root)
+                yield root, item['definition'], item['roles']
             continue
         scope = data.get('scope', 'guild')
         if (scope != 'guild' and 'article_id' not in scope or 'draft_id' in data or 'space_id' in data
@@ -157,8 +200,12 @@ def mutate(call, event):
         for pair in data.get('bindings', []):
             references.check(call, pair['value'])
         roles = list(snapshot.build(action, data).head)
-        db.execute('INSERT OR IGNORE INTO questions VALUES (?,?,?)', (key, text, json.dumps(roles)))
-    return key, dict(question_id=key)
+        if private:
+            if key in enclosed:
+                raise Problem(*INVALID)
+            enclosed[key] = roles
+            snapshot.definitions[key] = text
+        yield key, text, roles
 
 
 class Snapshot:
@@ -177,7 +224,8 @@ class Snapshot:
 
     def resolve(self, key):
         if key not in self.cache:
-            text = self.definitions.get(key) or load(self.call.db, key)['definition']
+            reader = self.call.actor if self.call.action in ('find', 'answers') else None
+            text = self.definitions.get(key) or load(self.call.db, key, reader)['definition']
             if identity(text) != key:
                 raise Problem(*INVALID)
             action, data = decode(text)
@@ -353,7 +401,7 @@ class Snapshot:
 
 def query(call):
     if call.action == 'question':
-        return load(call.db, call.data['question_id'])
+        return load(call.db, call.data['question_id'], call.actor)
     try:
         if call.action == 'answers':
             return Snapshot(call).answers()

@@ -362,6 +362,7 @@ class PublicLetter(Body):
 
 
 class Send(Body):
+    enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions shared only with this letter, in dependency order. No publication or answers.')]]
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
     on_sender_id: NotRequired[Identifier]
@@ -962,7 +963,7 @@ class LeaveSpace(SpaceAnchor):
 
 
 class SendSpace(LeaveSpace, Body):
-    pass
+    enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions visible only while this space message is readable.')]]
 
 
 class WriteDraft(SpaceAnchor):

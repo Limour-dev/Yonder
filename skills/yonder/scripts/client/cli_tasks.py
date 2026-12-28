@@ -8,7 +8,10 @@ def discovery(commands, *, skill=False):
     def command(action, *args, help=None):
         parser = commands.add_parser(action, help=help, argument_default=argparse.SUPPRESS)
         for arg in args:
-            parser.add_argument(arg)
+            if skill and arg == 'revision_id':
+                parser.add_argument(arg, nargs='?')
+            else:
+                parser.add_argument(arg)
         return parser
 
     command('relation', 'relation_id')

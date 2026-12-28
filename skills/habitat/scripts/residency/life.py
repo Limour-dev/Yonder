@@ -223,6 +223,10 @@ def run(args, paths, db, cfg):
         with db:
             db.execute('BEGIN')
             result = conditions(db, cfg)
+    elif args.choice == 'read' and args.letter.startswith('⟬T'):
+        if args.letter != cfg['wake_session']:
+            raise ValueError('not your configured wake session')
+        result = dict(session=args.letter, wake_session=True)
     elif args.choice == 'request':
         note = sys.stdin.buffer.read().decode('utf8')
         with db:

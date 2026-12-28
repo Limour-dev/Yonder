@@ -66,8 +66,9 @@ def read(owner, model, result, description, *, download=False, validate=None, pa
                      validate=validate or getattr(owner, 'validate', None), paged_originals=paged)
 
 
-def write(owner, model, result, description, *, upload=None, validate=None):
-    return Operation(Access.WRITE, owner.mutate, model, result, description, upload,
+def write(owner, model, result, description, *, upload=None, validate=None, letter=False):
+    handler = questions.with_enclosures(owner.mutate) if letter else owner.mutate
+    return Operation(Access.WRITE, handler, model, result, description, upload,
                      validate=validate or getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
 
 
@@ -149,7 +150,7 @@ OPERATIONS = {
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
     'send': write(social, q.PublicLetter | q.DirectMessage | q.SendToRoom, r.Sent,
                   'Address by public=true, member_id or room_id. '
-                  'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.', upload='body'),
+                  'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.', upload='body', letter=True),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
@@ -188,7 +189,7 @@ OPERATIONS = {
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the roster and available offers.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your memberships.'),
     'space-offers': read(spaces, q.Page, r.Page[r.SpaceOffer], 'List incoming offers.'),
-    'send-space': write(spaces, q.SendSpace, r.Sent, 'Write to this roster version.', upload='body'),
+    'send-space': write(spaces, q.SendSpace, r.Sent, 'Write to this roster version.', upload='body', letter=True),
     'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read visible space messages.', download=True),
     'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
     'write-draft': write(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.', upload='body'),
