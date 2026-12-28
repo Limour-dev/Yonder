@@ -92,7 +92,7 @@ def decrypt(cipher, me, note, expected=None):
     return cipher.decrypt(raw[:12], raw[12:], binding(me, note))
 
 
-def run(action, data, stdin, member, send, home=None, *, scope=None, after_output=None):
+def run(action, data, stdin, member, send, home=None):
     try:
         cipher = AESGCM(load_key(data['secret'] if 'secret' in data else home / 'memory.key'))
         status, me = send(member, 'me', {}, '')
@@ -211,10 +211,7 @@ def post(home, scope, member, send, me, data, key, literal, stdin, after_output)
         def clear():
             with private_database(path) as db:
                 db.execute('DELETE FROM sealed WHERE intent=? AND note=?', (intent, encode(note)))
-        if after_output is None:
-            clear()
-        else:
-            after_output.append(clear)
+        after_output.append(clear)
     return status, result
 
 

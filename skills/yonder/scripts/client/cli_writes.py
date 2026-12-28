@@ -20,38 +20,11 @@ from .secret_files import read_input
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
 
 
-class ReadMarkError(OSError):
-    result = dict(error='read_mark_unconfirmed', hint='originals already output; recheck unread counts before acknowledging')
-
-
-def mark_after_output(send, member, room, page, after_output):
-    """Freeze only displayed letters, before presentation replaces IDs with short codes."""
-    items = page['items']
-    if not items:
-        return
-    if page['room']['room_id'] != room or not all(isinstance(m.get('body'), str) for m in items):
-        raise ValueError('invalid unread page')
-    ids = [m['message_id'] for m in items]
-
-    def mark():
-        try:
-            status, _ = send(member, 'read-chat', dict(room_id=room, message_ids=ids), 'read:' + secrets.token_hex(16))
-        except (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError):
-            raise ReadMarkError from None
-        if status != 200:
-            raise ReadMarkError
-
-    if after_output is None:
-        mark()
-    else:
-        after_output.append(mark)
-
-
 def index(scope, action, target):
     return hashlib.sha256(scope + encode([action, target])).digest()
 
 
-def observe(home, scope, action, result, after_output, *, compact=False):
+def observe(home, scope, action, result, after_output):
     """Capture the exact object displayed, not a list, notification or fresh preflight."""
     if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
         target = result[action + '_id']
@@ -75,10 +48,7 @@ def observe(home, scope, action, result, after_output, *, compact=False):
             else:
                 db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
 
-    if after_output is None:
-        save()
-    else:
-        after_output.append(save)
+    after_output.append(save)
 
 
 def schema(db):
@@ -286,10 +256,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
         status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
     result.pop('retry', None)
     if status == 200 and valid_id(result.get('event_id')):
-        if after_output is None:
-            clear()
-        else:
-            after_output.append(clear)
+        after_output.append(clear)
         if resumed:
             result['resumed'] = True
     elif result.get('error') == 'receipt_lost':

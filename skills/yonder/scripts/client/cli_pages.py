@@ -78,10 +78,7 @@ class Pages:
                                 SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 256)''')
                 except OSError:
                     pass  # next_before remains usable manually.
-            if after_output is None:
-                save()
-            else:
-                after_output.append(save)
+            after_output.append(save)
         return remember
 
 

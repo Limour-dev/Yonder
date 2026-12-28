@@ -7,6 +7,7 @@ import os
 import re
 from time import monotonic, sleep
 
+from . import cli_pages, letters
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
 from .cli_refs import TypedRefs
@@ -325,10 +326,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         key = source_key(event)
         updates[key] = dict(owner=owner, cursor=event['position'])
     if updates:
-        if after_output is None:
-            cache.save(updates)
-        else:
-            after_output.append(lambda: cache.save(updates))
+        after_output.append(lambda: cache.save(updates))
     return status, result
 
 
@@ -387,7 +385,39 @@ def describe(home, scope, rooms):
         for room in rooms:
             room['notification_error'] = True
 
-def wait(session, home, scope, data, after_output=None):
+
+def receive(session, data, output):
+    """Keep foreground ownership through output, including any originals fetched after notification."""
+    home = session.paths.home
+    reads = reads_rooms(data)
+    if reads and output.resources is not None:
+        for room in data['room_ids']:
+            output.resources.enter_context(foreground(home, room))
+    waiter = WaitSession(session.member, *session.connection[:3])
+    waiter.route = cli_pages.reader(home)
+    status, result = wait(waiter, home, session.scope, data, output.commits)
+    if status != 200:
+        return status, recovery(result, data, session.expected, session.current_origin, skill=output.view == 'scene')
+    for event in result['events'] if reads else ():
+        if event['kind'] not in ('dm', 'group'):
+            continue
+        try:
+            code, page = letters.unread(session, dict(room_id=event['room_id']), output.commits)
+            if code != 200:
+                return code, page
+            if any(page[k] != result[k] for k in ('node_id', 'guild_id')):
+                return LOST
+            event['mail'] = dict(room=page['room'], items=page['items'], auto_read=True,
+                                 remaining=page['remaining'], next_after_id=page['next_after_id'])
+        except TransportError as err:
+            return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
+                           reason=err.reason, hint='原件未收全，未标读；原命令续等')
+        except (KeyError, TypeError, ValueError, RecursionError):
+            return INVALID
+    return status, result
+
+
+def wait(session, home, scope, data, after_output):
     sources = {'public': 'public'} if data['public'] else {}
     for field in ('room_id', 'space_id'):
         for ref in data[field + 's']:
@@ -509,10 +539,7 @@ class Turn:
                 db.execute('BEGIN IMMEDIATE')
                 if self.read(db) == self.previous:
                     db.execute('INSERT OR REPLACE INTO turns (scope,room,owner) VALUES (?,?,?)', (*self.key, owner))
-        if after_output is None:
-            remember()
-        else:
-            after_output.append(remember)
+        after_output.append(remember)
         return status, result
 
 

@@ -68,7 +68,7 @@ class Addresses(unittest.TestCase):
             return 200, {}
 
         def read(scope, field):
-            return cli_objects.original(home, scope, brief.Target().expand, None, fetch, refs[field], None)[0]
+            return cli_objects.original(home, scope, brief.Target().expand, None, fetch, refs[field], [])[0]
 
         self.assertEqual(read(b'bob', 'budget_id'), 400)
         self.assertEqual(read(b'bob', 'offer_id'), 400)

@@ -3,11 +3,11 @@ from contextlib import closing
 from pathlib import Path
 from time import monotonic
 
-from .client import cli_objects, wait_client
+from .client import wait_client
 from .client.__main__ import run
 from .client.addresses import address_scope, origin_of
 from .client.brief import References
-from .client.client_paths import MemberPaths, private_scope
+from .client.client_paths import MemberPaths
 from .client.client_rpc import connection
 from .client.common import valid_id
 from .client.guilds import Roll
@@ -32,7 +32,7 @@ class Positions:
             raise Baseline
 
 
-def doorstep(request, paths, reply, scope):
+def doorstep(request, paths, reply):
     """A signal is not a membership. Link only originals this home's own entry can address."""
     root = Path(request['resident_home'])
     if paths.home.parent != root / 'yonder/guilds' or request['owner'] != f"{reply['guild_id']}:{reply['member_id']}":
@@ -55,7 +55,6 @@ def doorstep(request, paths, reply, scope):
         envelope = References(pair).shorten(dict(guild_id=reply['guild_id'], events=events))
     if 'warning' in envelope:
         return None
-    cli_objects.observe(paths.home, scope, 'wait', events, None, 'scene')
     return '\n'.join([f"公会 {envelope['guild_id']}", *triggers(envelope['events'])])
 
 
@@ -67,7 +66,7 @@ def poll(request, home):
     status, resolved = connection(paths, member.connection, None)
     if status != 200:
         raise ValueError('check connection')
-    port, origin, public, endpoint = resolved
+    port, origin, public, _ = resolved
     cache = Positions(request['previous'])
     commits = []
     with closing(wait_client.WaitSession(member, port, origin, public)) as session:
@@ -98,7 +97,7 @@ def poll(request, home):
         result['reading'] = True
     elif events and request.get('resident_home'):
         try:
-            result['notice'] = doorstep(request, paths, reply, private_scope(member, endpoint))
+            result['notice'] = doorstep(request, paths, reply)
         except (OSError, ValueError, KeyError):
             pass  # A missing entry or unavailable address book must not silence an ordinary signal.
     return result

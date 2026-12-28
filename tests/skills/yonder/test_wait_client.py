@@ -209,11 +209,11 @@ class Waiting(SerialClientCase):
         args = dict(room_ids=[self.room], public=False, space_ids=[], reset=True, timeout=0)
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
                 WaitSession, 'poll', side_effect=[(409, dict(error='cursor_lost')), timeout]):
-            status, _ = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
+            status, _ = wait_client.wait(WaitSession(None, None), self.root, b'race', args, [])
             self.assertEqual((status, read.call_count), (409, 1))
         with patch.object(WaitSession, 'read', return_value=baseline) as read, patch.object(
                 WaitSession, 'poll', return_value=(200, dict(timeout[1], member_id=self.C))):
-            status, error = wait_client.wait(WaitSession(None, None), self.root, b'race', args)
+            status, error = wait_client.wait(WaitSession(None, None), self.root, b'race', args, [])
             self.assertEqual((status, error['error'], read.call_count), (409, 'identity_changed', 1))
 
     def skill(self, *args):
@@ -293,6 +293,29 @@ class Waiting(SerialClientCase):
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['body'], body)
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+
+    def test_failed_second_room_releases_no_wait_cursors_or_read_marks(self):
+        other = self.cli('A', 'dm', self.B, body=b'other')['room_id']
+        self.cli('C', 'send', self.room, body=b'first')
+        args = dict(home=self.root / 'B', port=int(self.port), action='wait', timeout=0,
+                    room_ids=[self.room, other], space_ids=[], public=False, reset=False)
+        reads = []
+        pending = []
+        send = client_rpc.send
+
+        def interrupt(port, origin, public, member, action, data, *rest, **kwargs):
+            if action == 'unread':
+                reads.append(data['room_id'])
+                if len(reads) == 2:
+                    return 403, dict(error='unavailable')
+            return send(port, origin, public, member, action, data, *rest, **kwargs)
+
+        with patch.object(client_rpc, 'send', interrupt):
+            status, _ = run(args, after_output=pending)
+        self.assertCountEqual(reads, args['room_ids'])
+        self.assertEqual(status, 403)
+        self.assertFalse(pending)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
 
     def test_partial_second_original_cannot_advance_unread_or_wait(self):
         for i in range(2):

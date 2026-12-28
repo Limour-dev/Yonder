@@ -1,8 +1,10 @@
 """A private working sheet and portable, plain-text passages. Never publish from a read."""
 import argparse
 from datetime import datetime, timezone
+from functools import partial
 import re
 
+from . import text_refs
 from .brief import private_database
 from .cli_request import InvalidRequest
 from .common import valid_id
@@ -22,6 +24,44 @@ def commands(parsers):
     view.add_argument('--outline', action='store_true', help='locate Markdown sections without marking read')
     view.add_argument('--text', action='store_true', help='export privately; no read mark or permission to redistribute')
     message.add_argument('--lines', metavar='N-M', help='view original lines (LF, from 1)')
+
+
+def locate(action, data):
+    if action not in ('article', 'draft', 'message', 'space-message'):
+        return
+    field = 'message_id' if action == 'space-message' else action + '_id'
+    if field in data:
+        data[field], suffix = text_refs.split_location(data[field])
+        return selection(data, suffix)
+
+
+def selection(data, suffix):
+    """Paragraphs travel with the request. Lines, items and headings stay on the reader's desk."""
+    lines = data.pop('lines', None)
+    items = data.pop('items', None)
+    outline = data.pop('outline', False)
+    index = data.pop('index_message', False)
+    if suffix:
+        if 'paragraph' in data:
+            raise InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')
+        if lines is not None or items is not None or outline:
+            raise InvalidRequest('invalid_reference', '短码已指定位置，请用整封信的短码查看目录或重新选读。')
+        if suffix.startswith(':L'):
+            lines = suffix[2:]
+        elif suffix.startswith(':I'):
+            items = suffix[2:]
+        else:
+            data['paragraph'] = int(suffix[1:])
+    if items is not None and (not items or lines is not None):
+        raise InvalidRequest('invalid_items', '--items 和 --lines 只能选一个，例如 --items 03,24。')
+    if outline and lines is not None:
+        raise InvalidRequest('invalid_lines', '先看目录，再选行')
+    if outline:
+        return headings
+    if lines is not None:
+        return partial(passage, *bounds(lines))
+    if items or index:
+        return partial(indexed, ordinals(items) if items else None)
 
 
 def ordinals(value):
@@ -52,13 +92,11 @@ def item_lines(parts):
         previous = pipe and not divider
 
 
-def indexed(result, selected):
+def indexed(selected, result):
     parts = result['body'].split('\n')
-    outline = {'body': result['body']}
-    passage(outline, None, True)
-    result['sections'] = outline['outline']
+    result['sections'] = sections(parts)
     lines = list(item_lines(parts))
-    numbers = ordinals(selected) if selected else range(1, len(lines) + 1)
+    numbers = selected or range(1, len(lines) + 1)
     if numbers and max(numbers) > len(lines):
         raise InvalidRequest('invalid_items', f'原件共 {len(lines)} 项')
     items = []
@@ -75,6 +113,7 @@ def indexed(result, selected):
         result['selection'] = True
     result['items'] = items
 
+
 def bounds(value):
     if re.fullmatch('[1-9][0-9]{0,18}(-[1-9][0-9]{0,18})?', value):
         parts = value.split('-')
@@ -84,25 +123,25 @@ def bounds(value):
     raise InvalidRequest('invalid_lines', '行号从 1 起，例如 --lines 3-8')
 
 
-def passage(result, lines, outline):
-    from . import text_refs
+def sections(parts):
+    starts = [i for i, line in enumerate(parts) if i == 0 or re.match(r'#{1,6} +', line)]
+    rows = []
+    for i, j in zip(starts, starts[1:] + [len(parts)]):
+        heading = text_refs.clip(parts[i], 100)
+        rows.append(dict(first=i+1, last=j, heading=heading, excerpt=heading != parts[i]))
+    return rows
+
+
+def headings(result):
+    parts = result.pop('body').split('\n')
+    result.update(outline=sections(parts), total_lines=len(parts))
+
+
+def passage(first, last, result):
     parts = result['body'].split('\n')
-    total = len(parts)
-    if outline:
-        if lines:
-            raise InvalidRequest('invalid_lines', '先看目录，再选行')
-        starts = [i for i, line in enumerate(parts) if i == 0 or re.match(r'#{1,6} +', line)]
-        result['outline'] = []
-        for i, j in zip(starts, starts[1:] + [total]):
-            heading = text_refs.clip(parts[i], 100)
-            result['outline'].append(dict(first=i+1, last=j, heading=heading, excerpt=heading != parts[i]))
-        del result['body']
-    else:
-        first, last = bounds(lines)
-        if last > total:
-            raise InvalidRequest('invalid_lines', f'原件共 {total} 行')
-        result.update(first=first, last=last, body='\n'.join(parts[first-1:last]))
-    result['total_lines'] = total
+    if last > len(parts):
+        raise InvalidRequest('invalid_lines', f'原件共 {len(parts)} 行')
+    result.update(first=first, last=last, body='\n'.join(parts[first-1:last]), total_lines=len(parts))
 
 
 def bookmarks(home, scope):
@@ -118,7 +157,6 @@ def bookmarks(home, scope):
         return None
 
 def sheet(home, scope, data, stdin):
-    from . import text_refs
     room = data['room_id']
     if not valid_id(room):
         raise InvalidRequest('invalid_fields', 'sheet ⟬R2⟭ [--save | --clear | --text]')

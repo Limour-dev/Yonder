@@ -98,7 +98,7 @@ def export_text(result, output):
 
 class Output(NamedTuple):
     view: str
-    commits: list | None
+    commits: list
     text: BinaryIO | None
     resources: ExitStack | None
 
@@ -139,7 +139,17 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
                 if result is not None:
                     expression['action'] = 'form'
                     return 200, result
-            return execute(data, Output(view, after_output, text_output, resources), roll)
+            # A result may need several reads. Don't release any of their marks or
+            # continuations until the whole result is ready for presentation.
+            pending = []
+            reply = execute(data, Output(view, pending, text_output, resources), roll)
+            if reply[0] in (200, 207):
+                if after_output is None:
+                    for commit in pending:
+                        commit()
+                else:
+                    after_output.extend(pending)
+            return reply
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
@@ -278,19 +288,7 @@ def execute(data, output, roll):
         cli_refs.relations(target, action, data)
         if 'sql' in data:
             action = 'ask'
-    if action in ('article', 'draft', 'message', 'space-message'):
-        field = 'message_id' if action == 'space-message' else action + '_id'
-        if field in data:
-            data[field], suffix = text_refs.split_location(data[field])
-            if suffix:
-                if 'paragraph' in data:
-                    raise cli_request.InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')
-                if any(data.get(k) for k in ('lines', 'outline', 'items')):
-                    raise cli_request.InvalidRequest('invalid_reference', '短码已指定位置，请用整封信的短码查看目录或重新选读。')
-                if suffix.startswith((':L', ':I')):
-                    data['lines' if suffix[1] == 'L' else 'items'] = suffix[2:]
-                else:
-                    data['paragraph'] = int(suffix[1:])
+    select = desk.locate(action, data)
     if action in cli_request.LETTERS:
         letters.address(action, data, resident=bool(roll.root))
     if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
@@ -491,8 +489,7 @@ def execute(data, output, roll):
     if action in ('save-memory', 'retry-memory', 'read-memory'):
         if not member:
             raise ValueError('missing member.key')
-        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home,
-                                        scope=scope, after_output=after_output))
+        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home))
     if action == 'messages' and data.get('mailbox'):
         cli_pages.prepare(action, data, view, page)
         return finish(memory_client.mail(home, scope, member, send, data))
@@ -581,8 +578,19 @@ def execute(data, output, roll):
     session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
     if action in cli_request.LETTERS:
         return finish(letters.post(session, membership, action, data, key, literal, sys.stdin.buffer, after_output))
+    if action in ('message', 'space-message'):
+        status, result = send(member, action, data, '')
+        if status != 200:
+            return status, result
+        if select:
+            select(result)
+        if output.text is not None:
+            return export_text(result, output.text)
+        return finish((status, result))
+    if action == 'unread':
+        return finish(letters.browse(session, data, output))
     if action == 'wait':
-        return finish(wait_for_mail(session, data, output))
+        return finish(wait_client.receive(session, data, output))
     reply = perform(action, data, key, literal, session, output, page)
     return reply if output.text is not None else finish(reply)
 
@@ -590,7 +598,6 @@ def execute(data, output, roll):
 def perform(action, data, key, literal, session, output, page):
     view, after_output, text_output, _ = output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
-    business, compact = view == 'scene', view == 'brief'
     if action == 'presence':
         if 'hidden' in data:
             route = cli_pages.reader(home)
@@ -623,24 +630,6 @@ def perform(action, data, key, literal, session, output, page):
         if text_output is not None and reply[0] == 200:
             return export_text(reply[1], text_output)
         return reply
-    lines = data.pop('lines', None)
-    if action in ('message', 'space-message'):
-        outline = data.pop('outline', False)
-        index_message = data.pop('index_message', False)
-        selected = data.pop('items', None)
-        if selected is not None and (not selected or lines):
-            return 400, dict(error='invalid_items', hint='--items 和 --lines 只能选一个，例如 --items 03,24。')
-        if lines is not None or outline or selected or index_message:
-            status, result = send(member, action, data, '')
-            if status != 200:
-                return status, result
-            if lines or outline:
-                desk.passage(result, lines, outline)
-            else:
-                desk.indexed(result, selected)
-            if text_output is not None:
-                return export_text(result, text_output)
-            return status, result
     if 'accepts_follow_up' in data:
         data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
     if action == 'publish-profile':
@@ -655,9 +644,6 @@ def perform(action, data, key, literal, session, output, page):
     if action in COMMAND_WRITES:
         return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, after_output)
     if text_output is not None:
-        if action == 'message':
-            status, result = send(member, action, data, '')
-            return export_text(result, text_output) if status == 200 else (status, result)
         return client_rpc.export((*session.connection[:3], member), action, data, text_output)
     if action == 'draft' and 'compare_draft_id' in data:
         base = data.pop('compare_draft_id')
@@ -670,69 +656,10 @@ def perform(action, data, key, literal, session, output, page):
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
         return status, result
-    if action == 'unread':
-        peek = data.pop('peek', False)
-        resume = data.pop('continue_page', False)
-        if resume and ('after_id' in data or 'through_id' in data):
-            raise cli_request.InvalidRequest('invalid_fields', '续读不用另选起止位置。')
-        place = dict(room=data['room_id'], peek=peek, continue_page=resume)
-        remember = cli_pages.Pages(home, scope).page('unread', place, after_output)
-        if resume:
-            data.update(place['before'])
-        status, result = send(member, action, data, key)
-        if status == 200:
-            position = dict(after_id=result.get('next_after_id'))
-            if 'through_id' in data:
-                position['through_id'] = data['through_id']
-            remember(position if position['after_id'] else None)
-            result['can_continue'] = True
-        if status == 200 and not peek:
-            mail = result
-            cli_writes.mark_after_output(send, member, data['room_id'], mail, after_output)
-            if compact or business:
-                mail['auto_read'] = True
-        return status, result
     cli_pages.prepare(action, data, view, page)
     if action == 'find':
         return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
-
-
-def wait_for_mail(session, data, output):
-    home, member = session.paths.home, session.member
-    reads = wait_client.reads_rooms(data)
-    if output.resources is not None and reads:
-        for room in data['room_ids']:
-            output.resources.enter_context(wait_client.foreground(home, room))
-    waiter = wait_client.WaitSession(member, *session.connection[:3])
-    waiter.route = cli_pages.reader(home)
-    callbacks = [] if output.commits is None else output.commits
-    status, result = wait_client.wait(waiter, home, session.scope, data, callbacks)
-    if status != 200:
-        return status, wait_client.recovery(result, data, session.expected, session.current_origin,
-                                            skill=output.view == 'scene')
-    for event in result['events'] if reads else ():
-        if event['kind'] not in ('dm', 'group'):
-            continue
-        room = event['room_id']
-        try:
-            code, page = session.send(member, 'unread', dict(room_id=room), '')
-            if code != 200:
-                return code, page
-            if any(page[k] != result[k] for k in ('node_id', 'guild_id')):
-                return wait_client.LOST
-            cli_writes.mark_after_output(session.send, member, room, page, callbacks)
-            event['mail'] = dict(room=page['room'], items=page['items'], auto_read=True,
-                                 remaining=page['remaining'], next_after_id=page['next_after_id'])
-        except TransportError as err:
-            return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
-                           reason=err.reason, hint='原件未收全，未标读；原命令续等')
-        except (KeyError, TypeError, ValueError, RecursionError):
-            return wait_client.INVALID
-    if output.commits is None:
-        for commit in callbacks:
-            commit()
-    return status, result
 
 
 def slot_resolver(roll, member, current_origin, *, local=None):
@@ -867,8 +794,8 @@ def command(scene, parser_class, resources, binding):
         try:
             for commit in after_output:
                 commit()
-        except cli_writes.ReadMarkError:
-            sys.stderr.buffer.write(encode(cli_writes.ReadMarkError.result) + b'\n')
+        except letters.ReadMarkError:
+            sys.stderr.buffer.write(encode(letters.ReadMarkError.result) + b'\n')
             return 1
         except OSError:
             error = wait_client.CACHE_ERROR if action in ('wake', 'wait') else cli_writes.CACHE_ERROR

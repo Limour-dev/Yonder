@@ -142,10 +142,7 @@ def observe(home, scope, action, result, after_output, view):
         except OSError:
             pass  # Optional navigation only. Never turn a receipt into a failed write.
 
-    if after_output is None:
-        save()
-    else:
-        after_output.append(save)
+    after_output.append(save)
 
 
 def provenance(home, scope, kind, target):
@@ -213,8 +210,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         return status, result | {'ref': stable + suffix}
     action, field = READERS[kind]
     data = {field: target} if field else {}
-    if suffix and suffix[1:].isdigit():
-        data['paragraph'] = int(suffix[1:])
+    select = desk.selection(data, suffix) if suffix else None
     if kind in 'EX':
         source = provenance(home, scope, kind, target)
         if not resume and isinstance(source, tuple):
@@ -249,10 +245,8 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     turn = cli_pages.reader(home) if action in VISITS else None
     status, result = send(member, action, data, '')
     if status == 200:
-        if suffix.startswith(':L'):
-            desk.passage(result, suffix[2:], False)
-        elif suffix.startswith(':I'):
-            desk.indexed(result, suffix[2:])
+        if select:
+            select(result)
         if page and (origin := brief.origin_of(result)):
             notebook = cli_questions.Notebook(home, scope, member, send, origin)
             notebook.annotate(action, data, result, after_output)
@@ -375,8 +369,5 @@ def execute(home, scope, expand, member, send, items, after_output, *, view='jso
         rows.append(dict(index=i, action=item['action'], status=status, result=result))
     failed = sum(row['status'] != 200 for row in rows)
     if batch and not failed:
-        if after_output is None:
-            batch.clear()
-        else:
-            after_output.append(batch.clear)
+        after_output.append(batch.clear)
     return (207 if failed else 200), dict(items=rows, failed=failed)

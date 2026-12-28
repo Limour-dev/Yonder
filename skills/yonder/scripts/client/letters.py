@@ -1,5 +1,8 @@
-"""Outgoing mail. Resolve the audience before opening the original."""
-from . import cli_forms, cli_questions, cli_writes, memory_client
+"""Resolve the audience before writing, and acknowledge only delivered originals."""
+from http.client import HTTPException
+import secrets
+
+from . import cli_forms, cli_pages, cli_questions, cli_writes, memory_client
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
 
@@ -64,3 +67,53 @@ def attach(action, data, refs, local, foreign_notebook):
         else:
             book.require_public(targets)
     return data | dict(enclosures=packet) if packet else data
+
+
+class ReadMarkError(OSError):
+    result = dict(error='read_mark_unconfirmed', hint='originals already output; recheck unread counts before acknowledging')
+
+
+def unread(session, query, commits, *, peek=False):
+    """Freeze the exact originals before presentation replaces their IDs with short codes."""
+    status, page = session.send(session.member, 'unread', query, '')
+    if status != 200 or peek or not page['items']:
+        return status, page
+    room = query['room_id']
+    if page['room']['room_id'] != room or not all(isinstance(m.get('body'), str) for m in page['items']):
+        raise ValueError('invalid unread page')
+    ids = [m['message_id'] for m in page['items']]
+
+    def mark():
+        try:
+            request = dict(room_id=room, message_ids=ids)
+            code, _ = session.send(session.member, 'read-chat', request, 'read:' + secrets.token_hex(16))
+        except (OSError, HTTPException, EOFError, ValueError, KeyError, TypeError):
+            raise ReadMarkError from None
+        if code != 200:
+            raise ReadMarkError
+
+    commits.append(mark)
+    return status, page
+
+
+def browse(session, data, output):
+    """An explicit read owns a continuation. A wait always reads from the unread head."""
+    peek = data.pop('peek', False)
+    resume = data.pop('continue_page', False)
+    if resume and ('after_id' in data or 'through_id' in data):
+        raise InvalidRequest('invalid_fields', '续读不用另选起止位置。')
+    place = dict(room=data['room_id'], peek=peek, continue_page=resume)
+    pages = cli_pages.Pages(session.paths.home, session.scope)
+    remember = pages.page('unread', place, output.commits)
+    if resume:
+        data.update(place['before'])
+    status, page = unread(session, data, output.commits, peek=peek)
+    if status == 200:
+        position = dict(after_id=page.get('next_after_id'))
+        if 'through_id' in data:
+            position['through_id'] = data['through_id']
+        remember(position if position['after_id'] else None)
+        page['can_continue'] = True
+        if not peek and output.view in ('brief', 'scene'):
+            page['auto_read'] = True
+    return status, page

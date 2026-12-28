@@ -923,6 +923,10 @@ class Business(SkillCase):
         self.assertIn(item, self.view(item))
         self.assertIn(lines, self.view(lines))
         self.assertEqual(self.view('read', lines, '--text'), '- first\n- second')
+        for ref, flag, value in ((item, '--items', '2'), (lines, '--lines', '2-3')):
+            self.assertEqual(self.view(ref, '--format', 'json'), self.view(mid, flag, value, '--format', 'json'))
+        # An empty range must not fall back to exporting the entire letter.
+        self.assertIn('invalid_lines', self.view(mid, '--lines', '', '--text', failed=True))
 
     def test_follow_space_passage_without_visiting_the_original_page(self):
         space = self.cli('A', '--brief', 'create-space', 'Notes')['space_id']
