@@ -127,6 +127,12 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             check_layout(root, resident=True)
         with address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
             roll = guilds.Roll(root)
+            if root:
+                from . import doorstep
+                if (reply := doorstep.local_action(roll, data)) is not None:
+                    return reply
+                if (reply := doorstep.route(roll, data)) is not None:
+                    return reply
             if expression := data.pop('expression', None):
                 result = prepare_expression(expression, data, roll)
                 if result is not None:
@@ -196,7 +202,11 @@ def prepare_expression(expr, data, roll):
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
-        return cli_forms.explore(book, address, suffix)
+        result = cli_forms.explore(book, address, suffix)
+        if roll.root and not suffix:
+            from .doorstep import arrangements
+            result['paths'].extend(arrangements(roll, address))
+        return result
 
 
 def expand_fields(action, data, target):
@@ -294,7 +304,11 @@ def execute(data, output, roll):
     # forms below must agree with it, but cannot redirect a public write.
     destination = target.origin
     if action == 'guilds' and roll.root:
-        return roll.listing()
+        from .doorstep import inbox
+        status, result = roll.listing()
+        if letters := inbox(roll.root):
+            result['invitations'] = list(letters)
+        return status, result
     alias = data.pop('alias', None)
     joining = action == 'join' or (action == 'lobby' and data.get('join') is not None)
     if alias is not None and (not joining or not roll.root):
@@ -536,7 +550,19 @@ def execute(data, output, roll):
             except (EOFError, ValueError):
                 return 400, {'error': 'invalid_invite', 'hint': 'enter a single invitation code'}
         else:
-            code = invite_file(path)
+            if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+                raise StateConflict('请使用私有邀请原件。')
+            with path.open('rb') as invitation:
+                rich = invitation.read(1) == b'{'
+            if rich:
+                from .doorstep import load
+                doc = load(path)
+                if not doc['letter']['admission'] or doc['letter']['connection'] != (
+                        {'origin': endpoint} if origin else {'port': port}):
+                    raise StateConflict('请核对邀请用途与公会入口。')
+                code = doc['secret']
+            else:
+                code = invite_file(path)
         lock = data.get('lock', False)
         data = cli_request.join(data['name'], code)
         settings = {'origin': endpoint} if origin else {'port': port}
@@ -562,6 +588,10 @@ def execute(data, output, roll):
     if action == 'invite':
         if not member:
             raise ValueError('missing member.key')
+        letter, contact, title = data.pop('letter'), data.pop('contact'), data.pop('title')
+        if letter or contact or title or business:
+            from . import doorstep
+            return finish(doorstep.issue(data.pop('file'), membership(), member, send, contact, title))
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if not member:

@@ -141,6 +141,9 @@ def profiles(action, r):
         return
 
     code = r['member_id']
+    if r.get('private_contact'):
+        yield f"私人往来 · {person(r)}　list messages {code}"
+        return
     if 'bio' in r:
         yield f"公会 {r['guild_id']} · " + profile_label(r)
         yield from terms(r)

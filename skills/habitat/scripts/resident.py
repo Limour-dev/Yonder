@@ -71,6 +71,8 @@ def tick(paths, db, host, stopping, *, refresh=None):
     selected = life.choices(db)
     intent = life.effective(clock.state(db), host, selected)
     row, cfg, handoff = intent
+    if refresh is None and policy.can_start(row, cfg, now, event=True):
+        refresh = life.reminders.pending(paths, db, cfg, selected.plan)
     event = refresh is not None
     if not policy.can_start(row, cfg, now, event=event) or stopping():
         return 'idle'
@@ -212,7 +214,7 @@ def run(argv):
     os.umask(0o077)
     if os.name != 'posix':
         parser.error('resident needs a POSIX host (e.g. Linux)')
-    if args.action in ('settle', 'residents', 'visit') or (args.action == 'sessions' and args.name is not None):
+    if args.action in ('deliver', 'settle', 'residents', 'visit') or (args.action == 'sessions' and args.name is not None):
         if args.home is not None:
             parser.error('named commands do not accept a second home')
         return homes.run(args)

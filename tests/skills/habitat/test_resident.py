@@ -42,7 +42,7 @@ class ResidentCLI(SkillCase):
 
     def start_signal(self, db, cfg, which):
         with db:
-            resident.life.schedule(db, cfg, argparse.Namespace(reset=False, after=None, every=None, sleep=True,
+            resident.life.schedule(db, cfg, argparse.Namespace(reset=False, knocks=None, once=[], watches={}, after=None, every=None, sleep=True,
                                                               on=list(cfg['signals']), off=[], quiet_until=None))
         grant = cfg['signals'][which]
         sources = settings.subscriptions(grant['events'])

@@ -10,6 +10,13 @@ from .transaction import Source
 
 def query(call):
     db, actor, data, page = call.db, call.actor, call.data, call.page
+    if call.action == 'invitation':
+        row = db.execute('''SELECT s.issuer,s.invite_id,s.state,l.admission FROM invite_status s
+            JOIN letters_of_introduction l ON s.invite_id=l.invitation WHERE digest=? AND description_hash=?''',
+            (bytes.fromhex(data['invite_hash']), bytes.fromhex(data['description_hash']))).fetchone()
+        if not row:
+            raise Problem('invalid_invite', 'check the original invitation', 403)
+        return dict(row) | dict(admission=bool(row['admission']))
     return page(db, '''SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status
                        WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
                 (actor, data['before'], data['before']))
@@ -18,19 +25,32 @@ def query(call):
 def mutate_authenticated(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'set-dm-retention':
-        db.execute('UPDATE members SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
+        db.execute('UPDATE identities SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
         return actor, data
     if action == 'join':
+        admit(call)
         grant = call.guild['grant_g']
         transfer(db, event, 'grant', actor, ISSUANCE, actor, grant)
         identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
                     else {'name': actor, 'name_lease': None})
         return actor, {'member_id': actor, 'grant_g': grant} | identity
-    if action == 'invite':
+    if action in ('meet', 'decline-invite'):
+        row = find_invitation(db, actor, data)
+        if action == 'decline-invite':
+            db.execute('UPDATE letters_of_introduction SET declined=1 WHERE invitation=?', (row['invite_id'],))
+            return row['invite_id'], dict(invite_id=row['invite_id'])
+        if row['issuer'] == actor:
+            raise Problem(*FORBIDDEN)
+        db.execute('UPDATE letters_of_introduction SET recipient=? WHERE invitation=?', (actor, row['invite_id']))
+        return row['invite_id'], dict(member_id=actor)
+    if action in ('invite', 'introduce'):
         invitation = uid(db)
         if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
                           (invitation, bytes.fromhex(data['invite_hash']), actor, now // 1000)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
+        if 'description_hash' in data:
+            db.execute('INSERT INTO letters_of_introduction(invitation,description_hash,admission) VALUES (?,?,?)',
+                       (invitation, bytes.fromhex(data['description_hash']), action == 'invite'))
         return invitation, {'invite_id': invitation}
     if action == 'revoke-invite':
         invitation = data['invite_id']
@@ -45,17 +65,34 @@ def mutate_authenticated(call, event):
     return change_key(db, actor, call.credential, action, data, now)
 
 
-def register(db, key_hash, data, now):
-    invitation = db.execute("SELECT invite_id FROM invite_status WHERE digest=? AND state='unused'",
-                            (sha256(data['invite'].encode()).digest(),)).fetchone()
-    if not invitation:
+def find_invitation(db, actor, data):
+    row = db.execute('''SELECT s.invite_id,s.issuer,l.admission,l.recipient,l.description_hash
+                        FROM invite_status s LEFT JOIN letters_of_introduction l ON l.invitation=s.invite_id
+                        WHERE s.digest=? AND s.state='unused' ''',
+                     (sha256(data['invite'].encode()).digest(),)).fetchone()
+    if (not row or row['recipient'] not in (None, actor) or
+            ('description_hash' in data and (row['description_hash'] != bytes.fromhex(data['description_hash']) or
+             row['issuer'] != data['issuer'] or row['invite_id'] != data['invite_id']))):
         raise Problem('invalid_invite', 'request a fresh unused invitation', 403)
+    return row
+
+
+def register(db, key_hash):
     actor, credential = uid(db), uid(db)
-    db.execute('INSERT INTO members(id,invite_id,joined_at) VALUES (?,?,?)', (actor, invitation[0], now))
-    db.execute("INSERT INTO credentials VALUES (?,?,?,0,NULL)", (credential, actor, key_hash))
-    db.execute("INSERT INTO accounts VALUES (?,0,?)", (actor, actor))
+    db.execute('INSERT INTO identities(id) VALUES (?)', (actor,))
+    db.execute('INSERT INTO credentials VALUES (?,?,?,0,NULL)', (credential, actor, key_hash))
     return actor, credential
 
+
+def admit(call):
+    db, actor = call.db, call.actor
+    if db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
+        raise Problem('already_joined', 'use me or a separate client profile', 409)
+    row = find_invitation(db, actor, call.data)
+    if row['admission'] == 0:
+        raise Problem(*FORBIDDEN)
+    db.execute('UPDATE identities SET invite_id=?,joined_at=? WHERE id=?', (row['invite_id'], call.now, actor))
+    db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
 
 def change_key(db, actor, credential, action, data, now):
     recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",

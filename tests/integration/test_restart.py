@@ -46,15 +46,25 @@ class Restart(SerialClientCase):
                  '--amount', '10', '--duration-seconds', '3600')
         self.stop()
         with store.connect(self.guild) as db:
+            # Model the previous parent table and its foreign keys, not a v126
+            # database with a different version number. No historical contacts.
+            for view in ('contacts', 'invite_status', 'members'):
+                db.execute('DROP VIEW ' + view)
+            db.execute('DROP TABLE letters_of_introduction')
+            db.execute('ALTER TABLE identities RENAME TO members')
+            db.execute('CREATE VIEW invite_status AS SELECT id invite_id FROM invites')
             db.execute('DROP TABLE enclosures')  # synthetic 124 fixture, no pre-existing attachments
             db.execute('PRAGMA user_version=124')
-            before = list(db.iterdump())
+            before = [line.replace('INTO "members"', 'INTO "identities"') for line in db.iterdump()
+                      if line.startswith('INSERT')]
+            before.sort()
         with patch.object(inspection, 'check_snapshot', side_effect=[0, ValueError('interrupted')]):
             with self.assertRaisesRegex(ValueError, 'interrupted'):
                 convert(self.guild)
         convert(self.guild)  # both the version and the new table rolled back
         with store.connect(self.guild) as db:
-            self.assertEqual(before, [line for line in db.iterdump() if 'enclosures' not in line])
+            self.assertEqual(before, sorted(line for line in db.iterdump() if line.startswith('INSERT')))
+            self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 2)
         inspection.inspect_guild(self.guild)
         self.start(self.guild, '--resume-timers', '--outage-start', source_time())
         self.assertEqual(self.cli('B', 'message', mid)['body'], 'private original')

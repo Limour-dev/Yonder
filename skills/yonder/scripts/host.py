@@ -106,6 +106,11 @@ def poll(request, home):
 
 def query(request, home):
     action = request['action']
+    if action in ('deliver', 'resolve', 'notices', 'knock'):
+        from .client import doorstep as letters
+        root = binding(Path(home) / 'bin/yonder', resident=True)['resident']
+        with address_scope(root):
+            return letters.host(Roll(root), request)
     if action == 'poll':
         return poll(request, home)
     if action != 'me':

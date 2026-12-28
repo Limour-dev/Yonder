@@ -133,7 +133,7 @@ def retention(expires_at=None):
 
 
 def address(db, room, data, *, temporary=False):
-    opted = db.execute('''SELECT 1 FROM rooms r JOIN members m ON m.id IN (r.dm_low_id,r.dm_high_id)
+    opted = db.execute('''SELECT 1 FROM rooms r JOIN identities m ON m.id IN (r.dm_low_id,r.dm_high_id)
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
         raise Problem('unavailable', 'temporary mail requires a running node', 503)

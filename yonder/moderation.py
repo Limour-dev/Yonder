@@ -7,13 +7,13 @@ from .common import deadline_after
 from . import originals
 from .store import Problem
 
-REQUIRED = {'set-duty': 'admin', 'invite': 'invite', 'invites': 'invite', 'revoke-invite': 'invite',
+REQUIRED = {'set-duty': 'admin', 'invite': 'invite',
             'open-budget': 'budget', 'close-budget': 'budget', 'restrict': 'moderate',
             'dismiss-report': 'moderate', 'lift-restriction': 'appeals'}
 DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
-    'social': {'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
+    'social': {'introduce', 'meet', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
                'post-issue', 'edit-issue', 'reopen-issue', 'define-relation', 'relate', 'create-clause', 'edit-clause',
                'register-question',
                'make-promise', 'attach-promise', 'back-promise',

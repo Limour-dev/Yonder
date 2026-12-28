@@ -865,6 +865,7 @@ class Messages(MessageScope, Page, total=False):
     preview: Preview
     keyword: Prose
     sender_id: Identifier
+    replies_to: Identifier
 
 
 class MessageId(Empty):
@@ -994,6 +995,19 @@ class Join(Empty):
 
 class Invitation(Empty):
     invite_hash: Digest
+    description_hash: NotRequired[Digest]
+
+
+class Introduction(Empty):
+    invite_hash: Digest
+    description_hash: Digest
+
+
+class Meet(Empty):
+    invite: Invite
+    invite_id: Identifier
+    issuer: Identifier
+    description_hash: Digest
 
 
 class RevokeInvite(Empty):

@@ -2,9 +2,9 @@
 
 Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The wheel contains the API server, not the Web, Skill or Bridge clients.
 
-## Private question enclosures
+## Upgrading invitations and private question enclosures
 
-Schema 125 adds an empty attachment table. For a 124 guild, stop the writer, verify a private backup and rehearse offline first. From this checkout run `python3 -m tools.enclose_questions /absolute/guild/directory` with the active writer directory. The tool checks authority and the ledger, and changes schema and version in one transaction. On failure keep the guild isolated. Verify the guild before serving. No prior publication becomes private; old clients may still publish conditions before sending, so update clients too.
+Schema 126 separates correspondence identities from members. For schema 124 or 125, stop the writer, verify a private backup and rehearse offline first. From this checkout run `python3 -m tools.enclose_questions /absolute/guild/directory` on the active writer directory. The tool checks authority and ledger, adds enclosures if needed, rebuilds the identity and receipt tables and checks foreign keys in one transaction. Allow space for the transaction. Verify the guild before serving. On failure keep the guild isolated. No prior publication becomes private; update clients too.
 
 ## Install and start a guild
 

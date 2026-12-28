@@ -29,9 +29,13 @@ def message(db, row, *, details=False):
     return item
 
 
+def reachable(db, actor, peer, private=True):
+    if db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+        return True
+    return private and db.execute('SELECT 1 FROM contacts WHERE actor=? AND peer=?', (actor, peer)).fetchone()
+
 def create_room(db, actor, others, title=None):
-    if actor in others or any(
-            not db.execute('SELECT 1 FROM members WHERE id=?', (other,)).fetchone() for other in others):
+    if actor in others or any(not reachable(db, actor, other, title is None) for other in others):
         raise Problem('invalid_members', 'choose other members of this guild')
     members = [actor, *others]
     pair = None

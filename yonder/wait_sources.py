@@ -112,7 +112,7 @@ def signal(call, _):
     elif call.action == 'say':
         if 'peer_id' in data:
             peer = data['peer_id']
-            if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+            if peer == actor or not rooms.reachable(db, actor, peer):
                 raise Problem('not_found', 'choose another member', 404)
             _, room = rooms.find_dm(db, actor, peer)
         else:

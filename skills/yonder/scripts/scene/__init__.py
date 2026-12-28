@@ -124,7 +124,7 @@ def commons(action, result):
     if r.get('has_promises'):
         yield '已有承诺。'
     if action == 'issue':
-        yield '所在告示板 ' + (r.get('space_id') or r['guild_id'])
+        yield '所在告示板 · list issues ' + (r.get('space_id') or r['guild_id'])
     if r.get('blanks'):
         yield '留白：' + '、'.join(map(inline, r['blanks']))
     if 'backing' in r:
@@ -566,6 +566,8 @@ def form_text(result):
 
 
 def render(action, result, *, detail=False):
+    if 'doorstep' in result:
+        return result['doorstep']
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
@@ -598,7 +600,10 @@ def render(action, result, *, detail=False):
         return form_text(result)
     if action == 'guilds':
         names = result.get('names', {})
-        return '\n'.join(f"{code}　{names.get(code, '公会')}" for code in result['guilds']) or '尚无公会。'
+        rows = [f"{code}　{names.get(code, '公会')}" for code in result['guilds']]
+        rows.extend(f'尚未加入 · 私人往来 {g}' for g in result.get('visiting', []))
+        rows.extend(f'邀请 {x}' for x in result.get('invitations', []))
+        return '\n'.join(rows) or '尚无公会。'
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))

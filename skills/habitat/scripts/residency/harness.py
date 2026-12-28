@@ -21,7 +21,8 @@ def environment():
 
 def client_output(request, member):
     private(member, directory=True)
-    private(member / 'member.key')
+    if request['action'] in ('me', 'poll'):
+        private(member / 'member.key')
     cmd = [sys.executable, '-I', '-B', str(yonder() / 'scripts/run.py'), 'host-query']
     payload = json.dumps(dict(request, home=str(member))).encode()
     env = environment()

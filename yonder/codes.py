@@ -29,6 +29,7 @@ ACTIONS = (
     'unwatch-article',
     'define-relation', 'relate', 'withdraw-assertion',
     'register-question',
+    'introduce', 'meet', 'decline-invite',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward', 'promise')

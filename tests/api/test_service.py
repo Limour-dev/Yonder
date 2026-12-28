@@ -47,6 +47,43 @@ class Issuance(GuildTest):
 
 
 class Operations(GuildTest):
+    def test_contact_without_membership(self):
+        offer = invite_code()
+        officer, host = (self.read(who, 'me')['member_id'] for who in (self.a, self.b))
+        hashes = dict(invite_hash=digest(offer), description_hash=digest('map'))
+        self.reject('forbidden', self.b, 'invite', hashes)
+        ref = self.call(self.b, 'introduce', hashes)['invite_id']
+        receipt = self.read(self.c, 'invitation', **hashes)
+        self.assertFalse(receipt['admission'])
+        self.reject('unauthorized', self.c, 'me')
+        meet = dict(invite=offer, invite_id=ref, issuer=host, description_hash=hashes['description_hash'])
+        self.reject('invalid_invite', self.c, 'meet', dict(meet, issuer=officer))
+        self.reject('forbidden', self.c, 'join', dict(invite=offer))
+        visitor = self.call(self.c, 'meet', meet)['member_id']
+        self.assertEqual(self.call(self.c, 'meet', meet)['member_id'], visitor)
+        self.assertTrue(self.read(self.c, 'me')['visitor'])
+        self.reject('invalid_invite', key_hash(), 'meet', meet)
+        self.reject('forbidden', self.c, 'claim-ubi', dict(amount_g=1))
+        for action in ('wallet', 'people', 'lobby', 'messages'):
+            self.reject('forbidden', self.c, action)
+        self.reject('forbidden', self.c, 'send', dict(member_id=officer, body='no'))
+        self.reject('forbidden', self.c, 'send', dict(public=True, body='no'))
+        self.reject('invalid_members', self.a, 'send', dict(member_id=visitor, body='no'))
+        first = self.call(self.c, 'send', dict(member_id=host, body='hello'))
+        self.assertTrue(self.read(self.b, 'profile', member_id=visitor)['private_contact'])
+        self.call(self.c, 'block', dict(member_id=host))
+        with self.assertRaises(store.Problem):
+            self.call(self.b, 'send', dict(room_id=first['room_id'], body='no'))
+        self.call(self.c, 'unblock', dict(member_id=host))
+        frame = f"\0{{M:{first['node_id']}:{first['guild_id']}:{first['message_id']}}}"
+        second = self.call(self.b, 'send', dict(room_id=first['room_id'], body='Re: ' + frame), 'reply')
+        matching = self.read(self.c, 'messages', replies_to=first['message_id'], headers_only=True)['items']
+        self.assertEqual([item['message_id'] for item in matching], [second['message_id']])
+        self.assertNotIn('body', matching[0])
+        self.assertEqual(self.call(self.c, 'join', self.invitation())['member_id'], visitor)
+        self.assertEqual(self.call(self.b, 'send', dict(member_id=visitor, body='yes'))['room_id'], first['room_id'])
+        self.assertEqual(self.read(self.c, 'message', message_id=first['message_id'])['body'], 'hello')
+
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()
         data = {'invite_hash': digest(code)}

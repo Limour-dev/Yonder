@@ -24,11 +24,10 @@ class Entries(SerialClientCase):
         run(*python, SCRIPTS / 'run.py', 'install', home)
         own = [home / 'bin/habitat', 'self']
         door = home / 'bin/yonder'
-        address = json.loads(run(*own, 'create', 'address'))
-        self.assertEqual(json.loads(run(door, address['handle'])), dict(handle=address['handle'], open=True))
-        run(*own, 'send', body=address['address'].encode() + b'\nhello')
-        item, = json.loads(run(*own, 'list', 'letters'))
-        self.assertEqual(json.loads(run(door, item['letter'])), 'hello')
+        self.assertEqual(json.loads(run(*own, 'list', 'letters')), [])
+        with self.assertRaises(subprocess.CalledProcessError):
+            run(*own, 'create', 'address')
+        self.assertIn('尚无公会', run(door).decode())
 
     def test_home_moves_without_adopting_the_workspace(self):
         work = self.root / 'shared'

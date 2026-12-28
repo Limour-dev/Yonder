@@ -61,12 +61,18 @@ class Roll:
             db.execute('''CREATE TABLE IF NOT EXISTS stays (
                 name TEXT PRIMARY KEY, endpoint TEXT UNIQUE NOT NULL,
                 node INTEGER, guild INTEGER, member TEXT, UNIQUE(node,guild))''')
+            db.execute('CREATE TABLE IF NOT EXISTS visiting(name TEXT PRIMARY KEY REFERENCES stays(name))')
             yield db
 
     def listing(self):
         with self.database() as db:
             rows = db.execute('SELECT node,guild,name FROM stays WHERE member IS NOT NULL ORDER BY name').fetchall()
-        return listing([(n, g) for n, g, _ in rows], [local_name(name) for _, _, name in rows])
+            visitors = {n for n, in db.execute('SELECT name FROM visiting')}
+        status, result = listing([(n, g) for n, g, _ in rows], [local_name(name) for _, _, name in rows])
+        if visitors:
+            result['visiting'] = [g for g in result['guilds'] if result['names'][g] in visitors]
+            result['guilds'] = [g for g in result['guilds'] if g not in result['visiting']]
+        return status, result
 
     def paths(self, name):
         folder = self.root / 'guilds'
@@ -82,7 +88,7 @@ class Roll:
                 raise StateConflict('name or endpoint already used; check list guilds before joining')
         (self.root / 'guilds').mkdir(mode=0o700, exist_ok=True)
 
-    def record(self, name, reply):
+    def record(self, name, reply, *, visiting=False):
         node, guild = verified(reply)
         member = reply[1].get('member_id')
         if not valid_id(member):
@@ -92,6 +98,8 @@ class Roll:
                                     WHERE name=? AND member IS NULL''', (node, guild, member, name))
             if not changed.rowcount:
                 raise StateConflict('membership already recorded; check list guilds, do not rejoin')
+            if visiting:
+                db.execute('INSERT INTO visiting VALUES (?)', (name,))
 
     def registration(self, pair):
         with self.database() as db:

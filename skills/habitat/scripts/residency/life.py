@@ -9,7 +9,7 @@ import time
 from types import MappingProxyType
 from typing import NamedTuple
 
-from . import clock, delivery, policy, post, settings
+from . import clock, delivery, reminders, policy, post, settings
 from .store import get, put
 
 
@@ -56,6 +56,9 @@ def commands(subs):
     plan.add_argument('--on', action='append', default=[], metavar='SIGNAL', help='accept this signal')
     plan.add_argument('--off', action='append', default=[], metavar='SIGNAL', help='decline this signal')
     plan.add_argument('--quiet-until', type=deadline, metavar='TIME', help='pause automatic wake-ups and visits until a time with zone or Unix timestamp; 0 ends quiet hours')
+    plan.add_argument('--once', action='append', default=[], metavar='CODE', help='wake once for a new letter or reply')
+    plan.add_argument('--knocks', choices=('on', 'off'), help='accept or decline local knocks')
+    actions.add_parser('knock', help='attempt to wake someone, without sending text').add_argument('who')
     post.commands(actions)
 
 
@@ -144,11 +147,12 @@ def conditions(db, cfg):
     active = [name for name in signals(cfg) if interested(plan, cfg, name)]
     if not plan and cfg['wake_check']:
         active.append('check')
-    return dict(model=cfg['model'], tools=cfg['tools'], access=cfg['access'], post=cfg['post'],
+    return dict(model=cfg['model'], tools=cfg['tools'], access=cfg['access'],
                 wake_session=cfg['wake_session'], wake_model=cfg['wake_model'],
                 handoff_models=cfg['handoff_models'], handoff=pending,
                 projects=list(cfg['projects']), project=destination(cfg, project),
-                signals=list(signals(cfg)), plan=dict(plan, on=active), last_signal=get(db, 'last_signal'),
+                signals=list(signals(cfg)), plan=reminders.display(plan, active), last_signal=get(db, 'last_signal'),
+                doorbell=cfg['doorbell'], mail=cfg['mail'],
                 host_interval=cfg['interval'], now=now,
                 **(dict(paused=bool(row['paused']), **timing(row, current, now)) if row else {'clock': None}))
 
@@ -169,7 +173,7 @@ def queue_handoff(db, cfg, args):
 
 
 def plan_changes(args):
-    return bool(args.on or args.off or args.sleep or args.after is not None or args.every is not None
+    return bool(args.knocks or args.once or args.on or args.off or args.sleep or args.after is not None or args.every is not None
                 or args.quiet_until is not None)
 
 
@@ -194,6 +198,7 @@ def schedule(db, cfg, args):
     offered = signals(cfg)
     plan = get(db, 'plan') or dict(at=None, every=None, sleep=False, quiet_until=0,
                                   on={'check': cfg['wake_check']} if cfg['wake_check'] else {})
+    reminders.update(plan, args)
     # Never renew consent to a changed source while editing a different choice.
     if set(args.on) - offered.keys() or set(args.off) - (offered.keys() | plan['on'].keys()):
         raise ValueError('choose signals from conditions')
@@ -232,7 +237,12 @@ def run(args, paths, db, cfg):
         with db:
             put(db, 'request', note or None)
         return 0
+    elif args.choice == 'knock':
+        reminders.knock(paths, cfg, args.who)
+        result = '已尝试敲门。不保证对方听见。'
     elif args.choice in ('project', 'plan', 'handoff'):
+        if args.choice == 'plan':
+            reminders.prepare(paths, cfg, args)
         with db:
             db.execute('BEGIN IMMEDIATE')
             if args.choice == 'plan':
@@ -254,8 +264,8 @@ def run(args, paths, db, cfg):
                     delivery.wake_route(paths, effective(None, cfg, regular).settings)
             result = conditions(db, cfg)
     else:
-        if not paths.named or not cfg['post']:
-            raise ValueError('local post requires a named home and host permission')
+        if not paths.named:
+            raise ValueError('historical letters require the original named home')
         result = post.run(args, db, paths.home)
     print(json.dumps(result, ensure_ascii=False))
     return 0

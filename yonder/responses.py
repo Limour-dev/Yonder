@@ -109,11 +109,19 @@ class Me(Read, Identity):
     recovery_id: NotRequired[ID | None]
 
 
+class Visitor(Read):
+    member_id: ID
+    visitor: Literal[True]
+    credential_id: ID
+    name: DisplayName
+    dm_retention: contract.Retention
+
+
 class MeWithQueues(Me, Account):
     pass
 
 
-SelfProfile = TypeAliasType('SelfProfile', MeWithQueues | Me)
+SelfProfile = TypeAliasType('SelfProfile', MeWithQueues | Me | Visitor)
 
 
 class Balance(Read, Wallet):
@@ -138,6 +146,12 @@ class Invitation(Projection):
     state: Literal['unused', 'used', 'revoked']
     seq: int
 
+
+class Door(Read):
+    issuer: ID
+    invite_id: ID
+    admission: bool
+    state: Literal['unused', 'used', 'revoked']
 
 class Invite(Receipt):
     invite_id: ID
@@ -238,7 +252,13 @@ class PublishedProfile(CardDetails, Profile):
     pass
 
 
-ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard)
+class ContactCard(Read):
+    member_id: ID
+    name: DisplayName
+    private_contact: Literal[True]
+
+
+ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard | ContactCard)
 
 
 class Publication(MemberReceipt, total=False):

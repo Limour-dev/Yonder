@@ -142,6 +142,7 @@ def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
+    visitor = call.action == 'send' and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
     temporary = False
     stream = addresses(body, STREAM_CHUNK_BYTES)
     while batch := set(islice(stream, 1024)):
@@ -149,6 +150,14 @@ def check(call, body, room=None, *, space=None):
         for ref in batch:
             kind, node, guild, target = ref.address
             if (node, guild) == origin:
+                if visitor:
+                    if kind == 'U' and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
+                                                 (room, target)).fetchone():
+                        continue
+                    if kind == 'D' and db.execute('SELECT 1 FROM guest_articles WHERE article_id=?', (target,)).fetchone():
+                        continue
+                    if kind != 'M':
+                        raise Problem(*INVALID)
                 if kind == 'K' and ref.locator:
                     if ref.locator not in definition(db, target)['roles']:
                         raise Problem(*INVALID)

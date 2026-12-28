@@ -35,6 +35,14 @@ def query(call):
 def history(db, actor, action, data, now, page):
     """Apply the same audience and anchor checks to individual and paged reads."""
     room_id = data.get('room_id', PUBLIC_ROOM)
+    if target := data.get('replies_to'):
+        if data.keys() & {'member_id', 'room_id', 'keyword', 'after_message_id', 'mailbox'}:
+            raise Problem('invalid_fields', 'a reply follows the original room')
+        room_id = message_room(db, actor, target)
+        if room_id == PUBLIC_ROOM:
+            raise Problem('invalid_fields', 'choose a private conversation')
+        node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+        data = dict(data, room_id=room_id, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
     scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
     after = data.get('after_message_id')
     if 'keyword' in data or 'sender_id' in data:
@@ -188,7 +196,8 @@ def mutate(call, event):
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
         peer = data['member_id']
-        if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+        from .rooms import reachable
+        if peer == actor or not reachable(db, actor, peer):
             raise Problem('invalid_members', 'choose another member of this guild')
         if action == 'block':
             changed = db.execute('INSERT OR IGNORE INTO chat_blocks VALUES (?,?)', (actor, peer))

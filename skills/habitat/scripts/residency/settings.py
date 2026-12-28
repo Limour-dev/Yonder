@@ -182,13 +182,15 @@ def config(root):
     cfg.setdefault('handoff_models', [])
     cfg.setdefault('tools', [])
     cfg.setdefault('access', [])
-    cfg.setdefault('post', False)
+    cfg.pop('post', None)  # Old configuration is inert; historic originals remain readable.
+    cfg.setdefault('doorbell', False)
+    cfg.setdefault('mail', False)
     cfg.setdefault('projects', {})
     cfg.setdefault('signals', {})
     if cfg.keys() != {'format', 'workspace', 'interval', 'minimum', 'timeout', 'daily_limit',
                       'interruption_limit', 'wake_session', 'wake_mode', 'wake_model', 'models', 'handoff_models',
                       'wake_check', 'check_timeout', 'repeat_after',
-                      'model', 'tools', 'access', 'post', 'projects', 'signals'}:
+                      'model', 'tools', 'access', 'doorbell', 'mail', 'projects', 'signals'}:
         raise ValueError('check resident.toml fields')
     cfg['daily_limit'] = policy.daily_limit(cfg)
     argv = cfg['wake_check']
@@ -200,8 +202,8 @@ def config(root):
     for field in ('tools', 'access'):
         if not isinstance(cfg[field], list) or not all(isinstance(item, str) for item in cfg[field]):
             raise ValueError(f'expected {field} descriptions')
-    if type(cfg['post']) is not bool:
-        raise ValueError('expected post boolean')
+    if any(type(cfg[key]) is not bool for key in ('doorbell', 'mail')):
+        raise ValueError('expected doorbell and mail booleans')
     for field in ('projects', 'signals'):
         if not isinstance(cfg[field], dict) or not all(k.isprintable() and k.strip() == k and k for k in cfg[field]):
             raise ValueError(f'expected named {field}')

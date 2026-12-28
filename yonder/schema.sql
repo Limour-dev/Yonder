@@ -33,22 +33,37 @@ INSERT INTO id_sequence VALUES (1,3);
 CREATE TABLE invites (
     id INTEGER PRIMARY KEY,
     digest BLOB NOT NULL UNIQUE CHECK (length(digest)=32),
-    issuer INTEGER REFERENCES members(id), -- NULL only for bootstrap
+    issuer INTEGER REFERENCES identities(id), -- NULL only for bootstrap
     created_at INTEGER NOT NULL -- seconds
 ) STRICT;
 CREATE UNIQUE INDEX one_bootstrap ON invites((1)) WHERE issuer IS NULL;
 
 -- Consumption is the unique reference itself, not a separate mutable flag.
-CREATE TABLE members (
+CREATE TABLE identities (
     id INTEGER PRIMARY KEY,
-    invite_id INTEGER NOT NULL UNIQUE REFERENCES invites(id),
-    joined_at INTEGER NOT NULL,
+    invite_id INTEGER UNIQUE REFERENCES invites(id),
+    joined_at INTEGER CHECK ((invite_id IS NULL) = (joined_at IS NULL)),
     discovery_filters TEXT, -- private, NULL when not configured
     dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
+CREATE VIEW members AS SELECT * FROM identities WHERE invite_id IS NOT NULL;
+CREATE TABLE letters_of_introduction (
+    invitation INTEGER PRIMARY KEY REFERENCES invites(id),
+    description_hash BLOB NOT NULL CHECK(length(description_hash)=32),
+    admission INTEGER NOT NULL CHECK(admission IN (0,1)),
+    recipient INTEGER REFERENCES identities(id),
+    declined INTEGER NOT NULL DEFAULT 0 CHECK(declined IN (0,1))
+) STRICT;
+CREATE INDEX introductions_by_recipient ON letters_of_introduction(recipient);
+CREATE VIEW contacts AS
+    SELECT i.issuer actor,l.recipient peer FROM letters_of_introduction l JOIN invites i ON i.id=l.invitation
+    WHERE l.recipient IS NOT NULL
+    UNION ALL
+    SELECT l.recipient,i.issuer FROM letters_of_introduction l JOIN invites i ON i.id=l.invitation
+    WHERE l.recipient IS NOT NULL;
 CREATE TABLE credentials (
     id INTEGER PRIMARY KEY,
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     key_hash BLOB NOT NULL UNIQUE CHECK (length(key_hash)=32), -- SHA-256 of the ML-DSA public key
     purpose INTEGER NOT NULL CHECK (purpose IN (0,1)), -- login, recovery
     revoked_at INTEGER
@@ -60,9 +75,9 @@ CREATE UNIQUE INDEX live_credential ON credentials(member_id,purpose) WHERE revo
 CREATE TABLE "events" (
     -- Nested settlements can append before the triggering vote. Keep rowid as append order.
     id INTEGER NOT NULL UNIQUE,
-    actor INTEGER REFERENCES members(id),
+    actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 120), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 123), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -82,8 +97,8 @@ CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 CREATE TABLE reports (
     seq INTEGER PRIMARY KEY,
     report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    reporter_id INTEGER NOT NULL REFERENCES members(id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    reporter_id INTEGER NOT NULL REFERENCES identities(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     CHECK (reporter_id <> member_id)
 ) STRICT;
@@ -106,7 +121,7 @@ CREATE TABLE budgets (
     seq INTEGER PRIMARY KEY,
     budget_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
-    reviewer_id INTEGER NOT NULL REFERENCES members(id)
+    reviewer_id INTEGER NOT NULL REFERENCES identities(id)
 ) STRICT;
 CREATE UNIQUE INDEX close_budget_once ON events(object_id) WHERE action=29;
 
@@ -115,7 +130,7 @@ CREATE UNIQUE INDEX close_budget_once ON events(object_id) WHERE action=29;
 CREATE TABLE articles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     article_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES members(id),
+    author INTEGER NOT NULL REFERENCES identities(id),
     published_at INTEGER NOT NULL, -- seconds
     title TEXT NOT NULL,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
@@ -123,7 +138,7 @@ CREATE TABLE articles (
 CREATE INDEX articles_by_author ON articles(author,article_id);
 CREATE TABLE relations (
     relation_id INTEGER PRIMARY KEY,
-    creator INTEGER REFERENCES members(id),
+    creator INTEGER REFERENCES identities(id),
     title TEXT NOT NULL,
     roles TEXT NOT NULL CHECK(json_valid(roles)),
     CHECK((creator IS NULL) = (relation_id BETWEEN 1 AND 3))
@@ -157,7 +172,7 @@ CREATE TABLE article_paragraphs (
 -- Only published self-descriptions appear in member discovery.
 CREATE TABLE profiles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    member_id INTEGER NOT NULL UNIQUE REFERENCES members(id),
+    member_id INTEGER NOT NULL UNIQUE REFERENCES identities(id),
     bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
     skills TEXT NOT NULL,
@@ -168,8 +183,8 @@ CREATE TABLE profiles (
 CREATE TABLE rooms (
     id INTEGER PRIMARY KEY,
     kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2), -- public, dm, group
-    dm_low_id INTEGER REFERENCES members(id),
-    dm_high_id INTEGER REFERENCES members(id),
+    dm_low_id INTEGER REFERENCES identities(id),
+    dm_high_id INTEGER REFERENCES identities(id),
     title TEXT,
     round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0),
     CHECK ((kind=0) = (id=3)),
@@ -182,7 +197,7 @@ CREATE TABLE rooms (
 INSERT INTO rooms(id,kind) VALUES (3,0);
 CREATE TABLE participants (
     room_id INTEGER NOT NULL REFERENCES rooms(id) CHECK (room_id!=3),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     seq INTEGER NOT NULL,
     read_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (room_id,member_id),
@@ -192,7 +207,7 @@ CREATE TABLE messages (
     room_id INTEGER NOT NULL REFERENCES rooms(id),
     seq INTEGER NOT NULL,
     message_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    sender INTEGER NOT NULL REFERENCES members(id),
+    sender INTEGER NOT NULL REFERENCES identities(id),
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     sent_at INTEGER NOT NULL,
     PRIMARY KEY (room_id,seq)
@@ -209,7 +224,7 @@ CREATE TABLE spaces (
 ) STRICT;
 CREATE TABLE space_members (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     membership_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     joined_at INTEGER NOT NULL,
     joined_version INTEGER NOT NULL CHECK (joined_version>0),
@@ -219,10 +234,10 @@ CREATE INDEX spaces_by_member ON space_members(member_id,joined_at,membership_id
 CREATE TABLE space_offers (
     offer_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2), -- invite, maintain, backup
     offered_at INTEGER NOT NULL,
-    invitee_id INTEGER REFERENCES members(id),
+    invitee_id INTEGER REFERENCES identities(id),
     accepted_at INTEGER,
     expires_at INTEGER,
     -- A single derived invitation dies with its grant. Neither can outlive the original deadline.
@@ -243,7 +258,7 @@ CREATE TABLE space_messages (
     message_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     version INTEGER NOT NULL CHECK (version>0),
-    sender INTEGER NOT NULL REFERENCES members(id),
+    sender INTEGER NOT NULL REFERENCES identities(id),
     sent_at INTEGER NOT NULL, -- seconds
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
@@ -270,7 +285,7 @@ CREATE TABLE guild_drafts (
 ) STRICT;
 CREATE TABLE draft_grants (
     draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     permission TEXT NOT NULL CHECK (permission IN ('read','continue')),
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY (draft_id,member_id)
@@ -300,7 +315,7 @@ CREATE TABLE polls (
     space_id INTEGER REFERENCES spaces(space_id),
     space_version INTEGER,
     seq INTEGER NOT NULL,
-    proposer_id INTEGER NOT NULL REFERENCES members(id),
+    proposer_id INTEGER NOT NULL REFERENCES identities(id),
     title TEXT NOT NULL,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
     rule INTEGER NOT NULL CHECK (rule IN (0,1)), -- survey, majority
@@ -316,7 +331,7 @@ CREATE TABLE polls (
 ) STRICT;
 CREATE TABLE poll_voters (
     poll_id INTEGER NOT NULL REFERENCES polls(poll_id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     PRIMARY KEY (poll_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX member_polls ON poll_voters(member_id,poll_id);
@@ -339,7 +354,7 @@ CREATE TABLE poll_votes (
 CREATE TABLE name_leases (
     name_key TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    member_id INTEGER NOT NULL UNIQUE REFERENCES members(id),
+    member_id INTEGER NOT NULL UNIQUE REFERENCES identities(id),
     lease_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     renew_from INTEGER NOT NULL,
     expires_at INTEGER NOT NULL CHECK (expires_at > renew_from)
@@ -350,7 +365,7 @@ CREATE INDEX lease_expiry ON name_leases(expires_at);
 -- Only active ciphertext lives here. Receipts never retain the payload.
 CREATE TABLE memories (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    owner INTEGER NOT NULL REFERENCES members(id),
+    owner INTEGER NOT NULL REFERENCES identities(id),
     memory_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL, -- seconds
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -364,7 +379,7 @@ CREATE INDEX memory_usage ON memories(owner,size_bytes);
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8), -- codes.ACCOUNT
-    owner INTEGER REFERENCES members(id),
+    owner INTEGER REFERENCES identities(id),
     CHECK ((kind BETWEEN 4 AND 7) = (owner IS NULL))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
@@ -394,18 +409,19 @@ CREATE INDEX transfers_by_event ON transfers(event_id);
 CREATE UNIQUE INDEX revoke_invite_once ON events(object_id) WHERE action=20;
 CREATE VIEW invite_status AS
     SELECT i.rowid seq,i.id invite_id,i.issuer,i.digest,i.created_at,
-           CASE WHEN e.id IS NOT NULL THEN 'revoked'
-                WHEN m.id IS NOT NULL THEN 'used'
-                WHEN i.issuer IS NOT NULL AND issued.rowid < (SELECT max(rowid) FROM events
+           CASE WHEN e.id IS NOT NULL OR l.declined THEN 'revoked'
+                WHEN m.id IS NOT NULL OR (l.admission=0 AND l.recipient IS NOT NULL) THEN 'used'
+                WHEN coalesce(l.admission,1) AND i.issuer IS NOT NULL AND issued.rowid < (SELECT max(rowid) FROM events
                      WHERE action=21 AND object_id=2) THEN 'revoked'
                 ELSE 'unused' END state
     FROM invites i
+    LEFT JOIN letters_of_introduction l ON l.invitation=i.id
     LEFT JOIN events issued ON issued.object_id=i.id AND issued.action=19
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
 
 CREATE TABLE revision_watches (
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     PRIMARY KEY(member_id,article_id)
 ) STRICT, WITHOUT ROWID;
@@ -432,7 +448,7 @@ CREATE TABLE article_drafts (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX articles_from_draft ON article_drafts(draft_id,article_id);
 CREATE TABLE revision_notices (
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     revision_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
     PRIMARY KEY (member_id,revision_id)
 ) STRICT, WITHOUT ROWID;
@@ -457,14 +473,14 @@ CREATE VIEW letters AS SELECT * FROM messages m WHERE EXISTS (
     SELECT 1 FROM originals WHERE event_id=m.message_id AND offset=0
 );
 CREATE TABLE chat_blocks (
-    member_id INTEGER NOT NULL REFERENCES members(id),
-    sender INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
+    sender INTEGER NOT NULL REFERENCES identities(id),
     PRIMARY KEY (member_id,sender)
 ) STRICT, WITHOUT ROWID;
 -- Only read letters beyond a gap need a separate mark.
 CREATE TABLE read_marks (
     message_id INTEGER NOT NULL REFERENCES messages(message_id) ON DELETE CASCADE,
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     PRIMARY KEY (message_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE VIEW unread_mail AS
@@ -492,8 +508,8 @@ CREATE TABLE collaborations (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     record_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     resolution_id INTEGER NOT NULL UNIQUE REFERENCES resolutions(resolution_id),
-    proposer INTEGER NOT NULL REFERENCES members(id),
-    peer_id INTEGER NOT NULL REFERENCES members(id),
+    proposer INTEGER NOT NULL REFERENCES identities(id),
+    peer_id INTEGER NOT NULL REFERENCES identities(id),
     summary TEXT NOT NULL,
     skills TEXT NOT NULL,
     review TEXT,
@@ -505,7 +521,7 @@ CREATE INDEX collaborations_by_peer ON collaborations(peer_id, published, seq);
 -- Notices and promises share visibility, not a lifecycle. IDs are publication events.
 CREATE TABLE issues (
     issue_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES members(id),
+    author INTEGER NOT NULL REFERENCES identities(id),
     space_id INTEGER REFERENCES spaces(space_id),
     title TEXT NOT NULL,
     revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -516,14 +532,14 @@ CREATE INDEX issues_board ON issues(space_id,closed_at IS NULL,issue_id);
 CREATE TABLE clauses (
     clause_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES members(id),
+    author INTEGER NOT NULL REFERENCES identities(id),
     title TEXT NOT NULL,
     template TEXT NOT NULL,
     derived_from INTEGER REFERENCES events(id)
 ) STRICT;
 CREATE TABLE promises (
     promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    issuer INTEGER NOT NULL REFERENCES members(id),
+    issuer INTEGER NOT NULL REFERENCES identities(id),
     space_id INTEGER REFERENCES spaces(space_id),
     subject_issue_id INTEGER REFERENCES issues(issue_id),
     subject_promise_id INTEGER REFERENCES promises(promise_id),
@@ -553,7 +569,7 @@ CREATE INDEX reservations_due ON reservations(deadline_at);
 CREATE INDEX reserved_for ON reservations(work_id);
 CREATE TABLE reviewers (
     promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
-    member_id INTEGER NOT NULL REFERENCES members(id),
+    member_id INTEGER NOT NULL REFERENCES identities(id),
     confirmation_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY(promise_id,member_id)
 ) STRICT, WITHOUT ROWID;

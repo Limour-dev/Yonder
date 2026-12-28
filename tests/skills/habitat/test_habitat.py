@@ -470,24 +470,15 @@ class Local:
         run('self', 'project', 'sea')
         run('self', 'plan', '--sleep', '--quiet-until', str(int(time.time()) + 600))
         self.assertEqual(run('visit', 'Alice', success=False), b'quiet')
-        addr = json.loads(run('self', 'create', 'address'))
-        bob = settle('Bob')
-        letter = (addr['address'] + '\nwinter').encode()
-        run('self', 'send', body=letter)
-        self.home = alice
-        item, = json.loads(run('self', 'list', 'letters'))
-        self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'winter')
+        run('self', 'create', 'address', success=False)
+        run('self', 'send', body=b'not a route', success=False)
         self.assertIsNone(json.loads(run('self', 'plan'))['clock'])
         run('init')
         view = json.loads(run('self', 'conditions'))
         self.assertEqual(view['project'], 'sea')
         self.assertTrue(view['paused'] and view['plan']['sleep'])
         self.assertEqual(json.loads(run('request')), 'Where is the library?')
-        self.assertEqual(json.loads(run('self', 'list', 'letters')), [item])
-        alice.rename(self.root / 'moved')
-        settle('Alice')
-        self.home = bob
-        run('self', 'send', body=letter, success=False)
+        self.assertEqual(json.loads(run('self', 'list', 'letters')), [])
 
     def test_session_and_project_must_agree(self):
         run = self.cli
@@ -527,36 +518,24 @@ class Local:
         self.assertFalse((root / 'resident.db').exists())
         self.assertFalse((root / 'resident.toml').exists())
 
-    def test_voluntary_return_address(self):
-        run = self.cli
-        alice = self.settle('Alice', 'post=true\n')
-        first, other = [json.loads(run('self', 'create', 'address')) for _ in range(2)]
-        self.assertNotEqual(first, other)
-        letter = (first['address'] + '\nfirst snow').encode()
-        bob = self.settle('Bob', 'post=true\n')
-        self.env['HOME'] = str(self.project)  # Mail follows the two installed entries, not the caller.
-        with pi_web(alice / 'resident') as (_, calls):
-            run('self', 'send', body=letter)
-            run('self', 'close', first['handle'], success=False)
-            self.assertEqual(json.loads(run('self', 'list', 'letters')), [])
-            self.home = alice
-            item, = json.loads(run('self', 'list', 'letters'))
-            self.assertNotIn('snow', str(item))
-            self.assertEqual(item, {'letter': '⟬N3⟭', 'handle': first['handle']})
-            self.assertEqual(first['handle'], '⟬P1⟭')
-            self.assertTrue(json.loads(run('self', 'read', first['handle']))['open'])
-            run('self', 'close', item['letter'], success=False)
-            run('self', 'read', '⟬N1⟭', success=False)
-            run('self', 'close', first['handle'])
-            self.assertEqual(json.loads(run('self', 'read', item['letter'])), 'first snow')
-            self.assertEqual(json.loads(run('self', 'list', 'addresses')), [other['handle']])
-            self.home = bob
-            cfg = alice / 'resident/resident.toml'
-            run('self', 'send', body=letter, success=False)
-            cfg.write_text(cfg.read_text().replace('post=true', 'post=false'))
-            run('self', 'send', body=(other['address'] + '\ntest').encode(), success=False)
-            run('self', 'read', item['letter'], success=False)
-            self.assertFalse(calls)
+    def test_private_archive(self):
+        from skills.habitat.scripts.residency import store
+        import sqlite3
+        alice = self.settle('Alice')
+        with store.open_home(alice / 'resident', readonly=True) as db:
+            owner = store.identity(db)
+        path = alice.parent.parent / '.habitat-post.db'
+        path.touch(mode=0o600)
+        db = sqlite3.connect(path)
+        with db:
+            db.execute('CREATE TABLE letters(id TEXT, owner TEXT, handle TEXT, body TEXT)')
+            db.execute('INSERT INTO letters VALUES (?,?,?,?)', ('a' * 32, owner, 'old', 'first snow'))
+        db.close()
+        item, = json.loads(self.cli('self', 'list', 'letters'))
+        self.assertEqual(json.loads(self.cli('self', 'read', item['letter'])), 'first snow')
+        self.settle('Bob')
+        self.assertEqual(json.loads(self.cli('self', 'list', 'letters')), [])
+        self.cli('self', 'read', item['letter'], success=False)
 
     def test_choice_not_a_grant(self):
         run = self.cli

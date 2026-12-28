@@ -18,6 +18,9 @@ def commands(subs):
     listing.add_parser('models', help='show enabled models for the current wake directory (host only)')
     settle = subs.add_parser('settle', help='make a private home without starting a session or clock')
     settle.add_argument('name')
+    deliver = subs.add_parser('deliver', help='deliver a trusted private invitation, without accepting it')
+    deliver.add_argument('name')
+    deliver.add_argument('file', type=Path)
     sessions = listing.add_parser('sessions', help='list conversation codes and metadata, not messages')
     sessions.add_argument('name', nargs='?', help='omit with --home')
     subs.add_parser('install', help='install bin/habitat for an existing --home')
@@ -60,6 +63,14 @@ def self_command(entry, argv):
     if path != home / 'bin/habitat' or path.resolve(strict=True) != path:
         raise ValueError('use the original bin/habitat, not a link')
     settings.private(path.parent, directory=True)
+    if argv and argv[0].startswith('⟬') and argv[0].endswith('⟭'):
+        if argv[0][1:2] in ('T', 'N'):
+            return ['--home', str(home), 'self', 'read', *argv]
+        entry = home / 'bin/yonder'
+        if not entry.is_file():
+            raise ValueError('此原件需要家里的 Yonder。')
+        worker = settings.yonder() / 'scripts/run.py'
+        os.execv(sys.executable, [sys.executable, '-I', '-B', worker, '--resident-entry', entry, *argv])
     if argv[:1] != ['self']:
         raise ValueError('use habitat self conditions or habitat self --help')
     return ['--home', str(home), *argv]
@@ -102,6 +113,14 @@ def run(args):
         check(home)
     except FileNotFoundError:
         raise ValueError('no such home; check habitat list residents') from None
+    if args.action == 'deliver':
+        result = harness.query(home, 'deliver', file=str(args.file.absolute()))
+        print('邀请 ' + result['code'])
+        if result['new']:
+            with store.open_home(home / 'resident') as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS notices(code TEXT PRIMARY KEY)')
+                db.execute('INSERT OR IGNORE INTO notices VALUES (?)', (result['code'],))
+        return 0
     if args.action == 'sessions':
         return sessions(home, args.session)
     return visit(settings.Paths(home), args)

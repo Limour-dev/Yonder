@@ -86,7 +86,7 @@ if selected and 'resident' in selected:
     args = sys.argv[1:]
     if args[:1] == ['read']:
         args = args[1:]
-    if len(args) == 1 and re.fullmatch(r'⟬[NPT][1-9][0-9]{0,18}⟭', args[0]):
+    if len(args) == 1 and re.fullmatch(r'⟬[NT][1-9][0-9]{0,18}⟭', args[0]):
         worker = scripts.parents[1] / 'habitat/scripts/run.py'
         entry = selected['resident'].parent / 'bin/habitat'
         if not worker.is_file() or not entry.is_file():

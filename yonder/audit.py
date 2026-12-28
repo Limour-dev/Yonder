@@ -152,7 +152,10 @@ class Replay:
                         'duty transfer')
                 self.duties[obj] = data['member_id']
             elif action in ('invite', 'revoke-invite'):
-                require(actor == self.duties['invite'] and obj == data['invite_id'], 'invitation authority')
+                contact = action == 'revoke-invite' and self.db.execute('''SELECT 1 FROM letters_of_introduction l
+                    JOIN invites i ON i.id=l.invitation WHERE l.admission=0 AND i.id=? AND i.issuer=?''',
+                    (obj, actor)).fetchone()
+                require((actor == self.duties['invite'] or contact) and obj == data['invite_id'], 'invitation authority')
             elif action in DECISIONS:
                 self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action in PROMISES:

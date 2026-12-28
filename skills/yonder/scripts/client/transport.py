@@ -226,7 +226,10 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
     if origin is not None:
         headers.update(site_headers(origin))
     with _connection(origin, port, timeout) as connection, ExitStack() as responses:
-        if bearer is not None:
+        if action == 'guest-article':
+            if member is not None or key or bearer:
+                raise ValueError('guest reads never carry credentials')
+        elif bearer is not None:
             if origin is None or action not in ('wait', 'end-session') or key:
                 raise ValueError('expected an HTTPS wait session')
             headers[AUTH_HEADER] = 'Bearer ' + bearer
@@ -260,7 +263,7 @@ def request(port, member, action, data, key, origin=None, *, bearer=None, timeou
         if 300 <= response.status < 400:
             raise ValueError('unexpected redirect')
         try:
-            if response.status == 200 and action.startswith('download-'):
+            if response.status == 200 and (action.startswith('download-') or action == 'guest-article'):
                 if response.headers.get_content_type() != 'text/plain':
                     raise ValueError('invalid original')
                 if stage is not None:

@@ -86,6 +86,8 @@ def profile(item):
 
 
 def structured(action, status, result):
+    if 'doorstep' in result:
+        return result
     """Render business data, never the protocol envelope (including on failures)."""
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
     if action == 'form' and status == 200:

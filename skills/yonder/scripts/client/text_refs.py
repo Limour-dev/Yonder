@@ -55,6 +55,8 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
             resolved = AddressBook().lookup({base for base, _ in refs.values()})
             for code, (base, suffix) in refs.items():
                 address = resolved[base]
+                if address.kind == 'C' and address.node == address.guild:
+                    raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':
                     raise InvalidRequest('invalid_reference', f'{code} 不能作为公开提及。尚未发送。')
                 codes[code] = '\0{' + address.stable + suffix + '}'
