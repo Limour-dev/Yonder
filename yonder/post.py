@@ -21,14 +21,11 @@ def sealed(db):
     return ARCHIVE + (LIVE if db.mailbox else '')
 
 
-def pending(db, actor, summary):
-    where = f' FROM ({sealed(db)}) WHERE unread'
-    count, first, last = db.execute('SELECT count(*),min(message_id),max(message_id)' + where, (actor,)).fetchone()
-    if count:
-        summary.add(actor, count, first, last)
-        return [dict(row) for row in db.execute('SELECT message_id,sender,sent_at' + where +
-                                                ' ORDER BY message_id LIMIT 5', (actor,))]
-    return []
+def pending(db, actor):
+    rows = db.execute(f'''SELECT message_id,sent_at,count(*) OVER () total
+                          FROM ({sealed(db)}) WHERE unread ORDER BY message_id LIMIT 5''', (actor,)).fetchall()
+    return (rows[0]['total'] if rows else 0,
+            [dict(message_id=r['message_id'], sender=actor, sent_at=r['sent_at']) for r in rows])
 
 
 def page(call):
@@ -82,7 +79,9 @@ def lookup(db, actor, mid):
 def mark(call, mid, *, remove=False):
     db, actor = call.db, call.actor
     if not db.execute(f'SELECT 1 FROM ({sealed(db)}) WHERE message_id=?2', (actor, mid)).fetchone():
-        raise Problem('not_found', 'check your letter', 404)
+        if remove:
+            raise Problem('not_found', 'check your letter', 404)
+        return None
     mailbox.inherit(db, mid)
     if remove:
         table = 'live.sealed_mail' if db.schema == 'live' else 'main.memories'

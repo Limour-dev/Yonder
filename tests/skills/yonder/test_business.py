@@ -216,6 +216,30 @@ class Business(SkillCase):
             card = dict(guild_id='⟬G1⟭', member_id='⟬U1⟭', available_g=0, membership_days=days, public=[])
             self.assertIn('0 G · 入会 ' + expected, scene.render('profile', card))
 
+    def test_a_letter_and_a_private_reply_share_a_mailbox(self):
+        guild = self.guild_code
+        self.view('create', 'memory-key', guild)
+        self.cli('B', 'dm', self.a, body=b'Where is the tide table?')
+        incoming = self.view('list', 'mail', guild, '--unread')
+        sender = re.search(r'⟬U\d+⟭', incoming)[0]
+        original = re.search(r'⟬M\d+⟭', incoming)[0]
+        note = f'# Tides\n\nCompare {original} with the first reading.'
+        own = re.search(r'⟬M\d+⟭', self.view('send', 'me', guild, '--temporary', body=note.encode()))[0]
+        page = ('list', 'mail', guild, '--limit', '1', '--keyword', 'tide')
+        first = self.view(*page)
+        self.assertIn(own, first)
+        self.assertIn('临时信', first)
+        self.assertIn('--next', first)
+        self.assertIn(original, self.view(*page, '--next'))
+        self.assertIn(own, self.view('list', 'mail', guild, '--keyword', original, '--headers-only'))
+        self.assertIn('目录', self.view(own, '--outline'))
+        self.assertIn('节选', self.view(own[:-1] + ':L3⟭'))
+        self.assertIn('尚未送达', self.view('send', 'me', guild, '--on-mail', sender, '--after', '5h', body=b'Later'))
+        self.assertIn('已标读', self.view('ack', original))
+        with patch('skills.yonder.scripts.client.memory_client.open_letter', side_effect=AssertionError('opened')):
+            self.assertIn('已标读', self.view('ack', own))
+        self.assertNotIn(original, self.view('list', 'mail', guild, '--unread'))
+
     def test_private_mail_without_a_profile(self):
         peer = self.cli('B', 'me')['member_id']
         self.cli('B', 'set-dm-retention', 'temporary')

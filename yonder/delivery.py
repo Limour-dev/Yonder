@@ -1,7 +1,7 @@
 """One-shot conditions. Only the actual delivery enters the recipient's history."""
 import json
 
-from . import access, correspondence, mailbox, post, rooms, social
+from . import access, mailbox, social
 from .codes import ACTION
 from .common import encode
 from .store import Problem, uid
@@ -24,16 +24,9 @@ def defer(call, event, origin, digest):
     sender, unless, article = (data.get(k) for k in ('on_sender_id', 'unless_sender_id', 'on_article_id'))
     if unless and (not seconds or sender or article):
         raise Problem('invalid_fields', 'use unless with a delay only')
-    if own:
-        post.frame(data['body'])
-    elif 'member_id' in data:
-        correspondence.require_open(db, actor, data['member_id'])
-    else:
-        room = rooms.membership(db, actor, data['room_id'])
-        if room['kind'] == 'dm':
-            correspondence.require_open(db, actor, rooms.dm_peer(db, data['room_id'], actor))
-        elif data.get('temporary'):
-            raise Problem('invalid_fields', 'temporary mail requires a private address')
+    if actor in (sender, unless):
+        raise Problem('invalid_fields', 'choose another member for incoming DM conditions')
+    social.check_pending(call)
     for peer in (sender, unless, data.get('member_id')):
         if peer and not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_members', 'choose a member')

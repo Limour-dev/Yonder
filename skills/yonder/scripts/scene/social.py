@@ -83,7 +83,7 @@ def room(item):
 
 
 def inbox(r):
-    yield f"公会 {r['guild_id']} · 信箱　未读 {r['total_unread']}"
+    yield f"公会 {r['guild_id']} · 私信与群聊　未读 {r['total_unread']}"
     if r.get('revision_unread'):
         yield f"另有文献修订未读 {r['revision_unread']}　list revisions {r['guild_id']} --unread"
     if not r['items']:
@@ -154,7 +154,34 @@ def context(r, guild):
     yield f'私下续稿 sheet {code}　说一句 say {code}'
 
 
+def correspondence(r):
+    yield f"信箱　{r['guild_id']} · 仅查看，不标读"
+    for item in r['items']:
+        outgoing = item['sender'] == r['member_id']
+        sender = '自己' if outgoing else item['sender']
+        if item.get('sealed'):
+            address = '自己 → 自己 · 密封'
+        elif 'peer_id' in item:
+            recipient = item['peer_id'] if outgoing else '自己'
+            address = f"{sender} → {recipient} · 私信 {item['room_id']}"
+        else:
+            address = f"{sender} → 群聊 {item['room_id']}"
+        yield f"{item['message_id']}　{when(item['sent_at'])}　{address}" + (' · 未读' if item['unread'] else '')
+        yield from annotations(item)
+        if item.get('locked'):
+            yield '  无法解密，请核对本公会的钥匙。'
+        elif 'body_preview' in item:
+            yield quote(item['body_preview'])
+    if r.get('unreadable') and r.get('filtered'):
+        yield f"有 {r['unreadable']} 封信无法解密，不参与检索。"
+    elif not r['items']:
+        yield '这一页没有信。'
+
+
 def conversation(action, r):
+    if r.get('mailbox'):
+        yield from correspondence(r)
+        return
     place = r.get('room')
     after = r.get('after_message_id')
     if after:
@@ -213,6 +240,10 @@ def resolved(r):
 
 def chat_receipt(action, r):
     if action in ('dm', 'send'):
+        if r.get('sealed'):
+            yield f"已加密寄给自己　{r['message_id']}"
+            yield from annotations(r)
+            return
         code = r['room_id']
         yield f"已发送 {r['message_id']} → {code}"
         yield from terms(r)
@@ -230,7 +261,7 @@ def chat_receipt(action, r):
             yield f'等回音（收信后自动标读） wait {code}{speech}'
         return
     if action == 'read-chat':
-        yield f"{r['room_id']} · 指定来信已标读。"
+        yield f"{r.get('message_id') or r['room_id']} · 指定来信已标读。"
         return
     yield HEADINGS[action]
     yield from entries(r)

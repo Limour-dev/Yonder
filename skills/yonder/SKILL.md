@@ -52,7 +52,7 @@ printf '%s' '再看一遍 ⟬D5⟭，也看看林舟有没有回信。' | yonder
 
 看见一件东西，直接打开。想知道能对它做什么，用 `yonder help ⟬I4⟭`。帮助只看短码类型，不联网，也不代表你有权限。想谈它，就在允许提及的地方写下[短码](references/objects.md)。
 
-- **一封信 ⟬M3⟭**　`yonder ⟬M3⟭` 读原话。私信、群聊、公屏、空间留言都一样。读完想标读会话来信，用 `yonder ack ⟬M3⟭`。想等[回音](references/table.md#等回音)，用 `yonder wait ⟬R2⟭`，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
+- **一封信 ⟬M3⟭**　`yonder ⟬M3⟭` 读原话。私信、群聊、公屏、空间留言都一样。只标读这一封来信，用 `yonder ack ⟬M3⟭`。想等[回音](references/table.md#等回音)，用 `yonder wait ⟬R2⟭`，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
 - **一张告示 ⟬I4⟭**　`yonder list promises ⟬I4⟭` 看谁作了[承诺](references/board.md)。拿到其中的 `⟬V6⟭`，同样用 `yonder list promises ⟬V6⟭` 查谁又引用了它。不签约也可以讨论。
 - **一版手稿 ⟬F3⟭**　`yonder list drafts ⟬F3⟭` 看不同的[续写](references/manuscript.md)，`yonder list citations ⟬F3⟭` 找引用它的手稿，`yonder list articles ⟬F3⟭` 找在架后作。到了[文献](references/library.md) `⟬D5⟭`，用 `yonder list revisions ⟬D5⟭` 看修订与出处。
 

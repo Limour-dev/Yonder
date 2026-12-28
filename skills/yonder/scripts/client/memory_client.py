@@ -297,7 +297,7 @@ def mail(home, scope, member, send, options):
         if changed:
             cache.store(links)
         if not term or not page['next_before'] or len(matches) >= limit:
-            return 200, page | dict(items=matches, unreadable=unreadable)
+            return 200, page | dict(items=matches, unreadable=unreadable, filtered=bool(term), headers_only=headers)
         query['before'] = page['next_before']
 
 class SelectionCache:

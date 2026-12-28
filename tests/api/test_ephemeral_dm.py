@@ -48,6 +48,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('message_id', queued)
         self.assertEqual(before, self.counts())
         self.assertEqual(queued, await self.write(self.b, 'send', **data))
+        attention = self.live(self.b, 'attention')
         poll = dict(timeout_seconds=0, sources=[dict(kind='self', after='start')])
         self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
         await self.writer.run(expire_due)
@@ -59,14 +60,17 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(event['message_id'], letter['message_id'])
         self.assertNotIn('room_id', letter)
         self.assertEqual(letter['body'], data['body'])
-        self.assertEqual(self.live(self.b, 'attention')['dm_unread'], 1)
+        self.assertEqual(self.live(self.b, 'attention'), attention)
+        chat = self.live(self.b, 'desk')['chat']
+        self.assertEqual(chat['unread'], dict(dm=0, group=0, self=1))
+        self.assertEqual(chat['pending_self'][0]['message_id'], letter['message_id'])
         self.assertEqual(self.live(self.b, 'positions', baseline=['self'])['positions'], [event['position']])
         self.assertFalse(self.live(self.a, 'messages', mailbox=True)['items'])
         ref = dict(message_id=letter['message_id'])
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.a, 'message', **ref)
         self.assertEqual((await self.write(self.b, 'send', **data))['message_id'], letter['message_id'])
-        await self.write(self.b, 'read-chat', **ref)
+        await self.write(self.b, 'read-chat', message_ids=[letter['message_id']])
         self.assertFalse(self.live(self.b, 'wait', **poll)['events'])
         self.assertEqual(self.live(self.b, 'message', **ref)['body'], data['body'])
         await self.write(self.b, 'withdraw-message', **ref)
@@ -93,6 +97,23 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
         with self.assertRaisesRegex(Problem, 'receipt_lost'):
             await self.write(self.a, 'send', 'timer', **held)
+
+    async def test_queue_checks_the_address_without_starting_a_conversation(self):
+        me = self.read(self.a, 'me')
+        with self.assertRaisesRegex(Problem, 'invalid_fields'):
+            await self.write(self.a, 'send', member_id=self.peer, body='never', on_sender_id=me['member_id'])
+        group = await self.write(self.a, 'group', member_ids=[self.peer], title='fieldwork')
+        sent = await self.write(self.a, 'send', room_id=group['room_id'], body='group only')
+        ref = '\0{M:%s:%s:%s}' % (sent['node_id'], sent['guild_id'], sent['message_id'])
+        with self.assertRaisesRegex(Problem, 'invalid_reference'):
+            await self.write(self.a, 'send', 'wrong', member_id=self.peer, body=ref, after_seconds=60)
+        await self.write(self.a, 'send', 'right', member_id=self.peer, body='later', after_seconds=60)
+        self.assertEqual([r['room_id'] for r in self.live(self.b, 'inbox')['items']], [group['room_id']])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.write(self.b, 'read-chat', message_ids=[sent['message_id']], room_id=self.peer)
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 1)
+        await self.write(self.b, 'read-chat', message_ids=[sent['message_id']])
+        self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)
 
     async def test_first_condition_cancellation_and_rights_at_delivery(self):
         sender = self.read(self.a, 'me')['member_id']

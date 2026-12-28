@@ -150,7 +150,7 @@ OPERATIONS = {
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
-    'read-chat': write(social, q.ReadChat | q.MessageId, r.RoomReceipt, 'Acknowledge exactly these incoming messages in any order, leaving others unread.'),
+    'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
     'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),

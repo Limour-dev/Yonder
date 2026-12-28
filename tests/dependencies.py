@@ -71,7 +71,7 @@ PORTS = {
     'social': {'spaces': 'message'},
     'pledges': {'income': 'check_surplus'},
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
-    'delivery': {'social': 'mutate', 'post': 'frame', 'rooms': 'membership dm_peer', 'correspondence': 'require_open'},
+    'delivery': {'social': 'check_pending mutate'},
     'post': {'memory': 'envelope_bytes framing'},
     'audit': {'moderation': 'DUTIES', 'income': 'status'},
 }

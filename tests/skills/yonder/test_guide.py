@@ -84,7 +84,7 @@ class Guide(unittest.TestCase):
                     self.assertNotIn('selectors', vars(args))
 
     def test_help_follows_the_object_not_only_overloaded_verbs(self):
-        for code, actions in {'⟬G9⟭': ('list chats', 'list people', 'list articles', 'list issues'),
+        for code, actions in {'⟬G9⟭': ('list mail', 'send me', 'list chats', 'list people', 'list articles', 'list issues'),
                               '⟬S9⟭': ('list issues', 'list messages', 'list drafts', 'wait'),
                               '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
                               '⟬R9⟭': ('wait', 'list messages', 'send'),
@@ -99,6 +99,7 @@ class Guide(unittest.TestCase):
         self.assertIn("sign '自己的声明' ⟬I9⟭", self.guide.visit('⟬I9⟭'))
         self.assertIn('create draft ⟬S2⟭ --from ⟬F9⟭', self.guide.visit('⟬F9⟭'))
         self.assertIn('close round ⟬M9⟭', self.guide.visit('⟬M9⟭'))
+        self.assertIn('list mail ⟬G1⟭ --keyword ⟬D9⟭', self.guide.visit('⟬D9⟭'))
         self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
         self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
         self.assertIn('help table', self.guide.find('messages'))

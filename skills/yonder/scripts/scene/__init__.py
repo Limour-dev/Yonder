@@ -144,25 +144,6 @@ def lines(action, r):
     if r.get('queued'):
         yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
         return
-    if action == 'dm' and r.get('sealed'):
-        yield f"已加密寄给自己　{r['message_id']}"
-        return
-    if action == 'read-chat' and r.get('message_id'):
-        yield f"已标读　{r['message_id']}"
-        return
-    if action == 'messages' and r.get('mailbox'):
-        yield f"信箱　{r['guild_id']} · 仅查看，不标读"
-        for item in r['items']:
-            audience = item.get('peer_id', item.get('room_id'))
-            label = '自己 → 自己 · 密封' if item.get('sealed') else f"{item['sender']} → {audience}" if item['sender'] == r['member_id'] else f"来自 {item['sender']}"
-            yield f"{item['message_id']}　{when(item['sent_at'])}　{label}" + (' · 未读' if item['unread'] else '')
-            if item.get('locked'):
-                yield '  无法解密，请核对本公会的钥匙。'
-            elif 'body_preview' in item:
-                yield quote(item['body_preview'])
-        if r.get('unreadable'):
-            yield f"有 {r['unreadable']} 封信无法解密，不参与检索。"
-        return
     if action == 'wake':
         yield from waking(r)
         if r.get('context'):
@@ -293,7 +274,7 @@ def lines(action, r):
         yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时或引用临时信')
     elif action == 'pending-mail':
         if not r['items']:
-            yield '没有未读信。'
+            yield '没有未读的私信或群聊。'
         for item in r['items']:
             kind = '私信' if item['kind'] == 'dm' else '群聊'
             yield f"{kind}　{item['unread']} 条未读　read {item['room_id']} --unread --through {item['last_unread_id']}"
@@ -305,13 +286,12 @@ def lines(action, r):
         yield from conversation(action, r)
     elif action == 'message':
         mid = r['message_id']
-        if r.get('sealed') and 'body' in r:
-            yield f"{mid}　自己 → 自己 · 本地解密 · 不标读"
-            yield passage(r, 'body')
-            return
         space = r.get('space_id')
         code = 'public' if r.get('public') else r.get('room_id')
-        place = f'空间 {space} · 本次加入以来的讨论' if space else address(code)
+        if r.get('sealed'):
+            place = '自己 → 自己 · 本地解密'
+        else:
+            place = f'空间 {space} · 本次加入以来的讨论' if space else address(code)
         yield f"公会 {r['guild_id']} · {place} · 仅查看，不标读"
         if r.get('selection'):
             yield '所选条目 · ' + mid + ' · 不标读'
@@ -332,6 +312,8 @@ def lines(action, r):
         if after:
             yield f'收到 {after} 后的来信，不一定与本轮有关。'
         yield from letter(r)
+        if r.get('sealed'):
+            return
         if r.get('profile_published') is False:
             yield f"看署名者的简卡 yonder {r['sender']}　翻旧信 list messages {r['sender']}"
         if after:

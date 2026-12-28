@@ -55,7 +55,8 @@ node rechecks access; only the delivered letter gets a message_id. temporary gov
 after delivery. Subscribe to self for unread conditional deliveries, not immediate self mail.
 Use messages with mailbox=true for chronological correspondence, optionally unread_only=true.
 Decrypt entries carrying memory_id and search locally. Use message and withdraw-message with
-the letter's message_id. For a self-delivery read-chat takes just message_id.
+the letter's message_id. For read-chat supply message_ids from one conversation, or one
+self-delivery. A supplied room_id restricts the operation to that conversation.
 For wait and snapshot merge each event.position into the corresponding source. Notification
 positions never acknowledge mail. In unread/context use after_id (exclusive) and through_id
 (inclusive) for a bounded page. room_tail_id anchors the whole visible conversation, not the unread queue.
@@ -874,8 +875,9 @@ class Unread(Conversation):
     page_size: NotRequired[PageSize]
 
 
-class ReadChat(RoomAnchor):
+class ReadChat(Empty):
     message_ids: Identifiers
+    room_id: NotRequired[Identifier]
 
 
 Retention = Literal['persistent', 'temporary']

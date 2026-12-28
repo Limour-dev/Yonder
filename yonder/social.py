@@ -143,10 +143,38 @@ def audience(db, actor, data):
     return room, dm_peer(db, room_id, actor)
 
 
+def check_pending(call):
+    """Validate a queued letter against today's audience without opening a conversation."""
+    db, actor, data = call.db, call.actor, call.data
+    if (peer := data.get('member_id')) == actor:
+        post.frame(data['body'])
+        return
+    if peer is not None:
+        _, room_id = find_dm(db, actor, peer)
+    else:
+        room, peer = audience(db, actor, data)
+        room_id = room['room_id']
+    check_letter(call, room_id, peer)
+
+
+def check_letter(call, room_id, peer):
+    if peer is not None:
+        correspondence.require_open(call.db, call.actor, peer)
+    temporary = references.check(call, call.data['body'], room_id)
+    if call.data.get('temporary'):
+        if peer is None or not call.db.mailbox:
+            raise Problem('invalid_fields', 'temporary delivery requires a live private mailbox')
+        return True
+    return temporary
+
+
 def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action == 'read-chat' and 'message_id' in data:
-        return post.mark(call, data['message_id'])
+    if action == 'read-chat' and 'room_id' not in data:
+        ids = data['message_ids']
+        if len(ids) == 1 and (marked := post.mark(call, ids[0])):
+            return marked
+        data = dict(data, room_id=message_room(db, actor, ids[0]))
     if action == 'send' and data.get('member_id') == actor:
         return post.deliver(call, event, data.get('notify', False))
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
@@ -174,14 +202,8 @@ def mutate(call, event):
         return room_id, {'room_id': room_id}
     room, peer = audience(db, actor, data)
     room_id = room['room_id']
-    temporary = action == 'send' and references.check(call, data['body'], room_id)
-    if data.get('temporary'):
-        if peer is None or not db.mailbox:
-            raise Problem('invalid_fields', 'temporary delivery requires a live private mailbox')
-        temporary = True
+    temporary = action == 'send' and check_letter(call, room_id, peer)
     if peer is not None:
-        if action != 'read-chat':
-            correspondence.require_open(db, actor, peer)
         mailbox.address(db, room_id, data, temporary=temporary)
     if 'message_ids' in data:
         if room_id == PUBLIC_ROOM:

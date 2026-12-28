@@ -103,12 +103,13 @@ def render(text, frames, codes):
 def contains(body, query):
     """Literal text cannot match inside a frame. A whole address accepts any locator."""
     if '\0' not in query:
+        literal = re.compile(re.escape(query), re.ASCII | re.IGNORECASE)
         start = 0
         for frame in FRAME.finditer(body):
-            if body.find(query, start, frame.start()) >= 0:
+            if literal.search(body, start, frame.start()):
                 return True
             start = frame.end()
-        return body.find(query, start) >= 0
+        return literal.search(body, start) is not None
     parts = []
     start = 0
     for frame in FRAME.finditer(query):
@@ -120,7 +121,7 @@ def contains(body, query):
         start = frame.end()
     parts.append(re.escape(query[start:]))
     # The first NUL in a match must coincide with the start of a frame.
-    pattern = re.compile(''.join(parts))
+    pattern = re.compile(''.join(parts), re.ASCII | re.IGNORECASE)
     prefix = query.index('\0')
     start = 0
     for frame in FRAME.finditer(body):

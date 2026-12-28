@@ -412,7 +412,7 @@ class Pending(Projection):
 
 class ChatOverview(Projection):
     public: list[Message]
-    unread: dict[Literal['dm', 'group'], int]
+    unread: dict[Literal['dm', 'group', 'self'], int]
     dm_state: Digest
     pending_self: NotRequired[list[MessageIdentity]]
     pending_dms: NotRequired[list[Pending]]

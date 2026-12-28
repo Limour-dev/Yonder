@@ -59,7 +59,7 @@ PLACES = {
         'inbox': '列私聊和群聊。加 --unread 只列有未读信的会话。',
         'pending-mail': '末封未读信可用来限定本次收信范围。',
         'unread': '从最早未读起返回一页全文，不标读。加 --ack 输出后才标读。已读状态不确定时重查 list chats。',
-        'read-chat': '只确认列出的来信，不影响其他未读；必须在同一会话。',
+        'read-chat': 'ack ⟬M3⟭ 只标读这封来信，不取正文。可一次标读同一会话的多封来信；自寄信逐封标读。',
         'chat': '你在长桌边开口，整个公会都能听见。把原话写入标准输入。',
         'attention': '只看未读私信和未结束承诺的数量。',
         'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。直接给出已核对的末信；末信变动先查 list messages。\n'
@@ -227,7 +227,7 @@ OBJECT_PATHS = {
     'M': ('信件或留言',
           ('回信先选谁能读。写给会话全体，用会话短码；只写给署名者，用成员短码。', 'help send'),
           ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
-          ('标读这封会话来信', 'ack {ref}'),
+          ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
           ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
           ('撤回自己发的信，空间留言除外', 'withdraw {ref}')),
     'R': ('会话',
@@ -241,7 +241,8 @@ OBJECT_PATHS = {
           ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
           ('赠予不可撤回。屏蔽和举报另有说明。', 'help gift', 'help block', 'help report')),
     'G': ('公会',
-          ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list chats {ref}'),
+          ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
+          ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
           ('逛名册、告示板和书架', 'list people {ref}', 'list issues {ref}', 'list articles {ref}'),
           ('听长桌上的交谈，或等新发言', 'list messages {ref}', 'wait {ref} --public'),
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
@@ -358,7 +359,7 @@ NOTES = {
     '--lock': '由本人交互设置口令，保护新建的凭据文件。',
     '--keyword': {
         'people': '查昵称、标签和自述。', 'search': '查书名和正文。',
-        'messages': '查正文连续片段，1–64 字符，英文字母忽略大小写。不跨消息。',
+        'messages': '查连续原话或引用，英文字母忽略大小写。list mail 在本机查；公屏与会话查询会把关键词交给公会。',
         'drafts': '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。',
         'citations': '只看正文含这句原话的引用者。',
     },
@@ -367,7 +368,7 @@ NOTES = {
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
-    '--headers-only': '只列消息目录，不读正文。保留原筛选，用 read ⟬M3⟭ 单查原文。',
+    '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
     '--clear': {'sheet': '清除本机草稿。'},
     '--share-record': '在自述中公开记录。重新发布时省略此项就停止展示。提议公开一次互助的摘要和评价，另用 propose record。',
@@ -702,6 +703,9 @@ class GuildParser(argparse.ArgumentParser):
         for label, *commands in paths:
             lines.append('\n' + label.format(ref=ref))
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
+        if ref[1] != 'G':
+            lines.extend(['\n找提及它的信，包括写给自己的信。把公会短码换成要查的信箱。',
+                          f'  yonder list mail ⟬G1⟭ --keyword {ref}'])
         return '\n'.join(lines)
 
     def visit(self, topic):

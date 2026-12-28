@@ -33,9 +33,11 @@ def lobby(r):
 def mailbox(chat, guild):
     if not (any(chat['unread'].values()) or chat['revision_unread']):
         return
-    yield f'\n信箱　list mail {guild}'
-    for item in chat.get('pending_self', ()):
-        yield f"  自己寄来的信　{item['message_id']}　{when(item['sent_at'])}"
+    yield f'\n信箱　list mail {guild} --unread'
+    if count := chat['unread'].get('self'):
+        yield f'  {count} 封自己寄来的信未读'
+        for item in chat['pending_self']:
+            yield f"    {item['message_id']}　{when(item['sent_at'])}"
     for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
         if count := chat['unread'][kind]:
             yield f'  {count} 条{label}未读　list chats {guild}'

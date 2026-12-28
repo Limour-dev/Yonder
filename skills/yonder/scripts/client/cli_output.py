@@ -107,7 +107,7 @@ def structured(action, status, result):
         for key in ('message', 'room', 'space'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']
-        if 'read_seq' in result:
+        if action == 'read-chat' or 'read_seq' in result:
             out['marked_read'] = True
     elif action == 'wait':
         out = waiting(result)
@@ -123,7 +123,7 @@ def structured(action, status, result):
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
     elif action == 'messages':
-        out = fields(result, SCOPE + ' headers_only filtered')
+        out = fields(result, SCOPE + ' headers_only filtered mailbox unreadable')
         if result.get('room'):
             out['room'] = room(result['room'])
         out['items'] = [fields(item, LETTER + ' room_id peer_id sealed locked unread') for item in result['items']]

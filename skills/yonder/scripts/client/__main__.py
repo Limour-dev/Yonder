@@ -441,17 +441,6 @@ def perform(action, data, key, literal, session, output, page):
     view, after_output, text_output, _ = output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
     business, compact = view == 'scene', view == 'brief'
-    # The original, never an inbox preview or a guessed room, supplies missing scope.
-    if action == 'read-chat' and 'room_id' not in data:
-        status, original = send(member, 'message', dict(message_id=data['message_ids'][0]), '')
-        if status != 200:
-            return status, original
-        if original.get('sealed') and len(data['message_ids']) == 1:
-            data = dict(message_id=data['message_ids'][0])
-        elif 'room_id' in original:
-            data['room_id'] = original['room_id']
-        else:
-            return 400, dict(error='invalid_fields', hint='请逐封确认写给自己的信。')
     if action == 'say':
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
