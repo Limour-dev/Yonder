@@ -11,6 +11,23 @@ from .social import address, chat_receipt, context, conversation, inbox, letter,
 
 
 
+def question(r):
+    label = r.get('projection') or r['question_id']
+    conditions = '　'.join(f"{p['name']}={inline(p['value'])}" for p in r.get('conditions', []))
+    if r.get('projection'):
+        yield f"{label}　完整记录 {r['question_id']}"
+    else:
+        yield '　'.join(filter(None, [label, conditions, *r['answer_roles']]))
+    if r.get('projection'):
+        for row in r['items']:
+            source = row.get('source')
+            yield '  ' + row['value'] + ('　出处 ' + source if source and source != row['value'] else '')
+        if not r['items']:
+            yield '  暂未找到符合条件的记录。'
+        if r.get('next_before'):
+            yield f'\n翻页　yonder {label} --next'
+
+
 def triggers(events):
     for event in events:
         kind = event['kind']
@@ -140,6 +157,10 @@ def commons(action, result):
 
 
 def lines(action, r):
+    if r.get('question_id'):
+        yield from question(r)
+        if r.get('projection'):
+            return
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
         yield from commons(action, r)
         return
@@ -206,6 +227,8 @@ def lines(action, r):
                 yield '  ' + '　'.join(f"{pair['name']}={pair['value']}" for pair in fact['bindings'])
                 label = '声明者' if r['relation']['creator_id'] else '作者'
                 yield f"    出处 {fact['source']} · {label} {fact['author_id']} · {when(fact['written_at'])}"
+                if evidence := [ref for ref in fact.get('witnesses', ()) if ref != fact['source']]:
+                    yield '    依此找到　' + '　'.join(evidence)
         if not r.get('items', [r]):
             yield '  未找到可见的记录。'
     elif action == 'define-relation':

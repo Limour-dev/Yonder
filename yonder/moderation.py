@@ -15,6 +15,7 @@ DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
 SCOPES = {
     'social': {'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
                'post-issue', 'edit-issue', 'reopen-issue', 'define-relation', 'relate', 'create-clause', 'edit-clause',
+               'register-question',
                'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',

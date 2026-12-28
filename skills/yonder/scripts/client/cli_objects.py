@@ -3,7 +3,7 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_pages, cli_writes, desk, guilds, text_refs
+from . import brief, cli_pages, cli_questions, cli_writes, desk, guilds, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields, valid_id
 from .secret_files import read_input
@@ -21,6 +21,7 @@ READERS = {
     'S': ('space', 'space_id'),
     'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
     'K': ('relation', 'relation_id'), 'A': ('assertion', 'assertion_id'),
+    'Q': ('question', 'question_id'),
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
 }
@@ -141,6 +142,13 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     if route:
         home, scope, member, send = route
     kind, target = stable[0], args['object_id']
+    if kind == 'Q':
+        origin = brief.Address.parse(stable)[:2]
+        notebook = cli_questions.Notebook(home, scope, member, send, origin)
+        status, result = notebook.read(target, suffix[1:], resume, after_output)
+        if status == 200:
+            observe(home, scope, result['search_action'], result, after_output, view)
+        return status, result | {'ref': stable + suffix}
     action, field = READERS[kind]
     data = {field: target} if field else {}
     if suffix and suffix[1:].isdigit():
@@ -164,6 +172,9 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
             desk.passage(result, suffix[2:], False)
         elif suffix.startswith(':I'):
             desk.indexed(result, suffix[2:])
+        if page and (origin := brief.origin_of(result)):
+            notebook = cli_questions.Notebook(home, scope, member, send, origin)
+            notebook.annotate(action, data, result, after_output)
         observe(home, scope, action, result, after_output, view)
         if page:
             page(brief.continuation(action, result))
@@ -225,11 +236,11 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
             original = entry['result']
             name = entry['action']
             if name == 'read':
-                name = READERS[original['ref'][0]][0]
+                name = original.get('search_action') or READERS[original['ref'][0]][0]
             entry['command'] = name
             refs = brief.References(brief.origin_of(original))
             entry['result'] = refs.render(name, original, business=view == 'scene')
-            if view == 'scene' and name in PAGED and original.get('next_before'):
+            if view == 'scene' and (name in PAGED or 'question_id' in original) and original.get('next_before'):
                 entry['result']['continue_ref'] = items[entry['index']]['ref']
     if action == 'batch':
         for entry in result.get('items', ()):

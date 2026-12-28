@@ -49,5 +49,12 @@ export async function shareLessons({click, check, evaluate, cli}) {
   await click('#articles button');
   await check(`!q('reader').querySelector('.source')`);
   await check(`!q('reader').textContent.includes('查看来源') && !q('reader').textContent.includes('快8小时')`);
+  const search = cli(['--brief', 'search', '换算示例'], '', 'D');
+  const prompt = cli(['publish-article', '继续寻找'], `请读 ${search.answer_roles[0]}`, 'D');
+  await evaluate(`q('articleId').value = '${prompt.article_id}'`);
+  await click('#findArticle button');
+  await click('#reader .objectRef');
+  await check(`document.querySelector('.objectReader')?.textContent.includes('${example.article_id}')`);
+  await click('.objectReader button');
 
 }

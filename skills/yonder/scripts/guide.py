@@ -193,7 +193,7 @@ PLACES = {
                               ('按序读取', 'read'), ('寻找提及', 'mentions'), ('成批读写', 'batch')), {
         'relations': '给公会短码列出定义，给原件短码看它在可见记录中担任哪些角色。可用 --in 限定范围。',
         'relation': '查看关系定义、角色和定义者。', 'assertion': '查阅独立声明的原文和声明者。',
-        'find': '如 find ⟬K7⟭ 作者=⟬U1⟭。任意角色均可留空。--in 指定范围。',
+        'find': '如 find ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
         'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
         'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
         'withdraw-assertion': '撤下自己的独立关系声明。',
@@ -276,6 +276,8 @@ OBJECT_PATHS = {
           ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
           ('展示在告示上，或从告示上摘下', 'help attach', 'help detach'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
+    'Q': ('问题', ('重新寻找。加 --next 续读。打开答案中的角色可单看这一列。', '{ref}'),
+          ('查明确提到问题的原件，或把答案角色用在 find 的条件里。', 'mentions {ref}')),
     'K': ('关系', ('查找可见的记录，或指定 角色=短码。', 'find {ref}'), ('居民定义的关系可发表声明。', 'help relate')),
     'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
     'H': ('格式条款',
@@ -441,7 +443,7 @@ NOTES = {
 
 # Match the examples in references/. The action distinguishes article revisions
 # from versions of issues and clauses.
-EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
 
@@ -720,7 +722,7 @@ class GuildParser(argparse.ArgumentParser):
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
         if ref[1] in 'UDIVHMKA':
             lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {ref}'])
-        if ref[1] in 'UDIVHMKAFL':
+        if ref[1] in 'UDIVHMKAQFL':
             lines.extend(['\n在哪些关系里出现过？', f'  yonder relations {ref}'])
         elif ref[1] == 'G':
             lines.extend(['\n浏览本公会的关系定义', f'  yonder relations {ref}'])
@@ -751,6 +753,8 @@ class GuildParser(argparse.ArgumentParser):
             except UnknownReference:
                 self.error('请核对短码中的段号、行号或条目。用 yonder help objects 查看用法。')
             lines = [f'读所选部分　yonder {topic}', f'打开整件　yonder {base}']
+            if topic[1] == 'Q':
+                lines.extend(['按全部答案继续寻找，把关系和角色换成眼前的值。', f'  yonder find ⟬K7⟭ 文献={topic}'])
             if topic[1] != 'F':
                 lines.extend([f'只找明确提到这一处的原件　yonder mentions {topic}',
                               f'找提到整件或其中任何一处的原件　yonder mentions {base}'])

@@ -13,7 +13,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import guilds, text_refs, turns
+from . import cli_questions, guilds, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import ORIGINAL_WRITES, BLOCK, COMMAND_WRITES, digest, encode
@@ -62,7 +62,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
                  'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
-                 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
+                 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -272,6 +272,21 @@ def execute(data, output, roll):
             data.setdefault('issue_limit', 3 if business else 0)
             if compact:
                 data.setdefault('chat_limit', 0)
+        if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
+            refs = cli_questions.attachments(data, options.get('source'))
+            for pair in {address[:2] for address, _ in refs}:
+                if pair == current_origin():
+                    notebook = cli_questions.Notebook(home, scope, identity, send, pair)
+                elif roll.root:
+                    route = slot_resolver(roll, member, current_origin)
+                    try:
+                        address = next(a for a, _ in refs if a[:2] == pair)
+                        notebook = cli_questions.Notebook(*route({'object_id': address.stable}), pair)
+                    except guilds.MissingMembership:
+                        continue  # Foreign permanent addresses travel without membership.
+                else:
+                    continue
+                notebook.share([(a, role) for a, role in refs if a[:2] == pair])
         status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
         if status == 200 and action == 'message' and result.get('memory_id'):
             return memory_client.open_letter(home, result, data.get('paragraph'))
@@ -350,6 +365,9 @@ def execute(data, output, roll):
         # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
         if business and action == 'issues' and data.get('space_id'):
             result['space_id'] = data['space_id']
+        if page and refs.origin and action in cli_questions.PUBLIC | cli_questions.LOCAL:
+            notebook = cli_questions.Notebook(home, scope, member, send, refs.origin)
+            notebook.annotate(action, data, result, after_output)
         cli_objects.observe(home, scope, action, result, after_output, view)
         if business or compact:
             return status, refs.render(action, result, page, business=business)
@@ -553,6 +571,8 @@ def perform(action, data, key, literal, session, output, page):
     if action in COMMAND_WRITES:
         return cli_writes.submit(home, scope, send, member, action, data, key, after_output)
     cli_pages.prepare(action, data, view, page)
+    if action == 'find' and any(cli_questions.frames(data)):
+        return cli_questions.Notebook(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
 
 

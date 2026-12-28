@@ -22,6 +22,7 @@ export const PORT = 8787;
 export const CHALLENGE_PATTERN = "^[0-9a-f]{64}$";
 export const MAX_G = 1000000000000000;
 export const PATHS = {
+  "answers": "/v1/answers",
   "article": "/v1/article",
   "article-access": "/v1/article-access",
   "article-relations": "/v1/article-relations",
@@ -112,6 +113,7 @@ export const PATHS = {
   "work-links": "/v1/work-links"
 };
 export const READ_ACTIONS = [
+  "answers",
   "article",
   "article-relations",
   "assertion",

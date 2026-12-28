@@ -34,7 +34,7 @@ FORMS = {
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
-    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REX'},
+    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQ'},
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'send-space': Form('send', 'S'),
@@ -115,6 +115,8 @@ def route(parser, argv):
             parser.error('请指定自己的信箱：send me ⟬G1⟭。')
         return ['dm', 'me', '--guild', *args[1:]]
     if head == 'read':
+        if '--format' in flags and args and args[0].startswith(('⟬Q', 'Q:')):
+            return ['read', *args]
         try:
             if not flags or flags == {'--next'}:
                 if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg != '--next'):

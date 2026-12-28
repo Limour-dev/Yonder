@@ -26,15 +26,17 @@ export function sessionOrigin() {
 
 let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUIVHMKA])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?⟭|[⟬⟭\0]/g;
+const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQ])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
-    const located = kind === 'M' ? /^(?:I?\d+|L\d+(?:-\d+)?)$/ : /^\d+$/;
-    if (!kind || /^0{16}$/.test(id) || (paragraph && (!['D', 'M'].includes(kind) || !located.test(paragraph)))) {
+    const located = kind === 'M' ? /^(?:I?[1-9]\d*|L[1-9]\d*(?:-[1-9]\d*)?)$/ : /^[1-9]\d*$/;
+    const valid = kind === 'Q' ? /^[_\p{ID_Start}]\p{ID_Continue}*$/u.test(paragraph) :
+      ['D', 'M'].includes(kind) && located.test(paragraph);
+    if (!kind || /^0{16}$/.test(id) || (paragraph && !valid)) {
       throw Error('请核对引用的完整编号和位置。原样写出括号请双写。');
     }
-    if (paragraph) {
+    if (paragraph && kind !== 'Q') {
       const [first, last = first] = paragraph.replace(/^[LI]/, '').split('-').map(Number);
       if (last < first || last > 1e15) throw Error('请核对引用的位置和行号顺序。');
     }
@@ -87,17 +89,18 @@ export async function loadLobby() {
     const reference = badge.title;
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${reference}`);
     const [action, field] = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
-      K: ['relation','relation'], A: ['assertion','assertion'],
+      Q: ['answers','question'], K: ['relation','relation'], A: ['assertion','assertion'],
       I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']}[kind] ?? [];
     if (!action) return notice('原件不可用。');
     run(async () => {
       const query = {[field + '_id']: id};
-      const selection = paragraph && /^[LI]/.test(paragraph);
-      if (paragraph && !selection) query.paragraph = Number(paragraph);
+      const selection = kind === 'M' && paragraph && /^[LI]/.test(paragraph);
+      if (kind === 'Q' && paragraph) query.role = paragraph;
+      else if (paragraph && !selection) query.paragraph = Number(paragraph);
       const result = await full(action, query);
       if (!result) return '原件不可用。';
       if (!badge.isConnected) return;
-      const item = result.items?.[0] ?? result;
+      const item = kind === 'Q' ? {body: result.roles.join(' · ')} : result.items?.[0] ?? result;
       if (selection) item.body = selectMessage(item.body, paragraph);
       if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
         item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
@@ -109,6 +112,20 @@ export async function loadLobby() {
       dialog.onclose = () => dialog.remove();
       dialog.append(close, text('h3', item.title ?? item.name ?? badge.textContent), text('small', `转引：${reference}`),
         text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+      if (kind === 'Q') {
+        const more = text('button', '继续阅读');
+        dialog.append(more);
+        function show(page) {
+          if (!page.items.length) more.before(text('p', '暂未找到符合条件的记录。'));
+          for (const row of page.items) {
+            more.before(text('p', row.bindings.map(b => `${b.name}：${b.value}`).join('　')));
+            if (row.source) more.before(text('small', `出处 ${row.source}`));
+          }
+          more.hidden = !page.next_before;
+          more.onclick = () => run(async () => show(await full(action, {...query, before: page.next_before})));
+        }
+        show(result);
+      }
       document.body.append(dialog);
       dialog.showModal();
     });

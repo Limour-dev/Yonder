@@ -88,6 +88,9 @@ def profile(item):
 def structured(action, status, result):
     """Render business data, never the protocol envelope (including on failures)."""
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
+    if action == 'read' and len(result.get('items', [])) == 1:
+        entry, = result['items']
+        return structured(entry.get('command', 'question'), entry['status'], entry['result'])
     if status != 200:
         out = fields(result, 'error hint field retry_after')
         if action == 'say' and result.get('outcome') == 'unknown':
@@ -98,6 +101,12 @@ def structured(action, status, result):
             out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
         return out
 
+    if result.get('projection'):
+        return fields(result, 'projection question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
+    if action in ('article-relations', 'search'):
+        return fields(result, 'question_id answer_roles conditions items article_id relations') | dict(has_more=bool(result.get('next_before')))
+    if result.get('search_action') and action not in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
+        return fields(result, 'question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
                      'newer_mail record_id state published share_record ' + ANNOTATIONS)
@@ -146,7 +155,7 @@ def structured(action, status, result):
         raise ValueError('no business JSON renderer')
     if action in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
         out['has_more'] = bool(result.get('next_before'))
-    return out | fields(result, 'warning')
+    return out | fields(result, 'warning question_id answer_roles conditions')
 
 
 def output(action, result, view, scene):

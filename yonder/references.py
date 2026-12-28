@@ -15,9 +15,10 @@ from .store import Problem
 
 MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
-LOCATOR = NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?'
+LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKA'
+PROSE_KINDS = b'UDIVHMKAQ'
+POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
 SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'FL'))
@@ -54,6 +55,12 @@ def from_frame(match):
         raise Problem(*INVALID)
     if not locator:
         return Reference(address, None)
+    if kind == b'Q':
+        role = locator.decode(errors='replace')
+        if role.isidentifier():
+            return Reference(address, role)
+    if not POSITION.fullmatch(locator):
+        raise Problem(*INVALID)
     if locator.isdigit() and kind in (b'D', b'F', b'M'):
         return Reference(address, int(locator))
     if kind == b'M':
@@ -76,7 +83,7 @@ def segments(chunks):
             start = pos
             match = FRAME.match(raw, pos)
             if not match:
-                if len(raw) - pos < MAX_WIDTH:
+                if len(raw) - pos < MAX_WIDTH or (raw.startswith(b'\0{Q:', pos) and b'}' not in raw[pos:]):
                     break
                 raise Problem(*INVALID)
             yield MARK, from_frame(match)
@@ -93,17 +100,12 @@ def segments(chunks):
 def addresses(body, block):
     if isinstance(body, str):
         if '\0' in body:
-            for _, ref in segments([body.encode()]):
-                if ref:
-                    yield ref.address
+            yield from (ref for _, ref in segments([body.encode()]) if ref)
     else:
         try:
-            for _, ref in segments(iter(lambda: body.read(block), b'')):
-                if ref:
-                    yield ref.address
+            yield from (ref for _, ref in segments(iter(lambda: body.read(block), b'')) if ref)
         finally:
             body.seek(0)
-
 
 # Only guild-wide kinds travel between guilds. A foreign address is an assertion
 # by the writer, never evidence of existence or an instruction to contact a host.
@@ -115,6 +117,7 @@ PUBLIC = {
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
     'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
     'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
+    'Q': 'SELECT 1 FROM questions WHERE question_id=target.value',
 }
 
 
@@ -126,13 +129,18 @@ def check(call, body, room=None, *, space=None):
     stream = addresses(body, STREAM_CHUNK_BYTES)
     while batch := set(islice(stream, 1024)):
         groups = {}
-        for kind, node, guild, target in batch:
+        for ref in batch:
+            kind, node, guild, target = ref.address
             if (node, guild) == origin:
-                groups.setdefault(kind, []).append(target)
+                if kind == 'Q' and ref.locator:
+                    row = db.execute('SELECT roles FROM questions WHERE question_id=?', (target,)).fetchone()
+                    if not row or ref.locator not in json.loads(row[0]):
+                        raise Problem(*INVALID)
+                groups.setdefault(kind, set()).add(target)
             elif kind not in PUBLIC:
                 raise Problem(*INVALID)
         for kind, targets in groups.items():
-            ids = json.dumps(targets)
+            ids = json.dumps(list(targets))
             if kind == 'M' and room is not None:
                 count, = db.execute('''SELECT count(*) FROM letters WHERE room_id=? AND
                     message_id IN (SELECT value FROM json_each(?))''', (room, ids)).fetchone()
@@ -190,7 +198,7 @@ def save(db, event, source, block, append_original):
 
 
 def expansion(db, event, start, size):
-    return db.execute('''SELECT coalesce(sum(? + coalesce(1+length(coalesce(paragraph,selection)),0)),0) FROM mentions
+    return db.execute('''SELECT coalesce(sum(? + coalesce(1+length(cast(coalesce(paragraph,selection) AS BLOB)),0)),0) FROM mentions
                          WHERE event_id=? AND offset>=? AND offset<?''',
                       (WIDTH - len(MARK), event, start, start + size)).fetchone()[0]
 

@@ -57,6 +57,48 @@ class Business(SkillCase):
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view('find', k, '原作=' + doc, '--in', guild))
 
+    def test_questions_follow_the_world_and_travel_without_answers(self):
+        guild = self.guild_code
+
+        def ask(*args, body=b''):
+            return json.loads(self.view(*args, '--format', 'json', body=body))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        left, right = publish('北湖', 'ice'), publish('南湖', 'snow')
+        k = next(r['relation_id'] for r in ask('relations', guild)['items'] if r['title'] == '发表')
+        original = ask('mentions', left, right)['answer_roles'][0]
+        self.assertEqual(original, ask('mentions', right, left, '--in', guild)['answer_roles'][0])
+        empty = ask('find', k, '文献=' + original, '--limit', '1')
+        q, author = empty['question_id'], empty['answer_roles'][0]
+        self.assertEqual(ask(author)['items'], [])
+        self.assertEqual(ask('find', k, '作者=' + author)['items'], [])
+        one = publish('湖底', f'{left}\n\n{right}')
+        two = publish('春天', f'{left} · {right}')
+        self.assertIn(two, self.view(q))
+        self.assertIn(one, self.view(q, '--next'))
+        self.assertEqual(len(ask(author)['items']), 1)
+        self.assertEqual(len(ask('find', k, '作者=' + author)['items']), 4)
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
+            peer = self.cli('B', '--brief', 'me')['member_id']
+            sent = ask('send', peer, body=f'你认识 {author} 中的哪几位？'.encode())
+            note = publish('线索', f'请问问 {author}。')
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 2)
+        self.home = self.root / 'B'
+        self.assertIn(author, self.view(sent['message']))
+        self.assertIn(note, self.view('mentions', q))
+        self.assertIn(author, self.view(note))
+        self.assertEqual(len(ask(author)['items']), 1)
+        self.assertEqual(len(ask(q)['items']), 2)
+        mail = ask('list', 'mail', guild, '--keyword', 'secret')['question_id']
+        sender = mail[:-1] + ':发件人⟭'
+        scoped = ask('find', k, '作者=' + sender)
+        self.assertFalse(scoped['items'])
+        self.assertIn('private_question', self.view('send', guild, '--public', body=scoped['question_id'].encode(), failed=True))
+        self.assertIn('private_question', self.view('send', guild, '--public', body=mail.encode(), failed=True))
+
     def test_follow_a_passage_outward_and_back(self):
         guild = self.guild_code
 

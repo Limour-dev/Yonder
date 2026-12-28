@@ -38,7 +38,7 @@ ROLES = {
          'name successor invitee proposer counterparty '
          'creator principal maintainer peer inviter voter winner',
     'D': 'article cite revision', 'I': 'issue', 'V': 'promise work paid', 'H': 'clause', 'R': 'room', 'S': 'space',
-    'K': 'relation', 'A': 'assertion',
+    'K': 'relation', 'A': 'assertion', 'Q': 'question',
     'M': 'message unread recent sent confirmed after_message after next_after through room_tail',
     'L': 'poll',
     'E': 'event note resolution record delivery completion', 'F': 'draft',
@@ -50,8 +50,9 @@ CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
-LOCATED = re.compile(r'⟬([DFM])([1-9][0-9]{0,18}):(' + LOCATOR + r')⟭')
-STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + LOCATOR + ')')
+SUFFIX = r'(?:' + LOCATOR + r'|[^:{}⟬⟭\x00]+)'
+LOCATED = re.compile(r'⟬([DFMQ])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
+STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + SUFFIX + ')')
 
 
 def split_location(value):
@@ -61,6 +62,10 @@ def split_location(value):
         base, location = value.rsplit(':', 1)
     else:
         return value, ''
+    if match[1] == 'Q' and location.isidentifier():
+        return base, ':' + location
+    if not re.fullmatch(LOCATOR, location):
+        raise UnknownReference
     if match[1] not in ('DFM' if location.isdigit() else 'M'):
         raise UnknownReference
     if '-' in location:
@@ -184,7 +189,7 @@ def upgrade_kinds(db):
     original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
     if KINDS in original:
         return
-    if KINDS.replace('KA', '') not in original:
+    if not any(KINDS.replace(extra, '') in original for extra in ('Q', 'KA', 'KAQ')):
         raise OSError('unrecognized address book')
     db.execute('ALTER TABLE refs RENAME TO previous_refs')
     db.execute(REFS)
@@ -241,7 +246,7 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind in 'KA' for a in missing):
+                    if any(a.kind in 'KAQ' for a in missing):
                         upgrade_kinds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:

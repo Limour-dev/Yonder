@@ -7,7 +7,7 @@ from . import contract as q, responses as r
 
 class Role(q.Empty):
     name: q.Text
-    kind: Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', '*']
+    kind: Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', '*']
 
 
 class Define(q.Title):
@@ -83,6 +83,7 @@ class Discover(q.Page, Scoped):
 
 class Find(q.PairPage, Scoped, RelationId):
     bindings: NotRequired[list[Binding]]
+    questions: NotRequired[list[q.Text]]  # Unregistered definitions used in this read only.
 
 
 class Fact(r.Projection):
@@ -92,9 +93,45 @@ class Fact(r.Projection):
     written_at: r.Time
     source_kind: str
     note_number: NotRequired[int]
+    witnesses: NotRequired[list[str]]
 
 
 class Facts(r.PageInfo):
     relation: Definition
     scope: str
     items: list[Fact]
+
+
+class Register(q.Empty):
+    definitions: Annotated[list[q.Text], Field(min_length=1, description='Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]
+
+
+class Registered(r.Receipt):
+    question_id: r.ID
+
+
+class QuestionQuery(q.ReadOptions):
+    question_id: q.Identifier
+
+
+class Question(r.Read):
+    question_id: r.ID
+    definition: str
+    roles: list[str]
+
+
+class AnswersQuery(q.Page):
+    question_id: q.Identifier
+    role: NotRequired[q.Text]
+    questions: NotRequired[list[q.Text]]
+
+
+class Answer(r.Projection):
+    bindings: list[Binding]
+    source: str
+
+
+class Answers(r.PageInfo):
+    question_id: r.ID
+    roles: list[str]
+    items: list[Answer]

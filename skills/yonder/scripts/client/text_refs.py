@@ -2,13 +2,13 @@
 import codecs
 import re
 
-from .addresses import Address, AddressBook, CODE, LOCATED, LOCATOR, UnknownReference, split_location
+from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownReference, split_location
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVHKA'
+CROSS_GUILD = 'UDIVHKAQ'
 SPECIAL = re.compile('[⟬⟭]')
-FRAME = re.compile(r'\x00\{([^{}]{52})(:' + LOCATOR + r')?\}')
+FRAME = re.compile(r'\x00\{([^{}]{52})(:' + SUFFIX + r')?\}')
 
 
 def literal(text):
@@ -38,7 +38,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                 codes[code] = None
                 parts.append(code)
                 start = match.end()
-            elif pos + 1 == len(text) or (text[pos] == '⟬' and len(text)-pos < 60 and '⟭' not in text[pos:]):
+            elif pos + 1 == len(text) or (text[pos] == '⟬' and (len(text)-pos < 60 or text.startswith('⟬Q', pos)) and '⟭' not in text[pos:]):
                 start = pos
                 break
             else:
@@ -48,7 +48,10 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
             start = len(text)
         tail = text[start:]
         if codes:
-            refs = {code: split_location(code) for code in codes}
+            try:
+                refs = {code: split_location(code) for code in codes}
+            except UnknownReference:
+                raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
             resolved = AddressBook().lookup({base for base, _ in refs.values()})
             for code, (base, suffix) in refs.items():
                 address = resolved[base]
@@ -86,8 +89,8 @@ def collect(text, frames):
         if match[1][0] in 'CP' and re.fullmatch(r'[CP](?::[0-7][0-9a-f]{15}){3}', match[1]):
             continue
         if match[0] not in frames:
-            if match[2] and match[1][0] not in ('DFM' if match[2][1:].isdigit() else 'M'):
-                raise UnknownReference
+            if match[2]:
+                split_location(match[1] + match[2])
             frames[match[0]] = Address.parse(match[1])
 
 
@@ -116,7 +119,7 @@ def contains(body, query):
         parts.append(re.escape(query[start:frame.start()]))
         parts.append(re.escape(frame[0][:-1]))
         if not frame[2]:
-            parts.append('(?::' + LOCATOR + ')?')
+            parts.append('(?::' + SUFFIX + ')?')
         parts.append('}')
         start = frame.end()
     parts.append(re.escape(query[start:]))

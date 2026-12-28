@@ -211,7 +211,7 @@ def discover(call):
     return page
 
 
-def query(call):
+def query(call, *, constraints=()):
     data = call.data
     if call.action == 'relations':
         return discover(call)
@@ -230,6 +230,11 @@ def query(call):
     ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (MAX_ID, 0)
     last, index = None, 0
     for event, values, proof in walk.records(data['relation_id'], wanted, ceiling):
+        if constraints:
+            paths = [test(values) for test in constraints]
+            if not all(paths):
+                continue
+            proof['witnesses'] = list(dict.fromkeys(ref for path in paths for ref in path))
         if len(result['items']) == page_size(data):
             result['next_before'] = f'{last}:{index}'
             break

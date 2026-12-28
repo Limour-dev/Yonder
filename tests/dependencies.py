@@ -15,7 +15,7 @@ GROUPS = {
     'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
     'presentation': 'cli_output brief addresses text_refs cli_request',
-    'commands': 'desk guilds cli_refs cli_tasks cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
+    'commands': 'desk guilds cli_refs cli_tasks cli_questions cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
     'client': '__main__ wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
@@ -28,7 +28,7 @@ GROUPS = {
     'commons': 'notices promises clauses pledges transitions',
     'economy': 'economy income fund',
     'dashboard': 'dashboard mentions relations',
-    'assembly': 'access delivery domains service validation projection contract commons_api relation_api responses sessions',
+    'assembly': 'access delivery domains service validation projection contract commons_api relation_api questions responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
@@ -46,6 +46,8 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
+    'questions': {'relations': 'query bind', 'mentions': 'parse frame query', 'profiles': 'query',
+                  'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
     'service': {'dashboard': 'account'},

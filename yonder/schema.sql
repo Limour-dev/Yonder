@@ -62,7 +62,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES members(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 119), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 120), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -134,6 +134,14 @@ INSERT INTO relations VALUES
     (3,NULL,'修订','{"新文献":"D","原文献":"D"}');
 CREATE TRIGGER fixed_relation BEFORE UPDATE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
 CREATE TRIGGER retain_relation BEFORE DELETE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
+
+CREATE TABLE questions (
+    question_id INTEGER PRIMARY KEY CHECK(question_id>0),
+    definition TEXT NOT NULL UNIQUE CHECK(json_valid(definition)),
+    roles TEXT NOT NULL CHECK(json_valid(roles))
+) STRICT;
+CREATE TRIGGER fixed_question BEFORE UPDATE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
+CREATE TRIGGER retain_question BEFORE DELETE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
 CREATE TABLE assertions (
     assertion_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     statement TEXT NOT NULL

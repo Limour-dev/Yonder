@@ -11,6 +11,7 @@ from . import (dashboard, economy, fund, library, manuscripts, members, memory, 
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
+from . import questions
 
 
 class Access(Enum):
@@ -127,7 +128,10 @@ OPERATIONS = {
     'define-relation': write(relations, k.Define, k.Defined, 'Publish an immutable guild relation with unique named roles. Use * for any prose reference.'),
     'relation': read(relations, k.RelationQuery, k.Detail, 'Read the role types and creator. Null creator denotes a guild fact.'),
     'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
-    'find': read(relations, k.Find, k.Facts, 'Match any subset of roles in one fact. Values are reference frames. Read only the chosen audience.'),
+    'find': read(questions, k.Find, k.Facts, 'Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only.'),
+    'register-question': write(questions, k.Register, k.Registered, 'Intern immutable public searches on first transmission. Never stores results.'),
+    'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
+    'answers': read(questions, k.AnswersQuery, k.Answers, 'Re-ask under the current reader. Omit role for correlated rows or select one role for distinct objects. Each row includes a witness.'),
     'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
     'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
     'withdraw-assertion': write(relations, k.AssertionId, k.Claimed, 'Withdraw your standalone assertion.'),

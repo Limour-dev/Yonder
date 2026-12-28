@@ -20,8 +20,8 @@ async function readFile(id) {
   return (await file.text()).trim();
 }
 
-const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', M: '消息', K: '关系', A: '声明'};
-const frame = /\0\{([DUIVHCPMKA]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?))?\}/g;
+const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', M: '消息', K: '关系', A: '声明', Q: '问题'};
+const frame = /\0\{([DUIVHCPMKAQ]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([^{}:\0]+))?\}/g;
 let inspect;
 export function bindObjects(open) { inspect = open; }
 
@@ -36,7 +36,7 @@ export function prose(node, value) {
   let start = 0;
   for (const match of value.matchAll(frame)) {
     const [raw, kind, source, guild, id, paragraph] = match;
-    const place = !paragraph ? '' : /^[LI]/.test(paragraph) ? ` · ${paragraph}` : ` · 第 ${paragraph} 段`;
+    const place = !paragraph ? '' : kind === 'Q' || /^[LI]/.test(paragraph) ? ` · ${paragraph}` : ` · 第 ${paragraph} 段`;
     const open = inspect && objects[kind];
     const badge = text(open ? 'button' : 'span', `${objects[kind] ?? '存档'} · ${id}${place}`, 'objectRef');
     badge.title = editable(raw);

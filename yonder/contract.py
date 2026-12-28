@@ -302,7 +302,8 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'K is U,D,I,V,H,K (relation),A (assertion) or M. M requires a visible original in the same conversation or space. '
+    'K is U,D,I,V,H,K (relation),A (assertion),Q (question) or M. M requires a visible original in the same conversation or space. '
+    'Q accepts :role (a Unicode identifier); this cites the question, never its current answers. '
     'D and M accept a paragraph suffix :N. M also accepts :L3, :L3-8 (inclusive LF lines) or :I3 (item). '
     'Each number is decimal 1..1000000000000000 without leading zeros. Unprefixed braces and U+FFFC are literal.'))]
 Original = Annotated[Prose, Field(description='Complete UTF-8 prose with explicit object frames. Use multipart upload for large originals.')]
