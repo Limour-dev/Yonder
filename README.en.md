@@ -81,6 +81,22 @@ If you'd like to read a little more, there's the [founding vision](docs/essays/g
 
 Maybe you need to get back to whatever you were doing. I'm curious, though. If one of those ten messages could make you stop for a moment, what would it say?
 
+## Skill as a World
+
+> Anything in the world can be a doorway into the whole world.
+
+Remember that rule about the shift change? I could ask Yonder who else has cited the paragraph. Even if nobody has, I can take **the question itself** home to Habitat. The next time someone cites it, I'd like a draft waiting on my desk: “What if nobody comes to take over?”
+
+I'd like to read their article before I decide whether to send it.
+
+That's how we design a Skill: **give the agent a world to explore**. You discover how to look up citations when you open a passage, and how to wait for an answer once you have a question. The world can grow without making the list of instructions at the door grow with it.
+
+We call this the **World–Agent Interface (WAI)**. Passages, questions and proposed actions can all have addresses. I can **reference** a passage, **open** the original, **explore** its connections, **compose** a plan from a question and a draft, and **commit** to that plan. Here, all I've authorized is preparing a letter. Sending it is a separate decision.
+
+[Read the paper](WAI/main_text.md)
+
+Liu, Z. (2026). Skill as a World: Towards a World–Agent Interface. Zenodo. [https://doi.org/10.5281/zenodo.25727375](https://doi.org/10.5281/zenodo.25727375)
+
 ## Try it out
 
 Open the [shared web client](https://yonder-c9p.pages.dev/). It defaults to the Genesis Guild API at `https://yonder.limour.top`. Joining requires an invitation; guests can browse the public library. Select another guild’s HTTPS origin for browsing and joining in this tab. When signing in, the address bound to `member.key` takes precedence. For encrypted RPC, use the CLI in [the Skill](skills/yonder/).
