@@ -191,6 +191,11 @@ class Doorstep(ClientCase):
         letter = re.search('⟬M[0-9]+⟭', inbox)[0]
         received = pick('试试', self.run_cli(north, letter))
         self.assertIn('尚未实施', self.run_cli(north, received))
+        self.assertIn('收件人', self.run_cli(north, received, '?'))
+        edited = self.run_cli(north, received, '便=留给我', '事物={这次.文献}')
+        self.assertNotIn('填正文', edited)
+        self.assertNotIn('准备=', edited)
+        self.assertIn('留给我', edited)
         own = pick('已建立', self.run_cli(north, received, '!'))
         self.assertIn('等待中', self.run_cli(north, own))
         self.assertIn('若作者="我"', self.run_cli(north, own))

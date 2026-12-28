@@ -83,6 +83,8 @@ class Habitat(unittest.TestCase):
         change = pick('改变这份', open_home(first, '?'))
         stale = pick('结束这份', open_home(first, '?'))
         self.assertIn(first, open_home(change, '延时=1s', '!'))
+        self.assertIn(first, open_home(pending, '便=留给我'))
+        self.assertNotIn(first, open_home(pending, '便=唤醒我'))
         open_home(stale, '!', success=False)
         open_home(second, '!', success=False)
         open_home(create, '延时=1s', '每隔=2d', '!', success=False)
@@ -102,6 +104,7 @@ class Habitat(unittest.TestCase):
         replay = pick('按现存答案试问', open_home(form, '?'))
         self.assertIn('可核对 1 条', open_home(replay, '据=' + first))
         self.assertEqual(open_home(desk).count('燕子'), 1)
+        self.assertIn('第2版', open_home(desk))
 
     def test_waiting_is_not_authority_to_wake(self):
         from skills.habitat.scripts.residency import ledger, life, settings, store, wishes
@@ -161,6 +164,25 @@ class Habitat(unittest.TestCase):
             wishes.observe(paths, db, cfg, now + 2, lambda: False)
             self.assertTrue(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0].startswith('来自'))
 
+    def test_unclaimed_action_can_still_be_withdrawn(self):
+        from skills.habitat.scripts.residency import ledger, settings, store, wishes
+        root = self.settle('shore', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(延时='1s', 便='⟬C9⟭')
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query', return_value=dict(token='owner')) as send:
+            with db:
+                ref = wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                       wishes.prepare(paths, db, cfg, form, 100), 100)
+            with patch.object(wishes, 'drain'):  # Stopped after recording the answer, before claiming the action.
+                wishes.observe(paths, db, cfg, 101, lambda: False)
+            self.assertEqual(ledger.waiting(db), {1: '待实施'})
+            with db:
+                ledger.cancel(db, wishes.check_target(db, [ref, 1]), 102)
+            wishes.observe(paths, db, cfg, 103, lambda: False)
+            self.assertFalse(ledger.waiting(db))
+            self.assertEqual(send.call_count, 1)  # Only the original permission check.
+
     def test_lost_reply_is_not_a_new_decision(self):
         from skills.habitat.scripts.residency import settings, store, wishes
         root = self.settle('island', '\nfuture=true\n') / 'resident'
@@ -206,6 +228,36 @@ class Habitat(unittest.TestCase):
         page = {'当': dict(empty, rows=rows)}
         self.assertEqual(moments.advance(form, state, now, page), ([rows[0], rows[2]], False))
         self.assertEqual(moments.advance(form, state, now, page), ([], False))
+
+    def test_waiting_starts_with_the_first_observation(self):
+        from skills.habitat.scripts.residency import moments
+        first = dict(信件='⟬M1⟭')
+        inbox = {'当': dict(token='me', rows=[first])}
+        later = {'当': dict(token='me', rows=[dict(信件='⟬M2⟭')])}
+        form = dict(当='⟬M3⟭', 时机='首次有')
+        state = moments.start(form, 100, inbox)
+        self.assertEqual(moments.advance(form, state, 101, later), ([first], True))
+        form.update(时机='仍无', 期限='1d')
+        state = moments.start(form, 100, inbox)
+        self.assertEqual(moments.advance(form, state, 90000, {'当': dict(rows=[])}), ([], True))
+
+    def test_a_veto_does_not_erase_the_occasion(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('quiet', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(当='⟬Q8⟭', 除非='⟬Q9⟭', 便='留给我', 事物='{这次.文献}')
+        empty = dict(token='me', rows=[], roles=['文献'])
+        full = dict(empty, rows=[dict(文献='⟬D1⟭')])
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query', return_value=empty) as query:
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                 wishes.prepare(paths, db, cfg, form, 100), 100)
+            query.return_value = full
+            wishes.observe(paths, db, cfg, 101, lambda: False)
+            event = db.execute('SELECT answer,result FROM moments ORDER BY id DESC').fetchone()
+            self.assertEqual((json.loads(event[0]), event[1]), (full['rows'][0], '已跳过'))
+            self.assertFalse(db.execute('SELECT active FROM wishes').fetchone()[0])
 
     def test_installed_backend_contract(self):
         # A non-HTTP backend in the test Skill copy knows neither the worker

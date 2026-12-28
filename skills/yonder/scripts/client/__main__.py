@@ -128,7 +128,8 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             check_layout(root, resident=True)
         with ExitStack() as temporary, address_scope(root), cli_pages.reading(lru_cache(maxsize=None)(turns.current)):
             roll = guilds.Roll(root)
-            if root:
+            # A delegated letter is not a first reply consenting to a new contact.
+            if root and '_future_owner' not in data:
                 from . import doorstep
                 if (reply := doorstep.local_action(roll, data)) is not None:
                     return reply
@@ -330,7 +331,7 @@ def execute(data, output, roll):
         member = None  # Each slot selects and verifies its own identity below.
     elif destination and roll.root:
         paths, member, expected = roll.load(destination)
-        if (pin := data.pop('_future_owner', None)) and pin != (destination, expected):
+        if (pin := data.pop('_future_owner', None)) and pin != (destination, expected, member.connection):
             raise brief.WrongOrigin
         home, current = paths.home, paths.key
         port = url = None  # A mapped key carries its own endpoint and pin.

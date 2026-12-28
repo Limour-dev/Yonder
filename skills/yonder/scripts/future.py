@@ -59,7 +59,9 @@ def delegated(roll, book, address, request):
     if address.kind != 'C':
         raise WrongOrigin
     spec = cli_forms.command(book, address)
-    cmd = cli_forms.COMMANDS[spec['type']]
+    cmd = cli_forms.COMMANDS.get(spec['type'])
+    if not cmd:
+        raise WrongOrigin
     fields, draft = request['fields'], request['draft']
     vacant = cmd.roles.keys() - spec['values'].keys()
     if not fields.keys() <= vacant or not draft and (cmd.consent or not cmd.advance or vacant != fields.keys()):
@@ -71,7 +73,10 @@ def delegated(roll, book, address, request):
     source = request.get('source')
     if source and fields and AddressBook().lookup([source])[source][:2] != book.origin:
         raise WrongOrigin
+    # Check all fixed roles now, before accepting a decision about the future.
     if request['mode'] == 'permit':
+        fixed = [k + '=' + v for k, v in fields.items() if '{这次.' not in v and v != '我']
+        cli_forms.fill(book, address, fixed, '', spec=spec)
         return {}
     if request['mode'] != 'fulfil':
         raise WrongOrigin
@@ -91,7 +96,8 @@ def delegated(roll, book, address, request):
     data = cli_forms.fill(book, AddressBook().lookup([ref])[ref], [], '!')
     if 'body' in data:
         data['_body'] = data.pop('body').encode()
-    data.update(resident=roll.root, port=None, key=request['key'], _future_owner=(book.origin, book.owner))
+    data.update(resident=roll.root, port=None, key=request['key'],
+                _future_owner=(book.origin, book.owner, book.member.connection))
     status, reply = run(data, view='brief')
     if status != 200:
         raise WrongOrigin

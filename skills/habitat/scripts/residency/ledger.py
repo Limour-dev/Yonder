@@ -46,6 +46,13 @@ def cancel(db, row, now):
     record(db, row, now, '已结束', row['command'])
 
 
+def waiting(db):
+    """Unclaimed occurrences can still be withdrawn, even after a one-shot wait ends."""
+    if not exists(db):
+        return {}
+    return dict(db.execute("SELECT DISTINCT wish,result FROM moments WHERE result IN ('等待醒来','待实施')"))
+
+
 class Outlook(NamedTuple):
     quiet: int = 0
     pending: tuple = ()

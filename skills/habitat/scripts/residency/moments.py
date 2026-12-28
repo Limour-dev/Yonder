@@ -102,16 +102,21 @@ def start(form, now, samples):
         by = form.get('按') if name == '当' else None
         if by and by not in sample['roles']:
             raise ValueError('按：请指定答案中的一个角色。')
-        rows = sample['rows'] if form.get('时机') != '首次有' else []
-        state['sources'][name] = dict(token=sample['token'], seen=sorted({key(r, by) for r in rows}))
+        source = state['sources'][name] = dict(token=sample['token'])
+        if name not in ('当', '并且'):
+            continue
+        rows = sample['rows']
+        if form.get('时机') == '首次有' and rows:
+            # The first observation belongs to establishment, not the next poll.
+            state[name] = rows[0]
+        source['seen'] = sorted({key(r, by) for r in rows})
     return state
 
 
 def advance(form, state, now, samples):
-    """Return (occurrences, finished). Only complete, successful snapshots enter here."""
+    """Identify occurrences before applying any veto on their consequences."""
     if state['until'] and now >= state['until']:
         return [], True
-    blocked = bool(samples.get('除非', {}).get('rows'))
     if '勿扰至' in form:
         return [], now >= state['due']
     if state['due'] is not None:
@@ -121,11 +126,11 @@ def advance(form, state, now, samples):
         if CALENDAR.intersection(form):
             answers = last_observation(form, t, samples)
             state['due'] = period(form, t)[1]
-            return [] if blocked else answers, False
+            return answers, False
         if step := state['interval']:
             # Advance one occurrence per pass. A late clock does not grant a burst of writes.
             state['due'] += step
-        return [dict(时间=instant(t))] if not blocked else [], not state['interval']
+        return [dict(时间=instant(t))], not state['interval']
     mode = form.get('时机', '下一次')
     elapsed = state['timeout'] and now >= state['timeout']
     fresh = {}
@@ -142,13 +147,16 @@ def advance(form, state, now, samples):
         if mode == '变化':
             source['seen'] = sorted(current)
             return ([dict(新增=str(len(current.keys()-prior)), 消失=str(len(prior-current.keys())))]
-                    if current.keys() != prior and not blocked else []), False
+                    if current.keys() != prior else []), False
         source['seen'] = sorted(prior.union(current))
     rows = fresh['当']
     if mode == '仍无':
-        if rows:
+        # Silence must hold at every observation, including the initial one.
+        if state['sources']['当']['seen']:
             return [], True
-        return ([dict(时间=instant(state['timeout']))] if elapsed and not blocked else []), bool(elapsed)
+        return ([dict(时间=instant(state['timeout']))] if elapsed else []), bool(elapsed)
+    if mode == '首次有' and '当' in state:
+        rows = [state['当']]
     if '并且' in fresh:
         for k, matches in fresh.items():
             if matches:
@@ -156,6 +164,4 @@ def advance(form, state, now, samples):
         rows = [state['当'] | {'另' + k: v for k, v in state['并且'].items()}] if '当' in state and '并且' in state else []
     if not rows and elapsed:
         rows = [dict(时间=instant(state['timeout']))]
-    if blocked:
-        return [], bool(elapsed)
     return (rows, False) if mode == '每次' else (rows[:1], bool(rows))

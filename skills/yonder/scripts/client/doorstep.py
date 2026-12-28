@@ -555,13 +555,23 @@ def adopt(roll, book, spec, expr):
             raise StateConflict('无法核对安排的后果。')
         fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
         values[effect] = cli_forms.command_code(book, operation, fixed)
-    for pair in expr['pairs']:
-        name, _, value = pair.partition('=')
-        values[name] = value
-    args = [*cmd, 'open', '建立', *(k + '=' + v for k, v in values.items())]
+    # Keep the correspondent's data off argv. Only the adopting resident supplies
+    # edits and punctuation; the home applies the very same rules as for a local C.
+    args = [*cmd, 'open', '来信', *expr['pairs']]
     if expr['mode']:
         args.append(expr['mode'])
-    result = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True)
+    result = subprocess.run(args, input=encode(values), capture_output=True)
     if result.returncode:
         raise StateConflict(result.stderr.decode().strip())
-    return dict(subject=expr['ref'], help=result.stdout.decode().strip(), paths=[])
+    help_text = result.stdout.decode().strip()
+    if expr['mode'] != '!' and '动作' in spec['values']:
+        # Display the fixed audience and prose only if that action survived editing.
+        selected = dict(pair.split('=', 1) for pair in expr['pairs'])
+        if not {'准备', '便'} & selected.keys() or values[effect] in (selected.get('准备'), selected.get('便')):
+            action = cli_forms.COMMANDS[operation]
+            details = [values[effect] + ' ' + action.title + ' · ' + action.effect]
+            for role in action.roles:
+                value = json.dumps(cli_forms.local(fixed[role]), ensure_ascii=False) if role in fixed else '_____'
+                details.append(f'{role}　{value}')
+            help_text += '\n' + '\n'.join(details)
+    return dict(subject=expr['ref'], help=help_text, paths=[])

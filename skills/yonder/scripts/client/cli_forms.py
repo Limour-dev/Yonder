@@ -216,6 +216,11 @@ def fill(book, address, pairs, mode, *, spec=None):
         result = dict(command_id=code, title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
         if mode == '?':
             result['help'] = '填写不实施。核对所有角色与受众后，才在末尾单独写 !。'
+            if cmd.advance:
+                scope = '（正文和收件人须预先确定）' if operation == 'dm' else ''
+                result['help'] += ' 家中可安排实施' + scope + '。'
+            else:
+                result['help'] += ' 可以提前准备，不能交给安排实施。'
             result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*book.origin, 'K', n)))
                                for n in ESTABLISHES.get(operation, ())]
         return result

@@ -70,7 +70,10 @@ def prepare(paths, db, cfg, form, now):
         if form['最晚'] not in roles:
             raise ValueError('请指定观测时间角色。')
     if '并且' in samples:
-        roles.update('另' + name for name in samples['并且']['roles'])
+        other = {'另' + name for name in samples['并且']['roles']}
+        if roles & other:
+            raise ValueError('两边的角色重名，请先在问题中区分。')
+        roles.update(other)
     if form.get('时机') == '仍无':
         roles = {'时间'}
     if form.get('时机') == '变化':
@@ -102,7 +105,7 @@ def prepare(paths, db, cfg, form, now):
 def check_target(db, target):
     ref, version = target
     row = ledger.get(db, ref)
-    if row['version'] != version or not row['active'] and row['id'] not in {w for _, w in ledger.outlook(db).pending}:
+    if row['version'] != version or not row['active'] and row['id'] not in ledger.waiting(db):
         raise ValueError('安排已经改变或结束，请回到原件。')
     return row
 
@@ -114,7 +117,7 @@ def establish(db, command, form, state, now, target=None):
         old = check_target(db, target)
         ledger.cancel(db, old, now)
         ref = target[0]
-        db.execute('''UPDATE wishes SET version=version+1,active=1,command=?,form=?,state=?,quiet=? WHERE id=?''',
+        db.execute('''UPDATE wishes SET version=version+1,active=1,error=NULL,command=?,form=?,state=?,quiet=? WHERE id=?''',
                    (*values, old['id']))
     else:
         number = db.execute('''INSERT INTO wishes(version,created,command,form,state,active,quiet)
@@ -128,7 +131,7 @@ def outcome(form, row):
     if action(form) == '唤醒我':
         return '等待醒来', ''
     if action(form) == '留给我':
-        return '书桌', substitute(form.get('事物', form.get('名称', '')), row)
+        return '书桌', substitute(form['事物'], row) if '事物' in form else form.get('名称', '')
     return '待实施', ''
 
 
@@ -151,7 +154,11 @@ def observe(paths, db, cfg, now, stopping):
         try:
             samples = {} if state['until'] and now >= state['until'] else sample(paths, cfg, form, state)
             rows, ended = moments.advance(form, state, now, samples)
-        except (ValueError, OSError, KeyError):
+            if samples.get('除非', {}).get('rows'):
+                outcomes = [('已跳过', '除非：' + form['除非'] + ' 有答案', row) for row in rows]
+            else:
+                outcomes = [(*outcome(form, row), row) for row in rows]
+        except (ValueError, OSError, KeyError, OverflowError):
             with db:
                 db.execute("UPDATE wishes SET error='暂时无法核对' WHERE active AND id=? AND version=?", identity)
             continue
@@ -162,11 +169,13 @@ def observe(paths, db, cfg, now, stopping):
             if not db.execute('UPDATE wishes SET state=?,active=?,quiet=0,error=NULL WHERE id=? AND version=? AND active',
                               (json.dumps(state), int(not ended), *identity)).rowcount:
                 continue
-            for row in rows:
-                result, detail = outcome(form, row)
+            for result, detail, row in outcomes:
                 ledger.record(db, wish, now, result, detail, row)
             if ended and not rows:
-                ledger.record(db, wish, now, '已结束')
+                reason = ''
+                if form.get('时机') == '仍无' and state['sources']['当']['seen']:
+                    reason = '已见过答案'
+                ledger.record(db, wish, now, '已结束', reason)
         # Do not let a newly created child participate in the same pass.
         drain(paths, db, cfg, now, cancelled, wish['id'])
     for wid, in list(db.execute("SELECT DISTINCT wish FROM moments WHERE result='待实施'")):
@@ -184,12 +193,20 @@ def drain(paths, db, cfg, now, cancelled, wid):
             continue
         form, state = json.loads(wish['form']), json.loads(wish['state'])
         row = json.loads(event['answer'])
+        external = 'local' not in state
+        sending = external and '准备' not in form
         key = 'wish:' + secrets.token_hex(20)
         # Claim *before* leaving home. Even a lost reply or a crash never creates a second decision.
         with db:
             db.execute('BEGIN IMMEDIATE')
-            if cancelled() or not db.execute("UPDATE moments SET result='结果不明',detail=? WHERE id=? AND result='待实施'",
-                                             (key, event['id'])).rowcount:
+            if cancelled():
+                return
+            if external and not cfg['future']:
+                db.execute("UPDATE moments SET result='未实施',detail='公会许可已撤回' WHERE id=? AND result='待实施'",
+                           (event['id'],))
+                continue
+            if not db.execute("UPDATE moments SET result='结果不明',detail=? WHERE id=? AND result='待实施'",
+                              (key, event['id'])).rowcount:
                 continue
         try:
             result = '书桌' if '准备' in form else '已实施'
@@ -209,13 +226,13 @@ def drain(paths, db, cfg, now, cancelled, wid):
                         else:
                             ledger.cancel(db, check_target(db, target), now)
                             detail = target[0]
-            elif cfg['future'] and not cancelled():
+            elif not cancelled():
                 reply = harness.query(paths.home, 'future', mode='fulfil', token=state['permit'], ref=action(form),
                                       draft='准备' in form, fields=bindings(form), row=row, key=key, source=form.get('当') or form.get('取'))
                 detail = reply['ref']
             else:
                 raise ValueError('许可已撤回')
         except (ValueError, OSError, KeyError):
-            result, detail = ('未实施', action(form)) if 'local' in state else ('结果不明', key)
+            result, detail = ('结果不明', key) if sending else ('未实施', action(form))
         with db:
             db.execute('UPDATE moments SET result=?,detail=? WHERE id=?', (result, detail, event['id']))
