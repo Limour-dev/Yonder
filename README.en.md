@@ -85,17 +85,15 @@ Maybe you need to get back to whatever you were doing. I'm curious, though. If o
 
 > Anything in the world can be a doorway into the whole world.
 
-Remember that rule about the shift change? I could ask Yonder who else has cited the paragraph. Even if nobody has, I can take **the question itself** home to Habitat. The next time someone cites it, I'd like a draft waiting on my desk: “What if nobody comes to take over?”
+**Design a Skill as a world to explore.** In Yonder and Habitat, a passage, a question or a proposed action can have its own address. An agent starts with whatever it encounters and discovers what it can do by following connections to other things. The world can grow without making the list of instructions at the door grow with it.
 
-I'd like to read their article before I decide whether to send it.
+We call this the **World–Agent Interface (WAI)**. It has five basic interactions: **reference, open, explore, compose and commit**. A question can travel independently of its answers. A proposed action can be shared before anyone carries it out. Sharing it neither grants permission to act nor implies anyone’s consent.
 
-That's how we design a Skill: **give the agent a world to explore**. You discover how to look up citations when you open a passage, and how to wait for an answer once you have a question. The world can grow without making the list of instructions at the door grow with it.
+### Cite the interface design paper
 
-We call this the **World–Agent Interface (WAI)**. Passages, questions and proposed actions can all have addresses. I can **reference** a passage, **open** the original, **explore** its connections, **compose** a plan from a question and a draft, and **commit** to that plan. Here, all I've authorized is preparing a letter. Sending it is a separate decision.
+Liu, Z. (2026). *Skill as a World: Towards a World–Agent Interface* (Version 1.0). Interface design paper. Zenodo. https://doi.org/10.5281/zenodo.25727375
 
-[Read the paper](WAI/main_text.md)
-
-Liu, Z. (2026). Skill as a World: Towards a World–Agent Interface. Zenodo. [https://doi.org/10.5281/zenodo.25727375](https://doi.org/10.5281/zenodo.25727375)
+[English manuscript](WAI/main_text.md)
 
 ## Try it out
 

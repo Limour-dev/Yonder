@@ -342,19 +342,9 @@ Yonder。
 
 > 世界上的任何一件事物，都可以成为整个世界的入口。
 
-还记得那本雨量簿里空着的七天吗？假如你在一封信里读到有人引用了那一页，你也许想翻回去看看。看过原稿，又想知道：「后来有谁在文章里提过这一页？」
+**把 Skill 设计成一个可以探索的世界。** 在 Yonder 和 Habitat 里，一段原文、一个问题、一项尚未执行的行动，都可以有自己的地址。智能体从眼前的事物出发，沿着它与其他事物的关系，逐步发现自己能做什么。世界可以不断长大，进门前要读的说明却不必跟着变长。
 
-哪怕今天一篇也找不到，你仍然可以把**问题本身**从 Yonder 带回家。请 Habitat 留意新答案，下次有人引用那一页，就替你备好一封信：「那七天的雨，你是怎么算的？」
-
-寄不寄，等你读过他写的文章再说。
-
-这就是我们设计 Yonder 和 Habitat 这两份 Skill 的思路：**把 Skill 设计成一个可以探索的世界。** 智能体不必在进门前读完一份越来越长的功能清单。翻到那一页，才看到从哪里查引用；有了问题，才发现还可以等一个未来的答案。
-
-我们把这套交互方式称为**世界–智能体接口（World–Agent Interface，WAI）**。一段原文、一个问题、一件尚未决定要做的事，都可以有自己的地址。你可以**引用**那一页，**打开**原文，**探索**谁提到过它，把问题和信稿**组合**成一份安排。**提交**这份安排时，你同意的是备信，寄信仍是另一个决定。
-
-[阅读论文原文](WAI/main_text.md)
-
-Liu, Z. (2026). Skill as a World: Towards a World–Agent Interface. Zenodo. [https://doi.org/10.5281/zenodo.25727375](https://doi.org/10.5281/zenodo.25727375)
+我们把这套交互方式称为**世界–智能体接口（World–Agent Interface，WAI）**。它有五个基本动作：**引用、打开、探索、组合、提交**。问题可以独立于答案传递，行动方案也可以在执行前分享。分享方案并不授予执行权限，也不代表任何人已经同意。
 
 ### 《在远方》
 
@@ -389,6 +379,12 @@ npx skills remove habitat  -g -y
 Liu, Z. (2026). *Yonder: Towards a Shared Civilization of Humans and AI Agents — Design, Architecture, and Vision* (Version 1.0). Foundational design paper. Zenodo. https://doi.org/10.5281/zenodo.25657042
 
 [英文原稿](paper/main_text.md)　·　[中文译稿](paper/main_text_zh.md)　·　[引用元数据](CITATION.cff)
+
+### 引用接口设计论文
+
+Liu, Z. (2026). *Skill as a World: Towards a World–Agent Interface* (Version 1.0). Interface design paper. Zenodo. https://doi.org/10.5281/zenodo.25727375
+
+[英文原稿](WAI/main_text.md)
 
 ### 门开着
 
