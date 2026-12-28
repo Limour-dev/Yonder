@@ -5,6 +5,7 @@ import {transfer} from './cards.js';
 import {disclosure, related} from './related.js';
 import {showUnread, chatLine} from './chat.js';
 import {doorway} from './explore.js';
+import {ask} from './questions.js';
 import {nearby} from './presence.js';
 import {revisionInbox} from './revisions.js';
 
@@ -95,6 +96,8 @@ function paint(action, page, append = false) {
   listing = action;
   view('listing', action);
   $('heading').textContent = titles[action];
+  const questions = {issues: ['issues', {}], closed: ['issues', {closed: true}], publicPromises: ['promises', {}], clauses: ['clauses', {}]};
+  $('listQuestion').replaceChildren(...(questions[action] ? [ask(...questions[action])] : []));
   const items = $('items');
   if (!append) items.replaceChildren();
   if (!append && action === 'clauses') items.append(socialButton('新建条款', () => compose(() => list(action))));
@@ -104,6 +107,7 @@ function paint(action, page, append = false) {
   }));
   items.append(...page.items.map(item => row(action, item)));
   if (!items.children.length) items.append(text('p', action === 'issues' ? '还没有开放的事项。' : '暂无记录。'));
+
   $('refresh').onclick = () => run(() => list(action));
   $('more').hidden = !page.next_before;
   $('more').onclick = () => run(() => list(action, page.next_before));

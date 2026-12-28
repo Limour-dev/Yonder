@@ -23,7 +23,8 @@ export function explain(action, data, key, result, {sourceMissing}) {
     throw Error('交付、确认或期限已变化。请重新核对承诺和账本。');
   if (error === 'not_found') {
     if (['profile', 'article', 'article-relations'].includes(action)) return null;
-    if (action === 'draft' || action === 'drafts') throw Error('手稿不存在或当前不可见。');
+    if (action.includes('draft') || data.draft_sources) throw Error('请核对手稿、存放空间、段号和当前权限。');
+    if (action === 'answers') throw Error('这份问题或它所依赖的条件尚不可用。');
     if (/issue|promise|delivery|clause/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
     if (action === 'message') throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     if (['publish-article', 'withdraw-article', 'article-access'].includes(action)) {

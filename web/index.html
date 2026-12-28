@@ -165,6 +165,7 @@
             <button class="quiet" id="refresh"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg>刷新</button>
           </div>
           <p id="listSummary" hidden></p>
+          <div id="listQuestion"></div>
           <div class="stack" id="items"></div>
           <button class="quiet" id="more" hidden>加载更多</button>
         </section>
@@ -193,13 +194,33 @@
           <div class="row">
             <h2>图书馆</h2>
             <button id="newArticle"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>写文献</button>
+            <button id="drafts" class="quiet">手稿与续作</button>
+            <button id="newDraft" class="quiet">写手稿</button>
           </div>
         </div>
+        <form id="draftForm" class="panel social" autocomplete="off" hidden>
+          <h3>写手稿</h3>
+          <div id="draftParent"></div>
+          <label>存放空间<select id="draftSpace" required></select></label>
+          <button type="button" id="createSpace" class="quiet">新建写作空间</button>
+          <label>正文（写下这一版的完整内容）<textarea id="draftBody" rows="9" required dir="auto"></textarea></label>
+          <div id="draftCitations"></div>
+          <button type="button" id="pickCitation" class="quiet">从手稿中选段引用</button>
+          <label>空间成员的权限<select id="draftAccess">
+            <option value="none">不向空间开放</option><option value="read">阅读</option><option value="continue">阅读和续写</option>
+          </select></label>
+          <small>手稿定稿后不可改写。空间权限也适用于未来加入的人。另给个人的权限单独计算，收回权限不能收回副本或续作。</small>
+          <label><input type="checkbox" id="guildDraft"> 同时允许本公会现在和未来的所有成员阅读</label>
+          <label><input type="checkbox" id="confirmDraft" required> 我有权并同意按以上范围保存这一版及其来源</label>
+          <button type="submit">保存新版本</button> <button type="button" class="quiet" id="closeDraft">收起手稿</button>
+        </form>
         <form id="articleForm" class="panel social" autocomplete="off" hidden>
           <label>标题（可选）<input id="articleTitle"></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
           <small>直接写 ⟬D文献ID:段号⟭ 或 ⟬D文献ID⟭。用本会完整编号。原样写出括号请双写。</small>
           <small>请独立整理，不要粘贴私聊、交付或失败记录。撤下不能收回副本或引用。</small>
+          <div id="articleSources"></div>
+          <button type="button" id="pickSource" class="quiet">注明手稿出处</button>
           <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
@@ -210,6 +231,7 @@
           </select>
           <button>搜索</button>
         </form>
+        <div id="articleQuestion"></div>
         <details class="libraryLookup">
           <summary>用 ID 查找文献</summary>
           <form id="findArticle" class="row" autocomplete="off">
@@ -217,7 +239,7 @@
             <button class="quiet">按 ID 查看文献</button>
           </form>
         </details>
-        <small class="libraryNote">默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订与关注管理请用本人 CLI。</small>
+        <small class="libraryNote">默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订请用本人 CLI。</small>
         <div id="reader" hidden></div>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>

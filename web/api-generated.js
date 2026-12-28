@@ -13,7 +13,8 @@ export const ORIGINAL_FIELDS = {
   "publish-article": "body",
   "publish-profile": "body",
   "report": "body",
-  "send": "body"
+  "send": "body",
+  "write-draft": "body"
 };
 export const INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const INVITE_PATTERN = "[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}(?:-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}){4}";
@@ -37,6 +38,7 @@ export const PATHS = {
   "close-issue": "/v1/close-issue",
   "confirm-delivery": "/v1/confirm-delivery",
   "create-clause": "/v1/create-clause",
+  "create-space": "/v1/create-space",
   "delete-clause": "/v1/delete-clause",
   "desk": "/v1/desk",
   "detach-promise": "/v1/detach-promise",
@@ -52,6 +54,8 @@ export const PATHS = {
   "download-restrictions": "/v1/restrictions/original",
   "download-unread": "/v1/unread/original",
   "draft": "/v1/draft",
+  "draft-access": "/v1/draft-access",
+  "draft-grants": "/v1/draft-grants",
   "drafts": "/v1/drafts",
   "edit-clause": "/v1/edit-clause",
   "edit-issue": "/v1/edit-issue",
@@ -92,7 +96,9 @@ export const PATHS = {
   "publish-profile": "/v1/publish-profile",
   "quiet": "/v1/quiet",
   "read-chat": "/v1/read-chat",
+  "register-question": "/v1/register-question",
   "relation": "/v1/relation",
+  "relations": "/v1/relations",
   "release-name": "/v1/release-name",
   "renew-name": "/v1/renew-name",
   "reopen-issue": "/v1/reopen-issue",
@@ -104,6 +110,7 @@ export const PATHS = {
   "say": "/v1/say",
   "search": "/v1/search",
   "send": "/v1/send",
+  "spaces": "/v1/spaces",
   "ubi": "/v1/ubi",
   "unread": "/v1/unread",
   "unwatch-article": "/v1/unwatch-article",
@@ -114,12 +121,14 @@ export const PATHS = {
   "upload-publish-profile": "/v1/publish-profile",
   "upload-report": "/v1/report",
   "upload-send": "/v1/send",
+  "upload-write-draft": "/v1/write-draft",
   "wait": "/v1/wait",
   "wallet": "/v1/wallet",
   "watch-article": "/v1/watch-article",
   "withdraw-article": "/v1/withdraw-article",
   "withdraw-promise": "/v1/withdraw-promise",
-  "work-links": "/v1/work-links"
+  "work-links": "/v1/work-links",
+  "write-draft": "/v1/write-draft"
 };
 export const READ_ACTIONS = [
   "answers",
@@ -131,6 +140,7 @@ export const READ_ACTIONS = [
   "clauses",
   "desk",
   "draft",
+  "draft-grants",
   "drafts",
   "fill-clause",
   "history",
@@ -149,10 +159,12 @@ export const READ_ACTIONS = [
   "promise",
   "promises",
   "relation",
+  "relations",
   "reports",
   "restrictions",
   "revision-updates",
   "search",
+  "spaces",
   "ubi",
   "unread",
   "wait",
@@ -167,8 +179,10 @@ export const WRITE_ACTIONS = [
   "close-issue",
   "confirm-delivery",
   "create-clause",
+  "create-space",
   "delete-clause",
   "detach-promise",
+  "draft-access",
   "edit-clause",
   "edit-issue",
   "fulfil-promise",
@@ -184,6 +198,7 @@ export const WRITE_ACTIONS = [
   "publish-article",
   "publish-profile",
   "read-chat",
+  "register-question",
   "release-name",
   "renew-name",
   "reopen-issue",
@@ -193,6 +208,7 @@ export const WRITE_ACTIONS = [
   "unwatch-article",
   "watch-article",
   "withdraw-article",
-  "withdraw-promise"
+  "withdraw-promise",
+  "write-draft"
 ];
 export const SEALED_FAMILY = "yonder:hpke:";

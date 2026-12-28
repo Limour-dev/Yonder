@@ -1,7 +1,9 @@
 // Reading a reference never changes the underlying page, its audience or its draft.
 import {$, editable, objects, position, text} from './ui.js';
-import {api, full, localOrigin, notice, proseInput, run, socialButton} from './runtime.js';
-import {disclosure, related} from './related.js';
+import {api, full, notice, proseInput, run, socialButton} from './runtime.js';
+import {related} from './related.js';
+import {ask, showQuestion} from './questions.js';
+import {draftLink} from './drafts.js';
 import {nearby} from './presence.js';
 import {sheet, closeSheets} from './sheet.js';
 import {watch} from './revisions.js';
@@ -35,48 +37,6 @@ function selectMessage(body, locator) {
   throw Error('原文中没有这一处。');
 }
 
-function questionBody(result, selected) {
-  const [action, args] = JSON.parse(result.definition);
-  const ref = (kind, id, suffix = '') => `\0{${kind}:${localOrigin}:${id}${suffix}}`;
-  const names = {search: '文献', people: '居民', mentions: '同时提到', relations: '关系', find: '寻找',
-    'article-relations': '修订', issues: '告示', promises: '承诺', clauses: '条款'};
-  const terms = [names[action]];
-  if (args.relation_id) terms.push(ref('K', args.relation_id));
-  for (const b of args.bindings ?? []) terms.push(`${b.name}=${b.value}`);
-  if (args.targets) terms.push(...args.targets);
-  if (args.focus) terms.push(args.focus);
-  if (args.article_id) terms.push(ref('D', args.article_id));
-  if (args.issue_id) terms.push(ref('I', args.issue_id));
-  if (args.subject_promise_id) terms.push(ref('V', args.subject_promise_id));
-  if (args.scope?.article_id) terms.push(`范围 ${ref('D', args.scope.article_id)}`);
-  if (args.keyword) terms.push(`关键词：${args.keyword}`);
-  if (args.skill) terms.push(`技能：${args.skill}`);
-  if (args.mine) terms.push('只看自己发表的');
-  if (args.closed) terms.push('已关闭');
-  if (args.outstanding) terms.push('未结束');
-  const links = selected ? ['完整记录 ' + ref('Q', result.question_id)] : [];
-  for (const name of result.roles) {
-    if (name !== selected) links.push(ref('Q', result.question_id, ':' + name));
-  }
-  return terms.join('　') + '\n' + links.join('　');
-}
-
-function answers(dialog, query, result) {
-  const more = text('button', '继续阅读');
-  dialog.append(more);
-  function show(page) {
-    if (!page.items.length) more.before(text('p', '暂未找到符合条件的记录。'));
-    for (const row of page.items) {
-      more.before(text('p', row.bindings.map(b => `${b.name}：${b.value}`).join('　')));
-      more.before(text('small', `出处 ${row.source}`));
-      if (row.witnesses) more.before(text('small', '　依此找到 ' + row.witnesses.join('　')));
-    }
-    more.hidden = !page.next_before;
-    more.onclick = () => run(async () => show(await full('answers', {...query, before: page.next_before})));
-  }
-  show(result);
-}
-
 const reads = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
   Q: ['answers','question'], K: ['relation','relation'], A: ['assertion','assertion'],
   I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']};
@@ -90,23 +50,6 @@ export function doorway(label, kind, id, part) {
   button.type = 'button';
   button.onclick = () => run(() => inspect(kind, id, button, part));
   return button;
-}
-
-export function draftLink({draft_id, paragraph}) {
-  const label = `手稿 ${draft_id}` + (paragraph ? ` · 第 ${paragraph} 段` : '');
-  return disclosure(label, async panel => {
-    const draft = await full('draft', {draft_id, paragraph: paragraph ?? undefined});
-    panel.append(text('small', `作者 ${draft.author_id} · ${draft.written_at}`), text('pre', draft.body));
-    panel.append(nearby({draft_id}, `手稿 ${draft_id}`));
-    if (paragraph) panel.append(draftLink({draft_id}));
-    if (draft.parent_draft_id) panel.append(text('small', '续自'), draftLink({draft_id: draft.parent_draft_id}));
-    for (const source of draft.citations) panel.append(text('small', '引用'), draftLink(source));
-    if (draft.continued) panel.append(related('直接续稿', 'drafts', {parent_draft_id: draft_id}, draftLink, '暂无可见续稿。'));
-    if (draft.cited) panel.append(related('引用这一版的手稿', 'drafts', {cited_draft_id: draft_id}, draftLink, '暂无可见引文。'));
-    if (draft.has_articles || draft.continued || draft.cited) {
-      panel.append(related('沿续写和引用找文献', 'search', {draft_id}, a => doorway(a.title || '无题', 'D', a.article_id), '暂无可见文献。'));
-    }
-  });
 }
 
 function sourceCard(item) {
@@ -131,6 +74,7 @@ export function mentions(kind, id, part) {
     const dialog = sheet(part ? '谁提到这一处' : '谁提到过');
     const scope = {G: '本公会的公开内容', R: '原会话', S: '原空间'}[page.scope?.[2]] ?? '原范围';
     dialog.append(text('small', `${ref} · 只查${scope}中的明确引用`));
+    if (page.scope?.[2] === 'G' && kind !== 'M') dialog.append(ask('mentions', {targets: [ref]}));
     function append(result) {
       if (!result.items.length) dialog.append(text('p', '暂时没有找到提及。'));
       for (const item of result.items) dialog.append(sourceCard(item));
@@ -235,7 +179,7 @@ export async function inspect(kind, id, badge, part) {
   if (!result && kind !== 'U') return '原件不可用。';
   const follow = kind === 'D' ? await watch(id) : null;
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
-  const item = kind === 'Q' ? {body: questionBody(result, part)} : result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
+  const item = kind === 'Q' ? {} : result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
   if (selection) item.body = selectMessage(item.body, part);
   if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
     item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
@@ -256,9 +200,11 @@ export async function inspect(kind, id, badge, part) {
   if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
   if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
   if (['D', 'I', 'V'].includes(kind)) line.append(nearby({[field + '_id']: id}, title));
-  dialog.append(details, line, kind === 'D' && !part ? articleBody(item.body) :
+  dialog.append(details, line);
+  if (kind === 'Q') {
+    return showQuestion(dialog, query, result, (panel, role) => take(panel, kind, id, role, item));
+  } else dialog.append(kind === 'D' && !part ? articleBody(item.body) :
     text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
-  if (kind === 'Q') answers(dialog, query, result);
   take(dialog, kind, id, part, item);
   if (kind === 'D') {
     if (!part) dialog.append(passages(item));
@@ -279,5 +225,6 @@ export async function inspect(kind, id, badge, part) {
     const scope = kind === 'I' ? {issue_id: id} : {subject_promise_id: id};
     if (item.space_id) scope.space_id = item.space_id;
     dialog.append(related('相关承诺', 'promises', scope, p => doorway(p.statement, 'V', p.promise_id), '暂无可见承诺。'));
+    if (!item.space_id) dialog.append(ask('promises', scope, '把相关承诺变成问题'));
   }
 }

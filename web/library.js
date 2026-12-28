@@ -5,7 +5,9 @@ import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
 import {showProfile} from './navigation.js';
-import {doorway, draftLink, mentions, passages} from './explore.js';
+import {doorway, mentions, passages} from './explore.js';
+import {draftLink, articleSources} from './drafts.js';
+import {ask} from './questions.js';
 import {nearby} from './presence.js';
 import {watch} from './revisions.js';
 
@@ -109,6 +111,7 @@ async function backlinks(article_id, panel, before) {
     return missingArticle;
   }
   panel.replaceChildren(text('strong', `文献 ${article_id} 的直接修订`));
+  panel.append(ask('article-relations', {article_id}, '把修订变成问题'));
   for (const item of page.items) {
     const open = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
     const work = text('div', '');
@@ -240,6 +243,7 @@ function openLibrary() {
   $('findArticles').reset();
   $('articles').replaceChildren();
   $('moreArticles').hidden = true;
+  $('articleQuestion').replaceChildren();
 }
 
 // Keep just query positions in this document. Going back always rechecks the server.
@@ -272,6 +276,7 @@ async function findArticles({scope = 'all', keyword} = {}, before, key = ++seque
   if (keyword) query.keyword = proseInput(keyword);
   if (scope === 'mine') query.mine = true;
   const page = await api('search', query);
+  $('articleQuestion').replaceChildren(ask('search', query));
   $('articles').append(...page.items.map(articleHit));
   if (!page.items.length) $('articles').append(text('p', '没有符合搜索条件的文献，试试更短的关键词。'));
   $('moreArticles').textContent = '更多文献';
@@ -308,8 +313,11 @@ form.onsubmit = event => {
   if (form.hidden || !$('shareArticle').checked) return;
   run(() => {
     const data = {title: $('articleTitle').value || undefined, body: proseInput($('articleBody').value), share_with_guild: true};
+    if (articleSources.size) data.draft_sources = [...articleSources.values()];
     return write('publish-article', data, async receipt => {
       form.reset();
+      articleSources.clear();
+      $('articleSources').replaceChildren();
       form.hidden = true;
       await findArticles({scope: 'mine'});
       return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;

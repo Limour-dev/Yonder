@@ -8,6 +8,7 @@ import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
 import {doorway, mentions} from './explore.js';
+import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
 import {nearby} from './presence.js';
 export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
@@ -166,6 +167,7 @@ async function findPeople(keyword = '', before, mode = 'keyword') {
     ? socialButton(`${item.skill} · ${item.members} 人`, () => findPeople(item.skill, undefined, 'skill'))
     : profileCard(item)));
   if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
+  if (!before && mode !== 'tags') $('people').prepend(ask('people', query));
   $('morePeople').hidden = !page.next_before;
   $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before, mode));
 }
