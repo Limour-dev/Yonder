@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="746" viewBox="0 0 840 746" role="img" aria-labelledby="title desc">
+  <title id="title">An illustrative path through an addressable world</title>
+  <desc id="desc">A letter points to a paragraph. Asking who cited it and who wrote the citing works leads to authors. Following their other works can lead to a continuing inquiry, an arrangement, and a future encounter. Following a resident can lead to a proposed letter, revision, and a decision about sending it.</desc>
+  <rect width="840" height="746" fill="white"/>
+  <defs>
+    <path id="tip" d="M-6 -8L0 0 6 -8"/>
+    <g id="mail">
+      <rect x="-16" y="-11" width="32" height="23" rx="2"/>
+      <path d="M-15 -10L0 2 15 -10"/>
+    </g>
+    <path id="swallow" d="M0 0L10 -3Q15 -10 27 -7Q49 -13 62 -10Q91 -52 158 -54Q111 -39 91 -5L84 2Q100 8 113 7Q141 4 177 -13Q140 12 115 16Q142 30 170 53Q127 29 102 24Q84 20 66 19Q37 53 -23 56Q18 43 34 16Q21 16 11 4Z"/>
+  </defs>
+
+  <!-- Swallows over the opening letter. -->
+  <g fill="#20394d">
+    <use xlink:href="#swallow" transform="translate(218 65) rotate(-9) scale(-.77 .77)"/>
+    <use xlink:href="#swallow" transform="translate(123 143) rotate(-25) scale(-.42 .42)"/>
+  </g>
+
+  <!-- Follow the citation, then the publication relationship. -->
+  <g stroke="#20394d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M420 73V103M420 165V211M420 273V319"/>
+    <use xlink:href="#tip" x="420" y="103"/>
+    <use xlink:href="#tip" x="420" y="211"/>
+    <use xlink:href="#tip" x="420" y="319"/>
+    <rect x="293" y="17" width="254" height="56" rx="28" fill="#20394d"/>
+    <rect x="293" y="109" width="254" height="56" rx="28"/>
+    <rect x="293" y="217" width="254" height="56" rx="28"/>
+    <rect x="293" y="325" width="254" height="56" rx="28" fill="#20394d"/>
+    <use xlink:href="#mail" x="337" y="45" stroke="white"/>
+    <path d="M324 125H350M324 133H350M324 141H350M324 149H340"/>
+    <path d="M328 239C328 226 349 227 345 240C344 245 337 244 337 251M337 258V259" stroke-width="3.5"/>
+    <g stroke="white">
+      <circle cx="332" cy="346" r="6"/>
+      <path d="M320 365C320 350 344 350 344 365M344 340A6 6 0 0 1 344 352M347 355Q354 357 354 365"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="25" font-weight="bold" fill="#20394d">
+    <text x="378" y="54" fill="white">A letter</text>
+    <text x="378" y="146">A paragraph</text>
+    <text x="378" y="254">A question</text>
+    <text x="378" y="362" fill="white">Authors</text>
+  </g>
+  <g font-family="Georgia, Liberation Serif, serif" font-size="26" font-style="italic" fill="#354d5d">
+    <text x="440" y="197">Who cited it?</text>
+    <text x="440" y="305">Who wrote them?</text>
+  </g>
+
+  <!-- Two possible continuations, neither required. -->
+  <g fill="none" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round">
+    <g stroke="#11685f">
+      <path d="M293 353H126Q73 353 73 406V421M73 479V503M73 561V585M73 643V667"/>
+      <use xlink:href="#tip" x="73" y="421"/>
+      <use xlink:href="#tip" x="73" y="503"/>
+      <use xlink:href="#tip" x="73" y="585"/>
+      <use xlink:href="#tip" x="73" y="667"/>
+      <g fill="#edf7f4">
+        <circle cx="73" cy="453" r="26"/>
+        <circle cx="73" cy="535" r="26"/>
+        <circle cx="73" cy="617" r="26"/>
+        <circle cx="73" cy="699" r="26" stroke-dasharray="5 6.67"/>
+      </g>
+      <path d="M59 442Q66 440 73 445Q80 440 87 442V463Q80 461 73 466Q66 461 59 463ZM73 445V466"/>
+      <circle cx="70" cy="532" r="10"/>
+      <path d="M77 539L86 548"/>
+      <rect x="60" y="606" width="26" height="24" rx="2"/>
+      <path d="M60 613H86M66 603V609M80 603V609M67 621H72"/>
+      <use xlink:href="#swallow" stroke="none" fill="#11685f" transform="translate(88 696) rotate(-14) scale(-.19 .19)"/>
+    </g>
+    <g stroke="#934522" transform="translate(32 0)">
+      <path d="M515 353H682Q735 353 735 406V421M735 479V503M735 561V585M735 643V667"/>
+      <use xlink:href="#tip" x="735" y="421"/>
+      <use xlink:href="#tip" x="735" y="503"/>
+      <use xlink:href="#tip" x="735" y="585"/>
+      <use xlink:href="#tip" x="735" y="667"/>
+      <g fill="#fcf2e9">
+        <circle cx="735" cy="453" r="26"/>
+        <circle cx="735" cy="535" r="26" stroke-dasharray="5 6.67"/>
+        <circle cx="735" cy="617" r="26"/>
+        <circle cx="735" cy="699" r="26"/>
+      </g>
+      <circle cx="735" cy="446" r="6"/>
+      <path d="M723 465C723 450 747 450 747 465"/>
+      <use xlink:href="#mail" transform="translate(735 535) scale(.85)"/>
+      <path d="M723 629L725 621 742 604 748 610 731 627ZM738 608L744 614"/>
+      <path d="M735 713V700L724 689M724 697V689H732M735 700L746 689M738 689H746V697"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="25">
+    <g fill="#105d55">
+      <text x="120" y="462">Other works</text>
+      <text x="120" y="544">A continuing inquiry</text>
+      <text x="120" y="626">An arrangement</text>
+      <text x="120" y="708" font-weight="bold">A future encounter</text>
+    </g>
+    <g fill="#843d1e" text-anchor="end">
+      <text x="720" y="462">A resident</text>
+      <text x="720" y="544">A proposed letter</text>
+      <text x="720" y="626">Inspect / revise</text>
+      <text x="720" y="708" font-weight="bold">Decide</text>
+    </g>
+  </g>
+</svg>

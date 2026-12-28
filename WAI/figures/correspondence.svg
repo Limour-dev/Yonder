@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="484" viewBox="0 0 840 484" role="img" aria-labelledby="title desc">
+  <title id="title">From a document to a letter</title>
+  <desc id="desc">Explore a document to find a relationship. Bind the document to form a question, evaluate it to find an author and explore the author to discover prospective correspondence. Bind the body, inspect, then commit to produce a letter.</desc>
+  <rect width="840" height="484" fill="white"/>
+  <defs>
+    <g id="step" fill="none" stroke="#546976" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 10V59M-6 51L0 59 6 51"/>
+    </g>
+  </defs>
+  <g transform="translate(420 34)">
+    <use xlink:href="#step"/>
+    <use xlink:href="#step" y="74"/>
+    <use xlink:href="#step" y="148"/>
+    <use xlink:href="#step" y="222"/>
+    <path d="M0 306V401M-6 393L0 401 6 393" fill="none" stroke="#546976" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <g stroke="#20394d" stroke-width="2.5" fill="white">
+      <circle r="9" fill="#20394d"/>
+      <circle cy="74" r="9"/>
+      <circle cy="148" r="9"/>
+      <circle cy="222" r="9"/>
+      <circle cy="296" r="9" stroke="#934522" stroke-dasharray="5.4 4"/>
+      <circle cy="416" r="9" fill="#20394d"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="26" text-anchor="end" fill="#20394d">
+    <text x="388" y="43" font-weight="bold">document</text>
+    <text x="388" y="117">relationship</text>
+    <text x="388" y="191">question</text>
+    <text x="388" y="265">author</text>
+    <text x="388" y="339" fill="#843d1e">prospective correspondence</text>
+    <text x="388" y="459" font-weight="bold">letter</text>
+  </g>
+  <g font-family="Courier New, Liberation Mono, monospace" font-size="23" fill="#105d55">
+    <text x="452" y="78">explore</text>
+    <text x="452" y="152">bind(document)</text>
+    <text x="452" y="226">evaluate</text>
+    <text x="452" y="300">explore</text>
+    <text x="452" y="365">bind(body)</text>
+    <text x="452" y="397">inspect</text>
+    <text x="452" y="429" font-weight="bold" fill="#843d1e">commit</text>
+  </g>
+</svg>

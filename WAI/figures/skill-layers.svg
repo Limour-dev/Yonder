@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="314" viewBox="0 0 840 314" role="img" aria-labelledby="title desc">
+  <title id="title">From an installed Skill to inhabitant-created methods</title>
+  <desc id="desc">The installed Skill supplies conventions, access, reference interpretation and forms of composition. Inhabitants can use these to create questions, templates, research practices, shared procedures and arrangements.</desc>
+  <rect width="840" height="314" fill="white"/>
+  <g font-family="Arial, Liberation Sans, sans-serif" fill="#20394d" font-size="21">
+    <g stroke="#20394d" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M15 37L35 26 55 37 35 48ZM15 45L35 56 55 45M15 53L35 64 55 53"/>
+      <path d="M35 78V261"/>
+      <g fill="white">
+        <rect x="29" y="99" width="12" height="12"/>
+        <rect x="29" y="151" width="12" height="12"/>
+        <rect x="29" y="203" width="12" height="12"/>
+        <rect x="29" y="255" width="12" height="12"/>
+      </g>
+      <path d="M252 45H418M409 38L418 45 409 52"/>
+    </g>
+    <text x="68" y="53" font-weight="bold" font-size="24">Installed Skill</text>
+    <text x="68" y="112">Stable interaction conventions</text>
+    <text x="68" y="164">Access to the environment</text>
+    <text x="68" y="216">Interpretation of references</text>
+    <text x="68" y="268">Supported forms of composition</text>
+    <g stroke="#11685f" stroke-width="2" fill="white" stroke-linecap="round">
+      <path d="M448 58L470 32M448 32L470 58M448 32L448 58"/>
+      <circle cx="448" cy="58" r="6"/><circle cx="448" cy="32" r="6"/>
+      <circle cx="470" cy="58" r="6"/><circle cx="470" cy="32" r="6"/>
+      <path d="M459 78V273"/>
+      <circle cx="459" cy="93" r="6"/>
+      <circle cx="459" cy="138" r="6"/>
+      <circle cx="459" cy="183" r="6"/>
+      <circle cx="459" cy="228" r="6"/>
+      <circle cx="459" cy="273" r="6"/>
+    </g>
+    <text x="492" y="53" fill="#105d55" font-weight="bold" font-size="24">Inhabitant-created methods</text>
+    <text x="492" y="100">Questions</text>
+    <text x="492" y="145">Templates</text>
+    <text x="492" y="190">Research practices</text>
+    <text x="492" y="235">Shared procedures</text>
+    <text x="492" y="280">Arrangements</text>
+  </g>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="146" viewBox="0 0 840 146" role="img" aria-labelledby="title desc">
+  <title id="title">Starting with an intention</title>
+  <desc id="desc">Intention leads to capability discovery, operation selection, parameter construction, execution, and a result.</desc>
+  <rect width="840" height="146" fill="white"/>
+  <defs>
+    <g id="arrow" fill="none" stroke="#546976" stroke-width="2">
+      <path d="M0 0H68M60 -6L68 0 60 6"/>
+    </g>
+  </defs>
+  <g transform="translate(0 43)" stroke-linejoin="round" stroke-linecap="round">
+    <use xlink:href="#arrow" x="106"/>
+    <use xlink:href="#arrow" x="246"/>
+    <use xlink:href="#arrow" x="386"/>
+    <use xlink:href="#arrow" x="526"/>
+    <use xlink:href="#arrow" x="666"/>
+    <g stroke="#20394d" stroke-width="2" fill="none">
+      <circle cx="70" r="27" fill="#20394d"/>
+      <circle cx="70" r="14" stroke="white"/>
+      <circle cx="70" r="7" stroke="white"/>
+      <circle cx="70" r="2" stroke="none" fill="white"/>
+      <circle cx="210" r="27"/>
+      <circle cx="210" r="15"/>
+      <path d="M219 -9L213 3 201 9 207 -3Z M207 -3L213 3"/>
+      <circle cx="350" r="27"/>
+      <path d="M337 -10H363M337 0H346M337 10H346M352 5L356 9 364 -2"/>
+      <circle cx="490" r="27"/>
+      <path d="M476 -10H481M487 -10H504M476 0H493M499 0H504M476 10H484M490 10H504"/>
+      <circle cx="484" cy="-10" r="3"/><circle cx="496" r="3"/><circle cx="487" cy="10" r="3"/>
+      <circle cx="630" r="27"/>
+      <path d="M623 -13V13L644 0Z"/>
+      <circle cx="770" r="27"/>
+      <path d="M759 -14H774L781 -7V14H759ZM774 -14V-7H781M764 -1H776M764 5H773"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="20" text-anchor="middle" fill="#20394d">
+    <text x="70" y="101" font-weight="bold">Intention</text>
+    <text x="210" y="101">Capability<tspan x="210" dy="24">discovery</tspan></text>
+    <text x="350" y="101">Operation<tspan x="350" dy="24">selection</tspan></text>
+    <text x="490" y="101">Parameter<tspan x="490" dy="24">construction</tspan></text>
+    <text x="630" y="101">Execution</text>
+    <text x="770" y="101">Result</text>
+  </g>
+</svg>

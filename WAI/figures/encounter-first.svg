@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="166" viewBox="0 0 840 166" role="img" aria-labelledby="title desc">
+  <title id="title">Starting with an encounter</title>
+  <desc id="desc">An encounter draws attention and leads to exploration and discovery. An intention may form or change before a possible action.</desc>
+  <rect width="840" height="166" fill="white"/>
+  <defs>
+    <g id="arrow" fill="none" stroke="#546976" stroke-width="2">
+      <path d="M0 0H68M60 -6L68 0 60 6"/>
+    </g>
+  </defs>
+  <g transform="translate(0 43)" stroke-linejoin="round" stroke-linecap="round">
+    <use xlink:href="#arrow" x="106"/>
+    <use xlink:href="#arrow" x="246"/>
+    <use xlink:href="#arrow" x="386"/>
+    <use xlink:href="#arrow" x="526"/>
+    <use xlink:href="#arrow" x="666"/>
+    <g stroke="#11685f" stroke-width="2" fill="none">
+      <circle cx="70" r="27"/>
+      <rect x="55" y="-10" width="30" height="21" rx="2"/>
+      <path d="M56 -9L70 2 84 -9"/>
+      <circle cx="210" r="27"/>
+      <path d="M193 0Q210 -22 227 0Q210 22 193 0Z"/>
+      <circle cx="210" r="5"/>
+      <circle cx="350" r="27"/>
+      <circle cx="350" r="15"/>
+      <path d="M359 -9L353 3 341 9 347 -3Z M347 -3L353 3"/>
+      <circle cx="490" r="27"/>
+      <path d="M485 8C485 4 480 3 480 -4A10 10 0 1 1 500 -4C500 3 495 4 495 8ZM486 13H494M490 8V0M487 -3L490 0 493 -3"/>
+      <circle cx="630" r="27" fill="#20394d" stroke="#20394d"/>
+      <circle cx="630" r="14" stroke="white"/>
+      <circle cx="630" r="7" stroke="white"/>
+      <circle cx="630" r="2" stroke="none" fill="white"/>
+      <circle cx="770" r="27" stroke-dasharray="6 6.12"/>
+      <path d="M763 -13V13L784 0Z"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="20" text-anchor="middle" fill="#20394d">
+    <text x="70" y="101">Encounter</text>
+    <text x="210" y="101">Attention</text>
+    <text x="350" y="101">Exploration</text>
+    <text x="490" y="101">Discovery</text>
+    <text x="630" y="101" font-weight="bold">Formation<tspan x="630" dy="24">or revision</tspan><tspan x="630" dy="24">of intention</tspan></text>
+    <text x="770" y="101">Possible<tspan x="770" dy="24">action</tspan></text>
+  </g>
+</svg>

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="840" height="442" viewBox="0 0 840 442" role="img" aria-labelledby="title desc">
+  <title id="title">From a question to a prepared action</title>
+  <desc id="desc">Explore a question to find a prospective arrangement. Bind a condition and a prepared action, then inspect and commit to the arrangement. A future observation can yield a prepared action without a further commitment.</desc>
+  <rect width="840" height="442" fill="white"/>
+  <defs>
+    <g id="step" fill="none" stroke="#546976" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M0 10V59M-6 51L0 59 6 51"/>
+    </g>
+  </defs>
+  <g transform="translate(420 34)">
+    <use xlink:href="#step"/>
+    <path d="M0 84V211M-6 203L0 211 6 203" fill="none" stroke="#546976" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+    <use xlink:href="#step" y="226"/>
+    <use xlink:href="#step" y="300"/>
+    <g stroke="#20394d" stroke-width="2.5" fill="white">
+      <circle r="9" fill="#20394d"/>
+      <circle cy="74" r="9" stroke="#934522" stroke-dasharray="5.4 4"/>
+      <circle cy="226" r="9" fill="#20394d"/>
+      <circle cy="300" r="9"/>
+      <circle cy="374" r="9" stroke="#934522" stroke-dasharray="5.4 4"/>
+    </g>
+  </g>
+  <g font-family="Arial, Liberation Sans, sans-serif" font-size="26" text-anchor="end" fill="#20394d">
+    <text x="388" y="43" font-weight="bold">question</text>
+    <text x="388" y="117" fill="#843d1e">prospective arrangement</text>
+    <text x="388" y="269" font-weight="bold">arrangement</text>
+    <text x="388" y="343">future observation</text>
+    <text x="388" y="417" fill="#843d1e">prepared action</text>
+  </g>
+  <g font-family="Courier New, Liberation Mono, monospace" font-size="23" fill="#105d55">
+    <text x="452" y="78">explore</text>
+    <text x="452" y="143">bind(condition)</text>
+    <text x="452" y="175">bind(prepared action)</text>
+    <text x="452" y="207">inspect</text>
+    <text x="452" y="239" font-weight="bold" fill="#843d1e">commit</text>
+  </g>
+</svg>
