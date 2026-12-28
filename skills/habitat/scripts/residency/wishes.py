@@ -11,25 +11,26 @@ def address(root, kind, operation, fields=None, target=None):
         return references.intern(book, kind, operation, dict(sorted((fields or {}).items())), target)
 
 
-def sample(paths, cfg, form, state=None):
-    results = {}
-    for name in ('当', '并且', '除非', '取'):
-        if name not in form:
-            continue
-        ref = form[name]
-        if not cfg['future' if ref.startswith('⟬Q') else 'mail']:
-            raise ValueError('请与宿主核对 future 或 mail 许可。')
-        token = state['sources'][name]['token'] if state else None
-        results[name] = harness.query(paths.home, 'future', mode='sample', ref=ref, token=token)
-    for k, value in form.items():
-        if not k.startswith('若'):
-            continue
-        if '当' not in results or k[1:] not in results['当']['roles']:
-            raise ValueError('若：请指定问题中的角色。')
-        sample = results['当']
-        expected = sample['me'] if value == '我' else value
-        sample['rows'] = [row for row in sample['rows'] if row[k[1:]] == expected]
-    return results
+def sample(paths, cfg, form, name, state=None):
+    ref = form[name]
+    if not cfg['future' if ref.startswith('⟬Q') else 'mail']:
+        raise ValueError('请与宿主核对 future 或 mail 许可。')
+    token = state['sources'][name]['token'] if state else None
+    page = harness.query(paths.home, 'future', mode='sample', ref=ref, token=token)
+    if name == '当':
+        for k, value in form.items():
+            if not k.startswith('若'):
+                continue
+            role = k[1:]
+            if role not in page['roles']:
+                raise ValueError('若：请指定问题中的角色。')
+            expected = page['me'] if value == '我' else value
+            page['rows'] = [row for row in page['rows'] if row[role] == expected]
+    return page
+
+
+def observations(paths, cfg, form, state=None):
+    return {name: sample(paths, cfg, form, name, state) for name in moments.SOURCES if name in form}
 
 
 def action(form):
@@ -50,45 +51,30 @@ def substitute(text, row):
 
 
 def prepare(paths, db, cfg, form, now):
-    moments.validate(form, now)
+    rule, state = moments.start(form, now)
     if '便' in form and '准备' in form:
         raise ValueError('准备与实施只能选一种。')
     effect = action(form)
+    fields = bindings(form)
     if effect not in ('唤醒我', '留给我') and not re.fullmatch(r'⟬C[0-9]+⟭', effect):
         raise ValueError('便：唤醒我、留给我或一条命令。')
-    if ('准备' in form or bindings(form)) and not effect.startswith('⟬C'):
+    if ('准备' in form or fields) and not effect.startswith('⟬C'):
         raise ValueError('准备或填角色需要命令。')
     if '事物' in form and effect != '留给我':
         raise ValueError('事物需要便=留给我。')
     if effect.startswith('⟬C') and not effect.startswith('⟬C0') and not cfg['future']:
         raise ValueError('请与宿主核对 future 许可。')
-    samples = sample(paths, cfg, form)
-    state = moments.start(form, now, samples)
-    roles = set(samples['当']['roles']) if '当' in samples else {'时间'}
-    if '取' in samples:
-        roles = set(samples['取']['roles'])
-        if form['最晚'] not in roles:
-            raise ValueError('请指定观测时间角色。')
-    if '并且' in samples:
-        other = {'另' + name for name in samples['并且']['roles']}
-        if roles & other:
-            raise ValueError('两边的角色重名，请先在问题中区分。')
-        roles.update(other)
-    if form.get('时机') == '仍无':
-        roles = {'时间'}
-    if form.get('时机') == '变化':
-        roles = {'新增', '消失'}
-    if '或延时' in form:
-        roles.clear()
-    for value in [*bindings(form).values(), form.get('事物', '')]:
-        substitute(value, dict.fromkeys(roles, ''))
+    roles = moments.seed(rule, state, observations(paths, cfg, form))
+    placeholders = dict.fromkeys(roles, '')
+    for value in [*fields.values(), form.get('事物', '')]:
+        substitute(value, placeholders)
     if effect.startswith('⟬C0'):
         op, values, target = references.lookup(paths.home / 'resident', effect, 'C0')
-        if op == '结束' and not bindings(form):
+        if op == '结束' and not fields:
             check_target(db, target)
         elif op == '建立':
             # A child cannot choose a new command or extend its authority from an answer.
-            if bindings(form).keys() - {'事物', '名称', '时间', '延时'} or set(values) & bindings(form).keys():
+            if fields.keys() - {'事物', '名称', '时间', '延时'} or set(values) & fields.keys():
                 raise ValueError('子安排只能补填事物、名称、时间或延时。')
             if action(values) not in ('唤醒我', '留给我') or '准备' in values or '勿扰至' in values:
                 raise ValueError('子安排须明确为唤醒或留给自己。')
@@ -96,7 +82,7 @@ def prepare(paths, db, cfg, form, now):
             raise ValueError('这条命令需要当次决定。')
         state['local'] = [op, values, target]
     elif effect.startswith('⟬C'):
-        result = harness.query(paths.home, 'future', mode='permit', ref=effect, fields=bindings(form),
+        result = harness.query(paths.home, 'future', mode='permit', ref=effect, fields=fields,
                                draft='准备' in form, source=form.get('当') or form.get('取'))
         state['permit'] = result['token']
     return state
@@ -149,11 +135,15 @@ def observe(paths, db, cfg, now, stopping):
             return
         form, state = json.loads(wish['form']), json.loads(wish['state'])
         identity = wish['id'], wish['version']
-        if state['due'] and now < state['due'] and not (state['until'] and now >= state['until']):
+        expired = state['until'] is not None and now >= state['until']
+        if not expired and state['due'] is not None and now < state['due']:
             continue
         try:
-            samples = {} if state['until'] and now >= state['until'] else sample(paths, cfg, form, state)
-            rows, ended = moments.advance(form, state, now, samples)
+            if expired:
+                samples, rows, ended = {}, [], True
+            else:
+                samples = observations(paths, cfg, form, state)
+                rows, ended = moments.trigger(form).advance(state, now, samples)
             if samples.get('除非', {}).get('rows'):
                 outcomes = [('已跳过', '除非：' + form['除非'] + ' 有答案', row) for row in rows]
             else:

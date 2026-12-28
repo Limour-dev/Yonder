@@ -135,13 +135,14 @@ class Habitat(unittest.TestCase):
     def test_last_swallow_is_known_only_after_year_end(self):
         from skills.habitat.scripts.residency import moments
         form = dict(年末='+08:00', 取='⟬Q1⟭', 最晚='时间')
-        samples = {'取': dict(token='owner', rows=[dict(时间=date + 'T20:00+08:00')
-                                                for date in ('2030-10-03', '2031-01-01', '2030-09-27')])}
-        state = moments.start(form, 1900000000, samples)
+        samples = {'取': dict(token='owner', roles=['时间'], rows=[dict(时间=date + 'T20:00+08:00')
+                                                             for date in ('2030-10-03', '2031-01-01', '2030-09-27')])}
+        rule, state = moments.start(form, 1900000000)
+        self.assertEqual(moments.seed(rule, state, samples), {'时间'})
         end = state['due']
         self.assertEqual(moments.instant(end), '2030-12-31T16:00:00+00:00')
-        self.assertEqual(moments.advance(form, state, end-1, samples), ([], False))
-        self.assertEqual(moments.advance(form, state, end, samples), ([samples['取']['rows'][0]], False))
+        self.assertEqual(rule.advance(state, end-1, samples), ([], False))
+        self.assertEqual(rule.advance(state, end, samples), ([samples['取']['rows'][0]], False))
         self.assertEqual(moments.instant(state['due']), '2031-12-31T16:00:00+00:00')
 
     def test_wishes_can_establish_and_end_others(self):
@@ -219,9 +220,9 @@ class Habitat(unittest.TestCase):
         form = {'当': '⟬Q3⟭', '时机': '仍无', '期限': '7d', '便': '留给我', '事物': '无回音'}
         empty = dict(token='owner', rows=[], roles=['作者', '文献'])
         with store.open_home(root) as db:
-            with db:
+            with patch.object(wishes.harness, 'query', return_value=empty), db:
                 wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
-                                 moments.start(form, now, {'当': empty}), now)
+                                 wishes.prepare(paths, db, cfg, form, now), now)
             with patch.object(wishes.harness, 'query', side_effect=ValueError):
                 wishes.observe(paths, db, cfg, now + 700000, lambda: False)
             self.assertEqual(db.execute('SELECT active,error FROM wishes').fetchone()[:], (1, '暂时无法核对'))
@@ -229,23 +230,63 @@ class Habitat(unittest.TestCase):
                 wishes.observe(paths, db, cfg, now + 700001, lambda: False)
             self.assertEqual(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0], '无回音')
         form = dict(当='⟬Q3⟭', 时机='每次', 按='作者')
-        state = moments.start(form, now, {'当': empty})
+        rule, state = moments.start(form, now)
+        moments.seed(rule, state, {'当': empty})
         rows = [dict(作者='甲', 文献='春'), dict(作者='甲', 文献='夏'), dict(作者='乙', 文献='秋')]
         page = {'当': dict(empty, rows=rows)}
-        self.assertEqual(moments.advance(form, state, now, page), ([rows[0], rows[2]], False))
-        self.assertEqual(moments.advance(form, state, now, page), ([], False))
+        self.assertEqual(rule.advance(state, now, page), ([rows[0], rows[2]], False))
+        self.assertEqual(rule.advance(state, now, page), ([], False))
 
     def test_waiting_starts_with_the_first_observation(self):
         from skills.habitat.scripts.residency import moments
         first = dict(信件='⟬M1⟭')
-        inbox = {'当': dict(token='me', rows=[first])}
-        later = {'当': dict(token='me', rows=[dict(信件='⟬M2⟭')])}
+        inbox = {'当': dict(token='me', rows=[first], roles=['信件'])}
+        later = {'当': dict(rows=[dict(信件='⟬M2⟭')])}
         form = dict(当='⟬M3⟭', 时机='首次有')
-        state = moments.start(form, 100, inbox)
-        self.assertEqual(moments.advance(form, state, 101, later), ([first], True))
+        rule, state = moments.start(form, 100)
+        moments.seed(rule, state, inbox)
+        self.assertEqual(rule.advance(state, 101, later), ([first], True))
         form.update(时机='仍无', 期限='1d')
-        state = moments.start(form, 100, inbox)
-        self.assertEqual(moments.advance(form, state, 90000, {'当': dict(rows=[])}), ([], True))
+        rule, state = moments.start(form, 100)
+        moments.seed(rule, state, inbox)
+        self.assertEqual(rule.advance(state, 90000, {'当': dict(rows=[])}), ([], True))
+
+    def test_trying_a_recipe_only_consults_the_main_question(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from skills.habitat.scripts.residency import language, settings, wishes
+        form = dict(当='⟬Q1⟭', 若作者='我', 并且='⟬U2⟭', 除非='⟬Q3⟭', 填正文='{这次.文献}')
+        page = dict(me='甲', roles=['作者', '文献'], rows=[dict(作者='甲', 文献='春'), dict(作者='乙', 文献='夏')])
+        with patch.object(wishes.harness, 'query', return_value=page) as query, redirect_stdout(StringIO()) as out:
+            language.read_question(settings.Paths(self.root), None, dict(future=True, mail=False), '试问', form, {})
+        query.assert_called_once_with(self.root, 'future', mode='sample', ref='⟬Q1⟭', token=None)
+        self.assertIn('填正文="春"', out.getvalue())
+        self.assertNotIn('夏', out.getvalue())
+
+    def test_two_answers_survive_separate_visits_and_beat_a_timeout(self):
+        from skills.habitat.scripts.residency import moments
+        form = dict(当='⟬Q3⟭', 并且='⟬Q4⟭', 或延时='1h')
+        empty = dict(token='me', roles=['作者'], rows=[])
+        rule, state = moments.start(form, 100)
+        self.assertEqual(moments.seed(rule, state, {'当': empty, '并且': empty}), set())
+        first = {'当': dict(rows=[dict(作者='甲')]), '并且': empty}
+        self.assertEqual(rule.advance(state, 200, first), ([], False))
+        # Resume with the first answer gone and a new answer on each side.
+        saved = json.dumps(state)
+        rule = moments.trigger(form)
+        second = {'当': dict(rows=[dict(作者='乙')]), '并且': dict(rows=[dict(作者='丙')])}
+        self.assertEqual(rule.advance(json.loads(saved), 3700, second), ([dict(作者='甲', 另作者='丙')], True))
+        self.assertEqual(rule.advance(json.loads(saved), 4000, first), ([dict(时间=moments.instant(3700))], True))
+
+    def test_change_counts_are_the_answer_not_the_original_columns(self):
+        from skills.habitat.scripts.residency import moments
+        form = dict(当='⟬Q3⟭', 时机='变化', 按='作者')
+        first = dict(token='me', roles=['作者', '文献'], rows=[dict(作者='甲', 文献='春')])
+        rule, state = moments.start(form, 100)
+        self.assertEqual(moments.seed(rule, state, {'当': first}), {'新增', '消失'})
+        self.assertEqual(rule.advance(state, 101, {'当': dict(rows=[dict(作者='甲', 文献='冬')])}), ([], False))
+        self.assertEqual(rule.advance(state, 102, {'当': dict(rows=[])}), ([dict(新增='0', 消失='1')], False))
+        self.assertEqual(rule.advance(state, 103, {'当': first}), ([dict(新增='1', 消失='0')], False))
 
     def test_a_veto_does_not_erase_the_occasion(self):
         from skills.habitat.scripts.residency import settings, store, wishes

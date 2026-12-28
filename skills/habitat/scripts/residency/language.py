@@ -9,7 +9,7 @@ from . import harness, ledger, life, moments, references, store, wishes
 TITLES = {'建立': '建立一份安排', '改变': '改变这份安排', '结束': '结束这份安排', '留下': '留给以后的自己',
           '项目': '选择下次醒来的项目', '交接': '预约一次模型交接', '便条': '给宿主留便条', '分享': '准备一份可随信传递的做法'}
 ROLES = {'结束': (), '留下': ('事物',), '项目': ('项目',), '交接': ('模型', '笔记'), '便条': ('正文',), '分享': ('公会',)}
-FIELDS = moments.TRIGGERS | moments.OPTIONS | {'取', '最晚', '名称', '便', '准备', '事物'}
+FIELDS = moments.TRIGGERS | moments.QUESTION_OPTIONS | {'直到', '除非', '取', '最晚', '名称', '便', '准备', '事物'}
 
 
 def field(name):
@@ -117,7 +117,7 @@ def read_question(paths, db, cfg, name, target, fields):
             if '当' not in target:
                 print(description(target))
                 return
-            rows = wishes.sample(paths, cfg, target)['当']['rows']
+            rows = wishes.sample(paths, cfg, target, '当')['rows']
         seen = set()
         for row in rows:
             if '按' in target and target['按'] not in row:
@@ -170,7 +170,7 @@ def fill(op, form, changes):
         if changes.keys() & moments.TRIGGERS:
             if '当' not in changes:
                 for key in list(form):
-                    if key.startswith('若') or key in moments.OPTIONS - {'直到', '除非'}:
+                    if key.startswith('若') or key in moments.QUESTION_OPTIONS:
                         del form[key]
             if not moments.CALENDAR.intersection(changes):
                 form.pop('取', None)
