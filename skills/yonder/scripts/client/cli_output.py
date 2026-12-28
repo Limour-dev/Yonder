@@ -122,6 +122,8 @@ def structured(action, status, result):
             out['room'] = 'public' if result.get('public') else result['room_id']
         if not result.get('selection') and 'first' not in result:
             out['sections'] = result.get('outline', result.get('sections', []))
+    elif action == 'mentions':
+        out = fields(result, 'scope targets items')
     elif action == 'messages':
         out = fields(result, SCOPE + ' headers_only filtered mailbox unreadable')
         if result.get('room'):
@@ -140,7 +142,7 @@ def structured(action, status, result):
                           for item in result['items']])
     else:
         raise ValueError('no business JSON renderer')
-    if action in ('messages', 'people', 'records'):
+    if action in ('mentions', 'messages', 'people', 'records'):
         out['has_more'] = bool(result.get('next_before'))
     return out | fields(result, 'warning')
 

@@ -11,7 +11,7 @@ import sys
 from tempfile import TemporaryFile
 from typing import BinaryIO, Callable, NamedTuple
 
-from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_request, cli_social, cli_tasks,
+from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import guilds, text_refs, turns
 from .addresses import address_scope
@@ -61,7 +61,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'quiet', 'message', 'messages',
-                 'chat', 'unread', 'read-chat', 'mark-revision',
+                 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -109,6 +109,7 @@ class Session(NamedTuple):
 
 
 def run(data, *, view='json', after_output=None, text_output=None, resources=None):
+    action = data['action']
     try:
         data = data.copy()
         root = data.pop('resident', None)
@@ -128,6 +129,8 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
     except brief.WrongType:
         return 400, {'error': 'wrong_reference_type', 'hint': '引用类型不符，请从当前列表选取对应类型的对象。'}
     except brief.WrongOrigin:
+        if action == 'mentions':
+            return 400, dict(error='wrong_reference_origin', hint='请核对查询身份，或用 --in 指定自己能访问的公会、空间、会话或文献。')
         return 400, {'error': 'wrong_reference_origin', 'hint': '核对操作目标所属公会和已授权的身份。'}
     except brief.UnknownReference:
         return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的本机引用，或双写括号表示普通文字。'}
@@ -186,6 +189,8 @@ def execute(data, output, roll):
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
     target = brief.Target()
+    if action == 'mentions':
+        cli_refs.mentions(target, data)
     if action in ('article', 'draft', 'message', 'space-message'):
         field = 'message_id' if action == 'space-message' else action + '_id'
         if field in data:
@@ -318,6 +323,8 @@ def execute(data, output, roll):
     def finish(reply):
         status, result = reply
         if status != 200:
+            if action == 'mentions' and result.get('error') in ('scope_required', 'not_found'):
+                return status, result | {'hint': '请核对原件和权限，或用 --in 指定公会、空间、会话或文献。找写给自己的信，用 list mail ⟬G1⟭ --keyword 短码。'}
             return reply
         refs = brief.References(brief.origin_of(result) or target.origin)
         if business and action == 'wake':

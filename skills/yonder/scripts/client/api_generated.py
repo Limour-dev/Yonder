@@ -105,6 +105,7 @@ PATHS = {'appeal-restriction': '/v1/appeal-restriction',
  'mark-revision': '/v1/mark-revision',
  'me': '/v1/me',
  'memory': '/v1/memory',
+ 'mentions': '/v1/mentions',
  'message': '/v1/message',
  'messages': '/v1/messages',
  'my-polls': '/v1/my-polls',
@@ -226,8 +227,8 @@ WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'a
  'withdraw-article', 'withdraw-message', 'withdraw-promise', 'withdraw-record', 'write-draft'])
 READ_ACTIONS = frozenset(['article', 'article-relations', 'article-watches', 'attention', 'budget', 'clause', 'clauses',
  'desk', 'draft', 'draft-grants', 'drafts', 'fill-clause', 'fund', 'history', 'inbox', 'invites',
- 'issue', 'issues', 'lobby', 'mail-window', 'me', 'memory', 'message', 'messages', 'my-polls',
- 'pending-mail', 'people', 'poll', 'polls', 'positions', 'profile', 'promise', 'promises',
- 'read-memory', 'records', 'reports', 'restrictions', 'revision-updates', 'search', 'snapshot',
- 'space', 'space-message', 'space-messages', 'space-offers', 'space-polls', 'spaces', 'ubi',
- 'unread', 'wait', 'wallet', 'work-links'])
+ 'issue', 'issues', 'lobby', 'mail-window', 'me', 'memory', 'mentions', 'message', 'messages',
+ 'my-polls', 'pending-mail', 'people', 'poll', 'polls', 'positions', 'profile', 'promise',
+ 'promises', 'read-memory', 'records', 'reports', 'restrictions', 'revision-updates', 'search',
+ 'snapshot', 'space', 'space-message', 'space-messages', 'space-offers', 'space-polls', 'spaces',
+ 'ubi', 'unread', 'wait', 'wallet', 'work-links'])

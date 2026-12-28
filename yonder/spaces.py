@@ -190,12 +190,16 @@ def locate(db, space, message_id):
     return tuple(row)
 
 
-def message(db, actor, data):
+def message_row(db, actor, message_id):
     """Only resolve an address through the reader's uninterrupted membership."""
-    row = db.execute('''SELECT m.space_id,m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes
-                        FROM space_messages m JOIN space_members s USING(space_id)
-                        WHERE m.message_id=? AND s.member_id=? AND m.version>=s.joined_version''',
-                     (data['message_id'], actor)).fetchone()
+    return db.execute('''SELECT m.space_id,m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes
+                         FROM space_messages m JOIN space_members s USING(space_id)
+                         WHERE m.message_id=? AND s.member_id=? AND m.version>=s.joined_version''',
+                      (message_id, actor)).fetchone()
+
+
+def message(db, actor, data):
+    row = message_row(db, actor, data['message_id'])
     if not row or row['space_id'] != data.get('space_id', row['space_id']):
         return None
     return originals.message_detail(db, dict(row), data, space='space_id' in data)

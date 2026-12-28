@@ -105,6 +105,7 @@ def pages(commands, *, skill=False):
                               ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
                               ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
                               ('records', 'mutually published collaboration summaries'),
+                              ('mentions', 'find originals explicitly mentioning all these references'),
                               ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
                               ('article-relations', 'formal revisions and visible sources, newest first'),
@@ -121,6 +122,10 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action == 'mentions':
+            page.add_argument('refs', nargs='+', metavar='⟬D5⟭')
+            page.add_argument('--in', dest='within', action='append', metavar='⟬G1⟭', default=argparse.SUPPRESS,
+                              help='one guild, space, room or article; otherwise use the common native audience')
         if action == 'issues':
             if not skill:
                 page.add_argument('--space-id', default=argparse.SUPPRESS)

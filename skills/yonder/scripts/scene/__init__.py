@@ -1,5 +1,7 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
+from itertools import groupby
+
 from .cooperation import drafts, polls, spaces
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, located, message_ref, passage, person, quote, wallet, when
@@ -186,6 +188,24 @@ def lines(action, r):
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)
+    elif action == 'mentions':
+        labels = dict(article='文献', draft='手稿', message='留言', issue='告示', profile='自述', clause='条款',
+                      promise='承诺', delivery='交付', poll='提案', vote='投票理由')
+        targets = '、'.join(r['targets'])
+        yield f"{r['scope']} · {'同时' if len(r['targets']) > 1 else ''}提到 {targets} 的地方"
+        if not r['items']:
+            yield '  在这里没有找到可见的提及。'
+        for item in r['items']:
+            title = ' · ' + inline(item['title']) if item.get('title') else ''
+            yield f"\n{item['source']}  {labels[item['kind']]}{title}　{item['author_id']} · {when(item['written_at'])}"
+            for (at, text, note), hits in groupby(item['places'], lambda p: (p['at'], p.get('excerpt'), p.get('note_number'))):
+                targets = '、'.join(dict.fromkeys(p['target'] for p in hits))
+                if note is not None:
+                    yield f"  旧注{note or ''} → {targets}"
+                else:
+                    if at != item['source']:
+                        yield f'  {at} → {targets}'
+                    yield passage({'excerpt': text}, 'excerpt')
     elif action == 'work-links':
         yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'
         labels = {'continuation': '续写', 'citation': '手稿出处', 'mention': '提及', 'draft_source': '取材于'}

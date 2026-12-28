@@ -798,7 +798,7 @@ class Cooperation(Page, MemberId):
     pass
 
 
-class WorkLinks(ReadOptions, MemberId):
+class PairPage(ReadOptions):
     page_size: NotRequired[PageSize]
     before: NotRequired[SortedCursor]
 
@@ -809,6 +809,15 @@ class WorkLinks(ReadOptions, MemberId):
             if not sep or not left.isdigit():
                 raise ValueError('use next_before unchanged')
         return self
+
+
+class WorkLinks(PairPage, MemberId):
+    pass
+
+
+class Mentions(PairPage):
+    targets: Annotated[list[Prose], Field(min_length=1, description='One explicit reference frame per target. All must occur in the same original.')]
+    scope: NotRequired[Literal['guild'] | RoomAnchor | SpaceAnchor | ArticleQuery]
 
 
 class DirectMessage(Send, MemberId):

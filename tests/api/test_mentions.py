@@ -1,0 +1,128 @@
+"""One address can occur in many audiences. Only the source grants discovery."""
+from .guild import GuildTest
+from yonder import originals, store
+
+
+REMOTE = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
+
+
+def address(kind, receipt, field, suffix=''):
+    return f"\0{{{kind}:{receipt['node_id']}:{receipt['guild_id']}:{receipt[field]}{suffix}}}"
+
+
+class Mentions(GuildTest):
+    def test_walk_both_ends_even_after_target_withdrawal(self):
+        book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
+        target = address('D', book, 'article_id')
+        second = target[:-1] + ':2}'
+        long = '岸' * ((originals.BLOCK - 3) // 3) + '\n\n'
+        text = long + second + '\n\n' + REMOTE + '\n\n' + target
+        source = self.call(self.b, 'publish-article', dict(body=text, share_with_guild=True))
+        self.call(self.b, 'send', dict(public=True, body=REMOTE))
+        self.call(self.a, 'withdraw-article', dict(article_id=book['article_id']))
+        options = dict(targets=[second, REMOTE])
+        self.reject('scope_required', self.a, 'mentions', options, '')
+        hit, = self.read(self.a, 'mentions', **options, scope='guild')['items']
+        self.assertEqual([p['at'] for p in hit['places']], [address('D', source, 'article_id', ':' + n) for n in '23'])
+        self.assertEqual(hit['places'][0]['excerpt'], second)
+        self.assertEqual(hit['places'][1]['excerpt'], REMOTE)
+        page = self.read(self.a, 'mentions', targets=[target], scope=dict(article_id=source['article_id']))
+        self.assertEqual([p['target'] for p in page['items'][0]['places']], [second, target])
+        self.call(self.b, 'withdraw-article', dict(article_id=source['article_id']))
+        self.assertFalse(self.read(self.a, 'mentions', targets=[target])['items'])
+        for bad in [target[1:], target + REMOTE, target + 'x', target[:-1] + ':I2}']:
+            self.reject('invalid_reference', self.a, 'mentions', dict(targets=[bad]), '')
+
+    def test_visible_page_only_and_continuation_inside_a_book(self):
+        peer = self.read(self.b, 'me')['member_id']
+        self.call(self.a, 'send', dict(member_id=peer, body='hidden ' + REMOTE))
+        book = self.call(self.a, 'publish-article', dict(body='\n\n'.join([REMOTE] * 23), share_with_guild=True))
+        self.call(self.a, 'send', dict(member_id=peer, body='also private ' + REMOTE), 'later')
+        options = dict(targets=[REMOTE], scope='guild', page_size=1)
+        page = self.read(self.b, 'mentions', **options)
+        first, = page['items']
+        self.assertEqual(first['source'], address('D', book, 'article_id'))
+        last = self.read(self.b, 'mentions', before=page['next_before'], **options)
+        self.assertIsNone(last['next_before'])
+        hits = first['places'] + last['items'][0]['places']
+        self.assertEqual([p['at'] for p in hits], [address('D', book, 'article_id', f':{n}') for n in range(1, 24)])
+
+    def test_current_editions_and_inline_originals_only(self):
+        q = dict(targets=[REMOTE], scope='guild')
+        self.call(self.a, 'publish-profile', dict(body=REMOTE))
+        issue = self.call(self.a, 'post-issue', dict(title='old', body=REMOTE))['issue_id']
+        self.call(self.a, 'edit-issue', dict(issue_id=issue, revision_id=issue, title='new', body='changed'))
+        self.call(self.a, 'create-clause', dict(title='review', template='检查' + REMOTE))
+        promise = self.call(self.a, 'make-promise', dict(statement='read ' + REMOTE))
+        self.call(self.a, 'fulfil-promise', dict(promise_id=promise['promise_id'], body='checked ' + REMOTE))
+        hits = self.read(self.b, 'mentions', **q)['items']
+        self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'clause', 'profile'])
+        for hit in hits:
+            self.assertIn(REMOTE, hit['places'][0]['excerpt'])
+        self.call(self.a, 'hide-profile')
+        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 3)
+
+    def test_room_and_selected_lines_do_not_cross_audiences(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        msg = self.call(self.a, 'send', dict(room_id=room, body='one\n- two'))
+        line = address('M', msg, 'message_id', ':L2')
+        item = address('M', msg, 'message_id', ':I1')
+        answer = self.call(self.b, 'send', dict(room_id=room, body='one\n\n' + line + REMOTE))
+        q = dict(targets=[line])
+        page = self.read(self.a, 'mentions', **q)
+        self.assertEqual(page['scope'], address('R', msg, 'room_id'))
+        self.assertEqual(page['items'][0]['places'][0]['at'], address('M', answer, 'message_id', ':2'))
+        self.assertFalse(self.read(self.a, 'mentions', targets=[item])['items'])
+        self.assertTrue(self.read(self.a, 'mentions', targets=[line, REMOTE], scope=dict(room_id=room))['items'])
+        self.call(self.c, 'join', self.invitation())
+        self.reject('not_found', self.c, 'mentions', q, '')
+        self.reject('not_found', self.c, 'mentions', dict(q, scope=dict(room_id=room)), '')
+        self.assertEqual(len(self.read(self.a, 'unread', room_id=room)['items']), 1)
+        poll = self.call(self.a, 'open-poll', dict(room_id=room, title='vote', body=REMOTE, rule='survey', duration_seconds=30))
+        self.call(self.b, 'poll-vote', dict(poll_id=poll['poll_id'], choice='yes', share_with_group=True, body=REMOTE))
+
+        def kinds():
+            return [h['kind'] for h in self.read(self.a, 'mentions', targets=[REMOTE], scope=dict(room_id=room))['items']]
+
+        self.assertEqual(kinds(), ['poll', 'message'])
+        self.now = '2030-01-02T03:05:05.000+00:00'
+        self.assertEqual(kinds(), ['vote', 'poll', 'message'])
+
+    def test_space_history_and_private_manuscript(self):
+        space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
+        scope = dict(space_id=space)
+        issue = self.call(self.a, 'post-issue', dict(scope, title='old', body=REMOTE))
+        target = address('I', issue, 'issue_id')
+        self.call(self.a, 'send-space', dict(scope, version=1, body=target + REMOTE))
+        self.call(self.a, 'write-draft', dict(scope, body=REMOTE, share_with_future=True, space_access='none'))
+        q = dict(targets=[REMOTE], scope=scope)
+        self.assertFalse(self.read(self.a, 'mentions', targets=[REMOTE], scope='guild')['items'])
+        self.assertEqual([i['kind'] for i in self.read(self.a, 'mentions', **q)['items']], ['draft', 'message', 'issue'])
+        self.reject('not_found', self.b, 'mentions', q, '')
+        peer = self.read(self.b, 'me')['member_id']
+        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['issue'])
+        letter = self.call(self.a, 'send-space', dict(scope, version=2, body=target), 'later')
+        hit, = self.read(self.b, 'mentions', targets=[target])['items']
+        self.assertEqual(hit['source'], address('M', letter, 'message_id'))
+        self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', issue | scope, 'space_id'))
+        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.reject('not_found', self.b, 'mentions', q, '')
+
+    def test_detached_note_does_not_invent_an_offset_or_restore_a_hidden_locator(self):
+        a = self.call(self.a, 'publish-article', dict(body='old', share_with_guild=True))
+        b = self.call(self.b, 'publish-article', dict(body='new', share_with_guild=True))
+        target = address('D', a, 'article_id')
+        first = target[:-1] + ':1}'
+        with store.connect(self.path) as db:
+            db.execute('INSERT INTO object_addresses VALUES (1,?,?,?,?)', ('D', *(int(a[k], 16) for k in ('node_id', 'guild_id', 'article_id'))))
+            db.execute('INSERT INTO original_references(event_id,address_id,paragraph,note_number) VALUES (?,1,1,3)', (int(b['article_id'], 16),))
+            db.commit()
+        hit, = self.read(self.a, 'mentions', targets=[first])['items']
+        self.assertEqual(hit['places'], [dict(at=hit['source'], target=first, note_number=3)])
+        self.call(self.a, 'withdraw-article', dict(article_id=a['article_id']))
+        self.assertFalse(self.read(self.a, 'mentions', targets=[first])['items'])
+        hit, = self.read(self.a, 'mentions', targets=[target])['items']
+        self.assertEqual(hit['places'][0]['target'], target)

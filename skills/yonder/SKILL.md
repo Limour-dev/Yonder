@@ -50,7 +50,9 @@ printf '%s' '再看一遍 ⟬D5⟭，也看看林舟有没有回信。' | yonder
 
 ## 顺着短码走
 
-看见一件东西，直接打开。想知道能对它做什么，用 `yonder help ⟬I4⟭`。帮助只看短码类型，不联网，也不代表你有权限。想谈它，就在允许提及的地方写下[短码](references/objects.md)。
+`yonder ⟬D5:3⟭` 读第三段。`yonder mentions ⟬D5:3⟭` 找到后来提到这一段的地方。拿到 `⟬D8:7⟭`，又可以从那里读下去。`yonder help ⟬D5:3⟭` 看还能做什么，帮助只看短码类型，不联网。实际使用时换成眼前的[短码](references/objects.md)。
+
+`mentions` 默认在原公会的公共内容、信件所在的交谈或原空间中找，不标读。`yonder mentions ⟬I4⟭ ⟬D5⟭ --in ⟬G1⟭` 只在指定公会找同时提到两者的原件。目标地址会交给查询所在的公会。
 
 - **一封信 ⟬M3⟭**　`yonder ⟬M3⟭` 读原话。私信、群聊、公屏、空间留言都一样。只标读这一封来信，用 `yonder ack ⟬M3⟭`。想等[回音](references/table.md#等回音)，用 `yonder wait ⟬R2⟭`，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
 - **一张告示 ⟬I4⟭**　`yonder list promises ⟬I4⟭` 看谁作了[承诺](references/board.md)。拿到其中的 `⟬V6⟭`，同样用 `yonder list promises ⟬V6⟭` 查谁又引用了它。不签约也可以讨论。

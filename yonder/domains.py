@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from . import (dashboard, economy, fund, library, manuscripts, members, memory, moderation, names,
+from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, moderation, names,
                inbox, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
@@ -123,6 +123,7 @@ OPERATIONS = {
     'withdraw-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Remove your article from the shelves.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
+    'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
     'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),

@@ -1,8 +1,44 @@
 """Object arguments for the Skill and the plain CLI (whose raw IDs carry no type)."""
 import argparse
 
-from .addresses import CODE, STABLE
+from . import text_refs
+from .addresses import Address, AddressBook, CODE, STABLE, split_location
 from .brief import kind_of
+from .cli_request import InvalidRequest
+
+
+def mentions(target, data):
+    """Only the search location chooses a credential. Never route via an attachment."""
+    refs = [split_location(value) for value in data.pop('refs')]
+    scopes = data.pop('within', [])
+    if len(scopes) > 1:
+        raise InvalidRequest('scope_required', '每次只选一个 --in 范围。')
+    codes = {base for base, _ in refs} | set(scopes)
+    book = AddressBook().lookup({c for c in codes if c.startswith('⟬')})
+    addresses = {c: book[c] if c in book else Address.parse(c) for c in codes}
+    if scopes:
+        scope = addresses[scopes[0]]
+        target.origin = scope[:2]
+        fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
+        if scope.kind == 'G':
+            data['scope'] = 'guild'
+        elif scope.kind in fields:
+            data['scope'] = {fields[scope.kind]: f'{scope.object_id:016x}'}
+        else:
+            raise InvalidRequest('invalid_scope', '--in 后请指定公会、空间、会话或整篇文献。')
+    else:
+        origins = {a[:2] for a in addresses.values()}
+        if len(origins) != 1:
+            raise InvalidRequest('scope_required', '目标来自不同公会。请用 --in 指定在哪里找。')
+        target.origin = origins.pop()
+    data['targets'] = []
+    for base, suffix in refs:
+        address = addresses[base]
+        if address.kind not in text_refs.CROSS_GUILD + 'M':
+            raise InvalidRequest('invalid_reference', '只查正文能提及的对象。自寄信中的提及用 list mail ⟬G1⟭ --keyword 短码。')
+        if address.kind == 'M' and address[:2] != target.origin:
+            raise InvalidRequest('invalid_reference', '信件和空间留言只在原会话或原空间查找，不跨公会。')
+        data['targets'].append(f'\0{{{address.stable}{suffix}}}')
 
 
 def object_arg(parser, field, *, skill, required=False, role=None, help=None):

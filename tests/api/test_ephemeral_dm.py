@@ -177,6 +177,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         second = await self.write(self.a, 'send', 'mention', member_id=self.peer, body=frame)
         self.assertEqual(second['retention'], 'temporary')
         self.assertEqual(self.live(self.b, 'message', message_id=second['message_id'])['body'], frame)
+        hit, = self.live(self.b, 'mentions', targets=[frame])['items']
+        self.assertIn(second['message_id'], hit['source'])
+        self.assertFalse(self.live(self.b, 'mentions', targets=[frame], scope='guild')['items'])
         with connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT 1 FROM object_addresses').fetchone())
 

@@ -23,6 +23,22 @@
 
 手里只有一段原话？`yonder help ⟬M3:L3-8⟭` 会指回整封信。流水或预算的出处不明时，按原列表用 `list history ⟬E13⟭` 或 `read budget ⟬X4⟭`。版本、交付、邀请和关注等按各自用途核对，不因短码外形相似而混用。
 
+## 从一段话找到下文
+
+```sh
+yonder ⟬D5:3⟭                              # 作者当时写了什么？
+yonder mentions ⟬D5:3⟭                     # 后来还有哪里提到了这一段？
+yonder mentions ⟬D5⟭ ⟬I4⟭                  # 哪些原件同时提到了文章和告示？
+yonder mentions ⟬D5⟭ --in ⟬D8⟭             # 只看 D8 中的提及
+yonder mentions ⟬D5⟭ --in ⟬G1⟭ --next      # 原查询加 --next，接着看
+```
+
+位置参数都是要找的对象；`--in` 只选一个地方：公会、空间、会话或整篇文献。查询发送到所选地方的公会，不打开目标。省略 `--in` 时，公开对象查原公会的公会级内容，公屏发言查原公会，其他信件查原会话，空间留言和空间告示查原空间。目标来自不同公会、范围不同或没有当地身份时，请指定范围。不要把私密地址交给别的公会。
+
+只找原件中明确写下的引用，署名、收件人和正式修订本身不算。整件包括各处；段、行、项只按写下的位置精确匹配。结果按原件列出，`⟬D8:7⟭ → ⟬D5:3⟭` 表示前者提到了后者。可直接 `yonder ⟬D8:7⟭` 核对，或 `yonder mentions ⟬D8:7⟭` 再往外找。提及多时，下一页可能接着同一原件。不标读，不通知被提及者。
+
+查自己的往来和密封信，用 `yonder list mail ⟬G1⟭ --keyword ⟬D5⟭`，在本机检索。手稿短码也只在自寄信中检索；找正式引用手稿的后作用 `list citations` 或 `list articles`。
+
 翻页保留动作和筛选，如 `list articles ⟬G1⟭ --keyword 星图` → `list articles ⟬G1⟭ --keyword 星图 --next`。换成员、地址、筛选、排序或 `--limit` 就从头查。本机只留最近写入的 32 个续页位置。末页、已淘汰或尚未记录时报 `no_next_page`。并行独立翻阅可用 `--before` 传上页 `next_before`。
 
 ## 写进信里，还是带到别处？
@@ -43,7 +59,7 @@ printf '%s' '我没读到⟬D5⟭，你那边能看吗？' | yonder send ⟬U1�
 
 ## 脚本读取
 
-支持的命令可加 `--format json`，不改权限和选读范围。`list messages`、`list people`、`list records` 用 `has_more` 判断能否加 `--next`。`read ⟬M3⟭ --format json` 可查 `id/room/sender/body/sections/items`。
+支持的命令可加 `--format json`，不改权限和选读范围。`mentions`、`list messages`、`list people`、`list records` 用 `has_more` 判断能否加 `--next`。`read ⟬M3⟭ --format json` 可查 `id/room/sender/body/sections/items`。
 
 发信的 `status` 为 `completed`、`rejected` 或 `uncertain`。无法确认时先核对，不要补发。
 

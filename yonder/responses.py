@@ -789,6 +789,28 @@ class Evidence(Projection, total=False):
 
 
 
+class MentionPlace(Projection):
+    at: str  # Reference frame for the source, including its paragraph when addressable.
+    target: str
+    excerpt: NotRequired[str]
+    note_number: NotRequired[int]
+
+
+class MentionSource(Projection):
+    source: str
+    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'clause', 'promise', 'delivery', 'poll', 'vote']
+    author_id: ID
+    written_at: Time
+    title: NotRequired[str]
+    places: list[MentionPlace]
+
+
+class Mentions(PageInfo):
+    items: list[MentionSource]
+    scope: str
+    targets: list[str]
+
+
 class WorkLink(Projection, total=False):
     author_id: Required[ID]
     source_author_id: Required[ID]

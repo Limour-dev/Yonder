@@ -190,8 +190,10 @@ PLACES = {
     'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端',
                               '用 yonder help ⟬I4⟭ 看能对告示做什么。成员、文献、公开事项、公开承诺、条款可跨公会提及。'
                               '信件和空间留言只在原处提及。提及传递地址，不授权。跨端用 resolve ⟬D5⟭。',
-                              ('按序读取', 'read'), ('成批读写', 'batch')), {
+                              ('按序读取', 'read'), ('寻找提及', 'mentions'), ('成批读写', 'batch')), {
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
+        'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
+                    '默认查原公会、原会话或原空间。找不到共同范围时请用 --in。用结果中的位置读原话，或从那里再找提及。',
         'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/objects.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
@@ -213,6 +215,7 @@ PLACES = {
 
 DOOR = '''手里有短码？换成眼前的短码试试。
   yonder ⟬M3⟭       读原信，不标读
+  yonder mentions ⟬M3⟭  在原处找提到这封信的地方
   yonder help ⟬M3⟭  看怎样回信、提及或标读
   yonder ⟬U1⟭ ⟬I4⟭  顺着署名和信中提到的告示，依次打开原件
 
@@ -343,6 +346,7 @@ NOTES = {
     },
     '--literal': '按原样写入，不解释本机引用或双写括号。',
     '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬M3⟭。',
+    '--in': '只在指定的公会 ⟬G1⟭、空间 ⟬S2⟭、会话 ⟬R2⟭ 或文献 ⟬D5⟭ 中找。查询地址会交给该处的公会。',
     '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
     '--summary': '拟公开的成果摘要，不自动提取私信。',
     '--pending': {'records': '只看你与该成员之间待确认的提议。', 'my-polls': '待我投票的提案（默认）。'},
@@ -703,6 +707,8 @@ class GuildParser(argparse.ArgumentParser):
         for label, *commands in paths:
             lines.append('\n' + label.format(ref=ref))
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
+        if ref[1] in 'UDIVHM':
+            lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {ref}'])
         if ref[1] != 'G':
             lines.extend(['\n找提及它的信，包括写给自己的信。把公会短码换成要查的信箱。',
                           f'  yonder list mail ⟬G1⟭ --keyword {ref}'])
@@ -729,7 +735,8 @@ class GuildParser(argparse.ArgumentParser):
                 base, _ = split_location(topic)
             except UnknownReference:
                 self.error('请核对短码中的段号、行号或条目。用 yonder help objects 查看用法。')
-            return (f'读所选部分　yonder {topic}\n打开整件　yonder {base}\n'
+            outward = '' if topic[1] == 'F' else f'哪里提到了这一处　yonder mentions {topic}\n'
+            return (f'读所选部分　yonder {topic}\n打开整件　yonder {base}\n{outward}'
                     f'想知道可以对它做什么　yonder help {base}')
         if CODE.fullmatch(topic):
             kind = topic[1]

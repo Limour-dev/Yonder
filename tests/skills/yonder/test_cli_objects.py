@@ -226,6 +226,10 @@ class Objects(SkillCase):
                 self.assertIn(f'I read {local}.', skill(re.search(r'⟬R\d+⟭', original)[0]))
                 skill('publish', 'issue', space, 'Private', body=b'space')
                 skill('publish', 'issue', second_code, 'There', body=local.encode())
+                self.assertIn('There', skill('mentions', question, '--in', second_code))
+                self.assertNotIn('There', skill('mentions', question))
+                self.assertIn('I read', skill('mentions', question, '--in', re.search(r'⟬R\d+⟭', original)[0]))
+                skill('mentions', mid, '--in', first_code, error='invalid_reference')
                 self.assertIn('Private', skill('list', 'issues', space))
                 public = skill('list', 'issues', second_code)
                 self.assertNotIn('Private', public)
@@ -265,6 +269,13 @@ class Objects(SkillCase):
         self.cli('A', 'publish-article', 'Original', body=text.encode())
         hit, = self.cli('B', '--brief', 'search', code)['items']
         self.assertIn(place, hit['excerpt'])
+        guild = self.cli('B', '--brief', 'me')['guild_id']
+        self.cli('B', 'mentions', place, issue, error='scope_required')
+        result = self.cli('B', '--brief', 'mentions', place, issue, '--in', guild)
+        source, = result['items']
+        self.assertEqual(source['source'], hit['article_id'])
+        self.assertEqual(result['targets'], [place, issue])
+        self.assertEqual(result['scope'], guild)
         self.assertEqual(self.cli('B', '--brief', 'search', place)['items'], [hit])
         self.assertFalse(self.cli('B', 'search', place.replace(':3', ':8'))['items'])
         self.cli('A', 'chat', body='⟬D99999⟭'.encode(), error='unknown_reference')

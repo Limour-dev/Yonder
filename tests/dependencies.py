@@ -27,7 +27,7 @@ GROUPS = {
     'realtime': 'relay wait_sources',
     'commons': 'notices promises clauses pledges transitions',
     'economy': 'economy income fund',
-    'dashboard': 'dashboard',
+    'dashboard': 'dashboard mentions',
     'assembly': 'access delivery domains service validation projection contract commons_api responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
@@ -55,6 +55,8 @@ PORTS = {
     'waiting': {'wait_sources': 'interests'},
     'server': {'relay': 'Relays', 'transitions': 'expire_due', 'guest_library': 'guest_query'},
     'library': {'manuscripts': 'source_rows visible_sources require DERIVED VISIBLE'},
+    'mentions': {'rooms': 'membership message_room', 'spaces': 'current message_row MISSING',
+                 'manuscripts': 'VISIBLE', 'polls': 'VISIBLE', 'notices': 'audience'},
     'dashboard': {
         'notices': 'query',
         'promises': 'outstanding',
