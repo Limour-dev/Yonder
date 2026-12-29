@@ -8,6 +8,11 @@ from .store import Problem, uid
 from .transaction import Transaction
 
 
+def check_epoch(call):
+    if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(call.db, call.actor):
+        raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
+
+
 def defer(call, event, origin, digest):
     db, actor, data = call.db, call.actor, call.data
     own = data.get('member_id') == actor
@@ -50,7 +55,6 @@ def defer(call, event, origin, digest):
     free, = db.execute('PRAGMA live.freelist_count').fetchone()
     if (used - free) * size > db.mailbox_bytes:
         raise Problem(*mailbox.FULL)
-    db.commit()
     return result
 
 

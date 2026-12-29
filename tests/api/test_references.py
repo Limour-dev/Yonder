@@ -92,6 +92,28 @@ class References(GuildTest):
         for keyword in (third + third, '🏮' + eighth, eighth + third, third.replace(':3}', ':30}')):
             self.assertFalse(self.read(self.b, 'search', keyword=keyword)['items'])
 
+    def test_keyword_checks_follow_authentication_even_on_empty_pages(self):
+        for action in ('search', 'messages', 'people', 'drafts'):
+            with self.subTest(action=action):
+                self.reject('invalid_reference', self.a, action, dict(keyword=FOREIGN[:-1]), '')
+        self.reject('unauthorized', self.c, 'search', dict(keyword=FOREIGN[:-1]), '')
+
+    def test_conflicting_retry_precedes_new_body_checks(self):
+        article = dict(body='first', share_with_guild=True)
+        self.call(self.a, 'publish-article', article)
+        changed = dict(article, body=FOREIGN[:-1])
+        self.reject('idempotency_conflict', self.a, 'publish-article', changed)
+        self.reject('invalid_reference', self.a, 'publish-article', changed, 'new')
+
+    def test_signature_checks_precede_resolving_the_edition_or_work(self):
+        member = self.read(self.a, 'me')['member_id']
+        backing = dict(work_id=member, recipient_id=member, amount_g=1, duration_seconds=300, reviewer_ids=[member])
+        for action, terms in (('make-promise', {}), ('back-promise', backing)):
+            with self.subTest(action=action):
+                self.reject('invalid_reference', self.a, action, dict(terms, statement=FOREIGN[:-1]))
+                blank = dict(name='work', value=FOREIGN[:-1])
+                self.reject('invalid_reference', self.a, action, dict(terms, statement='review', fields=[blank]))
+
     def test_validate_expression_not_destination(self):
         for invalid in ('0', '03', '-1', '1-3', '9' * 5000, '1000000000000001', '４', ''):
             body = FOREIGN[:-1] + ':' + invalid + '}'

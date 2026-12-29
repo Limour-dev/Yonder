@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from . import mailbox, originals, references
+from . import mailbox, originals
 from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
@@ -34,7 +34,7 @@ class Call:
         return {'items': rows[:limit], 'next_before': more}
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, defer, upload):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, upload):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
@@ -47,60 +47,52 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         call = Call(db, actor, credential, registered, guild, now, action, data, key)
         access.authorize(call)
-        if '\0' in data.get('keyword', ''):
-            # Reject malformed frames even on an empty page. Never resolve a query target.
-            references.search_pattern(data['keyword'])
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if op.writing:
-            if upload is not None:
-                request_hash = originals.verified_digest(data, op.upload, upload)
-                data[op.upload] = upload.file
-            else:
-                request_hash = request_digest(data)
-            result = _record(call, origin, access, op.handler, request_hash, op.receipt_view, defer)
-        else:
-            projection = read(call)
-            if isinstance(projection, originals.Source):
-                return projection
-            result = origin | projection
-            if not op.transient:
-                project(db, result, now)
-    return result
+            return _record(call, origin, access, op, upload)
+        if op.check:
+            op.check(call)
+        projection = read(call)
+        if isinstance(projection, originals.Source):
+            return projection
+        result = origin | projection
+        if not op.transient:
+            project(db, result, now)
+        return result
 
 
-def _record(call, origin, access, write, request_hash, receipt_view, defer):
+def _present(call, op, receipt):
+    # Live, access-dependent fields never become part of the stored receipt.
+    if op.receipt_view:
+        op.receipt_view(call, receipt)
+    return project(call.db, receipt, receipt['at'])
+
+
+def _record(call, origin, access, op, upload):
     db, now = call.db, call.now
+    if upload is not None:
+        request_hash = originals.verified_digest(call.data, op.upload, upload)
+        call.data[op.upload] = upload.file
+    else:
+        request_hash = request_digest(call.data)
     scope = (call.actor, ACTION[call.action], call.key)
     prior = mailbox.receipt(db, scope)
     if prior:
         if prior['request_hash'] != request_hash:
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
         access.check_replay(call)
-        receipt = json.loads(prior['result'])
-        if receipt_view:
-            receipt_view(call, receipt)
-        return project(db, receipt, receipt['at'])
+        return _present(call, op, json.loads(prior['result']))
 
     access.check_write(call)
-    if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(db, call.actor):
-        raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
+    if op.check:
+        op.check(call)
     event = uid(db)
-    if call.action == 'send' and (queued := defer(call, event, origin, request_hash)):
-        return queued
-    if call.action not in ('send', 'send-space') and 'body' in call.data:
-        references.check(call, call.data['body'])
-    for field in ('statement', 'template'):
-        if field in call.data:
-            references.check(call, call.data[field])
-    for blank in call.data.get('fields', ()):
-        references.check(call, blank['value'])
-    obj, receipt = write(call, event)
-    result = origin | receipt | {'event_id': event, 'at': now}
-    mailbox.record(db, event, scope, request_hash, encode(result).decode(), now, call.credential, obj)
-    # Live, access-dependent display fields never become part of the durable receipt.
-    if receipt_view:
-        receipt_view(call, result)
-    project(db, result, now)
+    result = op.defer(call, event, origin, request_hash) if op.defer else None
+    if result is None:
+        obj, receipt = op.handler(call, event)
+        result = origin | receipt | {'event_id': event, 'at': now}
+        mailbox.record(db, event, scope, request_hash, encode(result).decode(), now, call.credential, obj)
+        result = _present(call, op, result)
     db.commit()
     return result

@@ -9,6 +9,7 @@ from .store import FORBIDDEN, Problem, transfer, uid
 
 def reserve(call, event):
     db, data, actor = call.db, call.data, call.actor
+    promises.check_signature(call)
     work = promises.visible(call, data['work_id'])
     if work['space_id'] or work['action'] != ACTION['make-promise'] or work['closing'] == ACTION['withdraw-promise']:
         raise Problem(*CHANGED)

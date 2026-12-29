@@ -116,6 +116,12 @@ def page(call, where, args):
     return result
 
 
+def check_signature(call):
+    references.check(call, call.data['statement'])
+    for blank in call.data.get('fields', ()):
+        references.check(call, blank['value'])
+
+
 def sign(call, event, subject=None):
     data, db = call.data, call.db
     revision = clauses.signed_revision(db, data)
@@ -137,6 +143,7 @@ def sign(call, event, subject=None):
 def mutate(call, event):
     db, actor, action, data = call.db, call.actor, call.action, call.data
     if action == 'make-promise':
+        check_signature(call)
         return sign(call, event, data.get('subject_promise_id'))
     ref = data['promise_id']
     row = visible(call, ref)

@@ -84,6 +84,7 @@ def query(call):
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
     if 'template' in data:
+        references.check(call, data['template'])
         data['template'] = originals.compact(db, event, data['template'])
     names = BLANK.findall(data.get('template', ''))
     if len(names) != len(set(names)):

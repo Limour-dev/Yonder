@@ -4,6 +4,7 @@ NUL was never a text character. Only NUL introduces a frame; braces and U+FFFC i
 text are always literal. The canonical wire bytes, not an address rowid, are signed.
 """
 import re
+from functools import wraps
 from itertools import islice
 import json
 from pathlib import Path
@@ -136,6 +137,22 @@ PUBLIC = {
     'Q': '''SELECT 1 FROM questions WHERE question_id=target.value
             UNION ALL SELECT 1 FROM question_aliases WHERE alias_id=target.value''',
 }
+
+
+def with_body(write):
+    """Ordinary prose uses guild-wide references. Letters check their own audience."""
+    @wraps(write)
+    def checked(call, event):
+        if 'body' in call.data:  # A vote need not give a reason.
+            check(call, call.data['body'])
+        return write(call, event)
+    return checked
+
+
+def check_keyword(call):
+    # Reject malformed frames even on an empty page. Never resolve a query target.
+    if '\0' in (keyword := call.data.get('keyword', '')):
+        search_pattern(keyword)
 
 
 def check(call, body, room=None, *, space=None):

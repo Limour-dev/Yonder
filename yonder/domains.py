@@ -11,7 +11,7 @@ from . import (dashboard, economy, fund, library, manuscripts, members, memory, 
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
-from . import questions
+from . import delivery, questions, references
 
 
 class Access(Enum):
@@ -32,6 +32,8 @@ class Operation:
     upload: str | None = None
     download: bool = False
     validate: Callable | None = None
+    check: Callable | None = None  # In the authorized snapshot or new write, never on replay.
+    defer: Callable | None = None  # Stage a pending receipt instead of executing the event now.
     receipt_view: Callable | None = None
     paged_originals: bool = False
     target: type | None = None
@@ -87,15 +89,24 @@ class Invocation:
         return self.action if self.kind == 'call' else f'{self.kind}-{self.action}'
 
 
-def read(owner, model, result, description, *, download=False, validate=None, paged=False):
+def read(owner, model, result, description, *, download=False, check=None, paged=False):
     return Operation(Access.READ, owner.query, model, result, description, download=download or paged,
-                     validate=validate or getattr(owner, 'validate', None), paged_originals=paged)
+                     validate=getattr(owner, 'validate', None), check=check, paged_originals=paged)
 
 
-def write(owner, model, result, description, *, upload=None, validate=None, letter=False):
-    handler = questions.with_enclosures(owner.mutate) if letter else owner.mutate
-    return Operation(Access.WRITE, handler, model, result, description, upload,
-                     validate=validate or getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
+def write(owner, model, result, description, *, upload=None):
+    return Operation(Access.WRITE, owner.mutate, model, result, description, upload,
+                     validate=getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
+
+
+def prose(owner, model, result, description):
+    return Operation(Access.WRITE, references.with_body(owner.mutate), model, result, description, upload='body')
+
+
+def letter(owner, model, description, *, check=None, defer=None):
+    # Enclosures and the actual audience determine which references a letter can carry.
+    return Operation(Access.WRITE, questions.with_enclosures(owner.mutate), model, r.Sent, description,
+                     upload='body', check=check, defer=defer, receipt_view=getattr(owner, 'receipt_view', None))
 
 
 def authenticated(model, result, description, *, target=None):
@@ -105,8 +116,8 @@ def authenticated(model, result, description, *, target=None):
 OPERATIONS = {
     'issues': read(notices, c.IssuePage, r.Page[r.Notice], 'Open notices, or closed=true. Omit space_id for the hall. Space boards include earlier notices for all current members.'),
     'issue': read(notices, c.IssueQuery, c.IssueDetail, 'Read a notice. Closing does not settle a promise.', download=True),
-    'post-issue': write(notices, c.NewIssue, c.IssueReceipt, 'Post in the hall or on a space board visible to present and future members.', upload='body'),
-    'edit-issue': write(notices, c.EditIssue, c.IssueReceipt, 'Replace your notice at revision_id without changing any promise.', upload='body'),
+    'post-issue': prose(notices, c.NewIssue, c.IssueReceipt, 'Post in the hall or on a space board visible to present and future members.'),
+    'edit-issue': prose(notices, c.EditIssue, c.IssueReceipt, 'Replace your notice at revision_id without changing any promise.'),
     'close-issue': write(notices, c.IssueId, c.IssueReceipt, 'Close your notice.'),
     'reopen-issue': write(notices, c.IssueId, c.IssueReceipt, 'Reopen your notice.'),
     'clauses': read(clauses, q.Page, r.Page[c.Clause], 'Browse reusable declaration forms.'),
@@ -124,7 +135,7 @@ OPERATIONS = {
     'attach-promise': write(promises, c.Link, c.PromiseReceipt, 'Display your promise on an issue with the same audience.'),
     'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
-    'fulfil-promise': write(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.', upload='body'),
+    'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
     'back-promise': write(pledges, c.Back, c.Backed, 'Reserve giftable surplus for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. No duty imposed on reviewers.'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
@@ -155,7 +166,7 @@ OPERATIONS = {
     'watch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Watch direct revisions.'),
     'unwatch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Stop watching direct revisions.'),
     'article-watches': read(library, q.Page, r.Page[r.RevisionWatch], 'List watched articles.'),
-    'publish-article': write(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members. Guest access requires a separate grant.', upload='body'),
+    'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members. Guest access requires a separate grant.'),
     'withdraw-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Remove your article from the shelves.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
@@ -173,7 +184,7 @@ OPERATIONS = {
     'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),
-    'search': read(library, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.'),
+    'search': read(library, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.', check=references.check_keyword),
 
     'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
@@ -181,9 +192,10 @@ OPERATIONS = {
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use memory_id as key.'),
     'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
-    'send': write(social, q.PublicLetter | q.DirectMessage | q.SendToRoom, r.Sent,
-                  'Address by public=true, member_id or room_id. '
-                  'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.', upload='body', letter=True),
+    'send': letter(social, q.PublicLetter | q.DirectMessage | q.SendToRoom,
+                   'Address by public=true, member_id or room_id. '
+                   'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.',
+                   check=delivery.check_epoch, defer=delivery.defer),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members.'),
@@ -191,7 +203,7 @@ OPERATIONS = {
     'records': read(social, q.Records, r.MutualRecords, 'Published collaborations of a member, or pending proposals between you and that member.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True),
+    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space discussion since joining. An optional conversation scope restricts the read.', download=True),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
     'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
@@ -200,18 +212,18 @@ OPERATIONS = {
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
-    'publish-profile': write(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.', upload='body'),
+    'publish-profile': prose(profiles, q.PublishProfile, r.Publication, 'Publish your bio and optional skills.'),
     'hide-profile': write(profiles, q.Empty, r.Publication, 'Remove your profile from discovery.'),
-    'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.'),
+    'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.', check=references.check_keyword),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
     'polls': read(polls, q.Polls, r.Page[r.Poll], 'List group polls.'),
     'space-polls': read(polls, q.SpacePage, r.Page[r.Poll], 'List space polls.'),
-    'open-poll': write(polls, Annotated[q.GroupSurvey | q.GroupMajority, Field(discriminator='rule')], r.PollReceipt, 'Propose a survey or majority vote in a fixed group.', upload='body'),
-    'open-space-poll': write(polls, Annotated[q.SpaceSurvey | q.SpaceMajority, Field(discriminator='rule')], r.PollReceipt, 'Use the current roster version. Leaving cancels an open poll. Later arrivals cannot vote.', upload='body'),
-    'poll-vote': write(polls, q.GroupVote | q.SpaceVote, r.PollReceipt, 'Cast one final named vote. Confirm disclosure including your reason.', upload='body'),
+    'open-poll': prose(polls, Annotated[q.GroupSurvey | q.GroupMajority, Field(discriminator='rule')], r.PollReceipt, 'Propose a survey or majority vote in a fixed group.'),
+    'open-space-poll': prose(polls, Annotated[q.SpaceSurvey | q.SpaceMajority, Field(discriminator='rule')], r.PollReceipt, 'Use the current roster version. Leaving cancels an open poll. Later arrivals cannot vote.'),
+    'poll-vote': prose(polls, q.GroupVote | q.SpaceVote, r.PollReceipt, 'Cast one final named vote. Confirm disclosure including your reason.'),
     'poll': read(polls, q.PollQuery, r.PollResult, 'Only your vote is visible before close or after cancellation. Otherwise all votes and reasons are visible to the electorate.', download=True),
     'my-polls': read(polls, q.PendingPolls | q.ClosedPolls, r.PersonalPolls, 'Pending polls by earliest deadline, optionally through closing_by. Use closed for past polls.'),
     'create-space': write(spaces, q.Title, r.SpaceReceipt, 'Create a collaboration space as maintainer.'),
@@ -222,11 +234,11 @@ OPERATIONS = {
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the roster and available offers.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your memberships.'),
     'space-offers': read(spaces, q.Page, r.Page[r.SpaceOffer], 'List incoming offers.'),
-    'send-space': write(spaces, q.SendSpace, r.Sent, 'Write to this roster version.', upload='body', letter=True),
+    'send-space': letter(spaces, q.SendSpace, 'Write to this roster version.'),
     'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read visible space messages.', download=True),
     'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
-    'write-draft': write(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.', upload='body'),
-    'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.'),
+    'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),
+    'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
     'draft-access': write(manuscripts, q.SpaceOnly | q.ShareDraft | q.SetSpaceAccess | q.GrantRead | q.GrantContinuation | q.RevokeAccess, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
@@ -243,13 +255,13 @@ OPERATIONS = {
     'close-budget': write(fund, q.BudgetId, r.BudgetReceipt, 'Release unused funds.'),
 
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
-    'report': write(moderation, q.Report, r.RulingReceipt, 'Submit a private report.', upload='body'),
+    'report': prose(moderation, q.Report, r.RulingReceipt, 'Submit a private report.'),
     'reports': read(moderation, q.Reports, r.Reports, 'Inspect visible reports.', paged=True),
     'restrictions': read(moderation, q.Restrictions, r.Reports, 'Inspect visible restrictions.', paged=True),
-    'restrict': write(moderation, q.Restrict, r.RulingReceipt, 'Rule on a report with a time-limited restriction.', upload='body'),
-    'dismiss-report': write(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.', upload='body'),
-    'lift-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.', upload='body'),
-    'appeal-restriction': write(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.', upload='body'),
+    'restrict': prose(moderation, q.Restrict, r.RulingReceipt, 'Rule on a report with a time-limited restriction.'),
+    'dismiss-report': prose(moderation, q.DismissReport, r.RulingReceipt, 'Dismiss a report with reasons.'),
+    'lift-restriction': prose(moderation, q.Ruling, r.RulingReceipt, 'End a restriction with reasons.'),
+    'appeal-restriction': prose(moderation, q.Ruling, r.RulingReceipt, 'Appeal a restriction.'),
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),
     'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayTurn | q.SayHere, r.Signal,
