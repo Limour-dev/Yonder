@@ -22,7 +22,7 @@ TRAILS = {
 
 def distant(address, suffix):
     """A type is enough to explain a doorway, even without a local membership."""
-    focus = Focus(intern(address), suffix)
+    focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
     paths = [dict(title='整件', ref=focus.whole)] if suffix else []
     uses = [COMMANDS[op].title for op in TRAILS.get(address.kind, ())]
     hint = '本机没有原公会的身份。这里只说明类型，不核对原件或权限。'
@@ -75,10 +75,7 @@ def describe_question(reader, address, result):
 def nearby(reader, address, suffix):
     if address[:2] != reader.origin:
         raise brief.WrongOrigin
-    focus = Focus(intern(address), suffix)
-    if suffix and address.kind in 'KQ':
-        name = AddressBook().names(address).get(suffix[1:], suffix[1:])
-        focus = Focus(focus.whole, ':' + name)
+    focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
     kind, key = address.kind, address.object_id
     paths = []
     result = dict(subject=focus.ref, paths=paths)
@@ -106,8 +103,8 @@ def nearby(reader, address, suffix):
     if kind == 'K':
         relation = known(reader.notes, key)
         if relation.roles:
-            aliases = AddressBook().names(address)
-            result.update(title=relation.title, columns=[f'{aliases.get(n, n)}:{t}' for n, t in relation.roles.items()])
+            names = AddressBook().names(address)
+            result.update(title=relation.title, columns=[f'{names.label(n)}:{t}' for n, t in relation.roles.items()])
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if relation is EFFECTS:

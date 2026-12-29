@@ -317,7 +317,7 @@ def route(roll, data):
     ref = expr.get('ref') or (refs[0] if len(refs) == 1 else None)
     if not ref or not ref.startswith(('⟬X', '⟬U', '⟬G', '⟬D', '⟬C')) or expr.get('pairs'):
         return
-    base, suffix = text_refs.split_location(ref)
+    base, suffix = text_refs.parse_location(ref)
     addr = AddressBook().lookup([base])[base]
     return invitation(roll, addr, base=base, suffix=suffix, mode=expr.get('mode', ''))
 

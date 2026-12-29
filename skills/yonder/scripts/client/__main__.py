@@ -12,7 +12,7 @@ import sys
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, reading, relation, text_refs
-from .addresses import address_scope, located
+from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
 from .encounter import Encounter
@@ -180,7 +180,7 @@ def prepare_expression(expr, data, visits):
         return
     if expr['pairs'] or expr.get('place'):
         address = relation.bind(reader.notes, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
-        data['refs'] = [located(cli_forms.intern(address), suffix[1:])]
+    data['refs'] = [reading.Original(address, suffix)]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
@@ -196,7 +196,7 @@ def expand_fields(action, data, target):
     for link in data.get('relations', ()):
         target.expand(link, action)
     if drafts := data.pop('draft_sources', None):
-        refs = [text_refs.split_location(code) for code in drafts]
+        refs = [text_refs.parse_location(code) for code in drafts]
         ids = dict(draft_ids=[base for base, _ in refs])
         target.expand(ids)
         field = 'citations' if action == 'write-draft' else 'draft_sources'
@@ -225,9 +225,8 @@ def address_request(action, data):
     target = brief.Target()
     if action == 'mentions':
         cli_refs.mentions(target, data)
-    if action == 'ask':
-        sql = data.pop('sql') if 'sql' in data else read_input(sys.stdin.buffer).decode()
-        data['sql'] = text_refs.expand_sql(sql.strip())
+    if action == 'ask' and 'sql' not in data:
+        data['sql'] = text_refs.expand_sql(read_input(sys.stdin.buffer).decode().strip())
     if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
         cli_refs.relations(target, action, data)
         if 'sql' in data:
@@ -305,7 +304,7 @@ def execute(data, output, roll, first_reply):
         data = outgoing.to.fields()
     else:
         if action == 'name':
-            subject = brief.Address.parse(brief.resolve([data['object_id']])['refs'][0])
+            subject = brief.AddressBook().lookup([data['object_id']])[data['object_id']]
             if subject.kind not in 'KQ':
                 raise brief.WrongType
         select = desk.locate(action, data, structured=output.structured)

@@ -31,7 +31,7 @@ def locate(action, data, *, structured=False):
         return
     field = 'message_id' if action == 'space-message' else action + '_id'
     if field in data:
-        data[field], suffix = text_refs.split_location(data[field])
+        data[field], suffix = text_refs.parse_location(data[field])
         return selection(data, suffix, index=action == 'message' and structured)
 
 

@@ -88,6 +88,9 @@ class Business(SkillCase):
         self.assertEqual(proof['filters']['bindings'], [dict(name='Paper', value=doc)])
         self.assertEqual(read(role)['items'][0]['value'], proof['items'][0]['bindings'][0]['value'])
         self.assertIn('Writer=', self.view(author))
+        # Writer belongs to the answer, not to the relation from which it was made.
+        self.assertEqual(read(published[:-1] + ':By⟭', 'Work=' + doc)['projection'], role)
+        self.view(published[:-1] + ':Writer⟭', 'Work=' + doc, failed=True)
         self.assertIn('依据关系　' + published, self.view(author, '--evidence'))
         self.assertIn(doc, self.view(published, '作者=' + published[:-1] + ':作者⟭'))
 
@@ -174,6 +177,23 @@ class Business(SkillCase):
         self.view(gift, '金额=1', '确认=付款', failed=True)
         self.assertIn('confirmation_required', self.view(gift, '金额=1', '!', failed=True))
         self.view('send', guild, '--public', body=gift.encode(), failed=True)
+
+    def test_a_prepared_claim_does_not_reverse_when_names_change(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        k = read('define', 'relation', self.guild_code, '路线', '--role', '起点:text', '--role', '终点:text')['relation_id']
+        form = next(p['ref'] for p in read(k, mode=('?',))['paths'] if p['title'] == '发表声明')
+        self.view('name', k, '起点=Start', '终点=End')
+        prepared = read(form, "填写=Start='End'\nEnd='a=b'")['command_id']
+        self.view('name', k, '起点=End', '终点=Start')
+        fields = {r['name']: r['value'] for r in read(prepared)['roles']}
+        self.assertEqual(fields['填写'], "End='End'\nStart='a=b'")
+        self.view(prepared, '!', failed=True)
+        self.view(prepared, '确认=公开', '!')
+        self.view('name', k)
+        row, = read(k)['items']
+        self.assertEqual({v['name']: v['value'] for v in row['bindings']}, {'起点': "'End'", '终点': "'a=b'"})
 
     def test_relations_from_a_book_and_back(self):
         guild = self.guild_code

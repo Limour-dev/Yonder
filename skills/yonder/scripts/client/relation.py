@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 
 from . import brief, cli_refs, question, text_refs
-from .addresses import Address, AddressBook, WrongOrigin
+from .addresses import Address, WrongOrigin
 from .cli_request import InvalidRequest
 from .common import hex_id
 
@@ -82,7 +82,7 @@ def bound_address(origin, value, kind):
 
 def bind(notes, address, pairs, place=None, page_size=5):
     """Interpret the resident's labels and scope once, before composing the question."""
-    data = dict(relation_id=AddressBook().intern([address])[address], pairs=pairs)
+    data = dict(relation_id=address, pairs=pairs)
     if place:
         data['place'] = place
     target = brief.Target()

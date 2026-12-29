@@ -7,6 +7,7 @@ from .addresses import Address, WrongOrigin
 from .cli_forms import INVALID, CommandForm, fill, intern
 from .text_refs import local
 from .cli_request import InvalidRequest
+from .relation import bound_address
 
 ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
@@ -73,10 +74,17 @@ class Delegation:
 
 def _member_request(form):
     # No part of the submitted text is reparsed as command line syntax.
+    # The reader may have renamed a role since filling this form. Keep the original wording.
     operation = form.operation
     request = dict(action=operation, key=None)
     for name, value in form.fixed.items():
         kind, field = form.definition.roles[name]
+        if field == 'sql':
+            request[field] = value.strip()
+            continue
+        if field == 'relation_id':
+            request[field] = bound_address(form.origin, value, 'K').stable
+            continue
         value = int(value) if kind == 'number' else local(value)
         if field == 'target':
             field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]

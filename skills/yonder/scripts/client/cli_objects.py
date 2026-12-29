@@ -56,12 +56,14 @@ def parse(raw):
 
 
 def original(visits, ref, output, **options):
-    item = Original.resolve(ref)
+    item = ref if isinstance(ref, Original) else Original.resolve(ref)
+    if options.get('all_pages') and item.address.kind not in 'KQ':
+        raise InvalidRequest('invalid_reference', '请用问题或角色短码加 --all 查看全部结果。')
     try:
         status, result = item.read(visits, output, **options)
     except guilds.MissingMembership:
         hint = '本机没有原件所属公会的身份。'
-        if ref.startswith('⟬') and item.address.kind in text_refs.CROSS_GUILD:
+        if isinstance(ref, str) and ref.startswith('⟬') and item.address.kind in text_refs.CROSS_GUILD:
             hint += (f'仍可在信的正文里提及 {ref}，传递的是原件地址，不是阅读权限。'
                      f'要在别处找提及，用 yonder mentions {ref} --in ⟬G1⟭，换成愿意向其透露地址的公会。')
         return 400, dict(error='wrong_reference_origin', hint=hint), None
@@ -96,8 +98,6 @@ def run(visits, owner, action, data, output, stdin):
     all_pages = data.get('all_pages', False)
     if (resume or all_pages) and len(items) != 1:
         return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
-    if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:', '⟬K', 'K:')):
-        return 400, dict(error='invalid_reference', hint='请用问题或角色短码加 --all 查看全部结果。')
     status, result = execute(visits, owner, items, output, resume=resume,
                              all_pages=all_pages, limit=data.get('question_limit'))
     if view in ('scene', 'brief') and status in (200, 207):
@@ -109,7 +109,8 @@ def run(visits, owner, action, data, output, stdin):
             refs = brief.References(brief.origin_of(original))
             entry['result'] = refs.render(name, original, business=view == 'scene')
             if view == 'scene' and (name in PAGED or 'question_id' in original) and original.get('next_before'):
-                entry['result']['continue_ref'] = items[entry['index']]['ref']
+                if not isinstance(ref := items[entry['index']]['ref'], Original):
+                    entry['result']['continue_ref'] = ref
     if action == 'batch':
         for entry in result.get('items', ()):
             if entry['action'] in ('chat', 'dm'):

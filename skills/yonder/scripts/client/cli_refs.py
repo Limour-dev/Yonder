@@ -2,19 +2,29 @@
 import argparse
 
 from . import text_refs
-from .addresses import Address, AddressBook, CODE, STABLE, split_location
+from .addresses import Address, AddressBook, CODE, STABLE, WrongOrigin, WrongType, parse_location
 from .brief import kind_of
 from .cli_request import InvalidRequest
+from .common import hex_id
+
+
+def binding_source(book, ref):
+    """Local expressions use the subject's vocabulary. Stable references carry original roles."""
+    if isinstance(ref, str):
+        if ref.startswith('⟬'):
+            ref = book.lookup([ref])[ref]
+        elif ':' in ref:
+            return Address.parse(ref), None
+        else:
+            return None, None  # The plain CLI also accepts an untyped guild ID.
+    return ref, book.names(ref)
 
 
 def relations(target, action, data):
-    def address(value):
-        base, suffix = split_location(value)
-        obj = AddressBook().lookup([base])[base] if base.startswith('⟬') else Address.parse(base)
-        return obj, suffix
+    book = AddressBook()
 
     def frame(value):
-        obj, suffix = address(value)
+        obj, suffix = book.resolve(value)
         if obj.kind in 'MFL' and (action == 'relate' or target.origin != obj[:2]):
             raise InvalidRequest('invalid_reference', '请在原公会查找；独立声明对全会公开，不可写入信件、手稿或提案地址。')
         if action == 'find' and obj[:2] != target.origin and 'scope' not in data:
@@ -32,7 +42,7 @@ def relations(target, action, data):
             data['roles'].append(dict(name=name, kind=kind))
         return
     if place := data.pop('place', None):
-        obj, suffix = address(place)
+        obj, suffix = book.resolve(place)
         if obj.kind not in 'GSRD' or suffix:
             raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
         target.origin = obj[:2]
@@ -49,32 +59,34 @@ def relations(target, action, data):
         return
     if action == 'relations':
         if focus := data.pop('focus', None):
-            obj, _ = address(focus)
+            obj, _ = book.resolve(focus)
             target.origin = target.origin or obj[:2]
             if obj.kind != 'G':
                 data['focus'] = frame(focus)
             elif place:
                 raise InvalidRequest('invalid_scope', '浏览公会关系无需 --in。')
         return
-    relation = data['relation_id']
-    labels = {}
-    if relation.startswith('⟬'):
-        obj, _ = address(relation)
-        labels = {label: role for role, label in AddressBook().names(obj).items()}
-    if relation.startswith('⟬') or ':' in relation:
-        if action == 'find' and (relation.startswith('⟬Q') or relation.startswith('Q:')):
-            obj, suffix = address(relation)
-            if suffix or target.origin not in (None, obj[:2]) or place:
+    subject, names = binding_source(book, data['relation_id'])
+    if subject:
+        if target.origin not in (None, subject[:2]):
+            raise WrongOrigin
+        target.origin = subject[:2]
+        if subject.kind == 'K':
+            data['relation_id'] = hex_id(subject.object_id)
+        elif subject.kind == 'Q' and action == 'find':
+            if place:
                 raise InvalidRequest('invalid_scope', '用整个问题继续找；问题沿用原来的范围。')
-            target.origin = obj[:2]
-            data['sql'] = 'SELECT * FROM ' + frame(data.pop('relation_id'))
-        target.expand(data, action)  # Check the definition's origin before disclosing any role value.
+            del data['relation_id']
+            data['sql'] = 'SELECT * FROM ' + subject.frame()
+        else:
+            raise WrongType
     data['bindings'] = []
     for pair in data.pop('pairs'):
         name, _, code = pair.partition('=')
         if not name or not code:
             raise InvalidRequest('invalid_fields', '用 角色=短码 填写，留空的角色不用写。')
-        name = labels.get(name, name)
+        if names:
+            name = names.role(name)
         literal = code.startswith(("'", "TIMESTAMP '", '+', '-')) or code[0].isdigit()
         data['bindings'].append(dict(name=name, value=code if literal else frame(code)))
     if 'evidence' in data:
@@ -83,17 +95,15 @@ def relations(target, action, data):
 
 def mentions(target, data):
     """Only the search location chooses a credential. Never route via an attachment."""
-    refs = [split_location(value) for value in data.pop('refs')]
+    refs = [parse_location(value) for value in data.pop('refs')]
     scopes = data.pop('within', [])
     if len(scopes) > 1:
         raise InvalidRequest('scope_required', '每次只选一个 --in 范围。')
-    if scopes and split_location(scopes[0])[1]:
+    if scopes and parse_location(scopes[0])[1]:
         raise InvalidRequest('invalid_scope', '--in 后请用整件短码。要找某一段的提及，把它放在 mentions 后。')
-    codes = {base for base, _ in refs} | set(scopes)
-    book = AddressBook().lookup({c for c in codes if c.startswith('⟬')})
-    addresses = {c: book[c] if c in book else Address.parse(c) for c in codes}
+    targets = AddressBook().resolve_many(refs + [(code, '') for code in scopes])
     if scopes:
-        scope = addresses[scopes[0]]
+        scope, _ = targets.pop()
         target.origin = scope[:2]
         fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
         if scope.kind == 'G':
@@ -103,13 +113,12 @@ def mentions(target, data):
         else:
             raise InvalidRequest('invalid_scope', '--in 后请指定公会、空间、会话或整篇文献。')
     else:
-        origins = {a[:2] for a in addresses.values()}
+        origins = {a[:2] for a, _ in targets}
         if len(origins) != 1:
             raise InvalidRequest('scope_required', '目标来自不同公会。请用 --in 指定在哪里找。')
         target.origin = origins.pop()
     data['targets'] = []
-    for base, suffix in refs:
-        address = addresses[base]
+    for address, suffix in targets:
         if address.kind not in text_refs.CROSS_GUILD + 'M':
             raise InvalidRequest('invalid_reference', '只查正文能提及的对象。自寄信中的提及用 list mail ⟬G1⟭ --keyword 短码。')
         if address.kind == 'M' and address[:2] != target.origin:

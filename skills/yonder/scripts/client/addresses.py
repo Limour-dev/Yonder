@@ -9,6 +9,7 @@ import secrets
 import sqlite3
 import stat
 from tempfile import TemporaryDirectory
+from types import MappingProxyType
 from typing import NamedTuple
 
 from .common import ID, hex_id, valid_id
@@ -85,12 +86,17 @@ def parse_location(value):
     return base, ':' + location
 
 
-def split_location(value):
-    base, suffix = parse_location(value)
-    if suffix and base.startswith(('⟬K', '⟬Q')):
-        book = AddressBook()
-        suffix = ':' + book.role(book.lookup([base])[base], suffix[1:])
-    return base, suffix
+class Vocabulary:
+    """Two directions for a single K or Q. Original roles always name themselves."""
+    def __init__(self, labels):
+        self.labels = MappingProxyType(labels)
+        self.roles = MappingProxyType({label: role for role, label in labels.items()})
+
+    def label(self, role):
+        return self.labels.get(role, role)
+
+    def role(self, label):
+        return self.roles.get(label, label)
 
 
 def origin_of(reply):
@@ -287,14 +293,33 @@ class AddressBook:
             result = {}
             if db.execute("SELECT 1 FROM sqlite_schema WHERE name='vocabulary'").fetchone():
                 result = dict(db.execute('SELECT role,label FROM vocabulary WHERE address=?', (address.stable,)))
+        vocabulary = Vocabulary(result)
         if cache is not None:
-            cache[address] = result
-        return result
+            cache[address] = vocabulary
+        return vocabulary
 
-    def role(self, address, label):
-        if address.kind not in 'KQ':
-            return label
-        return next((k for k, v in self.names(address).items() if v == label), label)
+    def resolve_many(self, locations, *, local_only=False):
+        """Only a short code uses this home's vocabulary. Stable roles travel as written."""
+        codes = {base for base, _ in locations if local_only or base.startswith('⟬')}
+        addresses = self.lookup(codes)
+        resolved = []
+        for base, suffix in locations:
+            if base not in addresses:
+                resolved.append((Address.parse(base), suffix))
+                continue
+            address = addresses[base]
+            if suffix and address.kind in 'KQ':
+                suffix = ':' + self.names(address).role(suffix[1:])
+            resolved.append((address, suffix))
+        return resolved
+
+    def resolve(self, ref):
+        return self.resolve_many([parse_location(ref)])[0]
+
+    def display_suffix(self, address, suffix):
+        if suffix and address.kind in 'KQ':
+            return ':' + self.names(address).label(suffix[1:])
+        return suffix
 
     def lookup(self, codes):
         numbers = {}

@@ -34,10 +34,9 @@ def reference(value):
 
 
 def resolve(codes):
-    refs = [text_refs.split_location(c) for c in codes]
-    addresses = AddressBook().lookup({base for base, _ in refs})
-    return {'ids': [hex_id(addresses[c].object_id) for c, _ in refs],
-            'refs': [addresses[c].stable + suffix for c, suffix in refs]}
+    refs = AddressBook().resolve_many([text_refs.parse_location(c) for c in codes], local_only=True)
+    return {'ids': [hex_id(address.object_id) for address, _ in refs],
+            'refs': [address.stable + suffix for address, suffix in refs]}
 
 
 class Target:
@@ -51,7 +50,7 @@ class Target:
         for _, arg in fields:
             for value in arg if isinstance(arg, list) else [arg]:
                 if isinstance(value, str):
-                    if text_refs.split_location(value)[1]:
+                    if text_refs.parse_location(value)[1]:
                         raise InvalidRequest('invalid_reference', '这个操作需要整件对象，不能用段落代替。')
                     if value.startswith('⟬'):
                         codes.add(value)
@@ -174,13 +173,14 @@ def name_roles(book, page):
     """A K names its definition. A Q names its answers, including their conditions."""
     def rename(fields, names):
         for field in fields:
-            field['name'] = names.get(field['name'], field['name'])
+            field['name'] = names.label(field['name'])
 
     relation = page.get('relation', page)
     if isinstance(source := relation.get('relation_id'), Address):
         rename(relation.get('roles', ()), book.names(source))
-    if not isinstance(question := page.get('question_id'), Address) or not (names := book.names(question)):
+    if not isinstance(question := page.get('question_id'), Address):
         return
+    names = book.names(question)
     rename(page.get('columns', ()), names)
     rename(page.get('conditions', ()), names)
     rename(page.get('filters', {}).get('bindings', ()), names)

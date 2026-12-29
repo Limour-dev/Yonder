@@ -153,13 +153,17 @@ class CommandForm(Original):
         for name, raw in fields:
             if name not in roles or name in values:
                 raise InvalidRequest(*INVALID)
-            kind = roles[name][0]
-            if kind == 'text':
+            kind, field = roles[name]
+            if field == 'sql':
+                values[name] = text_refs.expand_sql(raw)
+            elif kind == 'text':
                 values[name] = text_refs.expand(raw)
             elif kind in ('number', 'vote'):
                 values[name] = raw
             else:
                 values[name] = AddressBook().lookup([raw])[raw].frame()
+        if self.operation == 'relate' and '填写' in values and '填写' not in self.fixed:
+            values['填写'] = statement(self.origin, values, local=False)
         return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
     def enclosed_questions(self):
@@ -274,10 +278,31 @@ def fill(form, pairs):
     return form.filled(fields)
 
 
+def statement(origin, values, *, local):
+    """Only headings belong to the relation. Keep every value and line ending intact."""
+    text = values['填写']
+    if '关系' not in values:
+        return text
+    names = AddressBook().names(bound_address(origin, values['关系'], 'K'))
+    translate = names.label if local else names.role
+
+    def line(text):
+        key, sep, rest = text.partition('=')
+        return translate(key) + sep + rest
+
+    return ''.join(map(line, text.splitlines(keepends=True)))
+
+
 def preview(form):
     cmd = form.definition
-    roles = [dict(name=name, kind=kind, value=text_refs.local(form.fixed[name]) if name in form.fixed else None)
-             for name, (kind, _) in cmd.roles.items()]
+    roles = []
+    for name, (kind, field) in cmd.roles.items():
+        value = form.fixed.get(name)
+        if value is not None:
+            if field == 'pairs':
+                value = statement(form.origin, form.fixed, local=True)
+            value = text_refs.local(value, sql=field == 'sql')
+        roles.append(dict(name=name, kind=kind, value=value))
     return dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
 
 

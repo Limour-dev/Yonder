@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import future
 from skills.yonder.scripts.client import cli_forms, decisions, enclosures, question
-from skills.yonder.scripts.client.addresses import Address, WrongOrigin, address_scope
+from skills.yonder.scripts.client.addresses import Address, AddressBook, WrongOrigin, address_scope
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 
 
@@ -20,6 +20,26 @@ class CommandForms(unittest.TestCase):
         self.reader.owner = '0000000000000003'
         self.reader.notes.store = Mock()
         self.peer = Address(1, 2, 'U', 4)
+
+    def test_a_question_keeps_its_subject_when_a_reader_reuses_a_name(self):
+        k = Address(1, 2, 'K', 1)
+        code = cli_forms.intern(k)
+        book = AddressBook()
+        book.names(k, adopt={'文献': 'Work'})
+        form = cli_forms.CommandForm(self.reader.origin, 'ask', {'公会': Address(1, 2, 'G', 2).frame()})
+        sql = f"SELECT p.Work AS Work FROM {code} p WHERE p.Work='Work ⟬D999⟭'"
+        filled = cli_forms.fill(form, ['查询=' + sql])
+        self.assertEqual(filled, cli_forms.fill(form, ['查询=' + sql.replace('p.Work', 'p.文献')]))
+        self.reader.send.return_value = 200, dict(definition=filled.text())
+        with TemporaryDirectory() as other, address_scope(Path(other)):
+            cli_forms.intern(self.peer)
+            there = cli_forms.intern(k)
+            book.names(k, adopt={'作者': 'Work', '文献': 'Paper'})
+            received = self.reader.command(filled.address)
+            shown = cli_forms.preview(received)['roles'][1]['value']
+            self.assertEqual(shown, sql.replace(code, there).replace('p.Work', 'p.Paper'))
+            self.assertEqual(cli_forms.fill(form, ['查询=' + shown]).address, filled.address)
+            self.assertEqual(decisions.now(received, [])['sql'], sql.replace(code, k.frame()).replace('p.Work', 'p.文献'))
 
     def test_confirmation_never_belongs_to_the_form(self):
         gift = cli_forms.CommandForm(self.reader.origin, 'gift', {'收款人': self.peer.frame()})

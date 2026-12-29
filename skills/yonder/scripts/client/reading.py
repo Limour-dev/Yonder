@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 
 from . import cli_forms, desk, provenance, relation
-from .addresses import Address, AddressBook, STABLE, split_location
+from .addresses import Address, AddressBook, STABLE, parse_location
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .encounter import Encounter
@@ -31,12 +31,10 @@ class Original:
 
     @classmethod
     def resolve(cls, ref):
-        base, suffix = split_location(ref)
-        if base.startswith('⟬'):
-            return cls(AddressBook().lookup([base])[base], suffix)
-        if STABLE.fullmatch(base):
-            return cls(Address.parse(base), suffix)
-        raise InvalidRequest('ambiguous_reference', 'use a local reference such as ⟬D5⟭ or a stable ref from resolve')
+        base, suffix = parse_location(ref)
+        if not base.startswith('⟬') and not STABLE.fullmatch(base):
+            raise InvalidRequest('ambiguous_reference', 'use a local reference such as ⟬D5⟭ or a stable ref from resolve')
+        return cls(*AddressBook().resolve_many([(base, suffix)])[0])
 
     @property
     def stable(self):

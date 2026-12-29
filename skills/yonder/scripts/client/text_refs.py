@@ -2,7 +2,7 @@
 import codecs
 import re
 
-from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownReference, located, split_location
+from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownReference, located, parse_location
 from .cli_request import InvalidRequest
 
 
@@ -49,12 +49,10 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
         tail = text[start:]
         if codes:
             try:
-                refs = {code: split_location(code) for code in codes}
+                refs = [parse_location(code) for code in codes]
             except UnknownReference:
                 raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
-            resolved = AddressBook().lookup({base for base, _ in refs.values()})
-            for code, (base, suffix) in refs.items():
-                address = resolved[base]
+            for code, (address, suffix) in zip(codes, AddressBook().resolve_many(refs), strict=True):
                 if address.kind == 'C' and address.node == address.guild:
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':
@@ -119,8 +117,11 @@ def sql_names(sql, *, local):
                 alias = words[j]
                 declarations.add(j)
             match = FRAME.fullmatch(source)
-            names = AddressBook().names(Address.parse(match[1])) if match else {}
-            tables[alias] = names if local else {v: k for k, v in names.items()}
+            if match:
+                names = AddressBook().names(Address.parse(match[1]))
+                tables[alias] = names.labels if local else names.roles
+            else:
+                tables[alias] = {}
         if not any(tables.values()):
             continue
         for i in scope:
@@ -167,7 +168,7 @@ def collect(text, frames):
             continue
         if match[0] not in frames:
             if match[2]:
-                split_location(match[1] + match[2])
+                parse_location(match[1] + match[2])
             frames[match[0]] = Address.parse(match[1])
 
 
@@ -175,19 +176,18 @@ def render(text, frames, codes):
     def local(match):
         if match[1][0] == 'P':
             return match[0][1:]
-        code = codes[frames[match[0]]]
-        suffix = match[2] or ''
-        if suffix and match[1][0] in 'KQ':
-            names = AddressBook().names(frames[match[0]])
-            suffix = ':' + names.get(suffix[1:], suffix[1:])
-        return located(code, suffix[1:])
+        address = frames[match[0]]
+        suffix = AddressBook().display_suffix(address, match[2] or '')
+        return located(codes[address], suffix[1:])
     return FRAME.sub(local, text)
 
 
-def local(value):
+def local(value, *, sql=False):
     frames = {}
     collect(value, frames)
-    return render(literal(value), frames, AddressBook().intern(frames.values()))
+    # Quoted SQL literals already carry their own escaping.
+    text = sql_names(value, local=True) if sql else literal(value)
+    return render(text, frames, AddressBook().intern(frames.values()))
 
 
 def contains(body, query):
