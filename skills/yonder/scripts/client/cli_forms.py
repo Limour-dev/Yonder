@@ -4,7 +4,9 @@ from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
 
-from . import brief, cli_questions, cli_refs, question, text_refs
+from . import brief, cli_questions, question, text_refs
+from .relation import (BACKED, CAPABILITY, CITED, DESIGNATED, MENTIONED, POSTED, PUBLISHED, REVISED, SHOWN,
+                       SIGNED, SPOKEN, bound_address)
 from .addresses import Address, AddressBook, address_in
 from .answers import Answer
 from .cli_request import InvalidRequest
@@ -71,20 +73,17 @@ COMMANDS = {
 }
 
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
-POSTED, SIGNED, SHOWN, CITED, DESIGNATED, CAPABILITY, SPOKEN, BACKED = range(0x7fffffffffffff01, 0x7fffffffffffff09)
-EFFECTS = 0x7ffffffffffffe01
-RELATIONS = {
-    1: ('发表', '作者:U 文献:D'), 2: ('提及', '出处:* 目标:*'), 3: ('修订', '新文献:D 原文献:D'),
-    POSTED: ('张贴', '居民:U 告示:I'), SIGNED: ('签署', '签署人:U 承诺:V'), SHOWN: ('展示', '告示:I 承诺:V'),
-    CITED: ('引据', '原承诺:V 新承诺:V'), DESIGNATED: ('指定确认', '资金承诺:V 确认人:U'),
-    CAPABILITY: ('自述能力', '居民:U 能力:text'), SPOKEN: ('发言', '发言人:U 信件:M'),
-    BACKED: ('保障', '工作承诺:V 资金承诺:V 出资人:U 受益人:U'), EFFECTS: ('可能建立', '命令:C 关系:K'),
-}
+
+# Possible consequences of a command, never evidence that it was carried out.
 ESTABLISHES = {
-    'publish-article': (1, 2), 'post-issue': (POSTED, 2), 'make-promise': (SIGNED, SHOWN, CITED, 2),
-    'revise': (1, 2, 3), 'publish-profile': (CAPABILITY, 2),
-    'attach-promise': (SHOWN,), 'back-promise': (SIGNED, CITED, DESIGNATED, BACKED, 2),
-    'dm': (SPOKEN, 2), 'send': (SPOKEN, 2), 'send-space': (SPOKEN, 2), 'chat': (SPOKEN, 2),
+    'publish-article': (PUBLISHED, MENTIONED),
+    'post-issue': (POSTED, MENTIONED),
+    'make-promise': (SIGNED, SHOWN, CITED, MENTIONED),
+    'revise': (PUBLISHED, MENTIONED, REVISED),
+    'publish-profile': (CAPABILITY, MENTIONED),
+    'attach-promise': (SHOWN,),
+    'back-promise': (SIGNED, CITED, DESIGNATED, BACKED, MENTIONED),
+    **{op: (SPOKEN, MENTIONED) for op in ('dm', 'send', 'send-space', 'chat')},
 }
 
 
@@ -275,87 +274,11 @@ def fill(form, pairs):
     return form.filled(fields)
 
 
-def preview(form, *, explore=False):
+def preview(form):
     cmd = form.definition
     roles = [dict(name=name, kind=kind, value=text_refs.local(form.fixed[name]) if name in form.fixed else None)
              for name, (kind, _) in cmd.roles.items()]
-    result = dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
-    if explore:
-        result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
-        if cmd.advance:
-            result['help'] += f' 若家里已获许可，可安排届时实施。{cmd.advance.value}。'
-        else:
-            result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
-        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.origin, 'K', n)))
-                           for n in ESTABLISHES.get(form.operation, ())]
-    return result
-
-
-def relation_info(reader, key):
-    if key in RELATIONS:
-        title, roles = RELATIONS[key]
-        return title, dict(role.split(':') for role in roles.split())
-    if cached := reader.notes.stored('K:' + hex_id(key)):
-        info = json.loads(cached[0])
-        return info['title'], {r['name']: r['kind'] for r in info['roles']}
-    return '', {}
-
-
-def bound_address(reader, value, kind):
-    ref = text_refs.FRAME.fullmatch(value)
-    if not ref or ref[1][0] != kind or ref[2]:
-        raise InvalidRequest(*INVALID)
-    address = Address.parse(ref[1])
-    if address[:2] != reader.origin:
-        raise brief.WrongOrigin
-    return address
-
-
-def bind(reader, address, pairs, place=None, page_size=5):
-    data = dict(relation_id=intern(address), pairs=pairs)
-    if place:
-        data['place'] = place
-    target = brief.Target()
-    cli_refs.relations(target, 'find', data)
-    if target.origin != reader.origin:
-        raise brief.WrongOrigin
-    bindings = data['bindings']
-    action = 'ask' if 'sql' in data else 'find'
-    fields = {}
-    if address.kind == 'K':
-        _, fields = relation_info(reader, address.object_id)
-        if address.object_id == EFFECTS:
-            if place:
-                raise InvalidRequest(*INVALID)
-            action, data = 'effects', {}
-    elif saved := reader.notes.stored(hex_id(address.object_id)):
-        source, args = question.Question(saved[0]).unpack()
-        if source == 'promises' and args.get('include_spaces'):
-            # A particular board fixes the audience. Preserve the personal and
-            # outstanding predicates, not the cross-board enumeration mode.
-            if len(bindings) != 1 or bindings[0]['name'] != '告示':
-                raise InvalidRequest(*INVALID)
-            issue = bound_address(reader, bindings[0]['value'], 'I')
-            del args['include_spaces']
-            args['issue_id'] = hex_id(issue.object_id)
-            return reader.notes.keep(question.describe(source, args), page_size)
-        if source in question.TABLES:
-            action, data = source, args
-            fields = question.TABLES[source]
-            bindings = args.get('bindings', []) + bindings
-    names = {p['name'] for p in bindings}
-    if len(names) != len(bindings) or fields and not names <= fields.keys():
-        raise InvalidRequest(*INVALID)
-    for pair in bindings:
-        # A K column denotes the same set as the column of its unbound question.
-        match = text_refs.FRAME.fullmatch(pair['value'])
-        if match and match[1][0] == 'K' and match[2]:
-            source = Address.parse(match[1])
-            if source[:2] != reader.origin:
-                raise brief.WrongOrigin
-            pair['value'] = bind(reader, source, []).frame(match[2])
-    data['bindings'] = sorted(bindings, key=lambda p: p['name'])
-    return reader.notes.keep(question.describe(action, data), page_size)
+    return dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
 
 
 def catalogue(reader, action, focus, selected):
@@ -363,12 +286,15 @@ def catalogue(reader, action, focus, selected):
         # Filling a command does not change its operation. Keep the actual C in the answer.
         operations = ESTABLISHES
         if selected:
-            address = bound_address(reader, selected, 'C')
-            operations = [reader.command(address).operation]
+            address = bound_address(reader.origin, selected, 'C')
+            form = reader.command(address)
+            if isinstance(form, Recipe):
+                return  # An enclosed command is not an effect of the recipe.
+            operations = [form.operation]
         for op in operations:
             code = selected or text_refs.expand(command_code(reader.notes, op, {}))
-            for n in ESTABLISHES.get(op, ()):
-                yield {'命令': code, '关系': Address(*reader.origin, 'K', n).frame()}
+            for relation in ESTABLISHES.get(op, ()):
+                yield {'命令': code, '关系': relation.address(reader.origin).frame()}
         return
     for op, cmd in COMMANDS.items():
         for name, (kind, _) in cmd.roles.items():

@@ -2,8 +2,9 @@
 import json
 
 from . import answers, brief, question
+from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, known
 from .addresses import Address, AddressBook
-from .cli_forms import COMMANDS, EFFECTS, RELATIONS, bind, command_code, intern, relation_info
+from .cli_forms import COMMANDS, ESTABLISHES, command_code, intern, preview
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus
@@ -30,6 +31,18 @@ def distant(address, suffix):
     return dict(subject=focus.ref, paths=paths, help=hint + f'\n类型说明　yonder help {focus.whole}')
 
 
+def command(form):
+    result = preview(form)
+    result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
+    if advance := form.definition.advance:
+        result['help'] += f' 若家里已获许可，可安排届时实施。{advance.value}。'
+    else:
+        result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
+    result['paths'] = [dict(title='可能建立 · ' + r.title, ref=intern(r.address(form.origin)))
+                       for r in ESTABLISHES.get(form.operation, ())]
+    return result
+
+
 def describe_question(reader, address, result):
     key = hex_id(address.object_id)
     status, reading = reader.resolve(key)
@@ -41,9 +54,9 @@ def describe_question(reader, address, result):
     result['expression'] = action
     fields = question.TABLES.get(action, {})
     if action == 'find':
-        source = Address(*reader.origin, 'K', int(args['relation_id'], 16))
-        result['title'], fields = relation_info(reader, source.object_id)
-        result['paths'].append(dict(title='依据关系', ref=intern(source)))
+        source = known(reader.notes, int(args['relation_id'], 16))
+        result['title'], fields = source.title, source.roles
+        result['paths'].append(dict(title='依据关系', ref=intern(source.address(reader.origin))))
     elif cached := reader.notes.stored('columns:' + key):
         fields = {c['name']: c['kind'] for c in json.loads(cached[0])}
     roles = list(fields) or answers.domain_roles(action, args)
@@ -60,6 +73,8 @@ def describe_question(reader, address, result):
 
 
 def nearby(reader, address, suffix):
+    if address[:2] != reader.origin:
+        raise brief.WrongOrigin
     focus = Focus(intern(address), suffix)
     if suffix and address.kind in 'KQ':
         name = AddressBook().names(address).get(suffix[1:], suffix[1:])
@@ -74,8 +89,8 @@ def nearby(reader, address, suffix):
     def offer(title, action, **args):
         path(title, intern(reader.notes.keep(question.describe(action, args))))
 
-    def relation(n):
-        return Address(*reader.origin, 'K', n)
+    def follow(title, relation, role):
+        path(title, intern(reader.notes.keep(relation.about(role, address))))
 
     def backlinks():
         for target in focus.mentions():
@@ -89,17 +104,17 @@ def nearby(reader, address, suffix):
     if kind == 'Q':
         return describe_question(reader, address, result)
     if kind == 'K':
-        title, fields = relation_info(reader, key)
-        if fields:
+        relation = known(reader.notes, key)
+        if relation.roles:
             aliases = AddressBook().names(address)
-            result.update(title=title, columns=[f'{aliases.get(n, n)}:{t}' for n, t in fields.items()])
-            if key == EFFECTS:
-                return result
-            if key in RELATIONS:
-                path('可能建立这类事实的命令', intern(bind(reader, relation(EFFECTS), ['关系=' + focus.whole])))
+            result.update(title=relation.title, columns=[f'{aliases.get(n, n)}:{t}' for n, t in relation.roles.items()])
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
-        if key not in RELATIONS:
+        if relation is EFFECTS:
+            return result
+        if key in BUILTINS:
+            follow('可能建立这类事实的命令', EFFECTS, '关系')
+        else:
             path('发表声明', command_code(reader.notes, 'relate', {'关系': address.frame()}))
     if suffix:
         backlinks()
@@ -108,8 +123,8 @@ def nearby(reader, address, suffix):
         return result
 
     if kind == 'G':
-        for n in (1, 2, 3, EFFECTS):
-            path(RELATIONS[n][0], intern(relation(n)))
+        for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
+            path(relation.title, intern(relation.address(reader.origin)))
         for title, action in [('名册', 'people'), ('书架', 'search'), ('告示板', 'issues'), ('格式条款', 'clauses'),
                               ('关系目录', 'relations'), ('空间邀请', 'space-offers'), ('未读修订', 'revision-updates')]:
             offer(title, action)
@@ -118,10 +133,10 @@ def nearby(reader, address, suffix):
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')
     elif kind == 'D':
-        path('直接修订', intern(bind(reader, relation(3), ['原文献=' + focus.whole])))
-        path('作者', intern(bind(reader, relation(1), ['文献=' + focus.whole])))
+        follow('直接修订', REVISED, '原文献')
+        follow('作者', PUBLISHED, '文献')
     elif kind == 'U':
-        path('发表的文献', intern(bind(reader, relation(1), ['作者=' + focus.whole])))
+        follow('发表的文献', PUBLISHED, '作者')
     for link in focus.followups():
         offer(link.title, link.action, **{link.field: hex_id(key)})
     if kind in 'UYRGDFISV':

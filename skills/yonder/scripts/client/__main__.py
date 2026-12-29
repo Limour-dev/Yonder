@@ -11,7 +11,7 @@ import sys
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, reading, text_refs
+from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, reading, relation, text_refs
 from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
@@ -172,14 +172,14 @@ def prepare_expression(expr, data, visits):
             if expr['pairs']:
                 form = cli_forms.fill(form, expr['pairs'])
                 cli_forms.keep(reader.notes, form)
-            return cli_forms.preview(form, explore=expr['mode'] == '?')
+            return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
         request = decisions.now(form, expr['pairs'])
         expr['action'] = request['action']
         data.pop('refs')
         data.update(request)
         return
     if expr['pairs'] or expr.get('place'):
-        address = cli_forms.bind(reader, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
+        address = relation.bind(reader.notes, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
         data['refs'] = [located(cli_forms.intern(address), suffix[1:])]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']

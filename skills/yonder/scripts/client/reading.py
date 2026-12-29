@@ -1,7 +1,7 @@
 """A location selects part of an original. Neither the spelling nor the surrounding list chooses its reader."""
 from dataclasses import dataclass
 
-from . import cli_forms, desk, provenance
+from . import cli_forms, desk, provenance, relation
 from .addresses import Address, AddressBook, STABLE, split_location
 from .cli_request import InvalidRequest
 from .common import hex_id
@@ -55,7 +55,7 @@ class Original:
         if kind in 'KQ':
             reader = session.reader()
             if kind == 'K':
-                address = cli_forms.bind(reader, address, [])
+                address = reader.notes.keep(relation.known(reader.notes, address.object_id).search())
             status, reading = reader.resolve(hex_id(address.object_id))
             if status != 200:
                 return status, reading

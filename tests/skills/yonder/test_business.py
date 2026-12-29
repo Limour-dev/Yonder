@@ -65,15 +65,23 @@ class Business(SkillCase):
             self.view(hall['发表'], '不存在=' + doc, '?', failed=True)
         self.assertEqual(read(author, '--limit', '1')['question_id'], author)
         published = hall['发表']
-        self.view('name', published, '作者=By')
+        self.view('name', published, '作者=By', '文献=Work')
         self.view('name', author, '作者=Writer', '文献=Paper')
         role = author[:-1] + ':Writer⟭'
         with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertEqual(paths(doc)['作者'], author)
+            self.assertEqual(read(published, 'Work=' + doc, mode=('?',))['question_id'], author)
+            self.assertEqual(paths(author)['依据关系'], published)
+            self.view(published, '文献=' + doc, 'Work=' + doc, '?', failed=True)
             about = read(role, mode=('?',))
             self.assertEqual(about['subject'], role)
             self.assertIn(role, about['answer_roles'])
             self.assertEqual(paths(role)['逐份核对依据'], f'yonder {author} --evidence')
         records, proof = read(author), read(author, '--evidence')
+        writer = records['items'][0]['bindings'][0]['value']
+        by_writer = paths(writer)['发表的文献']
+        self.assertEqual(read(published, 'By=' + writer, mode=('?',))['question_id'], by_writer)
+        self.assertIn(doc, self.view(by_writer))
         self.assertEqual(records['relation']['roles'][0]['name'], 'By')
         self.assertEqual(records['answer_roles'], proof['answer_roles'])
         self.assertEqual(records['items'][0]['bindings'], proof['items'][0]['bindings'])
@@ -150,6 +158,9 @@ class Business(SkillCase):
         self.assertIn(prepared, self.view(sign, '告示=' + issue))
         display = path(prepared, '可能建立 · 展示')
         effects = path(guild, '可能建立')
+        inverse = path(display, '可能建立这类事实的命令')
+        self.assertEqual(json.loads(self.view(effects, '关系=' + display, '--format', 'json', '?'))['question_id'], inverse)
+        self.view(effects, '关系=' + display, '--in', guild, '?', failed=True)
         self.assertIn(sign, self.view(effects[:-1] + ':命令⟭', '关系=' + display))
         self.assertIn(display, self.view(effects[:-1] + ':关系⟭', '命令=' + sign))
         filled = json.loads(self.view(prepared, '声明=我来复核', '--format', 'json'))['command_id']

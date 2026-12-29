@@ -86,6 +86,16 @@ class CommandForms(unittest.TestCase):
                 cli_forms.Recipe.unpack(self.reader.origin, values)
         self.reader.notes.store.assert_not_called()
 
+    def test_a_recipe_does_not_establish_its_enclosed_commands_relations(self):
+        letter = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
+        recipe = cli_forms.Recipe(self.reader.origin, {'准备': letter})
+        self.reader.send.return_value = 200, dict(definition=recipe.text())
+        args = dict(bindings=[dict(name='命令', value=recipe.address.frame())])
+        status, page = self.reader.fetch('effects', args)
+        self.assertEqual(status, 200)
+        self.assertEqual(page['items'], [])
+        self.reader.notes.store.assert_not_called()
+
     def test_two_recipes_carry_the_same_question_once(self):
         definition = '["search",{}]'
         q = Address(1, 2, 'Q', int(question.identity(definition), 16))
