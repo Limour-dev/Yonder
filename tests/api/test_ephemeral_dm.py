@@ -158,8 +158,65 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.writer.run(expire_due)
         self.assertEqual([m['body'] for m in self.live(self.a, 'messages', mailbox=True)['items']], ['first', 'arrival'])
 
+    async def test_cancelled_and_pending_keys_share_an_epoch_not_a_fate(self):
+        await self.writer.dispatch(self.ensure_live)
+        sender = self.read(self.a, 'me')['member_id']
+        epoch = self.live(self.b, 'mail-window')['mail_epoch']
+        other_epoch = self.live(self.a, 'mail-window')['mail_epoch']
+        pending = dict(member_id=sender, body='still due', after_seconds=60, mail_epoch=epoch)
+        cancelled = dict(pending, body='no longer needed', unless_sender_id=sender)
+        await self.write(self.b, 'send', 'cancel', **cancelled)
+        queued = await self.write(self.b, 'send', 'keep', **pending)
+        await self.write(self.a, 'send', member_id=self.peer, body='arrival')
+        await self.writer.run(expire_due)
+
+        self.assertEqual(self.live(self.a, 'mail-window')['mail_epoch'], other_epoch)
+        with self.assertRaisesRegex(Problem, 'receipt_lost'):
+            await self.write(self.b, 'send', 'cancel', **cancelled)
+        self.assertEqual(await self.write(self.b, 'send', 'keep', **pending), queued)
+
+        # Retention is chosen at delivery, but the key still covers the original conditions.
+        await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
+        self.now = '2030-01-02T03:05:05.000+00:00'
+        await self.writer.run(expire_due)
+        sent = await self.write(self.b, 'send', 'keep', **pending)
+        self.assertNotEqual(sent['event_id'], queued['event_id'])
+        self.assertEqual(sent['retention'], 'temporary')
+        with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
+            await self.write(self.b, 'send', 'keep', **dict(pending, after_seconds=61))
+        letter, = self.live(self.a, 'messages', mailbox=True, unread_only=True)['items']
+        self.assertEqual(letter['message_id'], sent['event_id'])
+        self.assertEqual(letter['sent_at'], sent['at'])
+
+    async def test_queue_admission_cannot_evict_delivered_mail(self):
+        with patch('yonder.writer.memory_budget', return_value=256 * 1024):
+            body = '字' * 48000
+            sent = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body=body)
+            epoch = self.live(self.a, 'mail-window')['mail_epoch']
+            with self.assertRaisesRegex(Problem, 'resource_unavailable'):
+                await self.write(self.a, 'send', 'later', member_id=self.peer, body=body, after_seconds=60)
+            self.assertEqual(self.live(self.a, 'mail-window')['mail_epoch'], epoch)
+            letter, = self.live(self.b, 'messages', mailbox=True, headers_only=True)['items']
+            self.assertEqual(letter['message_id'], sent['message_id'])
+            self.assertTrue(letter['unread'])
+
+    async def test_upload_preflight_cannot_authorize_a_later_write(self):
+        from dataclasses import replace
+        from io import BytesIO
+        from yonder.common import digest
+        from yonder.endpoints import preflight
+        from yonder.originals import Upload
+
+        intent = service.Intent(self.b, 'send', dict(public=True, body=digest('hello')), 'upload')
+        preflight(self.writer.reader, intent)
+        credential = self.read(self.b, 'me')['credential_id']
+        await self.write(self.b, 'rotate', credential_id=credential, new_key_hash=self.c)
+        with BytesIO(b'hello') as file, self.assertRaisesRegex(Problem, 'unauthorized'):
+            await self.writer.run(service.execute, replace(intent, upload=Upload(file, 5)))
+        self.assertFalse(self.read(self.a, 'messages')['items'])
+
     async def test_upload_admission_and_replay_use_the_same_mailbox(self):
-        from yonder.endpoints import Member, preflight
+        from yonder.endpoints import preflight
         self.call(self.c, 'join', self.invitation())
         self.appoint_appeals()
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
@@ -168,9 +225,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         report = self.call(self.c, 'report', dict(member_id=self.peer, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='reason'))
         with patch('yonder.endpoints.utc_now', return_value=self.now):
-            preflight(self.writer.reader, Member(self.b, 'test'), 'send', data)
+            preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'test'))
             with self.assertRaisesRegex(Problem, 'restricted'):
-                preflight(self.writer.reader, Member(self.b, 'new'), 'send', data)
+                preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'new'))
         self.assertEqual(await self.write(self.b, 'send', **data), sent)
         with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
             await self.write(self.b, 'send', **(data | {'body': 'different'}))

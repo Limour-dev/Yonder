@@ -3,7 +3,7 @@ import asyncio
 from io import BytesIO
 from unittest.mock import patch
 
-from yonder import originals, parameters, server
+from yonder import originals, parameters, server, service
 from yonder.common import digest
 from yonder.store import connect
 from yonder.transitions import ExpiryBatch, expire_due
@@ -64,15 +64,17 @@ class Budgets(GuildTest):
         text = '海🌊' * 9
         raw = text.encode()
         with patch.object(parameters, 'STREAM_CHUNK_BYTES', 5):
-            upload = originals.Upload(BytesIO(raw), len(raw), digest(text))
-            receipt = self.call(self.a, 'send', dict(public=True, body=upload))
+            metadata = dict(public=True, body=digest(text))
+            receipt = service.invoke(self.path, self.a, 'send', metadata, 'test', clock=lambda: self.now,
+                                     upload=originals.Upload(BytesIO(raw), len(raw)))
+            self.assertEqual(metadata['body'], digest(text))
             data = dict(message_id=receipt['message_id'])
             self.assertEqual(self.read(self.b, 'message', **data)['body'], text)
             with patch.object(originals, 'INLINE_BYTES', 1):
                 ref = self.read(self.b, 'message', **data)['body']
             self.assertEqual(ref['size'], len(raw))
-            source = originals.Source(int(receipt['message_id'], 16), 0, len(raw))
-            self.assertEqual(ref['source'], source.name)
+            source = service.invoke(self.path, self.b, 'message', data, source=ref['source'], clock=lambda: self.now)
+            self.assertEqual(ref['source'], originals.Span(int(receipt['message_id'], 16), 0, len(raw)).name)
             self.assertEqual(b''.join(source.read(self.path, i) for i in range(0, len(raw), 5)), raw)
         self.assert_ledger(2000)
 
@@ -108,7 +110,8 @@ class Budgets(GuildTest):
                 if delay:
                     raise asyncio.CancelledError
                 # A normal write can commit before the next timer transaction.
-                await app.outcome(self.b, 'send', dict(public=True, body='still here'), str(len(batches)))
+                intent = service.Intent(self.b, 'send', dict(public=True, body='still here'), str(len(batches)))
+                await app.outcome(intent)
 
             try:
                 with patch.object(app, 'scan', record), patch.object(server, 'sleep', pause):

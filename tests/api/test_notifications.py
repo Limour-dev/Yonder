@@ -66,11 +66,12 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def park(self, handle, **targets):
         data = dict(timeout_seconds=60, **targets)
+        intent = service.Intent(handle, 'wait', data)
         ready = asyncio.Event()
 
         async def snapshot():
             self.snapshots.append(handle)
-            result = service.execute(self.path, handle, 'wait', data, '', clock=lambda: self.now)
+            result = service.execute(self.path, intent, clock=lambda: self.now)
             ready.set()
             return result
 
@@ -222,7 +223,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def signal(self, key, action, **data):
         async def authorize(live=None):
-            return service.execute(self.path, key, action, data, '', live=live, clock=lambda: self.now)
+            return service.execute(self.path, service.Intent(key, action, data), live=live, clock=lambda: self.now)
         return await self.waits.signal(Reader(), action, data, authorize)
 
     async def test_visits_expire_independently_and_close_by_turn(self):
@@ -247,7 +248,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             await self.signal(self.c, 'say', place=private, text='not a participant')
         async def cross_deadline(snapshot):
             clock.return_value += 1740
-            return service.execute(self.path, self.a, 'presence', dict(place=private), '', live=snapshot, clock=lambda: self.now)
+            intent = service.Intent(self.a, 'presence', dict(place=private))
+            return service.execute(self.path, intent, live=snapshot, clock=lambda: self.now)
 
         crossing = await self.waits.signal(Reader(), 'presence', dict(place=private), cross_deadline)
         self.assertFalse(crossing['present'])
@@ -413,7 +415,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             data = dict(room_id=room, text=text)
 
             async def authorize():
-                return service.execute(self.path, actor, 'say', data, '', clock=lambda: self.now)
+                return service.execute(self.path, service.Intent(actor, 'say', data), clock=lambda: self.now)
             return (await self.waits.signal(Reader(), 'say', data, authorize))['outcome']
 
         with self.assertRaisesRegex(Problem, 'not_found'):
@@ -442,8 +444,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             return room, dict(reply=receipt['message_id'], task_id=999, post_id=123)
 
         with patch.dict(OPERATIONS, send=replace(op, handler=different_receipt)):
-            receipt = await self.writer.run(service.execute, action='send', key_hash=self.b, key='reply',
-                                            data=dict(public=True, body='reply'))
+            intent = service.Intent(action='send', handle=self.b, key='reply', data=dict(public=True, body='reply'))
+            receipt = await self.writer.run(service.execute, intent)
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'], [dict(kind='public', message_id=receipt['reply'], position=dict(after=receipt['reply']))])
         self.assertEqual(self.batches, [{(Source.ROOM, PUBLIC_ROOM)}])

@@ -5,9 +5,6 @@ from .parameters import QUERY_PAGE_SIZE, page_size
 from .store import PUBLIC_ROOM, Problem
 
 
-SCOPE_REQUIRED = ('scope_required', 'choose one guild, room, space or article to search')
-
-
 def parse(text, *, source=False):
     pattern = references.SOURCE_FRAME if source else references.FRAME
     if not (match := pattern.fullmatch(text.encode())):
@@ -19,14 +16,18 @@ def frame(origin, kind, ref, paragraph=None):
     return references.Reference((kind, *origin, ref), paragraph).wire().decode()
 
 
+SCOPE_REQUIRED = ('scope_required', 'choose one guild, room, space or article to search')
+
+
 def native(call, address):
     kind, _, guild, ref = address
     if kind == 'L':
-        row = call.db.execute('SELECT p.room_id,p.space_id' + polls.VISIBLE + ' AND p.poll_id=?',
-                              (call.actor, ref)).fetchone()
+        sql = polls.VISIBLE.format(actor=':actor', now=':now', event=':poll')
+        row = call.db.execute(f'SELECT room_id,space_id FROM ({sql}) WHERE poll_id=:poll',
+                              dict(actor=call.actor, now=call.now, poll=ref)).fetchone()
         if not row:
             raise Problem(*polls.MISSING)
-        return ('R', row[0]) if row[0] else ('S', row[1])
+        return ('R', row['room_id']) if row['room_id'] else ('S', row['space_id'])
     if kind == 'F':
         # Personal access to a draft need not reveal its home space.
         return 'F', ref
@@ -52,6 +53,8 @@ def audience(call, origin, targets):
     if any(addr[0] in 'MFL' and addr[1:3] != origin for addr in addresses):
         raise Problem(*references.INVALID)
     if not scope:
+        if not addresses:
+            return 'G', origin[1]
         if any(addr[1:3] != origin for addr in addresses):
             raise Problem(*SCOPE_REQUIRED)
         choices = {native(call, addr) for addr in addresses}
@@ -67,70 +70,85 @@ def audience(call, origin, targets):
     return 'D', scope['article_id']
 
 
-# Each arm starts at a candidate event and must prove it still belongs to the
-# current projection. In particular a notice's original ID is not its edition.
+# A reference index gives us an event, not necessarily a current edition.
+# Each arm returns the same source identity, attribution and optional excerpt fields.
 ARTICLE = """SELECT 'D' code, article_id ref, 'article' kind, author author_id, published_at*1000 written_at,
-                    title, NULL inline FROM articles WHERE article_id=:event"""
+                    title, NULL inline FROM articles WHERE article_id={event}"""
 LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
-                   NULL title, NULL inline FROM letters WHERE message_id=:event AND room_id=:room"""
+                   NULL title, NULL inline FROM letters WHERE message_id={event} AND room_id={room}"""
 HALL = """SELECT 'U', member_id, 'profile', member_id, e.created_at, NULL, NULL
-          FROM profiles JOIN events e ON e.id=bio_id WHERE bio_id=:event
+          FROM profiles JOIN events e ON e.id=bio_id WHERE bio_id={event}
           UNION ALL SELECT 'H', clause_id, 'clause', author, e.created_at, title, template
-          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id=:event AND revision_id=e.id
+          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id={event} AND revision_id=e.id
           UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement
-          FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id=:event"""
+          FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id={event}"""
 BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
            FROM events e JOIN issues ON issue_id=e.object_id
-           WHERE e.id=:event AND revision_id=e.id AND space_id IS :space
+           WHERE e.id={event} AND revision_id=e.id AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, statement
-           FROM promises JOIN events e ON e.id=promise_id WHERE promise_id=:event AND space_id IS :space
+           FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
            FROM events e JOIN promises ON promise_id=e.object_id
-           WHERE e.id=:event AND completion_id=e.id AND delivery_bytes IS NOT NULL AND space_id IS :space"""
+           WHERE e.id={event} AND completion_id=e.id AND delivery_bytes IS NOT NULL AND space_id IS {space}"""
 SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at*1000 written_at,
-                  NULL title, NULL inline FROM space_messages
-           WHERE message_id=:event AND space_id=:space AND version>=:floor"""
-DRAFT = """SELECT 'F', draft_id, 'draft', author_id, written_at, NULL, NULL FROM visible
-           WHERE draft_id=:event AND (CASE WHEN :space IS NULL THEN guild_readable ELSE home_id=:space END)"""
+                  NULL title, NULL inline FROM discussion
+           WHERE message_id={event} AND membership_id={membership}"""
+DRAFT = """SELECT 'F' code, draft_id ref, 'draft' kind, author_id, written_at, NULL title, NULL inline
+           FROM readable_drafts WHERE draft_id={event}"""
+LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
+                  FROM listed_drafts WHERE draft_id={event} AND scope IS {space}"""
+POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
+           WHERE room_id IS {{room}} AND space_id IS {{space}}"""
+
+GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, BOARD, LISTED_DRAFT))
+CONVERSATION = ' UNION ALL '.join((LETTER, POLL))
+DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, BOARD, LISTED_DRAFT, POLL))
 
 
 def sources(call, kind, ref):
-    """Authorize the scope even for an empty index. Use the owners' audience predicates."""
-    params = dict(space=None, room=None, actor=call.actor)
-    if kind == 'F':
-        return (manuscripts.VISIBLE.replace('?1', ':actor') +
-                "SELECT 'F' code,draft_id ref,'draft' kind,author_id,written_at FROM visible WHERE draft_id=:event"), params
+    """Authorize the scope even when the reference index is empty."""
     if kind == 'D':
-        return ARTICLE, params
+        return Sources(call.db, ARTICLE, single=ref)
+    if kind == 'F':
+        return Sources(call.db, manuscripts.VISIBLE + DRAFT, single=ref, actor=call.actor)
     if kind == 'G':
-        params['room'] = PUBLIC_ROOM
-        arms = [ARTICLE, LETTER, HALL, BOARD, DRAFT]
-    else:
-        if kind == 'R':
-            if ref == PUBLIC_ROOM:
-                return LETTER, dict(room=ref)
-            rooms.membership(call.db, call.actor, ref)
-            params['room'] = ref
-            arms = [LETTER]
-        else:
-            space = spaces.current(call.db, call.actor, ref)
-            params.update(space=ref, floor=space['joined_version'])
-            arms = [SPACE, BOARD, DRAFT]
-        electorate = polls.VISIBLE.replace('v.member_id=?', 'v.member_id=:actor')
-        electorate += ' AND p.room_id IS :room AND p.space_id IS :space'
-        arms.append("SELECT 'L',p.poll_id,'poll',p.proposer_id,p.opened_at,p.title,NULL" + electorate + ' AND p.poll_id=:event')
-        arms.append("""SELECT 'L',p.poll_id,'vote',b.member_id,e.created_at,p.title,NULL
-                       FROM poll_votes b JOIN events e ON e.id=b.event_id JOIN polls p USING(poll_id)
-                       WHERE b.event_id=:event AND p.poll_id IN (SELECT p.poll_id""" + electorate + """
-                         AND (b.member_id=:actor OR (c.cancelled_at IS NULL AND p.closes_at<=:now)))""")
-        params['now'] = call.now
-    return manuscripts.VISIBLE.replace('?1', ':actor') + ' UNION ALL '.join(arms), params
+        return Sources(call.db, GUILD, actor=call.actor, room=PUBLIC_ROOM, space=None)
+    if kind == 'R':
+        if ref == PUBLIC_ROOM:
+            return Sources(call.db, LETTER, room=ref)
+        rooms.membership(call.db, call.actor, ref)
+        return Sources(call.db, CONVERSATION, actor=call.actor, room=ref, space=None, now=call.now)
+    space = spaces.current(call.db, call.actor, ref)
+    return Sources(call.db, DISCUSSION, actor=call.actor, room=None, space=ref,
+                   membership=space.membership_id, now=call.now)
 
 
-def candidates(db, target, ceiling, article):
-    if article:
-        if article <= ceiling:
-            yield article
+class Sources:
+    """One scope, both for point reads and for correlated queries over claims."""
+
+    def __init__(self, db, template, *, single=None, **params):
+        self.db = db
+        self.single = single
+        self.template, self.params = template, params
+        self.sql = template.format(event=':event', **{name: ':' + name for name in params})
+
+    def visible(self, event):
+        if self.single is None or event == self.single:
+            return self.db.execute(self.sql, self.params | dict(event=event)).fetchone()
+
+    def contains(self, event, bind):
+        # Only SQL expressions and placeholders enter the template. Values stay bound.
+        sql = self.template.format(event=event, **{k: bind(v) for k, v in self.params.items()})
+        predicate = f'EXISTS ({sql})'
+        if self.single is not None:
+            predicate += f' AND {event}={bind(self.single)}'
+        return predicate
+
+
+def candidates(db, target, ceiling, single):
+    if single:
+        if single <= ceiling:
+            yield single
         return
     # by_target serves both permanent and temporary originals through the same view.
     sql = f'''SELECT DISTINCT event_id FROM mentions WHERE {references.TARGET}
@@ -163,38 +181,15 @@ def matches(db, event, wanted, skip, budget):
     return places if wanted <= found else []
 
 
-def excerpt(db, event, offset, inline, start, stop):
-    """Keep a passage inside the addressed paragraph, including across block boundaries."""
-    left = max(start, offset - 4 * originals.LEFT_CONTEXT)
-    end = offset + 4 * originals.SEARCH_WINDOW_CHARS
-    if stop is not None:
-        end = min(end, stop)
-    if inline is not None:
-        raw = inline.encode()[left:end]
-    else:
-        rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
-                          (event, left - left % originals.BLOCK, end))
-        raw = b''.join(block[max(0, left-pos):end-pos] for pos, block in rows)
-    before = raw[:offset-left].decode(errors='ignore')[-originals.LEFT_CONTEXT:]
-    after = raw[offset-left:].decode(errors='ignore')
-    at = offset - len(before.encode())
-    text = before + after
-    return (('…' if at > start else '') + references.render(db, event, at, text[:originals.SEARCH_WINDOW_CHARS])
-            + ('…' if len(text) > originals.SEARCH_WINDOW_CHARS else ''))
-
-
-def location(db, event, code, offset, paragraphs=None):
-    if code in ('D', 'F'):
-        table = 'article' if code == 'D' else 'draft'
-        return db.execute(f'''SELECT paragraph,start,end FROM {table}_paragraphs
-            WHERE {table}_id=? AND start<=? AND end>?''', (event, offset, offset)).fetchone()
+def location(db, event, code):
+    """Bind a locator only for an original already selected by the audience query."""
+    if code == 'D':
+        return originals.locations(db, event, originals.ARTICLE)
+    if code == 'F':
+        return originals.locations(db, event, originals.DRAFT)
     if code == 'M':
-        if paragraphs is None:
-            paragraphs = enumerate(originals.paragraphs(db, event), 1)
-        for number, (start, end) in paragraphs:
-            if offset < end:
-                return number, start, end
-    return None, 0, None
+        return originals.locations(db, event)
+    return lambda offset: originals.Paragraph()
 
 
 def describe(db, origin, event, row, hits):
@@ -203,27 +198,30 @@ def describe(db, origin, event, row, hits):
     if not item['title']:
         del item['title']
     source = frame(origin, code, ref)
-    paragraphs = enumerate(originals.paragraphs(db, event), 1) if code == 'M' else None
-    number, start, end = None, 0, None
+    locate = location(db, event, code)
     places = []
     for offset, note, target in hits:
         place = dict(at=source, target=target.wire().decode())
         if note is not None:
             place['note_number'] = note
         else:
-            if end is None or offset >= end:
-                number, start, end = location(db, event, code, offset, paragraphs)
-            place['at'] = frame(origin, code, ref, number)
-            place['excerpt'] = excerpt(db, event, offset, inline, start, end)
+            paragraph = locate(offset)
+            place['at'] = frame(origin, code, ref, paragraph.number)
+            place['excerpt'] = paragraph.excerpt(db, event, offset, inline)
         places.append(place)
     return item | dict(source=source, places=places)
 
 
-def visible(call, targets, kind, ref, ceiling):
-    db = call.db
-    sql, params = sources(call, kind, ref)
-    for event in candidates(db, targets[0], ceiling, ref if kind == 'D' else None):
-        row = db.execute(sql, params | dict(event=event)).fetchone()
+def search(call):
+    origin = call.guild['node_id'], call.guild['guild_id']
+    targets = list(dict.fromkeys(references.resolve(call.db, parse(t)) for t in call.data['targets']))
+    return origin, targets, audience(call, origin, targets)
+
+
+def visible(call, target, kind, ref, ceiling):
+    scope = sources(call, kind, ref)
+    for event in candidates(call.db, target, ceiling, scope.single):
+        row = scope.visible(event)
         if not row:
             if kind == 'D':  # A missing search location is not an empty page of a readable book.
                 raise Problem(*library.MISSING)
@@ -234,22 +232,20 @@ def visible(call, targets, kind, ref, ceiling):
 def evidence(call):
     """One original per answer, with a place for each target, independent of excerpt pagination."""
     db = call.db
-    origin = call.guild['node_id'], call.guild['guild_id']
-    targets = list(dict.fromkeys(references.resolve(db, parse(t)) for t in call.data['targets']))
-    kind, ref = audience(call, origin, targets)
+    origin, targets, (kind, ref) = search(call)
     wanted = set(targets)
-    for event, row in visible(call, targets, kind, ref, 2**63 - 1):
+    for event, row in visible(call, targets[0], kind, ref, 2**63 - 1):
         missing = wanted.copy()
         code, key = row['code'], row['ref']
         source = references.Reference((code, *origin, key), None)
         path = [source.wire().decode()]
+        locate = location(db, event, code)
         for offset, _, target, whole in positions(db, event, wanted):
             if target not in missing and whole not in missing:
                 continue
             missing.difference_update((target, whole))
             if offset is not None:
-                number, _, _ = location(db, event, code, offset)
-                path.append(frame(origin, code, key, number))
+                path.append(frame(origin, code, key, locate(offset).number))
             if not missing:
                 yield source, tuple(dict.fromkeys(path))
                 break
@@ -257,16 +253,14 @@ def evidence(call):
 
 def query(call):
     data, db = call.data, call.db
-    origin = call.guild['node_id'], call.guild['guild_id']
-    targets = list(dict.fromkeys(references.resolve(db, parse(t)) for t in data['targets']))
-    kind, ref = audience(call, origin, targets)
+    origin, targets, (kind, ref) = search(call)
     result = dict(scope=frame(origin, kind, ref), targets=[t.wire().decode() for t in targets], items=[], next_before=None)
     ceiling, skip = map(int, data['before'].split(':')) if data['before'] else (2**63-1, 0)
     limit = page_size(data)
     budget = limit if kind == 'D' else QUERY_PAGE_SIZE
     wanted = set(targets)
     cursor = None
-    for event, row in visible(call, targets, kind, ref, ceiling):
+    for event, row in visible(call, targets[0], kind, ref, ceiling):
         passed = skip if event == ceiling else 0
         hits = matches(db, event, wanted, passed, budget)
         if not hits:

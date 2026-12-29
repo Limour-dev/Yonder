@@ -49,6 +49,11 @@ class Questions(GuildTest):
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'answers', **key)
 
+        offer = self.call(self.a, 'offer-space', dict(scope, version=3, kind='invite', member_id=peer['member_id']), 'again')
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), 'again')
+        self.reject('not_found', self.b, 'question', key, '')
+        self.assertFalse(self.read(self.b, 'mentions', scope=scope, targets=[data['body']])['items'])
+
     def test_only_proven_equivalence_retires_an_address(self):
         def register(text, token):
             return self.call(self.a, 'register-question', dict(definitions=[text]), token)

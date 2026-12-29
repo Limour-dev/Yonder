@@ -67,6 +67,17 @@ def guard_publications(db):
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 
+def space_histories(db):
+    # A letter belongs to the roster at sending; a proposal to the roster at opening.
+    # Rejoining starts a new history even if the wall clock hasn't advanced.
+    # Connection-local views give existing guilds the same relations without a migration.
+    for view, table, version in (('discussion', 'space_messages', 'version'),
+                                 ('space_proposals', 'polls', 'space_version')):
+        db.execute(f'''CREATE TEMP VIEW {view} AS
+                       SELECT s.membership_id,s.member_id AS reader,item.* FROM main.{table} item
+                       JOIN main.space_members s USING(space_id) WHERE item.{version}>=s.joined_version''')
+
+
 class Connection(sqlite3.Connection):
     mailbox = None  # Only the node's live connections attach a temporary mailbox.
     mailbox_budget = None  # Supplied only by the live writer.
@@ -85,6 +96,7 @@ def connect(directory: Path, *, readonly=False):
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
         check_rules(db)
+        space_histories(db)
         if not readonly:
             guard_publications(db)
         yield db  # close also rolls back any failed/uncommitted transaction

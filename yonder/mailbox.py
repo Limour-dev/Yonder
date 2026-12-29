@@ -109,6 +109,20 @@ def receipt(db, scope):
     return prior
 
 
+def arrived(db, recipient, sender, now):
+    db.changed(Source.UNREAD, recipient)
+    if db.mailbox:
+        # Zero claims the condition for the next dispatch. A timer already due wins the race.
+        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
+                      WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (recipient, sender, now))
+
+
+def revised(db, event):
+    if db.mailbox:
+        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
+                      WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
+
+
 def snapshot(db):
     db.execute('BEGIN')
     if db.mailbox:
@@ -208,7 +222,7 @@ def decide(db, record, publish):
 
 
 def acknowledge(db, actor, room, ids):
-    room_id = room['room_id']
+    room_id, previous = room['room_id'], room['read_seq']
     # Validate the whole selection before changing either store. Already read
     # or withdrawn envelopes are harmless; missing and outgoing IDs are not.
     selected = json.dumps(ids)
@@ -220,20 +234,25 @@ def acknowledge(db, actor, room, ids):
     for store in stores:
         db.execute(f'''INSERT OR IGNORE INTO {store}.read_marks
                        SELECT m.message_id,? FROM json_each(?) j JOIN {store}.messages m ON m.message_id=j.value
-                       WHERE m.seq>?''', (actor, selected, room['read_seq']))
-    # Fold sparse marks into the continuous position, stopping at the first
-    # outstanding delivery. Muted group traffic is not a delivery.
-    gap, = db.execute('SELECT min(seq) FROM unread_mail WHERE room_id=? AND member_id=?', (room_id, actor)).fetchone()
-    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM messages m JOIN read_marks a USING(message_id)
-                            WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
-                         (room['read_seq'], room_id, actor, room['read_seq'], gap or (1 << 63) - 1)).fetchone()
-    if cursor > room['read_seq']:
+                       WHERE m.seq>?''', (actor, selected, previous))
+
+    cursor = acknowledged_through(db, room_id, actor, previous)
+    if cursor > previous:
         db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?', (cursor, room_id, actor))
         for store in stores:
             db.execute(f'''DELETE FROM {store}.read_marks WHERE member_id=? AND message_id IN (
                            SELECT message_id FROM {store}.messages WHERE room_id=? AND seq>? AND seq<=?)''',
-                       (actor, room_id, room['read_seq'], cursor))
+                       (actor, room_id, previous, cursor))
     db.changed(Source.UNREAD, actor)
+    return cursor
+
+
+def acknowledged_through(db, room_id, actor, previous):
+    """Fold marks from both stores up to the first outstanding delivery, not the room tail."""
+    gap, = db.execute('SELECT min(seq) FROM unread_mail WHERE room_id=? AND member_id=?', (room_id, actor)).fetchone()
+    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM messages m JOIN read_marks a USING(message_id)
+                            WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
+                         (previous, room_id, actor, previous, gap or (1 << 63) - 1)).fetchone()
     return cursor
 
 
@@ -308,23 +327,30 @@ def sweep(db, now):
             evict(db, row[0])
 
 
-def record(db, event, scope, digest, result, now, credential, obj):
+def record(call, event, digest, obj, result):
     """A replay must have exactly the lifetime of its original operation."""
+    db, scope = call.db, call.receipt_scope
     if db.schema == 'main':
         actor, action, key = scope
         db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-                   (event, actor, credential, action, key, digest, obj, now, result))
+                   (event, actor, call.credential, action, key, digest, obj, call.now, result))
         return
     db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?)',
-               (event, *scope, digest, result, now + DAY_MS))
-    # If the new envelope alone cannot fit, rollback restores every eviction.
+               (event, *scope, digest, result, call.now + DAY_MS))
+    enforce_budget(db, delivered=event)
+
+
+def enforce_budget(db, *, delivered=None):
+    """Only a delivery may displace older receipts. Never evict for a queued intent."""
     page_size, = db.execute('PRAGMA live.page_size').fetchone()
     while True:
         pages, = db.execute('PRAGMA live.page_count').fetchone()
         free, = db.execute('PRAGMA live.freelist_count').fetchone()
         if (pages - free) * page_size <= db.mailbox_bytes:
             return
+        if delivered is None:
+            raise Problem(*FULL)
         oldest, = db.execute('SELECT min(id) FROM live.receipts').fetchone()
-        if oldest == event:
+        if oldest == delivered:  # Rollback restores all evictions if this envelope alone cannot fit.
             raise Problem(*FULL)
         evict(db, oldest)

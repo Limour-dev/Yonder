@@ -1,24 +1,26 @@
 """Shared authenticated operations, independent of JSON or encrypted transport."""
+
 import asyncio
-from dataclasses import dataclass
-import shutil
-import os
-from io import BytesIO
-from tempfile import TemporaryFile
 from collections import Counter
-from .kernel import Call
-from .store import utc_now
-from .common import epoch_ms
+from dataclasses import dataclass, replace
+from io import BytesIO
+import os
+import shutil
+from tempfile import TemporaryFile
+
 from cryptography.exceptions import InvalidTag
 
-from . import access, codes, mailbox, originals, rpc
+from . import access, mailbox, originals, rpc
 from .channels import Channels
-from .domains import OPERATIONS, Access
-from .identity import KEY_CHANGES, verify_request
+from .common import epoch_ms
+from .domains import Access, Invocation
+from .identity import verify_request
+from .kernel import Call
 from .limits import Buckets, client_address
 from .parameters import STREAM_CHUNK_BYTES
+from .service import Intent
 from .sessions import ReadSessions
-from .store import Problem
+from .store import Problem, utc_now
 
 
 @dataclass(frozen=True)
@@ -28,16 +30,17 @@ class Member:
     token: str | None = None
 
 
-def preflight(reader, member, action, data):
+def preflight(reader, intent: Intent):
+    """Check upload admission only. The write must authenticate again after streaming."""
     with reader() as db:
         mailbox.snapshot(db)
         now = epoch_ms(utc_now())
-        actor, credential, registered = access.authenticate(db, access.fingerprint(member.handle), action, data, now)
-        call = Call(db, actor, credential, registered, {}, now, action, data, member.key)
+        actor, credential, registered = access.authenticate(db, access.fingerprint(intent.handle), intent.action)
+        call = Call(db, actor, credential, registered, {}, now, intent.action, intent.data, intent.key)
         access.authorize(call)
-        if mailbox.receipt(db, (actor, codes.ACTION[action], member.key)) is None:
+        if mailbox.receipt(db, call.receipt_scope) is None:
             access.check_write(call)
-        return actor, mailbox.private_upload(db, action, data)
+        return actor, mailbox.private_upload(db, intent.action, intent.data)
 
 
 async def signature(auth, nonce, action, data, key):
@@ -74,9 +77,8 @@ class Endpoints:
         return client_address(peer, request.headers, trusted), trusted
 
     async def upload(self, action, request, data, member, stream, decryptor=None):
-        field = OPERATIONS[action].upload
-        digest = data[field]
-        actor, private = await asyncio.to_thread(preflight, self.reader, member, action, data)
+        intent = Intent(member.handle, action, data, member.key)
+        actor, private = await asyncio.to_thread(preflight, self.reader, intent)
         # One worker and several buffers per stream. Keep workers available for
         # authentication and reads, and leave slots for other members.
         slots = max(2, min(32, (os.process_cpu_count() or 1) + 4) // 2)
@@ -114,9 +116,9 @@ class Endpoints:
                         raise Problem('invalid_original', 'check encrypted original') from None
                 if not size:
                     raise Problem(*originals.INVALID)
-                data[field] = originals.Upload(file, size, digest)
+                upload = originals.Upload(file, size)
                 # Cancellation cannot close a file still being read by SQLite's worker.
-                task = asyncio.create_task(self.member_post(action, request, data, member))
+                task = asyncio.create_task(self._write(replace(intent, upload=upload)))
                 try:
                     return await asyncio.shield(task)
                 finally:
@@ -127,46 +129,67 @@ class Endpoints:
                 del self.uploads[actor]
             self.reserved -= cost
 
-
-    async def member_post(self, action, request, data, member, *, source=None):
-        if action in KEY_CHANGES:
-            del data['candidate_proof']  # Never persist or hash randomized signatures.
-        issue = data.pop('read_session', False)
-        if issue and (member.token or self.receiver is not None or source):
-            raise Problem('invalid_fields', 'request a session on a signed JSON read')
-        handle = member.handle
-        op = OPERATIONS[action]
-        budget = self.read_limits if op.readable else self.write_limits
+    async def call(self, invocation: Invocation, request, data, member):
+        action, op = invocation.action, invocation.operation
+        if op.readable:
+            return await self._read(action, request, data, member)
+        if op.writing:
+            return await self._write(Intent(member.handle, action, data, member.key))
+        if op.access is Access.SIGNAL:
+            return await self._signal(action, request, data, member)
         if op.access is Access.RELAY:
-            status, result = await self.streams.admit(handle, data, member.key)
-            if status != 200:
-                raise Problem(result['error'], result.get('hint'), status)
-            return result
-        elif not budget.allow(handle):
-            raise Problem('rate_limited', 'retry later', 429)
-        elif source:
-            return await self.outcome(handle, action, data, '', source=source)
-        elif op.access is Access.SIGNAL:
-            async def authorize(live=None):
-                return await self.outcome(handle, action, data, member.key, live=live)
-            return await self.waits.signal(request, action, data, authorize)
-        elif op.access is Access.WAIT:
+            return await self.streams.admit(member.handle, data, member.key)
+        raise AssertionError(op.access)
 
-            def check_session():
-                if member.token and self.sessions.resolve(member.token) != handle:
-                    raise Problem('invalid_token', 'sign a fresh read', 401)
+    async def _write(self, intent):
+        self.write_limits.require(intent.handle)
+        if 'candidate_proof' in intent.data:
+            # Keep the signed input intact and randomized proofs out of the receipt hash.
+            data = intent.data.copy()
+            del data['candidate_proof']
+            intent = replace(intent, data=data)
+        return await self.outcome(intent)
 
-            async def snapshot():
-                check_session()
-                reply = await self.outcome(handle, action, data, member.key)
-                check_session()
-                return reply
+    async def download(self, action, data, member):
+        self.read_limits.require(member.handle)
+        return await self.outcome(Intent(member.handle, action, data.query, source=data.source))
 
-            result = await self.waits.poll(request, data, snapshot, token=member.token,
-                                           lifetime=self.sessions.remaining(member.token) if member.token else None)
-            check_session()
-        else:
-            result = await self.outcome(handle, action, data, member.key)
+    async def _read(self, action, request, data, member):
+        issue = 'read_session' in data
         if issue:
-            result = result | self.sessions.issue(handle)
+            if member.token or self.receiver is not None:
+                raise Problem('invalid_fields', 'request a session on a signed JSON read')
+            data = data.copy()
+            del data['read_session']
+        self.read_limits.require(member.handle)
+        intent = Intent(member.handle, action, data, member.key)
+        if intent.operation.access is Access.WAIT:
+            result = await self._wait(intent, request, member.token)
+        else:
+            result = await self.outcome(intent)
+        return result | self.sessions.issue(member.handle) if issue else result
+
+    async def _signal(self, action, request, data, member):
+        self.write_limits.require(member.handle)
+        intent = Intent(member.handle, action, data, member.key)
+
+        async def authorize(live=None):
+            return await self.outcome(intent, live=live)
+
+        return await self.waits.signal(request, action, data, authorize)
+
+    async def _wait(self, intent, request, token):
+        def check_session():
+            if token and self.sessions.resolve(token) != intent.handle:
+                raise Problem('invalid_token', 'sign a fresh read', 401)
+
+        async def snapshot():
+            check_session()
+            reply = await self.outcome(intent)
+            check_session()
+            return reply
+
+        lifetime = self.sessions.remaining(token) if token else None
+        result = await self.waits.poll(request, intent.data, snapshot, token=token, lifetime=lifetime)
+        check_session()  # Poll cleanup can yield after the final snapshot.
         return result

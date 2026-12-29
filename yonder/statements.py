@@ -57,8 +57,8 @@ BUILTINS = {
     0x7fffffffffffff06: ('自述能力', {'居民': 'U', '能力': 'text'}, 'SELECT bio_id,member_id,s.value FROM profiles,json_each(skills) s'),
     0x7fffffffffffff07: ('发言', {'发言人': 'U', '信件': 'M'},
                          '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
-                            UNION ALL SELECT message_id,sender,message_id FROM space_messages
-                            WHERE space_id=:space AND version>=:floor'''),
+                            UNION ALL SELECT message_id,sender,message_id FROM discussion
+                            WHERE membership_id=:membership'''),
     0x7fffffffffffff08: ('保障', {'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'},
                          '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                             JOIN promises w ON p.subject_promise_id=w.promise_id

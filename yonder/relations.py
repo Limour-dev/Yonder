@@ -69,16 +69,10 @@ class Walk:
     def __init__(self, call, anchors):
         self.db = call.db
         self.origin = call.guild['node_id'], call.guild['guild_id']
-        self.scope = (mentions.audience(call, self.origin, anchors)
-                      if call.data.get('scope') or anchors else ('G', self.origin[1]))
-        self.sql, self.params = mentions.sources(call, *self.scope)
-        self.single = self.scope[1] if self.scope[0] in ('D', 'F') else None
-        if self.single and not self.visible(self.single):
+        self.scope = mentions.audience(call, self.origin, anchors)
+        self.sources = mentions.sources(call, *self.scope)
+        if self.sources.single and not self.sources.visible(self.sources.single):
             raise Problem('not_found', 'check the original and your access', 404)
-
-    def visible(self, event):
-        if not self.single or event == self.single:
-            return self.db.execute(self.sql, self.params | dict(event=event)).fetchone()
 
     def local(self, kind, key):
         return references.Reference((kind, *self.origin, key), None)
@@ -95,9 +89,9 @@ class Walk:
             fields = {'原文献': 'source_id', '新文献': 'a.article_id'}
         sql += ' WHERE a.article_id<=?'
         params = [ceiling]
-        if self.single:
+        if self.sources.single:
             sql += ' AND a.article_id=?'
-            params.append(self.single)
+            params.append(self.sources.single)
         for key, ref in wanted.items():
             if ref.address[1:3] != self.origin or ref.locator:
                 return
@@ -123,7 +117,7 @@ class Walk:
             _, roles, sql = statements.BUILTINS[relation]
             if self.scope[0] not in ('G', 'R', 'S'):
                 return
-            params = dict(room=None, space=None, floor=None) | self.params
+            params = dict(room=None, membership=None) | self.sources.params
             for event, *values in self.db.execute(sql, params):
                 if event > ceiling:
                     continue
@@ -132,8 +126,8 @@ class Walk:
                 if any(pairs.get(name) != v for name, v in wanted.items()):
                     continue
                 # The very same predicates as the underlying original, including
-                # the current board, membership floor and withdrawn messages.
-                if row := self.visible(event):
+                # the current board, uninterrupted membership and withdrawn messages.
+                if row := self.sources.visible(event):
                     yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
                                               written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))
             return
@@ -144,11 +138,11 @@ class Walk:
             args.extend(address)
         sql += 'relation_id=? AND event_id<=?'
         args.extend((relation, ceiling))
-        if self.single:
+        if self.sources.single:
             sql += ' AND event_id=?'
-            args.append(self.single)
+            args.append(self.sources.single)
         for event, offset, bindings in self.db.execute(sql + ' ORDER BY event_id DESC,offset', args):
-            row = self.visible(event)
+            row = self.sources.visible(event)
             if not row:
                 continue
             parts = self.db.execute('''SELECT b.key,kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
@@ -162,7 +156,8 @@ class Walk:
     def proof(self, event, row, offset, note):
         number = None
         if offset is not None:
-            number, _, _ = mentions.location(self.db, event, row['code'], offset)
+            locate = mentions.location(self.db, event, row['code'])
+            number = locate(offset).number
         result = dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
                       author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
         result['occurrence'] = offset if offset is not None else f'n{note}'
@@ -178,9 +173,9 @@ class Walk:
             key = source.address[3]
             events = [key] if key <= ceiling else []
         elif target:
-            events = mentions.candidates(self.db, target, ceiling, self.single)
-        elif self.single:
-            events = [self.single] if self.single <= ceiling else []
+            events = mentions.candidates(self.db, target, ceiling, self.sources.single)
+        elif self.sources.single:
+            events = [self.sources.single] if self.sources.single <= ceiling else []
         elif source:
             # An edited profile or issue has a stable source but a different current event.
             sql = {
@@ -198,7 +193,7 @@ class Walk:
         else:
             events = (e for e, in self.db.execute('SELECT DISTINCT event_id FROM mentions WHERE event_id<=? ORDER BY event_id DESC', (ceiling,)))
         for event in events:
-            row = self.visible(event)
+            row = self.sources.visible(event)
             if not row or source and self.local(row['code'], row['ref']).address != source.address:
                 continue
             for offset, note, ref, _ in mentions.positions(self.db, event, {target} if target else None):

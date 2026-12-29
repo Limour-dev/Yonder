@@ -55,12 +55,12 @@ def crash_writer():
             os._exit(AFTER)
 
     async def exercise():
-        receipt = await app.outcome(*first)
+        receipt = await app.outcome(service.Intent(*first))
         print(json.dumps(adapter(Backed).validate_python(receipt)), flush=True)
         if second is None:
             await app.scan()
         else:
-            await app.outcome(*second)
+            await app.outcome(service.Intent(*second))
         raise AssertionError('writer returned instead of exiting at commit')
 
     with (patch.object(store, 'Connection', CrashWriter),

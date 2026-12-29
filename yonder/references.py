@@ -4,6 +4,7 @@ NUL was never a text character. Only NUL introduces a frame; braces and U+FFFC i
 text are always literal. The canonical wire bytes, not an address rowid, are signed.
 """
 import re
+from functools import wraps
 from itertools import islice
 import json
 from pathlib import Path
@@ -138,6 +139,22 @@ PUBLIC = {
 }
 
 
+def with_body(write):
+    """Ordinary prose uses guild-wide references. Letters check their own audience."""
+    @wraps(write)
+    def checked(call, event):
+        if 'body' in call.data:  # A vote need not give a reason.
+            check(call, call.data['body'])
+        return write(call, event)
+    return checked
+
+
+def check_keyword(call):
+    # Reject malformed frames even on an empty page. Never resolve a query target.
+    if '\0' in (keyword := call.data.get('keyword', '')):
+        search_pattern(keyword)
+
+
 def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
@@ -188,12 +205,12 @@ def check(call, body, room=None, *, space=None):
                         (SELECT value FROM json_each(?))''', (ids,)).fetchone():
                     temporary = True
             elif kind == 'M' and space is not None:
-                count, = db.execute('''SELECT count(*) FROM space_messages WHERE space_id=? AND version>=?
-                    AND message_id IN (SELECT value FROM json_each(?))''',
-                                    (space['space_id'], space['joined_version'], ids)).fetchone()
+                count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
+                    SELECT 1 FROM discussion WHERE message_id=target.value AND membership_id=?)''',
+                                    (ids, space.membership_id)).fetchone()
             elif kind == 'I' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM issues WHERE (space_id IS NULL OR space_id=?)
-                    AND issue_id IN (SELECT value FROM json_each(?))''', (space['space_id'], ids)).fetchone()
+                    AND issue_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
             elif kind in PUBLIC:
                 # A correlated lookup per distinct target, not a scan of all visible objects.
                 count, = db.execute(f'''SELECT count(*) FROM json_each(?) AS target

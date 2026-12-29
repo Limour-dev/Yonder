@@ -14,7 +14,6 @@ import uvicorn
 from . import outages, ownership, rpc
 from .endpoints import Endpoints
 from .common import PORT, encode
-from .domains import OPERATIONS
 from .limits import connection_budget, memory_budget
 from .guest_library import guest_query
 from .identity import fingerprint
@@ -80,16 +79,15 @@ class GuildServer:
         except (sqlite3.Error, OSError) as err:
             raise Problem('storage_error', 'library unavailable', 503) from err
 
-    async def outcome(self, handle, action, data, key, *, source=None, live=None):
+    async def outcome(self, intent, *, live=None):
         try:
-            if OPERATIONS[action].serialized:
+            if intent.operation.serialized:
                 async with self.writer:
                     if self.scanner is not None and self.scanner.done():
                         raise self.scanner_failure()
-                    return await self.worker.run(execute, handle, action, data, key, relays=self.relays)
+                    return await self.worker.run(execute, intent, live=self.relays)
             async with self.readers:
-                return await asyncio.to_thread(execute, self.directory, handle, action, data, key, source=source, live=live,
-                                               connection=self.worker.reader())
+                return await asyncio.to_thread(execute, self.directory, intent, live=live, connection=self.worker.reader())
         except Problem:
             raise
         except (sqlite3.Error, OSError, MemoryError):

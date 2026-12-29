@@ -3,7 +3,7 @@ import sqlite3
 from unittest.mock import patch
 
 from .guild import GuildTest, NOW, key_hash
-from yonder import audit, income, store
+from yonder import audit, income, service, store
 from yonder.common import DAY_MS, digest
 from yonder.secret_files import invite_code
 from yonder.genesis import initialize
@@ -47,6 +47,19 @@ class Issuance(GuildTest):
 
 
 class Operations(GuildTest):
+    def test_repeated_query_keeps_options_but_refreshes_the_snapshot(self):
+        intent = service.Intent(self.a, 'ubi', dict(with_account=True))
+
+        def snapshot():
+            return service.execute(self.path, intent, clock=lambda: self.now)
+
+        self.assertEqual(snapshot()['wallet']['available_g'], 1000)
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.assertEqual(snapshot()['pending_g'], 10)
+        self.call(self.a, 'claim-ubi', dict(amount_g=10))
+        self.assertEqual(snapshot()['wallet']['available_g'], 1010)
+        self.assertEqual(intent.data, dict(with_account=True))
+
     def test_contact_without_membership(self):
         offer = invite_code()
         officer, host = (self.read(who, 'me')['member_id'] for who in (self.a, self.b))

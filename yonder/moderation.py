@@ -154,5 +154,5 @@ def query(call):
                 if data.get('preview'):
                     row.update(originals.prefix(db, event, size, field))
                 else:
-                    row[field] = originals.Source(event, 0, size, position=row['seq'])
+                    row[field] = originals.Span(event, 0, size, position=row['seq'])
     return rows | {'reviewer': reviewer}
