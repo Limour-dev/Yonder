@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from functools import cached_property
 
-from . import cli_questions, client_rpc, desk, guilds, letters, memory_client, relay_client, wait_client
+from . import cli_forms, client_rpc, desk, guilds, letters, memory_client, relay_client, wait_client
 from .addresses import WrongOrigin, origin_of
 from .client_paths import MemberPaths, private_scope
 from .common import COMMAND_WRITES
@@ -54,8 +54,7 @@ class Visit:
     def reader(self, *, local=False):
         # Exploring a locally held definition needs neither a connection nor a cursor.
         scope = None if local else self.scope
-        return cli_questions.QuestionReader(self.paths.home, scope, self.member, self.send,
-                                            self.expected or self.current_origin())
+        return cli_forms.Reader(self.paths.home, scope, self.member, self.send, self.expected or self.current_origin())
 
     def foreign_reader(self, address):
         if not self.roll:

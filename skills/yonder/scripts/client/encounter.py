@@ -15,6 +15,7 @@ class Output:
     view: str = 'json'
     text: BinaryIO | None = None
     resources: ExitStack | None = None
+    structured: bool = False
     # A minimal receipt can settle a write, but cannot stand in for reading an original.
     receipts: list = field(default_factory=list, init=False, repr=False)
     seen: list = field(default_factory=list, init=False, repr=False)

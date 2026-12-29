@@ -8,7 +8,7 @@ from io import StringIO
 
 from tests import ROOT
 from skills.yonder.scripts.client.__main__ import build_parser
-from skills.yonder.scripts.client.cli_objects import READERS
+from skills.yonder.scripts.client.reading import READERS
 from skills.yonder.scripts.guide import GuildParser, NOTES, PLACES
 
 

@@ -64,7 +64,8 @@ LOCATED = re.compile(r'⟬([DFMKQ])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
 STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + SUFFIX + ')')
 
 
-def split_location(value):
+def parse_location(value):
+    """Check the spelling without consulting the current resident's address book."""
     if match := LOCATED.fullmatch(value):
         base, location = f'⟬{match[1]}{match[2]}⟭', match[3]
     elif match := STABLE_LOCATION.fullmatch(value):
@@ -72,9 +73,6 @@ def split_location(value):
     else:
         return value, ''
     if match[1] in 'KQ' and location.isidentifier():
-        if base.startswith('⟬'):
-            book = AddressBook()
-            location = book.role(book.lookup([base])[base], location)
         return base, ':' + location
     if not re.fullmatch(LOCATOR, location):
         raise UnknownReference
@@ -85,6 +83,14 @@ def split_location(value):
         if int(first) > int(last):
             raise UnknownReference
     return base, ':' + location
+
+
+def split_location(value):
+    base, suffix = parse_location(value)
+    if suffix and base.startswith(('⟬K', '⟬Q')):
+        book = AddressBook()
+        suffix = ':' + book.role(book.lookup([base])[base], suffix[1:])
+    return base, suffix
 
 
 def origin_of(reply):

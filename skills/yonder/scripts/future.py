@@ -85,7 +85,7 @@ def respond(roll, request):
     pin = request.get('token')
     if (request['mode'] == 'fulfil' or pin is not None) and pin != token:
         raise WrongOrigin
-    reader = cli_forms.Reader(visit.paths.home, visit.scope, visit.member, visit.send, origin)
+    reader = visit.reader()
     reader.owner = visit.owner
     if request['mode'] == 'share':
         if address.kind != 'G':

@@ -26,21 +26,20 @@ def commands(parsers):
     message.add_argument('--lines', metavar='N-M', help='view original lines (LF, from 1)')
 
 
-def locate(action, data):
+def locate(action, data, *, structured=False):
     if action not in ('article', 'draft', 'message', 'space-message'):
         return
     field = 'message_id' if action == 'space-message' else action + '_id'
     if field in data:
         data[field], suffix = text_refs.split_location(data[field])
-        return selection(data, suffix)
+        return selection(data, suffix, index=action == 'message' and structured)
 
 
-def selection(data, suffix):
+def selection(data, suffix, *, index=False):
     """Paragraphs travel with the request. Lines, items and headings stay on the reader's desk."""
     lines = data.pop('lines', None)
     items = data.pop('items', None)
     outline = data.pop('outline', False)
-    index = data.pop('index_message', False)
     if suffix:
         if 'paragraph' in data:
             raise InvalidRequest('invalid_reference', '短码已指定段落，不要同时填写 --paragraph。')

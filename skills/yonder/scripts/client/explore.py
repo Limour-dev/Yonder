@@ -96,7 +96,7 @@ def nearby(reader, address, suffix):
             if key == EFFECTS:
                 return result
             if key in RELATIONS:
-                path('可能建立这类事实的命令', bind(reader, relation(EFFECTS), ['关系=' + focus.whole]))
+                path('可能建立这类事实的命令', intern(bind(reader, relation(EFFECTS), ['关系=' + focus.whole])))
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
@@ -118,10 +118,10 @@ def nearby(reader, address, suffix):
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')
     elif kind == 'D':
-        path('直接修订', bind(reader, relation(3), ['原文献=' + focus.whole]))
-        path('作者', bind(reader, relation(1), ['文献=' + focus.whole]))
+        path('直接修订', intern(bind(reader, relation(3), ['原文献=' + focus.whole])))
+        path('作者', intern(bind(reader, relation(1), ['文献=' + focus.whole])))
     elif kind == 'U':
-        path('发表的文献', bind(reader, relation(1), ['作者=' + focus.whole]))
+        path('发表的文献', intern(bind(reader, relation(1), ['作者=' + focus.whole])))
     for link in focus.followups():
         offer(link.title, link.action, **{link.field: hex_id(key)})
     if kind in 'UYRGDFISV':

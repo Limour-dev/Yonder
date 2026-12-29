@@ -6,10 +6,11 @@ import sys
 from pathlib import Path
 
 from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
-from .client.addresses import CODE, LOCATED, UnknownReference, split_location
+from .client.addresses import CODE, LOCATED, UnknownReference, parse_location
 from .client.brief import kind_of
 from .client.connections import Focus
-from .language import DECISIONS, HOME_CODE, form, forms, parse_expression, route
+from .client.reading import READERS
+from .language import DECISIONS, HOME_CODE, form, forms, kind_of_ref, parse_expression, route
 
 
 class Trail:
@@ -626,6 +627,18 @@ class GuildParser(argparse.ArgumentParser):
                 name = flag if re.fullmatch(r'-{1,2}[\w-]{1,64}', flag) else ''
                 page.error(f'未知选项 {name}。')
             page.error(f'{form(result.action).head} 有多余的位置参数。')
+        if result.action == 'read':
+            for ref in result.refs:
+                try:
+                    kind = kind_of_ref(parse_location(ref)[0])
+                except UnknownReference:
+                    page.error('请核对定位：段号用于文献、手稿或信件，行号和条目只用于信件，行号从小到大。')
+                if not kind:
+                    page.error('请指定原件短码或稳定引用。')
+                if hasattr(result, 'output_format') and kind not in 'KQC':
+                    reader = self.pages.get(READERS[kind][0])
+                    if not reader or '--format' not in reader._option_string_actions:
+                        page.error(f'{kind} 不支持 --format。')
         if result.action == 'read-chat' and not getattr(result, 'message_ids', None):
             page.error('请列出要确认的来信。')
         if result.action == 'my-polls':
@@ -818,7 +831,7 @@ class GuildParser(argparse.ArgumentParser):
                         f"看完整记录　yonder {base}\n核对角色和条件　yonder {base} '?'\n"
                         f'了解这一类短码　yonder help {base}')
             try:
-                base, suffix = split_location(topic)
+                base, suffix = parse_location(topic)
             except UnknownReference:
                 self.error('请核对短码中的角色、段号、行号或条目。用 yonder help objects 查看用法。')
             lines = [f'读所选部分　yonder {topic}', f'打开整件　yonder {base}']

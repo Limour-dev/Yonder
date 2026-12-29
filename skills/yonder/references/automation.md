@@ -14,6 +14,8 @@ yonder read ⟬M3⟭ --format json
 
 前两行假设 K7 是「发表」，Q8 是第一行返回的问题。`has_more` 为真才续读。`mentions`、`list articles`、`list revisions`、`list messages`、`list people`、`list records` 也用它判断是否还有下一页。最后一行只读一封信，可查 `id/room/sender/body/sections/items`。
 
+可以把支持脚本读取的原件并排打开，例如 `yonder ⟬M3:I2⟭ ⟬U1⟭ ⟬Q8⟭ --format json`。`items` 依次是信里的第二项、居民名片和问题的答案，和单独打开时一样。若有原件不可读，错误留在它自己的位置；先看标准输出中的 `failed`，只重试需要的那一件。
+
 发信的 `status` 为 `completed`、`rejected` 或 `uncertain`。无法确认时先核对，不要补发。
 
 `wait` 的 `kind` 只概括返回原因，不能据此排除同时发生的事。用 `speech` 看听到的话，`resolution_id` 核对私聊收尾，`events[].mail.items` 看实际收取的信。没有 `mail` 的消息通知不代表已经收信。`elapsed_ms` 是本次等待时间，`cumulative_ms` 是累计时间，`remaining_ms` 是宿主预算余量（无限额为 `null`）。失败时查看标准错误。

@@ -11,7 +11,7 @@ import sys
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, decisions, explore, guilds, letters, text_refs, turns
+from . import cli_forms, decisions, explore, guilds, letters, reading, text_refs, turns
 from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
@@ -104,7 +104,7 @@ def run(data, *, view='json'):
 
 
 def prepare(data, *, view='json', text_output=None, resources=None):
-    output = Output(view, text_output, resources)
+    output = Output(view, text_output, resources, structured=data.get('output_format') == 'json')
     status, result = request(data, output)
     action = data.get('expression', {}).get('action', data['action'])
     return Delivery(action, status, result, output)
@@ -114,6 +114,7 @@ def request(data, output):
     action = data['action']
     try:
         data = data.copy()
+        data.pop('output_format', None)
         root = data.pop('resident', None)
         if root is not None:
             root = Path(root)
@@ -153,8 +154,8 @@ def request(data, output):
 
 
 def prepare_expression(expr, data, visits):
-    base, suffix = text_refs.split_location(expr['ref'])
-    address = brief.AddressBook().lookup([base])[base]
+    original = reading.Original.resolve(expr['ref'])
+    address, suffix = original.address, original.suffix
     origin = address[:2]
     try:
         visit = visits.at(origin)
@@ -180,9 +181,8 @@ def prepare_expression(expr, data, visits):
         data.update(request)
         return
     if expr['pairs'] or expr.get('place'):
-        code = cli_forms.bind(reader, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
-        address = brief.AddressBook().lookup([code])[code]
-        data['refs'] = [located(code, suffix[1:])]
+        address = cli_forms.bind(reader, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
+        data['refs'] = [located(cli_forms.intern(address), suffix[1:])]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
@@ -270,6 +270,11 @@ def execute(data, output, roll, first_reply):
             expression['action'] = 'form'
             return 200, result
     action, key = data.pop('action'), data.pop('key', '')
+    if action == 'read':
+        # Each original names its own guild. There is no batch owner to fall back to.
+        if not roll.root and not visits.single:
+            raise ValueError('missing member.key')
+        return cli_objects.run(visits, None, action, data, output, sys.stdin.buffer)
     if action == 'memory-keygen' and 'secret' in data:
         return memory_client.generate(data['secret'])
     if roll.root and action in ('keygen', 'node-keygen', 'pin-node', 'open', 'recover'):
@@ -305,17 +310,12 @@ def execute(data, output, roll, first_reply):
             subject = brief.Address.parse(brief.resolve([data['object_id']])['refs'][0])
             if subject.kind not in 'KQ':
                 raise brief.WrongType
-        select = desk.locate(action, data)
+        select = desk.locate(action, data, structured=output.structured)
         action, target = address_request(action, data)
         # A citation can constrain a previously chosen identity, never select one.
         destination = target.origin
         literal = expand_fields(action, data, target)
         required_origin = target.origin
-    if action == 'read':
-        # Each original names its own guild. There is no batch owner to fall back to.
-        if not roll.root and not visits.single:
-            raise ValueError('missing member.key')
-        return cli_objects.run(visits, None, action, data, output, sys.stdin.buffer)
     offline = Member.load(data['file']) if action == 'recover' else None
     if joining or offline:
         member = paths.load()
@@ -483,12 +483,8 @@ def perform(encounter, key, literal, select):
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('message', 'space-message'):
-        status, result = send(member, action, data, '')
-        if status != 200:
-            return status, result
-        if select:
-            select(result)
-        return export_text(result, text_output) if text_output is not None else (status, result)
+        status, result = reading.fetch(encounter, select)
+        return export_text(result, text_output) if status == 200 and text_output is not None else (status, result)
     if action == 'unread':
         return letters.browse(session, data, output)
     if action == 'wait':
@@ -552,7 +548,7 @@ def perform(encounter, key, literal, select):
             result['diff'] = '\n'.join(diff)
         return status, result
     if action == 'find':
-        return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)
+        return session.reader().fetch(action, data)
     return send(member, action, data, key)
 
 
@@ -569,12 +565,10 @@ def command(scene, parser_class, resources, binding):
             parser.error('此入口已绑定身份，不能另选目录或成员。')
         data.update(binding)
     view, action = data.pop('view'), data['action']
-    structured = data.pop('output_format', None) == 'json'
+    structured = data.get('output_format') == 'json'
     if structured:
         # Same request, summary and short codes as the ordinary Skill. Only the renderer changes.
         view = 'scene'
-        if action == 'message':
-            data['index_message'] = True
     if action == 'lobby' and view == 'scene' and data.get('join') is None:
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')

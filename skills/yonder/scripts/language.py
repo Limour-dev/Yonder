@@ -5,8 +5,8 @@ option values and any following references belong to the selected parser.
 from dataclasses import dataclass
 import re
 
-from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, split_location
-from .client.cli_objects import READERS
+from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, parse_location
+from .client.reading import READERS
 from .client.api_generated import PAGE_LIMIT
 
 HOME_CODE = re.compile(r'⟬([NTW]|[CQ]0)[1-9][0-9]{0,18}⟭')
@@ -99,9 +99,10 @@ def parse_expression(parser, ref, tail):
     mode = tail.pop() if tail and tail[-1] in ('?', '!') else ''
     kind = ref[1]
     if not mode:
-        if any(CODE.fullmatch(a) or LOCATED.fullmatch(a) for a in tail[:1]):
+        if tail and (CODE.fullmatch(tail[0]) or LOCATED.fullmatch(tail[0]) or STABLE.fullmatch(tail[0])):
             return  # Multiple originals have no shared bindings or intent.
-        if kind != 'C' and not (kind in 'KQ' and any('=' in a or a in ('--in', '--limit') for a in tail)):
+        if kind != 'C' and not (kind in 'KQ' and any(a in ('--in', '--limit') or '=' in a and not a.startswith('--')
+                                                     for a in tail)):
             return
     if mode == '!' and kind != 'C':
         parser.error('只有命令 C 可以实施。')
@@ -109,7 +110,7 @@ def parse_expression(parser, ref, tail):
     result = dict(expression=expr)
     args = iter(tail)
     for arg in args:
-        if arg == '--format' and next(args, None) == 'json':
+        if arg == '--format=json' or arg == '--format' and next(args, None) == 'json':
             result['output_format'] = 'json'
         elif arg == '--in' and kind == 'K' and 'place' not in expr:
             if not (place := next(args, None)) or not CODE.fullmatch(place):
@@ -164,15 +165,13 @@ def route(parser, argv):
             parser.error('请指定自己的信箱：send me ⟬G1⟭。')
         return ['dm', 'me', '--guild', *args[1:]]
     if head == 'read':
-        if '--format' in flags and args and args[0].startswith(('⟬Q', 'Q:', '⟬K', 'K:', '⟬C', 'C:')):
+        # Rendering and continuation do not specialize the reader. Let argparse
+        # consume their values before validating each independent address.
+        if flags <= {'--next', '--all', '--format'}:
             return ['read', *args]
         try:
-            if flags <= {'--next', '--all'}:
-                if any(not kind_of_ref(split_location(arg)[0]) for arg in args if arg not in flags):
-                    parser.error('请指定原件短码或稳定引用。')
-                return ['read', *args]
             if args:
-                kind = kind_of_ref(split_location(args[0])[0])
+                kind = kind_of_ref(parse_location(args[0])[0])
         except UnknownReference:
             parser.error('请核对定位：段号用于文献、手稿或信件，行号和条目只用于信件，行号从小到大。')
         if kind == 'R' and '--unread' not in flags:

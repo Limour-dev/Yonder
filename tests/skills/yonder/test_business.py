@@ -1232,11 +1232,25 @@ class Business(SkillCase):
             self.assertIn('未完整展示', self.view(room, '--next', failed=True))
         self.assertIn('page-0', self.view(room, '--next'))
 
+    def test_each_original_keeps_its_own_reading_in_a_group(self):
+        mid = self.cli('B', '--brief', 'dm', self.a, body=b'# Steps\n- first\n- second')['message_id']
+        item = mid[:-1] + ':I2⟭'
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        paths = json.loads(self.view(peer, '--format', 'json', '?'))['paths']
+        command = next(p['ref'] for p in paths if p['title'].startswith('寄信'))
+        refs = [mid, item, command, peer]
+        singles = {ref: json.loads(self.view(ref, '--format', 'json')) for ref in refs}
+        self.assertEqual(singles[mid]['items'][1]['text'], singles[item]['body'])
+        for order in (refs, refs[::-1]):
+            group = json.loads(self.view(*order, '--format=json'))
+            self.assertEqual(group['items'], [singles[ref] for ref in order])
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 1)
+
     def test_partial_structured_read_shows_the_successful_page(self):
         for i in range(6):
             room = self.cli('B', '--brief', 'dm', self.a, body=f'part-{i}'.encode())['room_id']
         query = json.loads(self.view('list', 'messages', room, '--format', 'json'))['question_id']
-        reply = self.skill_command('--home', self.home, '--port', self.port, 'read', query, '⟬M99999⟭', '--format', 'json')
+        reply = self.skill_command('--home', self.home, '--port', self.port, 'read', query, '⟬Q99999:作者⟭', '--format', 'json')
         self.assertEqual(reply.returncode, 1)
         self.assertFalse(reply.stderr)
         group = json.loads(reply.stdout)

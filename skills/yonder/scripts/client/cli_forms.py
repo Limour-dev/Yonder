@@ -364,7 +364,7 @@ def bind(reader, address, pairs, place=None, page_size=5):
             issue = bound_address(reader, bindings[0]['value'], 'I')
             del args['include_spaces']
             args['issue_id'] = hex_id(issue.object_id)
-            return intern(reader.notes.keep(question.describe(source, args), page_size))
+            return reader.notes.keep(question.describe(source, args), page_size)
         if source in question.TABLES:
             action, data = source, args
             fields = question.TABLES[source]
@@ -379,10 +379,9 @@ def bind(reader, address, pairs, place=None, page_size=5):
             source = Address.parse(match[1])
             if source[:2] != reader.origin:
                 raise brief.WrongOrigin
-            code = bind(reader, source, [])
-            pair['value'] = AddressBook().lookup([code])[code].frame(match[2])
+            pair['value'] = bind(reader, source, []).frame(match[2])
     data['bindings'] = sorted(bindings, key=lambda p: p['name'])
-    return intern(reader.notes.keep(question.describe(action, data), page_size))
+    return reader.notes.keep(question.describe(action, data), page_size)
 
 
 def catalogue(reader, action, focus, selected):
