@@ -2,6 +2,7 @@
 
 from . import manuscripts, originals, references
 from .store import Problem
+
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
 
@@ -20,6 +21,7 @@ def historical_hit(db, event, keyword):
 def excerpt(db, event, keyword=''):
     if hit := originals.find(db, event, keyword, excerpt='body'):
         return next(iter(hit.values()))
+
 
 def historical_notes(db, event):
     notes = []
@@ -52,7 +54,8 @@ def sources(db, article, *, source_id=None, identify=False):
     return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
 
 
-def work_links(db, actor, data, page):
+def work_links(call):
+    db, actor, data = call.db, call.actor, call.data
     # Both kinds of work use immutable event IDs. Resolve both endpoints from
     # live views; a withdrawn source or revoked grant leaves no stub.
     sql = manuscripts.VISIBLE + ''', works(id,author,title) AS NOT MATERIALIZED (
@@ -76,7 +79,7 @@ def work_links(db, actor, data, page):
         params.extend(map(int, before.split(':')))
     # One row per pair, even for several paragraphs or a cited continuation.
     sql += ' GROUP BY w.id,s.id ORDER BY w.id DESC,s.id DESC LIMIT ?'
-    result = page(db, sql, params, cursor='cursor')
+    result = call.page(db, sql, params, cursor='cursor')
     for item in result['items']:
         del item['cursor']
         item['relations'] = sorted(item['relations'].split(','))
@@ -89,7 +92,8 @@ def work_links(db, actor, data, page):
     return result
 
 
-def article_relations(db, actor, data, page):
+def article_relations(call):
+    db, actor, data = call.db, call.actor, call.data
     article = data['article_id']
     author = article_author(db, article)
     sql = '''SELECT c.article_id,a.author,a.title,a.published_at*1000 published_at
@@ -99,22 +103,27 @@ def article_relations(db, actor, data, page):
         sql += ' AND c.article_id<?'
         params.append(before)
     sql += ' GROUP BY c.article_id ORDER BY c.article_id DESC LIMIT ?'
-    result = page(db, sql, params, cursor='article_id')
+    result = call.page(db, sql, params, cursor='article_id')
     for item in result['items']:
         item['relations'] = sources(db, item['article_id'], source_id=article)
-    return dict(article_id=article, author=author, relations=sources(db, article, identify=True),
+    return dict(article_id=article, author=author) | provenance(db, actor, article) | result
+
+
+def provenance(db, actor, article):
+    return dict(relations=sources(db, article, identify=True),
                 historical_notes=historical_notes(db, article),
-                draft_sources=manuscripts.visible_sources(db, actor, article)) | result
+                draft_sources=manuscripts.visible_sources(db, actor, article))
 
 
-def revision_updates(db, actor, data, page):
+def revision_updates(call):
+    db, actor, data = call.db, call.actor, call.data
     sql = '''SELECT n.revision_id,a.author,a.published_at*1000 published_at
              FROM revision_notices n JOIN articles a ON a.article_id=n.revision_id WHERE n.member_id=?'''
     params = [actor]
     if before := data['before']:
         sql += ' AND n.revision_id<?'
         params.append(before)
-    result = page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
+    result = call.page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
     for item in result['items']:
         item['relations'] = sources(db, item['revision_id'])
     return result
@@ -128,41 +137,35 @@ def paragraph_range(db, article, number):
     return row
 
 
-def query(call):
-    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
-    if action == 'article-watches':
-        before = data.get('before', 0)
-        return page(db, '''SELECT article_id FROM revision_watches WHERE member_id=?
-                           AND (?=0 OR article_id<?) ORDER BY article_id DESC LIMIT ?''',
-                    (actor, before, before), cursor='article_id')
-    if action == 'work-links':
-        return work_links(db, actor, data, page)
-    if action == 'article-relations':
-        return article_relations(db, actor, data, page)
-    if action == 'revision-updates':
-        return revision_updates(db, actor, data, page)
-    if action == 'article':
-        row = db.execute(f'''SELECT a.article_id,author,published_at*1000 published_at,title,body_bytes,
-                                    (SELECT max(paragraph) FROM article_paragraphs WHERE article_id=a.article_id) paragraph_count,
-                                    EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
-                             FROM articles a WHERE a.article_id=?''',
-                         (data['article_id'],)).fetchone()
-        if not row:
-            raise Problem(*MISSING)
-        result = dict(row, guest_readable=bool(row['guest_readable']))
-        result['relations'] = sources(db, row['article_id'], identify=True)
-        result['historical_notes'] = historical_notes(db, row['article_id'])
-        result['draft_sources'] = manuscripts.visible_sources(db, actor, row['article_id'])
-        start = 0
-        if number := data.get('paragraph'):
-            start, end = paragraph_range(db, row['article_id'], number)
-            result.update(paragraph=number, body_bytes=end - start)
-        return originals.detail(db, result, ref='article_id', start=start)
+def watches(call):
+    before = call.data.get('before', 0)
+    return call.page(call.db, '''SELECT article_id FROM revision_watches WHERE member_id=?
+                                 AND (?=0 OR article_id<?) ORDER BY article_id DESC LIMIT ?''',
+                     (call.actor, before, before), cursor='article_id')
 
+
+def read_article(call):
+    db, article = call.db, call.data['article_id']
+    row = db.execute('''SELECT a.article_id,author,published_at*1000 published_at,title,body_bytes,
+                               (SELECT max(paragraph) FROM article_paragraphs WHERE article_id=a.article_id) paragraph_count,
+                               EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
+                        FROM articles a WHERE a.article_id=?''', (article,)).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    result = dict(row, guest_readable=bool(row['guest_readable'])) | provenance(db, call.actor, article)
+    start = 0
+    if number := call.data.get('paragraph'):
+        start, end = paragraph_range(db, article, number)
+        result.update(paragraph=number, body_bytes=end - start)
+    return originals.detail(db, result, ref='article_id', start=start)
+
+
+def search(call):
+    db, actor, data = call.db, call.actor, call.data
     keyword = data.get('keyword', '')
     before = data['before']
     author = actor if data.get('mine') else None
-    sql = f'''SELECT seq,article_id,author,published_at*1000 published_at,title,
+    sql = '''SELECT seq,article_id,author,published_at*1000 published_at,title,
                      EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
               FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)'''
     params = [before, before, author, author]
@@ -190,75 +193,107 @@ def article_author(db, article):
     return row['author']
 
 
+def watch(call, event):
+    article = call.data['article_id']
+    if call.action == 'watch-article':
+        article_author(call.db, article)
+        call.db.execute('INSERT OR IGNORE INTO revision_watches(member_id,article_id) VALUES (?,?)', (call.actor, article))
+    else:
+        call.db.execute('DELETE FROM revision_watches WHERE member_id=? AND article_id=?', (call.actor, article))
+    return article, dict(article_id=article)
 
 
+def mark_revision(call, event):
+    revision = call.data['revision_id']
+    removed = call.db.execute('DELETE FROM revision_notices WHERE member_id=? AND revision_id=?', (call.actor, revision))
+    if not removed.rowcount:
+        raise Problem('not_found', 'choose a pending revision from revision-updates', 404)
+    return revision, call.data
 
 
-def mutate(call, event):
-    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action in ('watch-article', 'unwatch-article'):
-        article = data['article_id']
-        if action == 'watch-article':
-            article_author(db, article)
-            db.execute('INSERT OR IGNORE INTO revision_watches(member_id,article_id) VALUES (?,?)', (actor, article))
-        else:
-            db.execute('DELETE FROM revision_watches WHERE member_id=? AND article_id=?', (actor, article))
-        return article, dict(article_id=article)
-    if action == 'mark-revision':
-        removed = db.execute('DELETE FROM revision_notices WHERE member_id=? AND revision_id=?',
-                             (actor, data['revision_id']))
-        if not removed.rowcount:
-            raise Problem('not_found', 'choose a pending revision from revision-updates', 404)
-        return data['revision_id'], data
-
-    if action == 'article-access':
-        article = data['article_id']
-        if article_author(db, article) != actor:
-            raise Problem('forbidden', 'only the author can change guest access', 403)
-        share = 'share_with_guests' in data
-        if share:
-            db.execute('''INSERT INTO guest_articles(article_id,grant_id) VALUES (?,?)
-                          ON CONFLICT(article_id) DO UPDATE SET grant_id=excluded.grant_id''', (article, event))
-        else:
-            db.execute('DELETE FROM guest_articles WHERE article_id=?', (article,))
-        return article, dict(article_id=article, guest_readable=share)
-
-    if action == 'withdraw-article':
-        article = data['article_id']
-        deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, actor))
-        if not deleted.rowcount:
-            raise Problem(*MISSING)
-        db.execute('DELETE FROM main.originals WHERE event_id=?', (article,))
-        return article, {'article_id': article, 'published': False}
-
-    return publish_article(db, actor, data, event, now)
+def guest_access(call, event):
+    db, article = call.db, call.data['article_id']
+    if article_author(db, article) != call.actor:
+        raise Problem('forbidden', 'only the author can change guest access', 403)
+    share = 'share_with_guests' in call.data
+    if share:
+        db.execute('''INSERT INTO guest_articles(article_id,grant_id) VALUES (?,?)
+                      ON CONFLICT(article_id) DO UPDATE SET grant_id=excluded.grant_id''', (article, event))
+    else:
+        db.execute('DELETE FROM guest_articles WHERE article_id=?', (article,))
+    return article, dict(article_id=article, guest_readable=share)
 
 
-def publish_article(db, actor, data, event, now):
-    links = []
-    for position, item in enumerate(data.get('relations', ())):
-        source = int(item['source_article_id'], 16)
-        author = article_author(db, source)
-        relation = item['relation']
-        if author != actor:
-            raise Problem('forbidden', 'only the source author can revise', 403)
-        links.append((event, position, source, relation))
+def withdraw(call, event):
+    db, article = call.db, call.data['article_id']
+    deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, call.actor))
+    if not deleted.rowcount:
+        raise Problem(*MISSING)
+    db.execute('DELETE FROM main.originals WHERE event_id=?', (article,))
+    return article, {'article_id': article, 'published': False}
 
+
+def publish(call, event):
+    db, actor, data = call.db, call.actor, call.data
+    relations = data.get('relations', [])
+    links = revision_links(db, actor, event, relations)
     drafts = manuscripts.source_rows(db, actor, event, data.get('draft_sources', ()))
+
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
-                  VALUES (?,?,?,?,?)''', (event, actor, now // 1000, data.get('title', ''), size))
+                  VALUES (?,?,?,?,?)''', (event, actor, call.now // 1000, data.get('title', ''), size))
     originals.index_paragraphs(db, event)
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)
-        if db.mailbox:
-            db.execute('''UPDATE live.outbox SET due=0,article=NULL,sender=NULL
-                          WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
-        db.execute('''INSERT INTO revision_notices(member_id,revision_id)
-                      SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
-                      JOIN revision_watches w ON w.article_id=c.source_id
-                      WHERE c.article_id=? AND w.member_id!=?''',
-                   (event, actor))
+        announce_revision(db, actor, event)
+
     # A replayable receipt must not expose draft links after the writer loses access.
-    return event, dict(article_id=event, published=True, relations=data.get('relations', []))
+    return event, dict(article_id=event, published=True, relations=relations)
+
+
+def revision_links(db, actor, event, relations):
+    links = []
+    for position, item in enumerate(relations):
+        source = int(item['source_article_id'], 16)
+        if article_author(db, source) != actor:
+            raise Problem('forbidden', 'only the source author can revise', 403)
+        links.append((event, position, source, item['relation']))
+    return links
+
+
+def announce_revision(db, actor, event):
+    if db.mailbox:
+        db.execute('''UPDATE live.outbox SET due=0,article=NULL,sender=NULL
+                      WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
+    db.execute('''INSERT INTO revision_notices(member_id,revision_id)
+                  SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
+                  JOIN revision_watches w ON w.article_id=c.source_id
+                  WHERE c.article_id=? AND w.member_id!=?''', (event, actor))
+
+
+READS = {
+    'article': read_article,
+    'article-watches': watches,
+    'article-relations': article_relations,
+    'work-links': work_links,
+    'revision-updates': revision_updates,
+    'search': search,
+}
+
+WRITES = {
+    'watch-article': watch,
+    'unwatch-article': watch,
+    'mark-revision': mark_revision,
+    'article-access': guest_access,
+    'publish-article': publish,
+    'withdraw-article': withdraw,
+}
+
+
+def query(call):
+    return READS[call.action](call)
+
+
+def mutate(call, event):
+    return WRITES[call.action](call, event)

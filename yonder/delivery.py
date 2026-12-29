@@ -8,6 +8,10 @@ from .store import Problem, uid
 from .transaction import Transaction
 
 
+# Immediate and scheduled letters have the same checks at the moment of delivery.
+send = questions.with_enclosures(social.mutate)
+
+
 def check_epoch(call):
     if 'mail_epoch' in call.data and call.data['mail_epoch'] != mailbox.epoch(call.db, call.actor):
         raise Problem('receipt_lost', 'delivery uncertain; check with the recipient before sending again', 409, recovery='denied')
@@ -39,12 +43,7 @@ def defer(call, event, origin, digest):
             raise Problem('invalid_members', 'choose a member')
     if article and not db.execute('SELECT 1 FROM articles WHERE article_id=?', (article,)).fetchone():
         raise Problem('not_found', 'choose a published article', 404)
-    payload = {k: v for k, v in data.items() if k not in mailbox.CONDITIONS}
-    if not isinstance(payload['body'], str):
-        raw = payload['body'].read(db.mailbox_bytes + 1)
-        if len(raw) > db.mailbox_bytes:
-            raise Problem(*mailbox.FULL)
-        payload['body'] = raw.decode()
+    payload = queued_payload(db, data)
     due = call.now + seconds * 1000 if seconds else None
     result = origin | dict(event_id=event, at=call.now, queued=True)
     db.execute('INSERT INTO live.outbox VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -58,6 +57,38 @@ def defer(call, event, origin, digest):
     return result
 
 
+def queued_payload(db, data):
+    # Conditions belong to the outbox, not to the letter delivered later.
+    payload = {k: v for k, v in data.items() if k not in mailbox.CONDITIONS}
+    if not isinstance(payload['body'], str):
+        raw = payload['body'].read(db.mailbox_bytes + 1)
+        if len(raw) > db.mailbox_bytes:
+            raise Problem(*mailbox.FULL)
+        payload['body'] = raw.decode()
+    return payload
+
+
+def deliver(db, row, now, call_type):
+    actor, credential = row['actor'], row['credential']
+    if row['cancel'] and not row['due']:
+        raise Problem('cancelled', 'mail arrived')
+    if not db.execute('SELECT 1 FROM credentials WHERE id=? AND revoked_at IS NULL', (credential,)).fetchone():
+        raise Problem('cancelled', 'credential revoked')
+
+    guild = dict(db.execute('SELECT * FROM genesis').fetchone())
+    data = json.loads(row['payload']) | {'notify': True}
+    call = call_type(db, actor, credential, False, guild, now, 'send', data, row['request_key'])
+    access.check_write(call)
+    event = uid(db)
+    obj, receipt = send(call, event)
+
+    # Replace the queued receipt under the original key, with the actual delivery time and ID.
+    origin = json.loads(row['result'])
+    del origin['queued']
+    result = origin | receipt | dict(event_id=event, at=now)
+    mailbox.record(db, event, call.receipt_scope, row['request_hash'], encode(result).decode(), now, credential, obj)
+
+
 def pump(connection, now, on_commit, limit, call_type):
     if not connection.mailbox:
         return False
@@ -66,29 +97,14 @@ def pump(connection, now, on_commit, limit, call_type):
     for ident, in ids[:limit]:
         db = Transaction(connection, on_commit)
         row = db.execute('DELETE FROM live.outbox WHERE id=? RETURNING *', (ident,)).fetchone()
-        actor, credential = row['actor'], row['credential']
         try:
-            if row['cancel'] and not row['due']:
-                raise Problem('cancelled', 'mail arrived')
-            if not db.execute('SELECT 1 FROM credentials WHERE id=? AND revoked_at IS NULL', (credential,)).fetchone():
-                raise Problem('cancelled', 'credential revoked')
-            guild = dict(db.execute('SELECT * FROM genesis').fetchone())
-            call = call_type(db, actor, credential, False, guild, now, 'send',
-                             json.loads(row['payload']) | {'notify': True}, row['request_key'])
-            access.check_write(call)
-            event = uid(db)
-            obj, receipt = questions.with_enclosures(social.mutate)(call, event)
-            origin = json.loads(row['result'])
-            del origin['queued']
-            result = origin | receipt | dict(event_id=event, at=now)
-            mailbox.record(db, event, call.receipt_scope, row['request_hash'],
-                           encode(result).decode(), now, credential, obj)
+            deliver(db, row, now, call_type)
             db.commit()
         except Problem:
             # Never let one expired grant or bad reference stall the writer.
             connection.rollback()
             db = Transaction(connection, on_commit)
             db.execute('DELETE FROM live.outbox WHERE id=?', (ident,))
-            db.execute('INSERT OR REPLACE INTO live.generations VALUES (?,randomblob(32))', (actor,))
+            db.execute('INSERT OR REPLACE INTO live.generations VALUES (?,randomblob(32))', (row['actor'],))
             db.commit()
     return len(ids) > limit

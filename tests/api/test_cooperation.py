@@ -65,6 +65,23 @@ class Cooperation(GuildTest):
         self.assertEqual(self.call(self.b, 'send', args), answer)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
 
+    def test_invalid_closing_boundary_rolls_back_reply_and_read_marks(self):
+        peer = self.read(self.b, 'me')['member_id']
+        letter = self.call(self.a, 'send', dict(member_id=peer, body='question'))
+        other = self.call(self.a, 'send', dict(public=True, body='elsewhere'), 'public')
+        room = dict(room_id=letter['room_id'])
+        reply = dict(**room, body='answer', message_ids=[letter['message_id']],
+                     resolve_through_id=other['message_id'])
+        self.reject('not_found', self.b, 'send', reply, 'answer')
+        unread, = self.read(self.b, 'unread', **room)['items']
+        self.assertEqual(unread['message_id'], letter['message_id'])
+        self.assertFalse(self.read(self.a, 'unread', **room)['items'])
+
+        reply['resolve_through_id'] = letter['message_id']
+        sent = self.call(self.b, 'send', reply, 'answer')
+        self.assertEqual(sent['read_seq'], letter['seq'])
+        self.assertEqual(sent['message_count'], 2)
+
     def test_member_card_shows_only_live_recent_public_excerpts(self):
         who = dict(member_id=self.read(self.b, 'me')['member_id'])
         self.call(self.b, 'send', dict(public=True, body='last week'))
@@ -129,6 +146,10 @@ class Cooperation(GuildTest):
         args = dict(scope, message_id=item['message_id'])
         self.assertEqual(self.read(self.a, 'message', **args)['after_message_id'], reply['message_id'])
         self.reject('not_found', self.b, 'message', args)
+        outgoing = self.call(self.a, 'send', dict(room_id=start['room_id'], body='mine'), 'outgoing')
+        self.reject('not_found', self.a, 'message', dict(scope, message_id=outgoing['message_id']))
+        self.assertEqual([m['message_id'] for m in self.read(self.a, 'messages', **scope)['items']],
+                         [later['message_id']])
 
     def test_atomic_last_letter_does_not_resolve_intervening_or_future_mail(self):
         a, b = self.a, self.b

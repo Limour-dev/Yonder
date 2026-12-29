@@ -4,7 +4,7 @@ import json
 from . import correspondence, mailbox, originals, post, references, spaces
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
-                    message, message_room, roster)
+                    message, message_room, reachable, roster)
 from .store import PUBLIC_ROOM, Problem
 from .transaction import Source
 
@@ -22,66 +22,82 @@ def round_state(db, room, peer):
 
 
 def query(call):
-    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
-    if data.get('mailbox') or (action == 'messages' and data.get('member_id') == actor):
+    if call.action == 'records':
+        return correspondence.directory(call.db, call.actor, call.data, call.page)
+    if call.action == 'message':
+        return read_message(call)
+    if call.data.get('mailbox') or call.data.get('member_id') == call.actor:
         return post.page(call)
-    if data.get('unread_only'):
+    if call.data.get('unread_only'):
         raise Problem('invalid_fields', 'choose mailbox')
-    if action == 'records':
-        return correspondence.directory(db, actor, data, page)
-    return history(db, actor, action, data, now, page)
+    return history(call)
 
 
-def history(db, actor, action, data, now, page):
-    """Apply the same audience and anchor checks to individual and paged reads."""
-    room_id = data.get('room_id', PUBLIC_ROOM)
-    if target := data.get('replies_to'):
-        if data.keys() & {'member_id', 'room_id', 'keyword', 'after_message_id', 'mailbox'}:
-            raise Problem('invalid_fields', 'a reply follows the original room')
-        room_id = message_room(db, actor, target)
-        if room_id == PUBLIC_ROOM:
-            raise Problem('invalid_fields', 'choose a private conversation')
-        node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
-        data = dict(data, room_id=room_id, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
-    scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
-    after = data.get('after_message_id')
-    if 'keyword' in data or 'sender_id' in data:
-        scope['filtered'] = True
-    if action == 'messages' and after:
-        scope['headers_only'] = True
-    # Apply the same incoming-mail boundary to headers and individual reads.
-    where, args = '', ()
-    if after:
-        # Check both membership and direction before exposing whether the anchor exists.
-        original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM messages m JOIN rooms r ON r.id=m.room_id
-                                 JOIN participants p ON p.room_id=m.room_id AND p.member_id=?
-                                 WHERE m.message_id=? AND r.kind=1 ''', (actor, after)).fetchone()
-        if not original or original['sender'] == actor:
-            raise Problem('not_found', 'check the ID of a DM you received', 404)
-        room_id = original['room_id']
-        where, args = ' AND m.seq>? AND m.sender!=?', (original['seq'], actor)
-    elif 'member_id' in data:
-        _, room_id = find_dm(db, actor, data['member_id'])
-        if room_id is None:
-            # No public fallback, membership probe or room creation on a history lookup.
-            if action == 'message':
-                raise Problem('not_found', 'check the message ID in this conversation', 404)
-            return scope | {'room': None, 'items': [], 'next_before': None}
-    elif 'room_id' not in data and (mid := data.get('message_id')):
+def incoming_after(db, actor, anchor):
+    """Both the anchor and every result must be incoming mail in the same DM."""
+    original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM messages m JOIN rooms r ON r.id=m.room_id
+                             JOIN participants p ON p.room_id=m.room_id AND p.member_id=?
+                             WHERE m.message_id=? AND r.kind=1''', (actor, anchor)).fetchone()
+    if not original or original['sender'] == actor:
+        raise Problem('not_found', 'check the ID of a DM you received', 404)
+    return original['room_id'], ' AND m.seq>? AND m.sender!=?', (original['seq'], actor)
+
+
+def read_message(call):
+    db, actor, data = call.db, call.actor, call.data
+    mid = data['message_id']
+    scope, where, args = {}, '', ()
+    if after := data.get('after_message_id'):
+        room_id, where, args = incoming_after(db, actor, after)
+        scope['after_message_id'] = after
+    elif 'room_id' in data:
+        room_id = data['room_id']
+    else:
+        # Only an unscoped lookup may follow a letter outside a conversation.
         if item := post.lookup(db, actor, mid):
             return item
         if item := spaces.message(db, actor, data):
             return item
         room_id = message_room(db, actor, mid)
-    if action == 'message':
-        if room_id != PUBLIC_ROOM:
-            membership(db, actor, room_id)
-        item = find_message(db, room_id, data['message_id'], now, where=where, args=args, details=True)
-        return scope | {'room_id': room_id, 'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
-    room = history_room(db, actor, room_id, now)
+    if room_id != PUBLIC_ROOM:
+        membership(db, actor, room_id)
+    item = find_message(db, room_id, mid, call.now, where=where, args=args, details=True)
+    return scope | {'room_id': room_id, 'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
+
+
+def replies(call, target):
+    if call.data.keys() & {'member_id', 'room_id', 'keyword', 'after_message_id', 'mailbox'}:
+        raise Problem('invalid_fields', 'a reply follows the original room')
+    room_id = message_room(call.db, call.actor, target)
+    if room_id == PUBLIC_ROOM:
+        raise Problem('invalid_fields', 'choose a private conversation')
+    node, guild = call.guild['node_id'], call.guild['guild_id']
+    return dict(call.data, room_id=room_id, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
+
+
+def history(call):
+    db, actor, data = call.db, call.actor, call.data
+    if target := data.get('replies_to'):
+        data = replies(call, target)
+    scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
+    if 'keyword' in data or 'sender_id' in data:
+        scope['filtered'] = True
+    where, args = '', ()
+    if after := data.get('after_message_id'):
+        room_id, where, args = incoming_after(db, actor, after)
+        scope['headers_only'] = True
+    elif 'member_id' in data:
+        _, room_id = find_dm(db, actor, data['member_id'])
+        if room_id is None:
+            # No public fallback, membership probe or room creation on a history lookup.
+            return scope | {'room': None, 'items': [], 'next_before': None}
+    else:
+        room_id = data.get('room_id', PUBLIC_ROOM)
+
+    room = history_room(db, actor, room_id, call.now)
     headers = scope.get('headers_only')
     preview = data.get('preview') and not headers
-    sql, params = (HEADERS, [room_id]) if headers else (MESSAGES, [now, room_id])
+    sql, params = (HEADERS, [room_id]) if headers else (MESSAGES, [call.now, room_id])
     if where:
         sql += where
         params.extend(args)
@@ -95,7 +111,7 @@ def history(db, actor, action, data, now, page):
     if keyword := data.get('keyword'):
         result = search(db, db.execute(sql, params), keyword, page_size(data), headers, preview)
     else:
-        result = page(db, sql + ' LIMIT ?', params)
+        result = call.page(db, sql + ' LIMIT ?', params)
         result['items'] = [message(db, item) for item in result['items']]
     if not headers and not (keyword and preview):
         originals.fill(db, result['items'], preview=preview)
@@ -176,15 +192,100 @@ def check_letter(call, room_id, peer):
     return temporary
 
 
-def mutate(call, event):
-    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action == 'read-chat' and 'room_id' not in data:
+def send(call, event):
+    db, actor, data = call.db, call.actor, call.data
+    if data.get('member_id') == actor:
+        return post.deliver(call, event, data.get('notify', False))
+
+    room, peer = audience(db, actor, data)
+    room_id = room['room_id']
+    temporary = check_letter(call, room_id, peer)
+    if peer is not None:
+        mailbox.address(db, room_id, data, temporary=temporary)
+
+    # A reply can mark selected letters read and close the round in the same transaction.
+    read_seq = acknowledge(call, room) if 'message_ids' in data else None
+    boundary = reviewed_through(db, room_id, peer, data.get('resolve_through_id'))
+    seq = append_letter(call, room_id, event)
+    if peer is not None:
+        notify_recipient(call, peer)
+
+    receipt = dict(room_id=room_id, message_id=event, seq=seq)
+    receipt.update(mailbox.delivery(db, call.now))
+    if boundary is not None:
+        receipt.update(close_round(call, room_id, boundary, event))
+    if peer is not None:
+        receipt.update(round_state(db, room_id, peer))
+    if read_seq is not None:
+        receipt['read_seq'] = read_seq
+    return room_id, receipt
+
+
+def append_letter(call, room_id, event):
+    db = call.db
+    # A read cursor may outlive the last temporary envelope after a restart.
+    seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
+                                    coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
+                      (room_id,)).fetchone()
+    size = originals.save(db, event, call.data['body'])
+    mailbox.store(db, room_id, seq, event, call.actor, size, call.now)
+    return seq
+
+
+def notify_recipient(call, peer):
+    db = call.db
+    db.changed(Source.UNREAD, peer)
+    if db.mailbox:
+        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
+                      WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (peer, call.actor, call.now))
+
+
+def reviewed_through(db, room_id, peer, through):
+    if not through:
+        return None
+    if peer is None:
+        raise Problem('invalid_fields', 'resolve_through_id requires a DM')
+    boundary = db.execute('SELECT seq FROM letters WHERE room_id=? AND message_id=?', (room_id, through)).fetchone()
+    if not boundary:
+        raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
+    return boundary[0]
+
+
+def close_round(call, room_id, boundary, event):
+    # Never close over intervening incoming mail, even when the reply itself succeeded.
+    if call.db.execute('SELECT 1 FROM letters WHERE room_id=? AND seq>? AND sender<>? LIMIT 1',
+                       (room_id, boundary, call.actor)).fetchone():
+        return {'newer_mail': True}
+    _, state = correspondence.mutate(call.db, call.actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)
+    return state
+
+
+def acknowledge(call, room):
+    if room['room_id'] == PUBLIC_ROOM:
+        raise Problem('invalid_fields', 'public chat has no unread queue')
+    return mailbox.acknowledge(call.db, call.actor, room, call.data['message_ids'])
+
+
+def read_chat(call):
+    db, actor, data = call.db, call.actor, call.data
+    if 'room_id' not in data:
         ids = data['message_ids']
         if len(ids) == 1 and (marked := post.mark(call, ids[0])):
             return marked
         data = dict(data, room_id=message_room(db, actor, ids[0]))
-    if action == 'send' and data.get('member_id') == actor:
-        return post.deliver(call, event, data.get('notify', False))
+    room, peer = audience(db, actor, data)
+    room_id = room['room_id']
+    if peer is not None:
+        mailbox.address(db, room_id, data)
+    return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
+
+
+def mutate(call, event):
+    db, actor, action, data = call.db, call.actor, call.action, call.data
+    if action == 'send':
+        return send(call, event)
+    if action == 'read-chat':
+        return read_chat(call)
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
     if action == 'withdraw-message':
@@ -196,7 +297,6 @@ def mutate(call, event):
         return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
         peer = data['member_id']
-        from .rooms import reachable
         if peer == actor or not reachable(db, actor, peer):
             raise Problem('invalid_members', 'choose another member of this guild')
         if action == 'block':
@@ -209,47 +309,3 @@ def mutate(call, event):
     if action == 'group':
         room_id = create_room(db, actor, data['member_ids'], data['title'])
         return room_id, {'room_id': room_id}
-    room, peer = audience(db, actor, data)
-    room_id = room['room_id']
-    temporary = action == 'send' and check_letter(call, room_id, peer)
-    if peer is not None:
-        mailbox.address(db, room_id, data, temporary=temporary)
-    if 'message_ids' in data:
-        if room_id == PUBLIC_ROOM:
-            raise Problem('invalid_fields', 'public chat has no unread queue')
-        read_seq = mailbox.acknowledge(db, actor, room, data['message_ids'])
-        if action == 'read-chat':
-            return room_id, {'room_id': room_id, 'read_seq': read_seq}
-    through = data.get('resolve_through_id')
-    if through and peer is None:
-        raise Problem('invalid_fields', 'resolve_through_id requires a DM')
-    if through:
-        boundary = db.execute('SELECT seq FROM letters WHERE room_id=? AND message_id=?', (room_id, through)).fetchone()
-        if not boundary:
-            raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
-    # A read cursor may outlive the last temporary envelope after a restart.
-    seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM messages WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
-                                    coalesce((SELECT max(read_seq) FROM participants WHERE room_id=?1),0))+1''',
-                      (room_id,)).fetchone()
-    size = originals.save(db, event, data['body'])
-    mailbox.store(db, room_id, seq, event, actor, size, now)
-    if peer is not None:
-        db.changed(Source.UNREAD, peer)
-        if db.mailbox:
-            db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
-                          WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (peer, actor, now))
-    receipt = {'room_id': room_id, 'message_id': event, 'seq': seq}
-    receipt.update(mailbox.delivery(db, now))
-    if through:
-        # Serialize the last letter and boundary together. Never close over intervening mail.
-        if db.execute('SELECT 1 FROM letters WHERE room_id=? AND seq>? AND sender<>? LIMIT 1',
-                      (room_id, boundary[0], actor)).fetchone():
-            receipt['newer_mail'] = True
-        else:
-            _, state = correspondence.mutate(db, actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)
-            receipt.update(state)
-    if peer is not None:
-        receipt.update(round_state(db, room_id, peer))
-    if 'message_ids' in data:
-        receipt['read_seq'] = read_seq
-    return room_id, receipt
