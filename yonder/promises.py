@@ -7,11 +7,13 @@ from .notices import CHANGED, MISSING
 from .outages import tick
 from .store import FORBIDDEN, Problem
 
-PUBLICATION = '''SELECT p.promise_id,p.issuer,p.space_id,p.subject_issue_id,p.subject_promise_id,
-                        p.clause_revision_id,p.statement,p.completion_id,p.delivery_bytes,
-                        e.created_at issued_at,e.action,e.result,c.action closing,c.created_at completed_at
-                 FROM promises p JOIN events e ON e.id=p.promise_id
-                 LEFT JOIN events c ON c.id=p.completion_id '''
+SIGNATURES = '''FROM promises p JOIN events e ON e.id=p.promise_id
+                LEFT JOIN events c ON c.id=p.completion_id '''
+# Checking authority or a subject's audience does not require loading the signed text or receipt.
+STATUS = 'p.promise_id,p.issuer,p.space_id,p.completion_id,e.action,c.action closing'
+PUBLICATION = '''p.promise_id,p.issuer,p.space_id,p.subject_issue_id,p.subject_promise_id,
+                 p.clause_revision_id,p.statement,p.completion_id,p.delivery_bytes,
+                 e.created_at issued_at,e.action,e.result,c.action closing,c.created_at completed_at'''
 OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled', ACTION['withdraw-promise']: 'withdrawn',
            ACTION['confirm-delivery']: 'paid', ACTION['expire-promise']: 'refunded'}
 # The personal count and its drill-down must use exactly the same audience.
@@ -24,15 +26,15 @@ def outstanding(db, actor):
                       (actor, actor)).fetchone()[0]
 
 
-def visible(call, ref):
-    row = call.db.execute(PUBLICATION + 'WHERE p.promise_id=?', (ref,)).fetchone()
+def visible(call, ref, *, columns=STATUS):
+    row = call.db.execute(f'SELECT {columns} {SIGNATURES} WHERE p.promise_id=?', (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING)
     notices.audience(call, row['space_id'])
     return dict(row)
 
 
-def describe(db, row, detail=False):
+def describe(db, row, *, detail=False):
     row['statement'] = references.render(db, row['promise_id'], 0, row['statement'])
     row['outcome'] = OUTCOME[row.pop('closing')]
     size = row.pop('delivery_bytes')
@@ -40,13 +42,21 @@ def describe(db, row, detail=False):
         row['delivery'] = originals.Source(row['completion_id'], 0, size)
     receipt = row.pop('result')
     if row.pop('action') == ACTION['back-promise']:
-        terms = json.loads(receipt)
-        confirmed = db.execute('''SELECT r.member_id,e.id event_id,e.created_at at FROM reviewers r
-                                  JOIN events e ON e.id=r.confirmation_id
-                                  WHERE r.promise_id=? ORDER BY e.id''', (row['promise_id'],))
-        row['guarantee'] = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
-        row['guarantee']['confirmations'] = [dict(r) for r in confirmed]
+        row['guarantee'] = guarantee(db, row['promise_id'], receipt)
+    if (delivery := row.pop('review_delivery', None)) is not None:
+        row['delivery_id'] = delivery
     return row
+
+
+def guarantee(db, ref, receipt):
+    """Terms survive settlement in the signed receipt; approvals accumulate separately."""
+    terms = json.loads(receipt)
+    confirmed = db.execute('''SELECT r.member_id,e.id event_id,e.created_at at FROM reviewers r
+                              JOIN events e ON e.id=r.confirmation_id
+                              WHERE r.promise_id=? ORDER BY e.id''', (ref,))
+    result = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
+    result['confirmations'] = [dict(r) for r in confirmed]
+    return result
 
 
 def board(call, subject):
@@ -67,7 +77,8 @@ def board(call, subject):
 def query(call):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'promise':
-        return describe(db, visible(call, data['promise_id']), True)
+        row = visible(call, data['promise_id'], columns=PUBLICATION)
+        return describe(db, row, detail=True)
     before = data['before'] or (1 << 63) - 1
     if data.get('include_spaces'):
         return page(call, MINE + ' AND p.promise_id<?', (actor, actor, before))
@@ -88,31 +99,29 @@ def query(call):
         sql += 'AND p.subject_promise_id IN (SELECT promise_id FROM promises WHERE issuer=?) AND e.action=?'
         args += (actor, ACTION['back-promise'])
     elif personal == 'review':
-        # Withdrawal ends the invitation, not the hold. Only settlement moves funds.
-        sql += '''AND p.promise_id IN (
-                    SELECT r.promise_id FROM reviewers r JOIN reservations h USING(promise_id)
-                    JOIN promises w ON w.promise_id=h.work_id
-                    WHERE r.member_id=? AND r.confirmation_id IS NULL AND h.deadline_at>?
-                    AND (w.completion_id IS NULL OR w.delivery_bytes IS NOT NULL))'''
-        args += (actor, tick(db, call.now))
+        return invitations(call, sql, args)
     return page(call, sql, args)
 
 
-def page(call, where, args):
+def invitations(call, where, args):
+    # Withdrawal ends the invitation, not the hold. Invitations can precede delivery.
+    select = f'''SELECT {PUBLICATION}, CASE WHEN w.space_id IS NULL THEN w.completion_id END review_delivery
+                 {SIGNATURES}
+                 JOIN reviewers r ON r.promise_id=p.promise_id
+                 JOIN reservations h ON h.promise_id=p.promise_id
+                 JOIN promises w ON w.promise_id=h.work_id'''
+    where += '''AND r.member_id=? AND r.confirmation_id IS NULL AND h.deadline_at>?
+                AND (w.completion_id IS NULL OR w.delivery_bytes IS NOT NULL)'''
+    return page(call, where, (*args, call.actor, tick(call.db, call.now)), select=select)
+
+
+def page(call, where, args, *, select=f'SELECT {PUBLICATION} {SIGNATURES}'):
     if call.data.get('outstanding'):
         where += ' AND p.completion_id IS NULL'
-    sql = PUBLICATION + 'WHERE ' + where + ' ORDER BY p.promise_id DESC LIMIT ?'
+    sql = f'{select} WHERE {where} ORDER BY p.promise_id DESC LIMIT ?'
     result = call.page(call.db, sql, args, cursor='promise_id')
     for row in result['items']:
         describe(call.db, row)
-        if call.data.get('personal') == 'review':
-            # Expose only the receipt, not the contents of the work. Review invitations
-            # can precede delivery, and a withdrawal is not a delivery.
-            delivery = call.db.execute('''SELECT completion_id FROM promises
-                WHERE promise_id=? AND space_id IS NULL AND delivery_bytes IS NOT NULL''',
-                (row['subject_promise_id'],)).fetchone()
-            if delivery:
-                row['delivery_id'] = delivery[0]
     return result
 
 
@@ -122,44 +131,63 @@ def check_signature(call):
         references.check(call, blank['value'])
 
 
-def sign(call, event, subject=None):
+def sign(call, event, *, subject, space, revision):
+    """Keep the signed words and form inputs, independent of later edits and display links."""
     data, db = call.data, call.db
-    revision = clauses.signed_revision(db, data)
-    issue = data.get('issue_id')
-    if issue and subject:
-        raise Problem('invalid_fields', 'choose one subject')
-    space = board(call, subject)
     form = {k: data[k] for k in ('clause', 'fields') if k in data}
     if space is not None and 'space_id' not in data:
         form['inherited_space'] = True  # Replay the exact signed input, not the resolved scope.
     db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-               (event, call.actor, space, issue, subject, revision,
+               (event, call.actor, space, data.get('issue_id'), subject, revision,
                 originals.compact(db, event, data['statement']), json.dumps(form, ensure_ascii=False)))
+
+
+def declare(call, event):
+    check_signature(call)
+    data = call.data
+    revision = clauses.signed_revision(call.db, data)
+    issue, subject = data.get('issue_id'), data.get('subject_promise_id')
+    if issue and subject:
+        raise Problem('invalid_fields', 'choose one subject')
+    sign(call, event, subject=subject, space=board(call, subject), revision=revision)
     if issue:
-        db.execute('INSERT INTO promise_links VALUES (?,?)', (issue, event))
+        call.db.execute('INSERT INTO promise_links VALUES (?,?)', (issue, event))
     return event, dict(promise_id=event)
 
 
+LINKS = {
+    'attach-promise': 'INSERT OR IGNORE INTO promise_links VALUES (?,?)',
+    'detach-promise': 'DELETE FROM promise_links WHERE issue_id=? AND promise_id=?',
+}
+
+
+def change_link(call, row):
+    """The signer can change where a signature is displayed even after it closes."""
+    issue = call.data['issue_id']
+    if notices.visible(call, issue)['space_id'] != row['space_id']:
+        raise Problem(*MISSING)
+    if not call.db.execute(LINKS[call.action], (issue, row['promise_id'])).rowcount:
+        raise Problem(*CHANGED)
+
+
+def complete(call, event, row):
+    """Only settlement can close a guarantee. A personal declaration ends once, with or without delivery."""
+    if row['completion_id'] is not None or row['action'] == ACTION['back-promise']:
+        raise Problem(*CHANGED)
+    size = originals.save(call.db, event, call.data['body']) if call.action == 'fulfil-promise' else None
+    call.db.execute('UPDATE promises SET completion_id=?,delivery_bytes=? WHERE promise_id=?',
+                    (event, size, row['promise_id']))
+
+
 def mutate(call, event):
-    db, actor, action, data = call.db, call.actor, call.action, call.data
-    if action == 'make-promise':
-        check_signature(call)
-        return sign(call, event, data.get('subject_promise_id'))
-    ref = data['promise_id']
+    if call.action == 'make-promise':
+        return declare(call, event)
+    ref = call.data['promise_id']
     row = visible(call, ref)
-    if row['issuer'] != actor:
+    if row['issuer'] != call.actor:
         raise Problem(*FORBIDDEN)
-    if 'issue_id' in data:
-        target = data['issue_id']
-        if notices.visible(call, target)['space_id'] != row['space_id']:
-            raise Problem(*MISSING)
-        sql = ('INSERT OR IGNORE INTO promise_links VALUES (?,?)' if action == 'attach-promise' else
-               'DELETE FROM promise_links WHERE issue_id=? AND promise_id=?')
-        if not db.execute(sql, (target, ref)).rowcount:
-            raise Problem(*CHANGED)
+    if call.action in LINKS:
+        change_link(call, row)
     else:
-        if row['completion_id'] or row['action'] == ACTION['back-promise']:
-            raise Problem(*CHANGED)
-        size = originals.save(db, event, data['body']) if action == 'fulfil-promise' else None
-        db.execute('UPDATE promises SET completion_id=?,delivery_bytes=? WHERE promise_id=?', (event, size, ref))
+        complete(call, event, row)
     return ref, dict(promise_id=ref)
