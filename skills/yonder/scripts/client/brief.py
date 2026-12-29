@@ -151,7 +151,7 @@ class LocalView:
         record = self.read(record)
         book = AddressBook()
         codes = book.intern([*self.frames.values(), *self.objects])
-        if self.action in ('ask', 'show', 'find', 'relation'):
+        if self.action in ('ask', 'show', 'find', 'relation', 'relations'):
             name_roles(book, record)
 
         def local(value):
@@ -174,6 +174,13 @@ def name_roles(book, page):
     def rename(fields, names):
         for field in fields:
             field['name'] = names.label(field['name'])
+
+    for item in page.get('items', ()):
+        if item.get('paths') and isinstance(source := item.get('relation_id'), Address):
+            names = book.names(source)
+            rename(item['roles'], names)
+            rename(item['paths'], names)
+            item['occupied'] = [p['name'] for p in item['paths']]
 
     relation = page.get('relation', page)
     if isinstance(source := relation.get('relation_id'), Address):

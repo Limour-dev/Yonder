@@ -169,13 +169,25 @@ class QuestionReader:
         bookmark = open_page('question', dict(key=key, role=''))
         self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark)
 
+    def follow_role(self, page, relation_id, name):
+        """Keep the actual audience and original role, never the answer or a local label."""
+        binding = dict(name=name, value=page['focus'])
+        query = describe('find', dict(relation_id=relation_id, bindings=[binding]), page)
+        self.notes.keep(query)
+        return dict(name=name, question_id=query.key)
+
     def record(self, page, key, role, options, bookmark):
         action, result = page.action, page.result
         if action in ('find', 'relations'):
-            for info in result.get('items', []) if action == 'relations' and not role else [result.get('relation')]:
-                if info and 'roles' in info and info.get('creator_id'):
+            definitions = result['items'] if action == 'relations' and not role else [result.get('relation')]
+            for info in definitions:
+                if not info or 'roles' not in info:
+                    continue
+                if info.get('creator_id'):
                     definition = {k: info[k] for k in ('title', 'roles')}
                     self.notes.store('K:' + info['relation_id'], encode(definition).decode(), {})
+                if action == 'relations' and info.get('occupied'):
+                    info['paths'] = [self.follow_role(result, info['relation_id'], name) for name in info['occupied']]
         if result.get('columns') and not role:
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)

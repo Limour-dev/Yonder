@@ -234,6 +234,12 @@ class Contract(unittest.TestCase):
                         self.assertIsNotNone(route.response_model, route.path)
                     self.assertEqual(route.unique_id, route.name)
         api = plain.openapi()
+        vocabulary = api['paths']['/v1/find']['post']['x-yonder-relations']
+        self.assertEqual(len(vocabulary), len({r['relation_id'] for r in vocabulary}))
+        for relation in vocabulary:
+            self.assertEqual(set(relation), {'relation_id', 'title', 'roles', 'established_by'})
+            for operation in relation['established_by']:
+                self.assertTrue(OPERATIONS[operation].writing)
         models = api['components']['schemas']
         for schema in models.values():
             if schema.get('type') == 'object':

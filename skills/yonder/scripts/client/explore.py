@@ -4,27 +4,24 @@ import json
 from . import answers, brief, question
 from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, known
 from .addresses import Address, AddressBook
-from .cli_forms import COMMANDS, ESTABLISHES, command_code, intern, preview
+from .cli_forms import ESTABLISHES, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus
 
 
-TRAILS = {
-    'G': ('publish-article', 'post-issue', 'ask', 'define-relation'),
-    'D': ('watch-article', 'revise'), 'U': ('dm', 'gift'),
-    'I': ('make-promise', 'attach-promise', 'edit-issue', 'close-issue'),
-    'V': ('fulfil-promise', 'attach-promise', 'back-promise'),
-    'S': ('send-space', 'write-draft'), 'R': ('send',), 'M': ('read-chat',),
-    'F': ('continue-draft',), 'L': ('poll-vote', 'space-vote'), 'A': ('withdraw-assertion',),
-}
+def shortcuts(kind):
+    """If an object fits several roles of one form, let the reader choose in the directory."""
+    for op, cmd, name, _ in roles_for(kind):
+        if sum(kind in kinds for kinds, _ in cmd.roles.values()) == 1:
+            yield op, cmd.title, name
 
 
 def distant(address, suffix):
     """A type is enough to explain a doorway, even without a local membership."""
     focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
     paths = [dict(title='整件', ref=focus.whole)] if suffix else []
-    uses = [COMMANDS[op].title for op in TRAILS.get(address.kind, ())]
+    uses = [title for _, title, _ in shortcuts(address.kind)]
     hint = '本机没有原公会的身份。这里只说明类型，不核对原件或权限。'
     if uses:
         hint += '\n常见行动　' + '、'.join(uses)
@@ -87,12 +84,17 @@ def nearby(reader, address, suffix):
         path(title, intern(reader.notes.keep(question.describe(action, args))))
 
     def follow(title, relation, role):
-        path(title, intern(reader.notes.keep(relation.about(role, address))))
+        path(title, intern(reader.notes.keep(relation.about(role, address, suffix))))
 
     def backlinks():
         for target in focus.mentions():
             title = '提到这里的原件' if target == focus else '提到整件的原件'
             offer(title, 'mentions', targets=[address.frame(target.suffix)])
+        if kind == 'D':
+            guild = intern(Address(*reader.origin, 'G', address.guild))
+            path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
+        if focus.has_prose:
+            follow('这里提到了什么', MENTIONED, '出处')
         if focus.participates:
             offer('实际参与的关系', 'relations', focus=address.frame())
 
@@ -109,7 +111,7 @@ def nearby(reader, address, suffix):
             result.update(title=relation.title, columns=[f'{names.label(n)}:{t}' for n, t in relation.roles.items()])
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
-        if relation is EFFECTS:
+        if relation is EFFECTS or suffix:
             return result
         if key in BUILTINS:
             follow('可能建立这类事实的命令', EFFECTS, '关系')
@@ -131,13 +133,11 @@ def nearby(reader, address, suffix):
         offer('命令目录', 'choices')
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')
-    elif kind == 'D':
-        follow('直接修订', REVISED, '原文献')
-        follow('作者', PUBLISHED, '文献')
-    elif kind == 'U':
-        follow('发表的文献', PUBLISHED, '作者')
+    for title, relation, role in focus.directions(BUILTINS.values()):
+        follow(title, relation, role)
     for link in focus.followups():
         offer(link.title, link.action, **{link.field: hex_id(key)})
+    backlinks()
     if kind in 'UYRGDFISV':
         code = focus.whole
         path('此刻在哪里' if kind in 'UY' else '谁也在这里', 'yonder presence ' + code)
@@ -145,15 +145,11 @@ def nearby(reader, address, suffix):
             path('只说给这一轮听', 'yonder say ' + code)
         elif kind in 'GDFISV':
             path('在这里说一句，隐身的人也可能听见', 'yonder say ' + code)
-    backlinks()
-    if kind != 'G' and any(kind in t for cmd in COMMANDS.values() for t, _ in cmd.roles.values()):
+    if kind not in 'GK' and any(roles_for(kind)):
         offer('相关命令与角色', 'choices', focus=address.frame())
-    # A few paths, not an exhaustive menu. The directory remains queryable.
-    for op in TRAILS.get(kind, ()):
-        cmd = COMMANDS[op]
-        for name, (accepted, _) in cmd.roles.items():
-            if kind in accepted:
-                path(cmd.title + ' · ' + name, command_code(reader.notes, op, {name: address.frame()}))
+    if kind not in 'KE':  # Claims require a resident definition; receipts can play unrelated roles.
+        for op, title, name in shortcuts(kind):
+            path(title + ' · ' + name, command_code(reader.notes, op, {name: address.frame()}))
     if not paths:
         result['help'] = '类型说明　yonder help ' + focus.whole
     return result

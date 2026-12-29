@@ -279,7 +279,12 @@ def form_text(result):
         rows.append(result['help'])
     if 'enclosed' in result:
         rows.append(form_text(result['enclosed']))
-    rows.extend(f"  {path['title']}　{path['ref']}" for path in result.get('paths', []))
+    paths = result.get('paths', ())
+    commands = [p for p in paths if p['ref'].startswith('⟬C')]
+    rows.extend(f"  {p['title']}　{p['ref']}" for p in paths if not p['ref'].startswith('⟬C'))
+    if commands:
+        rows.append('可先打开核对，不会实施')
+        rows.extend(f"  {p['title']}　{p['ref']}" for p in commands)
     return '\n'.join(rows)
 
 

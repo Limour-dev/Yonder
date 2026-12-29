@@ -143,10 +143,6 @@ CREATE TABLE relations (
     roles TEXT NOT NULL CHECK(json_valid(roles)),
     CHECK((creator IS NULL) = (relation_id BETWEEN 1 AND 3))
 ) STRICT;
-INSERT INTO relations VALUES
-    (1,NULL,'发表','{"作者":"U","文献":"D"}'),
-    (2,NULL,'提及','{"出处":"*","目标":"*"}'),
-    (3,NULL,'修订','{"新文献":"D","原文献":"D"}');
 CREATE TRIGGER fixed_relation BEFORE UPDATE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
 CREATE TRIGGER retain_relation BEFORE DELETE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
 

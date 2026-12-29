@@ -102,9 +102,8 @@ def relations(action, result):
         who = '公会记录' if not info.get('creator_id') else '定义者 ' + info['creator_id']
         roles = '，'.join(f"{v['name']}:{v['kind']}" for v in info['roles'])
         yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
-        for role in info.get('occupied', ()):
-            scope = '' if result['scope'].startswith('⟬F') else ' --in ' + result['scope']
-            yield f"  作为{role}　yonder {info['relation_id']} {role}={result['focus']}{scope}"
+        for path in info.get('paths', ()):
+            yield f"  作为{inline(path['name'])}　{path['question_id']}"
     if action == 'relation':
         yield f"查找：yonder {result['relation_id']} {result['roles'][0]['name']}=短码　任意角色均可留空。"
     if action == 'find':

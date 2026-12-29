@@ -233,6 +233,20 @@ SEALED_PREFIX = 'yonder:hpke:v1:'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
 ID_ROLES = ('actor', 'admin', 'after', 'appeals', 'author', 'budget', 'derived_from', 'destination', 'invite',
  'invited_by', 'issuer', 'moderate', 'proposer', 'recipient', 'reference', 'replies_to', 'sender', 'source')
+RELATIONS = {1: ('发表', (('作者', 'U'), ('文献', 'D')), ('publish-article',)),
+ 2: ('提及', (('出处', '*'), ('目标', '*')),
+     ('publish-article', 'publish-profile', 'post-issue', 'edit-issue', 'create-clause', 'edit-clause',
+      'send', 'send-space', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
+      'open-poll', 'open-space-poll', 'poll-vote')),
+ 3: ('修订', (('新文献', 'D'), ('原文献', 'D')), ('publish-article',)),
+ 9223372036854775553: ('张贴', (('居民', 'U'), ('告示', 'I')), ('post-issue',)),
+ 9223372036854775554: ('签署', (('签署人', 'U'), ('承诺', 'V')), ('make-promise', 'back-promise')),
+ 9223372036854775555: ('展示', (('告示', 'I'), ('承诺', 'V')), ('attach-promise', 'make-promise')),
+ 9223372036854775556: ('引据', (('原承诺', 'V'), ('新承诺', 'V')), ('make-promise', 'back-promise')),
+ 9223372036854775557: ('指定确认', (('资金承诺', 'V'), ('确认人', 'U')), ('back-promise',)),
+ 9223372036854775558: ('自述能力', (('居民', 'U'), ('能力', 'text')), ('publish-profile',)),
+ 9223372036854775559: ('发言', (('发言人', 'U'), ('信件', 'M')), ('send', 'send-space')),
+ 9223372036854775560: ('保障', (('工作承诺', 'V'), ('资金承诺', 'V'), ('出资人', 'U'), ('受益人', 'U')), ('back-promise',))}
 WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'attach-promise', 'back-promise',
  'block', 'claim-ubi', 'close-budget', 'close-issue', 'confirm-delivery', 'create-clause',
  'create-space', 'decide-space', 'decline-invite', 'define-relation', 'delete-clause',

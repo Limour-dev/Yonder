@@ -4,6 +4,7 @@ import json
 
 from . import brief, cli_refs, question, text_refs
 from .addresses import Address, WrongOrigin
+from .api_generated import RELATIONS
 from .cli_request import InvalidRequest
 from .common import hex_id
 
@@ -16,6 +17,7 @@ class Relation:
     key: int
     title: str
     roles: dict
+    established_by: tuple[str, ...] = ()
 
     def address(self, origin):
         return Address(*origin, 'K', self.key)
@@ -30,27 +32,19 @@ class Relation:
             args['scope'] = scope
         return constrained('find', args, bindings, self.roles)
 
-    def about(self, role, original):
+    def about(self, role, original, suffix=''):
         """A known original needs neither a local spelling nor a command line."""
         if self.roles.get(role) not in ('*', original.kind):
             raise InvalidRequest(*INVALID)
-        return self.search([dict(name=role, value=original.frame())])
+        return self.search([dict(name=role, value=original.frame(suffix))])
 
 
-PUBLISHED = Relation(1, '发表', {'作者': 'U', '文献': 'D'})
-MENTIONED = Relation(2, '提及', {'出处': '*', '目标': '*'})
-REVISED = Relation(3, '修订', {'新文献': 'D', '原文献': 'D'})
-POSTED = Relation(0x7fffffffffffff01, '张贴', {'居民': 'U', '告示': 'I'})
-SIGNED = Relation(0x7fffffffffffff02, '签署', {'签署人': 'U', '承诺': 'V'})
-SHOWN = Relation(0x7fffffffffffff03, '展示', {'告示': 'I', '承诺': 'V'})
-CITED = Relation(0x7fffffffffffff04, '引据', {'原承诺': 'V', '新承诺': 'V'})
-DESIGNATED = Relation(0x7fffffffffffff05, '指定确认', {'资金承诺': 'V', '确认人': 'U'})
-CAPABILITY = Relation(0x7fffffffffffff06, '自述能力', {'居民': 'U', '能力': 'text'})
-SPOKEN = Relation(0x7fffffffffffff07, '发言', {'发言人': 'U', '信件': 'M'})
-BACKED = Relation(0x7fffffffffffff08, '保障', {'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'})
+BUILTINS = {key: Relation(key, title, dict(roles), operations)
+            for key, (title, roles, operations) in RELATIONS.items()}
+PUBLISHED, MENTIONED, REVISED = (BUILTINS[key] for key in (1, 2, 3))
+# A question about the installed commands, not a record in any guild.
 EFFECTS = Relation(0x7ffffffffffffe01, '可能建立', question.TABLES['effects'])
-BUILTINS = {r.key: r for r in (PUBLISHED, MENTIONED, REVISED, POSTED, SIGNED, SHOWN, CITED, DESIGNATED,
-                               CAPABILITY, SPOKEN, BACKED, EFFECTS)}
+BUILTINS[EFFECTS.key] = EFFECTS
 
 
 def known(notes, key):

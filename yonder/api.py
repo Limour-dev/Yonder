@@ -19,7 +19,7 @@ from starlette.datastructures import FormData
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
-from . import contract, relay_stream, rpc
+from . import contract, relay_stream, rpc, statements
 from .common import unique_fields
 from .domains import OPERATIONS, Access
 from .endpoints import Endpoints, Member, signature
@@ -282,9 +282,12 @@ def register(invocation):
         authorize = {Access.READ: read, Access.WAIT: read, Access.WRITE: signed,
                      Access.RELAY: relay, Access.SIGNAL: signal}[op.access]
         tag = op.handler.__module__.split('.')[-1]
+        extra = {'x-yonder-access': op.access.name.lower()}
+        if action == 'find':
+            extra['x-yonder-relations'] = statements.vocabulary()
 
         @members.post(path, name=name, tags=[tag], response_model=op.result, description=op.description,
-                      responses=failures, openapi_extra={'x-yonder-access': op.access.name.lower()})
+                      responses=failures, openapi_extra=extra)
         async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
             return await endpoints.call(invocation, request, data, member)
 

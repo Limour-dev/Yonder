@@ -9,6 +9,20 @@ from .text_refs import CROSS_GUILD
 MENTIONED = (frozenset(CROSS_GUILD) - {'C'}) | {'M'}
 PARTICIPANTS = MENTIONED | {'F', 'L'}
 
+# Wording only. Keys name the role already filled, not the role we hope to find.
+DIRECTIONS = {
+    '发表': {'文献': '作者', '作者': '发表的文献'},
+    '修订': {'新文献': '直接前作', '原文献': '直接修订'},
+    '张贴': {'告示': '张贴人', '居民': '张贴的告示'},
+    '签署': {'承诺': '签署人', '签署人': '签署的承诺'},
+    '展示': {'承诺': '在哪些告示上展示', '告示': None},
+    '引据': {'新承诺': '引据的原承诺', '原承诺': None},
+    '指定确认': {'资金承诺': '请谁确认交付', '确认人': '请其确认的资金承诺'},
+    '自述能力': {'居民': '自述的能力'},
+    '发言': {'发言人': '公屏发言', '信件': '发言人'},
+    '保障': {'工作承诺': '谁为此出资', '资金承诺': '保障哪份工作', '出资人': '出资保障的工作', '受益人': '受益的工作'},
+}
+
 
 @dataclass(frozen=True)
 class Followup:
@@ -42,6 +56,25 @@ class Focus:
     @property
     def participates(self):
         return not self.suffix and self.kind in PARTICIPANTS
+
+    @property
+    def has_prose(self):
+        # A line range or list item is not a paragraph of the source.
+        return self.kind in 'UDIVHMAFL' and (not self.suffix or self.kind == 'D')
+
+    def directions(self, relations):
+        """Every matching role offers a different question, even within one relation."""
+        if not self.participates or self.kind == 'K':
+            return
+        for relation in relations:
+            labels = DIRECTIONS.get(relation.title, {})
+            for role, kind in relation.roles.items():
+                if kind != self.kind:
+                    continue
+                # Prefer the dedicated list when it also gives each promise's state.
+                title = labels.get(role, f'{relation.title} · 作为{role}')
+                if title:
+                    yield title, relation, role
 
     def followups(self):
         """Which later works refer back to this particular original, and how?"""

@@ -5,8 +5,7 @@ from enum import Enum
 from types import MappingProxyType
 
 from . import brief, cli_questions, question, text_refs
-from .relation import (BACKED, CAPABILITY, CITED, DESIGNATED, MENTIONED, POSTED, PUBLISHED, REVISED, SHOWN,
-                       SIGNED, SPOKEN, bound_address)
+from .relation import BUILTINS, REVISED, bound_address
 from .addresses import Address, AddressBook, address_in
 from .answers import Answer
 from .cli_request import InvalidRequest
@@ -74,17 +73,29 @@ COMMANDS = {
 
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
 
-# Possible consequences of a command, never evidence that it was carried out.
-ESTABLISHES = {
-    'publish-article': (PUBLISHED, MENTIONED),
-    'post-issue': (POSTED, MENTIONED),
-    'make-promise': (SIGNED, SHOWN, CITED, MENTIONED),
-    'revise': (PUBLISHED, MENTIONED, REVISED),
-    'publish-profile': (CAPABILITY, MENTIONED),
-    'attach-promise': (SHOWN,),
-    'back-promise': (SIGNED, CITED, DESIGNATED, BACKED, MENTIONED),
-    **{op: (SPOKEN, MENTIONED) for op in ('dm', 'send', 'send-space', 'chat')},
-}
+
+def effects(operation):
+    """A form can specialize an API operation, never promise its result."""
+    action = {'chat': 'send', 'dm': 'send', 'revise': 'publish-article', 'continue-draft': 'write-draft'}.get(operation, operation)
+    for relation in BUILTINS.values():
+        if action not in relation.established_by:
+            continue
+        if relation is REVISED and operation != 'revise':
+            continue  # Only this form supplies a source article.
+        if operation == 'poll-vote':
+            continue  # The installed ballots carry no prose.
+        yield relation
+
+
+ESTABLISHES = {op: links for op in COMMANDS if (links := tuple(effects(op)))}
+
+
+def roles_for(kind=None):
+    """The directory and the original offer exactly the same bindings."""
+    for op, cmd in COMMANDS.items():
+        for name, (accepted, _) in cmd.roles.items():
+            if kind is None or kind in accepted:
+                yield op, cmd, name, accepted
 
 
 def intern(address):
@@ -321,12 +332,9 @@ def catalogue(reader, action, focus, selected):
             for relation in ESTABLISHES.get(op, ()):
                 yield {'命令': code, '关系': relation.address(reader.origin).frame()}
         return
-    for op, cmd in COMMANDS.items():
-        for name, (kind, _) in cmd.roles.items():
-            if focus and focus[2] not in kind:
-                continue
-            code = command_code(reader.notes, op, {name: focus} if focus else {})
-            yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
+    for op, cmd, name, kind in roles_for(focus[2] if focus else None):
+        code = command_code(reader.notes, op, {name: focus} if focus else {})
+        yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
 
 
 def reviews(reader):

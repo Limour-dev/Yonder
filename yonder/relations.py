@@ -3,10 +3,10 @@ import json
 
 from . import mentions, originals, references, statements
 from .parameters import page_size
+from .statements import MENTIONED, PUBLISHED, REVISED
 from .store import Problem
 
 
-PUBLISHED, MENTIONED, REVISED = 1, 2, 3
 MAX_ID = (1 << 63) - 1
 
 
@@ -113,16 +113,15 @@ class Walk:
         if relation == MENTIONED:
             yield from self.links(wanted, ceiling)
             return
-        if relation in statements.BUILTINS:
-            _, roles, sql = statements.BUILTINS[relation]
+        if spec := statements.BUILTINS.get(relation):
             if self.scope[0] not in ('G', 'R', 'S'):
                 return
             params = dict(room=None, membership=None) | self.sources.params
-            for event, *values in self.db.execute(sql, params):
+            for event, *values in self.db.execute(spec.sql, params):
                 if event > ceiling:
                     continue
                 pairs = {name: statements.Scalar('text', "'" + v.replace("'", "''") + "'") if kind == 'text'
-                         else self.local(kind, v) for (name, kind), v in zip(roles.items(), values, strict=True)}
+                         else self.local(kind, v) for (name, kind), v in zip(spec.roles.items(), values, strict=True)}
                 if any(pairs.get(name) != v for name, v in wanted.items()):
                     continue
                 # The very same predicates as the underlying original, including

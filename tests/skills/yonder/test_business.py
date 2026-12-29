@@ -94,6 +94,39 @@ class Business(SkillCase):
         self.assertIn('依据关系　' + published, self.view(author, '--evidence'))
         self.assertIn(doc, self.view(published, '作者=' + published[:-1] + ':作者⟭'))
 
+    def test_follow_a_revision_both_ways_and_distinguish_the_references_in_one_paragraph(self):
+        def paths(subject):
+            page = json.loads(self.view(subject, '--format', 'json', '?'))
+            return {p['title']: p['ref'] for p in page['paths']}
+
+        guild = self.guild_code
+        first = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '初见', body=b'North'))[0]
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        future = paths(first)['直接修订']
+        self.assertFalse(json.loads(self.view(future, '--format', 'json'))['items'])
+        revision = self.view('publish', 'article', guild, '再访', '--revision-of', first,
+                             body=f'出处 {first}\n\n同行 {peer}'.encode())
+        second = re.search(r'⟬D\d+⟭', revision)[0]
+        passage = second[:-1] + ':2⟭'
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            article = paths(second)
+            section = paths(passage)
+            self.assertNotIn('直接前作', section)
+            self.assertNotIn('作者', section)
+            self.assertNotEqual(section['这里提到了什么'], article['这里提到了什么'])
+            self.assertIn(passage, self.view(section['这里提到了什么'], '?'))
+        self.assertIn(second, self.view(future))
+        self.assertIn(first, self.view(article['直接前作']))
+        self.assertIn(first, self.view(article['这里提到了什么']))
+        excerpt = self.view(section['这里提到了什么'])
+        self.assertIn(peer, excerpt)
+        self.assertNotIn(first, excerpt)
+        self.assertIn(second, self.view(paths(peer)['提到这里的原件']))
+        self.view('create', 'memory-key', guild)
+        self.view('send', 'me', guild, body=f'明年再看 {passage}'.encode())
+        command = section['在这座公会的信箱里找'].split()
+        self.assertIn('明年再看', self.view(*command[1:]))
+
     def test_follow_a_form_without_acting_for_its_recipient(self):
         def path(ref, title):
             page = json.loads(self.view(ref, '--format', 'json', '?'))
@@ -209,12 +242,16 @@ class Business(SkillCase):
         self.assertIn('原作：' + doc, self.view(receipt))
         self.assertIn(receipt, self.view('mentions', k))
         discovery = self.view('relations', doc)
-        follow = f'{k} 原作={doc} --in {guild}'
-        self.assertIn('作为原作　yonder ' + follow, discovery)
-        self.assertIn(second, self.view(*follow.split()))
+        follow = re.search(r'作为原作　(⟬Q\d+⟭)', discovery)[1]
+        self.assertIn('公会', self.view(follow, '?'))
+        self.assertIn(follow, self.view(k, '原作=' + doc, '--in', guild, '?'))
+        self.assertIn(second, self.view(follow))
+        self.view('name', k, '原作=Source')
+        self.assertIn('作为Source　' + follow, self.view('relations', doc))
         self.assertIn(doc, self.view(k, '后作=' + second))
         self.view('withdraw', receipt)
         self.assertNotIn(receipt, self.view(k))
+        self.assertNotIn(second, self.view(follow))
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view(k, '原作=' + doc, '--in', guild))
 
@@ -401,6 +438,13 @@ class Business(SkillCase):
         peer = self.cli('B', '--brief', 'me')['member_id']
         relation = next(r['relation_id'] for r in ask('relations', guild)['items'] if r['title'] == '提及')
         note = ask('send', peer, body=f'私下核对\n\n出处 {peer}'.encode())
+        discovery = ask('relations', note['message'])
+        self.assertEqual(discovery['scope'], note['room'])
+        mentions = next(r for r in discovery['items'] if r['relation_id'] == relation)
+        follow = next(p['question_id'] for p in mentions['paths'] if p['name'] == '出处')
+        self.assertIn(note['room'], self.view(follow, '?'))
+        self.assertIn(peer, self.view(follow))
+        self.assertIn('private_question', self.view('send', guild, '--public', body=follow.encode(), failed=True))
         letter = ask('list', 'mail', guild, '--keyword', '私下核对')['answer_roles'][0]
         found = ask(relation, '出处=' + letter, '--in', note['room'])
         row, = found['items']
@@ -560,6 +604,11 @@ class Business(SkillCase):
         paths = json.loads(self.view(work, '--format', 'json', '?'))['paths']
         citations = next(p['ref'] for p in paths if p['title'] == '引据它的承诺')
         self.assertIn(pledge, self.view(citations))
+        backing = next(p['ref'] for p in paths if p['title'] == '谁为此出资')
+        self.assertIn(pledge, self.view(backing))
+        funding = {p['title']: p['ref'] for p in json.loads(self.view(pledge, '--format', 'json', '?'))['paths']}
+        self.assertIn(work, self.view(funding['保障哪份工作']))
+        self.assertIn(owner, self.view(funding['请谁确认交付']))
         self.assertIn(pledge, self.view('list', 'promises', work))
         paths = json.loads(self.view(guild, '--format', 'json', '?'))['paths']
         reviews = next(p['ref'] for p in paths if p['title'] == '等待我确认的交付')

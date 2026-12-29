@@ -177,6 +177,16 @@ def generate(api, rpc):
     roles = {key for model in api['components']['schemas'].values()
              for key, prop in model.get('properties', {}).items() if not key.endswith(('_id', '_ids'))
              if any(option.get('x-yonder-id') for option in prop.get('anyOf', [prop]))}
+    # Role order is significant for projections. Keep pairs, not a map sorted by pformat.
+    relations = {}
+    for info in ops['find']['x-yonder-relations']:
+        key = info['relation_id']
+        pairs = tuple((r['name'], r['kind']) for r in info['roles'])
+        producers = tuple(info['established_by'])
+        if (not re.fullmatch(pattern(identifier), key) or int(key, 16) in relations or info.get('creator_id') is not None
+                or not pairs or len(dict(pairs)) != len(pairs) or not set(producers) <= set(writes)):
+            raise ValueError(f'invalid built-in relation: {key}')
+        relations[int(key, 16)] = info['title'], pairs, producers
     wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header,
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
@@ -196,7 +206,7 @@ def generate(api, rpc):
                      STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
                      SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(sorted(roles)))
+                     ID_ROLES=tuple(sorted(roles)), RELATIONS=relations)
     py = [f'# {STAMP}']
     for name, value in constants.items():
         py.append(f'{name} = {pformat(value, width=110, compact=True)}')
