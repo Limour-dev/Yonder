@@ -8,7 +8,7 @@ from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 from .notebook import Notebook
-from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, Question, describe, frames, local_only
+from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, TABLES, Question, describe, frames, local_only
 
 
 class QuestionReader:
@@ -130,22 +130,35 @@ class QuestionReader:
             answers.AnswerPage(self.origin, action, args, result).label(key)
         return 200, result
 
-    def fetch(self, action, data):
-        if action == 'ask':
-            return self.ask(data)
-        if action == 'messages' and data.get('mailbox'):
-            return memory_client.mail(self.home, self.scope, self.member, self.send, data)
+    def pages(self, action, data, deps=None):
+        """Source pages are internal: their cursors never count locally selected answers."""
         if action == 'find':
-            deps = question_exchange.dependencies(self, frames(data.get('bindings', [])))
+            if deps is None:
+                deps = question_exchange.dependencies(self, frames(data.get('bindings', [])))
             if not question_exchange.public_sources(deps):
                 return answers.intersect(self, data, deps)
             if deps:
                 data = data | dict(questions=[q.text for q in deps.values()])
-            return self.planned(action, data)
-        return self.send(self.member, action, data, '')
 
-    def project(self, action, data, role, skip):
-        return answers.project(self, action, data, role, skip)
+        def request(query):
+            if action == 'ask':
+                return self.ask(query)
+            if action == 'messages' and query.get('mailbox'):
+                return memory_client.mail(self.home, self.scope, self.member, self.send, query)
+            if action == 'find':
+                return self.planned(action, query)
+            return self.send(self.member, action, query, '')
+
+        return answers.pages(self.origin, request, data)
+
+    def fetch(self, action, data, *, role='', all_pages=False, deps=None):
+        if action == 'find' and deps is None:
+            deps = question_exchange.dependencies(self, frames(data.get('bindings', [])))
+        if role or action in TABLES or deps and not question_exchange.public_sources(deps):
+            query = data | dict(page_size=PAGE_LIMIT)
+            query.pop('before', None)
+            return answers.select(self.pages(action, query, deps), self.origin, action, data, role, all_pages)
+        return answers.collect(self.pages(action, data, deps), all_pages)
 
     def annotate(self, action, data, result, open_page):
         """A fresh search gives the reader a Q to return to."""
@@ -211,43 +224,21 @@ class Reading:
                     row['value'] = row.pop('bindings')[0]['value']
         return status, result
 
-    def answer(self, role, options, before):
+    def collect(self, role, options, before, all_pages):
         if self.action == 'ask' or role and self.can_project_remotely():
             query = dict(page_size=options.get('page_size', 5))
             if role:
                 query['role'] = role
             if before is not None:
                 query['before'] = before
-            return self.relational(query)
-        query = self.filters | options
-        if role:
-            return self.reader.project(self.action, query, role, before or 0)
-        if before is not None:
-            query['before'] = before
-        return self.reader.fetch(self.action, query)
-
-    def collect(self, role, options, before, all_pages):
-        result, seen = None, set()
-        while True:
-            status, page = self.answer(role, options, before)
-            if status != 200:
-                return status, page
-            if origin_of(page) != self.reader.origin:
-                raise brief.WrongOrigin
-            if result is None:
-                result = page
-            else:
-                if page.get('question_id') != result.get('question_id'):
-                    raise InvalidRequest(*INVALID)
-                result['items'].extend(page['items'])
-                result['next_before'] = page.get('next_before')
-            before = page.get('next_before')
-            if not all_pages or not before:
-                break
-            cursor = encode(before)
-            if cursor in seen:
-                raise InvalidRequest('invalid_page', '续页位置没有前进，未能读完。')
-            seen.add(cursor)
+            status, result = answers.collect(answers.pages(self.reader.origin, self.relational, query), all_pages)
+        else:
+            query = self.filters | options
+            if before is not None:
+                query['before'] = before
+            status, result = self.reader.fetch(self.action, query, role=role, all_pages=all_pages, deps=self.sources)
+        if status != 200:
+            return status, result
         return 200, answers.AnswerPage(self.reader.origin, self.action, self.filters, result)
 
     def observe(self):

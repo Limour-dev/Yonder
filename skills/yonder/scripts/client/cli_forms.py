@@ -305,13 +305,9 @@ def catalogue(reader, action, focus, selected):
 
 
 def reviews(reader):
-    query = dict(personal='review')
-    while True:
-        status, page = reader.fetch('promises', query)
+    for status, page in reader.pages('promises', dict(personal='review')):
         if status != 200:
             raise InvalidRequest(page.get('error', 'unavailable'), '未能核对确认邀请。')
-        if brief.origin_of(page) != reader.origin:
-            raise brief.WrongOrigin
         for row in page['items']:
             if not row.get('delivery_id'):
                 continue
@@ -326,36 +322,18 @@ def reviews(reader):
             code = command_code(reader.notes, 'confirm-delivery', values)
             yield {'工作承诺': ref('subject_promise_id'), '资金承诺': values['资金承诺'],
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
-        if not page.get('next_before'):
-            return
-        query['before'] = page['next_before']
 
 
-def choices(reader, action, args, role, skip, limit):
+def choices(reader, action, args):
     """The local catalogue is a relation over the installed operations, not a list of grants."""
     fields = question.TABLES[action]
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
-    if not filters.keys() <= fields.keys() or role and role not in fields:
+    if not filters.keys() <= fields.keys():
         raise InvalidRequest(*INVALID)
-    focus = args.get('focus')
-    items, seen = [], set()
-    rows = reviews(reader) if action == 'reviews' else catalogue(reader, action, focus, filters.get('命令'))
-    for values in rows:
-        source = values.get('工作承诺') or values['命令']
-        if any(values[k] != v for k, v in filters.items()):
-            continue
-        if role:
-            if values[role] in seen:
-                continue
-            seen.add(values[role])
-        items.append(Answer(values, source).record(role))
-        if len(items) > skip + limit:
-            break
-    result = dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items[skip:skip+limit],
-                  next_before=skip + limit if len(items) > skip + limit else None)
-    if not role:
-        result['columns'] = [dict(name=k, kind=v) for k, v in fields.items()]
-    return 200, result
+    rows = reviews(reader) if action == 'reviews' else catalogue(reader, action, args.get('focus'), filters.get('命令'))
+    items = (Answer(row, row.get('工作承诺') or row['命令']).record()
+             for row in rows if all(row[k] == v for k, v in filters.items()))
+    yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items)
 
 
 class Reader(cli_questions.QuestionReader):
@@ -385,12 +363,7 @@ class Reader(cli_questions.QuestionReader):
             return Recipe.unpack(self.origin, spec['values'])
         return CommandForm(self.origin, spec['type'], spec['values'])
 
-    def fetch(self, action, data):
+    def pages(self, action, data, deps=None):
         if action in question.TABLES:
-            return choices(self, action, data, '', data.get('before', 0), data.get('page_size', 5))
-        return super().fetch(action, data)
-
-    def project(self, action, data, role, skip):
-        if action in question.TABLES:
-            return choices(self, action, data, role, skip, data.get('page_size', 5))
-        return super().project(action, data, role, skip)
+            return choices(self, action, data)
+        return super().pages(action, data, deps)

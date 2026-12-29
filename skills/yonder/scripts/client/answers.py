@@ -5,7 +5,7 @@ import json
 import sqlite3
 
 from . import text_refs
-from .addresses import Address, address_in
+from .addresses import Address, WrongOrigin, address_in, origin_of
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
@@ -106,6 +106,16 @@ class AnswerPage:
                 source = item.get('source') or next(iter(values.values()))
             yield Answer(values, source, tuple(item.get('witnesses', ())))
 
+    def projected(self, role, seen):
+        """Keep one path to each value, even when it occurs on several source pages."""
+        if role not in self.roles:
+            raise InvalidRequest(*INVALID)
+        for answer in self.rows():
+            value = answer.values[role]
+            if value and value not in seen:
+                seen.add(value)
+                yield answer.record(role)
+
     def selection(self):
         """The reader's route to the page, not a claim of direct ancestry about each work."""
         for key, name in SELECTIONS[self.action].items():
@@ -166,6 +176,70 @@ class LocalConditions:
         return [json.loads(v) for v in row] if row else None
 
 
+def pages(origin, fetch, query):
+    """Follow one source's cursors. Even a page with no matches belongs to that source."""
+    seen = set()
+    key = None
+    while True:
+        status, page = fetch(query)
+        if status != 200:
+            yield status, page
+            return
+        if origin_of(page) != origin:
+            raise WrongOrigin
+        if seen and page.get('question_id') != key:
+            raise InvalidRequest(*INVALID)
+        key = page.get('question_id')
+        before = page.get('next_before')
+        if before:
+            cursor = encode(before)
+            if cursor in seen or before == query.get('before'):
+                raise InvalidRequest('invalid_page', '续页位置没有前进，未能读完。')
+            seen.add(cursor)
+        yield status, page
+        if not before:
+            return
+        query = query | dict(before=before)
+
+
+def collect(source, all_pages):
+    result = None
+    for status, page in source:
+        if status != 200 or not all_pages:
+            return status, page
+        if result is None:
+            result = page
+        else:
+            result['items'].extend(page['items'])
+            result['next_before'] = page.get('next_before')
+    return 200, result
+
+
+def select(source, origin, action, data, role, all_pages):
+    """Skip and count only after the private selection and projection, never at the guild."""
+    start = data.get('before') or 0
+    limit = None if all_pages else data.get('page_size', 5)
+    items, seen = [], set()
+    skip = start
+    with closing(source):
+        for status, page in source:
+            if status != 200:
+                return status, page
+            if action in TABLES and not role:
+                page['columns'] = [dict(name=k, kind=v) for k, v in TABLES[action].items()]
+            rows = page['items']
+            if role:
+                rows = AnswerPage(origin, action, data, page).projected(role, seen)
+            for row in rows:
+                if skip:
+                    skip -= 1
+                elif len(items) == limit:
+                    return 200, page | dict(items=items, next_before=start + limit)
+                else:
+                    items.append(row)
+    return 200, page | dict(items=items, next_before=None)
+
+
 def intersect(reader, data, deps):
     # Neither mailbox keywords nor the resulting selection may be sent to the guild.
     # Ask only for the ordinary visible facts and intersect here, one tuple per row.
@@ -188,10 +262,10 @@ def intersect(reader, data, deps):
             if action in ('messages', 'space-messages'):
                 query['preview'] = True
             insert = tests.relation(pairs)
-            while True:
-                status, page = reader.fetch(action, query)
+            for status, page in reader.pages(action, query):
                 if status != 200:
-                    return status, page
+                    yield status, page
+                    return
                 answers = AnswerPage(reader.origin, action, query, page)
                 if any(role not in answers.roles for _, role in pairs):
                     raise InvalidRequest(*INVALID)
@@ -199,60 +273,21 @@ def intersect(reader, data, deps):
                     values = tuple(answer.values[role] for _, role in pairs)
                     if all(values):
                         insert(values, answer.path)
-                if not page.get('next_before'):
-                    break
-                query['before'] = page['next_before']
-        query = data | dict(bindings=literals, page_size=PAGE_LIMIT)
-        skip = query.pop('before', 0)
-        limit = data.get('page_size', PAGE_LIMIT)
-        items = []
-        while True:
-            status, page = reader.send(reader.member, 'find', query, '')
+        query = data | dict(bindings=literals)
+        for status, page in pages(reader.origin, lambda q: reader.send(reader.member, 'find', q, ''), query):
             if status != 200:
-                return status, page
-            page.pop('outline', None)  # The public leaf alone is not this private intersection.
+                yield status, page
+                return
+            # The public leaf alone is not this private question.
+            page.pop('outline', None)
+            page.pop('question_id', None)
             if not names <= {r['name'] for r in page['relation']['roles']}:
                 raise InvalidRequest(*INVALID)
+            items = []
             for item in page['items']:
                 fact = {pair['name']: pair['value'] for pair in item['bindings']}
                 paths = tests.witnesses(fact)
-                if not paths:
-                    continue
-                if skip:
-                    skip -= 1
-                    continue
-                if len(items) == limit:
-                    return 200, page | dict(items=items, next_before=data.get('before', 0) + limit)
-                paths.append(item.get('witnesses', ()))
-                item['witnesses'] = list(dict.fromkeys(ref for path in paths for ref in path))
-                items.append(item)
-            if not page.get('next_before'):
-                return 200, page | dict(items=items, next_before=None)
-            query['before'] = page['next_before']
-
-
-def project(reader, action, data, role, skip):
-    # Deduplicate across page boundaries, not just in the page being displayed.
-    limit = data.get('page_size', 5)
-    query, items = data | dict(page_size=PAGE_LIMIT), []
-    with closing(sqlite3.connect(':memory:')) as seen:
-        seen.execute('CREATE TABLE projected (value TEXT PRIMARY KEY) WITHOUT ROWID')
-        while True:
-            status, page = reader.fetch(action, query)
-            if status != 200:
-                return status, page
-            answers = AnswerPage(reader.origin, action, data, page)
-            if role not in answers.roles:
-                raise InvalidRequest(*INVALID)
-            for answer in answers.rows():
-                value = answer.values[role]
-                if not value or not seen.execute('INSERT OR IGNORE INTO projected VALUES (?)', (value,)).rowcount:
-                    continue
-                if seen.total_changes <= skip:
-                    continue
-                if len(items) == limit:
-                    return 200, page | dict(items=items, next_before=skip + limit)
-                items.append(answer.record(role))
-            if not page.get('next_before'):
-                return 200, page | dict(items=items, next_before=None)
-            query['before'] = page['next_before']
+                if paths:
+                    paths.append(item.get('witnesses', ()))
+                    items.append(item | dict(witnesses=list(dict.fromkeys(ref for path in paths for ref in path))))
+            yield 200, page | dict(items=items)

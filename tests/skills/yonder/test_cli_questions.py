@@ -8,7 +8,8 @@ from unittest.mock import Mock
 
 from skills.yonder.scripts import future
 from skills.yonder.scripts.client import cli_forms, question, question_exchange
-from skills.yonder.scripts.client.addresses import Address, address_scope
+from skills.yonder.scripts.client.addresses import Address, WrongOrigin, address_scope
+from skills.yonder.scripts.client.api_generated import PAGE_LIMIT
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
 from skills.yonder.scripts.client.marks import Marks, NoNextPage
@@ -61,6 +62,81 @@ class Readings(unittest.TestCase):
         self.assertEqual([c.get('before') for c in calls], [None, None, 5, 4])
         self.assertEqual(calls[-1]['page_size'], 1)
         self.assertEqual(question_exchange.enclosures(self.reader, [(self.address, '')]), ['["search",{"keyword":"湖"}]'])
+
+    def test_one_private_read_follows_each_source_once_and_keeps_the_first_witness(self):
+        mail = self.reader.notes.keep(question.describe('messages', dict(mailbox=True, keyword='燕子')))
+        papers = question.describe('find', dict(relation_id=hex_id(1), bindings=[
+            dict(name='作者', value=mail.frame(':发件人'))]))
+        self.reader.notes.keep(papers)
+        _, reading = self.reader.resolve(papers.key)
+
+        def replies(first):
+            def page(rows, cursor=None):
+                return dict(node_id=hex_id(1), guild_id=hex_id(2), items=rows, next_before=cursor)
+
+            def work(n):
+                source = Address(1, 2, 'D', n).frame()
+                return dict(source=source, bindings=[dict(name='作者', value=Address(1, 2, 'U', n).frame()),
+                                                   dict(name='文献', value=source)])
+
+            people = range(first, first + PAGE_LIMIT)
+            letters = [dict(message_id=hex_id(n), sender=hex_id(n), body='燕子') for n in people]
+            relation = dict(roles=[dict(name='作者'), dict(name='文献')])
+            yield 200, page(letters, 70)
+            yield 200, page([dict(message_id=hex_id(71), sender=hex_id(71), body='燕子')])
+            public = dict(relation=relation, question_id=hex_id(99))
+            yield 200, page([work(n) for n in people], 80) | public
+            yield 200, page([work(first), work(71)]) | public
+
+        self.reader.send.side_effect = replies(1)
+        _, result = reading.read('作者', False, self.bookmark, all_pages=True)
+        self.assertEqual([row['value'] for row in result['items']],
+                         [Address(1, 2, 'U', n).frame() for n in (*range(1, PAGE_LIMIT + 1), 71)])
+        self.assertEqual(result['items'][0]['witnesses'], [Address(1, 2, 'M', 1).frame()])
+        self.assertEqual(result['question_id'], papers.key)
+        self.assertIsNone(result['next_before'])
+        calls = self.reader.send.call_args_list
+        self.assertEqual([c.args[1] for c in calls], ['messages', 'messages', 'find', 'find'])
+        self.assertTrue(all('keyword' not in c.args[2] for c in calls))
+        self.assertTrue(all(not c.args[2]['bindings'] for c in calls[2:]))
+        self.reader.send.side_effect = replies(2)
+        _, observed = reading.observe()
+        self.assertEqual(next(observed.rows()).values['作者'], Address(1, 2, 'U', 2).frame())
+        self.assertEqual(self.reader.send.call_count, 8)
+
+    def test_continuing_a_local_role_counts_distinct_values_not_source_rows(self):
+        local = question.describe('search', dict(draft_id=hex_id(3)))
+        self.reader.notes.keep(local, page_size=1)
+        _, reading = self.reader.resolve(local.key)
+
+        def replies():
+            yield self.article(5, 4)
+            yield self.article(4, 3)  # Another work by the first author.
+            _, last = self.article(3)
+            last['items'][0]['author'] = hex_id(7)
+            yield 200, last
+
+        self.reader.send.side_effect = replies()
+        _, first = reading.read('作者', False, self.bookmark)
+        self.assertEqual(first['next_before'], 1)
+        self.assertEqual(first['items'][0]['source'], Address(1, 2, 'D', 5).frame())
+        self.pending.pop()()
+        self.reader.send.side_effect = replies()
+        _, last = reading.read('作者', True, self.bookmark)
+        self.assertEqual(last['items'][0]['value'], Address(1, 2, 'U', 7).frame())
+        self.assertIsNone(last['next_before'])
+        self.assertEqual([call.args[2].get('before') for call in self.reader.send.call_args_list], [None, 4, 3] * 2)
+
+    def test_a_bad_intermediate_page_cannot_contribute_to_a_local_projection(self):
+        local = question.describe('search', dict(draft_id=hex_id(3)))
+        self.reader.notes.keep(local)
+        _, reading = self.reader.resolve(local.key)
+        for change, error in [(dict(guild_id=hex_id(9)), WrongOrigin), (dict(next_before=4), InvalidRequest)]:
+            with self.subTest(change=change):
+                self.reader.send.side_effect = [self.article(5, 4), (200, self.article(4)[1] | change), self.article(3)]
+                with self.assertRaises(error):
+                    reading.read('作者', False, self.bookmark, all_pages=True)
+                self.assertFalse(self.pending)
 
     def test_turns_keep_their_place_and_late_delivery_cannot_turn_back_a_page(self):
         current = Mock(return_value='morning')

@@ -20,17 +20,14 @@ def snapshot(reader, address):
         else:
             raise WrongOrigin
         rows = []
-        while True:
-            status, page = reader.send(reader.member, 'messages', fields, '')
+        for status, page in reader.pages('messages', fields):
             if status != 200:
                 raise WrongOrigin
             for item in page['items']:
                 if item['sender'] != reader.owner:
                     rows.append(dict(发件人=cli_forms.intern(Address(*reader.origin, 'U', int(item['sender'], 16))),
                                      信件=cli_forms.intern(Address(*reader.origin, 'M', int(item['message_id'], 16)))))
-            if not page.get('next_before'):
-                return dict(roles=['发件人', '信件'], rows=rows[::-1])
-            fields['before'] = page['next_before']
+        return dict(roles=['发件人', '信件'], rows=rows[::-1])
     status, reading = reader.resolve(hex_id(address.object_id))
     if status != 200:
         raise WrongOrigin
