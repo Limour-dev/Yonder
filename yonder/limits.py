@@ -5,8 +5,7 @@ import os
 from pathlib import Path
 from time import monotonic
 
-RATE_LIMITED = {'error': 'rate_limited', 'hint': 'wait before retrying with the same key and input'}
-
+from .store import Problem
 
 
 def memory_budget():
@@ -67,3 +66,7 @@ class Buckets:
         allowed = tokens >= cost
         self.entries[key] = now, tokens - cost if allowed else tokens
         return allowed
+
+    def require(self, key):
+        if not self.allow(key):
+            raise Problem('rate_limited', 'retry later', 429)

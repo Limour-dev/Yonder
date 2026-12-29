@@ -246,6 +246,33 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.plain.endpoints.reserved, 0)
         self.assertEqual((await self.post('send', dict(public=True, body='retry'), 'test'))[0], 200)
 
+    async def test_wait_issues_a_session_only_on_a_signed_json_read(self):
+        data = dict(timeout_seconds=0, sources=[dict(kind='public', after='start')], read_session=True)
+        status, result = await self.post('wait', data)
+        self.assertEqual(status, 200)
+        headers = {'authorization': 'Bearer ' + result['access_token']}
+        with patch.object(self.plain.endpoints.read_limits, 'allow', return_value=False) as charge:
+            status, error = await exchange(self.plain.app, '/v1/wait', encode(data), headers)
+            self.assertEqual((status, error['error']), (400, 'invalid_fields'))
+            charge.assert_not_called()
+        self.assertEqual(await self.encrypted_call('wait', data), (status, error))
+        del data['read_session']
+        self.assertEqual((await exchange(self.plain.app, '/v1/wait', encode(data), headers))[0], 200)
+
+    async def test_signals_share_write_limits_but_relay_has_its_own_budget(self):
+        for server, call in ((self.plain, self.post), (self.encrypted, self.encrypted_call)):
+            endpoints = server.endpoints
+            with patch.object(endpoints.write_limits, 'allow', return_value=False):
+                status, error = await call('quiet', dict(seconds=0))
+                self.assertEqual((status, error['hint']), (429, 'retry later'))
+                self.assertEqual((await call('relay', dict(operation='list'), 'volatile'))[0], 200)
+                status, error = await call('relay', dict(operation='revoke', transfer='0' * 32), 'volatile')
+                self.assertEqual((status, error['error'], error['recovery']), (410, 'relay_gone', 'denied'))
+                self.assertFalse(endpoints.streams.relay_active)
+            with patch.object(endpoints.streams.relay_limits, 'allow', return_value=False):
+                status, error = await call('relay', dict(operation='list'), 'volatile')
+                self.assertEqual((status, error['hint']), (429, 'wait before retrying with the same key and input'))
+
     async def test_wait_rechecks_membership_after_exit(self):
         status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
         self.assertEqual(status, 200)

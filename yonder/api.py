@@ -79,8 +79,7 @@ class AdmittedRoute(APIRoute):
             budget = endpoints.challenge_limits
             if self.endpoint is rpc_challenge and size:
                 raise Problem('invalid_request', 'send an empty body')
-        if not budget.allow(request.state.address):
-            raise Problem('rate_limited', 'retry later', 429)
+        budget.require(request.state.address)
         if media != MEDIA:  # Multipart charges only buffered parts, not the streamed original.
             request.state.claim(size)
         if self.member and (media == MEDIA or size > EARLY_AUTH_BYTES) and not headers.get('authorization'):
@@ -119,8 +118,7 @@ class MemberRoute(AdmittedRoute):
 
 
 async def guest(request: Request, endpoints: Node):
-    if not endpoints.guest_limits.allow(request.state.address):
-        raise Problem('rate_limited', 'retry later', 429)
+    endpoints.guest_limits.require(request.state.address)
     return endpoints
 
 
@@ -274,10 +272,10 @@ def register(invocation):
     elif invocation.kind == 'download':
         @members.post(path + '/original', name=name, tags=['originals'],
                       response_class=StreamingResponse, responses=TEXT | failures)
-        async def original(data: model, request: Request, endpoints: Node,
+        async def original(data: model, endpoints: Node,
                            member: Annotated[Member, Depends(read)]):
             """Stream one visible original; repeat the query without read_session. No offsets or ranges required."""
-            source = await endpoints.member_post(action, request, data.query, member, source=data.source)
+            source = await endpoints.download(action, data, member)
             return download(endpoints.directory, source)
 
     else:
@@ -288,7 +286,7 @@ def register(invocation):
         @members.post(path, name=name, tags=[tag], response_model=op.result, description=op.description,
                       responses=failures, openapi_extra={'x-yonder-access': op.access.name.lower()})
         async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
-            return await endpoints.member_post(action, request, data, member)
+            return await endpoints.call(invocation, request, data, member)
 
 
 INVOCATIONS = {}
@@ -345,14 +343,14 @@ async def rpc_operation(request, endpoints, frame, stream=None):
         invocation, data = rpc_input(operation_id, data, key, upload=upload)
         action = invocation.action
         if invocation.kind == 'download':
-            source = await endpoints.member_post(action, request, data.query, member, source=data.source)
+            source = await endpoints.download(action, data, member)
             stream = rpc.encrypt_original(content(endpoints.directory, source), reply_key, challenge)
             return StreamingResponse(stream, media_type=BINARY, headers={
                 'Content-Length': str(source.size + 28), 'Yonder-Original': 'true'})
         if upload:
             result = await endpoints.upload(action, request, data, member, stream, decryptor)
         else:
-            result = await endpoints.member_post(action, request, data, member)
+            result = await endpoints.call(invocation, request, data, member)
         result = contract.adapter(invocation.operation.result).validate_python(result)
         status = 200
     except Problem as exc:

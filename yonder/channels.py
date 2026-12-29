@@ -10,8 +10,10 @@ from . import contract
 from .domains import OPERATIONS
 from pydantic import ValidationError
 from .common import RELAY_KEY
-from .limits import RATE_LIMITED, Buckets
+from .limits import Buckets
 from .store import Problem
+
+RATE_LIMITED = ('rate_limited', 'wait before retrying with the same key and input', 429)
 
 
 @dataclass
@@ -49,7 +51,7 @@ class Channels:
         if (sum(self.relay_active.values()) >= self.concurrent or
                 self.relay_active.get(handle, 0) >= max(1, self.concurrent // 8) or
                 not (self.stream_work if channel else self.relay_limits).allow(handle)):
-            return 429, RATE_LIMITED
+            raise Problem(*RATE_LIMITED)
         self.relay_active[handle] = self.relay_active.get(handle, 0) + 1
         try:
             return await self.relay_operation(handle, data, key, channel)
@@ -89,12 +91,12 @@ class Channels:
                         raise ValueError('invalid control') from None
                     if not channel.permits(data):
                         raise ValueError('wrong relay direction or binding')
-                    reply = await self.admit(channel.handle, data, RELAY_KEY, channel)
-                    status, result = reply
-                    if status != 200:
-                        reply = status, contract.error_payload(Problem(result['error'], result.get('hint'), status))
+                    try:
+                        result = await self.admit(channel.handle, data, RELAY_KEY, channel)
+                    except Problem as exc:
+                        reply = exc.status, contract.error_payload(exc)
                     else:
-                        reply = status, contract.adapter(OPERATIONS['relay'].result).validate_python(result)
+                        reply = 200, contract.adapter(OPERATIONS['relay'].result).validate_python(result)
                     response = stream.send(reply)
                 channel.expires = monotonic() + 30
                 return 200, response
@@ -108,18 +110,18 @@ class Channels:
 
     async def relay_operation(self, handle, data, key, channel):
         if not isinstance(data, dict):
-            return 400, {'error': 'invalid_fields'}
+            raise Problem('invalid_fields', None)
         op = data.get('operation')
         opening = channel is None and op in ('create', 'claim', *relay_stream.OPERATIONS)
         if opening:
             if not getattr(ssl, 'HAS_PSK', False):
-                return 503, {'error': 'tls_psk_unavailable'}
+                raise Problem('tls_psk_unavailable', None, 503)
             data = data.copy()
             public = data.pop('stream_key', None)
             try:
                 stream, ticket = await asyncio.to_thread(relay_stream.accept, public)
             except (TypeError, ValueError):
-                return 400, {'error': 'invalid_stream_key'}
+                raise Problem('invalid_stream_key', None) from None
 
         def charge(block):
             if not isinstance(block, str):
@@ -129,16 +131,13 @@ class Channels:
             return self.stream_bytes.allow(handle, max(0, size))
 
         if not charge(data.get('block')):
-            return 429, RATE_LIMITED
-        try:
-            result = await self.outcome(handle, 'relay', data, key)
-        except Problem as exc:
-            return exc.status, {'error': exc.code, 'hint': exc.hint}
+            raise Problem(*RATE_LIMITED)
+        result = await self.outcome(handle, 'relay', data, key)
         if data.get('operation') in ('complete', 'revoke', 'abort'):
             self.expire_channels(data['transfer'])
         if not charge(result.get('block')):
             # An offer is not an acknowledgement: retrying this offset is safe.
-            return 429, RATE_LIMITED
+            raise Problem(*RATE_LIMITED)
         if opening:
             now = monotonic()
             transfer = result['transfer'] if op == 'create' else data['transfer']
@@ -148,7 +147,7 @@ class Channels:
                 if old.expires <= now or (old.transfer == transfer and old.download == download):
                     del self.channels[name]
             if len(self.channels) >= self.capacity:
-                return 429, RATE_LIMITED
+                raise Problem(*RATE_LIMITED)
             self.channels[ticket['name']] = Channel(handle, transfer, data['secret'], download, stream, now + 30)
             result = result | dict(stream=ticket)
-        return 200, result
+        return result

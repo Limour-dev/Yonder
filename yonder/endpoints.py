@@ -13,7 +13,7 @@ from cryptography.exceptions import InvalidTag
 
 from . import access, codes, mailbox, originals, rpc
 from .channels import Channels
-from .domains import OPERATIONS, Access
+from .domains import Access, Invocation
 from .identity import verify_request
 from .limits import Buckets, client_address
 from .parameters import STREAM_CHUNK_BYTES
@@ -114,7 +114,7 @@ class Endpoints:
                     raise Problem(*originals.INVALID)
                 upload = originals.Upload(file, size)
                 # Cancellation cannot close a file still being read by SQLite's worker.
-                task = asyncio.create_task(self.member_post(action, request, data, member, upload=upload))
+                task = asyncio.create_task(self._write(action, data, member, upload=upload))
                 try:
                     return await asyncio.shield(task)
                 finally:
@@ -125,46 +125,67 @@ class Endpoints:
                 del self.uploads[actor]
             self.reserved -= cost
 
-    async def member_post(self, action, request, data, member, *, source=None, upload=None):
-        issue = data.get('read_session', False)
-        if 'read_session' in data or 'candidate_proof' in data:
-            # Keep the signed request intact and randomized proofs out of the receipt hash.
-            data = {k: v for k, v in data.items() if k not in ('candidate_proof', 'read_session')}
-        if issue and (member.token or self.receiver is not None or source):
-            raise Problem('invalid_fields', 'request a session on a signed JSON read')
-        handle = member.handle
-        op = OPERATIONS[action]
-        budget = self.read_limits if op.readable else self.write_limits
+    async def call(self, invocation: Invocation, request, data, member):
+        action, op = invocation.action, invocation.operation
+        if op.readable:
+            return await self._read(invocation, request, data, member)
+        if op.writing:
+            return await self._write(action, data, member)
+        if op.access is Access.SIGNAL:
+            return await self._signal(action, request, data, member)
         if op.access is Access.RELAY:
-            status, result = await self.streams.admit(handle, data, member.key)
-            if status != 200:
-                raise Problem(result['error'], result.get('hint'), status)
-            return result
-        elif not budget.allow(handle):
-            raise Problem('rate_limited', 'retry later', 429)
-        elif source:
-            return await self.outcome(handle, action, data, '', source=source)
-        elif op.access is Access.SIGNAL:
-            async def authorize(live=None):
-                return await self.outcome(handle, action, data, member.key, live=live)
-            return await self.waits.signal(request, action, data, authorize)
-        elif op.access is Access.WAIT:
+            return await self.streams.admit(member.handle, data, member.key)
+        raise AssertionError(op.access)
 
-            def check_session():
-                if member.token and self.sessions.resolve(member.token) != handle:
-                    raise Problem('invalid_token', 'sign a fresh read', 401)
+    async def _write(self, action, data, member, *, upload=None):
+        self.write_limits.require(member.handle)
+        if 'candidate_proof' in data:
+            # Keep the signed input intact and randomized proofs out of the receipt hash.
+            data = data.copy()
+            del data['candidate_proof']
+        return await self.outcome(member.handle, action, data, member.key, upload=upload)
 
-            async def snapshot():
-                check_session()
-                reply = await self.outcome(handle, action, data, member.key)
-                check_session()
-                return reply
+    async def download(self, action, data, member):
+        self.read_limits.require(member.handle)
+        return await self.outcome(member.handle, action, data.query, '', source=data.source)
 
-            result = await self.waits.poll(request, data, snapshot, token=member.token,
-                                           lifetime=self.sessions.remaining(member.token) if member.token else None)
-            check_session()
-        else:
-            result = await self.outcome(handle, action, data, member.key, upload=upload)
+    async def _read(self, invocation, request, data, member):
+        action = invocation.action
+        issue = 'read_session' in data
         if issue:
-            result = result | self.sessions.issue(handle)
+            if member.token or self.receiver is not None:
+                raise Problem('invalid_fields', 'request a session on a signed JSON read')
+            data = data.copy()
+            del data['read_session']
+        self.read_limits.require(member.handle)
+        if invocation.operation.access is Access.WAIT:
+            result = await self._wait(action, request, data, member)
+        else:
+            result = await self.outcome(member.handle, action, data, member.key)
+        return result | self.sessions.issue(member.handle) if issue else result
+
+    async def _signal(self, action, request, data, member):
+        self.write_limits.require(member.handle)
+
+        async def authorize(live=None):
+            return await self.outcome(member.handle, action, data, member.key, live=live)
+
+        return await self.waits.signal(request, action, data, authorize)
+
+    async def _wait(self, action, request, data, member):
+        token = member.token
+
+        def check_session():
+            if token and self.sessions.resolve(token) != member.handle:
+                raise Problem('invalid_token', 'sign a fresh read', 401)
+
+        async def snapshot():
+            check_session()
+            reply = await self.outcome(member.handle, action, data, member.key)
+            check_session()
+            return reply
+
+        lifetime = self.sessions.remaining(token) if token else None
+        result = await self.waits.poll(request, data, snapshot, token=token, lifetime=lifetime)
+        check_session()  # Poll cleanup can yield after the final snapshot.
         return result
