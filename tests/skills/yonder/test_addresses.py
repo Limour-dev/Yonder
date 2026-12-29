@@ -93,7 +93,8 @@ class Addresses(unittest.TestCase):
         with patch.object(a.AddressBook, 'intern', side_effect=a.BookUnavailable):
             message = brief.References((1, 2)).render('message', raw)
         self.assertEqual(message['warning'], brief.WARNING)
-        self.assertEqual(scene.message_ref(message), raw['message_id'] + ':2')
+        original = scene.render('message', message | dict(guild_id='guild', sender='author', public=True))
+        self.assertIn('正文可提及 ' + raw['message_id'] + ':2', original)
         self.assertEqual(message['body'], '⟬⟬D5⟭⟭ {' + USER.stable + '}')
 
     def test_first_encounter_keeps_old_codes_and_clause_kind(self):

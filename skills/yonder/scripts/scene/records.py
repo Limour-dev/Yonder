@@ -5,18 +5,6 @@ from datetime import datetime
 from ..client.addresses import located
 
 
-def message_ref(item):
-    if 'first' in item:
-        location = 'L' + str(item['first'])
-        if item['last'] != item['first']:
-            location += '-' + str(item['last'])
-    elif item.get('selection') and len(item['items']) == 1:
-        location = 'I' + str(int(item['items'][0]['id']))
-    else:
-        location = item.get('paragraph')
-    return located(item['message_id'], location)
-
-
 def inline(value):
     # A title, nickname or chat line must not start a new prompt or control the terminal.
     return ''.join(c if c.isprintable() or c == '　' else f'\\u{ord(c):04x}' for c in str(value))

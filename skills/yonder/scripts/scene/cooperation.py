@@ -1,6 +1,7 @@
 """Spaces, manuscripts and polls."""
 
-from .records import located, message_ref, passage, quote, when
+from .letters import body, message_ref
+from .records import located, passage, quote, when
 
 
 GRANT = {'read': '试读', 'continue': '可续写和引用', 'revoke': '已收回'}
@@ -135,9 +136,7 @@ def spaces(action, r):
             yield '  这一页是空的。'
         for item in items:
             yield f"  {item['sender']}　{when(item['sent_at'])}　留言 {message_ref(item)}"
-            yield passage(item, 'body')
-            if 'body_preview' in item:
-                yield f"  全文 yonder {item['message_id']}"
+            yield from body(item)
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
         if action in ('offer-space', 'use-backup'):

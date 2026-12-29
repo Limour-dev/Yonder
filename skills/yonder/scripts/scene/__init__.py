@@ -4,10 +4,10 @@ from itertools import groupby
 
 from .cooperation import drafts, polls, spaces
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
-from .records import HEADINGS, entries, history, inline, located, message_ref, passage, person, quote, wallet, when
+from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
 from ..client.cli_output import question_view
 from ..language import form
-from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, unread
+from .social import chat_receipt, context, conversation, inbox, original, records, resolved, unread
 
 
 def evidence(row):
@@ -427,48 +427,9 @@ def lines(action, r):
     elif action == 'unread':
         yield from unread(r, r['guild_id'])
     elif action == 'messages':
-        yield from conversation(action, r)
+        yield from conversation(r)
     elif action == 'message':
-        mid = r['message_id']
-        space = r.get('space_id')
-        code = 'public' if r.get('public') else r.get('room_id')
-        if r.get('sealed'):
-            place = '自己 → 自己 · 本地解密'
-        else:
-            place = f'空间 {space} · 本次加入以来的讨论' if space else address(code)
-        yield f"公会 {r['guild_id']} · {place} · 仅查看，不标读"
-        if r.get('selection'):
-            yield '所选条目 · ' + mid + ' · 不标读'
-            for row in r['items']:
-                ref = located(mid, 'I' + str(int(row['id'])))
-                yield f"  {ref} · {quote(row['text'])}"
-            return
-        if 'outline' in r:
-            yield '目录 · 不标读，标题为来信内容。'
-            for section in r['outline']:
-                span = f"{section['first']}-{section['last']}"
-                yield f"read {located(mid, 'L' + span)}　│ {inline(section['heading'])}" + ('… 节选' if section['excerpt'] else '')
-            return
-        if 'first' in r:
-            span = f"{r['first']}-{r['last']}"
-            yield f"节选 {span} / {r['total_lines']} 行"
-        after = r.get('after_message_id')
-        if after:
-            yield f'收到 {after} 后的来信，不一定与本轮有关。'
-        yield from letter(r)
-        if r.get('sealed'):
-            return
-        if r.get('profile_published') is False:
-            yield f"看署名者的简卡 yonder {r['sender']}　翻旧信 list messages {r['sender']}"
-        if after:
-            yield f'查后续来信目录 list messages --after-incoming {mid}'
-        if space:
-            yield f'同一空间 list messages {space}'
-        elif code == 'public':
-            yield f"这里是公屏 · send {r['guild_id']} --public 向全公会发言"
-        else:
-            yield f'回到交谈 yonder {code}　写给会话全体 send {code}'
-        yield f'同处发言时正文可提及 {message_ref(r)}'
+        yield from original(r)
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):

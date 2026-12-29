@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from .letters import annotations, body, letter, message_ref
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
@@ -22,13 +23,6 @@ def terms(item):
         yield '  响应约定（自述）· ' + text
 
 
-def annotations(item):
-    if item.get('retention') == 'temporary':
-        yield '  临时信 · 最迟 ' + when(item['expires_at']) + ' 消失，重启或空间不足可提前消失'
-    if annotation := item.get('annotation'):
-        yield '  附注（自述） · ' + quote(annotation)
-
-
 def records(items):
     for item in items:
         yield f"{item['record_id']} · {item['proposer']} → {item['peer_id']} · " + ('已公开' if item['published'] else '待受邀方确认，尚未公开')
@@ -40,11 +34,8 @@ def records(items):
         if item.get('review'):
             yield '  提议方评价 ' + quote(item['review'])
 
-def locate(item):
-    if item.get('body', '').count('\n') >= 5:
-        yield f"  分段查看 read {item['message_id']} --outline"
 
-def messages(items, *, letter=False, scoped=False):
+def messages(items, label='留言', *, headers_only=False):
     # A signature is itself the link to a person.
     day = None
     seen = set()
@@ -58,21 +49,22 @@ def messages(items, *, letter=False, scoped=False):
                 yield f'  {day} UTC'
             line += stamp.strftime(' %H:%M')
         if 'message_id' in item:
-            line += ('　信笺 ' if letter else '　留言 ') + item['message_id']
+            line += f'　{label} {message_ref(item)}'
         seen.add(sender)
         yield '  ' + line
         yield from annotations(item)
-        if 'preview' in item or 'body' in item or 'body_preview' in item:
-            yield passage(item, 'preview' if 'preview' in item else 'body')
-            yield from locate(item)
-        if 'body_preview' in item:
-            yield f"  全文 yonder {item['message_id']}"
+        if headers_only:
+            continue
+        if 'preview' in item:
+            yield passage(item, 'preview')
+        elif 'body' in item or 'body_preview' in item:
+            yield from body(item)
+
+
+PUBLIC = '长桌公屏（全公会可见）'
 
 
 def address(room):
-    # A single original has an address but no roster. Never infer privacy.
-    if isinstance(room, str):
-        return '长桌公屏（全公会可见）' if room == 'public' else f'会话 {room}'
     label = '私信' if room['kind'] == 'dm' else '群聊 ' + quote(room['title'])
     return f"{label} {room['room_id']}"
 
@@ -104,14 +96,34 @@ def inbox(r):
             yield '  查看提案 list polls ' + item['room_id']
 
 
-def letter(item):
-    header = f"来自 {person(item, 'sender')}　{item['message_id']}"
-    if item.get('sent_at'):
-        header += datetime.fromisoformat(item['sent_at']).strftime('　%Y-%m-%d %H:%M UTC')
-    yield header
-    yield from annotations(item)
-    yield passage(item, 'body')
-    yield from locate(item)
+def surroundings(item):
+    """A signature names the author, never the audience of a reply."""
+    if item.get('sealed'):
+        return '自己 → 自己 · 本地解密', None
+    if space := item.get('space_id'):
+        return f'空间 {space} · 本次加入以来的讨论', f'同一空间 list messages {space}'
+    if item.get('public') or item.get('room_id') == 'public':
+        return PUBLIC, f"这里是公屏 · send {item['guild_id']} --public 向全公会发言"
+    # Without the roster we don't know if this is a private exchange or a group.
+    code = item['room_id']
+    return f'会话 {code}', f'回到交谈 yonder {code}　写给会话全体 send {code}'
+
+
+def original(item):
+    place, back = surroundings(item)
+    yield f"公会 {item['guild_id']} · {place} · 仅查看，不标读"
+    after = item.get('after_message_id')
+    if after:
+        yield f'收到 {after} 后的来信，不一定与本轮有关。'
+    yield from letter(item)
+    if not back or 'outline' in item or item.get('selection'):
+        return
+    if item.get('profile_published') is False:
+        yield f"看署名者的简卡 yonder {item['sender']}　翻旧信 list messages {item['sender']}"
+    if after:
+        yield f"查后续来信目录 list messages --after-incoming {item['message_id']}"
+    yield back
+    yield f'同处发言时正文可提及 {message_ref(item)}'
 
 
 def unread(r, guild):
@@ -174,7 +186,7 @@ def correspondence(r):
         yield from annotations(item)
         if item.get('locked'):
             yield '  无法解密，请核对本公会的钥匙。'
-        elif 'body_preview' in item:
+        elif not r.get('headers_only') and 'body_preview' in item:
             yield quote(item['body_preview'])
     if r.get('unreadable') and r.get('filtered'):
         yield f"有 {r['unreadable']} 封信无法解密，不参与检索。"
@@ -182,7 +194,7 @@ def correspondence(r):
         yield '这一页没有信。'
 
 
-def conversation(action, r):
+def conversation(r):
     if r.get('mailbox'):
         yield from correspondence(r)
         return
@@ -197,25 +209,24 @@ def conversation(action, r):
     public = place['kind'] == 'public'
     dm = place['kind'] == 'dm'
     items = r['items']
-    yield f"公会 {r['guild_id']} · " + (address('public') if public else room(place))
+    label = '信笺' if dm else '留言'
+    yield f"公会 {r['guild_id']} · " + (PUBLIC if public else room(place))
     if r.get('filtered'):
         yield '  历史筛选 · 不标读。' if items else '  历史筛选 · 没有匹配的消息。'
         if not items:
             return
     if headers:
         yield '  消息目录（含已读）· 未取正文，不标读。'
-        yield from messages(items, letter=dm, scoped=after)
+        yield from messages(items, label, headers_only=True)
         if items:
-            scope = ''
-            if after:
-                scope = f' --after-incoming {after}'
+            scope = f' --after-incoming {after}' if after else ''
             yield f"  单查首条 read {items[0]['message_id']}{scope}"
         else:
             yield '  这页没有消息。'
         return
     if items:
         yield '  你翻开信笺，最近的在上。' if dm else '  你翻看桌边留言，最近的在上。'
-        yield from messages(items, letter=dm)
+        yield from messages(items, label)
     elif dm:
         yield '  这页信纸是空的。'
     else:
