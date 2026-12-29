@@ -33,6 +33,8 @@ SELECTIONS = {
 
 
 def domain_columns(action, filters):
+    if action == 'common':
+        return {'共同': filters['kind']}
     if action in TABLES:
         return TABLES[action]
     if filters.get('tags_only'):
@@ -127,8 +129,9 @@ class AnswerPage:
         result.update(question_id=key, answer_roles=role_refs(address, self.roles))
         if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
-            if action == 'directions':
-                result['conditions'] = [dict(name='沿着', value=data['focus']), *result['conditions']]
+            if action in ('directions', 'bridges', 'common'):
+                refs = data.get('inputs') or [data[k] for k in ('focus', 'other') if k in data]
+                result['conditions'] = [dict(name='沿着', value=v) for v in refs] + result['conditions']
         elif action in SELECTIONS and (role or action != 'article-relations'):
             # The full revision page already opens with the original and its author.
             result['conditions'] = list(self.selection())
@@ -226,7 +229,7 @@ def select(source, origin, action, data, role, all_pages):
             if status != 200:
                 return status, page
             if action in TABLES and not role:
-                page['columns'] = [dict(name=k, kind=v) for k, v in TABLES[action].items()]
+                page['columns'] = [dict(name=k, kind=v) for k, v in domain_columns(action, data).items()]
             rows = page['items']
             if role:
                 rows = AnswerPage(origin, action, data, page).projected(role, seen)
@@ -238,6 +241,38 @@ def select(source, origin, action, data, role, all_pages):
                 else:
                     items.append(row)
     return 200, page | dict(items=items, next_before=None)
+
+
+def common(reader, data):
+    """Private set intersection. Read each source independently; send no comparisons."""
+    matches = None
+    for address, role in frames(data['inputs']):
+        if address[:2] != reader.origin:
+            raise WrongOrigin
+        status, reading = reader.resolve(hex_id(address.object_id))
+        if status != 200:
+            yield status, reading
+            return
+        # Reuse the projection, including its deduplication, access checks and
+        # witnesses. A public source need only return this column, not its texts.
+        options = dict(page_size=PAGE_LIMIT)
+        if reading.action in ('messages', 'space-messages'):
+            options['preview'] = True
+        status, page = reading.collect(role, options, None, True)
+        if status != 200:
+            yield status, page
+            return
+        current = {}
+        for row in page.result['items']:
+            value = row['value']
+            if matches is None or value in matches:
+                prior = () if matches is None else matches[value]
+                current[value] = (*prior, row['source'], *row.get('witnesses', ()))
+        matches = current
+    filters = {p['name']: p['value'] for p in data.get('bindings', ())}
+    rows = (Answer({'共同': value}, path[0], path[1:]).record() for value, path in matches.items()
+            if value == filters.get('共同', value))
+    yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=rows)
 
 
 def intersect(reader, data, deps):

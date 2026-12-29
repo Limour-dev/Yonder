@@ -187,6 +187,8 @@ def generate(api, rpc):
                 or not pairs or len(dict(pairs)) != len(pairs) or not set(producers) <= set(writes)):
             raise ValueError(f'invalid built-in relation: {key}')
         relations[int(key, 16)] = info['title'], pairs, producers
+    tables = {table: tuple((r['name'], r['kind']) for r in columns)
+              for table, columns in ops['answers']['x-yonder-tables'].items()}
     searches = {}
     for name, op in ops.items():
         if 'x-yonder-answer-roles' not in op:
@@ -215,7 +217,7 @@ def generate(api, rpc):
                      STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
                      SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(sorted(roles)), RELATIONS=relations, SEARCHES=searches)
+                     ID_ROLES=tuple(sorted(roles)), RELATIONS=relations, SEARCHES=searches, SQL_TABLES=tables)
     py = [f'# {STAMP}']
     for name, value in constants.items():
         py.append(f'{name} = {pformat(value, width=110, compact=True)}')

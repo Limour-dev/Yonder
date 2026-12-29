@@ -285,6 +285,8 @@ def register(invocation):
         extra = {'x-yonder-access': op.access.name.lower()}
         if action == 'find':
             extra['x-yonder-relations'] = statements.vocabulary()
+        if action == 'answers':
+            extra['x-yonder-tables'] = questions.tables()
         if action in questions.SEARCHES:
             # Ordered output roles, including on empty pages. Find and ask derive theirs at read time.
             extra['x-yonder-answer-roles'] = [dict(name=name, kind=kind, field=field)

@@ -256,6 +256,10 @@ SEARCHES = {'article-relations': (('新文献', 'D', 'article_id'), ('原文献'
  'promises': (('承诺', 'V', 'promise_id'),),
  'relations': (('关系', 'K', 'relation_id'),),
  'search': (('文献', 'D', 'article_id'), ('作者', 'U', 'author'))}
+SQL_TABLES = {'bindings': (('记录', 'text'), ('关系', 'K'), ('角色', 'text'), ('对象', '*'), ('出处', '*'), ('声明者', 'U')),
+ 'citations': (('文献', 'D'), ('所引文献', 'D'), ('所引位置', 'D')),
+ 'connections': (('关系', 'K'), ('左角色', 'text'), ('左项', '*'), ('右角色', 'text'), ('右项', '*'), ('出处', '*')),
+ 'roles': (('关系', 'K'), ('序号', 'number'), ('角色', 'text'), ('类型', 'text'))}
 WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'attach-promise', 'back-promise',
  'block', 'claim-ubi', 'close-budget', 'close-issue', 'confirm-delivery', 'create-clause',
  'create-space', 'decide-space', 'decline-invite', 'define-relation', 'delete-clause',

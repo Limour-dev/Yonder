@@ -28,6 +28,12 @@ INVALID = ('invalid_question', 'use a canonical repeatable search and existing r
 PRIVATE = ('private_question', 'this search or one of its conditions is not guild-wide')
 
 
+def tables():
+    """Ordered signatures of the named sources available to SELECT."""
+    return {name: [dict(name=role, kind=kind) for role, kind in fields.items()]
+            for name, fields in relational.CATALOG.items()}
+
+
 def identity(text):
     return int.from_bytes(sha256(text.encode()).digest()[:8]) & (2**63 - 1)
 

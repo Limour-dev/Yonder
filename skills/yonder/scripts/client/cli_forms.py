@@ -7,7 +7,7 @@ from types import MappingProxyType
 from . import brief, cli_questions, question, text_refs
 from .relation import BUILTINS, REVISED, bound_address, remember
 from .addresses import Address, AddressBook, address_in
-from .answers import Answer
+from .answers import Answer, common
 from .cli_request import InvalidRequest
 from .enclosures import LOCAL
 from .common import encode, hex_id
@@ -365,10 +365,18 @@ def directions(reader, args):
         for info in page['items']:
             relation = BUILTINS.get(int(info['relation_id'], 16)) or remember(reader.notes, info)
             address = relation.address(reader.origin)
-            for role in relation.accepting(args['kind'], args.get('scope')):
-                query = relation.along(role, args['focus'], args.get('scope'))
-                yield {'关系': address.frame(), '名称': "'" + relation.title.replace("'", "''") + "'",
-                       '作为': "'" + role + "'", '接着问': reader.notes.keep(query).frame()}
+            scope = args.get('scope')
+            base = {'关系': address.frame(), '名称': "'" + relation.title.replace("'", "''") + "'"}
+            for role in relation.accepting(args['kind'], scope):
+                if 'other' not in args:
+                    query = relation.along(role, args['focus'], scope)
+                    yield base | {'作为': f"'{role}'", '接着问': reader.notes.keep(query).frame()}
+                    continue
+                for other in relation.accepting(args['other_kind'], scope):
+                    if role != other:
+                        query = relation.search([dict(name=role, value=args['focus']),
+                                                 dict(name=other, value=args['other'])], scope)
+                        yield base | {'左角色': f"'{role}'", '右角色': f"'{other}'", '接着问': reader.notes.keep(query).frame()}
 
 
 def choices(reader, action, args):
@@ -377,7 +385,7 @@ def choices(reader, action, args):
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
     if not filters.keys() <= fields.keys():
         raise InvalidRequest(*INVALID)
-    if action == 'directions':
+    if action in ('directions', 'bridges'):
         rows = directions(reader, args)
     elif action == 'reviews':
         rows = reviews(reader)
@@ -417,6 +425,8 @@ class Reader(cli_questions.QuestionReader):
         return CommandForm(self.origin, spec['type'], spec['values'])
 
     def pages(self, action, data, deps=None):
+        if action == 'common':
+            return common(self, data)
         if action in question.TABLES:
             return choices(self, action, data)
         return super().pages(action, data, deps)

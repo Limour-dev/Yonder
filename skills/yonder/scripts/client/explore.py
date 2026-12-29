@@ -1,7 +1,7 @@
 """Offer a few paths from this original. Opening a path is a separate decision."""
 
 from . import answers, brief, question
-from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, known
+from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, column_scope, known
 from .addresses import Address, AddressBook
 from .cli_forms import ESTABLISHES, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
@@ -44,11 +44,7 @@ def continue_from(reader, address, role, kind, filters, paths):
     if kind not in PARTICIPANTS | {'*', 'number', 'time', 'text'}:
         return
     column = address.frame(':' + role)
-    # Follow a conversation or a space in place. A person has a public life of their own.
-    place = filters.get('scope', filters)
-    scope = None
-    if isinstance(place, dict) and kind != 'U':
-        scope = {k: place[k] for k in ('room_id', 'space_id') if k in place}
+    scope = column_scope(kind, filters)
     for title, relation, name in column_paths(kind, BUILTINS.values(), scope):
         query = relation.along(name, column, scope)
         paths.append(dict(title=title, ref=intern(reader.notes.keep(query))))
@@ -86,6 +82,7 @@ def describe_question(reader, address, suffix, result):
     if fields and (suffix or len(fields) == 1):
         role = suffix[1:] if suffix else next(iter(fields))
         continue_from(reader, address, role, fields[role], args, result['paths'])
+        result.setdefault('help', '想找交集或联系，把另一列短码也放在问号前。')
     elif len(fields) > 1:
         result['help'] = f"沿任一列接着问，例如 yonder {local['answer_roles'][0]} '?'。"
     return result

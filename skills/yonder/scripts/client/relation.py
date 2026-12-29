@@ -10,6 +10,18 @@ from .common import encode, hex_id
 
 
 INVALID = ('invalid_form', '请核对关系或问题的角色、值和所属公会；不可重复填写。')
+SCALARS = {'text', 'number', 'time'}
+
+
+def compatible(left, right):
+    return left == right or '*' in (left, right) and not {left, right} & SCALARS
+
+
+def column_scope(kind, filters):
+    # Follow a conversation or a space in place. A person has a public life of their own.
+    place = filters.get('scope', filters)
+    if isinstance(place, dict) and kind != 'U':
+        return {k: place[k] for k in ('room_id', 'space_id') if k in place} or None
 
 
 @dataclass(frozen=True)
@@ -43,7 +55,7 @@ class Relation:
         if scope and self in (PUBLISHED, REVISED) and 'article_id' not in scope:
             return  # No books are published into a room or space.
         for name, target in self.roles.items():
-            if kind == target or '*' in (kind, target) and not {kind, target} & {'text', 'number', 'time'}:
+            if compatible(kind, target):
                 yield name
 
     def along(self, role, column, scope=None):

@@ -6,6 +6,7 @@ from .records import inline, when
 TITLES = {
     'ask': '派生问题', 'find': '查找事实', 'choices': '命令与角色', 'effects': '可能建立', 'reviews': '等待我确认的交付',
     'directions': '按关系和角色接着问',
+    'bridges': '按两边的角色挑一种关系', 'common': '只在本机寻找共同项',
     'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
     'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
     'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
@@ -15,6 +16,7 @@ FILTER_NAMES = {
     'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
     'relation_id': '依据关系',
     'kind': '类型',
+    'inputs': '同时出现于', 'other': '另一列', 'other_kind': '另一列类型',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }
 
@@ -86,14 +88,16 @@ def page(view, result):
             yield '　'.join(filter(None, [q, conditions, *roles]))
             if view == 'page':
                 return  # The bookshelf, mailbox, relation, etc. have their own views.
-    if view == 'table' and result.get('search_action') == 'directions':
+    if view == 'table' and result.get('search_action') in ('directions', 'bridges'):
         yield '以下是问法，不表示已有答案。'
         for row in result['items']:
-            relation, title, role, query = (p['value'] for p in row['bindings'])
+            relation, title, *roles, query = (p['value'] for p in row['bindings'])
             name = title[1:-1].replace("''", "'")
-            yield f'  {relation} {inline(name)} · 作为{inline(role[1:-1])}　{query}'
+            parts = [inline(r[1:-1]) for r in roles]
+            label = '作为' + parts[0] if len(parts) == 1 else f'左作{parts[0]}，右作{parts[1]}'
+            yield f'  {relation} {inline(name)} · {label}　{query}'
         if not result['items']:
-            yield '  暂未找到接得上这一列的角色。'
+            yield '  暂未找到接得上的角色。'
         if result.get('next_before'):
             yield f'翻页　yonder {q} --next'
         return

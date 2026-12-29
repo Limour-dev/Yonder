@@ -126,8 +126,12 @@ def parse_expression(parser, ref, tail):
             result['continue_page' if arg == '--next' else 'all_pages'] = True
         elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
             expr['pairs'].append(arg)
+        elif mode == '?' and kind in 'KQ' and (CODE.fullmatch(arg) or LOCATED.fullmatch(arg)) and arg[1] in 'KQ':
+            expr.setdefault('alongside', []).append(arg)
         else:
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
+    if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
+        parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
     return result
 
 

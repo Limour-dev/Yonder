@@ -12,6 +12,8 @@ from .store import Problem
 CATALOG = {
     'roles': {'关系': 'K', '序号': 'number', '角色': 'text', '类型': 'text'},
     'bindings': {'记录': 'text', '关系': 'K', '角色': 'text', '对象': '*', '出处': '*', '声明者': 'U'},
+    'connections': {'关系': 'K', '左角色': 'text', '左项': '*', '右角色': 'text', '右项': '*', '出处': '*'},
+    'citations': {'文献': 'D', '所引文献': 'D', '所引位置': 'D'},
 }
 
 
@@ -40,6 +42,21 @@ class Source:
                 ref = walk.local('K', key)
                 for index, (role, kind) in enumerate(json.loads(roles).items(), 1):
                     yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], (ref.wire().decode(),)
+            return
+        if self.key == 'citations':
+            # Join works, but retain the exact address cited and the passage that cited it.
+            if walk.scope[0] not in ('G', 'D'):
+                return
+            sql = "SELECT DISTINCT article_id FROM articles JOIN mentions ON event_id=article_id WHERE kind='D'"
+            if walk.sources.single:
+                sql += ' AND article_id=:single'
+            for event, in walk.db.execute(sql, dict(single=walk.sources.single)):
+                doc = walk.local('D', event)
+                locate = mentions.location(walk.db, event, 'D')
+                for offset, _, target, whole in mentions.positions(walk.db, event, None):
+                    if target.address[0] == 'D':
+                        source = references.Reference(doc.address, locate(offset).number if offset is not None else None)
+                        yield event, [doc, whole, target], (source.wire().decode(),)
             return
         if self.key == 'bindings':
             for key, in walk.db.execute('SELECT relation_id FROM ' + statements.catalog()):
@@ -130,30 +147,39 @@ class Plan:
         if (isinstance(atom.source, Source) and isinstance(atom.source.key, int)
                 and atom.source.key != relations.MENTIONED and atom.source.key not in statements.BUILTINS):
             return self.native(atom)
+        if isinstance(atom.source, Source) and atom.source.key == 'connections':
+            # Share the linear binding index. Let SQLite restrict the two sides before
+            # pairing them; the same original can contain many unrelated declarations.
+            source = Source('bindings', atom.source.walk)
+            table = self.leaf(source.predicate, len(CATALOG['bindings']), source.records({}))
+            return f'''(SELECT a.e,a.pos,a.c1 c0,a.c2 c1,a.c3 c2,b.c2 c3,b.c3 c4,a.c4 c5
+                        FROM {table} a JOIN {table} b ON a.c0=b.c0 AND a.c3<>b.c3)'''
         # Search ports with their own semantics (e.g. excerpts, keyword searches)
         # stream one visible leaf into SQLite, not a list per intermediate question.
-        if atom.predicate not in self.materialized:
+        if isinstance(atom.source, Source):
+            # Narrow the passage scan only when there are no other aliases of this leaf.
+            wanted = {}
+            if atom.source.key == relations.MENTIONED and len(self.query.atoms) == 1:
+                roles = {v: k for k, v in atom.columns.items()}
+                for a, b, _ in self.query.tests:
+                    if isinstance(a, int) != isinstance(b, int):
+                        col, value = (a, b) if isinstance(a, int) else (b, a)
+                        wanted[roles[col]] = mentions.parse(value, source=True)
+            rows = atom.source.records(wanted)
+        else:
+            rows = atom.source()
+        return self.leaf(atom.predicate, len(atom.columns), rows)
+
+    def leaf(self, predicate, width, rows):
+        if predicate not in self.materialized:
             name = f'temp.leaf{len(self.materialized)}'
-            columns = ','.join(f'c{i} TEXT' for i in range(len(atom.columns)))
+            columns = ','.join(f'c{i} TEXT' for i in range(width))
             self.db.execute(f'CREATE TEMP TABLE {name}(e INTEGER,pos TEXT,{columns})')
-            self.materialized[atom.predicate] = name
-            if isinstance(atom.source, Source):
-                # Narrow the passage scan before reading originals. Shared leaves must
-                # cover every occurrence, not just the first table alias.
-                wanted = {}
-                if atom.source.key == relations.MENTIONED and len(self.query.atoms) == 1:
-                    roles = {v: k for k, v in atom.columns.items()}
-                    for a, b, _ in self.query.tests:
-                        if isinstance(a, int) != isinstance(b, int):
-                            col, value = (a, b) if isinstance(a, int) else (b, a)
-                            wanted[roles[col]] = mentions.parse(value, source=True)
-                rows = atom.source.records(wanted)
-            else:
-                rows = atom.source()
-            marks = ','.join('?' for _ in range(len(atom.columns) + 2))
+            self.materialized[predicate] = name
+            marks = ','.join('?' for _ in range(width + 2))
             self.db.executemany(f'INSERT INTO {name} VALUES({marks})',
                                 ((event, json.dumps(path), *map(wire, vals)) for event, vals, path in rows))
-        return self.materialized[atom.predicate]
+        return self.materialized[predicate]
 
     def rows(self, head, limit, skip, *, evidence=False, ceiling=None):
         facts = ceiling is not None
@@ -195,7 +221,7 @@ class Plan:
         for row in self.db.execute(sql, self.args):
             path = {}
             for atom, event, pos in zip(self.query.atoms, row[len(head)::2], row[len(head)+1::2]):
-                refs = json.loads(pos) if atom.predicate in self.materialized else atom.source.proof(event, pos)
+                refs = json.loads(pos) if isinstance(pos, str) else atom.source.proof(event, pos)
                 if isinstance(atom.source, Source) and (atom.source.key == relations.MENTIONED or atom.source.key in statements.BUILTINS):
                     refs = refs[:1]
                 path.update(dict.fromkeys(refs))

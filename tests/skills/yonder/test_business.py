@@ -432,6 +432,83 @@ class Business(SkillCase):
         self.assertIn(second, self.view(later))
         self.assertIn('private_question', self.view('send', guild, '--public', body=menu.encode(), failed=True))
 
+    def test_columns_meet_before_their_authors_do(self):
+        def read(*args, mode=(), body=''):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def paths(*codes):
+            return {p['title']: p['ref'] for p in read(*codes, mode=('?',))['paths']}
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        guild = self.guild_code
+        left, right, third = [read('list', 'articles', guild, '--keyword', k, '--limit', '1')['answer_roles'][1]
+                              for k in ('上游', '下游', '清晨')]
+        people = paths(guild)['名册']
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            routes = paths(left, right)
+            both = routes['共同的人']
+            self.assertEqual(paths(right, left)['共同的人'], both)
+            three = paths(left, right, third)['共同的人']
+            works = paths(three)['发表的文献']
+            self.assertIn('共同的人', paths(people, left))
+        self.assertEqual(read(three)['items'], [])
+        self.assertIn('ambiguous_column', self.view(works, left, '?', failed=True))
+        seed = publish('旧记', 'first')
+        north = publish('上游', seed)
+        self.home = self.root / 'B'
+        south = publish('下游', f'{seed} · {north[:-1]}:1⟭')
+        self.home = self.root / 'A'
+        self.assertEqual(read(both)['items'], [])
+        back = routes['右边的作品引用了左边哪一篇']
+        self.assertIn(north[:-1] + ':1⟭', self.view(back))
+        shared = routes['两边的作品都引用过哪一篇']
+        self.assertIn(seed, self.view(shared))
+        self.assertIn(south, self.view(shared, '--evidence'))
+        bridge = routes['哪篇后作同时引用了两边']
+        self.assertFalse(read(bridge)['items'])
+        later = publish('合读', north + '\n\n' + south)
+        self.assertIn(later, self.view(bridge))
+        ties = routes['同一条记录里，两边各是什么角色']
+        self.assertFalse(read(ties)['items'])
+        k = read('define', 'relation', guild, '同行', '--role', '领路人:U', '--role', '同行者:U')['relation_id']
+        menu = routes['按两边的角色挑一种关系']
+        self.assertIn('同行 · 左作领路人，右作同行者', self.view(menu, '--all'))
+        a, b = (read(c)['items'][0]['value'] for c in (left, right))
+        read('relate', k, '领路人=' + a, '同行者=' + b)
+        row, = read(ties)['items']
+        self.assertEqual([p['value'] for p in row['bindings']], [a, "'领路人'", k, "'同行者'", b])
+        publish('下游', 'later')
+        self.assertEqual(read(both)['items'][0]['bindings'][0]['value'], a)
+        self.assertFalse(read(three)['items'])
+        morning = publish('清晨', 'dawn')
+        self.assertIn(morning, self.view(works))
+        self.assertIn(north, self.view(three))
+        read('send', b, body=three)
+        self.home = self.root / 'B'
+        self.assertIn(morning, self.view(three))
+
+    def test_intersection_with_mail_stays_local_and_can_feed_another_question(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        self.view('send', peer, body=b'only-for-two')
+        letter = read('list', 'mail', guild, '--keyword', 'only-for-two')['answer_roles'][1]
+        work = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '春天', body=b'new'))[0]
+        books, writer = read('list', 'articles', guild)['answer_roles']
+        menu = read(writer, letter, mode=('?',))
+        shared = next(p['ref'] for p in menu['paths'] if p['title'] == '共同的人')
+        self.assertIn('本机', self.view(shared, '?'))
+        self.assertIn(work, self.view(shared))
+        onward = read(shared, mode=('?',))['paths']
+        works = next(p['ref'] for p in onward if p['title'] == '发表的文献')
+        self.assertIn(work, self.view(works))
+        self.assertIn('private_question', self.view('send', peer, body=works.encode(), failed=True))
+        self.assertNotIn('共同的人', self.view(books, letter, '?'))
+
     def test_questions_follow_the_world_and_travel_without_answers(self):
         guild = self.guild_code
 

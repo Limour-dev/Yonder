@@ -155,6 +155,10 @@ def prepare_expression(expr, data, visits):
     original = reading.Original.resolve(expr['ref'])
     address, suffix = original.address, original.suffix
     origin = address[:2]
+    if refs := expr.get('alongside'):
+        from .crossings import meet
+        originals = [original, *map(reading.Original.resolve, refs)]
+        return meet(visits.at(origin).reader(local=True), originals)
     try:
         visit = visits.at(origin)
     except guilds.MissingMembership:

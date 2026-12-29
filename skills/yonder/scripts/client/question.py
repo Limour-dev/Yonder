@@ -15,6 +15,8 @@ PUBLIC = {'ask', *SEARCHES}
 TABLES = {
     'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
     'directions': {'关系': 'K', '名称': 'text', '作为': 'text', '接着问': 'Q'},
+    'bridges': {'关系': 'K', '名称': 'text', '左角色': 'text', '右角色': 'text', '接着问': 'Q'},
+    'common': {'共同': '*'},
     'effects': {'命令': 'C', '关系': 'K'},
     'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
 }

@@ -155,6 +155,34 @@ class Questions(GuildTest):
             text = search('ask', sql=sql)
             self.reject('invalid_question', self.a, 'answers', dict(questions=[text], question_id=hex_id(questions.identity(text))), '')
 
+    def test_connections_pair_one_record_and_citations_keep_both_passages(self):
+        def ask(sql, **options):
+            text = search('ask', sql=sql, **options)
+            return self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)))['items']
+
+        def publish(body, key):
+            work = self.call(self.a, 'publish-article', dict(body=body, share_with_guild=True), key)
+            return address('D', work, 'article_id')
+
+        a, b = publish('spring', 'a'), publish('winter', 'b')
+        first = a[:-1] + ':1}'
+        doc = publish(f'foreword\n\n{first} and {b}', 'later')
+        place = doc[:-1] + ':2}'
+        row, = ask(f'SELECT * FROM citations WHERE 所引文献={a}')
+        self.assertEqual(row, dict(source=place, bindings=pairs(文献=doc, 所引文献=a, 所引位置=first)))
+        self.assertFalse(ask('SELECT * FROM citations', scope=dict(article_id=a.split(':')[-1][:-1])))
+        sql = f'SELECT 左角色,右角色 FROM connections WHERE 左项={first} AND 右项='
+        self.assertFalse(ask(sql + b))  # Two mentions on the same line are two records.
+        self.assertFalse(ask(sql + first))
+        row, = ask(sql + place)
+        self.assertEqual(row['bindings'], pairs(左角色="'目标'", 右角色="'出处'"))
+        peer = self.read(self.b, 'me')['member_id']
+        note = self.call(self.a, 'send', dict(member_id=peer, body=a))
+        private = address('M', note, 'message_id', ':1')
+        join = f'SELECT 关系 FROM connections WHERE 左项={private} AND 右项={a}'
+        self.assertFalse(ask(join))
+        self.assertEqual(ask(join, scope=dict(room_id=note['room_id']))[0]['source'], private)
+
     def test_discover_only_roles_of_one_visible_record(self):
         me = self.read(self.a, 'me')
         author = address('U', me, 'member_id')
