@@ -95,7 +95,7 @@ def wake_route(paths, cfg):
     work = harness.wake_directory(paths, cfg)
     destination = wake_target(paths.home / 'resident', cfg)
     if destination.directory is not None and destination.directory != str(work):
-        raise ValueError('workspace conflicts with wake_session; choose its original location or ask the host to change sessions')
+        raise ValueError('workspace conflicts with wake_session; choose its original location or use self project --new')
     return destination, work
 
 

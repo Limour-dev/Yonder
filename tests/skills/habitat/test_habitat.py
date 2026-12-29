@@ -79,6 +79,14 @@ class Habitat(unittest.TestCase):
         self.assertNotIn('settle', help_text)
         self.assertNotIn('--home', help_text)
 
+        projects = open_home(pick('可以前往的项目', open_home('?')))
+        fresh = pick('回家 每次醒来新开交谈', projects)
+        self.assertIn('尚未实施', open_home(fresh))
+        self.assertFalse(json.loads(self.cli('self', 'conditions'))['new_session'])
+        open_home(fresh, '!')
+        self.assertTrue(json.loads(self.cli('self', 'conditions'))['new_session'])
+        open_home(pick('恢复默认地点和交谈', projects), '!')
+        self.assertFalse(json.loads(self.cli('self', 'conditions'))['new_session'])
         desk = pick('留给自己的东西', open_home())
         create = pick('建立一份安排', open_home('?'))
         pending = pick('仍在等待', open_home())
@@ -898,6 +906,35 @@ class Local:
             run('check')
             self.assertFalse(calls)
 
+    def test_resident_can_start_fresh_and_return_to_the_configured_conversation(self):
+        run = self.cli
+        home = self.settle('Alice', f'[projects]\nsea="{self.project}"\n')
+        root = home / 'resident'
+        with pi_web(root) as (web, calls):
+            web.sessions = [dict(id='test', cwd=str(home))]
+            code = json.loads(run('list', 'sessions'))[0]['code']
+            config = root / 'resident.toml'
+            original = f'wake_session="{code}"\nwake_mode="follow_up"\n' + config.read_text()
+            config.write_text(original)
+            calls.clear()
+            view = json.loads(run('self', 'project', 'sea', '--new'))
+            self.assertTrue(view['new_session'])
+            self.assertIsNone(view['wake_session'])
+            run('self', 'project', 'missing', '--new', success=False)
+            run('self', 'project', 'sea', '--reset', success=False)
+            run('check')
+            run('resume')
+            self.assertFalse(calls)
+            self.assertEqual(run('tick'), b'ok')
+            post, = [c for c in calls if len(c) == 3]
+            self.assertEqual((post[0], post[2]['cwd']), ('/api/agent/new', str(self.project)))
+            self.assertTrue(json.loads(run('self', 'conditions'))['new_session'])
+            view = json.loads(run('self', 'project', '--reset'))
+            self.assertEqual(view['wake_session'], code)
+            self.assertFalse(view['new_session'])
+            self.assertIsNone(view['project'])
+            self.assertEqual(config.read_text(), original)
+
     def test_unobserved_turn_is_not_success(self):
         backend = PiWeb(self.root)
         with patch.object(backend, '_activity', return_value={'unrelated': 'running'}), \
@@ -1093,9 +1130,26 @@ class Local:
             pointer.write_text(f'gitdir: {self.project}/.git\n')
             self.cli(*visit, '--workspace', work, success=False)
             pointer.write_bytes(original)
+            self.assertFalse(calls)
             self.git(work, 'switch', '-qc', 'other')
-            self.cli(*visit, '--workspace', work, success=False)
+            (work / 'draft').write_text('not finished')
+            self.cli(*visit, '--workspace', work)
             self.assertEqual(self.git(work, 'branch', '--show-current'), 'other')
+            self.git(work, 'switch', '-q', '--detach')
+            self.cli(*visit, '--workspace', work)
+            self.assertEqual(self.git(work, 'branch', '--show-current'), '')
+            self.assertEqual((work / 'draft').read_text(), 'not finished')
+
+            # Even the expected branch cannot turn someone else's checkout into ours.
+            self.cli('settle', 'Bob')
+            self.git(work, 'switch', '-qc', 'habitat/Bob')
+            calls.clear()
+            self.cli('visit', 'Bob', '--project', self.project, '--workspace', work, success=False)
+            self.assertFalse(calls)
+            self.git(work, 'branch', '-D', 'habitat/Alice')
+            other = self.root / 'other'
+            self.git(self.project, 'worktree', 'add', '-qb', 'habitat/Alice', other)
+            self.cli(*visit, '--workspace', other, success=False)
             self.assertFalse(calls)
 
     def test_visit_with_optional_clock(self):

@@ -1,9 +1,11 @@
 """Prepare a resident's checkout for a host-authorized visit, never for a wake."""
+from hashlib import sha256
 import os
+from pathlib import Path
 import subprocess
 from urllib.parse import quote
 
-from . import settings
+from . import settings, store
 
 
 def git(directory, *args):
@@ -34,18 +36,34 @@ def prepare(paths, project, workspace):
             or git(repo, 'rev-parse', '--show-toplevel') != f'{repo}\n'):
         raise ValueError('use the root of a trusted main Git checkout for --project')
 
-    # Resident names can contain spaces, dots and other characters forbidden in refs.
-    branch = 'habitat/' + quote(name).replace('.', '%2E').replace('~', '%7E')
-    if not target.exists():
+    creating = not target.exists()
+    if creating:
+        # Resident names can contain spaces, dots and other characters forbidden in refs.
+        branch = 'habitat/' + quote(name).replace('.', '%2E').replace('~', '%7E')
         git(repo, 'worktree', 'add', '-b', branch, target, 'HEAD')
 
-    # An existing directory alone is not a binding. Verify both directions without
-    # checking out a branch, resetting files or taking over another working tree.
-    records = git(repo, 'worktree', 'list', '--porcelain', '-z').split('\0\0')
-    registered = any(row.startswith(f'worktree {target}\0') and f'branch refs/heads/{branch}' in row.split('\0')
-                     for row in records)
-    if (not registered or not (target / '.git').is_file() or (target / '.git').is_symlink()
-            or git(target, 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir',
-                   '--symbolic-full-name', 'HEAD') != f'{target}\n{common}\nrefs/heads/{branch}\n'):
-        raise ValueError(f'expected the registered worktree for {branch}; check git worktree list')
+    pointer = target / '.git'
+    if not pointer.is_file() or pointer.is_symlink():
+        raise ValueError('expected a linked worktree; check git worktree list')
+    admin = Path(git(target, 'rev-parse', '--absolute-git-dir').removesuffix('\n'))
+    if (admin.parent != common / 'worktrees' or admin.is_symlink()
+            or git(target, 'rev-parse', '--show-toplevel', '--path-format=absolute', '--git-common-dir')
+            != f'{target}\n{common}\n'):
+        raise ValueError('worktree belongs to a different checkout')
+    backlink = admin / 'gitdir'
+    if (backlink.is_symlink() or not backlink.is_file()
+            or (admin / os.fsdecode(backlink.read_bytes()).removesuffix('\n')).resolve() != pointer):
+        raise ValueError('worktree registration mismatch; check git worktree list')
+
+    # Bind only our own creation, outside the checkout. A branch name is not
+    # evidence of ownership, even if it happens to be the initial name.
+    with store.open_home(paths.home / 'resident', readonly=True) as db:
+        identity = store.identity(db)
+    binding = sha256(os.fsencode(f'{identity}\0{admin}\0{target}')).hexdigest().encode()
+    marker = admin / 'habitat'
+    if creating:
+        with marker.open('xb') as stream:
+            stream.write(binding)
+    if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != binding:
+        raise ValueError('expected this resident’s worktree; check git worktree list')
     return target

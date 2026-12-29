@@ -43,8 +43,11 @@ def commands(subs):
     actions.add_parser('open', help="打开家里的短码，加 '?' 看还有哪些去处").add_argument('words', nargs=argparse.REMAINDER)
     actions.add_parser('conditions', help='查看生活条件、许可和作息')
     actions.add_parser('request', help='从标准输入给宿主留便条，替换旧便条；空输入撤回')
-    project = actions.add_parser('project', help='选择下次醒来的项目，省略项目名就回家')
+    project = actions.add_parser('project', help='选择醒来的地点和交谈，省略项目名就回家', allow_abbrev=False)
     project.add_argument('name', nargs='?', help='self conditions 里的项目名')
+    session = project.add_mutually_exclusive_group()
+    session.add_argument('--new', action='store_true', help='以后每次醒来都新开交谈，不续聊')
+    session.add_argument('--reset', action='store_true', help='恢复默认地点和交谈，单独使用')
     handoff = actions.add_parser('handoff', help='预约一次新会话，替换待交接的预约', allow_abbrev=False)
     handoff.add_argument('model', nargs='?', help='从 self conditions 的 handoff_models 选一个名字')
     handoff.add_argument('file', nargs='?', help='交接笔记相对于家的路径。只传路径，Habitat 不读笔记')
@@ -92,7 +95,7 @@ def interested(plan, cfg, name):
 
 
 def destination(cfg, project):
-    if project and project['path'] == cfg['projects'].get(project['name']):
+    if project and 'name' in project and project['path'] == cfg['projects'].get(project['name']):
         return project['name']
     return None
 
@@ -102,6 +105,8 @@ def effective(row, host, selected):
     cfg = dict(host, quiet_until=max(plan.get('quiet_until', 0), outlook.quiet))
     if project is not None:
         cfg['workspace'] = cfg['projects'].get(destination(cfg, project), '')
+        if project.get('new'):
+            cfg.update(wake_session=None, wake_mode='prompt')
     if plan:
         if not interested(plan, cfg, 'check'):
             cfg['wake_check'] = []
@@ -155,8 +160,9 @@ def conditions(db, cfg):
     active = [name for name in signals(cfg) if interested(plan, cfg, name)]
     if not plan and cfg['wake_check']:
         active.append('check')
+    fresh = bool(project and project.get('new'))
     return dict(model=cfg['model'], tools=cfg['tools'], access=cfg['access'],
-                wake_session=cfg['wake_session'], wake_model=cfg['wake_model'],
+                wake_session=None if fresh else cfg['wake_session'], new_session=fresh, wake_model=cfg['wake_model'],
                 handoff_models=cfg['handoff_models'], handoff=pending,
                 projects=list(cfg['projects']), project=destination(cfg, project),
                 signals=list(signals(cfg)), plan=reminders.display(plan, active), last_signal=get(db, 'last_signal'),
@@ -229,18 +235,22 @@ def schedule(db, cfg, args):
     put(db, 'plan', plan)
 
 
-def choose_project(db, cfg, paths, name):
+def choose_project(db, cfg, paths, name, *, new=False, reset=False):
+    if reset and name is not None:
+        raise ValueError('use project --reset alone')
+    project = {'new': new}
     if name is not None:
         if name not in cfg['projects']:
             raise ValueError('choose a project from conditions')
         path = cfg['projects'][name]
         settings.workspace(paths, path)
-        put(db, 'project', dict(name=name, path=path))
-    else:
-        put(db, 'project', {})
-    if cfg['wake_session']:
+        project.update(name=name, path=path)
+    put(db, 'project', None if reset else project)
+    if cfg['wake_session'] and not new:
+        # A one-off handoff must not mask a conflict on the regular route.
         regular = choices(db)._replace(handoff=None)
         delivery.wake_route(paths, effective(None, cfg, regular).settings)
+
 
 def run(args, paths, db, cfg):
     if args.action == 'request':
@@ -252,7 +262,7 @@ def run(args, paths, db, cfg):
     elif args.choice == 'read' and args.letter.startswith('⟬T'):
         if args.letter != cfg['wake_session']:
             raise ValueError('not your configured wake session')
-        result = dict(session=args.letter, wake_session=True)
+        result = dict(session=args.letter, wake_session=not (get(db, 'project') or {}).get('new'))
     elif args.choice == 'request':
         note = sys.stdin.buffer.read().decode('utf8')
         with db:
@@ -271,7 +281,7 @@ def run(args, paths, db, cfg):
             elif args.choice == 'handoff':
                 queue_handoff(db, cfg, args)
             else:
-                choose_project(db, cfg, paths, args.name)
+                choose_project(db, cfg, paths, args.name, new=args.new, reset=args.reset)
             result = conditions(db, cfg)
             if args.choice == 'plan' and args.arrived:
                 result['arrived'] = args.arrived

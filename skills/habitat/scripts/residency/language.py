@@ -7,8 +7,10 @@ import time
 from . import effects, harness, ledger, life, moments, references, store, wishes
 
 TITLES = {'建立': '建立一份安排', '改变': '改变这份安排', '结束': '结束这份安排', '留下': '留给以后的自己',
-          '项目': '选择下次醒来的项目', '交接': '预约一次模型交接', '便条': '给宿主留便条', '分享': '准备一份可随信传递的做法'}
-ROLES = {'结束': (), '留下': ('事物',), '项目': ('项目',), '交接': ('模型', '笔记'), '便条': ('正文',), '分享': ('公会',)}
+          '项目': '选择下次醒来的项目', '新聊': '每次醒来新开交谈', '恢复': '恢复默认地点和交谈',
+          '交接': '预约一次模型交接', '便条': '给宿主留便条', '分享': '准备一份可随信传递的做法'}
+ROLES = {'结束': (), '留下': ('事物',), '项目': ('项目',), '新聊': ('项目',), '恢复': (),
+         '交接': ('模型', '笔记'), '便条': ('正文',), '分享': ('公会',)}
 FIELDS = moments.TRIGGERS | moments.QUESTION_OPTIONS | {'直到', '除非', '取', '最晚', '名称', '便', '准备', '事物'}
 
 
@@ -107,20 +109,25 @@ def read_question(paths, db, cfg, name, target, fields):
                            ('signals', '可选提醒')]:
             if value := info[key]:
                 print(title, json.dumps(value, ensure_ascii=False))
+        if info['new_session']:
+            print('每次醒来新开交谈')
         for key, title in [('mail', '等来信'), ('doorbell', '敲门'), ('future', '等待公会问题、准备或实施公会命令')]:
             print(title, '已获许可' if cfg[key] else '未启用')
-        if info['projects']:
-            print('可以前往的项目', wishes.address(root, 'Q0', '项目列表'))
+        print('可以前往的项目', wishes.address(root, 'Q0', '项目列表'))
         if info['handoff_models']:
             print('可以交接的模型', wishes.address(root, 'Q0', '模型'))
         return
-    if name in ('项目', '模型'):
-        offered = cfg['projects'] if name == '项目' else cfg['handoff_models']
-        if not offered:
-            print('暂无可选的' + name + '。')
-        for item in offered:
-            op = '项目' if name == '项目' else '交接'
-            print(item, TITLES[op], wishes.address(root, 'C0', op, {name: item}))
+    if name == '项目':
+        for item in (*cfg['projects'], '回家'):
+            for op in ('项目', '新聊'):
+                print(item, TITLES[op], wishes.address(root, 'C0', op, {'项目': item}))
+        print(TITLES['恢复'], wishes.address(root, 'C0', '恢复'))
+        return
+    if name == '模型':
+        if not cfg['handoff_models']:
+            print('暂无可选的模型。')
+        for item in cfg['handoff_models']:
+            print(item, TITLES['交接'], wishes.address(root, 'C0', '交接', {'模型': item}))
         return
     if name == '试问':
         if '据' in fields:
@@ -247,9 +254,10 @@ def perform(paths, db, cfg, op, form, target):
             ledger.ensure(db)
             ledger.record(db, None, now, '书桌', form['事物'])
             result = wishes.address(root, 'Q0', '书桌')
-        elif op == '项目':
-            life.choose_project(db, cfg, paths, None if form['项目'] == '回家' else form['项目'])
-            result = form['项目']
+        elif op in ('项目', '新聊', '恢复'):
+            item = form.get('项目')
+            life.choose_project(db, cfg, paths, None if item == '回家' else item, new=op == '新聊', reset=op == '恢复')
+            result = item or '默认地点和交谈'
         elif op == '交接':
             life.queue_handoff(db, cfg, Namespace(cancel=False, model=form['模型'], file=form['笔记']))
             result = form['模型']
@@ -280,8 +288,10 @@ def open_home(paths, db, cfg, words):
             path('所有安排', '安排')
             path('可以前往的项目', '项目列表')
             path('可以交接的模型', '模型')
+            if (store.get(db, 'project') or {}).get('new'):
+                print('每次醒来新开交谈')
             if cfg['wake_session']:
-                print('平时接着聊的交谈', cfg['wake_session'])
+                print('默认接着聊的交谈', cfg['wake_session'])
             for op in ('建立', '留下', '项目', '交接', '便条'):
                 path(TITLES[op], op)
             print("打开或填写 C 不实施。核对后，决定实施才在末尾单独加 '!'。")

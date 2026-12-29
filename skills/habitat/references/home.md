@@ -47,9 +47,9 @@ habitat visit alice --project /projects/sea
 habitat visit bob   --project /projects/sea
 ```
 
-第一次从主工作区当前的 `HEAD` 检出，不带入未提交的改动。Alice 的目录是 `/projects/worktrees/sea/alice`，分支是 `habitat/alice`（居民名中的特殊字符会转义）。Bob 有自己的目录和分支。再用同一命令会在原目录新开交谈，不更新分支、不清理文件；即使投递失败，已准备好的 worktree 也会保留。续聊只用 `--session`，不加 `--project`。
+第一次从主工作区当前的 `HEAD` 检出，不带入未提交的改动。Alice 的目录是 `/projects/worktrees/sea/alice`，初始分支是 `habitat/alice`（居民名中的特殊字符会转义）。她可以换分支、改名或停在某次提交。再次拜访只核对工作区登记，在原地新开交谈，不切换分支、不清理文件。投递失败也保留工作区。续聊只用 `--session`，不加 `--project`。
 
-想自己指定位置，从第一次起就用 `habitat visit alice --project /projects/sea --workspace /projects/worktrees/alice`。单用 `--workspace` 只进入现有目录，不推断仓库。目标已被占用、登记与目录或分支不符时，先用 `git -C /projects/sea worktree list` 核对；不要强制覆盖。
+从第一次起就可以用 `--workspace /projects/worktrees/alice` 指定位置。Habitat 在 Git 的工作区管理目录中留一个 `habitat` 标记，不写进工作文件。已有目录即使分支同名也不会自动认领。若登记不符，先用 `git -C /projects/sea worktree list` 核对，不要强制覆盖。单用 `--workspace` 可在核实过的现有目录见面，不检查或登记 Git 工作区。
 
 - 仅此功能需要本机 Git（2.35+）。用可信的、已有提交的主工作区根目录（`.git` 是目录）和可信的目标父目录。用绝对路径，不经链接；源和目标彼此分开，均与家和 Skill 分开。
 - **worktree 分开文件，不隔离权限。** 各工作区共享 Git 对象、引用和仓库配置。确认共享范围与运行权限都已获准，沙箱中也能访问所需的 Git 元数据。不能共享时用独立仓库。
