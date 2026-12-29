@@ -1,19 +1,59 @@
 """Client-managed writes against an isolated service, including lost replies."""
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 import json
 import os
+from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from threading import Barrier
+from types import SimpleNamespace
+import unittest
 from unittest.mock import patch
 
-from skills.yonder.scripts.client import client_rpc
+from skills.yonder.scripts.client import cli_writes, client_rpc, letters
+from skills.yonder.scripts.client.common import BLOCK
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
 from tests.client import ClientCase, SCRIPTS
 from .command import SkillCase
+
+
+class Outgoing(unittest.TestCase):
+    def setUp(self):
+        home = Path(self.enterContext(TemporaryDirectory()))
+        self.session = SimpleNamespace(paths=SimpleNamespace(home=home), member=object(), scope=b'test', send=self.send)
+        self.sent = []
+
+    def send(self, member, action, data, key, **options):
+        if action == 'mail-window':
+            return 200, dict(guild_id='1' * 16, member_id='2' * 16, mail_epoch='a' * 64)
+        self.sent.append((action, data, key))
+        return 200, dict(event_id='3' * 16)
+
+    def test_reply_keeps_only_the_marks_and_conditions_chosen_at_composition(self):
+        reviewed = ['4' * 16]
+        letter = letters.compose('send', BytesIO(b'reply'), room_id='5' * 16, message_ids=reviewed,
+                                 resolve_through_id=reviewed[0], after_seconds=60, unless_sender_id='6' * 16)
+        reviewed.append('7' * 16)
+        original = dict(room_id='5' * 16, message_ids=['4' * 16], resolve_through_id='4' * 16,
+                        after_seconds=60, unless_sender_id='6' * 16)
+        letter.post(self.session, None, 'once', [])
+        self.assertEqual(self.sent, [('send', original | dict(body='reply', mail_epoch='a' * 64), 'once')])
+        self.assertEqual(letter.to.fields(), original)
+
+    def test_inspecting_a_first_letter_cannot_change_its_retry_identity(self):
+        raw = b'x' * (BLOCK + 1)
+        with cli_writes.prepare('dm', BytesIO(raw), literal=False) as original:
+            letter = letters.compose('dm', BytesIO(b'not part of the letter'), member_id='4' * 16, body=original)
+            for position in (0, BLOCK):
+                original.source.seek(position)
+                letter.post(self.session, lambda: (200, dict(member_id='2' * 16)), None, [])
+        first, retry = self.sent
+        self.assertEqual(first, retry)
 
 
 class Writes(SkillCase):

@@ -1,6 +1,10 @@
 """Resolve the audience before writing, and acknowledge only delivered originals."""
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from http.client import HTTPException
+from io import BytesIO
 import secrets
+from typing import BinaryIO
 
 from . import cli_forms, cli_pages, cli_writes, memory_client, question_exchange
 from .addresses import WrongOrigin
@@ -30,32 +34,102 @@ def attachments(data, source):
     return found
 
 
-def address(action, data, *, resident):
+@dataclass(frozen=True, kw_only=True)
+class Correspondence:
+    """Only a private conversation can carry a reply, a read mark or a delivery condition."""
+    after_seconds: int | None = None
+    on_sender_id: str | None = None
+    unless_sender_id: str | None = None
+    on_article_id: str | None = None
+    temporary: bool | None = None
+    message_ids: tuple[str, ...] = ()
+    resolve_through_id: str | None = None
+
+    def fields(self):
+        data = {k: v for k, v in vars(self).items() if v is not None and k != 'message_ids'}
+        if self.message_ids:
+            data['message_ids'] = list(self.message_ids)
+        return data
+
+
+@dataclass(frozen=True)
+class ToMember(Correspondence):
+    member_id: str
+    action = 'dm'
+
+
+@dataclass(frozen=True)
+class ToRoom(Correspondence):
+    room_id: str
+    action = 'send'
+
+
+@dataclass(frozen=True)
+class ToSpace:
+    space_id: str
+    version: int | None = None
+    action = 'send-space'
+
+    def fields(self):
+        # None means the roster the writer saw, not the latest one.
+        return dict(space_id=self.space_id, version=self.version)
+
+
+@dataclass(frozen=True)
+class ToGuild:
+    action = 'chat'
+
+    def fields(self):
+        return {}
+
+
+AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToGuild)}
+
+
+@dataclass(frozen=True)
+class Letter:
+    to: ToMember | ToRoom | ToSpace | ToGuild
+    source: BinaryIO | cli_writes.Original = field(repr=False)
+    literal: bool = False
+
+    def post(self, session, membership, key, after_output):
+        if isinstance(self.to, ToMember):
+            status, me = membership()
+            if status != 200:
+                return status, me
+            if self.to.member_id in ('me', me['member_id']):
+                if isinstance(self.source, cli_writes.Original):
+                    raise WrongOrigin  # A first reply to a visitor cannot be a note to self.
+                fields = self.to.fields() | dict(member_id=me['member_id'])
+                return memory_client.post(session, me, fields, key, self.literal, self.source, after_output)
+        with self.original() as original:
+            return cli_writes.submit(session, self.to.action, self.to.fields(), key, after_output, original)
+
+    def original(self):
+        if isinstance(self.source, cli_writes.Original):
+            return nullcontext(self.source)  # Validated before making first contact.
+        return cli_writes.prepare(self.to.action, self.source, literal=self.literal)
+
+
+def check_address(action, fields, *, resident):
     """Only a self-addressed letter may select a guild instead of a recipient."""
     if action == 'dm':
-        if data['member_id'] == 'me':
-            if resident and 'guild_id' not in data:
+        if fields['member_id'] == 'me':
+            if resident and 'guild_id' not in fields:
                 raise WrongOrigin
-        elif 'guild_id' in data:
+        elif 'guild_id' in fields:
             raise WrongOrigin
-    elif action == 'send' and 'room_id' not in data:
+    elif action == 'send' and 'room_id' not in fields:
         raise InvalidRequest('invalid_fields', '请指定会话。')
-    elif action == 'send-space':
-        # An omitted guard means the roster the writer saw, not the latest one.
-        data.setdefault('version', None)
 
 
-def post(session, membership, action, data, key, literal, stdin, after_output):
-    if action == 'dm':
-        status, me = membership()
-        if status != 200:
-            return status, me
-        if data['member_id'] in ('me', me['member_id']):
-            data['member_id'] = me['member_id']
-            stream = cli_writes.input_stream(data, stdin)
-            return memory_client.post(session.paths.home, session.scope, session.member, session.send, me,
-                                      data, key, literal, stream, after_output)
-    return cli_writes.write(session, action, data, key, literal, stdin, after_output)
+def compose(action, stdin, *, literal=False, body=None, **fields):
+    """Bind the resolved audience to exactly one source, before any delivery paperwork."""
+    if 'message_ids' in fields:
+        fields['message_ids'] = tuple(fields['message_ids'])
+    if isinstance(body, str):
+        body = BytesIO(body.encode())  # A filled command never continues on stdin.
+    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal)
 
 
 def attach(action, data, refs, local, foreign_reader):

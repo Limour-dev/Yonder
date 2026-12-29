@@ -10,8 +10,7 @@ class InvalidRequest(ValueError):
         self.result = {'error': error, 'hint': hint}
 
 
-LETTERS = frozenset({'dm', 'send', 'send-space', 'chat'})
-TEXT = LETTERS | {
+TEXT = {
     'publish-profile', 'publish-article', 'open-poll', 'open-space-poll', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
     'post-issue', 'edit-issue', 'fulfil-promise',

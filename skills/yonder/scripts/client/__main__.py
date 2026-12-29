@@ -76,8 +76,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
                              default=None, help='explicit request ID instead of local recovery; reuse on retries only')
-    for name in (cli_request.TEXT | {'poll-vote', 'make-promise', 'back-promise', 'create-clause',
-                                     'edit-clause', 'fill-clause'}) & commands.choices.keys():
+    prose = cli_request.TEXT | letters.AUDIENCES.keys() | {
+        'poll-vote', 'make-promise', 'back-promise', 'create-clause', 'edit-clause', 'fill-clause'}
+    for name in prose & commands.choices.keys():
         commands.choices[name].add_argument('--literal', action='store_true', default=argparse.SUPPRESS,
                                            help='treat the entire prose input as literal text')
     for command in commands.choices.values():
@@ -292,8 +293,8 @@ def execute(data, output, roll):
         if 'sql' in data:
             action = 'ask'
     select = desk.locate(action, data)
-    if action in cli_request.LETTERS:
-        letters.address(action, data, resident=bool(roll.root))
+    if action in letters.AUDIENCES:
+        letters.check_address(action, data, resident=bool(roll.root))
     if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
         data['mailbox'] = True
     # For speech and visits G is itself a place, not just a credential selector.
@@ -343,6 +344,9 @@ def execute(data, output, roll):
         return guilds.listing([])
     if target.origin and not member:
         raise brief.WrongOrigin
+    outgoing = None
+    if action in letters.AUDIENCES:
+        outgoing = letters.compose(action, sys.stdin.buffer, literal=literal, **data)
     if action == 'pin-node':
         if not member or 'node_public_key' not in member.connection:
             raise ValueError('expected RPC identity')
@@ -579,8 +583,8 @@ def execute(data, output, roll):
     if not member:
         raise ValueError('missing member.key')
     session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
-    if action in cli_request.LETTERS:
-        return finish(letters.post(session, membership, action, data, key, literal, sys.stdin.buffer, after_output))
+    if outgoing:
+        return finish(outgoing.post(session, membership, key, after_output))
     if action in ('message', 'space-message'):
         status, result = send(member, action, data, '')
         if status != 200:

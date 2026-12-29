@@ -191,7 +191,8 @@ def keys(home, me):
     return AESGCM(secret), hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
 
 
-def post(home, scope, member, send, me, data, key, literal, stdin, after_output):
+def post(session, me, data, key, literal, stdin, after_output):
+    home, scope = session.paths.home, session.scope
     try:
         cipher, index = keys(home, me)
     except (ValueError, OSError):
@@ -206,7 +207,7 @@ def post(home, scope, member, send, me, data, key, literal, stdin, after_output)
     except InvalidTag:
         return 400, dict(error='memory_auth_failed')
     payload = data | dict(memory_id=note['memory_id'], body=note['ciphertext'])
-    status, result = submit(home, scope, send, member, 'dm', payload, key, after_output)
+    status, result = submit(session, 'dm', payload, key, after_output)
     if status == 200 and key is None:
         def clear():
             with private_database(path) as db:

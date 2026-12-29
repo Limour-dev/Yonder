@@ -1,6 +1,6 @@
 """Local write intents. Persist before dispatch; never persist bodies or receipts."""
 from base64 import b64decode, b64encode
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import chain
 import hashlib
@@ -106,11 +106,7 @@ class Original:
     """Expanded once: inline text or the digest and open file of an upload."""
     body: str
     source: BinaryIO | None = None
-
-
-def input_stream(data, stdin):
-    # A filled command supplies its own text, never a continuation on stdin.
-    return BytesIO(data.pop('body').encode()) if 'body' in data else stdin
+    size: int | None = None
 
 
 @contextmanager
@@ -125,20 +121,15 @@ def prepare(action, stream, *, literal, ciphertext=None):
         else:
             spool_sealed(source, first, stream, ciphertext)
             digest = ciphertext
-        yield Original(digest, source)
+        yield Original(digest, source, source.tell())
 
 
 def write(session, action, data, key, literal, stdin, after_output):
-    home, scope, send, member = session.paths.home, session.scope, session.send, session.member
     if not cli_request.needs_input(action, data):
-        return submit(home, scope, send, member, action, data, key, after_output)
-    if isinstance(data.get('body'), Original):
-        prepared = nullcontext(data.pop('body'))  # Validated before making first contact.
-    else:
-        stream = input_stream(data, stdin)
-        prepared = prepare(action, stream, literal=literal, ciphertext=data.pop('ciphertext_sha256', None))
-    with prepared as original:
-        return submit(home, scope, send, member, action, data | dict(body=original.body), key, after_output, original.source)
+        return submit(session, action, data, key, after_output)
+    stream = BytesIO(data.pop('body').encode()) if 'body' in data else stdin
+    with prepare(action, stream, literal=literal, ciphertext=data.pop('ciphertext_sha256', None)) as original:
+        return submit(session, action, data, key, after_output, original)
 
 
 def spool(source, first, stream, *, literal):
@@ -225,8 +216,13 @@ def deliver(send, member, action, data, key, source=None):
     return send(member, action, data, key, source=source)
 
 
-def submit(home, scope, send, member, action, data, key, after_output, source=None):
-    path = home / 'writes.sqlite3'
+def submit(session, action, data, key, after_output, original=None):
+    path = session.paths.home / 'writes.sqlite3'
+    scope, send, member = session.scope, session.send, session.member
+    source = None
+    if original is not None:
+        data = data | dict(body=original.body)
+        source = original.source
     missing = 'version' in data and data['version'] is None
     if key is not None:
         if missing:
@@ -236,7 +232,7 @@ def submit(home, scope, send, member, action, data, key, after_output, source=No
     # A literal message that looks like a digest must not reuse an upload's pending key.
     # Index the command *before* resolving an omitted version. Only a fresh reservation
     # may consult a later observation; a retry reuses both the guard and the token.
-    intent = index(scope, action, data if source is None else [data, source.tell()])
+    intent = index(scope, action, data if source is None else [data, original.size])
     try:
         token, payload, resumed = reserve(path, scope, action, data, intent, missing)
     except OSError:
