@@ -74,6 +74,30 @@ class CommandForms(unittest.TestCase):
         self.assertEqual(request, decisions.now(letter, []))
         self.assertEqual(request['member_id'], cli_forms.intern(Address(1, 2, 'U', 3)))
 
+    def test_only_an_article_can_be_chosen_by_a_later_answer(self):
+        article = cli_forms.intern(Address(1, 2, 'D', 5))
+        for op in ('watch-article', 'unwatch-article'):
+            form = cli_forms.CommandForm(self.reader.origin, op, {})
+            plan = decisions.Delegation(form, {'文献': '{这次.新作}'}, draft=False)
+            plan.check_fixed()
+            filled, request = plan.fulfil(self.reader.owner, {'新作': article})
+            self.assertEqual(request, decisions.now(filled, []))
+            self.assertEqual(request['article_id'], article)
+        letter = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(letter, {'正文': '{这次.新作}'}, draft=False)
+
+    def test_only_a_member_role_can_defer_the_word_me(self):
+        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {})
+        with self.assertRaises(InvalidRequest):
+            decisions.Delegation(gift, {'金额': '我'}, draft=True).check_fixed()
+        letter = cli_forms.CommandForm(self.reader.origin, 'dm', {})
+        plan = decisions.Delegation(letter, {'正文': '我', '收件人': '我'}, draft=True)
+        plan.check_fixed()
+        filled, request = plan.fulfil(self.reader.owner, {})
+        self.assertIsNone(request)
+        self.assertEqual(filled.fixed, {'正文': '我', '收件人': Address(1, 2, 'U', 3).frame()})
+
     def test_fulfilment_cannot_establish_its_own_pin(self):
         roll = Mock()
         roll.load.return_value = None, self.reader.member, self.reader.owner

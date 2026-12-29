@@ -123,3 +123,17 @@ def consequence(form):
     if ref.startswith('⟬C0'):
         return Local(ref, fields, intent)
     return Guild(ref, fields, intent, form.get('当') or form.get('取'))
+
+
+def recorded(root, ref, form, state):
+    """Reopen the decision for this version. Neither the working copy nor a saved permission can revise it."""
+    original, target = references.lookup(root, ref, 'C0', '建立')
+    if target is not None or original != form:
+        raise ValueError('建立时的做法与安排不符。')
+    effect = consequence(original)
+    if isinstance(effect, Local):
+        if references.lookup(root, effect.ref, 'C0') != state.get('local'):
+            raise ValueError('家里的命令与原件不符。')
+    elif not isinstance(effect, Guild) or not state.get('permit'):
+        raise ValueError('没有这条命令的许可。')
+    return effect

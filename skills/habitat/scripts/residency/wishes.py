@@ -102,15 +102,14 @@ def observe(paths, db, cfg, now, stopping):
                 if form.get('时机') == '仍无' and state['sources']['当']['seen']:
                     reason = '已见过答案'
                 ledger.record(db, wish, now, '已结束', reason)
-        if isinstance(effect, effects.Command):
-            visit.drain(identity, effect, state)
+        if any(result == '待实施' for result, _, _ in outcomes):
+            visit.drain(wish)
 
     # A previous visit may have ended after recording the answer but before claiming it.
-    for wid, in list(db.execute("SELECT DISTINCT wish FROM moments WHERE result='待实施'")):
-        wish = ledger.get(db, ledger.code(wid))
-        effect = effects.consequence(json.loads(wish['form']))
-        if isinstance(effect, effects.Command):
-            visit.drain((wid, wish['version']), effect, json.loads(wish['state']))
+    pending = '''SELECT w.* FROM (SELECT DISTINCT wish,version FROM moments WHERE result='待实施') p
+                 JOIN wishes w ON w.id=p.wish AND w.version=p.version'''
+    for wish in list(db.execute(pending)):
+        visit.drain(wish)
 
 
 class Visit:
@@ -139,8 +138,22 @@ class Visit:
             ledger.cancel(self.db, ledger.check_target(self.db, target), self.now)
             return target[0]
 
-    def drain(self, identity, effect, state):
+    def drain(self, wish):
+        """A pending answer belongs to the decision recorded for this version, even after a restart."""
         db = self.db
+        identity = wish['id'], wish['version']
+        if self.cancelled():
+            return
+        state = json.loads(wish['state'])
+        try:
+            effect = effects.recorded(self.paths.home / 'resident', wish['command'], json.loads(wish['form']), state)
+        except ValueError:
+            with db:
+                db.execute('BEGIN IMMEDIATE')
+                if not self.cancelled():
+                    db.execute("""UPDATE moments SET result='未实施',detail='无法核对建立时的做法'
+                                  WHERE wish=? AND version=? AND result='待实施'""", identity)
+            return
         query = "SELECT id,answer FROM moments WHERE wish=? AND version=? AND result='待实施' ORDER BY id"
         for event, answer in list(db.execute(query, identity)):
             key = 'wish:' + secrets.token_hex(20)

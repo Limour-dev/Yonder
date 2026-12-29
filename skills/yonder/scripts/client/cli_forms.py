@@ -1,6 +1,7 @@
 """Commands fix content, not decisions. A reader can open or keep an original."""
 import json
 from dataclasses import dataclass, field
+from enum import Enum
 from types import MappingProxyType
 
 from . import brief, cli_questions, cli_refs, question, text_refs
@@ -10,24 +11,35 @@ from .cli_request import InvalidRequest
 from .common import encode, hex_id
 
 
+class Advance(Enum):
+    """What may still be open when the resident decides to act later."""
+    LETTER = '正文和收件人须预先确定；收件人也可填「我」'
+    WATCH = '文献可取自届时的答案'
+
+    def accepts(self, fields):
+        if self is Advance.LETTER:
+            return not fields or fields == {'收件人': '我'}
+        return self is Advance.WATCH and fields.keys() <= {'文献'}
+
+
 @dataclass(frozen=True)
 class Command:
     title: str
     roles: dict
     effect: str
     consent: str = ''
-    advance: bool = False
+    advance: Advance | None = None
 
 
 # Role names, types and effects belong to the trusted reader, not to the letter.
 # The wire contains only the operation and the fixed values, never flags or argv.
 COMMANDS = {
-    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=True),
+    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER),
     'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。'),
     'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '空间成员可见。'),
     'chat': Command('在公屏发言', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '全公会可见。', '公开'),
-    'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=True),
-    'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。', advance=True),
+    'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=Advance.WATCH),
+    'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。', advance=Advance.WATCH),
     'publish-article': Command('发表文献', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '署名发表，全公会可见。', '公开'),
     'revise': Command('发表修订', {'原文献': ('D', 'original'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '发表新文献，保留原作。', '公开'),
     'withdraw-article': Command('撤下文献', {'文献': ('D', 'article_id')}, '从书架撤下；不删除他人已取得的副本。', '撤下'),
@@ -222,8 +234,7 @@ def preview(form, *, explore=False):
     if explore and form.operation != 'arrange':
         result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
         if cmd.advance:
-            scope = '，正文和收件人须预先确定' if form.operation == 'dm' else ''
-            result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
+            result['help'] += f' 若家里已获许可，可安排届时实施。{cmd.advance.value}。'
         else:
             result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
         result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.origin, 'K', n)))

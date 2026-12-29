@@ -221,6 +221,26 @@ class Habitat(unittest.TestCase):
                 wishes.prepare(paths, db, cfg, changed, 103)
             self.assertEqual(query.call_args.kwargs, permit | dict(draft=False))
 
+    def test_resuming_a_draft_cannot_turn_it_into_a_send(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('willow', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(延时='1s', 准备='⟬C9⟭')
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query', return_value=dict(token='writer')) as query:
+            state = wishes.prepare(paths, db, cfg, form, 100)
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+            with patch.object(wishes.Visit, 'drain'):
+                wishes.observe(paths, db, cfg, 101, lambda: False)
+            # A mismatched working copy names the very same C and member, but not the same decision.
+            with db:
+                db.execute('UPDATE wishes SET form=?', (json.dumps(dict(延时='1s', 便='⟬C9⟭')),))
+            query.reset_mock()
+            wishes.observe(paths, db, cfg, 102, lambda: False)
+            query.assert_not_called()
+            self.assertIn('做法', db.execute("SELECT detail FROM moments WHERE result='未实施'").fetchone()[0])
+
     def test_host_can_withdraw_permission_before_a_command_falls_due(self):
         from skills.habitat.scripts.residency import settings, store, wishes
         root = self.settle('bank', '\nfuture=true\n') / 'resident'

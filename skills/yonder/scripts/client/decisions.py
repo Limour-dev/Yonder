@@ -8,6 +8,8 @@ from .cli_forms import INVALID, CommandForm, fill, intern
 from .text_refs import local
 from .cli_request import InvalidRequest
 
+ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
+
 
 def now(form, pairs):
     """Called only for a terminal !. Consume confirmation here, never as a role."""
@@ -45,21 +47,23 @@ class Delegation:
         if self.draft:
             return
         cmd = form.definition
-        if cmd.consent or not cmd.advance or form.vacant != self.fields.keys():
+        if cmd.consent or form.vacant != self.fields.keys():
             raise WrongOrigin
-        if form.operation == 'dm':
-            # A future answer cannot supply the letter or choose its audience.
-            if self.fields.keys() - {'收件人'} or self.fields.get('收件人', '我') != '我':
-                raise WrongOrigin
+        if not cmd.advance or not cmd.advance.accepts(self.fields):
+            raise WrongOrigin
+
+    def _means_owner(self, role, template):
+        return template == '我' and 'U' in self.form.definition.roles[role][0]
 
     def check_fixed(self):
-        self.form.filled((k, v) for k, v in self.fields.items() if '{这次.' not in v and v != '我')
+        fixed = ((k, v) for k, v in self.fields.items() if not self._means_owner(k, v) and not ANSWER.search(v))
+        self.form.filled(fixed)
 
     def fulfil(self, owner, row):
         def value(role, template):
-            if template == '我' and 'U' in self.form.definition.roles[role][0]:
+            if self._means_owner(role, template):
                 return intern(Address(*self.form.origin, 'U', int(owner, 16)))
-            return re.sub(r'\{这次\.([^{}]+)\}', lambda m: row[m[1]], template)
+            return ANSWER.sub(lambda m: row[m[1]], template)
 
         filled = self.form.filled((k, value(k, v)) for k, v in self.fields.items())
         return filled, None if self.draft else _member_request(filled)
