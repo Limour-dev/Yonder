@@ -205,7 +205,10 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if kind == 'K':
             code = cli_forms.bind(notebook, address, [])
             target = brief.resolve([code])['ids'][0]
-        status, result = notebook.read(target, suffix[1:], resume, after_output, all_pages=all_pages, limit=limit)
+        status, reading = notebook.resolve(target)
+        if status != 200:
+            return status, reading | {'ref': stable + suffix}
+        status, result = reading.read(suffix[1:], resume, after_output, all_pages=all_pages, limit=limit)
         if status == 200:
             observe(home, scope, result['search_action'], result, after_output, view)
         return status, result | {'ref': stable + suffix}

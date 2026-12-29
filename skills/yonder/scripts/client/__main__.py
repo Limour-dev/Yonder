@@ -12,7 +12,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, cli_questions, explore, guilds, letters, text_refs, turns
+from . import cli_forms, cli_questions, explore, guilds, letters, question, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import COMMAND_WRITES, digest, encode
@@ -366,7 +366,7 @@ def execute(data, output, roll):
             if compact:
                 data.setdefault('chat_limit', 0)
         if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
-            if refs := cli_questions.attachments(data, options.get('source')):
+            if refs := letters.attachments(data, options.get('source')):
                 book = cli_questions.Notebook(home, scope, identity, send, current_origin())
                 data = letters.attach(action, data, refs, book, foreign_notebook)
         status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
@@ -458,7 +458,7 @@ def execute(data, output, roll):
         # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
         if business and action == 'issues' and data.get('space_id'):
             result['space_id'] = data['space_id']
-        if page and refs.origin and action in cli_questions.PUBLIC | cli_questions.LOCAL:
+        if page and refs.origin and action in question.PUBLIC | question.LOCAL:
             notebook = cli_questions.Notebook(home, scope, member, send, refs.origin)
             notebook.annotate(action, data, result, after_output)
         cli_objects.visit(turn, member, send, action, data, result)

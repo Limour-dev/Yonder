@@ -1,0 +1,92 @@
+"""A Q names the wording of a search. It has no reader, cursor or answers."""
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+
+from . import text_refs
+from .addresses import Address
+from .cli_request import InvalidRequest
+from .common import encode, hex_id
+
+
+# Public searches can be interned. The rest are repeatable on this member's device only.
+PUBLIC = {'ask', 'find', 'relations', 'mentions', 'search', 'article-relations', 'people', 'issues', 'clauses', 'promises'}
+TABLES = {
+    'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
+    'effects': {'命令': 'C', '关系': 'K'},
+    'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
+}
+LOCAL = {*TABLES, 'history', 'fund', 'budget', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
+         'pending-mail', 'spaces', 'space-offers', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
+         'records', 'work-links', 'revision-updates', 'article-watches', 'invites'}
+OPTIONS = {'page_size', 'headers_only', 'preview'}
+PRIVATE = ('private_question', '问题或上游条件只在本机可用，不能传出。')
+INVALID = ('invalid_question', '请核对问题、角色和查找范围。')
+
+
+def identity(text):
+    return hex_id(int.from_bytes(sha256(text.encode()).digest()[:8]) & (2**63 - 1))
+
+
+def frames(value, kinds='Q'):
+    if isinstance(value, str):
+        for match in text_refs.FRAME.finditer(value):
+            if match[1][0] in kinds:
+                yield Address.parse(match[1]), (match[2] or '')[1:]
+    elif isinstance(value, (list, dict)):
+        for part in value.values() if isinstance(value, dict) else value:
+            yield from frames(part, kinds)
+
+
+@dataclass(frozen=True)
+class Question:
+    # Preserve the exact spelling, even if the guild later finds an equivalent Q.
+    text: str
+
+    @property
+    def key(self):
+        return identity(self.text)
+
+    def unpack(self):
+        """Each use receives its own filters, including nested bindings."""
+        try:
+            action, filters = json.loads(self.text)
+        except (TypeError, ValueError):
+            raise InvalidRequest(*INVALID) from None
+        if not isinstance(action, str) or action not in PUBLIC | LOCAL or not isinstance(filters, dict):
+            raise InvalidRequest(*INVALID)
+        return action, filters
+
+    @classmethod
+    def verified(cls, key, text):
+        question = cls(text)
+        if not isinstance(text, str) or question.key != key:
+            raise InvalidRequest(*INVALID)
+        return question
+
+
+def local_only(action, data):
+    place = data.get('scope', 'guild')
+    return (action not in PUBLIC or place != 'guild' and 'article_id' not in place
+            or bool(data.keys() & {'draft_id', 'space_id', 'include_spaces', 'personal', 'tags_only'})
+            or any(frames(data, 'MFL')))
+
+
+def describe(action, data, result=None):
+    result = result or {}
+    args = {k: v for k, v in data.items() if k not in OPTIONS | {'before', 'questions', 'continue_page'}}
+    if action == 'messages' and args.get('member_id') and not args.get('mailbox') and result.get('room'):
+        del args['member_id']
+        args['room_id'] = result['room']['room_id']
+    if action == 'find':
+        args['bindings'] = sorted(args.get('bindings', []), key=lambda p: p['name'])
+    if action == 'mentions':
+        args['targets'] = sorted(set(args['targets']))
+    if action in ('find', 'mentions', 'relations') and result.get('scope'):
+        place = Address.parse(result['scope'][2:-1])
+        if place.kind == 'G':
+            args['scope'] = 'guild'
+        elif place.kind in 'DSR':
+            field = {'D': 'article_id', 'S': 'space_id', 'R': 'room_id'}[place.kind]
+            args['scope'] = {field: hex_id(place.object_id)}
+    return Question(encode([action, args]).decode())

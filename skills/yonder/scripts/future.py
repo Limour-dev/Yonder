@@ -1,8 +1,7 @@
 """Typed observations and narrowly delegated commands for an adjacent Habitat."""
-import json
 import re
 
-from .client import cli_forms, cli_questions, client_rpc, guilds, text_refs
+from .client import cli_forms, client_rpc, guilds, question, text_refs
 from .client.__main__ import run
 from .client.addresses import Address, AddressBook, origin_of, WrongOrigin
 from .client.client_paths import private_scope
@@ -33,21 +32,20 @@ def snapshot(book, address):
             if not page.get('next_before'):
                 return dict(roles=['发件人', '信件'], rows=rows[::-1])
             fields['before'] = page['next_before']
-    action, args = json.loads(cli_forms.load(book, address))
-    if action not in cli_questions.PUBLIC | cli_questions.LOCAL:
+    status, reading = book.resolve(hex_id(address.object_id))
+    if status != 200:
         raise WrongOrigin
-    # Do not commit the foreground reader's pagination cursor.
-    status, page = book.read(hex_id(address.object_id), '', False, [], all_pages=True)
-    if status != 200 or page.get('next_before'):
+    status, page = reading.observe()
+    if status != 200:
         raise WrongOrigin
-    roles = cli_questions.roles(action, args, page)
+    roles = page.roles
     if not roles:
         raise WrongOrigin
     rows = []
-    for item in page['items']:
+    for item in page.result['items']:
         row = {}
         for role in roles:
-            value = book.value(action, args, item, role)
+            value = page.value(item, role)
             if value is None:
                 raise WrongOrigin
             row[role] = cli_forms.local(value) if isinstance(value, str) else str(value)
@@ -140,7 +138,7 @@ def respond(roll, request):
             fields['动作'] = nested.operation
             fields.update({'已填' + k: cli_forms.local(v) for k, v in nested.fixed.items()})
         values = {k: text_refs.expand(v) for k, v in fields.items()}
-        if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in cli_questions.frames(values, 'UDIVHKAQRMSFC')):
+        if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in question.frames(values, 'UDIVHKAQRMSFC')):
             raise WrongOrigin
         form = cli_forms.CommandForm(book, 'arrange', values)
         form.check_enclosure()

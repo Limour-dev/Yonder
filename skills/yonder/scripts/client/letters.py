@@ -2,9 +2,32 @@
 from http.client import HTTPException
 import secrets
 
-from . import cli_forms, cli_pages, cli_writes, memory_client
+from . import cli_forms, cli_pages, cli_writes, memory_client, question_exchange
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
+from .question import frames
+
+
+def attachments(data, source):
+    found = set(frames(data, 'QC'))
+    if source is not None:
+        # A spooled upload is already framed. A frame can straddle a block boundary.
+        tail = b''
+        try:
+            source.seek(0)
+            while block := source.read(65536):
+                raw = tail + block
+                start = 0
+                while (pos := raw.find(b'\0', start)) >= 0:
+                    stop = raw.find(b'}', pos)
+                    if stop < 0:
+                        break
+                    found.update(frames(raw[pos:stop+1].decode(), 'QC'))
+                    start = stop + 1
+                tail = raw[pos:] if pos >= 0 else b''
+        finally:
+            source.seek(0)
+    return found
 
 
 def address(action, data, *, resident):
@@ -60,11 +83,11 @@ def attach(action, data, refs, local, foreign_notebook):
         if book is None:
             continue
         if publish:
-            book.share(targets)
+            question_exchange.share(book, targets)
         elif private_mail and book is local:
-            packet.extend(book.enclosures(targets))
+            packet.extend(question_exchange.enclosures(book, targets))
         else:
-            book.require_public(targets)
+            question_exchange.require_public(book, targets)
     return data | dict(enclosures=packet) if packet else data
 
 

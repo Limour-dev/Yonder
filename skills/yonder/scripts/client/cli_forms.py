@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from . import brief, cli_questions, cli_refs, text_refs
+from . import brief, cli_questions, cli_refs, question, question_exchange, text_refs
 from .addresses import Address, AddressBook
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
@@ -83,32 +83,6 @@ def intern(address):
     return AddressBook().intern([address])[address]
 
 
-def save(book, kind, text, page_size=5):
-    key = cli_questions.identity(text)
-    slot = 'C:' + key if kind == 'C' else key
-    prior = book.stored(slot)
-    if not prior or prior[0] != text:
-        book.store(slot, text, {'page_size': page_size} if kind == 'Q' else {})
-    return intern(Address(*book.origin, kind, int(key, 16)))
-
-
-def load(book, address):
-    key = hex_id(address.object_id)
-    saved = book.stored(('C:' if address.kind == 'C' else '') + key)
-    if saved:
-        text = saved[0]
-    else:
-        status, item = book.send(book.member, 'question', dict(question_id=key), '')
-        if status != 200:
-            raise InvalidRequest('unavailable', '原信或定义已不可读。')
-        text = item['definition']
-        if address.kind == 'Q':
-            key = item['question_id']
-    if cli_questions.identity(text) != key:
-        raise InvalidRequest(*INVALID)
-    return text
-
-
 def local(value):
     frames = {}
     text_refs.collect(value, frames)
@@ -159,7 +133,14 @@ class CommandForm:
 
     def ref(self):
         # Opening an incoming original need not copy its definition into the notebook.
-        return intern(self.address) if self.address else save(self.book, 'C', self.text())
+        if self.address:
+            return intern(self.address)
+        text = self.text()
+        key = question.identity(text)
+        prior = self.book.stored('C:' + key)
+        if not prior or prior[0] != text:
+            self.book.store('C:' + key, text, {})
+        return intern(Address(*self.book.origin, 'C', int(key, 16)))
 
     @property
     def vacant(self):
@@ -199,15 +180,24 @@ class CommandForm:
         if self.operation == 'arrange':
             allowed += 'Q'
             for value in self.fixed.values():
-                questions.update(cli_questions.frames(value))
-            self.book.dependencies(sorted(questions), sharing=True, enclosing=True)
+                questions.update(question.frames(value))
+            question_exchange.enclosures(self.book, sorted(questions))
         if any(m[1][0] not in allowed for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return questions
 
 
 def command(book, address):
-    text = load(book, address)
+    key = hex_id(address.object_id)
+    if saved := book.stored('C:' + key):
+        text = saved[0]
+    else:
+        status, item = book.send(book.member, 'question', dict(question_id=key), '')
+        if status != 200:
+            raise InvalidRequest('unavailable', '原信或定义已不可读。')
+        text = item['definition']
+    if question.identity(text) != key:
+        raise InvalidRequest(*INVALID)
     try:
         tag, spec = json.loads(text)
     except (TypeError, ValueError):
@@ -326,7 +316,7 @@ def bind(book, address, pairs, place=None, page_size=5):
                 raise InvalidRequest(*INVALID)
             action, data = 'effects', {}
     elif saved := book.stored(hex_id(address.object_id)):
-        source, args = json.loads(saved[0])
+        source, args = question.Question(saved[0]).unpack()
         if source == 'promises' and args.get('include_spaces'):
             # A particular board fixes the audience. Preserve the personal and
             # outstanding predicates, not the cross-board enumeration mode.
@@ -335,10 +325,10 @@ def bind(book, address, pairs, place=None, page_size=5):
             issue = bound_address(book, bindings[0]['value'], 'I')
             del args['include_spaces']
             args['issue_id'] = hex_id(issue.object_id)
-            return save(book, 'Q', cli_questions.describe(source, args, {}), page_size)
-        if source in cli_questions.TABLES:
+            return intern(book.keep(question.describe(source, args), page_size))
+        if source in question.TABLES:
             action, data = source, args
-            fields = cli_questions.TABLES[source]
+            fields = question.TABLES[source]
             bindings = args.get('bindings', []) + bindings
     names = {p['name'] for p in bindings}
     if len(names) != len(bindings) or fields and not names <= fields.keys():
@@ -353,7 +343,7 @@ def bind(book, address, pairs, place=None, page_size=5):
             code = bind(book, source, [])
             pair['value'] = frame(AddressBook().lookup([code])[code], match[2])
     data['bindings'] = sorted(bindings, key=lambda p: p['name'])
-    return save(book, 'Q', cli_questions.describe(action, data, {}), page_size)
+    return intern(book.keep(question.describe(action, data), page_size))
 
 
 def catalogue(book, action, focus, selected):
@@ -400,7 +390,7 @@ def reviews(book):
 
 def choices(book, action, args, role, skip, limit):
     """The local catalogue is a relation over the installed operations, not a list of grants."""
-    fields = cli_questions.TABLES[action]
+    fields = question.TABLES[action]
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
     if not filters.keys() <= fields.keys() or role and role not in fields:
         raise InvalidRequest(*INVALID)
@@ -429,11 +419,11 @@ def choices(book, action, args, role, skip, limit):
 class Reader(cli_questions.Notebook):
     """Local-only leaves share the regular projection and pagination lifecycle."""
     def fetch(self, action, data):
-        if action in cli_questions.TABLES:
+        if action in question.TABLES:
             return choices(self, action, data, '', data.get('before', 0), data.get('page_size', 5))
         return super().fetch(action, data)
 
-    def answer(self, key, action, data, text, options, role, position, saved):
-        if action in cli_questions.TABLES:
-            return choices(self, action, data, role, position.get('before', 0), options.get('page_size', 5))
-        return super().answer(key, action, data, text, options, role, position, saved)
+    def project(self, action, data, role, skip):
+        if action in question.TABLES:
+            return choices(self, action, data, role, skip, data.get('page_size', 5))
+        return super().project(action, data, role, skip)
