@@ -71,7 +71,7 @@ def attach(action, data, refs, local, foreign_reader):
             raise InvalidRequest(*cli_forms.LOCAL)
         for address in commands:
             form = cli_forms.command(local, address)
-            refs.update(form.check_enclosure())
+            refs.update(form.enclosed_questions())
             packet.append(form.text())
 
     questions = {}

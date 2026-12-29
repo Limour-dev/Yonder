@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import future
-from skills.yonder.scripts.client import cli_forms, question
-from skills.yonder.scripts.client.addresses import Address, address_scope
+from skills.yonder.scripts.client import cli_forms, decisions, letters, question
+from skills.yonder.scripts.client.addresses import Address, WrongOrigin, address_scope
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 
 
@@ -16,20 +16,72 @@ class CommandForms(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(address_scope(self.root))
         self.reader = SimpleNamespace(origin=(1, 2), member=SimpleNamespace(connection={}), owner='0000000000000003',
-                                      notes=SimpleNamespace(stored=lambda key: None, store=Mock()), send=Mock())
+                                      notes=SimpleNamespace(origin=(1, 2), stored=lambda key: None, store=Mock()), send=Mock())
         self.peer = Address(1, 2, 'U', 4)
 
     def test_confirmation_never_belongs_to_the_form(self):
-        gift = cli_forms.CommandForm(self.reader, 'gift', {'收款人': cli_forms.frame(self.peer)})
+        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {'收款人': cli_forms.frame(self.peer)})
         with self.assertRaises(InvalidRequest):
-            cli_forms.read_fields(gift, ['金额=1', '确认=付款', '确认=付款'], '!')
-        filled, consent = cli_forms.read_fields(gift, ['金额=1', '确认=付款'], '!')
-        self.assertEqual(filled.request(confirmation=consent)['amount_g'], 1)
+            decisions.now(gift, ['金额=1', '确认=付款', '确认=付款'])
+        with self.assertRaises(InvalidRequest):
+            cli_forms.fill(gift, ['金额=1', '确认=付款'])
+        self.assertEqual(decisions.now(gift, ['金额=1', '确认=付款'])['amount_g'], 1)
         self.assertEqual(gift.vacant, {'金额'})
+        filled = cli_forms.fill(gift, ['金额=1'])
         self.assertNotIn('确认', filled.text())
         with self.assertRaises(InvalidRequest) as error:
-            filled.request()
+            decisions.now(filled, [])
         self.assertEqual(error.exception.result['error'], 'confirmation_required')
+
+    def test_only_the_new_copy_needs_a_notebook(self):
+        text = '["command",{"type":"dm","values":{}}]'
+        original = Address(1, 2, 'C', int(question.identity(text), 16))
+        self.reader.send.return_value = 200, dict(definition=text)
+        form = cli_forms.command(self.reader, original)
+        self.assertEqual(cli_forms.preview(form)['command_id'], cli_forms.intern(original))
+        self.reader.notes.store.assert_not_called()
+        filled = cli_forms.fill(form, ['正文=确认=付款 !'])
+        self.assertEqual(form.text(), text)
+        with self.assertRaises(WrongOrigin):
+            cli_forms.keep(SimpleNamespace(origin=(1, 3)), filled)
+        ref = cli_forms.keep(self.reader.notes, filled)
+        self.assertEqual(ref, cli_forms.preview(filled)['command_id'])
+        self.reader.notes.store.assert_called_once_with('C:' + question.identity(filled.text()), filled.text(), {})
+
+    def test_two_recipes_carry_the_same_question_once(self):
+        definition = '["search",{}]'
+        q = Address(1, 2, 'Q', int(question.identity(definition), 16))
+        recipes = [cli_forms.CommandForm(q[:2], 'arrange', {'当': cli_forms.frame(q), '名称': name})
+                   for name in ('燕子', '春天')]
+        originals = {question.identity(f.text()): f.text() for f in recipes}
+        self.reader.notes.stored = lambda key: [originals[key[2:]], {}] if key.startswith('C:') else None
+        self.reader.send.return_value = 200, dict(definition=definition, enclosed=True)
+        packet = letters.attach('send', {}, {(f.address, '') for f in recipes}, self.reader, None)
+        self.assertCountEqual(packet['enclosures'], [*originals.values(), definition])
+        self.reader.send.assert_called_once()
+
+    def test_draft_can_use_an_answer_without_granting_it_an_audience(self):
+        form = cli_forms.CommandForm(self.reader.origin, 'dm', {'正文': '你好'})
+        fields = {'收件人': '{这次.作者}'}
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(form, fields, draft=False)
+        draft = decisions.Delegation(form, fields, draft=True)
+        filled, request = draft.fulfil(self.reader.owner, {'作者': cli_forms.intern(self.peer)})
+        self.assertIsNone(request)
+        self.assertEqual(filled.fixed['收件人'], cli_forms.frame(self.peer))
+        own = decisions.Delegation(form, {'收件人': '我'}, draft=False)
+        letter, request = own.fulfil(self.reader.owner, {})
+        self.assertEqual(request, decisions.now(letter, []))
+        self.assertEqual(request['member_id'], cli_forms.intern(Address(1, 2, 'U', 3)))
+
+    def test_fulfilment_cannot_establish_its_own_pin(self):
+        roll = Mock()
+        roll.load.return_value = None, self.reader.member, self.reader.owner
+        form = cli_forms.CommandForm(self.reader.origin, 'dm', {})
+        with patch.object(future.client_rpc, 'connection') as connect:
+            with self.assertRaises(WrongOrigin):
+                future.respond(roll, dict(mode='fulfil', ref=cli_forms.intern(form.address)))
+            connect.assert_not_called()
 
     def test_permit_checks_fixed_fields_without_leaving_a_draft(self):
         text = '["command",{"type":"dm","values":{}}]'
@@ -43,7 +95,7 @@ class CommandForms(unittest.TestCase):
             future.delegated(None, self.reader, address, request)
 
     def test_fulfil_uses_the_verified_original_without_fetching_it_again(self):
-        text = cli_forms.CommandForm(self.reader, 'dm', {'收件人': cli_forms.frame(self.peer), '正文': '看这里 = !'}).text()
+        text = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': cli_forms.frame(self.peer), '正文': '看这里 = !'}).text()
         address = Address(1, 2, 'C', int(question.identity(text), 16))
         self.reader.send.side_effect = [(200, dict(definition=text))]
         request = dict(mode='fulfil', draft=False, fields={}, key='once')

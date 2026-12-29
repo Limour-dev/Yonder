@@ -1,7 +1,6 @@
 """Typed observations and narrowly delegated commands for an adjacent Habitat."""
-import re
 
-from .client import cli_forms, client_rpc, guilds, question, text_refs
+from .client import cli_forms, client_rpc, decisions, guilds, question, question_exchange, text_refs
 from .client.__main__ import run
 from .client.addresses import Address, AddressBook, origin_of, WrongOrigin
 from .client.client_paths import private_scope
@@ -54,43 +53,20 @@ def snapshot(reader, address):
 
 
 def delegated(roll, reader, address, request):
-    if address.kind != 'C':
-        raise WrongOrigin
     form = cli_forms.command(reader, address)
-    cmd = form.definition
-    if form.operation == 'arrange':
-        raise WrongOrigin
-    fields, draft = request['fields'], request['draft']
-    if not fields.keys() <= form.vacant:
-        raise WrongOrigin
-    if not draft and (cmd.consent or not cmd.advance or form.vacant != fields.keys()):
-        raise WrongOrigin
-    if not draft and form.operation == 'dm':
-        # Only a fixed audience and fixed prose can be sent without seeing it first.
-        if fields.keys() - {'收件人'} or fields.get('收件人', '我') != '我':
-            raise WrongOrigin
+    plan = decisions.Delegation(form, request['fields'], request['draft'])
     source = request.get('source')
-    if source and fields and AddressBook().lookup([source])[source][:2] != reader.origin:
+    if source and plan.fields and AddressBook().lookup([source])[source][:2] != form.origin:
         raise WrongOrigin
-    # Check all fixed roles now, before accepting a decision about the future.
     if request['mode'] == 'permit':
-        form.filled((k, v) for k, v in fields.items() if '{这次.' not in v and v != '我')
+        plan.check_fixed()
         return {}
     if request['mode'] != 'fulfil':
         raise WrongOrigin
-    bindings = []
-    for role, template in fields.items():
-        kind = cmd.roles[role][0]
-        if template == '我' and 'U' in kind:
-            value = cli_forms.intern(Address(*reader.origin, 'U', int(reader.owner, 16)))
-        else:
-            value = re.sub(r'\{这次\.([^{}]+)\}', lambda m: request['row'][m[1]], template)
-        bindings.append((role, value))
-    filled = form.filled(bindings)
-    ref = filled.ref()
-    if draft:
+    filled, data = plan.fulfil(reader.owner, request.get('row', {}))
+    ref = cli_forms.keep(reader.notes, filled) if plan.fields else cli_forms.intern(address)
+    if data is None:
         return dict(ref=ref)
-    data = filled.request()
     data.update(resident=roll.root, port=None, key=request['key'],
                 _future_owner=(reader.origin, reader.owner, reader.member.connection))
     status, reply = run(data, view='brief')
@@ -105,7 +81,9 @@ def respond(roll, request):
     origin = address[:2]
     paths, member, expected = roll.load(origin)
     token = digest(encode([address.stable, expected, member.connection]).decode())
-    if request.get('token') not in (None, token):
+    # A first observation can establish a pin. Fulfilment must bring the one from permit.
+    pin = request.get('token')
+    if (request['mode'] == 'fulfil' or pin is not None) and pin != token:
         raise WrongOrigin
     status, route = client_rpc.connection(paths, member.connection)
     if status != 200:
@@ -131,18 +109,18 @@ def respond(roll, request):
             if command[:2] != origin or command.kind != 'C':
                 raise WrongOrigin
             nested = cli_forms.command(reader, command)
-            nested.check_enclosure()
             if nested.operation not in cli_forms.COMMANDS:
                 raise WrongOrigin
+            nested.enclosed_questions()
             fields['方式'] = effect
             fields['动作'] = nested.operation
             fields.update({'已填' + k: cli_forms.local(v) for k, v in nested.fixed.items()})
         values = {k: text_refs.expand(v) for k, v in fields.items()}
         if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in question.frames(values, 'UDIVHKAQRMSFC')):
             raise WrongOrigin
-        form = cli_forms.CommandForm(reader, 'arrange', values)
-        form.check_enclosure()
-        return dict(ref=form.ref())
+        form = cli_forms.CommandForm(origin, 'arrange', values)
+        question_exchange.enclosures(reader, sorted(form.enclosed_questions()))
+        return dict(ref=cli_forms.keep(reader.notes, form))
     if guilds.verified(send(member, 'me', {}, ''), expected) != origin:
         raise WrongOrigin
     result = snapshot(reader, address) if request['mode'] == 'sample' else delegated(roll, reader, address, request)

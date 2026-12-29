@@ -12,7 +12,7 @@ from typing import BinaryIO, Callable, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, cli_questions, explore, guilds, letters, question, text_refs, turns
+from . import cli_forms, cli_questions, decisions, explore, guilds, letters, question, text_refs, turns
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict, private_scope
 from .common import COMMAND_WRITES, digest, encode
@@ -200,11 +200,13 @@ def prepare_expression(expr, data, roll):
         form = cli_forms.command(reader, address)
         if form.operation == 'arrange':
             from .doorstep import adopt
-            return adopt(roll, form, expr)
-        filled, confirmation = cli_forms.read_fields(form, expr['pairs'], expr['mode'])
+            return adopt(roll, reader.notes, form, expr)
         if expr['mode'] != '!':
-            return cli_forms.preview(filled, explore=expr['mode'] == '?')
-        request = filled.request(confirmation=confirmation)
+            if expr['pairs']:
+                form = cli_forms.fill(form, expr['pairs'])
+                cli_forms.keep(reader.notes, form)
+            return cli_forms.preview(form, explore=expr['mode'] == '?')
+        request = decisions.now(form, expr['pairs'])
         expr['action'] = request['action']
         data.pop('refs')
         data.update(request)

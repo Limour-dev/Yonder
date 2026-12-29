@@ -1,9 +1,9 @@
-"""Local forms. Only a terminal decision from the current invocation can produce a write."""
+"""Commands fix content, not decisions. A reader can open or keep an original."""
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 
-from . import brief, cli_questions, cli_refs, question, question_exchange, text_refs
+from . import brief, cli_questions, cli_refs, question, text_refs
 from .addresses import Address, AddressBook
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
@@ -89,7 +89,7 @@ def local(value):
     return text_refs.render(text_refs.literal(value), frames, AddressBook().intern(frames.values()))
 
 
-def validate(reader, operation, values):
+def validate(origin, operation, values):
     cmd = COMMANDS.get(operation)
     if not isinstance(values, dict):
         raise InvalidRequest(*INVALID)
@@ -114,33 +114,30 @@ def validate(reader, operation, values):
             match = text_refs.FRAME.fullmatch(value)
             if not match or match[2] or match[1][0] not in kind:
                 raise InvalidRequest(*INVALID)
-            if Address.parse(match[1])[:2] != reader.origin:
+            if Address.parse(match[1])[:2] != origin:
                 raise brief.WrongOrigin
     return cmd
 
 
+@dataclass(frozen=True)
 class CommandForm:
-    """A C fixes values, never a decision. Filling it leaves the original intact."""
-    def __init__(self, reader, operation, values, *, address=None):
-        self.definition = validate(reader, operation, values)
-        self.reader = reader
-        self.operation = operation
-        self.fixed = MappingProxyType(values.copy())
-        self.address = address
+    """A C belongs to a guild, not to a particular reader or notebook."""
+    origin: tuple
+    operation: str
+    fixed: dict
+    definition: Command = field(init=False, compare=False)
+
+    def __post_init__(self):
+        definition = validate(self.origin, self.operation, self.fixed)
+        object.__setattr__(self, 'definition', definition)
+        object.__setattr__(self, 'fixed', MappingProxyType(self.fixed.copy()))
 
     def text(self):
         return encode(['command', dict(type=self.operation, values=dict(self.fixed))]).decode()
 
-    def ref(self):
-        # Opening an incoming original need not copy its definition into the notebook.
-        if self.address:
-            return intern(self.address)
-        text = self.text()
-        key = question.identity(text)
-        prior = self.reader.notes.stored('C:' + key)
-        if not prior or prior[0] != text:
-            self.reader.notes.store('C:' + key, text, {})
-        return intern(Address(*self.reader.origin, 'C', int(key, 16)))
+    @property
+    def address(self):
+        return Address(*self.origin, 'C', int(question.identity(self.text()), 16))
 
     @property
     def vacant(self):
@@ -161,19 +158,9 @@ class CommandForm:
                 values[name] = raw
             else:
                 values[name] = frame(AddressBook().lookup([raw])[raw])
-        return self if len(values) == len(self.fixed) else CommandForm(self.reader, self.operation, values)
+        return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
-    def request(self, *, confirmation=None):
-        if self.operation == 'arrange':
-            raise InvalidRequest(*INVALID)
-        cmd = self.definition
-        if missing := self.vacant:
-            raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
-        if cmd.consent and confirmation != cmd.consent:
-            raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
-        return _member_request(self)
-
-    def check_enclosure(self):
+    def enclosed_questions(self):
         """Only an arrangement can carry questions along with its fixed values."""
         questions = set()
         allowed = 'UDIVHKA'
@@ -181,13 +168,29 @@ class CommandForm:
             allowed += 'Q'
             for value in self.fixed.values():
                 questions.update(question.frames(value))
-            question_exchange.enclosures(self.reader, sorted(questions))
         if any(m[1][0] not in allowed for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return questions
 
 
+def keep(notes, form):
+    if form.origin != notes.origin:
+        raise brief.WrongOrigin
+    text = form.text()
+    slot = 'C:' + question.identity(text)
+    prior = notes.stored(slot)
+    if not prior or prior[0] != text:
+        notes.store(slot, text, {})
+    return intern(form.address)
+
+
+def command_code(notes, operation, values):
+    return keep(notes, CommandForm(notes.origin, operation, values))
+
+
 def command(reader, address):
+    if address.kind != 'C' or address[:2] != reader.origin:
+        raise brief.WrongOrigin
     key = hex_id(address.object_id)
     if saved := reader.notes.stored('C:' + key):
         text = saved[0]
@@ -205,33 +208,26 @@ def command(reader, address):
     if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
             or not isinstance(spec['type'], str) or encode([tag, spec]).decode() != text):
         raise InvalidRequest(*INVALID)
-    return CommandForm(reader, spec['type'], spec['values'], address=address)
+    return CommandForm(reader.origin, spec['type'], spec['values'])
 
 
-def read_fields(form, pairs, mode):
-    """Only the present reader's terminal decision may carry a confirmation."""
+def fill(form, pairs):
     fields = []
-    confirmation = None
     for pair in pairs:
         name, _, raw = pair.partition('=')
-        if name == '确认':
-            if mode != '!' or confirmation is not None or not raw or raw != form.definition.consent:
-                raise InvalidRequest(*INVALID)
-            confirmation = raw
-            continue
         if form.operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
             if raw[1:2] != {'告示': 'I', '引据': 'V', '公会': 'G', '空间': 'S'}[name]:
                 raise InvalidRequest(*INVALID)
             name = '对象'
         fields.append((name, raw))
-    return form.filled(fields), confirmation
+    return form.filled(fields)
 
 
 def preview(form, *, explore=False):
     cmd = form.definition
     roles = [dict(name=name, kind=kind, value=local(form.fixed[name]) if name in form.fixed else None)
              for name, (kind, _) in cmd.roles.items()]
-    result = dict(command_id=form.ref(), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
+    result = dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
     if explore and form.operation != 'arrange':
         result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
         if cmd.advance:
@@ -239,43 +235,9 @@ def preview(form, *, explore=False):
             result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
         else:
             result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
-        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.reader.origin, 'K', n)))
+        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.origin, 'K', n)))
                            for n in ESTABLISHES.get(form.operation, ())]
     return result
-
-
-def _member_request(form):
-    # No part of the submitted text is reparsed as command line syntax.
-    operation = form.operation
-    request = dict(action=operation, key=None)
-    for name, value in form.fixed.items():
-        kind, field = form.definition.roles[name]
-        value = int(value) if kind == 'number' else local(value)
-        if field == 'target':
-            field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
-        if field.endswith('_ids'):
-            value = [value]
-        elif field == 'role':
-            value = value.split(',')
-        elif field == 'pairs':
-            value = value.splitlines()
-        request[field] = value
-    if operation in ('poll-vote', 'space-vote'):
-        request.update(action='poll-vote', with_reason=False)
-        request['share_with_group' if operation == 'poll-vote' else 'share_with_space'] = True
-    elif operation in ('publish-article', 'revise'):
-        request.update(action='publish-article', share_with_guild=True)
-        if operation == 'revise':
-            origin = form.reader.origin
-            request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
-            request['relations'] = [dict(source_article_id=request.pop('original'), relation='revision')]
-    elif operation in ('write-draft', 'continue-draft'):
-        request.update(action='write-draft', share_with_future=True)
-    elif operation == 'publish-profile':
-        request['skills'] = [request['skills']]
-    elif operation == 'ask':
-        request.update(save_only=True, before=None)
-    return request
 
 
 def relation_info(reader, key):
@@ -354,7 +316,7 @@ def catalogue(reader, action, focus, selected):
             address = bound_address(reader, selected, 'C')
             operations = [command(reader, address).operation]
         for op in operations:
-            code = selected or text_refs.expand(CommandForm(reader, op, {}).ref())
+            code = selected or text_refs.expand(command_code(reader.notes, op, {}))
             for n in ESTABLISHES.get(op, ()):
                 yield {'命令': code, '关系': frame(Address(*reader.origin, 'K', n))}
         return
@@ -362,7 +324,7 @@ def catalogue(reader, action, focus, selected):
         for name, (kind, _) in cmd.roles.items():
             if focus and focus[2] not in kind:
                 continue
-            code = CommandForm(reader, op, {name: focus} if focus else {}).ref()
+            code = command_code(reader.notes, op, {name: focus} if focus else {})
             yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
 
 
@@ -380,7 +342,7 @@ def reviews(reader):
             def ref(kind, field):
                 return frame(Address(*reader.origin, kind, int(row[field], 16)))
             values = {'交付凭据': ref('E', 'delivery_id'), '资金承诺': ref('V', 'promise_id')}
-            code = CommandForm(reader, 'confirm-delivery', values).ref()
+            code = command_code(reader.notes, 'confirm-delivery', values)
             yield {'工作承诺': ref('V', 'subject_promise_id'), '资金承诺': values['资金承诺'],
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
         if not page.get('next_before'):

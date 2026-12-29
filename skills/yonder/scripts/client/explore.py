@@ -3,7 +3,7 @@ import json
 
 from . import answers, brief, question
 from .addresses import Address, AddressBook
-from .cli_forms import COMMANDS, EFFECTS, RELATIONS, CommandForm, bind, frame, intern, relation_info
+from .cli_forms import COMMANDS, EFFECTS, RELATIONS, bind, command_code, frame, intern, relation_info
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus
@@ -94,7 +94,7 @@ def nearby(reader, address, suffix):
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
-            path('发表声明', CommandForm(reader, 'relate', {'关系': frame(address)}).ref())
+            path('发表声明', command_code(reader.notes, 'relate', {'关系': frame(address)}))
     if suffix:
         backlinks()
         if kind == 'D':
@@ -133,7 +133,7 @@ def nearby(reader, address, suffix):
         cmd = COMMANDS[op]
         for name, (accepted, _) in cmd.roles.items():
             if kind in accepted:
-                path(cmd.title + ' · ' + name, CommandForm(reader, op, {name: frame(address)}).ref())
+                path(cmd.title + ' · ' + name, command_code(reader.notes, op, {name: frame(address)}))
     if not paths:
         result['help'] = '类型说明　yonder help ' + focus.whole
     return result

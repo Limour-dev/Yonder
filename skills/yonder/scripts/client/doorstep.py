@@ -536,7 +536,7 @@ def local_action(roll, data):
     return page(f'已安排 · {title} · {code(addr)}')
 
 
-def adopt(roll, form, expr):
+def adopt(roll, notes, form, expr):
     """Translate inert, typed correspondence. Punctuation comes only from the reader."""
     import subprocess
     from . import cli_forms
@@ -552,8 +552,8 @@ def adopt(roll, form, expr):
         if operation not in cli_forms.COMMANDS or effect not in ('便', '准备') or {'便', '准备'} & values.keys():
             raise StateConflict('无法核对安排的后果。')
         fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
-        nested = cli_forms.CommandForm(form.reader, operation, fixed)
-        values[effect] = nested.ref()
+        nested = cli_forms.CommandForm(form.origin, operation, fixed)
+        values[effect] = cli_forms.keep(notes, nested)
     # Keep the correspondent's data off argv. Only the adopting resident supplies
     # edits and punctuation; the home applies the very same rules as for a local C.
     args = [*cmd, 'open', '来信', *expr['pairs']]

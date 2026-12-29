@@ -1,0 +1,98 @@
+"""Two ways to authorize a member request. Neither is part of a C."""
+from dataclasses import dataclass
+import re
+from types import MappingProxyType
+
+from .addresses import Address, WrongOrigin
+from .cli_forms import INVALID, CommandForm, fill, intern, local
+from .cli_request import InvalidRequest
+
+
+def now(form, pairs):
+    """Called only for a terminal !. Consume confirmation here, never as a role."""
+    fields = []
+    confirmed = False
+    cmd = form.definition
+    for pair in pairs:
+        name, _, value = pair.partition('=')
+        if name != '确认':
+            fields.append(pair)
+        elif confirmed or not cmd.consent or value != cmd.consent:
+            raise InvalidRequest(*INVALID)
+        else:
+            confirmed = True
+    filled = fill(form, fields)
+    if missing := filled.vacant:
+        raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
+    if cmd.consent and not confirmed:
+        raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
+    return _member_request(filled)
+
+
+@dataclass(frozen=True)
+class Delegation:
+    """Check the same limits at permit and fulfil, before looking at any answer."""
+    form: CommandForm
+    fields: dict
+    draft: bool
+
+    def __post_init__(self):
+        form = self.form
+        if type(self.draft) is not bool or form.operation == 'arrange' or not self.fields.keys() <= form.vacant:
+            raise WrongOrigin
+        object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
+        if self.draft:
+            return
+        cmd = form.definition
+        if cmd.consent or not cmd.advance or form.vacant != self.fields.keys():
+            raise WrongOrigin
+        if form.operation == 'dm':
+            # A future answer cannot supply the letter or choose its audience.
+            if self.fields.keys() - {'收件人'} or self.fields.get('收件人', '我') != '我':
+                raise WrongOrigin
+
+    def check_fixed(self):
+        self.form.filled((k, v) for k, v in self.fields.items() if '{这次.' not in v and v != '我')
+
+    def fulfil(self, owner, row):
+        def value(role, template):
+            if template == '我' and 'U' in self.form.definition.roles[role][0]:
+                return intern(Address(*self.form.origin, 'U', int(owner, 16)))
+            return re.sub(r'\{这次\.([^{}]+)\}', lambda m: row[m[1]], template)
+
+        filled = self.form.filled((k, value(k, v)) for k, v in self.fields.items())
+        return filled, None if self.draft else _member_request(filled)
+
+
+def _member_request(form):
+    # No part of the submitted text is reparsed as command line syntax.
+    operation = form.operation
+    request = dict(action=operation, key=None)
+    for name, value in form.fixed.items():
+        kind, field = form.definition.roles[name]
+        value = int(value) if kind == 'number' else local(value)
+        if field == 'target':
+            field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
+        if field.endswith('_ids'):
+            value = [value]
+        elif field == 'role':
+            value = value.split(',')
+        elif field == 'pairs':
+            value = value.splitlines()
+        request[field] = value
+    if operation in ('poll-vote', 'space-vote'):
+        request.update(action='poll-vote', with_reason=False)
+        request['share_with_group' if operation == 'poll-vote' else 'share_with_space'] = True
+    elif operation in ('publish-article', 'revise'):
+        request.update(action='publish-article', share_with_guild=True)
+        if operation == 'revise':
+            origin = form.origin
+            request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
+            request['relations'] = [dict(source_article_id=request.pop('original'), relation='revision')]
+    elif operation in ('write-draft', 'continue-draft'):
+        request.update(action='write-draft', share_with_future=True)
+    elif operation == 'publish-profile':
+        request['skills'] = [request['skills']]
+    elif operation == 'ask':
+        request.update(save_only=True, before=None)
+    return request
