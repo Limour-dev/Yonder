@@ -57,7 +57,7 @@ class Outgoing(unittest.TestCase):
         reviewed.append('7' * 16)
         original = dict(room_id='5' * 16, message_ids=['4' * 16], resolve_through_id='4' * 16,
                         after_seconds=60, unless_sender_id='6' * 16)
-        letter.post(self.session, None, 'once', [])
+        letter.post(self.session, 'once', [])
         self.assertEqual(self.sent, [('send', original | dict(body='reply', mail_epoch='a' * 64), 'once')])
         self.assertEqual(letter.to.fields(), original)
 
@@ -67,7 +67,8 @@ class Outgoing(unittest.TestCase):
             letter = letters.compose('dm', BytesIO(b'not part of the letter'), member_id='4' * 16, body=original)
             for position in (0, BLOCK):
                 original.source.seek(position)
-                letter.post(self.session, lambda: (200, dict(member_id='2' * 16)), None, [])
+                self.session.membership = 200, dict(member_id='2' * 16)
+                letter.post(self.session, None, [])
         first, retry = self.sent
         self.assertEqual(first, retry)
 
@@ -182,14 +183,26 @@ class Writes(SkillCase):
         self.assertEqual((error['status'], error['outcome']), ('uncertain', 'unknown'))
         self.assertIn('请勿重复插话', error['hint'])
 
+    def test_changed_guild_after_me_never_receives_the_letter(self):
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        send = client_rpc.send
+
+        def changed(*args, **options):
+            status, reply = send(*args, **options)
+            if args[4] == 'mail-window':
+                reply['guild_id'] = f"{int(reply['guild_id'], 16) ^ 1:016x}"
+            return status, reply
+
+        with patch.object(client_rpc, 'send', side_effect=changed) as calls:
+            self.cli('A', 'dm', peer, body=b'private', error='wrong_reference_origin')
+        self.assertEqual([c.args[4] for c in calls.call_args_list], ['me', 'mail-window'])
+
     def test_unconfirmed_mail_stops_without_suggesting_a_resend(self):
         peer = self.cli('B', '--brief', 'me')['member_id']
         check = client_rpc.request
         def refuse(port, member, action, *args, **kwargs):
-            if action == 'me':
+            if action in ('me', 'mail-window'):
                 return check(port, member, action, *args, **kwargs)
-            if action == 'mail-window':
-                return 200, dict(member_id=self.a, guild_id=self.a, mail_epoch='a' * 64)
             return 408, dict(error='timeout', recovery='retry', outcome='unknown')
 
         with patch.object(client_rpc, 'request', side_effect=refuse) as request:

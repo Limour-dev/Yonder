@@ -10,6 +10,7 @@ from io import BytesIO
 from tempfile import TemporaryFile
 from typing import BinaryIO
 
+from .addresses import WrongOrigin
 from .brief import private_database
 from . import cli_pages, cli_request, text_refs
 from .cli_request import InvalidRequest
@@ -247,6 +248,9 @@ def submit(session, action, data, key, after_output, original=None):
         status, result = dispatch(path, send, member, action, payload, token, source)
     except InvalidRequest:
         clear(exclusive=True)
+        raise
+    except WrongOrigin:
+        # Report a changed guild as such, without discarding a possible retry.
         raise
     except (OSError, HTTPException, ValueError, EOFError) as err:
         status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))

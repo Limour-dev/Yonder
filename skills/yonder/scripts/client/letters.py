@@ -96,9 +96,9 @@ class Letter:
     literal: bool = False
     origin: tuple[int, int] | None = None
 
-    def post(self, session, membership, key, after_output):
+    def post(self, session, key, after_output):
         if isinstance(self.to, ToMember):
-            status, me = membership()
+            status, me = session.membership
             if status != 200:
                 return status, me
             if self.to.member_id in ('me', me['member_id']):

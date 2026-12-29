@@ -1,9 +1,9 @@
 """Typed observations and narrowly delegated commands for an adjacent Habitat."""
 
-from .client import cli_forms, client_rpc, decisions, guilds, question, question_exchange, text_refs
+from .client import cli_forms, decisions, question, question_exchange, text_refs
 from .client.__main__ import run
-from .client.addresses import Address, AddressBook, origin_of, WrongOrigin
-from .client.client_paths import private_scope
+from .client.addresses import Address, AddressBook, WrongOrigin
+from .client.visits import Visit
 from .client.common import digest, encode, hex_id
 
 
@@ -79,24 +79,14 @@ def respond(roll, request):
     ref = request['ref']
     address = AddressBook().lookup([ref])[ref]
     origin = address[:2]
-    paths, member, expected = roll.load(origin)
-    token = digest(encode([address.stable, expected, member.connection]).decode())
+    visit = Visit.registered(roll, origin)
+    token = digest(encode([address.stable, visit.owner, visit.member.connection]).decode())
     # A first observation can establish a pin. Fulfilment must bring the one from permit.
     pin = request.get('token')
     if (request['mode'] == 'fulfil' or pin is not None) and pin != token:
         raise WrongOrigin
-    status, route = client_rpc.connection(paths, member.connection)
-    if status != 200:
-        raise WrongOrigin
-
-    def send(identity, action, query, key):
-        status, reply = client_rpc.send(*route[:3], identity, action, query, key)
-        if status == 200 and origin_of(reply) != origin:
-            raise WrongOrigin
-        return status, reply
-
-    reader = cli_forms.Reader(paths.home, private_scope(member, route[3]), member, send, origin)
-    reader.owner = expected
+    reader = cli_forms.Reader(visit.paths.home, visit.scope, visit.member, visit.send, origin)
+    reader.owner = visit.owner
     if request['mode'] == 'share':
         if address.kind != 'G':
             raise WrongOrigin
@@ -121,9 +111,8 @@ def respond(roll, request):
         form = cli_forms.CommandForm(origin, 'arrange', values)
         question_exchange.enclosures(reader, sorted(form.enclosed_questions()))
         return dict(ref=cli_forms.keep(reader.notes, form))
-    if guilds.verified(send(member, 'me', {}, ''), expected) != origin:
-        raise WrongOrigin
+    visit.current_origin()
     result = snapshot(reader, address) if request['mode'] == 'sample' else delegated(roll, reader, address, request)
     if request['mode'] == 'sample':
-        result['me'] = cli_forms.intern(Address(*origin, 'U', int(expected, 16)))
+        result['me'] = cli_forms.intern(Address(*origin, 'U', int(visit.owner, 16)))
     return dict(result, token=token)

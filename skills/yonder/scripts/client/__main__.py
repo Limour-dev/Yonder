@@ -8,7 +8,7 @@ from functools import lru_cache, partial
 from http.client import HTTPException
 from pathlib import Path
 import sys
-from typing import BinaryIO, Callable, NamedTuple
+from typing import BinaryIO, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
@@ -20,6 +20,7 @@ from .secret_files import ResourceUnavailable, check_layout, invite_file, read_i
 from .identity import Member, b64
 from .sealed import local, verified_public
 from .transport import TransportError
+from .visits import Visit, Visits
 
 
 def build_parser(skill=False, parser_class=argparse.ArgumentParser):
@@ -104,16 +105,6 @@ class Output(NamedTuple):
     resources: ExitStack | None
 
 
-class Session(NamedTuple):
-    paths: MemberPaths
-    member: Member
-    scope: bytes
-    connection: tuple
-    send: Callable
-    expected: tuple | None
-    current_origin: Callable
-
-
 def run(data, *, view='json', after_output=None, text_output=None, resources=None):
     action = data['action']
     try:
@@ -139,11 +130,6 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
                         return reply
                 elif action == 'dm' and data['member_id'].startswith('⟬U'):
                     first_reply = partial(doorstep.first_reply, roll, temporary)
-            if expression := data.pop('expression', None):
-                result = prepare_expression(expression, data, roll)
-                if result is not None:
-                    expression['action'] = 'form'
-                    return 200, result
             # A result may need several reads. Don't release any of their marks or
             # continuations until the whole result is ready for presentation.
             pending = []
@@ -172,36 +158,18 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
         return 400, {'error': 'unknown_reference', 'hint': '请使用当前视图中的本机引用，或双写括号表示普通文字。'}
 
 
-def prepare_expression(expr, data, roll):
+def prepare_expression(expr, data, visits):
     base, suffix = text_refs.split_location(expr['ref'])
     address = brief.AddressBook().lookup([base])[base]
     origin = address[:2]
-    if roll.root:
-        try:
-            paths, member, expected = roll.load(origin)
-        except guilds.MissingMembership:
-            if expr['mode'] == '?' and not expr['pairs'] and not expr.get('place'):
-                return explore.distant(address, suffix)
-            raise
-    else:
-        paths = MemberPaths.select(data.get('home'), data.get('member_file'))
-        check_layout(paths.home, resident=False)
-        member, expected = paths.load(), None
-    if not member:
-        raise brief.WrongOrigin
-
-    def fetch(identity, action, args, key):
-        # Only an address received without a local definition needs the original.
-        status, connection = client_rpc.connection(paths, identity.connection,
-                                                  None if roll.root else data.get('port'),
-                                                  None if roll.root else data.get('url'))
-        if status != 200:
-            return status, connection
-        if guilds.verified(client_rpc.send(*connection[:3], identity, 'me', {}, ''), expected) != origin:
-            raise brief.WrongOrigin
-        return client_rpc.send(*connection[:3], identity, action, args, key)
-
-    reader = cli_questions.QuestionReader(paths.home, None, member, fetch, origin)
+    try:
+        visit = visits.at(origin)
+    except guilds.MissingMembership:
+        if expr['mode'] == '?' and not expr['pairs'] and not expr.get('place'):
+            return explore.distant(address, suffix)
+        raise
+    roll = visits.roll
+    reader = visit.reader(local=True)
     if address.kind == 'C':
         form = cli_forms.command(reader, address)
         if form.operation == 'arrange':
@@ -298,11 +266,16 @@ def execute(data, output, roll, first_reply):
         if roll.root:
             return 200, {'resident': str(roll.root), 'hint': 'list guilds shows local memberships; verify with me ⟬G1⟭'}
         return 200, paths.diagnose()
-    home, current = paths.home, paths.key
     if not roll.root:
         check_layout(paths.home, resident=False)
-    port, action, key = data.pop('port'), data.pop('action'), data.pop('key', '')
-    url = data.pop('url', None)
+    port, url = data.pop('port', None), data.pop('url', None)
+    visits = Visits(roll, paths, port, url)
+    if expression := data.pop('expression', None):
+        result = prepare_expression(expression, data, visits)
+        if result is not None:
+            expression['action'] = 'form'
+            return 200, result
+    action, key = data.pop('action'), data.pop('key', '')
     if action == 'memory-keygen' and 'secret' in data:
         return memory_client.generate(data['secret'])
     if roll.root and action in ('keygen', 'node-keygen', 'pin-node', 'open', 'recover'):
@@ -323,7 +296,6 @@ def execute(data, output, roll, first_reply):
         if not alias or (url is None and port is None):
             raise StateConflict('specify --url or --port and join --as NAME')
         paths = roll.paths(alias)
-        home, current = paths.home, paths.key
     pin = data.pop('_future_owner', None)
     outgoing = None
     if action in letters.AUDIENCES:
@@ -345,18 +317,20 @@ def execute(data, output, roll, first_reply):
         destination = target.origin
         literal = expand_fields(action, data, target)
         required_origin = target.origin
-    expected = None
-    routed_read = roll.root and action == 'read'
-    if routed_read:
-        member = None  # Each slot selects and verifies its own identity below.
-    elif destination and roll.root:
-        paths, member, expected = roll.load(destination, owner=pin)
-        home, current = paths.home, paths.key
-        port = url = None  # A mapped key carries its own endpoint and pin.
-    else:
-        if roll.root and not joining:
-            raise brief.WrongOrigin
+    if action == 'read':
+        # Each original names its own guild. There is no batch owner to fall back to.
+        if not roll.root and not visits.single:
+            raise ValueError('missing member.key')
+        return cli_objects.run(visits, None, action, data, view, after_output, sys.stdin.buffer)
+    offline = Member.load(data['file']) if action == 'recover' else None
+    if joining or offline:
         member = paths.load()
+        session = Visit(paths, offline or member, required_origin, port=port, url=url)
+    else:
+        session = visits.destination(destination, required_origin, pin)
+        member = session.member
+    paths = session.paths
+    home, current = paths.home, paths.key
     if action == 'guilds' and not member:
         return guilds.listing([])
     if required_origin and not member:
@@ -368,65 +342,26 @@ def execute(data, output, roll, first_reply):
         member.connection['node_public_key'] = b64(public.public_bytes_raw())
         cli_credentials.update_file(member, current)
         return 200, {'fingerprint': data['fingerprint']}
-    config = member.connection if member else {}
-    offline = Member.load(data['file']) if action == 'recover' else None
-    if offline:
-        config = offline.connection
-    status, resolved = client_rpc.connection(paths, config, port, url)
+    status, resolved = session.resolution
     if status != 200:
         return status, resolved
     port, origin, public, endpoint = resolved
+    send, scope = session.send, session.scope
     page = None
-
-    def send(identity, action, data, key, **options):
-        if action == 'parcel':
-            return relay_client.parcels(identity, resolved[:3], current_origin(), data | dict(operation='inspect'))
-        if action == 'lobby' and (business or compact):
-            data.setdefault('issue_limit', 3 if business else 0)
-            if compact:
-                data.setdefault('chat_limit', 0)
-        if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
-            if refs := letters.attachments(data, options.get('source')):
-                reader = cli_questions.QuestionReader(home, scope, identity, send, current_origin())
-                data = letters.attach(action, data, refs, reader, foreign_reader)
-        status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
-        if status == 200 and action == 'message' and result.get('memory_id'):
-            return memory_client.open_letter(home, result, data.get('paragraph'))
-        return status, result
-
-    @lru_cache(maxsize=1)
-    def membership():
-        return send(member, 'me', {}, '')
-
-    def current_origin():
-        # A matching URL is not sufficient: the server behind it may have changed.
-        return guilds.verified(membership(), expected)
-
-    def foreign_reader(address):
-        if not roll.root:
-            return None
-        route = slot_resolver(roll, member, current_origin)
-        try:
-            return cli_questions.QuestionReader(*route({'object_id': address.stable}), address[:2])
-        except guilds.MissingMembership:
-            return None  # Foreign permanent addresses travel without membership.
-
     if action == 'guilds':
-        return guilds.listing([current_origin()])
-    if member or routed_read:
-        scope = private_scope(member, endpoint) if member else None
-        if required_origin and required_origin != current_origin():
-            raise brief.WrongOrigin
+        return guilds.listing([session.current_origin()])
+    if member:
+        if required_origin:
+            session.current_origin()
         cli_writes.revision(home, scope, action, data)
         if action == 'memory-keygen':
             if not required_origin:
                 raise brief.WrongOrigin
             return memory_client.generate(home / 'memory.key')
-        if action in ('read', 'batch'):
-            slots = slot_resolver(roll, member, current_origin, local=(home, scope, send))
-            return cli_objects.run(home, scope, slots, member, send, action, data, view, after_output, sys.stdin.buffer)
+        if action == 'batch':
+            return cli_objects.run(visits, session, action, data, view, after_output, sys.stdin.buffer)
         if action == 'messages' and (data.get('own_letters') or 'member_id' in data):
-            status, me = membership()
+            status, me = session.membership
             if status != 200:
                 return status, me
             if data.pop('own_letters', False):
@@ -443,7 +378,7 @@ def execute(data, output, roll, first_reply):
         if not member:
             raise ValueError('missing member.key')
         if business:
-            return relay_client.parcels(member, resolved[:3], current_origin(), data)
+            return relay_client.parcels(member, resolved[:3], session.current_origin(), data)
         return relay_client.run(member, port, origin, public, data)
 
     if action == 'me':
@@ -495,15 +430,15 @@ def execute(data, output, roll, first_reply):
         return reply
 
     if action == 'name':
-        reader = cli_questions.QuestionReader(home, scope, member, send, current_origin())
+        reader = session.reader()
         return finish(reader.name(subject, data['labels']))
     if action in ('ask', 'show'):
         cli_pages.prepare(action, data, view, page)
-        reader = cli_questions.QuestionReader(home, scope, member, send, current_origin())
+        reader = session.reader()
         reply = reader.ask(data) if action == 'ask' else reader.show(data)
         return finish(reply)
     if action == 'me' and required_origin:
-        return finish(membership())
+        return finish(session.membership)
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
     if action == 'wake':
@@ -532,7 +467,7 @@ def execute(data, output, roll, first_reply):
             raise StateConflict('wrong address for existing member')
         roll.reserve(alias, endpoint)
         # A lost join reply must not require a new invitation.
-        status, result = membership()
+        status, result = session.membership
         if status == 200:
             roll.record(alias, (status, result))
             if action == 'join':
@@ -574,16 +509,21 @@ def execute(data, output, roll, first_reply):
         member = cli_credentials.register(paths, member, settings, lock)
         scope = private_scope(member, endpoint)
         key = 'join'
-        if after_join is not None or alias:
-            status, result = send(member, action, data, key)
-            if status != 200:
-                return status, result
-            if alias:
-                roll.record(alias, (status, result))
-            if after_join is None:
-                return finish((status, result))
-            action = 'lobby'
-            return finish(send(member, action, after_join, ''))
+        status, result = send(member, action, data, key)
+        if status != 200:
+            return status, result
+        if alias:
+            roll.record(alias, (status, result))
+        if after_join is None:
+            return finish((status, result))
+        action, data = 'lobby', after_join
+    if action == 'lobby':
+        if business or compact:
+            data.setdefault('issue_limit', 3 if business else 0)
+            if compact:
+                data.setdefault('chat_limit', 0)
+        if member:
+            return finish(send(member, action, data, ''))
     if action == 'rotate' and member:
         return finish(cli_credentials.rotate(current, member, data['credential_id'], send))
     if action == 'invite':
@@ -592,14 +532,13 @@ def execute(data, output, roll, first_reply):
         letter, contact, title = data.pop('letter'), data.pop('contact'), data.pop('title')
         if letter or contact or title or business:
             from . import doorstep
-            return finish(doorstep.issue(data.pop('file'), membership(), member, send, contact, title))
+            return finish(doorstep.issue(data.pop('file'), session.membership, member, send, contact, title))
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
-    session = Session(paths, member, scope, resolved, send, required_origin, current_origin)
     if outgoing:
-        return finish(outgoing.post(session, membership, key, after_output))
+        return finish(outgoing.post(session, key, after_output))
     if action in ('message', 'space-message'):
         status, result = send(member, action, data, '')
         if status != 200:
@@ -682,64 +621,6 @@ def perform(action, data, key, literal, session, output, page):
     if action == 'find':
         return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
-
-
-def slot_resolver(roll, member, current_origin, *, local=None):
-    """Each read can choose a verified identity; writes stay with the batch owner."""
-    @lru_cache(maxsize=None)
-    def read_route(pair):
-        other, who, owner = roll.load(pair)
-        code, connection = client_rpc.connection(other, who.connection)
-        if code != 200:
-            raise brief.WrongOrigin
-        port, site, pin, url_key = connection
-
-        def fetch(identity, command, query, key):
-            if command == 'parcel':
-                return relay_client.parcels(identity, connection[:3], pair, query | dict(operation='inspect'))
-            code, reply = client_rpc.send(port, site, pin, identity, command, query, key)
-            if code == 200 and brief.origin_of(reply) != pair:
-                raise brief.WrongOrigin
-            if code == 200 and command == 'message' and reply.get('memory_id'):
-                return memory_client.open_letter(other.home, reply, query.get('paragraph'))
-            return code, reply
-
-        @lru_cache(maxsize=1)
-        def verify():
-            if guilds.verified(fetch(who, 'me', {}, ''), owner) != pair:
-                raise brief.WrongOrigin
-
-        def checked(identity, command, query, key):
-            verify()
-            return fetch(identity, command, query, key)
-
-        return (other.home, private_scope(who, url_key), who, checked), verify
-
-    def expand(args, name=None):
-        slot = brief.Target()
-        # Only form readers can answer locally (e.g. the installed command directory).
-        form = local and name is None and args.get('object_id', '').startswith(('Q:', 'K:', 'C:'))
-        slot.expand(args, name)
-        if name is None and slot.origin and roll.root:
-            route, verify = read_route(slot.origin)
-            if not form:
-                verify()
-            return route
-        if not member:
-            raise brief.WrongOrigin
-        if form and slot.origin:
-            # A local catalogue has no remote reader. Check the origin before
-            # the first actual request, just as for a resident with a roll.
-            home, scope, send = local
-
-            def checked(*args):
-                slot.check(current_origin)
-                return send(*args)
-
-            return home, scope, member, checked
-        slot.check(current_origin)
-
-    return expand
 
 
 def main(scene=None, parser_class=argparse.ArgumentParser, *, binding=None):

@@ -13,6 +13,7 @@ from .common import digest, encode, hex_id, parse_invite, unique_fields, valid_i
 from .guilds import doorstep_name
 from .identity import Member
 from .secret_files import StateConflict, check_directory, invite_code, read_input
+from .visits import Visit
 
 
 def connection_settings(settings):
@@ -418,22 +419,12 @@ def resolve(roll, request):
     else:
         ref = request['ref']
         addr = AddressBook().lookup([ref])[ref]
-    paths, member, expected = roll.load(addr[:2])
-    binding = digest(encode(member.connection).decode())
+    visit = Visit.registered(roll, addr[:2])
+    expected = visit.owner
+    binding = digest(encode(visit.member.connection).decode())
     if receiving and (expected != hex_id(addr.object_id) or binding != request['binding']):
         raise WrongOrigin
-    status, route = client_rpc.connection(paths, member.connection)
-    if status != 200:
-        raise WrongOrigin
-
-    def fetch(action, fields):
-        status, result = client_rpc.send(*route[:3], member, action, fields, '')
-        if status != 200 or origin_of(result) != addr[:2]:
-            raise WrongOrigin
-        return result
-
-    if fetch('me', {})['member_id'] != expected:
-        raise WrongOrigin
+    visit.current_origin()
     own = Address(*addr[:2], 'U', int(expected, 16))
     if receiving:
         sender = Address.parse(request['sender'])
@@ -459,7 +450,9 @@ def resolve(roll, request):
     if request.get('token', token) != token:
         raise WrongOrigin
     while True:
-        batch = fetch('messages', fields)
+        status, batch = visit.send(visit.member, 'messages', fields, '')
+        if status != 200:
+            raise WrongOrigin
         for item in batch['items']:
             if item['sender'] == expected:
                 continue

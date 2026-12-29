@@ -5,7 +5,7 @@ import secrets
 
 from . import brief, cli_forms, cli_pages, cli_questions, cli_writes, desk, guilds, text_refs
 from .cli_request import InvalidRequest
-from .common import encode, unique_fields, valid_id
+from .common import encode, hex_id, unique_fields, valid_id
 from .secret_files import read_input
 
 
@@ -178,14 +178,14 @@ def on_list(member, send, action, field, target):
         query['before'] = page['next_before']
 
 
-def original(home, scope, expand, member, send, ref, after_output, *, resume=False, view='json', all_pages=False, limit=None):
+def original(visits, ref, after_output, *, resume=False, view='json', all_pages=False, limit=None):
     ref, suffix = text_refs.split_location(ref)
     if not (ref.startswith('⟬') or brief.STABLE.fullmatch(ref)):
         return 400, dict(error='ambiguous_reference', hint='use a local reference such as ⟬D5⟭ or a stable ref from resolve')
     stable = brief.resolve([ref])['refs'][0] if ref.startswith('⟬') else ref
-    args = {'object_id': stable}
+    address = brief.Address.parse(stable)
     try:
-        route = expand(args)
+        session = visits.at(address[:2])
     except guilds.MissingMembership:
         hint = '本机没有原件所属公会的身份。'
         if ref.startswith('⟬') and stable[0] in text_refs.CROSS_GUILD:
@@ -193,11 +193,10 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
             hint += (f'仍可在信的正文里提及 {code}，传递的是原件地址，不是阅读权限。'
                      f'要在别处找提及，用 yonder mentions {code} --in ⟬G1⟭，换成愿意向其透露地址的公会。')
         return 400, dict(error='wrong_reference_origin', hint=hint)
-    if route:
-        home, scope, member, send = route
-    kind, target = stable[0], args['object_id']
+    home, scope = session.paths.home, session.scope
+    member, send = session.member, session.send
+    kind, target = address.kind, hex_id(address.object_id)
     if kind in 'KQC':
-        address = brief.Address.parse(stable)
         reader = cli_forms.Reader(home, scope, member, send, address[:2])
         if kind == 'C':
             form = cli_forms.command(reader, address)
@@ -212,6 +211,7 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if status == 200:
             observe(home, scope, result['search_action'], result, after_output, view)
         return status, result | {'ref': stable + suffix}
+    session.current_origin()  # Check before consulting private receipt and paging state.
     action, field = READERS[kind]
     data = {field: target} if field else {}
     select = desk.selection(data, suffix) if suffix else None
@@ -277,15 +277,17 @@ class Batch:
         with brief.private_database(self.path) as db:
             db.execute('DELETE FROM batches WHERE intent=? AND token=?', (self.intent, self.token))
 
-    def write(self, slot, item, expand, member, send):
+    def write(self, slot, item, owner):
         if slot in self.done:
             return 200, self.done[slot] | {'skipped': True}
         data = item.copy()
         action = data.pop('action')
-        expand(data, action)
+        target = brief.Target()
+        target.expand(data, action)
+        target.check(owner.current_origin)  # No read in the batch can redirect a write.
         if action == 'publish-article':
             data['share_with_guild'] = True
-        status, result = cli_writes.dispatch(self.path, send, member, action, data, f'batch:{self.token}:{slot}')
+        status, result = cli_writes.dispatch(self.path, owner.send, owner.member, action, data, f'batch:{self.token}:{slot}')
         result.pop('retry', None)
         if status != 200:
             return status, result
@@ -302,7 +304,7 @@ class Batch:
         return status, result
 
 
-def run(home, scope, expand, member, send, action, data, view, after_output, stdin):
+def run(visits, owner, action, data, view, after_output, stdin):
     items = ([dict(action='read', ref=value) for value in data['refs']] if action == 'read'
              else parse(read_input(stdin)))
     resume = data.get('continue_page', False)
@@ -311,7 +313,7 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
         return 400, dict(error='no_next_page', hint='请一次只续读一个对象。')
     if all_pages and not items[0]['ref'].startswith(('⟬Q', 'Q:', '⟬K', 'K:')):
         return 400, dict(error='invalid_reference', hint='请用问题或角色短码加 --all 查看全部结果。')
-    status, result = execute(home, scope, expand, member, send, items, after_output, view=view, resume=resume,
+    status, result = execute(visits, owner, items, after_output, view=view, resume=resume,
                              all_pages=all_pages, limit=data.get('question_limit'))
     if view in ('scene', 'brief') and status in (200, 207):
         for entry in result['items']:
@@ -335,7 +337,7 @@ def run(home, scope, expand, member, send, action, data, view, after_output, std
     return status, result
 
 
-def execute(home, scope, expand, member, send, items, after_output, *, view='json', resume=False, all_pages=False, limit=None):
+def execute(visits, owner, items, after_output, *, view='json', resume=False, all_pages=False, limit=None):
     if not items:
         return 400, dict(error='invalid_batch', hint='expected a nonempty list')
     # Bind the retry intent to world identities, never to mutable presentation text.
@@ -345,17 +347,17 @@ def execute(home, scope, expand, member, send, items, after_output, *, view='jso
     batch = None
     if any(item['action'] != 'read' for item in items):
         try:
-            batch = Batch(home / 'writes.sqlite3', scope, items)
+            batch = Batch(owner.paths.home / 'writes.sqlite3', owner.scope, items)
         except (OSError, ValueError):
             return 1, cli_writes.CACHE_ERROR.copy()
     rows = []
     for i, item in enumerate(items):
         try:
             if item['action'] == 'read':
-                status, result = original(home, scope, expand, member, send, item['ref'], after_output,
+                status, result = original(visits, item['ref'], after_output,
                                           resume=resume, view=view, all_pages=all_pages, limit=limit)
             else:
-                status, result = batch.write(str(i), item, expand, member, send)
+                status, result = batch.write(str(i), item, owner)
         except cli_pages.NoNextPage:
             raise
         except brief.UnknownReference:

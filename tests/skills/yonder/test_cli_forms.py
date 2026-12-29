@@ -78,7 +78,7 @@ class CommandForms(unittest.TestCase):
         roll = Mock()
         roll.load.return_value = None, self.reader.member, self.reader.owner
         form = cli_forms.CommandForm(self.reader.origin, 'dm', {})
-        with patch.object(future.client_rpc, 'connection') as connect:
+        with patch('skills.yonder.scripts.client.client_rpc.connection') as connect:
             with self.assertRaises(WrongOrigin):
                 future.respond(roll, dict(mode='fulfil', ref=cli_forms.intern(form.address)))
             connect.assert_not_called()

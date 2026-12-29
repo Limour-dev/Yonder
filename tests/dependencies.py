@@ -16,7 +16,7 @@ GROUPS = {
     'transport': 'transport client_rpc',
     'presentation': 'cli_output brief addresses text_refs connections cli_request',
     'commands': 'desk guilds letters explore cli_refs cli_tasks question notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social cli_writes cli_objects cli_credentials memory_client',
-    'client': '__main__ doorstep wait_client relay_client turns',
+    'client': '__main__ visits doorstep wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
     'membership': 'members names moderation',

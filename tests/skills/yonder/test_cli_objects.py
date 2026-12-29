@@ -232,6 +232,20 @@ class Objects(SkillCase):
                     self.assertIn(code, halls)
                     self.assertIn(code, skill(code))
                 self.assertIn(second['member_id'], skill('me', second_code))
+                # A visit elsewhere in the middle of a batch cannot take over its pen.
+                batch = [dict(action='read', ref=local), dict(action='read', ref=second_code),
+                         dict(action='gift', member_id=peer, amount_g=1),
+                         dict(action='publish', object='article', title='Home', body='at home')]
+                with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', wraps=client_rpc.send) as calls:
+                    stdin.buffer.read.side_effect = [json.dumps(batch).encode(), b'']
+                    status, result = run(dict(resident=folder.parent, action='batch', guild_id=first_code, port=int(other_port)))
+                self.assertEqual(status, 207, result)
+                self.assertEqual([row['status'] for row in result['items']], [200, 200, 400, 200])
+                self.assertEqual(result['items'][2]['result']['error'], 'wrong_reference_origin')
+                requests = [(c.args[0], c.args[4]) for c in calls.call_args_list]
+                self.assertEqual(requests, [(int(self.port), 'me'), (int(self.port), 'issue'),
+                                            (int(other_port), 'me'), (int(other_port), 'lobby'),
+                                            (int(self.port), 'publish-article')])
                 # Leave the arrival guild through the question, then reply on the original thread.
                 envelope = skill('desk', second_code)
                 mid = re.search(r'⟬M\d+⟭', envelope)[0]

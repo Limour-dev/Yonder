@@ -7,7 +7,7 @@ from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from skills.yonder.scripts.client import addresses as a
 from skills.yonder.scripts.client import brief, cli_objects
@@ -68,7 +68,10 @@ class Addresses(unittest.TestCase):
             return 200, {}
 
         def read(scope, field):
-            return cli_objects.original(home, scope, brief.Target().expand, None, fetch, refs[field], [])[0]
+            visits = Mock()
+            visit = visits.at.return_value
+            visit.paths.home, visit.scope, visit.send = home, scope, fetch
+            return cli_objects.original(visits, refs[field], [])[0]
 
         self.assertEqual(read(b'bob', 'budget_id'), 400)
         self.assertEqual(read(b'bob', 'offer_id'), 400)
