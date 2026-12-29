@@ -1,4 +1,6 @@
-"""Personal paths: a name for asking an existing question from one particular role."""
+"""Personal paths are named openings in existing questions, not copies of them."""
+from itertools import combinations, product
+
 from . import question, relation, text_refs
 from .addresses import Address, AddressBook, WrongType
 from .cli_request import InvalidRequest
@@ -67,13 +69,43 @@ def paths(notes, kind, value):
     for key, role, target, title in notes.pins(kind):
         if relation.compatible(kind, target):
             form = Address.parse(key)
-            result = apply(notes, form, role, target, value)
+            result = apply(notes, form, {role: value})
             yield dict(title=title, via=text_refs.local(form.frame(':' + role)),
                        using=text_refs.local(value), ref=text_refs.local(result.frame()))
 
 
-def apply(notes, form, role, target, value):
+def apply(notes, form, values):
     """A borrowed path and a personal one lead to exactly the same question."""
-    binding = dict(name=role, value=value)
-    query = relation.constrained('ask', dict(sql=question.application(form)), [binding], {role: target})
-    return notes.keep(query)
+    bindings = [dict(name=role, value=value) for role, value in values.items()]
+    return notes.keep(relation.constrained('ask', dict(sql=question.application(form)), bindings, values))
+
+
+def pairings(notes, form, fields, left, right):
+    """Each role is offered explicitly. Two inputs constrain one row of the very same Q."""
+    def matching(point):
+        return (role for role, kind in fields.items() if relation.compatible(kind, point.kind))
+
+    if left.ref == right.ref:
+        pairs = combinations(matching(left), 2)
+    else:
+        pairs = product(matching(left), matching(right))
+    for a, b in pairs:
+        if a != b:
+            result = apply(notes, form, {a: left.ref, b: right.ref})
+            yield a, b, dict(via=[form.frame(':' + a), form.frame(':' + b)], ref=result.frame())
+
+
+def paired_paths(notes, left, right):
+    """Two bookmarks suffice. Neither looking them up nor fitting them opens the template."""
+    by_form = {}
+    kinds = ('*',) if '*' in (left.kind, right.kind) else dict.fromkeys((left.kind, right.kind))
+    for target in kinds:
+        for key, role, kind, title in notes.pins(target):
+            by_form.setdefault(key, {})[role] = (kind, title)
+    for key, entries in by_form.items():
+        fields = {name: kind for name, (kind, _) in entries.items()}
+        for a, b, pair in pairings(notes, Address.parse(key), fields, left, right):
+            yield dict(title=entries[a][1] + ' · ' + entries[b][1],
+                       via=[text_refs.local(v) for v in pair['via']],
+                       using=[text_refs.local(left.ref), text_refs.local(right.ref)],
+                       ref=text_refs.local(pair['ref']))

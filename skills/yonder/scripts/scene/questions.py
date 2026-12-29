@@ -65,15 +65,22 @@ def answer(row, *, author=None):
         yield '    依此找到　' + '　'.join(others)
 
 
+def fitting(roles, values):
+    if isinstance(roles, str):
+        return f'{roles} ← {values}'
+    return '　'.join(f'{r} ← {v}' for r, v in zip(roles, values, strict=True))
+
+
 def methods(page):
     work = page['work']
     using = page.get('using')
-    yield work + '　文中问法 · ' + (f'试填 {using}，尚未查找' if using else '按首次出现排列，尚未核对')
+    inputs = '、'.join(using) if 'pairs' in page else using
+    yield work + '　文中问法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
     if not page['items']:
         yield '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。'
         return
     reasons = {'other_guild': '不同公会', 'unavailable': '无法核对原题', 'not_open': '不是可填的角色',
-               'type_mismatch': '类型不合'}
+               'type_mismatch': '类型不合', 'unpaired': '文中没有可搭配的另一角色'}
     for item in page['items']:
         label = item['via']
         if 'ref' in item:
@@ -82,10 +89,21 @@ def methods(page):
             label += ' · ' + reasons[item['reason']]
         yield f"  {label}　出处 {item['source']}"
         yield '    │ ' + inline(item['excerpt']) + ('… 节选' if item['clipped'] else '')
+    if 'pairs' in page:
+        for pair in page['pairs']:
+            yield f"  {fitting(pair['via'], using)} → {pair['ref']}"
+        if not page['pairs']:
+            yield '这里没有能同时填入两者的问法。也可以只带一件来试。'
+            return
+        example = page['pairs'][0]
+        a, b = example['via']
+        yield f"核对原题　yonder {a} '?'　　核对试填　yonder {example['ref']} '?'"
+        yield f'分别收藏　yonder pin {a} 称呼　　yonder pin {b} 称呼'
+        return
     example = next((i for i in page['items'] if 'ref' in i), page['items'][0])
     yield f"核对原题　yonder {example['via']} '?'"
     if not using:
-        yield f'试填　yonder list methods {work} --for 原件或答案列'
+        yield f'试填　yonder list methods {work} --for 原件或答案列 [另一件或另一列]'
     elif 'ref' in example:
         yield f"核对试填　yonder {example['ref']} '?'　　收藏问法　yonder pin {example['via']} 称呼"
 

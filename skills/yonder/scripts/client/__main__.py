@@ -68,7 +68,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('pins', help='list personal question paths in this guild').add_argument('guild_id')
     methods = commands.add_parser('methods', help='browse question roles cited in an original')
     methods.add_argument('work', metavar='⟬D5⟭|⟬F3⟭|⟬M3⟭')
-    methods.add_argument('--for', dest='focus', metavar='原件或答案列')
+    methods.add_argument('--for', dest='focus', nargs='+', action='extend', metavar='原件或答案列')
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')

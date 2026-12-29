@@ -59,7 +59,7 @@ def lines(action, r):
             yield r['column'] + ('　已取消收藏。原问题不变。' if r['removed'] else '　未收藏。')
         else:
             yield f"本机收藏　{inline(r['title'])} · {r['column']}"
-            yield f"在相合的原件或答案列旁加 '?'，就能从这里问起。取消用 yonder pin {r['column']} --off"
+            yield f"在相合的原件或答案列旁加 '?'。收藏同一题的两个角色后，也能并排放两件。取消用 yonder pin {r['column']} --off"
         return
     if action == 'methods':
         yield from questions.methods(r)
@@ -303,7 +303,7 @@ def form_text(result):
     commands = [p for p in paths if p['ref'].startswith('⟬C')]
     for p in paths:
         if not p['ref'].startswith('⟬C'):
-            via = f"我的问法 · {p['via']} ← {p['using']}　" if 'via' in p else ''
+            via = '我的问法 · ' + questions.fitting(p['via'], p['using']) + '　' if 'via' in p else ''
             rows.append(f"  {via}{inline(p['title'])}　{p['ref']}")
     if commands:
         rows.append('可先打开核对，不会实施')

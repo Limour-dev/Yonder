@@ -2,29 +2,39 @@
 from dataclasses import dataclass
 import re
 
-from . import question, relation, text_refs
+from . import pins, question, relation, text_refs
 from .addresses import Address, WrongOrigin
 from .api_generated import SQL_TABLES
 from .cli_request import InvalidRequest
 
 
 @dataclass(frozen=True)
-class Column:
+class Point:
+    """A literal address or a whole column, never a sampled row."""
     address: Address
-    role: str
+    suffix: str
     kind: str
-    remote: bool
-    scope: dict | None
+    remote: bool = True
+    scope: dict | None = None
 
     @property
     def ref(self):
-        return self.address.frame(':' + self.role)
+        return self.address.frame(self.suffix)
+
+    @property
+    def role(self):
+        return self.suffix[1:] if self.address.kind == 'Q' else ''
 
     def join(self, alias, field):
         return f' JOIN {self.address.frame()} {alias} ON {alias}.{self.role} = {field}'
 
 
-def column(reader, address, suffix):
+def starting_point(reader, original, *, implicit_column=False):
+    address, suffix = original.address, original.suffix
+    if address.kind not in 'KQ' or not (suffix or implicit_column):
+        if not pins.accepts(address.kind, suffix):
+            raise InvalidRequest('invalid_fields', '请选可提及的原件、文献段落或答案列。')
+        return Point(address, suffix, address.kind)
     if address.kind == 'K':
         address = reader.notes.keep(relation.known(reader.notes, address.object_id).search())
     reading = reader.inspect(address)
@@ -39,7 +49,7 @@ def column(reader, address, suffix):
         raise InvalidRequest(*question.INVALID)
     kind = fields[role]
     scope = relation.column_scope(kind, reading.filters)
-    return Column(address, role, kind, reading.can_project_remotely(), scope)
+    return Point(address, ':' + role, kind, reading.can_project_remotely(), scope)
 
 
 def common(columns, kind):
@@ -57,11 +67,11 @@ def common(columns, kind):
 
 def citations(notes, left, right):
     """The authors are roles of the enquiry, not part of its wording."""
-    if left.address == right.address:
-        # Two independent sets. Ordinary bindings to one Q deliberately share a row.
+    # Independent sets for citation trails. Borrowed questions instead keep same-row bindings.
+    if left.role and left.address == right.address:
         sql = f'SELECT t.{right.role} FROM {right.address.frame()} t'
         projection = notes.keep(question.describe('ask', dict(sql=sql)), columns={right.role: right.kind})
-        right = Column(projection, right.role, right.kind, right.remote, right.scope)
+        right = Point(projection, right.suffix, right.kind, right.remote, right.scope)
     for a, b, label in ((left, right, '左边的作品引用了右边哪一篇'), (right, left, '右边的作品引用了左边哪一篇')):
         yield label, citation('c.*', 'citations c', dict(SQL_TABLES['citations']),
                               (a, 'c.文献', '文献', '引用者'), (b, 'c.所引文献', '所引文献', '被引作者'))
@@ -92,26 +102,37 @@ def citation(outputs, tables, fields, *sides):
 def meet(reader, originals):
     if any(o.address[:2] != reader.origin for o in originals):
         raise WrongOrigin
-    columns = [column(reader, o.address, o.suffix) for o in originals]
+    points = [starting_point(reader, o, implicit_column=True) for o in originals]
+    columns = all(p.role for p in points)
+    if not columns and len(points) != 2:
+        raise InvalidRequest('invalid_question', '并排放两件原件或答案列；找多处的共同项请都用答案列。')
     paths = []
 
     def offer(title, query, fields=None):
         addr = reader.notes.keep(query, columns=fields)
         paths.append(dict(title=title, ref=text_refs.local(addr.frame())))
 
-    kinds = {c.kind for c in columns}
-    remote = all(c.remote for c in columns)
-    if all(relation.compatible(a, b) for a in kinds for b in kinds):
+    kinds = {p.kind for p in points}
+    remote = all(p.remote for p in points)
+    if columns and all(relation.compatible(a, b) for a in kinds for b in kinds):
         kind = next(iter(kinds - {'*'}), '*')
         label = {'U': '共同的人', 'D': '共同的文献'}.get(kind, '共同出现的值')
-        offer(label, common(columns, kind), {'共同': kind} if remote else None)
-    if len(columns) == 2:
-        a, b = columns
+        offer(label, common(points, kind), {'共同': kind} if remote else None)
+    if len(points) == 2:
+        a, b = points
+        if remote and kinds <= pins.INPUTS:
+            paths.extend(pins.paired_paths(reader.notes, a, b))
         if remote and not kinds & relation.SCALARS:
-            sql = (f'SELECT a.{a.role} AS 左项, c.左角色, c.关系, c.右角色, b.{b.role} AS 右项 FROM connections c'
-                   + a.join('a', 'c.左项') + b.join('b', 'c.右项'))
-            offer('同一条记录里，两边各是什么角色', question.describe('ask', dict(sql=sql)),
-                  dict(左项=a.kind, 左角色='text', 关系='K', 右角色='text', 右项=b.kind))
+            label = '同一条记录里，两边各是什么角色'
+            if columns:
+                sql = (f'SELECT a.{a.role} AS 左项, c.左角色, c.关系, c.右角色, b.{b.role} AS 右项 FROM connections c'
+                       + a.join('a', 'c.左项') + b.join('b', 'c.右项'))
+                offer(label, question.describe('ask', dict(sql=sql)),
+                      dict(左项=a.kind, 左角色='text', 关系='K', 右角色='text', 右项=b.kind))
+            else:
+                fields = dict(SQL_TABLES['connections'])
+                bindings = [dict(name='左项', value=a.ref), dict(name='右项', value=b.ref)]
+                offer(label, relation.constrained('ask', dict(sql='SELECT * FROM connections'), bindings, fields), fields)
             if kinds <= {'U', 'D'}:
                 for title, (query, fields) in citations(reader.notes, a, b):
                     offer(title, query, fields)
@@ -121,6 +142,7 @@ def meet(reader, originals):
                 args['scope'] = scope
             offer('按两边的角色挑一种关系', question.describe('bridges', args))
     if not paths:
-        raise InvalidRequest('invalid_question', '找共同项请用同类的列；找关系请并排放两列，留意所在的交谈或空间。')
+        raise InvalidRequest('invalid_question', '找共同项请用同类的列；找关系请并排放两件，留意所在的交谈或空间。')
     hint = '这些是问法，尚未查找。' + ('打开后按原条件向公会重新寻找。' if remote else '含本机条件，不能传出。')
-    return dict(subject='　'.join(text_refs.local(c.ref) for c in columns), title='沿着这些答案', help=hint, paths=paths)
+    subject = '　'.join(text_refs.local(p.ref) for p in points)
+    return dict(subject=subject, title='沿着这些答案' if columns else '从两处出发', help=hint, paths=paths)

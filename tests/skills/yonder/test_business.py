@@ -602,6 +602,104 @@ class Business(SkillCase):
         mail = read('list', 'mail', guild)['answer_roles'][0]
         self.view('list', 'methods', work, '--for', mail, failed=True)
 
+    def test_compare_two_observations_with_a_readers_own_or_borrowed_roles(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        def preview(*args):
+            return read(*args, mode=('?',))
+
+        def try_both(*args):
+            return read('list', 'methods', work, '--for', *args)
+
+        guild = self.guild_code
+        sql = ('SELECT a.文献 AS 上游, b.文献 AS 下游, a.所引文献 AS 旧记 '
+               'FROM citations a JOIN citations b ON a.所引文献 = b.所引文献')
+        left, right, seed_role = read('ask', '--in', guild, '--save-only', body=sql)['answer_roles']
+        q = left.split(':')[0] + '⟭'
+        other = read('list', 'articles', guild)['answer_roles'][0]
+        work = publish('怎样读旧记', f'先看{left}，再看{left}。\n\n另有{other}。\n\n与{right}有共同的出处吗？')
+        seed = publish('旧记', '春分')
+        north, south = publish('北岸', seed), publish('南岸', seed)
+        self.home = self.root / 'B'
+        self.view('name', q, '上游=北')
+        alias = q[:-1] + ':北⟭'
+        with patch('skills.yonder.scripts.client.cli_questions.Reading.collect', side_effect=AssertionError('no answers')):
+            page = try_both(north, south)
+            self.assertEqual(page['using'], [north, south])
+            self.assertEqual([i['via'] for i in page['items']], [alias, other, right])
+            self.assertEqual(page['items'][1]['reason'], 'unpaired')
+            self.assertEqual([p['via'] for p in page['pairs']], [[alias, right], [right, alias]])
+            self.assertNotIn(seed_role, str(page))
+            direct, reverse = (p['ref'] for p in page['pairs'])
+            self.assertNotEqual(direct, reverse)
+            self.assertEqual(direct, preview(q, '下游=' + south, '北=' + north)['question_id'])
+            self.assertEqual(try_both(south, north)['pairs'][1]['ref'], direct)
+            self.assertEqual(len(try_both(north, north)['pairs']), 1)
+            self.assertFalse(read('list', 'methods', page['items'][0]['source'], '--for', north, south)['pairs'])
+            self.assertIn(f'{alias} ← {north}　{right} ← {south} → {direct}',
+                          self.view('list', 'methods', work, '--for', north, south))
+        self.assertFalse(read('list', 'pins', guild)['items'])
+        self.assertEqual(read(direct[:-1] + ':旧记⟭')['items'][0]['value'], seed)
+        self.assertIn(north, self.view(direct, '--evidence'))
+        self.assertEqual(preview(direct, '上游=', '下游=')['question_id'], q)
+        self.view('pin', alias, '北岸')
+        self.view('pin', right, '南岸')
+        future = read('list', 'articles', guild, '--keyword', '明年')['answer_roles'][0]
+        mail = read('list', 'mail', guild)['answer_roles'][1]
+        self.view('list', 'methods', work, '--for', north, mail, failed=True)
+        self.view('list', 'methods', work, '--for', north, south, seed, failed=True)
+        for inputs in [(north, south), (north, future), (future, future), (north[:-1] + ':1⟭', south)]:
+            borrowed = try_both(*inputs)['pairs']
+            with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+                pinned = [p for p in preview(*inputs)['paths'] if 'via' in p]
+                self.assertEqual([p['ref'] for p in pinned], [p['ref'] for p in borrowed])
+                self.assertTrue(all(p['using'] == list(inputs) for p in pinned))
+                self.assertIn('我的问法', self.view(*inputs, '?'))
+        routes = {p['title']: p['ref'] for p in preview(north, future)['paths']}
+        shared = routes['两边的作品都引用过哪一篇']
+        borrowed = routes['北岸 · 南岸']
+        self.assertFalse(read(borrowed)['items'])
+        later = publish('明年', seed)
+        self.assertIn(later, self.view(borrowed))
+        self.assertIn(seed, self.view(shared))
+        # Taking both columns from one answer is different from crossing two independent sets.
+        another = publish('明年再看', seed)
+        same, = try_both(future, future)['pairs']
+        rows = read(same['ref'])['items']
+        self.assertCountEqual([[p['value'] for p in row['bindings'][:2]] for row in rows],
+                              [[later, later], [another, another]])
+        self.view('pin', right, '--off')
+        self.assertNotIn('我的问法', self.view(north, south, '?'))
+
+    def test_pair_roles_by_type_without_copying_a_private_method(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        books, writers = read('list', 'articles', guild)['answer_roles']
+        book = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北岸', body=b'north'))[0]
+        msg = read('send', peer, body=f'谁写的？{books}\n作者：{writers}')['message']
+        self.home = self.root / 'B'
+        own = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '南岸', body=b'south'))[0]
+        pair, = read('list', 'methods', msg, '--for', peer, own)['pairs']
+        self.assertEqual(pair['via'], [writers, books])
+        self.assertIn(own, self.view(pair['ref']))
+        routes = {p['title']: p['ref'] for p in read(peer, own, mode=('?',))['paths']}
+        self.assertIn('发表', self.view(routes['按两边的角色挑一种关系']))
+        self.assertIn(own, self.view(routes['同一条记录里，两边各是什么角色']))
+        wrong, = read('list', 'methods', msg, '--for', peer, book)['pairs']
+        self.assertFalse(read(wrong['ref'])['items'])
+        self.assertFalse(read('list', 'methods', msg, '--for', own, book)['pairs'])
+        self.home = self.root / 'A'
+        self.view('withdraw', msg)
+        self.home = self.root / 'B'
+        self.view(pair['ref'], failed=True)
+
     def test_methods_follow_the_original_letter_not_a_copy(self):
         def read(*args, body=''):
             return json.loads(self.view(*args, '--format', 'json', body=body.encode()))
