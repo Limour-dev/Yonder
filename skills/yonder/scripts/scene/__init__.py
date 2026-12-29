@@ -53,6 +53,22 @@ def lines(action, r):
     if action == 'link':
         yield ('游客可读，任何人可保存或转发。\n' + r['link'] if r['guest_readable'] else '仅公会成员可读，没有开放游客链接。')
         return
+    if action == 'pin':
+        if 'removed' in r:
+            yield r['column'] + ('　已取消收藏。原问题不变。' if r['removed'] else '　未收藏。')
+        else:
+            yield f"本机收藏　{inline(r['title'])} · {r['column']}"
+            yield f"在相合的原件或答案列旁加 '?'，就能从这里问起。取消用 yonder pin {r['column']} --off"
+        return
+    if action == 'pins':
+        yield r['guild_id'] + '　我收藏的问法 · 仅在本机'
+        for item in r['items']:
+            yield f"  {inline(item['title'])}　{item['column']} · {item['kind']}"
+        if r['items']:
+            yield f"核对原题　yonder {r['items'][0]['column']} '?'　　取消收藏　yonder pin {r['items'][0]['column']} --off"
+        else:
+            yield "还没有收藏。选一个问题，加 '?' 看能从哪个角色问起。"
+        return
     if action == 'name':
         yield '本机角色名称：' + ('，'.join(f"{v['name']} → {v['label']}" for v in r['vocabulary']) or '已恢复原名')
         return
@@ -281,7 +297,10 @@ def form_text(result):
         rows.append(form_text(result['enclosed']))
     paths = result.get('paths', ())
     commands = [p for p in paths if p['ref'].startswith('⟬C')]
-    rows.extend(f"  {p['title']}　{p['ref']}" for p in paths if not p['ref'].startswith('⟬C'))
+    for p in paths:
+        if not p['ref'].startswith('⟬C'):
+            via = f"我的问法 · {p['via']} ← {p['using']}　" if 'via' in p else ''
+            rows.append(f"  {via}{inline(p['title'])}　{p['ref']}")
     if commands:
         rows.append('可先打开核对，不会实施')
         rows.extend(f"  {p['title']}　{p['ref']}" for p in commands)

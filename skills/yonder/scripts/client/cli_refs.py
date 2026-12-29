@@ -1,7 +1,7 @@
 """Object arguments for the Skill and the plain CLI (whose raw IDs carry no type)."""
 import argparse
 
-from . import text_refs
+from . import question, text_refs
 from .addresses import Address, AddressBook, CODE, STABLE, WrongOrigin, WrongType, parse_location
 from .brief import kind_of
 from .cli_request import InvalidRequest
@@ -77,7 +77,7 @@ def relations(target, action, data):
             if place:
                 raise InvalidRequest('invalid_scope', '用整个问题继续找；问题沿用原来的范围。')
             del data['relation_id']
-            data['sql'] = 'SELECT * FROM ' + subject.frame()
+            data['sql'] = question.application(subject)
         else:
             raise WrongType
     data['bindings'] = []

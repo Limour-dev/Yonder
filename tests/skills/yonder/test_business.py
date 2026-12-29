@@ -554,6 +554,78 @@ class Business(SkillCase):
         rows = read(shared(works, works), '--all')['items']
         self.assertTrue(any([p['value'] for p in row['bindings'][:2]] == [first, later] for row in rows))
 
+    def test_collect_a_role_from_a_letter_then_ask_from_a_book_or_a_whole_column(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def paths(code):
+            return {p['title']: p for p in read(code, mode=('?',))['paths'] if 'via' in p}
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        sql = 'SELECT a.文献 AS 左篇, b.文献 AS 右篇, a.所引文献 AS 出处 FROM citations a JOIN citations b ON a.所引文献 = b.所引文献'
+        q = read('ask', '--in', guild, '--save-only', body=sql)['question_id']
+        message = read('send', peer, body=q)['message']
+        seed, paper = [re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=b'paper'))[0]
+                       for title in ('旧记', '闲谈')]
+        self.home = self.root / 'B'
+        self.assertIn(q, self.view(message))
+        left, source = q[:-1] + ':左篇⟭', q[:-1] + ':出处⟭'
+        self.assertIn('pin ' + left, self.view(q, '?'))
+        self.assertFalse(paths(seed))
+        self.view('pin', left, '还有谁引了同一本书')
+        self.view('pin', source, '哪两篇引了它')
+        docs, people = read('list', 'articles', guild, '--keyword', '上游')['answer_roles']
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertIn('我的问法', self.view(seed, '?'))
+            self.assertIn('哪两篇引了它', self.view('list', 'pins', guild))
+            self.assertFalse(paths(people))
+            self.assertFalse(paths(peer))
+            two = paths(seed)
+            self.assertEqual(two['哪两篇引了它']['via'], source)
+            matching = two['哪两篇引了它']['ref']
+            self.assertEqual(matching, read(q, '出处=' + seed, mode=('?',))['question_id'])
+            future = paths(docs)['还有谁引了同一本书']['ref']
+            self.assertEqual(future, read(q, '左篇=' + docs, mode=('?',))['question_id'])
+            self.assertNotEqual(future, paths(paper)['还有谁引了同一本书']['ref'])
+        self.assertEqual(read(future)['items'], [])
+        later = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '上游', body=seed.encode()))[0]
+        self.assertIn(later, self.view(future))
+        self.assertIn(later, self.view(matching, '--evidence'))
+        self.view('name', q, '左篇=First')
+        alias = q[:-1] + ':First⟭'
+        self.view('pin', alias, '共同出处')
+        self.assertEqual(paths(docs)['共同出处'], dict(title='共同出处', via=alias, using=docs, ref=future))
+        self.assertEqual(len(read('list', 'pins', guild)['items']), 2)
+        self.home = self.root / 'A'
+        self.assertFalse(paths(seed))
+        self.view('withdraw', message)
+        self.home = self.root / 'B'
+        self.view(q, '?', failed=True)
+        self.view(future, failed=True)
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertTrue(read('pin', alias, '--off')['removed'])
+            self.assertFalse(read('pin', left, '--off')['removed'])
+            self.assertEqual(list(paths(seed)), ['哪两篇引了它'])
+
+    def test_pin_an_open_role_but_not_a_hidden_or_local_condition(self):
+        guild = self.guild_code
+        article = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '上游', body=b'paper'))[0]
+        author = next(p['ref'] for p in json.loads(self.view(article, '--format', 'json', '?'))['paths']
+                      if p['title'] == '作者')
+        mail = json.loads(self.view('list', 'mail', guild, '--format', 'json'))['answer_roles'][0]
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            for ref in [author, author[:-1] + ':文献⟭', author[:-1] + ':不存在⟭', mail]:
+                self.view('pin', ref, '谁写了它', failed=True)
+            self.assertIn('还没有收藏', self.view('list', 'pins', guild))
+            blank = json.loads(self.view(author, '文献=', '--format', 'json', '?'))['question_id']
+            role = blank[:-1] + ':文献⟭'
+            self.view('pin', role, '谁写了它')
+            self.assertIn('谁写了它', self.view(article, '?'))
+            self.view('pin', role, '另一种', '--off', failed=True)
+            self.view('pin', role, '另一种\n标题', failed=True)
+            self.assertIn('谁写了它', self.view('list', 'pins', guild))
+
     def test_intersection_with_mail_stays_local_and_can_feed_another_question(self):
         def read(*args, mode=()):
             return json.loads(self.view(*args, '--format', 'json', *mode))

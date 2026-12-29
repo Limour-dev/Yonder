@@ -46,6 +46,20 @@ class Readings(unittest.TestCase):
         self.assertEqual(notes.stored(self.query.key), [self.query.text, dict(page_size=5)])
         self.reader.send.assert_not_called()
 
+    def test_pins_follow_one_identity_and_guild_not_the_directory(self):
+        notes = self.reader.notes
+        notes.pin(self.address, '作者', 'U', '读过同一本书的人')
+        notes.pin(self.address, '文献', 'D', '另有出处')
+        raw = notes.path.read_bytes()
+        self.assertNotIn('读过同一本书的人'.encode(), raw)
+        self.assertNotIn(self.address.stable.encode(), raw)
+        self.assertEqual(Notebook(self.reader.home, (1, 3), bytes(32)).pins(), [])
+        other = Notebook(self.reader.home, (1, 2), b'x' * 32)
+        self.assertEqual(other.pins(), [])
+        self.assertFalse(other.pin(self.address, '作者'))
+        self.assertEqual(notes.pins('U'), [[self.address.stable, '作者', 'U', '读过同一本书的人']])
+        self.assertIsNone(notes.stored(self.query.key))
+
     def test_observation_starts_at_the_head_and_leaves_the_reader_in_place(self):
         self.reader.notes.keep(self.query, page_size=1)
         self.reader.notes.keep(self.query)

@@ -1,12 +1,12 @@
 """Offer a few paths from this original. Opening a path is a separate decision."""
 
-from . import answers, brief, question
+from . import answers, brief, pins, question
 from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, column_scope, known
 from .addresses import Address, AddressBook
 from .cli_forms import ESTABLISHES, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
-from .connections import PARTICIPANTS, Focus, column_paths
+from .connections import Focus, column_paths
 
 
 def shortcuts(kind):
@@ -39,12 +39,15 @@ def command(form):
     return result
 
 
-def continue_from(reader, address, role, kind, filters, paths):
+def continue_from(reading, address, role, kind, paths):
     """Bind the definition, not a page of values. Even an empty answer has a type."""
-    if kind not in PARTICIPANTS | {'*', 'number', 'time', 'text'}:
+    if kind not in pins.INPUTS:
         return
     column = address.frame(':' + role)
-    scope = column_scope(kind, filters)
+    reader = reading.reader
+    if reading.can_project_remotely():
+        paths.extend(pins.paths(reader.notes, kind, column))
+    scope = column_scope(kind, reading.filters)
     for title, relation, name in column_paths(kind, BUILTINS.values(), scope):
         query = relation.along(name, column, scope)
         paths.append(dict(title=title, ref=intern(reader.notes.keep(query))))
@@ -88,9 +91,11 @@ def describe_question(reader, address, suffix, result):
         result['help'] = '可填 告示=告示短码，只找展示在那里的承诺。'
     if suffix and fields and suffix[1:] not in fields:
         raise InvalidRequest(*question.INVALID)
+    if fields:
+        result['paths'].extend(pins.suggestions(reading, fields, local['answer_roles'], suffix))
     if fields and (suffix or len(fields) == 1):
         role = suffix[1:] if suffix else next(iter(fields))
-        continue_from(reader, address, role, fields[role], args, result['paths'])
+        continue_from(reading, address, role, fields[role], result['paths'])
         result.setdefault('help', '想找交集或联系，把另一列短码也放在问号前。')
     elif len(fields) > 1:
         result['help'] = f"沿任一列接着问，例如 yonder {local['answer_roles'][0]} '?'。"
@@ -126,6 +131,8 @@ def nearby(reader, address, suffix):
         if focus.participates:
             offer('实际参与的关系', 'relations', focus=address.frame())
 
+    if focus.participates or kind == 'D' and suffix:
+        paths.extend(pins.paths(reader.notes, kind, address.frame(suffix)))
     if suffix:
         path('整件', focus.whole)
     if kind == 'M':
@@ -155,6 +162,7 @@ def nearby(reader, address, suffix):
         return result
 
     if kind == 'G':
+        path('我收藏的问法', f'yonder list pins {focus.whole}')
         for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
             path(relation.title, intern(relation.address(reader.origin)))
         for title, action in [('名册', 'people'), ('书架', 'search'), ('告示板', 'issues'), ('格式条款', 'clauses'),

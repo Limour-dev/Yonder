@@ -9,7 +9,7 @@ from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 from .notebook import Notebook
-from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, TABLES, Question, describe, frames, local_only
+from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, TABLES, Question, application, describe, frames, local_only
 
 
 class QuestionReader:
@@ -264,7 +264,7 @@ class Reading:
             # Undo ordinary role application, without leaving an empty wrapper behind.
             source = next(frames(args), None)
             if source and not source[1] and source[0][:2] == self.reader.origin:
-                if args == {'sql': 'SELECT * FROM ' + source[0].frame()}:
+                if args == {'sql': application(source[0])}:
                     return source[0]
         return self.reader.notes.keep(describe(self.action, args), columns=self.columns())
 

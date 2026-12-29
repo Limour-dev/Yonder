@@ -65,6 +65,37 @@ class Notebook:
             self.store('columns:' + key, encode(schema).decode(), {})
         return Address(*self.origin, 'Q', int(key, 16))
 
+    def _pin_index(self, *parts):
+        return hmac.digest(self.plan_key, encode(['pins', *self.origin, *parts]), 'sha256')
+
+    def pin(self, address, role, kind=None, title=None):
+        """One private entry per original role. No copy of a correspondent's definition."""
+        owner = self._pin_index()
+        slot = self._pin_index(address.stable, role)
+        with private_database(self.path) as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS pins(
+                owner BLOB, slot BLOB, bucket BLOB, payload BLOB NOT NULL, PRIMARY KEY(owner,slot))''')
+            if title is None:
+                return bool(db.execute('DELETE FROM pins WHERE owner=? AND slot=?', (owner, slot)).rowcount)
+            payload = self._seal(slot, [address.stable, role, kind, title])
+            db.execute('INSERT OR REPLACE INTO pins VALUES (?,?,?,?)', (owner, slot, self._pin_index(kind), payload))
+            return True
+
+    def pins(self, kind=None):
+        if not self.path.exists():
+            return []
+        with private_database(self.path) as db:
+            if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='pins'").fetchone():
+                return []
+            query, args = 'SELECT slot,payload FROM pins WHERE owner=?', [self._pin_index()]
+            if kind and kind != '*':
+                query += ' AND bucket IN (?,?)'
+                args.extend((self._pin_index(kind), self._pin_index('*')))
+            try:
+                return [self._open(slot, raw) for slot, raw in db.execute(query + ' ORDER BY rowid', args)]
+            except InvalidTag:
+                raise InvalidRequest(*PRIVATE) from None
+
     def cache(self, key, value=None):
         slot = hmac.digest(self.plan_key, encode(self.origin) + key, 'sha256')
         with private_database(self.path) as db:

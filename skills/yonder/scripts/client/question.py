@@ -76,6 +76,10 @@ def local_only(action, data):
             or any(frames(data, 'MFL')))
 
 
+def application(address):
+    return 'SELECT * FROM ' + address.frame()
+
+
 def describe(action, data, result=None):
     result = result or {}
     args = {k: v for k, v in data.items() if k not in OPTIONS | {'before', 'questions', 'continue_page'}}

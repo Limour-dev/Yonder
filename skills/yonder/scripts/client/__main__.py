@@ -61,13 +61,18 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     name = commands.add_parser('name', help='choose local role names for a relation or question')
     name.add_argument('object_id')
     name.add_argument('labels', nargs='*', metavar='角色=本地名称')
+    pin = commands.add_parser('pin', help='keep a question role beside compatible originals')
+    pin.add_argument('column', metavar='⟬Q8:作者⟭')
+    pin.add_argument('caption', nargs='?', metavar='称呼')
+    pin.add_argument('--off', action='store_true')
+    commands.add_parser('pins', help='list personal question paths in this guild').add_argument('guild_id')
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
-                 'ask', 'show', 'name', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
+                 'ask', 'show', 'name', 'pin', 'pins', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
                  'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
@@ -270,6 +275,9 @@ def execute(data, output, roll, first_reply):
         check_layout(paths.home, resident=False)
     port, url = data.pop('port', None), data.pop('url', None)
     visits = Visits(roll, paths, port, url)
+    if data['action'] in ('pin', 'pins'):
+        from . import pins
+        return 200, pins.manage(visits, data)
     if expression := data.pop('expression', None):
         result = prepare_expression(expression, data, visits)
         if result is not None:
