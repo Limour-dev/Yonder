@@ -4,6 +4,7 @@ import json
 import secrets
 
 from . import brief, cli_forms, cli_pages, cli_writes, desk, guilds, text_refs
+from .addresses import located
 from .cli_request import InvalidRequest
 from .encounter import Encounter, Output, ROLES, observe, provenance
 from .common import encode, hex_id, unique_fields, valid_id
@@ -98,7 +99,7 @@ def original(visits, ref, output, *, resume=False, all_pages=False, limit=None):
     except guilds.MissingMembership:
         hint = '本机没有原件所属公会的身份。'
         if ref.startswith('⟬') and stable[0] in text_refs.CROSS_GUILD:
-            code = f'{ref[:-1]}{suffix}⟭'
+            code = located(ref, suffix[1:])
             hint += (f'仍可在信的正文里提及 {code}，传递的是原件地址，不是阅读权限。'
                      f'要在别处找提及，用 yonder mentions {code} --in ⟬G1⟭，换成愿意向其透露地址的公会。')
         return 400, dict(error='wrong_reference_origin', hint=hint)

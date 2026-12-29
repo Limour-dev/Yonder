@@ -4,7 +4,8 @@ import re
 from types import MappingProxyType
 
 from .addresses import Address, WrongOrigin
-from .cli_forms import INVALID, CommandForm, fill, intern, local
+from .cli_forms import INVALID, CommandForm, fill, intern
+from .text_refs import local
 from .cli_request import InvalidRequest
 
 

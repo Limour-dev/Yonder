@@ -9,8 +9,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
+from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import addresses as a
-from skills.yonder.scripts.client import brief, cli_objects, encounter
+from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, encounter, text_refs
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.client_paths import MemberPaths
 
@@ -28,6 +29,72 @@ class Addresses(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, HOME=home))
         self.path = a.address_directory() / a.BOOK
         self.book = a.AddressBook()
+
+    def test_one_paper_from_receipt_shelf_letter_and_answer(self):
+        paper = a.Address(1, 2, 'D', 4)
+        other = paper._replace(guild=5)
+        refs = brief.References(paper[:2])
+        key = '0000000000000004'
+        receipt = refs.render('publish-article', dict(article_id=key, event_id=key))
+        code = receipt['article_id']
+        self.assertNotEqual(code, receipt['event_id'])
+        row = dict(article_id=key, seq=9, title='湖', author='0000000000000003')
+        raw = dict(items=[row], guild_id='0000000000000002')
+        shelf = refs.render('search', raw, business=True)
+        self.assertIn(code, scene.render('search', shelf))
+        self.assertEqual(cli_output.structured('search', 200, shelf)['items'][0]['article_id'], code)
+        self.assertNotIn('seq', shelf['items'][0])
+        self.assertEqual(row['seq'], 9)
+        self.assertEqual(raw['guild_id'], '0000000000000002')
+        value = answers.AnswerPage(paper[:2], 'search', {}, raw).value(row, '文献')
+        self.assertEqual(value, paper.frame())
+        body = value + ' ' + paper.frame(':3') + ' ' + other.frame()
+        letter = refs.render('message', dict(body=body))
+        whole, passage, distant = letter['body'].split()
+        self.assertEqual((whole, passage), (code, code[:-1] + ':3⟭'))
+        self.assertNotEqual(distant, code)
+        self.assertEqual(text_refs.expand(letter['body']), body)
+
+    def test_only_the_record_can_identify_an_edition_or_a_person(self):
+        key = '0000000000000003'
+        refs = brief.References((1, 2))
+        rows = [dict(issue_id=key, revision_id=key), dict(clause_id=key, revision_id=key),
+                dict(article_id=key, revision_id=key)]
+        notice, clause, paper = refs.shorten(dict(items=rows))['items']
+        self.assertEqual(notice['revision_id'], clause['revision_id'])
+        self.assertTrue(notice['revision_id'].startswith('⟬E'))
+        self.assertEqual(paper['revision_id'], paper['article_id'])
+        self.assertTrue(paper['revision_id'].startswith('⟬D'))
+        name = '0000000000000007'
+        result = refs.shorten(dict(sender=key, name=name, unknown_member_id=key, fields=[dict(name=key)]))
+        self.assertEqual((result['name'], result['unknown_member_id'], result['fields'][0]['name']), (name, key, key))
+        self.assertEqual(refs.shorten(dict(sender=key, name=key))['name'], result['sender'])
+
+    def test_only_the_open_question_names_its_columns_and_projection(self):
+        refs = brief.References((1, 2))
+        q, nested = a.Address(1, 2, 'Q', 4), a.Address(1, 2, 'Q', 5)
+        self.book.names(q, adopt={'作者': 'Writer'})
+        self.book.names(nested, adopt={'作者': 'Other'})
+        answer = dict(source=USER.frame(), bindings=[dict(name='作者', value=USER.frame())])
+        page = dict(filters=dict(question_id='0000000000000005'), question_id='0000000000000004',
+                    columns=[dict(name='作者', kind='U')], answer_roles=[q.frame(':作者')], items=[answer])
+        result = refs.render('ask', page)
+        self.assertEqual(result['columns'][0]['name'], 'Writer')
+        self.assertEqual(result['items'][0]['bindings'][0]['name'], 'Writer')
+        self.assertEqual(page['columns'][0]['name'], '作者')
+        projected = page | dict(projection=q.frame(':作者'), items=[dict(value=USER.frame(), source=USER.frame())])
+        result = refs.render('ask', projected)
+        self.assertEqual(result['projection'], result['answer_roles'][0])
+        self.assertIn(':Writer⟭', scene.render('ask', result))
+        self.assertNotIn('columns', cli_output.structured('ask', 200, result))
+
+    def test_unavailable_book_never_makes_a_locator_or_literal_look_local(self):
+        raw = dict(message_id='0000000000000004', paragraph=2, body='⟬D5⟭ ' + USER.frame())
+        with patch.object(a.AddressBook, 'intern', side_effect=a.BookUnavailable):
+            message = brief.References((1, 2)).render('message', raw)
+        self.assertEqual(message['warning'], brief.WARNING)
+        self.assertEqual(scene.message_ref(message), raw['message_id'] + ':2')
+        self.assertEqual(message['body'], '⟬⟬D5⟭⟭ {' + USER.stable + '}')
 
     def test_first_encounter_keeps_old_codes_and_clause_kind(self):
         with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('Y'))):

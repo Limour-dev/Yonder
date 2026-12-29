@@ -136,9 +136,7 @@ def inbox(root):
 
 
 def local(text):
-    frames = {}
-    text_refs.collect(text, frames)
-    rendered = text_refs.render(text_refs.literal(text), frames, AddressBook().intern(frames.values()))
+    rendered = text_refs.local(text)
     return ''.join(ch if ch.isprintable() or ch in '\n\t' else '�' for ch in rendered)
 
 
@@ -538,7 +536,7 @@ def adopt(roll, notes, form, expr):
     from . import cli_forms
     if not roll.root or not (cmd := habitat(roll)):
         raise StateConflict('建立安排需要家里的 Habitat。')
-    values = {k: cli_forms.local(v) for k, v in form.fixed.items()}
+    values = {k: text_refs.local(v) for k, v in form.fixed.items()}
     for k, v in values.items():
         if not k.isidentifier() or '⟬⟬' in v or '⟭⟭' in v:
             raise StateConflict('请核对安排的角色和地址。')
@@ -566,7 +564,7 @@ def adopt(roll, notes, form, expr):
             action = nested.definition
             details = [values[effect] + ' ' + action.title + ' · ' + action.effect]
             for role in action.roles:
-                value = json.dumps(cli_forms.local(fixed[role]), ensure_ascii=False) if role in fixed else '_____'
+                value = json.dumps(text_refs.local(fixed[role]), ensure_ascii=False) if role in fixed else '_____'
                 details.append(f'{role}　{value}')
             help_text += '\n' + '\n'.join(details)
     return dict(subject=expr['ref'], help=help_text, paths=[])

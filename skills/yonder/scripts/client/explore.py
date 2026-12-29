@@ -3,7 +3,7 @@ import json
 
 from . import answers, brief, question
 from .addresses import Address, AddressBook
-from .cli_forms import COMMANDS, EFFECTS, RELATIONS, bind, command_code, frame, intern, relation_info
+from .cli_forms import COMMANDS, EFFECTS, RELATIONS, bind, command_code, intern, relation_info
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus
@@ -74,9 +74,9 @@ def nearby(reader, address, suffix):
     def backlinks():
         for target in focus.mentions():
             title = '提到这里的原件' if target == focus else '提到整件的原件'
-            offer(title, 'mentions', targets=[frame(address, target.suffix)])
+            offer(title, 'mentions', targets=[address.frame(target.suffix)])
         if focus.participates:
-            offer('实际参与的关系', 'relations', focus=frame(address))
+            offer('实际参与的关系', 'relations', focus=address.frame())
 
     if suffix:
         path('整件', focus.whole)
@@ -94,7 +94,7 @@ def nearby(reader, address, suffix):
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
-            path('发表声明', command_code(reader.notes, 'relate', {'关系': frame(address)}))
+            path('发表声明', command_code(reader.notes, 'relate', {'关系': address.frame()}))
     if suffix:
         backlinks()
         if kind == 'D':
@@ -127,13 +127,13 @@ def nearby(reader, address, suffix):
             path('在这里说一句，隐身的人也可能听见', 'yonder say ' + code)
     backlinks()
     if kind != 'G' and any(kind in t for cmd in COMMANDS.values() for t, _ in cmd.roles.values()):
-        offer('相关命令与角色', 'choices', focus=frame(address))
+        offer('相关命令与角色', 'choices', focus=address.frame())
     # A few paths, not an exhaustive menu. The directory remains queryable.
     for op in TRAILS.get(kind, ()):
         cmd = COMMANDS[op]
         for name, (accepted, _) in cmd.roles.items():
             if kind in accepted:
-                path(cmd.title + ' · ' + name, command_code(reader.notes, op, {name: frame(address)}))
+                path(cmd.title + ' · ' + name, command_code(reader.notes, op, {name: address.frame()}))
     if not paths:
         result['help'] = '类型说明　yonder help ' + focus.whole
     return result

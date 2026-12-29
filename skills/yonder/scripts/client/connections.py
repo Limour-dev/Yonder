@@ -1,6 +1,7 @@
 """What can be found from an original, without looking it up or assuming access."""
 from dataclasses import dataclass
 
+from .addresses import located
 from .text_refs import CROSS_GUILD
 
 
@@ -29,7 +30,7 @@ class Focus:
 
     @property
     def ref(self):
-        return self.whole[:-1] + self.suffix + '⟭'
+        return located(self.whole, self.suffix[1:])
 
     def mentions(self):
         """A passage can be cited exactly or as part of a whole. A column is a projection."""

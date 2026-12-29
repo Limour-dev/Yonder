@@ -6,10 +6,10 @@ import stat
 
 from . import text_refs
 from .addresses import (Address, AddressBook, BookUnavailable, STABLE, TYPE, UnknownReference,
-                        WrongOrigin, WrongType, origin_of)
+                        WrongOrigin, WrongType, address_in, origin_of)
 from .cli_output import summary
 from .cli_request import InvalidRequest
-from .common import ID_ROLES, hex_id, valid_id
+from .common import ID_ROLES, hex_id
 from .secret_files import private_file
 
 
@@ -17,13 +17,10 @@ WARNING = 'address book unavailable; using full IDs'
 
 
 def kind_of(key, action=None):
-    if key == 'revision_id' and action in ('issues', 'issue', 'edit-issue', 'lobby', 'clauses', 'clause',
-                                           'edit-clause', 'delete-clause', 'fill-clause'):
+    """Expected kind for a command argument, before its destination is known."""
+    if key == 'revision_id' and action in ('edit-issue', 'edit-clause', 'delete-clause', 'fill-clause', 'clause'):
         return 'E'
-    if key in ('clause_revision_id', 'derived_from'):
-        return 'E'
-    field = key.removesuffix('_ids').removesuffix('_id')
-    return TYPE.get(field, TYPE.get(field.rsplit('_', 1)[-1]))
+    return TYPE.get(key)
 
 
 def id_field(key):
@@ -113,59 +110,76 @@ class References:
                                    zip(items, codes['message_ids'], strict=True)]}
 
     def shorten(self, result, action=None):
-        # Work on a copy. Publish aliases only after the entire transaction commits.
         if not self.origin:
             return result
-        slots = []
-        prose, frames = [], {}
-
-        def visit(key, value, parent, index):
-            if isinstance(value, dict):
-                obj = {}
-                for k, v in value.items():
-                    obj[k] = visit(k, v, obj, k)
-                return obj
-            if isinstance(value, list):
-                seq = []
-                for i, v in enumerate(value):
-                    seq.append(visit(key, v, seq, i))
-                return seq
-            if valid_id(value) and (id_field(key) or (key == 'name' and action not in ('find', 'ask', 'show', 'relation', 'relations'))):
-                if kind := kind_of(key, action):
-                    slots.append((parent, index, Address(*self.origin, kind, int(value, 16))))
-            if isinstance(value, str):
-                if key == 'sql' and action == 'show':
-                    value = text_refs.sql_names(value, local=True)
-                if '\0' in value:
-                    text_refs.collect(value, frames)
-                    prose.append((parent, index))
-                # SQL literals already carry their own quoting. Escaping them as
-                # prose would change the value when copied into another question.
-                if action in ('ask', 'show', 'find') and (key == 'sql' or key == 'value' and value.startswith("'")):
-                    return value
-                return text_refs.literal(value)
-            return value
-
         try:
-            output = visit('', result, None, None)
-            codes = AddressBook().intern([*frames.values(), *(address for _, _, address in slots)])
-            for parent, index in prose:
-                parent[index] = text_refs.render(parent[index], frames, codes)
-            for parent, index, address in slots:
-                parent[index] = codes[address]
-            if action in ('ask', 'find', 'relation', 'show'):
-                address = next((a for _, field, a in slots if field == 'question_id'), None)
-                if action == 'relation' or action == 'find' and not output.get('columns'):
-                    address = next((a for _, field, a in slots if field == 'relation_id'), address)
-                if address and (names := AddressBook().names(address)):
-                    fields = output.get('columns', output.get('relation', output).get('roles', []))
-                    for field in fields:
-                        if isinstance(field, dict):
-                            field['name'] = names.get(field['name'], field['name'])
-                    for row in output.get('items', []):
-                        for field in row.get('bindings', []):
-                            field['name'] = names.get(field['name'], field['name'])
-            return output
+            return LocalView(self.origin, action).publish(result)
         except (OSError, ValueError, OverflowError):
             # A completed write must not look like a failed request.
             return text_refs.diagnostic(result) | {'warning': WARNING}
+
+
+class LocalView:
+    """One address-book transaction for a whole page, including distant mentions."""
+    def __init__(self, origin, action):
+        self.origin, self.action = origin, action
+        self.frames = {}
+        self.objects = []
+
+    def read(self, record):
+        return {key: self.item(record, key, value) for key, value in record.items()}
+
+    def item(self, record, key, value):
+        if isinstance(value, dict):
+            return self.read(value)
+        if isinstance(value, list):
+            return [self.item(record, key, v) for v in value]
+        if not isinstance(value, str):
+            return value
+        if address := address_in(self.origin, record, key, value):
+            self.objects.append(address)
+            return address
+        if key == 'sql' and self.action == 'show':
+            value = text_refs.sql_names(value, local=True)
+        if '\0' in value:
+            text_refs.collect(value, self.frames)
+        # SQL literals already carry their own quoting. They must round-trip.
+        if self.action in ('ask', 'show', 'find') and (key == 'sql' or key == 'value' and value.startswith("'")):
+            return value
+        return text_refs.literal(value)
+
+    def publish(self, record):
+        record = self.read(record)
+        book = AddressBook()
+        codes = book.intern([*self.frames.values(), *self.objects])
+        if self.action in ('ask', 'show', 'find', 'relation'):
+            name_roles(book, record)
+
+        def local(value):
+            if isinstance(value, Address):
+                return codes[value]
+            if isinstance(value, str) and '\0' in value:
+                return text_refs.render(value, self.frames, codes)
+            if isinstance(value, dict):
+                for k, v in value.items():
+                    value[k] = local(v)
+            elif isinstance(value, list):
+                for i, v in enumerate(value):
+                    value[i] = local(v)
+            return value
+        return local(record)
+
+
+def name_roles(book, page):
+    """Columns belong to the question, unprojected facts to their relation.
+    A nested reference is never allowed to choose another table's vocabulary.
+    """
+    relation = page.get('relation', page)
+    source = page.get('question_id') if page.get('columns') else relation.get('relation_id')
+    if not isinstance(source, Address) or not (names := book.names(source)):
+        return
+    for field in page.get('columns', relation.get('roles', ())):
+        field['name'] = names.get(field['name'], field['name'])
+    for row in page.get('items', ()):
+        for pair in row.get('bindings', ()):
+            pair['name'] = names.get(pair['name'], pair['name'])

@@ -2,9 +2,7 @@
 
 from datetime import datetime
 
-
-def located(ref, location):
-    return f'{ref[:-1]}:{location}⟭' if location else ref
+from ..client.addresses import located
 
 
 def message_ref(item):

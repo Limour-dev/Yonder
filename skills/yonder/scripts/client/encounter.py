@@ -5,6 +5,7 @@ from http.client import HTTPException
 from typing import BinaryIO
 
 from . import brief, cli_credentials, cli_pages, cli_questions, cli_writes, question
+from .addresses import record_kind
 from .cli_request import InvalidRequest
 from .common import valid_id
 
@@ -129,7 +130,7 @@ def observe(home, scope, action, result, after_output, view):
                 if isinstance(value, (dict, list)):
                     visit(value)
                 elif valid_id(value) and (key in ROLES or key in ('event_id', 'budget_id')):
-                    kind = brief.kind_of(key, action)
+                    kind = record_kind(node, key)
                     if kind in ('X', 'E'):
                         hints.add((cli_writes.index(scope, kind, value), key))
 

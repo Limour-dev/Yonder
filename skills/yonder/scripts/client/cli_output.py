@@ -85,6 +85,23 @@ def profile(item):
     return out
 
 
+def answers(result, details=''):
+    out = fields(result, 'question_id answer_roles items warning ' + details)
+    return out | dict(has_more=bool(result.get('next_before')))
+
+
+def question_view(result):
+    """What did the reader open? A projection can still carry its source columns."""
+    if result.get('expression'):
+        return 'definition'
+    if result.get('projection'):
+        return 'projection'
+    if result.get('columns'):
+        return 'table'
+    if result.get('question_id'):
+        return 'page'  # The ordinary domain view, with a way back to this question.
+
+
 def structured(action, status, result):
     """Render business data, never the protocol envelope (including on failures)."""
     if 'doorstep' in result:
@@ -114,14 +131,15 @@ def structured(action, status, result):
         return fields(result, 'guest_readable link')
     if action == 'name':
         return fields(result, 'vocabulary')
-    if result.get('expression') or result.get('columns') and not result.get('projection'):
-        return fields(result, 'question_id answer_roles mathematical_id columns items expression filters evidence saved_only conditions') | dict(has_more=bool(result.get('next_before')))
-    if result.get('projection'):
-        return fields(result, 'projection question_id answer_roles conditions items') | dict(has_more=bool(result.get('next_before')))
+    view = question_view(result)
+    if view in ('definition', 'table'):
+        return answers(result, 'mathematical_id columns expression filters evidence saved_only conditions')
+    if view == 'projection':
+        return answers(result, 'projection conditions')
     if action in ('article-relations', 'search'):
-        return fields(result, 'question_id answer_roles conditions items article_id relations') | dict(has_more=bool(result.get('next_before')))
+        return answers(result, 'conditions article_id relations')
     if result.get('search_action') and action not in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
-        return fields(result, 'question_id answer_roles items') | dict(has_more=bool(result.get('next_before')))
+        return answers(result)
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
                      'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + ANNOTATIONS)
@@ -211,16 +229,16 @@ def transport_error(action, connection, reason):
     return {'error': 'client_error', 'connection': connection, 'reason': reason, 'hint': hints[connection] + retry}
 
 
-def page(result):
-    for item in result['items']:
-        item.pop('seq', None)
-        for key in list(item):
-            if item[key] is None:
-                del item[key]
+def page_item(action, item):
+    row = {k: v for k, v in item.items() if k != 'seq' and v is not None}
+    if action == 'history' and row.get('kind') in ('reserve', 'honour', 'release'):
+        row['promise_id'] = row.pop('reference')
+    return row
 
 
 def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
+    result = result.copy()
     if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):
@@ -237,11 +255,7 @@ def summary(action, result, *, business=False):
             if not result[key]:
                 del result[key]
         if not result['chat']['public']:
-            del result['chat']['public']
-    if action == 'history' and not result.get('projection'):
-        for movement in result['items']:
-            if movement['kind'] in ('reserve', 'honour', 'release'):
-                movement['promise_id'] = movement.pop('reference')
+            result['chat'] = {k: v for k, v in result['chat'].items() if k != 'public'}
     if isinstance(result.get('items'), list) and not result.get('auto_read'):
-        page(result)
+        result['items'] = [page_item(action, item) for item in result['items']]
     return {k: v for k, v in result.items() if v is not None}

@@ -2,7 +2,7 @@
 import codecs
 import re
 
-from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownReference, split_location
+from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownReference, located, split_location
 from .cli_request import InvalidRequest
 
 
@@ -59,7 +59,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':
                     raise InvalidRequest('invalid_reference', f'{code} 不能作为公开提及。尚未发送。')
-                codes[code] = '\0{' + address.stable + suffix + '}'
+                codes[code] = address.frame(suffix)
         yield ''.join(codes.get(p, p) for p in parts).encode()
     decoder.decode(b'', final=True)
     if tail:
@@ -180,8 +180,14 @@ def render(text, frames, codes):
         if suffix and match[1][0] in 'KQ':
             names = AddressBook().names(frames[match[0]])
             suffix = ':' + names.get(suffix[1:], suffix[1:])
-        return code[:-1] + suffix + '⟭'
+        return located(code, suffix[1:])
     return FRAME.sub(local, text)
+
+
+def local(value):
+    frames = {}
+    collect(value, frames)
+    return render(literal(value), frames, AddressBook().intern(frames.values()))
 
 
 def contains(body, query):

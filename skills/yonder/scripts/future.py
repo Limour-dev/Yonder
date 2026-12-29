@@ -47,7 +47,7 @@ def snapshot(reader, address):
             value = page.value(item, role)
             if value is None:
                 raise WrongOrigin
-            row[role] = cli_forms.local(value) if isinstance(value, str) else str(value)
+            row[role] = text_refs.local(value) if isinstance(value, str) else str(value)
         rows.append(row)
     return dict(roles=roles, rows=rows)
 
@@ -104,7 +104,7 @@ def respond(roll, request):
             nested.enclosed_questions()
             fields['方式'] = effect
             fields['动作'] = nested.operation
-            fields.update({'已填' + k: cli_forms.local(v) for k, v in nested.fixed.items()})
+            fields.update({'已填' + k: text_refs.local(v) for k, v in nested.fixed.items()})
         values = {k: text_refs.expand(v) for k, v in fields.items()}
         if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in question.frames(values, 'UDIVHKAQRMSFC')):
             raise WrongOrigin

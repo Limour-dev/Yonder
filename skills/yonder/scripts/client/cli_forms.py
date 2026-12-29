@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from . import brief, cli_questions, cli_refs, question, text_refs
-from .addresses import Address, AddressBook
+from .addresses import Address, AddressBook, address_in
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 
@@ -75,18 +75,8 @@ ESTABLISHES = {
 }
 
 
-def frame(address, suffix=''):
-    return '\0{' + address.stable + suffix + '}'
-
-
 def intern(address):
     return AddressBook().intern([address])[address]
-
-
-def local(value):
-    frames = {}
-    text_refs.collect(value, frames)
-    return text_refs.render(text_refs.literal(value), frames, AddressBook().intern(frames.values()))
 
 
 def validate(origin, operation, values):
@@ -102,7 +92,7 @@ def validate(origin, operation, values):
         if not isinstance(value, str) or not value.strip():
             raise InvalidRequest(*INVALID)
         if kind == 'text':
-            if text_refs.expand(local(value)) != value:
+            if text_refs.expand(text_refs.local(value)) != value:
                 raise InvalidRequest(*INVALID)
         elif kind == 'number':
             if not value.isascii() or not value.isdecimal() or len(value) > 19 or not 0 < int(value) < 2**63:
@@ -157,7 +147,7 @@ class CommandForm:
             elif kind in ('number', 'vote'):
                 values[name] = raw
             else:
-                values[name] = frame(AddressBook().lookup([raw])[raw])
+                values[name] = AddressBook().lookup([raw])[raw].frame()
         return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
     def enclosed_questions(self):
@@ -225,7 +215,7 @@ def fill(form, pairs):
 
 def preview(form, *, explore=False):
     cmd = form.definition
-    roles = [dict(name=name, kind=kind, value=local(form.fixed[name]) if name in form.fixed else None)
+    roles = [dict(name=name, kind=kind, value=text_refs.local(form.fixed[name]) if name in form.fixed else None)
              for name, (kind, _) in cmd.roles.items()]
     result = dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
     if explore and form.operation != 'arrange':
@@ -303,7 +293,7 @@ def bind(reader, address, pairs, place=None, page_size=5):
             if source[:2] != reader.origin:
                 raise brief.WrongOrigin
             code = bind(reader, source, [])
-            pair['value'] = frame(AddressBook().lookup([code])[code], match[2])
+            pair['value'] = AddressBook().lookup([code])[code].frame(match[2])
     data['bindings'] = sorted(bindings, key=lambda p: p['name'])
     return intern(reader.notes.keep(question.describe(action, data), page_size))
 
@@ -318,7 +308,7 @@ def catalogue(reader, action, focus, selected):
         for op in operations:
             code = selected or text_refs.expand(command_code(reader.notes, op, {}))
             for n in ESTABLISHES.get(op, ()):
-                yield {'命令': code, '关系': frame(Address(*reader.origin, 'K', n))}
+                yield {'命令': code, '关系': Address(*reader.origin, 'K', n).frame()}
         return
     for op, cmd in COMMANDS.items():
         for name, (kind, _) in cmd.roles.items():
@@ -339,11 +329,16 @@ def reviews(reader):
         for row in page['items']:
             if not row.get('delivery_id'):
                 continue
-            def ref(kind, field):
-                return frame(Address(*reader.origin, kind, int(row[field], 16)))
-            values = {'交付凭据': ref('E', 'delivery_id'), '资金承诺': ref('V', 'promise_id')}
+
+            def ref(field):
+                address = address_in(reader.origin, row, field)
+                if not address:
+                    raise InvalidRequest(*INVALID)
+                return address.frame()
+
+            values = {'交付凭据': ref('delivery_id'), '资金承诺': ref('promise_id')}
             code = command_code(reader.notes, 'confirm-delivery', values)
-            yield {'工作承诺': ref('V', 'subject_promise_id'), '资金承诺': values['资金承诺'],
+            yield {'工作承诺': ref('subject_promise_id'), '资金承诺': values['资金承诺'],
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
         if not page.get('next_before'):
             return

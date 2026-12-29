@@ -20,7 +20,7 @@ class CommandForms(unittest.TestCase):
         self.peer = Address(1, 2, 'U', 4)
 
     def test_confirmation_never_belongs_to_the_form(self):
-        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {'收款人': cli_forms.frame(self.peer)})
+        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {'收款人': self.peer.frame()})
         with self.assertRaises(InvalidRequest):
             decisions.now(gift, ['金额=1', '确认=付款', '确认=付款'])
         with self.assertRaises(InvalidRequest):
@@ -51,7 +51,7 @@ class CommandForms(unittest.TestCase):
     def test_two_recipes_carry_the_same_question_once(self):
         definition = '["search",{}]'
         q = Address(1, 2, 'Q', int(question.identity(definition), 16))
-        recipes = [cli_forms.CommandForm(q[:2], 'arrange', {'当': cli_forms.frame(q), '名称': name})
+        recipes = [cli_forms.CommandForm(q[:2], 'arrange', {'当': q.frame(), '名称': name})
                    for name in ('燕子', '春天')]
         originals = {question.identity(f.text()): f.text() for f in recipes}
         self.reader.notes.stored = lambda key: [originals[key[2:]], {}] if key.startswith('C:') else None
@@ -68,7 +68,7 @@ class CommandForms(unittest.TestCase):
         draft = decisions.Delegation(form, fields, draft=True)
         filled, request = draft.fulfil(self.reader.owner, {'作者': cli_forms.intern(self.peer)})
         self.assertIsNone(request)
-        self.assertEqual(filled.fixed['收件人'], cli_forms.frame(self.peer))
+        self.assertEqual(filled.fixed['收件人'], self.peer.frame())
         own = decisions.Delegation(form, {'收件人': '我'}, draft=False)
         letter, request = own.fulfil(self.reader.owner, {})
         self.assertEqual(request, decisions.now(letter, []))
@@ -95,7 +95,7 @@ class CommandForms(unittest.TestCase):
             future.delegated(None, self.reader, address, request)
 
     def test_fulfil_uses_the_verified_original_without_fetching_it_again(self):
-        text = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': cli_forms.frame(self.peer), '正文': '看这里 = !'}).text()
+        text = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame(), '正文': '看这里 = !'}).text()
         address = Address(1, 2, 'C', int(question.identity(text), 16))
         self.reader.send.side_effect = [(200, dict(definition=text))]
         request = dict(mode='fulfil', draft=False, fields={}, key='once')

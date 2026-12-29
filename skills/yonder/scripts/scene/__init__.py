@@ -5,6 +5,7 @@ from itertools import groupby
 from .cooperation import drafts, polls, spaces
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, located, message_ref, passage, person, quote, wallet, when
+from ..client.cli_output import question_view
 from ..language import form
 from .social import address, chat_receipt, context, conversation, inbox, letter, records, resolved, unread
 
@@ -15,20 +16,51 @@ def evidence(row):
         yield '    依此找到　' + '　'.join(places)
 
 
-def question(r):
-    conditions = [f"{p['name']}={inline(p['value'])}" for p in r.get('conditions', [])]
-    if not (label := r.get('projection')):
+def question(view, r):
+    if view == 'definition':
+        yield f"{r['question_id']} · {r['expression']}"
+        for field, value in r['filters'].items():
+            if field == 'sql':
+                yield value
+            elif field == 'bindings':
+                for pair in value:
+                    yield f"  {pair['name']}={pair['value']}"
+            else:
+                yield f'  {field}　{value}'
+    else:
+        conditions = [f"{p['name']}={inline(p['value'])}" for p in r.get('conditions', [])]
+        if view == 'projection':
+            label = r['projection']
+            yield '　'.join([label, *conditions, '完整记录 ' + r['question_id']])
+            for row in r['items']:
+                source = row.get('source')
+                yield '  ' + row['value'] + ('　出处 ' + source if source and source != row['value'] else '')
+                yield from evidence(row)
+            if not r['items']:
+                yield '  暂未找到符合条件的记录。'
+            if r.get('next_before'):
+                yield f'\n翻页　yonder {label} --next'
+            return
         yield '　'.join([r['question_id'], *conditions, *r['answer_roles']])
+        if view == 'page':
+            return
+    columns = '　'.join(f"{role['name']}:{role['kind']}" for role in r.get('columns', ()))
+    if view == 'definition' and not r.get('evidence'):
+        if columns:
+            yield '可填写　' + columns
         return
-    yield '　'.join([label, *conditions, '完整记录 ' + r['question_id']])
+    yield columns
     for row in r['items']:
-        source = row.get('source')
-        yield '  ' + row['value'] + ('　出处 ' + source if source and source != row['value'] else '')
+        yield '  ' + '　'.join(f"{b['name']}={b['value']}" for b in row['bindings'])
+        yield '    出处 ' + row['source']
         yield from evidence(row)
-    if not r['items']:
+    if r.get('saved_only'):
+        yield '  已保存问题，尚未求值。'
+    elif not r['items']:
         yield '  暂未找到符合条件的记录。'
     if r.get('next_before'):
-        yield f'\n翻页　yonder {label} --next'
+        cmd = f"{r['question_id']} --evidence" if r.get('evidence') else r['question_id']
+        yield f'翻页　yonder {cmd} --next'
 
 
 def triggers(events):
@@ -177,38 +209,10 @@ def lines(action, r):
     if action == 'name':
         yield '本机角色名称：' + ('，'.join(f"{v['name']} → {v['label']}" for v in r['vocabulary']) or '已恢复原名')
         return
-    if r.get('expression'):
-        yield f"{r['question_id']} · {r['expression']}"
-        for field, value in r['filters'].items():
-            if field == 'sql':
-                yield value
-            elif field == 'bindings':
-                for pair in value:
-                    yield f"  {pair['name']}={pair['value']}"
-            else:
-                yield f'  {field}　{value}'
-        if not r.get('evidence'):
-            if r.get('columns'):
-                yield '可填写　' + '　'.join(f"{role['name']}:{role['kind']}" for role in r['columns'])
+    if view := question_view(r):
+        yield from question(view, r)
+        if view != 'page':
             return
-    elif r.get('question_id'):
-        yield from question(r)
-        if r.get('projection'):
-            return
-    if r.get('columns'):
-        yield '　'.join(f"{role['name']}:{role['kind']}" for role in r['columns'])
-        for row in r['items']:
-            yield '  ' + '　'.join(f"{b['name']}={b['value']}" for b in row['bindings'])
-            yield '    出处 ' + row['source']
-            yield from evidence(row)
-        if r.get('saved_only'):
-            yield '  已保存问题，尚未求值。'
-        elif not r['items']:
-            yield '  暂未找到符合条件的记录。'
-        if r.get('next_before'):
-            cmd = f"{r['question_id']} --evidence" if r.get('evidence') else r['question_id']
-            yield f'翻页　yonder {cmd} --next'
-        return
     if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
         yield from commons(action, r)
         if r.get('next_before') and r.get('question_id'):

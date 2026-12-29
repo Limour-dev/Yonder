@@ -4,8 +4,8 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from . import brief, text_refs
-from .addresses import Address
+from . import text_refs
+from .addresses import Address, address_in
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
@@ -55,10 +55,8 @@ class AnswerPage:
             return item[field]
         if field == 'original':
             field, item = 'article_id', self.filters
-        if not item.get(field):
-            return None
-        ref = Address(*self.origin, brief.kind_of(field, self.action), int(item[field], 16))
-        return f'\0{{{ref.stable}}}'
+        address = address_in(self.origin, item, field)
+        return address.frame() if address else None
 
     def path(self, item):
         source = item.get('source') or self.value(item, next(iter(FIELDS[self.action])))
@@ -66,16 +64,16 @@ class AnswerPage:
 
     def label(self, key, role):
         action, data, result = self.action, self.filters, self.result
-        address = Address(*self.origin, 'Q', int(key, 16)).stable
+        address = Address(*self.origin, 'Q', int(key, 16))
         names = result['roles'] if role and 'roles' in result else self.roles
-        result.update(question_id=key, answer_roles=[f'\0{{{address}:{name}}}' for name in names])
+        result.update(question_id=key, answer_roles=[address.frame(':' + name) for name in names])
         if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
         elif action in ('search', 'people'):
             labels = {'keyword': '关键词', 'skill': '技能', 'mine': '仅本人'}
             result['conditions'] = [dict(name=label, value=data[k]) for k, label in labels.items() if k in data]
         if role:
-            result['projection'] = f'\0{{{address}:{role}}}'
+            result['projection'] = address.frame(':' + role)
             if action == 'mentions':
                 result['conditions'] = [dict(name='提及', value=v) for v in data['targets']]
             elif action == 'relations' and 'focus' in data:

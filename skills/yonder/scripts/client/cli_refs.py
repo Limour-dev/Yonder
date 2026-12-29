@@ -21,7 +21,7 @@ def relations(target, action, data):
             raise InvalidRequest('scope_required', '跨公会查找请用 --in 指明愿意向其透露地址的公会。')
         if obj.kind not in text_refs.CROSS_GUILD + 'MFL':
             raise InvalidRequest('invalid_reference', '请使用可提及的原件，或查提及时指定手稿或提案出处。')
-        return f'\0{{{obj.stable}{suffix}}}'
+        return obj.frame(suffix)
 
     if action == 'define-relation':
         data['roles'] = []
@@ -114,7 +114,7 @@ def mentions(target, data):
             raise InvalidRequest('invalid_reference', '只查正文能提及的对象。自寄信中的提及用 list mail ⟬G1⟭ --keyword 短码。')
         if address.kind == 'M' and address[:2] != target.origin:
             raise InvalidRequest('invalid_reference', '信件和空间留言只在原会话或原空间查找，不跨公会。')
-        data['targets'].append(f'\0{{{address.stable}{suffix}}}')
+        data['targets'].append(address.frame(suffix))
 
 
 def object_arg(parser, field, *, skill, required=False, role=None, help=None):

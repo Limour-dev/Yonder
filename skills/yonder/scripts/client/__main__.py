@@ -12,7 +12,7 @@ import sys
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
 from . import cli_forms, decisions, explore, guilds, letters, text_refs, turns
-from .addresses import address_scope
+from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
 from .encounter import Encounter, Output
@@ -182,7 +182,7 @@ def prepare_expression(expr, data, visits):
     if expr['pairs'] or expr.get('place'):
         code = cli_forms.bind(reader, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
         address = brief.AddressBook().lookup([code])[code]
-        data['refs'] = [code[:-1] + suffix + '⟭']
+        data['refs'] = [located(code, suffix[1:])]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
