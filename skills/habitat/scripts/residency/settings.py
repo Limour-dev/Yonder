@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import re
 import stat
-from tempfile import NamedTemporaryFile
 import tomllib
 from typing import NamedTuple
 
@@ -30,7 +29,7 @@ class Paths(NamedTuple):
 
 
 CONFIG = '''format = 3
-{workspace}
+# workspace = ""  # Default wake directory; empty means home.
 # Omit to open a new session. Existing sessions must match the effective workspace.
 # wake_session = "⟬T1⟭"  # use the code from list sessions for this home
 # wake_mode = "prompt"  # prompt for idle, steer or follow_up for running
@@ -45,7 +44,7 @@ timeout = 0
 # Omit for 86400 // minimum + 30 starts per UTC day (318 at 300 seconds).
 # daily_limit = 318
 # Optional early wake check: trusted argv, run from resident/ without a model (references/early.md).
-# Print false, {{"wake":true,"reason":"public reason"}} or {{"wake":true,"reasons":{{"key":"public reason"}}}}.
+# Print false, {"wake":true,"reason":"public reason"} or {"wake":true,"reasons":{"key":"public reason"}}.
 # wake_check = ["/usr/bin/python3", "-I", "-B", "/absolute/path/to/check.py"]
 # check_timeout = 15
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
@@ -74,9 +73,11 @@ def homes():
     return base / '.habitat'
 
 
-def workspace(paths, value):
-    if not isinstance(value, str) or not Path(value).is_absolute() or not Path(value).is_dir():
-        raise ValueError('workspace must be an existing absolute directory')
+def workspace(paths, value, *, must_exist=True):
+    if not isinstance(value, str) or not Path(value).is_absolute():
+        raise ValueError('workspace must be an absolute directory')
+    if must_exist and not Path(value).is_dir():
+        raise ValueError('workspace directory does not exist')
     work = Path(value).resolve()
     base = paths.home.parent if paths.named else homes()
     protected = [paths.home.resolve(), base.resolve(), SKILL, yonder()]
@@ -144,17 +145,6 @@ def check_route(code, mode):
         reference_number(code, 'T')
     if mode not in MODES or (code is None and mode != 'prompt'):
         raise ValueError('expected prompt, or steer/follow_up with an existing session')
-
-
-def set_workspace(root, work):
-    import json
-    path = root / 'resident.toml'
-    text = path.read_text(encoding='utf8')
-    if 'workspace' in tomllib.loads(text):
-        raise ValueError('workspace already set; edit resident.toml instead')
-    with NamedTemporaryFile(dir=root, mode='w', encoding='utf8', delete=False) as tmp:
-        tmp.write(f'workspace = {json.dumps(str(work), ensure_ascii=False)}\n{text}')
-    os.replace(tmp.name, path)
 
 
 def config(root):

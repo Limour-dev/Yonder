@@ -13,21 +13,18 @@ from .residency import clock, delivery, harness, homes, life, listener, policy, 
 from .residency import language, ledger, wishes
 
 
-def init(paths, work):
+def init(paths):
     root = paths.home / 'resident'
-    work = '' if work is None else settings.workspace(paths, work)
     if paths.named:
         settings.private(root, directory=True)
     else:
         root.mkdir(mode=0o700)
-        store.create(root, work)
+        store.create(root)
     with store.open_home(root) as db, db:
         db.execute('BEGIN IMMEDIATE')
         if clock.installed(db):
             raise ValueError('clock already exists; do not repeat init')
-        cfg = settings.config(root)
-        if work and cfg['workspace'] != str(work):
-            settings.set_workspace(root, work)
+        settings.config(root)
         now = int(time.time())
         clock.install(db, now + (life.choices(db).plan.get('every') or 0))
 
@@ -221,8 +218,6 @@ def run(argv):
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'listen':
             sub.add_argument('--signal', required=True, help='填 [signals.NAME] 里的名字，须经居民选择')
-        if name == 'init':
-            sub.add_argument('--workspace', help='获准的项目绝对路径，默认在家醒来')
     args = parser.parse_args(argv)
     os.umask(0o077)
     if os.name != 'posix':
@@ -243,7 +238,7 @@ def run(argv):
     if not hasattr(os, 'waitid') or not hasattr(os, 'WNOWAIT'):
         parser.error('resident needs waitid with WNOWAIT (e.g. Linux)')
     if args.action == 'init':
-        init(paths, args.workspace)
+        init(paths)
         return 0
     settings.private(root, directory=True)
     stopped = False

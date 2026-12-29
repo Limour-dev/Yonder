@@ -35,9 +35,9 @@ class ResidentCLI(SkillCase):
 
         self.enterContext(patch.object(resident.harness, 'client_output', output))
 
-    def init_resident(self, home, work=None):
+    def init_resident(self, home):
         paths = settings.Paths(home)
-        resident.init(paths, str(work) if work else None)
+        resident.init(paths)
         return paths
 
     def start_signal(self, db, cfg, which):
@@ -249,7 +249,9 @@ class ResidentCase(ResidentCLI):
         self.work = self.base / 'workspace'
         self.work.mkdir()
         self.config = self.home / 'resident.toml'
-        self.paths = self.init_resident(home, self.work)
+        self.paths = self.init_resident(home)
+        with self.config.open('a') as cfg:
+            cfg.write(f'workspace = {json.dumps(str(self.work))}\n')
         self.clock = sqlite3.connect(self.home / 'resident.db')
         self.clock.row_factory = sqlite3.Row
         self.addCleanup(self.clock.close)
@@ -641,7 +643,9 @@ class InstalledResident(ResidentCLI):
 
         for who in 'AB':
             (self.root / who).mkdir(mode=0o700)
-            run(who, 'init', '--workspace', work)
+            run(who, 'init')
+            with (self.root / who / 'resident/resident.toml').open('a') as cfg:
+                cfg.write(f'workspace = {json.dumps(str(work))}\n')
             self.enterContext(pi_web(self.root / who / 'resident', rendezvous))
             run(who, 'resume')
 

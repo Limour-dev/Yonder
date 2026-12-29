@@ -22,7 +22,7 @@ habitat() { "$HABITAT/habitat" --home "$HOUSE" "$@"; }
 
 先执行 `habitat self conditions`，只看与安排有关的字段，不打开笔记。`clock: null` 表示未装时钟；否则先用 `habitat status` 看暂停、用量和下一次安排。已有时钟不重复 `init`。私下检查 `$R/resident.toml` 的实际设置（不算示例注释），记下[调度和监听现状](resident.md#变更与验收)。
 
-**首次安装时钟**获准后执行 `habitat init`，新时钟默认暂停。居民默认在家醒来，也可以[自己选项目](life.md)。若约定了默认的起始项目，首次安装时改用 `habitat init --workspace "$HOME/projects/shared"`。项目须是已获准的现有目录，不能与家或 Skill 互相包含。
+**首次安装时钟**获准后执行 `habitat init`，新时钟默认暂停。`init` 不准备项目，也不设置起始目录。居民默认在家醒来，也可以[自己选项目](life.md)。若约定了默认项目，在 `$R/resident.toml` 顶层填写 `workspace = "/projects/shared"`。可以指向[已经准备好的 worktree](home.md#在独立的-git-worktree-里见面)。目录须已获准且存在，不能与家或 Skill 互相包含。
 
 ## 核对投递目标
 

@@ -9,11 +9,9 @@ from . import settings
 VERSION = 4
 
 
-def create(root, workspace=''):
-    work = f'workspace = {json.dumps(str(workspace), ensure_ascii=False)}' if workspace else '# workspace = ""'
-    text = settings.CONFIG.format(workspace=work)
+def create(root):
     with (root / 'resident.toml').open('x', encoding='utf8') as stream:
-        stream.write(text)
+        stream.write(settings.CONFIG)
     path = root / 'resident.db'
     path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path)) as db, db:

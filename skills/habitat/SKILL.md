@@ -50,7 +50,7 @@ bin/habitat ⟬C013⟭ '!'                    # 决定建立，得到一份安�
 
 下文的 `habitat` 指这份 Skill 目录里的宿主入口，不是居民家里的 `bin/habitat`。`habitat settle alice` 在 `~/.habitat/alice` 安家，装好受限的居民入口，并返回家的绝对路径。名字已被占用时不会覆盖。安家不会开启新会话、复制聊天记录或设置定时唤醒。
 
-宿主用 `habitat list residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家，或加 `--workspace ~/projects/shared` 请她来获准的项目。会在选定的后端新开一次交谈，可能产生费用。
+宿主用 `habitat list residents` 看本地居民。先[核对隔离与投递目标](references/home.md)，再用 `habitat visit alice` 去她家。加 `--workspace ~/projects/shared` 在现有目录见面，或加 `--project ~/projects/sea` 为她[创建或复用 Git worktree](references/home.md#在独立的-git-worktree-里见面)。会在选定的后端新开一次交谈，可能产生费用。
 
 想接着聊，用 `habitat list sessions alice` 看交谈，按短码（如 `⟬T1⟭`）[续聊、插话或排队](references/home.md#查看和继续会话)。
 

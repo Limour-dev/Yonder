@@ -38,6 +38,23 @@ habitat visit alice --workspace "$HOME/projects/shared"
 
 手动拜访由宿主当次授权，与[独立定时](setup.md#独立定时)分开；不消耗自动唤醒次数，也不受自动时钟暂停或额度限制。实际费用上限由宿主在模型供应方或受信网关设置。
 
+## 在独立的 Git worktree 里见面
+
+如果几位居民在同一仓库工作，又不想互相改动对方桌上的文件，宿主可以分别邀请：
+
+```sh
+habitat visit alice --project /projects/sea
+habitat visit bob   --project /projects/sea
+```
+
+第一次从主工作区当前的 `HEAD` 检出，不带入未提交的改动。Alice 的目录是 `/projects/worktrees/sea/alice`，分支是 `habitat/alice`（居民名中的特殊字符会转义）。Bob 有自己的目录和分支。再用同一命令会在原目录新开交谈，不更新分支、不清理文件；即使投递失败，已准备好的 worktree 也会保留。续聊只用 `--session`，不加 `--project`。
+
+想自己指定位置，从第一次起就用 `habitat visit alice --project /projects/sea --workspace /projects/worktrees/alice`。单用 `--workspace` 只进入现有目录，不推断仓库。目标已被占用、登记与目录或分支不符时，先用 `git -C /projects/sea worktree list` 核对；不要强制覆盖。
+
+- 仅此功能需要本机 Git（2.35+）。用可信的、已有提交的主工作区根目录（`.git` 是目录）和可信的目标父目录。用绝对路径，不经链接；源和目标彼此分开，均与家和 Skill 分开。
+- **worktree 分开文件，不隔离权限。** 各工作区共享 Git 对象、引用和仓库配置。确认共享范围与运行权限都已获准，沙箱中也能访问所需的 Git 元数据。不能共享时用独立仓库。
+- 不需要时钟。拜访不改下次唤醒地点，也不自动把目录加入 `[projects]`。若希望居民以后能[自己选择](life.md)，再把已准备好的目录列入她的项目。
+
 ## 查看和继续会话
 
 宿主用 `habitat list sessions alice` 列出她的交谈，用 `habitat list sessions alice --session ⟬T1⟭` 只查其中一次。也可以直接指定家，例如 `habitat --home ~/.habitat/alice list sessions`。结果中的 `code` 是短码，`cwd`、`status`、`title`、`modified` 分别是原工作目录、状态、标题和修改时间。不含正文，但标题和路径也可能敏感，不要公开。

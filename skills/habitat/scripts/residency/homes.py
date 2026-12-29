@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 import time
 
 from ..backends import MODES
-from . import clock, delivery, harness, ledger, settings, store
+from . import clock, delivery, harness, ledger, settings, store, worktrees
 
 
 def commands(subs):
@@ -27,8 +27,10 @@ def commands(subs):
     sessions.add_argument('--session', metavar='CODE', help='只看这一段交谈')
     visit = subs.add_parser('visit', help='新开交谈，或用 --session 续聊。两者都可能产生模型费用')
     visit.add_argument('name', help='本机居民名')
-    visit.add_argument('--workspace', help='本次拜访获准的项目绝对路径。续聊须与原目录一致')
-    visit.add_argument('--session', metavar='CODE', help='从 list sessions 选交谈短码，消息从标准输入读')
+    visit.add_argument('--workspace', help='本次工作目录的绝对路径。配合 --project 指定 worktree 位置，续聊须与原目录一致')
+    start = visit.add_mutually_exclusive_group()
+    start.add_argument('--project', metavar='REPO', help='本地 Git 仓库绝对路径；创建或复用这位居民的独立 worktree')
+    start.add_argument('--session', metavar='CODE', help='从 list sessions 选交谈短码，消息从标准输入读')
     visit.add_argument('--mode', choices=MODES, default='prompt', help='prompt 继续空闲会话（默认）；交谈进行中用 steer 插话，或用 follow_up 排到本轮之后')
     visit.add_argument('--model', help='从 resident.toml 选择模型，只用于本次新会话')
 
@@ -157,8 +159,11 @@ def visit(paths, args):
             if max(store.get(db, 'plan', {}).get('quiet_until', 0), ledger.outlook(db).quiet) > time.time():
                 print('quiet')
                 return 1
-        work = args.workspace if args.workspace is not None else destination.directory
-        cwd = paths.home if work in (None, str(paths.home)) else settings.workspace(paths, work)
+        if args.project is not None:
+            cwd = worktrees.prepare(paths, args.project, args.workspace)
+        else:
+            work = args.workspace if args.workspace is not None else destination.directory
+            cwd = paths.home if work in (None, str(paths.home)) else settings.workspace(paths, work)
         state, code = destination.visit(cwd, message)
     print(f'{state} {code}' if code else state)
     return int(state != 'accepted')

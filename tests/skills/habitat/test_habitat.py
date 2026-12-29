@@ -1027,12 +1027,85 @@ class Local:
             run('visit', 'Alice', success=False)
             self.assertFalse(calls)
 
+    def git(self, cwd, *args):
+        return subprocess.check_output(['git', '-c', 'user.name=Test', '-c', 'user.email=test@example.org', *args],
+                                       cwd=cwd, env=self.env, text=True).strip()
+
+    def test_project_visits_keep_independent_checkouts_without_a_clock(self):
+        self.git(self.project, 'init', '-q', '-b', 'main')
+        (self.project / 'story').write_text('first')
+        self.git(self.project, 'add', 'story')
+        self.git(self.project, 'commit', '-qm', 'start')
+        (self.project / 'story').write_text('host draft')
+        hook = self.project / '.git/hooks/post-checkout'
+        hook.write_text('#!/bin/sh\ntouch ran-hook\n')
+        hook.chmod(0o700)
+        alice = self.root / 'worktrees/project/Alice'
+        bob = self.root / 'other checkout'
+        for name, work, extra in [('Alice', alice, ()), ('Bob 🌙', bob, ('--workspace', bob))]:
+            self.home = Path(self.cli('settle', name).decode())
+            private = self.home / 'resident'
+            before = (private / 'resident.toml').read_bytes()
+            with pi_web(private) as (web, calls):
+                visit = ('visit', name, '--project', self.project, *extra)
+                self.cli(*visit)
+                self.assertEqual(calls[-1][2]['cwd'], str(work))
+                self.assertFalse((work / 'ran-hook').exists())
+                self.assertEqual((work / 'story').read_text(), 'first')
+                (work / 'story').write_text(name)
+                (work / 'note').write_text('unfinished')
+                self.cli(*visit)
+                self.assertEqual((work / 'note').read_text(), 'unfinished')
+                self.assertEqual((work / 'story').read_text(), name)
+                self.assertIsNone(json.loads(self.cli('self', 'conditions'))['clock'])
+                self.assertEqual((private / 'resident.toml').read_bytes(), before)
+        self.assertEqual(self.git(alice, 'branch', '--show-current'), 'habitat/Alice')
+        self.assertEqual((alice / 'story').read_text(), 'Alice')
+        self.assertEqual((self.project / 'story').read_text(), 'host draft')
+        self.cli('init')
+        self.cli('resume')
+        with pi_web(private) as (web, calls):
+            self.cli('tick')
+            self.assertEqual(next(c[2]['cwd'] for c in calls if c[0] == '/api/agent/new'), str(self.home))
+
+    def test_project_rejects_conflicts_before_delivery(self):
+        home = Path(self.cli('settle', 'Alice').decode())
+        self.git(self.project, 'init', '-q', '-b', 'main')
+        self.git(self.project, 'commit', '--allow-empty', '-qm', 'start')
+        work = self.root / 'chosen'
+        link = self.root / 'link'
+        link.symlink_to(self.root)
+        visit = ('visit', 'Alice', '--project', self.project)
+        with pi_web(home / 'resident') as (web, calls):
+            self.cli('visit', 'Alice', '--workspace', work, success=False)
+            self.cli(*visit, '--session', '⟬T1⟭', body=b'hello', success=False)
+            for bad in [home / 'src', self.entry.parent / 'src', self.project / 'src', link / 'src', 'relative']:
+                self.cli(*visit, '--workspace', bad, success=False)
+            self.assertFalse((self.root / 'src').exists())
+            work.mkdir()
+            self.cli(*visit, '--workspace', work, success=False)
+            work.rmdir()
+            self.assertFalse(calls)
+            self.cli(*visit, '--workspace', work)
+            calls.clear()
+            pointer = work / '.git'
+            original = pointer.read_bytes()
+            pointer.write_text(f'gitdir: {self.project}/.git\n')
+            self.cli(*visit, '--workspace', work, success=False)
+            pointer.write_bytes(original)
+            self.git(work, 'switch', '-qc', 'other')
+            self.cli(*visit, '--workspace', work, success=False)
+            self.assertEqual(self.git(work, 'branch', '--show-current'), 'other')
+            self.assertFalse(calls)
+
     def test_visit_with_optional_clock(self):
         run = self.cli
         home = Path(run('settle', 'Alice').decode())
         self.home = home
-        run('init', '--workspace', self.project)
-        run('init', '--workspace', self.project, success=False)
+        with (home / 'resident/resident.toml').open('a') as cfg:
+            cfg.write(f'workspace = {json.dumps(str(self.project))}\n')
+        run('init')
+        run('init', success=False)
         before = run('status')
         with pi_web(home / 'resident') as (web, calls):
             import fcntl
@@ -1065,9 +1138,11 @@ class Local:
         home.mkdir(mode=0o700)
         self.home = home
 
-        run('init', '--workspace', project)
+        run('init')
         private = home / 'resident'
         cfg = private / 'resident.toml'
+        with cfg.open('a') as stream:
+            stream.write(f'workspace = {json.dumps(str(project))}\n')
         original = cfg.read_text()
         cfg.write_text(original.replace('format = 3', 'format = 0'))
         run('resume', success=False)
