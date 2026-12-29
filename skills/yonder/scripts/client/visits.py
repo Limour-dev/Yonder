@@ -2,11 +2,12 @@
 from dataclasses import dataclass
 from functools import cached_property
 
-from . import cli_forms, client_rpc, desk, guilds, letters, memory_client, relay_client, wait_client
+from . import cli_forms, client_rpc, desk, guilds, letters, memory_client, relay_client, turns, wait_client
 from .addresses import WrongOrigin, origin_of
 from .client_paths import MemberPaths, private_scope
 from .common import COMMAND_WRITES
 from .identity import Member
+from .marks import Marks
 
 
 @dataclass(frozen=True)
@@ -18,12 +19,18 @@ class Visit:
     roll: guilds.Roll | None = None
     port: int | None = None
     url: str | None = None
+    foreground: bool = True
+
+    @cached_property
+    def marks(self):
+        # An arrangement acts on earlier consent, never on behalf of a present turn.
+        return Marks(self.paths.home, self.scope, turns.current if self.foreground else None)
 
     @classmethod
     def registered(cls, roll, pair, *, pin=None):
         # A mapped identity carries its own endpoint and pin, never CLI overrides.
         paths, member, owner = roll.load(pair, owner=pin)
-        return cls(paths, member, pair, owner, roll)
+        return cls(paths, member, pair, owner, roll, foreground=pin is None)
 
     @cached_property
     def resolution(self):

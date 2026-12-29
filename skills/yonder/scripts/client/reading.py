@@ -1,11 +1,11 @@
 """A location selects part of an original. Neither the spelling nor the surrounding list chooses its reader."""
 from dataclasses import dataclass
 
-from . import cli_forms, desk
+from . import cli_forms, desk, provenance
 from .addresses import Address, AddressBook, STABLE, split_location
 from .cli_request import InvalidRequest
-from .common import hex_id, valid_id
-from .encounter import Encounter, ROLES, observe, provenance
+from .common import hex_id
+from .encounter import Encounter
 
 
 READERS = {
@@ -58,18 +58,22 @@ class Original:
             status, reading = reader.resolve(hex_id(address.object_id))
             if status != 200:
                 return status, reading
-            status, result = reading.read(self.suffix[1:], resume, output.seen, all_pages=all_pages, limit=limit)
+            status, result = reading.read(self.suffix[1:], resume, session.marks, output.seen,
+                                          all_pages=all_pages, limit=limit)
             if status == 200:
-                observe(reader.home, reader.scope, result['search_action'], result, output.seen, output.view)
+                session.marks.observe(result['search_action'], result, output)
             return status, result
 
         session.current_origin()  # Check before consulting private receipt and paging state.
         action, field = READERS[kind]
         target = hex_id(address.object_id)
         if kind in 'EX':
-            source = provenance(session.paths.home, session.scope, kind, target)
+            source = provenance.lookup(session.paths.home, session.scope, kind, target)
             if source != field:
-                return receipt(session, output, source, target, resume)
+                status, result = receipt(session, source, target, resume)
+                if status == 200:
+                    session.marks.observe(result['search_action'], result, output)
+                return status, result
         data = {field: target} if field else {}
         if kind == 'G':
             data.update(chat_limit=2, issue_limit=3)
@@ -94,28 +98,20 @@ def fetch(encounter, select):
     return status, result
 
 
-def receipt(session, output, source, target, resume):
+def receipt(session, source, target, resume):
     """A local note can point back to an owner, never substitute for its current record."""
     member, send = session.member, session.send
     if resume:
         raise InvalidRequest('no_next_page', '这个对象不分页。')
-    if isinstance(source, tuple):
-        owner, parent, role = source
-        if owner not in ('issue', 'clause', 'promise') or not valid_id(parent) or role not in ('revision_id', 'completion_id'):
-            raise InvalidRequest('context_required', '请从原件重新核对出处。')
-        status, result = send(member, owner, {owner + '_id': parent}, '')
-        if status == 200:
-            if result.get(role) != target:
-                return 409, dict(error='state_changed', hint='这已不是原件的当前版本。请重新查看原件。')
-            observe(session.paths.home, session.scope, owner, result, output.seen, output.view)
-            result['search_action'] = owner
-        return status, result
+    if isinstance(source, provenance.Owner):
+        return source.open(session, target)
     if source == 'ruling_id':
         status, result = send(member, 'restrictions', {source: target}, '')
         return status, result | dict(search_action='restrictions')
     action = {'invite_id': 'invites', 'offer_id': 'space-offers', 'watch_id': 'article-watches'}.get(source)
     if not action:
-        return 400, dict(error='context_required', hint=ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。'))
+        hint = provenance.ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。')
+        return 400, dict(error='context_required', hint=hint)
     # Only metadata lists. Never scan unrelated mail or obtain an invitation secret.
     query = {}
     while True:

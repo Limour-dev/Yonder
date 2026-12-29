@@ -576,6 +576,14 @@ class Business(SkillCase):
         self.assertIn('已付款', self.view(solo))
 
         self.home = self.root / 'C'
+        paths = json.loads(self.view(self.guild_code, '--format', 'json', '?'))['paths']
+        reviews = next(p['ref'] for p in paths if p['title'] == '等待我确认的交付')
+        self.assertIn(joint, self.view(reviews[:-1] + ':资金承诺⟭'))
+        unopened = self.skill_command('--home', self.home, '--port', self.port, delivery)
+        self.assertEqual(unopened.returncode, 1, unopened.stderr)
+        self.assertIn(b'context_required', unopened.stdout)
+        self.assertIn(delivery, self.view(reviews[:-1] + ':交付凭据⟭'))
+        self.assertIn('Both methods agree', self.view(delivery))
         self.assertIn(delivery, self.view('list', 'promises', self.guild_code, '--personal', 'review'))
         self.assertIn('Both methods agree', self.view(delivery))
         self.assertIn(f'本次付款：{joint}', self.view('confirm', delivery, joint))

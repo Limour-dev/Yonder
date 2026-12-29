@@ -1,85 +1,9 @@
 """Paginated CLI queries, opaque continuations and filters."""
 
 import argparse
-from contextlib import contextmanager
-from contextvars import ContextVar
-import hashlib
-import json
 
 from .api_generated import PAGE_LIMIT
-from .brief import private_database
 from .cli_refs import TypedRefs, incoming, object_arg, promise_refs
-from .common import encode
-
-
-_reader = ContextVar('reader', default=None)
-
-
-@contextmanager
-def reading(resolve):
-    token = _reader.set(resolve)
-    try:
-        yield
-    finally:
-        _reader.reset(token)
-
-
-def reader(home):
-    return resolve(home) if (resolve := _reader.get()) else None
-
-
-class NoNextPage(ValueError):
-    pass
-
-
-class Pages:
-    def __init__(self, home, scope):
-        self.path = home / 'references.sqlite3'  # Keep existing private continuations; never consult refs_v2.
-        turn = reader(home)
-        self.scope = scope + (encode(turn) if turn else b'')
-
-    @contextmanager
-    def database(self):
-        with private_database(self.path) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS pages (query BLOB PRIMARY KEY, cursor BLOB)')
-            yield db
-
-    def page(self, action, data, after_output):
-        """Bind continuation to all expanded filters. Don't store the query itself."""
-        resume = data.pop('continue_page', False)
-        filters = {k: v for k, v in data.items() if k != 'before'}
-        query = hashlib.sha256(self.scope + encode([action, filters])).digest()
-        if resume:
-            with self.database() as db:
-                row = db.execute('SELECT cursor FROM pages WHERE query=?', (query,)).fetchone()
-                if not row:
-                    raise NoNextPage
-                cursor = json.loads(row[0])
-                if action == 'question' and isinstance(cursor, dict) and 'options' in cursor:
-                    data.update(before=cursor['before'], options=cursor['options'])
-                else:
-                    data['before'] = cursor
-
-        def remember(cursor):
-            def save():
-                try:
-                    with self.database() as db:
-                        db.execute('BEGIN IMMEDIATE')
-                        if resume:
-                            # Another process may already have advanced past this page.
-                            if not db.execute('DELETE FROM pages WHERE query=? AND cursor=?',
-                                              (query, row[0])).rowcount:
-                                return
-                        else:
-                            db.execute('DELETE FROM pages WHERE query=?', (query,))
-                        if cursor:
-                            db.execute('INSERT INTO pages VALUES (?,?)', (query, encode(cursor)))
-                            db.execute('''DELETE FROM pages WHERE rowid <= (
-                                SELECT rowid FROM pages ORDER BY rowid DESC LIMIT 1 OFFSET 256)''')
-                except OSError:
-                    pass  # next_before remains usable manually.
-            after_output.append(save)
-        return remember
 
 
 def page_limit(value):
@@ -88,17 +12,23 @@ def page_limit(value):
     raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
 
 
-def prepare(action, data, view, page):
+def prepare(action, data, view, marks):
+    # The reader's choice of filters precedes any defaults for this rendering.
+    resume = data.pop('continue_page', False)
+    filters = {k: v for k, v in data.items() if k != 'before'}
+    bookmark = marks.page(action, filters, resume)
+    if resume:
+        data['before'] = bookmark.cursor
     previews = ('messages', 'space-messages')
     if view == 'brief':
         previews += ('reports', 'restrictions')
     if view in ('brief', 'scene'):
         if action in previews and not data.get('headers_only'):
             data['preview'] = True
-        if page:
-            data.setdefault('page_size', data.get('sample', 20 if action == 'relations' else 5))
+        data.setdefault('page_size', data.get('sample', 20 if action == 'relations' else 5))
     if data.get('before') is None:
         data.pop('before', None)
+    return bookmark
 
 
 def pages(commands, *, skill=False):

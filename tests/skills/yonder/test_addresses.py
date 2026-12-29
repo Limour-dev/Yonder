@@ -12,6 +12,10 @@ from unittest.mock import Mock, patch
 from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import addresses as a
 from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, encounter, text_refs
+from skills.yonder.scripts.client.cli_request import InvalidRequest
+from skills.yonder.scripts.client.common import hex_id
+from skills.yonder.scripts.client.handoff import Delivery
+from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.client_paths import MemberPaths
 
@@ -122,10 +126,10 @@ class Addresses(unittest.TestCase):
         budget, offer = '0000000000000004', '0000000000000005'
         reply = dict(budget_id=budget, offer_id=offer)
         refs = brief.References((1, 2)).shorten(reply)
-        callbacks = []
-        encounter.observe(home, b'alice', 'fund', reply, callbacks, 'scene')
+        output = encounter.Output('scene')
+        Marks(home, b'alice').observe('fund', reply, output)
         self.assertFalse(home.exists())
-        for commit in callbacks:
+        for commit in output.seen:
             commit()
 
         requests = []
@@ -141,6 +145,7 @@ class Addresses(unittest.TestCase):
             visits = Mock()
             visit = visits.at.return_value
             visit.paths.home, visit.scope, visit.send = home, scope, fetch
+            visit.marks = Marks(home, scope)
             visit.expected = None
             return cli_objects.original(visits, refs[field], encounter.Output())[0]
 
@@ -149,6 +154,34 @@ class Addresses(unittest.TestCase):
         self.assertEqual(read(b'alice', 'offer_id'), 200)
         self.assertEqual(read(b'alice', 'budget_id'), 200)
         self.assertEqual(requests, [('space-offers', {}), ('budget', budget)])
+
+    def test_a_list_leads_back_to_an_edition_but_only_the_original_can_guard_an_edit(self):
+        visit = Mock()
+        visit.paths.home, visit.scope = Path.home() / 'member', b'alice'
+        visit.marks = Marks(visit.paths.home, visit.scope, lambda _: 'morning')
+        issue = dict(issue_id=hex_id(3), revision_id=hex_id(4))
+        visits = Mock()
+        visits.at.return_value = visit
+        edition = a.Address(1, 2, 'E', 4).stable
+        output = encounter.Output('scene')
+        visit.marks.observe('issues', dict(items=[issue]), output)
+        self.assertEqual(cli_objects.original(visits, edition, encounter.Output())[0], 400)
+        Delivery('issues', 200, {}, output).receive()
+        edit = dict(issue_id=issue['issue_id'])
+        with self.assertRaises(InvalidRequest):
+            visit.marks.revise('edit-issue', edit)
+        visit.send.side_effect = [(200, issue | dict(revision_id=hex_id(5))), (200, issue)]
+        self.assertEqual(cli_objects.original(visits, edition, output)[0], 409)
+        self.assertFalse(output.seen)
+        status, reply, action = cli_objects.original(visits, edition, output)
+        self.assertEqual((status, action), (200, 'issue'))
+        with self.assertRaises(InvalidRequest):
+            visit.marks.revise('edit-issue', edit)
+        Delivery('read', status, reply, output).receive()
+        with self.assertRaises(InvalidRequest):
+            Marks(visit.paths.home, visit.scope, lambda _: 'evening').revise('edit-issue', edit)
+        visit.marks.revise('edit-issue', edit)
+        self.assertEqual(edit, issue)
 
     def test_parallel_first_registration_and_read_only_hits(self):
         with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context('spawn')) as pool:

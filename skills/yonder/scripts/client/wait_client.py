@@ -7,7 +7,7 @@ import os
 import re
 from time import monotonic, sleep
 
-from . import cli_pages, letters
+from . import letters
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
 from .brief import private_database
 from .cli_refs import TypedRefs
@@ -394,7 +394,7 @@ def receive(session, data, output):
         for room in data['room_ids']:
             output.resources.enter_context(foreground(home, room))
     waiter = WaitSession(session.member, *session.connection[:3])
-    waiter.route = cli_pages.reader(home)
+    waiter.route = session.marks.turn
     status, result = wait(waiter, home, session.scope, data, output.seen)
     if status != 200:
         return status, recovery(result, data, session.expected, session.current_origin, skill=output.view == 'scene')

@@ -12,75 +12,13 @@ from typing import BinaryIO
 
 from .addresses import WrongOrigin
 from .brief import private_database
-from . import cli_pages, cli_request, text_refs
+from . import cli_request, marks, text_refs
 from .cli_request import InvalidRequest
-from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
+from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, index, original_field, valid_id
 from .secret_files import read_input
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
-
-
-def index(scope, action, target):
-    return hashlib.sha256(scope + encode([action, target])).digest()
-
-
-def observe(home, scope, action, result, after_output):
-    """Capture the exact object displayed, not a list, notification or fresh preflight."""
-    if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
-        target = result[action + '_id']
-        reader = cli_pages.reader(home)
-        rows = [(index(scope, action, [reader, target]), int(result['revision_id'], 16))]
-    elif action == 'space':
-        rows = [(index(scope, action, result['space_id']), result['version'])]
-    else:
-        return
-    if action == 'space' and result.get('backup'):
-        rows.append((index(scope, 'backup', result['backup']['offer_id']), result['version']))
-
-    def save():
-        with private_database(home / 'writes.sqlite3') as db:
-            schema(db)
-            if action != 'space' and not reader:
-                # Without a turn, a different observed version might belong to a
-                # parallel reader. Require an explicit revision rather than guess.
-                db.executemany('''INSERT INTO observed VALUES (?,?) ON CONFLICT(target)
-                                  DO UPDATE SET version=NULL WHERE version IS NOT excluded.version''', rows)
-            else:
-                db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
-
-    after_output.append(save)
-
-
-def schema(db):
-    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER)')
-    db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
-                  version INTEGER, shared INTEGER DEFAULT 0)''')
-
-
-def revision(home, scope, action, data):
-    if action not in ('edit-issue', 'edit-clause', 'fill-clause', 'delete-clause') or 'revision_id' in data:
-        return
-    kind = action.split('-')[1]
-    key = index(scope, kind, [cli_pages.reader(home), data[kind + '_id']])
-    with private_database(home / 'writes.sqlite3') as db:
-        schema(db)
-        row = db.execute('SELECT version FROM observed WHERE target=?', (key,)).fetchone()
-    if not row or not row[0]:
-        raise InvalidRequest('observation_required', '请先打开原件核对。读过不同版本时，请在原件后写明选定的版本短码。')
-    data['revision_id'] = f'{row[0]:016x}'
-
-
-def observed(db, scope, action, data):
-    if action == 'use-backup':
-        source, target = 'backup', data['offer_id']
-    else:
-        source, target = 'space', data['space_id']
-    row = db.execute('SELECT version FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
-    if not row:
-        command = 'space' if source == 'backup' else source
-        raise InvalidRequest('observation_required', f'inspect {command} on this device first; nothing sent')
-    return row[0]
 
 
 def reserve(path, scope, action, data, intent, missing):
@@ -88,14 +26,15 @@ def reserve(path, scope, action, data, intent, missing):
     # get the same server receipt; a late completion must not clear a newer intent.
     with private_database(path) as db:
         db.execute('BEGIN IMMEDIATE')
-        schema(db)
+        db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
+                      version INTEGER, shared INTEGER DEFAULT 0)''')
         row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
         if row:
             db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
             token, version = row
         else:
             token = 'auto:' + secrets.token_hex(16)
-            version = observed(db, scope, action, data) if missing else None
+            version = marks.space_version(db, scope, action, data) if missing else None
             db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
         if missing and type(version) is not int:
             raise OSError('missing guard')

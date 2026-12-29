@@ -3,10 +3,10 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_pages, cli_writes, guilds, text_refs
+from . import brief, cli_writes, guilds, marks, text_refs
 from .cli_request import InvalidRequest
 from .encounter import Output
-from .common import encode, unique_fields, valid_id
+from .common import encode, index, unique_fields, valid_id
 from .reading import Original, PAGED, READERS
 from .secret_files import read_input
 
@@ -78,7 +78,7 @@ class Batch:
     """A batch token fixes each slot's receipt, even across a crash before checkpointing."""
     def __init__(self, path, scope, items):
         self.path = path
-        self.intent = cli_writes.index(scope, 'batch', items)
+        self.intent = index(scope, 'batch', items)
         with brief.private_database(path) as db:
             db.execute('BEGIN IMMEDIATE')
             db.execute('CREATE TABLE IF NOT EXISTS batches (intent BLOB PRIMARY KEY, token TEXT, done BLOB)')
@@ -173,7 +173,7 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
             else:
                 command = item['action']
                 status, result = batch.write(str(i), item, owner)
-        except cli_pages.NoNextPage:
+        except marks.NoNextPage:
             raise
         except brief.UnknownReference:
             status, result = 400, dict(error='unknown_reference')

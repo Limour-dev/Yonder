@@ -2,7 +2,7 @@
 from functools import cached_property
 import sqlite3
 
-from . import answers, brief, cli_cq, cli_pages, memory_client, question_exchange
+from . import answers, brief, cli_cq, memory_client, question_exchange
 from .addresses import origin_of
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
@@ -147,16 +147,16 @@ class QuestionReader:
     def project(self, action, data, role, skip):
         return answers.project(self, action, data, role, skip)
 
-    def annotate(self, action, data, result, after_output):
+    def annotate(self, action, data, result, marks, seen):
         """A fresh search gives the reader a Q to return to."""
         question = describe(action, data, result)
         options = {k: v for k, v in data.items() if k in OPTIONS}
         self.notes.store(question.key, question.text, options)
         key = result.get('question_id', question.key)
-        remember = cli_pages.Pages(self.home, self.scope).page('question', dict(key=key, role=''), after_output)
-        self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, remember)
+        bookmark = marks.page('question', dict(key=key, role=''))
+        self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark, seen)
 
-    def record(self, page, key, role, options, remember):
+    def record(self, page, key, role, options, bookmark, seen):
         action, result = page.action, page.result
         if action in ('find', 'relations'):
             for info in result.get('items', []) if action == 'relations' and not role else [result.get('relation')]:
@@ -167,7 +167,7 @@ class QuestionReader:
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)
         cursor = result.get('next_before')
-        remember(dict(before=cursor, options=options) if cursor else None)
+        bookmark.leave(seen, dict(before=cursor, options=options) if cursor else None)
 
 
 class Reading:
@@ -254,18 +254,21 @@ class Reading:
         """A whole observation has no place in the foreground reader's pagination."""
         return self.collect('', self.defaults | dict(page_size=PAGE_LIMIT), None, True)
 
-    def read(self, role, resume, after_output, *, all_pages=False, limit=None):
+    def read(self, role, resume, marks, seen, *, all_pages=False, limit=None):
         key = self.key
         if self.action == 'find' and not role and self.can_project_remotely():
             key = self.reader.revisit(key) or key
-        position = dict(key=key, role=role, continue_page=resume)
-        remember = cli_pages.Pages(self.reader.home, self.reader.scope).page('question', position, after_output)
-        options = {k: v for k, v in position.get('options', self.defaults).items() if k in OPTIONS}
+        bookmark = marks.page('question', dict(key=key, role=role), resume)
+        cursor = bookmark.cursor
+        before, defaults = cursor, self.defaults
+        if isinstance(cursor, dict) and 'options' in cursor:
+            before, defaults = cursor['before'], cursor['options']
+        options = {k: v for k, v in defaults.items() if k in OPTIONS}
         if limit is not None:
             options['page_size'] = limit
         if all_pages:
             options['page_size'] = PAGE_LIMIT
-        status, page = self.collect(role, options, position.get('before'), all_pages)
+        status, page = self.collect(role, options, before, all_pages)
         if status != 200:
             return status, page
         result = page.result
@@ -273,6 +276,6 @@ class Reading:
             result['space_id'] = self.filters['space_id']
         canonical = result.get('question_id', key)
         self.reader.notes.remember_alias(self.key, canonical)
-        self.reader.record(page, canonical, role, options, remember)
+        self.reader.record(page, canonical, role, options, bookmark, seen)
         result['search_action'] = self.action
         return 200, result

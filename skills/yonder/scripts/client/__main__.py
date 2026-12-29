@@ -4,14 +4,14 @@ import argparse
 from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
-from functools import lru_cache, partial
+from functools import partial
 from http.client import HTTPException
 from pathlib import Path
 import sys
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, decisions, explore, guilds, letters, reading, text_refs, turns
+from . import cli_forms, decisions, explore, guilds, letters, marks, reading, text_refs
 from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
@@ -121,9 +121,7 @@ def request(data, output):
             if not root.is_absolute() or data.get('home') is not None or data.get('member_file') is not None:
                 raise StateConflict('use an absolute --resident directory without --home or --key')
             check_layout(root, resident=True)
-        # An arrangement acts on earlier consent, not on behalf of a present turn.
-        reader = None if '_future_owner' in data else lru_cache(maxsize=None)(turns.current)
-        with ExitStack() as temporary, address_scope(root), cli_pages.reading(reader):
+        with ExitStack() as temporary, address_scope(root):
             roll = guilds.Roll(root)
             # Only a direct reply can establish contact. Decide before interpreting a C.
             first_reply = None
@@ -141,7 +139,7 @@ def request(data, output):
         return 400, err.result
     except brief.BookUnavailable:
         return 400, {'error': 'reference_cache_unavailable', 'hint': '请检查并恢复本机地址簿；不要删除或重建。'}
-    except cli_pages.NoNextPage:
+    except marks.NoNextPage:
         return 400, {'error': 'no_next_page', 'hint': '没有可接着看的内容。去掉 --next 可重新查找。'}
     except brief.WrongType:
         return 400, {'error': 'wrong_reference_type', 'hint': '引用类型不符，请从当前列表选取对应类型的对象。'}
@@ -340,13 +338,13 @@ def execute(data, output, roll, first_reply):
     if status != 200:
         return status, resolved
     port, origin, public, endpoint = resolved
-    send, scope = session.send, session.scope
+    send = session.send
     if action == 'guilds':
         return guilds.listing([session.current_origin()])
     if member:
         if required_origin:
             session.current_origin()
-        cli_writes.revision(home, scope, action, data)
+        session.marks.revise(action, data)
         if action == 'memory-keygen':
             if not required_origin:
                 raise brief.WrongOrigin
@@ -491,13 +489,13 @@ def perform(encounter, key, literal, select):
         return wait_client.receive(session, data, output)
     if action == 'presence':
         if 'hidden' in data:
-            route = cli_pages.reader(home)
+            route = session.marks.turn
             if not route or set(data.get('place', {})) != {'guild_id'}:
                 return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会。')
             data = dict(route=route, hidden=data['hidden'])
         return send(member, action, data, '')
     if action == 'say':
-        route = cli_pages.reader(home)
+        route = session.marks.turn
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
         if not text or len(text_refs.FRAME.sub(' ', expanded)) > 280 or len(expanded) > 4096:

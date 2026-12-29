@@ -81,6 +81,11 @@ def unpack_memory(text):
     return raw
 
 
+def index(scope, action, target):
+    """Private lookup key. Never store the query or write intent itself."""
+    return hashlib.sha256(scope + encode([action, target])).digest()
+
+
 def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
