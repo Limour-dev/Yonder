@@ -328,15 +328,14 @@ class Habitat(unittest.TestCase):
         from skills.habitat.scripts.residency import moments
         first = dict(信件='⟬M1⟭')
         inbox = {'当': dict(token='me', rows=[first], roles=['信件'])}
-        later = {'当': dict(rows=[dict(信件='⟬M2⟭')])}
         form = dict(当='⟬M3⟭', 时机='首次有')
         rule, state = moments.start(form, 100)
         moments.seed(rule, state, inbox)
-        self.assertEqual(rule.advance(state, 101, later), ([first], True))
+        self.assertEqual(rule.advance(state, 101, {}), ([first], True))
         form.update(时机='仍无', 期限='1d')
         rule, state = moments.start(form, 100)
         moments.seed(rule, state, inbox)
-        self.assertEqual(rule.advance(state, 90000, {'当': dict(rows=[])}), ([], True))
+        self.assertEqual(rule.advance(state, 90000, {}), ([], True))
 
     def test_trying_a_recipe_only_consults_the_main_question(self):
         from contextlib import redirect_stdout
@@ -365,6 +364,50 @@ class Habitat(unittest.TestCase):
         self.assertEqual(rule.advance(json.loads(saved), 3700, second), ([dict(作者='甲', 另作者='丙')], True))
         self.assertEqual(rule.advance(json.loads(saved), 4000, first), ([dict(时间=moments.instant(3700))], True))
 
+    def test_two_guilds_need_not_be_online_together(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('crossing', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(当='⟬Q1⟭', 并且='⟬Q2⟭', 或延时='1h', 除非='⟬Q3⟭', 便='留给我', 名称='两岸都有了回音')
+        empty = dict(roles=['作者'], rows=[])
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query') as query:
+            query.side_effect = [dict(empty, token=t) for t in ('east', 'west', 'veto')]
+            state = wishes.prepare(paths, db, cfg, form, 100)
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+
+        def visit(now, *replies):
+            with store.open_home(root) as db, patch.object(wishes.harness, 'query', side_effect=replies) as query:
+                wishes.observe(paths, db, cfg, now, lambda: False)
+                return [call.kwargs['token'] for call in query.call_args_list]
+
+        # Even at the deadline, a failed observation isn't silence. Keep the other answer.
+        west = dict(empty, token='west', rows=[dict(作者='乙')])
+        self.assertEqual(visit(3700, OSError(), west), ['east', 'west'])
+        opened = self.cli('self', 'open', '⟬W1⟭').decode()
+        self.assertIn('已等到 ⟬Q2⟭　作者="乙"', opened)
+        self.assertIn('还在等 ⟬Q1⟭', opened)
+        config = root / 'resident.toml'
+        granted = config.read_text()
+        config.write_text(granted.replace('future=true', 'future=false'))
+        cfg = settings.config(root)
+        self.assertEqual(visit(3701), [])
+        config.write_text(granted)
+        cfg = settings.config(root)
+        east = dict(empty, token='east', rows=[dict(作者='甲')])
+        self.assertEqual(visit(3702, east, OSError()), ['east', 'veto'])
+        opened = self.cli('self', 'open', '⟬W1⟭').decode()
+        self.assertIn('还须核对 除非=⟬Q3⟭', opened)
+        self.assertNotIn('到期', opened)
+        with store.open_home(root) as db:
+            self.assertEqual(db.execute('SELECT active,error FROM wishes').fetchone()[:], (1, '暂时无法核对'))
+            self.assertEqual(db.execute('SELECT count(*) FROM moments').fetchone()[0], 1)
+        self.assertEqual(visit(3703, dict(empty, token='veto')), ['veto'])
+        with store.open_home(root) as db:
+            answer, = db.execute("SELECT answer FROM moments WHERE result='书桌'").fetchone()
+            self.assertEqual(json.loads(answer), dict(作者='甲', 另作者='乙'))
+
     def test_change_counts_are_the_answer_not_the_original_columns(self):
         from skills.habitat.scripts.residency import moments
         form = dict(当='⟬Q3⟭', 时机='变化', 按='作者')
@@ -392,6 +435,26 @@ class Habitat(unittest.TestCase):
             event = db.execute('SELECT answer,result FROM moments ORDER BY id DESC').fetchone()
             self.assertEqual((json.loads(event[0]), event[1]), (full['rows'][0], '已跳过'))
             self.assertFalse(db.execute('SELECT active FROM wishes').fetchone()[0])
+
+    def test_failed_veto_does_not_consume_a_change(self):
+        from skills.habitat.scripts.residency import settings, store, wishes
+        root = self.settle('tide', '\nfuture=true\n') / 'resident'
+        self.cli('resume')
+        paths, cfg = settings.Paths(self.home), settings.config(root)
+        form = dict(当='⟬Q1⟭', 时机='变化', 除非='⟬Q2⟭', 便='留给我', 事物='新增{这次.新增}')
+        empty = dict(token='reader', rows=[], roles=['文献'])
+        full = dict(empty, rows=[dict(文献='⟬D1⟭')])
+        with store.open_home(root) as db, patch.object(wishes.harness, 'query') as query:
+            query.side_effect = [empty, empty, empty, full, OSError(), full, empty]
+            state = wishes.prepare(paths, db, cfg, form, 100)
+            with db:
+                wishes.establish(db, wishes.address(root, 'C0', '建立', form), form, state, 100)
+            wishes.observe(paths, db, cfg, 101, lambda: False)
+            self.assertEqual(query.call_count, 3)  # No change, no veto to check.
+            wishes.observe(paths, db, cfg, 102, lambda: False)
+            self.assertEqual(db.execute('SELECT count(*) FROM moments').fetchone()[0], 1)
+            wishes.observe(paths, db, cfg, 103, lambda: False)
+            self.assertEqual(db.execute("SELECT detail FROM moments WHERE result='书桌'").fetchone()[0], '新增1')
 
     def test_installed_backend_contract(self):
         # A non-HTTP backend in the test Skill copy knows neither the worker

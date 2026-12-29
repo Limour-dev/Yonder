@@ -54,6 +54,22 @@ def status(row, pending):
     return '等待中' if row['active'] else '已结束'
 
 
+def progress(form, state):
+    """What this version has witnessed, without asking today's world to repeat it."""
+    rule = moments.trigger(form)
+    if isinstance(rule, moments.First):
+        waiting = rule.waiting(state)
+        for name in rule.sources:
+            if name in state:
+                yield f'已等到 {form[name]}　{display(state[name])}'
+        if not waiting:
+            yield '还须核对 除非=' + form['除非'] if '除非' in form else '等待时钟处理'
+            return
+        yield '还在等 ' + '、'.join(form[name] for name in waiting)
+    if at := state['due'] or state['timeout']:
+        yield ('到期 ' if state['timeout'] or '勿扰至' in form else '下次 ') + moments.instant(at)
+
+
 def show_rhythm(info):
     plan = info['plan']
     if 'paused' not in info:
@@ -316,8 +332,9 @@ def open_home(paths, db, cfg, words):
         print(head, status(row, pending), f"· 第{row['version']}版")
         print(description(form))
         print('建立于', moments.instant(row['created']), '· 做法', row['command'])
-        if row['active'] and (at := state['due'] or state['timeout']):
-            print('到期' if state['timeout'] or '勿扰至' in form else '下次', moments.instant(at))
+        if row['active']:
+            for line in progress(form, state):
+                print(line)
         if mode == '?':
             print('建立一份这样的安排', row['command'])
             path('它的经历', '经历', head)

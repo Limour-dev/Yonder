@@ -10,10 +10,14 @@ def address(root, kind, operation, fields=None, target=None):
         return references.intern(book, kind, operation, dict(sorted((fields or {}).items())), target)
 
 
-def sample(paths, cfg, form, name, state=None):
-    ref = form[name]
+def require(cfg, ref):
     if not cfg['future' if ref.startswith('⟬Q') else 'mail']:
         raise ValueError('请与宿主核对 future 或 mail 许可。')
+
+
+def sample(paths, cfg, form, name, state=None):
+    ref = form[name]
+    require(cfg, ref)
     token = state['sources'][name]['token'] if state else None
     page = harness.query(paths.home, 'future', mode='sample', ref=ref, token=token)
     if name == '当':
@@ -28,8 +32,19 @@ def sample(paths, cfg, form, name, state=None):
     return page
 
 
-def observations(paths, cfg, form, state=None):
-    return {name: sample(paths, cfg, form, name, state) for name in moments.SOURCES if name in form}
+def observe_sources(paths, cfg, form, rule, state):
+    # Keeping a fact does not extend the host's permission to use it.
+    for name in state['sources']:
+        require(cfg, form[name])
+    samples = {}
+    for name in rule.waiting(state):
+        try:
+            samples[name] = sample(paths, cfg, form, name, state)
+        except (ValueError, OSError, KeyError, OverflowError):
+            # Let the other side answer independently. A missing page is not an empty one.
+            if not isinstance(rule, moments.First):
+                raise
+    return samples
 
 
 def prepare(paths, db, cfg, form, now):
@@ -37,7 +52,8 @@ def prepare(paths, db, cfg, form, now):
     effect = effects.consequence(form)
     if isinstance(effect, effects.Guild) and not cfg['future']:
         raise ValueError('请与宿主核对 future 许可。')
-    roles = moments.seed(rule, state, observations(paths, cfg, form))
+    initial = {name: sample(paths, cfg, form, name) for name in moments.SOURCES if name in form}
+    roles = moments.seed(rule, state, initial)
     effects.trial(form, dict.fromkeys(roles, ''))
     if isinstance(effect, effects.Command):
         state.update(effect.authorize(paths.home, db))
@@ -69,35 +85,37 @@ def observe(paths, db, cfg, now, stopping):
         if visit.cancelled():
             return
         form, state = json.loads(wish['form']), json.loads(wish['state'])
-        identity = wish['id'], wish['version']
         expired = state['until'] is not None and now >= state['until']
         if not expired and state['due'] is not None and now < state['due']:
             continue
+        rule = None
+        error = None
         try:
-            effect = effects.consequence(form)
             if expired:
-                samples, rows, ended = {}, [], True
+                outcomes, ended = [], True
             else:
-                samples = observations(paths, cfg, form, state)
-                rows, ended = moments.trigger(form).advance(state, now, samples)
-            if samples.get('除非', {}).get('rows'):
-                outcomes = [('已跳过', '除非：' + form['除非'] + ' 有答案', row) for row in rows]
-            else:
-                outcomes = [(*effect.outcome(row), row) for row in rows]
+                rule = moments.trigger(form)
+                samples = observe_sources(paths, cfg, form, rule, state)
+                rows, ended = rule.advance(state, now, samples)
+                outcomes = visit.consequences(form, state, rows)
         except (ValueError, OSError, KeyError, OverflowError):
-            with db:
-                db.execute("UPDATE wishes SET error='暂时无法核对' WHERE active AND id=? AND version=?", identity)
-            continue
+            # Only first sightings stand on their own. Never consume a period or a change
+            # until its consequences (including any veto) can be recorded alongside it.
+            saved = json.dumps(state) if isinstance(rule, moments.First) else wish['state']
+            error, outcomes, ended = '暂时无法核对', [], False
+        else:
+            saved = json.dumps(state)
         with db:
             db.execute('BEGIN IMMEDIATE')
             if visit.cancelled():
                 return
-            if not db.execute('UPDATE wishes SET state=?,active=?,quiet=0,error=NULL WHERE id=? AND version=? AND active',
-                              (json.dumps(state), int(not ended), *identity)).rowcount:
+            if not db.execute('''UPDATE wishes SET state=?,active=?,quiet=0,error=?
+                                 WHERE id=? AND version=? AND active AND state=?''',
+                              (saved, int(not ended), error, wish['id'], wish['version'], wish['state'])).rowcount:
                 continue
             for result, detail, row in outcomes:
                 ledger.record(db, wish, now, result, detail, row)
-            if ended and not rows:
+            if ended and not outcomes:
                 reason = ''
                 if form.get('时机') == '仍无' and state['sources']['当']['seen']:
                     reason = '已见过答案'
@@ -122,6 +140,14 @@ class Visit:
     def cancelled(self):
         return (self.stopping() or clock.state(self.db)['paused'] or positions.pause_generation(self.db) != self.generation
                 or settings.config(self.paths.home / 'resident') != self.cfg)
+
+    def consequences(self, form, state, rows):
+        if not rows:
+            return []
+        if '除非' in form and sample(self.paths, self.cfg, form, '除非', state)['rows']:
+            return [('已跳过', '除非：' + form['除非'] + ' 有答案', row) for row in rows]
+        effect = effects.consequence(form)
+        return [(*effect.outcome(row), row) for row in rows]
 
     def fulfil_local(self, effect, state, row):
         op, values, target = effect.filled(state, row)

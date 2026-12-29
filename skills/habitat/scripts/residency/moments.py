@@ -42,6 +42,9 @@ def deadline(name, value, now):
 class Alarm:
     quiet: bool
 
+    def waiting(self, state):
+        return ()
+
     def roles(self, samples):
         return set() if self.quiet else {'时间'}
 
@@ -62,6 +65,9 @@ class Calendar:
     monthly: bool
     zone: timezone
     latest: str | None
+
+    def waiting(self, state):
+        return ('取',) if self.latest else ()
 
     def roles(self, samples):
         if self.latest is None:
@@ -137,46 +143,72 @@ class Answers:
             if self.mode == '首次有' and rows:
                 state[name] = next(iter(rows.values()))
 
-    def advance(self, state, now, samples):
-        fresh = {}
-        for name in self.sources:
-            source = state['sources'][name]
-            prior = set(source['seen'])
-            current = self.index(name, samples)
-            if self.mode == '变化':
-                source['seen'] = sorted(current)
-                if current.keys() == prior:
-                    return [], False
-                return [dict(新增=str(len(current.keys()-prior)), 消失=str(len(prior-current.keys())))], False
-            source['seen'] = sorted(prior.union(current))
-            fresh[name] = [row for k, row in current.items() if k not in prior]
+    def waiting(self, state):
+        # A single sighting already disproves silence, even if the answer later disappears.
+        if self.mode == '仍无' and state['sources']['当']['seen']:
+            return ()
+        return self.sources
 
+    def advance(self, state, now, samples):
+        source = state['sources']['当']
+        if not self.waiting(state):
+            return [], True
+        prior = set(source['seen'])
+        current = self.index('当', samples)
+        if self.mode == '变化':
+            source['seen'] = sorted(current)
+            if current.keys() == prior:
+                return [], False
+            return [dict(新增=str(len(current.keys()-prior)), 消失=str(len(prior-current.keys())))], False
+        source['seen'] = sorted(prior.union(current))
         if self.mode == '每次':
-            return fresh['当'], False
-        if self.mode == '仍无':
-            # Silence must hold at every observation, including the initial one.
-            if state['sources']['当']['seen']:
-                return [], True
-        elif '并且' in self.sources:
-            for name, rows in fresh.items():
-                if rows:
-                    state.setdefault(name, rows[0])
-            if '当' in state and '并且' in state:
-                return [state['当'] | {'另' + k: v for k, v in state['并且'].items()}], True
-        elif '当' in state:
-            return [state['当']], True
-        elif fresh['当']:
-            return fresh['当'][:1], True
-        if state['timeout'] is not None and now >= state['timeout']:
-            return [dict(时间=instant(state['timeout']))], True
-        return [], False
+            return [row for k, row in current.items() if k not in prior], False
+        return ([], True) if current else timeout(state, now)
+
+
+@dataclass(frozen=True)
+class First(Answers):
+    """Each side owes one answer. Once witnessed, it belongs to this wait, not to a later page."""
+    def waiting(self, state):
+        return tuple(name for name in self.sources if name not in state)
+
+    def advance(self, state, now, samples):
+        for name in self.waiting(state):
+            if name not in samples:
+                continue
+            prior = set(state['sources'][name]['seen'])
+            by = self.by if name == '当' else None
+            for row in samples[name]['rows']:
+                if key(row, by) not in prior:
+                    state[name] = row
+                    break
+        waiting = self.waiting(state)
+        if any(name not in samples for name in waiting):
+            # Keep the other side's answer, but never infer a timeout from a failed reading.
+            raise ValueError('尚有来源无法核对。')
+        if waiting:
+            return timeout(state, now)
+        row = state['当']
+        if '并且' in self.sources:
+            row = row | {'另' + k: v for k, v in state['并且'].items()}
+        return [row], True
+
+
+def timeout(state, now):
+    if state['timeout'] is not None and now >= state['timeout']:
+        return [dict(时间=instant(state['timeout']))], True
+    return [], False
 
 
 def trigger(form):
     """Read the rule without interpreting a relative time again on restart."""
     if '当' in form:
         sources = ('当', '并且') if '并且' in form else ('当',)
-        return Answers(form.get('时机', '下一次'), form.get('按'), sources, '或延时' in form)
+        mode = form.get('时机', '下一次')
+        if mode not in MODES:
+            raise ValueError('时机：' + '、'.join(MODES))
+        kind = First if mode in ('下一次', '首次有') else Answers
+        return kind(mode, form.get('按'), sources, '或延时' in form)
     if CALENDAR.intersection(form):
         zone = form.get('年末', form.get('月末'))
         if not re.fullmatch(r'[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]', zone):
@@ -204,13 +236,11 @@ def start(form, now):
     state = dict(due=None, until=deadline('直到', form['直到'], now) if '直到' in form else None,
                  timeout=None, interval=None, sources={})
     if isinstance(rule, Answers):
-        if rule.mode not in MODES:
-            raise ValueError('时机：' + '、'.join(MODES))
         if ('期限' in form) != (rule.mode == '仍无') or rule.mode == '仍无' and rule.fallback:
             raise ValueError('时机=仍无 需要期限，如 7d；不能同时填或延时。')
-        if rule.fallback and rule.mode not in ('下一次', '首次有'):
+        if rule.fallback and not isinstance(rule, First):
             raise ValueError('或延时只用于一次等待。')
-        if '并且' in form and rule.mode not in ('下一次', '首次有'):
+        if '并且' in form and not isinstance(rule, First):
             raise ValueError('并且等待两边各一条答案。')
         for field in ('或延时', '期限'):
             if field in form:
