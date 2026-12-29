@@ -274,7 +274,7 @@ def form_text(result):
     if result.get('columns'):
         rows.append('角色　' + '　'.join(result['columns']))
     if result.get('answer_roles'):
-        rows.append('单看　' + '　'.join(result['answer_roles']))
+        rows.append('单看或接着问　' + '　'.join(result['answer_roles']))
     if result.get('help'):
         rows.append(result['help'])
     if 'enclosed' in result:

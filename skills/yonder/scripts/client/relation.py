@@ -6,7 +6,7 @@ from . import brief, cli_refs, question, text_refs
 from .addresses import Address, WrongOrigin
 from .api_generated import RELATIONS
 from .cli_request import InvalidRequest
-from .common import hex_id
+from .common import encode, hex_id
 
 
 INVALID = ('invalid_form', '请核对关系或问题的角色、值和所属公会；不可重复填写。')
@@ -36,7 +36,18 @@ class Relation:
         """A known original needs neither a local spelling nor a command line."""
         if self.roles.get(role) not in ('*', original.kind):
             raise InvalidRequest(*INVALID)
-        return self.search([dict(name=role, value=original.frame(suffix))])
+        return self.along(role, original.frame(suffix))
+
+    def accepting(self, kind, scope=None):
+        """A mixed column can meet a narrower role, but never a scalar."""
+        if scope and self in (PUBLISHED, REVISED) and 'article_id' not in scope:
+            return  # No books are published into a room or space.
+        for name, target in self.roles.items():
+            if kind == target or '*' in (kind, target) and not {kind, target} & {'text', 'number', 'time'}:
+                yield name
+
+    def along(self, role, column, scope=None):
+        return self.search([dict(name=role, value=column)], scope)
 
 
 BUILTINS = {key: Relation(key, title, dict(roles), operations)
@@ -45,6 +56,13 @@ PUBLISHED, MENTIONED, REVISED = (BUILTINS[key] for key in (1, 2, 3))
 # A question about the installed commands, not a record in any guild.
 EFFECTS = Relation(0x7ffffffffffffe01, '可能建立', question.TABLES['effects'])
 BUILTINS[EFFECTS.key] = EFFECTS
+
+
+def remember(notes, info):
+    key = info['relation_id']
+    definition = {k: info[k] for k in ('title', 'roles')}
+    notes.store('K:' + key, encode(definition).decode(), {})
+    return Relation(int(key, 16), info['title'], {r['name']: r['kind'] for r in info['roles']})
 
 
 def known(notes, key):

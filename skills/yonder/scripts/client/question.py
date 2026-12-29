@@ -6,13 +6,15 @@ import json
 from . import text_refs
 from .addresses import Address
 from .cli_request import InvalidRequest
+from .api_generated import SEARCHES
 from .common import encode, hex_id
 
 
 # Public searches can be interned. The rest are repeatable on this member's device only.
-PUBLIC = {'ask', 'find', 'relations', 'mentions', 'search', 'article-relations', 'people', 'issues', 'clauses', 'promises'}
+PUBLIC = {'ask', *SEARCHES}
 TABLES = {
     'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
+    'directions': {'关系': 'K', '名称': 'text', '作为': 'text', '接着问': 'Q'},
     'effects': {'命令': 'C', '关系': 'K'},
     'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
 }

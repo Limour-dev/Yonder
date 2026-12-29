@@ -5,7 +5,7 @@ from enum import Enum
 from types import MappingProxyType
 
 from . import brief, cli_questions, question, text_refs
-from .relation import BUILTINS, REVISED, bound_address
+from .relation import BUILTINS, REVISED, bound_address, remember
 from .addresses import Address, AddressBook, address_in
 from .answers import Answer
 from .cli_request import InvalidRequest
@@ -357,14 +357,34 @@ def reviews(reader):
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
 
 
+def directions(reader, args):
+    """Only request definitions. The guild need not know which column we have in mind."""
+    for status, page in reader.pages('relations', {}):
+        if status != 200:
+            raise InvalidRequest(page.get('error', 'unavailable'), '未能读到关系目录。')
+        for info in page['items']:
+            relation = BUILTINS.get(int(info['relation_id'], 16)) or remember(reader.notes, info)
+            address = relation.address(reader.origin)
+            for role in relation.accepting(args['kind'], args.get('scope')):
+                query = relation.along(role, args['focus'], args.get('scope'))
+                yield {'关系': address.frame(), '名称': "'" + relation.title.replace("'", "''") + "'",
+                       '作为': "'" + role + "'", '接着问': reader.notes.keep(query).frame()}
+
+
 def choices(reader, action, args):
     """The local catalogue is a relation over the installed operations, not a list of grants."""
     fields = question.TABLES[action]
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
     if not filters.keys() <= fields.keys():
         raise InvalidRequest(*INVALID)
-    rows = reviews(reader) if action == 'reviews' else catalogue(reader, action, args.get('focus'), filters.get('命令'))
-    items = (Answer(row, row.get('工作承诺') or row['命令']).record()
+    if action == 'directions':
+        rows = directions(reader, args)
+    elif action == 'reviews':
+        rows = reviews(reader)
+    else:
+        rows = catalogue(reader, action, args.get('focus'), filters.get('命令'))
+    source = next(iter(fields))
+    items = (Answer(row, row[source]).record()
              for row in rows if all(row[k] == v for k, v in filters.items()))
     yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items)
 

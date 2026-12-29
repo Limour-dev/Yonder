@@ -1,5 +1,4 @@
 """Offer a few paths from this original. Opening a path is a separate decision."""
-import json
 
 from . import answers, brief, question
 from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, known
@@ -7,7 +6,7 @@ from .addresses import Address, AddressBook
 from .cli_forms import ESTABLISHES, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
-from .connections import Focus
+from .connections import PARTICIPANTS, Focus, column_paths
 
 
 def shortcuts(kind):
@@ -40,7 +39,27 @@ def command(form):
     return result
 
 
-def describe_question(reader, address, result):
+def continue_from(reader, address, role, kind, filters, paths):
+    """Bind the definition, not a page of values. Even an empty answer has a type."""
+    if kind not in PARTICIPANTS | {'*', 'number', 'time', 'text'}:
+        return
+    column = address.frame(':' + role)
+    # Follow a conversation or a space in place. A person has a public life of their own.
+    place = filters.get('scope', filters)
+    scope = None
+    if isinstance(place, dict) and kind != 'U':
+        scope = {k: place[k] for k in ('room_id', 'space_id') if k in place}
+    for title, relation, name in column_paths(kind, BUILTINS.values(), scope):
+        query = relation.along(name, column, scope)
+        paths.append(dict(title=title, ref=intern(reader.notes.keep(query))))
+    args = dict(focus=column, kind=kind)
+    if scope:
+        args['scope'] = scope
+    menu = question.describe('directions', args)
+    paths.append(dict(title='按关系和角色接着问', ref=intern(reader.notes.keep(menu))))
+
+
+def describe_question(reader, address, suffix, result):
     key = hex_id(address.object_id)
     status, reading = reader.resolve(key)
     if status != 200:
@@ -49,23 +68,26 @@ def describe_question(reader, address, result):
     canonical = reader.notes.canonical(key)
     result['question_id'] = intern(Address(*reader.origin, 'Q', int(canonical, 16)))
     result['expression'] = action
-    fields = question.TABLES.get(action, {})
-    if action == 'find':
-        source = known(reader.notes, int(args['relation_id'], 16))
-        result['title'], fields = source.title, source.roles
+    fields = reading.columns()
+    if source := reading.relation:
+        result['title'] = source.title
         result['paths'].append(dict(title='依据关系', ref=intern(source.address(reader.origin))))
-    elif cached := reader.notes.stored('columns:' + key):
-        fields = {c['name']: c['kind'] for c in json.loads(cached[0])}
-    roles = list(fields) or answers.domain_roles(action, args)
-    definition = dict(question_id=key, filters=args, answer_roles=answers.role_refs(address, roles),
+    definition = dict(question_id=key, filters=args, answer_roles=answers.role_refs(address, fields),
                       columns=[dict(name=name, kind=kind) for name, kind in fields.items()])
     local = brief.References(reader.origin).shorten(definition, 'show')
     result.update(filters=local['filters'], answer_roles=local['answer_roles'])
-    result['columns'] = [f"{c['name']}:{c['kind']}" for c in local['columns']] or roles
+    result['columns'] = [f"{c['name']}:{c['kind']}" for c in local['columns']]
     if reading.offers_evidence():
         result['paths'].append(dict(title='逐份核对依据', ref=f"yonder {local['question_id']} --evidence"))
     if action == 'promises' and args.get('include_spaces'):
         result['help'] = '可填 告示=告示短码，只找展示在那里的承诺。'
+    if suffix and fields and suffix[1:] not in fields:
+        raise InvalidRequest(*question.INVALID)
+    if fields and (suffix or len(fields) == 1):
+        role = suffix[1:] if suffix else next(iter(fields))
+        continue_from(reader, address, role, fields[role], args, result['paths'])
+    elif len(fields) > 1:
+        result['help'] = f"沿任一列接着问，例如 yonder {local['answer_roles'][0]} '?'。"
     return result
 
 
@@ -103,7 +125,7 @@ def nearby(reader, address, suffix):
     if kind == 'M':
         path('当时的交谈（自寄信除外）', f'yonder {focus.whole} --context')
     if kind == 'Q':
-        return describe_question(reader, address, result)
+        return describe_question(reader, address, suffix, result)
     if kind == 'K':
         relation = known(reader.notes, key)
         if relation.roles:
@@ -111,6 +133,9 @@ def nearby(reader, address, suffix):
             result.update(title=relation.title, columns=[f'{names.label(n)}:{t}' for n, t in relation.roles.items()])
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
+        if suffix and relation.roles and relation is not EFFECTS:
+            query = reader.notes.keep(relation.search())
+            return describe_question(reader, query, suffix, result)
         if relation is EFFECTS or suffix:
             return result
         if key in BUILTINS:

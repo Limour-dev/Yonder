@@ -364,6 +364,8 @@ class Business(SkillCase):
         letter = json.loads(self.view('send', peer, '--format', 'json', body=filled['question_id'].encode()))
         self.home = self.root / 'B'
         self.assertIn(filled['question_id'], self.view(letter['message']))
+        self.assertIn('发表的文献', self.view(q[:-1] + ':Observer⟭', '?'))
+        self.assertNotIn('提到了什么', self.view(q[:-1] + ':温度⟭', '?'))
         self.assertIn('Observer', self.view(filled['question_id']))
         self.assertIn(book, self.view(q, '温度=-2.5'))
         self.view('name', q, '温度=Temperature')
@@ -379,6 +381,56 @@ class Business(SkillCase):
         self.assertIn(local, self.view(canonical['question_id'], '?'))
         self.assertIn('Temperature:number', self.view(q, '?'))
         self.view('name', q)
+
+    def test_an_empty_column_leads_to_living_questions_and_resident_definitions(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        def paths(code):
+            return {p['title']: p['ref'] for p in read(code, mode=('?',))['paths']}
+
+        guild = self.guild_code
+        seed = publish('春天', 'spring')
+        mentions = read('mentions', seed, '--limit', '1')
+        column, = mentions['answer_roles']
+        published = paths(guild)['发表']
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            authors = paths(column)['其中的文献是谁写的']
+            self.assertEqual(authors, paths(mentions['question_id'])['其中的文献是谁写的'])
+            self.assertEqual(authors, read(published, '文献=' + column, mode=('?',))['question_id'])
+        empty = read(authors)
+        self.assertFalse(empty['items'])
+        writer, paper = empty['answer_roles']
+        self.view('name', authors, '作者=Writer')
+        alias = writer.replace('作者', 'Writer')
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            works = paths(alias)['发表的文献']
+            self.assertEqual(works, paths(writer)['发表的文献'])
+            self.assertEqual(works, read(published, '作者=' + alias, mode=('?',))['question_id'])
+            menu = paths(paper)['按关系和角色接着问']
+        k = read('define', 'relation', guild, '复现', '--role', '原研究:D', '--role', '后续研究:D')['relation_id']
+        choices = [dict((v['name'], v['value']) for v in row['bindings']) for row in read(menu, '--all')['items']]
+        options = {row['作为']: row['接着问'] for row in choices if row['关系'] == k}
+        self.assertEqual(set(options), {"'原研究'", "'后续研究'"})
+        later = options["'原研究'"]
+        self.assertEqual(later, read(k, '原研究=' + paper, mode=('?',))['question_id'])
+        self.assertIn('复现 · 作为原研究　' + later, self.view(menu, '--all'))
+        self.assertIn('复现', self.view(later, '?'))
+        self.assertIn('接着问', self.view(alias))
+        self.assertFalse(read(later)['items'])
+        first, second = publish('上游', seed), publish('下游', seed)
+        self.assertEqual(len(read(mentions['question_id'])['items']), 1)
+        self.assertEqual(len(read(authors)['items']), 2)
+        self.assertEqual(len(read(works)['items']), 3)
+        self.assertIn(first, self.view(mentions['question_id'], '--next'))
+        self.view('relate', k, '原研究=' + first, '后续研究=' + second)
+        row, = read(later)['items']
+        self.assertIn(first, row['witnesses'])
+        self.assertIn(second, self.view(later))
+        self.assertIn('private_question', self.view('send', guild, '--public', body=menu.encode(), failed=True))
 
     def test_questions_follow_the_world_and_travel_without_answers(self):
         guild = self.guild_code
@@ -427,6 +479,8 @@ class Business(SkillCase):
         sender = mail[:-1] + ':发件人⟭'
         scoped = ask(k, '作者=' + sender)
         self.assertFalse(scoped['items'])
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertIn('发表的文献　' + scoped['question_id'], self.view(sender, '?'))
         self.assertIn('private_question', self.view('send', guild, '--public', body=scoped['question_id'].encode(), failed=True))
         self.assertIn('private_question', self.view('send', guild, '--public', body=mail.encode(), failed=True))
 
@@ -443,6 +497,11 @@ class Business(SkillCase):
         mentions = next(r for r in discovery['items'] if r['relation_id'] == relation)
         follow = next(p['question_id'] for p in mentions['paths'] if p['name'] == '出处')
         self.assertIn(note['room'], self.view(follow, '?'))
+        spoken = json.loads(self.view(note['room'], '--format', 'json'))['answer_roles'][0]
+        onwards = json.loads(self.view(spoken, '--format', 'json', '?'))
+        cited = next(p['ref'] for p in onwards['paths'] if p['title'] == '它们提到了什么')
+        self.assertIn(note['room'], self.view(cited, '?'))
+        self.assertIn(peer, self.view(cited))
         self.assertIn(peer, self.view(follow))
         self.assertIn('private_question', self.view('send', guild, '--public', body=follow.encode(), failed=True))
         letter = ask('list', 'mail', guild, '--keyword', '私下核对')['answer_roles'][0]

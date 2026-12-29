@@ -187,6 +187,15 @@ def generate(api, rpc):
                 or not pairs or len(dict(pairs)) != len(pairs) or not set(producers) <= set(writes)):
             raise ValueError(f'invalid built-in relation: {key}')
         relations[int(key, 16)] = info['title'], pairs, producers
+    searches = {}
+    for name, op in ops.items():
+        if 'x-yonder-answer-roles' not in op:
+            continue
+        columns = tuple((r['name'], r['kind'], r['field']) for r in op['x-yonder-answer-roles'])
+        if (name not in reads or len({role for role, _, _ in columns}) != len(columns)
+                or bool(columns) == (name in ('find', 'ask'))):
+            raise ValueError(f'invalid question roles: {name}')
+        searches[name] = columns
     wire = {'AUTH_HEADER': auth['name'], 'KEY_HEADER': key_header,
             'PROOF_SCHEME': spec['proof_scheme'], 'SIGNATURE_DOMAIN': spec['signature_domain'], 'ORIGINAL_FIELDS': originals,
             'INVITE_ALPHABET': spec['invite_alphabet'], 'INVITE_PATTERN': pattern(field('join', 'invite')),
@@ -206,7 +215,7 @@ def generate(api, rpc):
                      STREAM_OPERATIONS=tuple(spec['stream_operations']), KEY_CHANGES=tuple(candidates),
                      CANDIDATE_PREFIX=spec['candidate_prefix'], MEMORY_PREFIX=spec['memory_prefix'],
                      SEALED_PREFIX=spec['sealed_prefix'], KEY_PATTERN=key_pattern,
-                     ID_ROLES=tuple(sorted(roles)), RELATIONS=relations)
+                     ID_ROLES=tuple(sorted(roles)), RELATIONS=relations, SEARCHES=searches)
     py = [f'# {STAMP}']
     for name, value in constants.items():
         py.append(f'{name} = {pformat(value, width=110, compact=True)}')

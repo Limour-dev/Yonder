@@ -1,8 +1,9 @@
 """A reader can consult private notes or the guild. A reading obtains fresh answers."""
 from functools import cached_property
+import json
 import sqlite3
 
-from . import answers, brief, cli_cq, memory_client, question_exchange
+from . import answers, brief, cli_cq, memory_client, question_exchange, relation
 from .addresses import origin_of
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
@@ -184,11 +185,10 @@ class QuestionReader:
                 if not info or 'roles' not in info:
                     continue
                 if info.get('creator_id'):
-                    definition = {k: info[k] for k in ('title', 'roles')}
-                    self.notes.store('K:' + info['relation_id'], encode(definition).decode(), {})
+                    relation.remember(self.notes, info)
                 if action == 'relations' and info.get('occupied'):
                     info['paths'] = [self.follow_role(result, info['relation_id'], name) for name in info['occupied']]
-        if result.get('columns') and not role:
+        if result.get('columns') and action in ('ask', 'find'):
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)
         cursor = result.get('next_before')
@@ -212,6 +212,31 @@ class Reading:
         if self.action not in ('ask', 'find'):
             return {}
         return question_exchange.dependencies(self.reader, frames(self.filters), tables=self.action == 'ask')
+
+    @cached_property
+    def relation(self):
+        if self.action == 'find':
+            return relation.known(self.reader.notes, int(self.filters['relation_id'], 16))
+
+    def columns(self):
+        """Inspect the whole signature without evaluating the question or moving its cursor."""
+        if self.action not in ('ask', 'find'):
+            return answers.domain_columns(self.action, self.filters)
+        if self.relation and self.relation.roles:
+            return self.relation.roles
+        if cached := self.reader.notes.stored('columns:' + self.key):
+            columns = json.loads(cached[0])
+        elif self.remote:
+            # A received SELECT need not have been opened. Do not register a proof on '?'.
+            status, info = self.reader.send(self.reader.member, 'answers', dict(question_id=self.key, describe_only=True), '')
+            if status != 200:
+                raise InvalidRequest('unavailable', '无法核对原问题的角色。')
+            if origin_of(info) != self.reader.origin:
+                raise brief.WrongOrigin
+            columns = info['columns']
+        else:
+            return {}
+        return {c['name']: c['kind'] for c in columns}
 
     def can_project_remotely(self):
         return not local_only(self.action, self.filters) and question_exchange.public_sources(self.sources)

@@ -5,6 +5,7 @@ from .records import inline, when
 
 TITLES = {
     'ask': '派生问题', 'find': '查找事实', 'choices': '命令与角色', 'effects': '可能建立', 'reviews': '等待我确认的交付',
+    'directions': '按关系和角色接着问',
     'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
     'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
     'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
@@ -13,6 +14,7 @@ FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
     'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
     'relation_id': '依据关系',
+    'kind': '类型',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }
 
@@ -78,11 +80,23 @@ def page(view, result):
         if view == 'projection':
             more = result['projection']
             yield '　'.join(filter(None, [more, conditions, '完整记录 ' + q]))
+            yield f"沿这一列接着问　yonder {more} '?'"
         else:
             more = q
             yield '　'.join(filter(None, [q, conditions, *roles]))
             if view == 'page':
                 return  # The bookshelf, mailbox, relation, etc. have their own views.
+    if view == 'table' and result.get('search_action') == 'directions':
+        yield '以下是问法，不表示已有答案。'
+        for row in result['items']:
+            relation, title, role, query = (p['value'] for p in row['bindings'])
+            name = title[1:-1].replace("''", "'")
+            yield f'  {relation} {inline(name)} · 作为{inline(role[1:-1])}　{query}'
+        if not result['items']:
+            yield '  暂未找到接得上这一列的角色。'
+        if result.get('next_before'):
+            yield f'翻页　yonder {q} --next'
+        return
     if view != 'projection' and result.get('columns'):
         yield '　'.join(f"{c['name']}:{c['kind']}" for c in result['columns'])
     for row in result['items']:

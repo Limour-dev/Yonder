@@ -149,7 +149,8 @@ class Doorstep(ClientCase):
 
         self.cli('A', 'publish-article', 'Archive', body=b'old')
         articles = self.run_cli(y, 'list', 'articles', g)
-        q = re.search('⟬Q[0-9]+⟭', articles)[0]
+        authors = re.search('⟬Q[0-9]+:作者⟭', articles)[0]
+        q = pick('发表的文献', self.run_cli(y, authors, '?'))
         start = pick('留意每一个新答案', self.run_cli(y, q, '?'))
         dm = pick('寄信', self.run_cli(y, u, '?'))
         gift = pick('赠送', self.run_cli(y, u, '?'))

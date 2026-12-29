@@ -5,20 +5,15 @@ import json
 import sqlite3
 
 from . import text_refs
-from .addresses import Address, WrongOrigin, address_in, origin_of
-from .api_generated import PAGE_LIMIT
+from .addresses import Address, TYPE, WrongOrigin, address_in, origin_of
+from .api_generated import PAGE_LIMIT, SEARCHES
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 from .question import INVALID, TABLES, frames
 
 
 FIELDS = {
-    # Port names below name fields in the source response. Local tables are
-    # already rows of bindings, with their own typed schemas.
-    'mentions': {'原件': 'source'}, 'relations': {'关系': 'relation_id'},
-    'search': {'文献': 'article_id', '作者': 'author'}, 'people': {'居民': 'member_id'},
-    'article-relations': {'新文献': 'article_id', '原文献': 'original', '作者': 'author'},
-    'issues': {'告示': 'issue_id'}, 'clauses': {'条款': 'clause_id'}, 'promises': {'承诺': 'promise_id'},
+    **{action: {name: field for name, _, field in roles} for action, roles in SEARCHES.items()},
     'messages': {'信件': 'message_id', '发件人': 'sender'}, 'space-messages': {'留言': 'message_id', '发言人': 'sender'},
     'drafts': {'手稿': 'draft_id', '作者': 'author_id'}, 'spaces': {'空间': 'space_id'},
     'article-watches': {'文献': 'article_id'}, 'revision-updates': {'文献': 'revision_id'},
@@ -37,9 +32,14 @@ SELECTIONS = {
 }
 
 
-def domain_roles(action, filters):
-    # A list of skill tags does not contain residents, even on an empty page.
-    return [] if filters.get('tags_only') else list(FIELDS.get(action, {}))
+def domain_columns(action, filters):
+    if action in TABLES:
+        return TABLES[action]
+    if filters.get('tags_only'):
+        return {}
+    if action in SEARCHES:
+        return {name: kind for name, kind, _ in SEARCHES[action]}
+    return {name: TYPE[field] for name, field in FIELDS.get(action, {}).items()}
 
 
 def role_refs(address, roles):
@@ -84,9 +84,7 @@ class AnswerPage:
             return [col['name'] for col in self.result['columns']]
         if self.action == 'find':
             return [r['name'] for r in self.result['relation']['roles']]
-        if self.action in TABLES:
-            return list(TABLES[self.action])
-        return domain_roles(self.action, self.filters)
+        return list(domain_columns(self.action, self.filters))
 
     def field(self, item, field):
         if field == 'source':
@@ -129,6 +127,8 @@ class AnswerPage:
         result.update(question_id=key, answer_roles=role_refs(address, self.roles))
         if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
+            if action == 'directions':
+                result['conditions'] = [dict(name='沿着', value=data['focus']), *result['conditions']]
         elif action in SELECTIONS and (role or action != 'article-relations'):
             # The full revision page already opens with the original and its author.
             result['conditions'] = list(self.selection())

@@ -247,6 +247,15 @@ RELATIONS = {1: ('发表', (('作者', 'U'), ('文献', 'D')), ('publish-article
  9223372036854775558: ('自述能力', (('居民', 'U'), ('能力', 'text')), ('publish-profile',)),
  9223372036854775559: ('发言', (('发言人', 'U'), ('信件', 'M')), ('send', 'send-space')),
  9223372036854775560: ('保障', (('工作承诺', 'V'), ('资金承诺', 'V'), ('出资人', 'U'), ('受益人', 'U')), ('back-promise',))}
+SEARCHES = {'article-relations': (('新文献', 'D', 'article_id'), ('原文献', 'D', 'original'), ('作者', 'U', 'author')),
+ 'clauses': (('条款', 'H', 'clause_id'),),
+ 'find': (),
+ 'issues': (('告示', 'I', 'issue_id'),),
+ 'mentions': (('原件', '*', 'source'),),
+ 'people': (('居民', 'U', 'member_id'),),
+ 'promises': (('承诺', 'V', 'promise_id'),),
+ 'relations': (('关系', 'K', 'relation_id'),),
+ 'search': (('文献', 'D', 'article_id'), ('作者', 'U', 'author'))}
 WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'attach-promise', 'back-promise',
  'block', 'claim-ubi', 'close-budget', 'close-issue', 'confirm-delivery', 'create-clause',
  'create-space', 'decide-space', 'decline-invite', 'define-relation', 'delete-clause',
