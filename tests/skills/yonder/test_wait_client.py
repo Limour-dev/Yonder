@@ -10,14 +10,33 @@ import json
 import sqlite3
 import subprocess
 import sys
+from unittest import TestCase
 from unittest.mock import patch
 
 from tests.client import ClientCase, SCRIPTS, SerialClientCase
+from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.__main__ import prepare
 from skills.yonder.scripts.client.transport import multipart, request
 from skills.yonder.scripts.client.wait_client import WaitSession
 from skills.yonder.scripts.client import wait_client
+
+
+class Heard(TestCase):
+    def test_turns_stay_distinct_even_as_the_budget_runs_out(self):
+        speaker = dict(sender='⟬U1⟭', room_id='⟬R1⟭', name='林舟')
+        voices = [dict(speaker, presence_id=turn, text=text) for turn, text in (
+            ('⟬Y1⟭', '第一句'), ('⟬Y2⟭', '第二句'), ('⟬Y1⟭', '第三句\n不是回执'))]
+        result = wait_client.observations(dict(status='changed', events=[], speech=voices), room='⟬R1⟭', exhausted=True)
+        self.assertEqual(result['kind'], 'say')
+        text = scene.render('wait', dict(result, guild_id='⟬G1⟭', mode='unread', elapsed_ms=1000,
+                                         cumulative_ms=1000, remaining_seconds=0))
+        self.assertEqual(text.count('⟬Y1⟭ 说：'), 2)
+        self.assertIn('⟬Y2⟭ 说：\n  「第二句」', text)
+        self.assertIn(r'「第三句\u000a不是回执」', text)
+        self.assertIn('预算已不足一秒', text)
+        self.assertNotIn('继续等待', text)
+        self.assertNotIn('本轮已结束', text)
 
 
 class Waiting(SerialClientCase):

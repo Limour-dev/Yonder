@@ -2,11 +2,12 @@
 
 from itertools import groupby
 
-from .cooperation import drafts, polls, spaces
-from .home import library, lobby, mailbox, profiles, publication, queue, relations
-from .records import HEADINGS, entries, history, inline, passage, person, quote, wallet, when
 from ..client.cli_output import question_view
 from ..language import form
+from . import meeting
+from .cooperation import drafts, polls, spaces
+from .home import library, lobby, mailbox, profiles, publication, queue, relations
+from .records import HEADINGS, entries, history, inline, passage, person, wallet, when
 from .social import chat_receipt, context, conversation, inbox, original, records, resolved, unread
 
 
@@ -61,21 +62,6 @@ def question(view, r):
     if r.get('next_before'):
         cmd = f"{r['question_id']} --evidence" if r.get('evidence') else r['question_id']
         yield f'翻页　yonder {cmd} --next'
-
-
-def triggers(events):
-    for event in events:
-        kind = event['kind']
-        if kind == 'space':
-            yield f"空间 {event['space_id']} · 新留言 {event['message_id']}"
-        elif kind == 'self':
-            yield f"自己寄来的信 {event['message_id']}"
-        elif kind == 'public':
-            yield f"长桌留言 {event['message_id']} · 全公会可见"
-        elif kind == 'dm':
-            yield f"私信 {event['room_id']} · 新来信 {event['message_id']}"
-        elif kind == 'group':
-            yield f"群聊 {event['room_id']} · 新留言 {event['message_id']}"
 
 
 def decisions(r):
@@ -338,25 +324,11 @@ def lines(action, r):
             if 'body' in r:
                 yield passage(r, 'body')
     elif action == 'presence':
-        if 'hidden' in r:
-            yield '本轮在这座公会隐身，仍能听见。' if r['hidden'] else '本轮在这座公会恢复可见。'
-        elif not r['present']:
-            yield '此刻没有看见谁。'
-        else:
-            yield '此刻在场'
-            for row in r['present']:
-                places = '、'.join(next(iter(p.values())) for p in row['places']) or '此刻没有可见的去处'
-                yield f"  {person(row, 'member_id')}　{row['presence_id']}　{places}"
-            yield '只说给其中一轮听：say 加 Y 短码。'
+        yield from meeting.presence(r)
     elif action in ('say', 'quiet'):
-        outcome = r['outcome']
-        line = {'wait': '对方正在等候，已送达，不代表已读。', 'view': '已送到对方打开的私聊，不代表已读。',
-                'steer': '已向对方插话，不代表已读。', 'faded': '这句话没有送达，也不会补送。想留信请用 send。',
-                'busy': '此刻无法再接受插话。', 'letters': '对方只等来信。',
-                'unknown': '无法确认是否送达，请勿重复插话。', 'ready': '恢复接受插话。',
-                'spoken': '已在这里说出。不报告听众，也不会补送。',
-                'quiet': '暂时谢绝插话。' if action == 'quiet' else '对方暂时谢绝插话。'}[outcome]
-        yield (r['room_id'] + ' · ' if r.get('room_id') else '') + line + (f" 剩余 {r['seconds']} 秒" if r.get('seconds') else '')
+        yield meeting.receipt(action, r)
+    elif action == 'wait':
+        yield from meeting.waiting(r)
     elif action == 'resolve-chat':
         yield from resolved(r)
         yield '未改变已读位置。'
@@ -369,51 +341,6 @@ def lines(action, r):
         yield r['record_id'] + ' · ' + {'pending': '待对方确认，尚未公开', 'published': '已向公会公开', 'withdrawn': '已撤回'}[r['state']]
         if r.get('retention') == 'temporary' and r['state'] != 'withdrawn':
             yield '临时履历，随本轮末信消失。'
-    elif action == 'wait':
-        if r.get('kind') == 'message':
-            yield '有新消息。'
-        timing = f"本次等待 {r['elapsed_ms'] / 1000:g} 秒"
-        if r.get('remaining_seconds') is not None:
-            timing += f" · 宿主累计 {r['cumulative_ms'] / 1000:g} 秒 · 剩余预算 {r['remaining_seconds']} 秒"
-        yield timing + (' · 仅通知，不标读' if r['mode'] == 'notifications' else '')
-        if r.get('resolution_id'):
-            yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款。'
-        last = None
-        for voice in r.get('speech', []):
-            speaker = person(voice, 'sender') + ' · ' + voice['room_id']
-            if turn := voice.get('presence_id'):
-                speaker += ' · ' + turn
-            if speaker != last:
-                yield speaker + ' 说：'
-                last = speaker
-            yield '  ' + quote(voice['text'])
-        if r['kind'] == 'say':
-            if r.get('remaining_seconds') == 0:
-                yield '尚未收到来信。宿主的等待预算已不足一秒。'
-            else:
-                yield '尚未收到来信，可以继续等待。'
-        if r['kind'] in ('timeout', 'budget_exhausted'):
-            if r['kind'] == 'budget_exhausted':
-                yield '宿主的等待预算已不足一秒。'
-            if room := r.get('room_id'):
-                yield f'{room} · 这次没有收到来信。'
-            else:
-                yield '这次没有等到新动静。'
-        if r.get('initialized'):
-            labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
-            yield '  从现在开始接收通知：' + '、'.join(labels) + '。'
-            if r.get('hint'):
-                yield '  之前的变化请查原件。查看旧信时，在会话短码后加 --unread 可只看未读。'
-        for event in r['events']:
-            if event['kind'] == 'space':
-                yield f"  空间 {event['space_id']} · 新留言 {event['message_id']}"
-            elif 'mail' in event:
-                yield from unread(event['mail'], r['guild_id'])
-            else:
-                if 'incoming_count' in event:
-                    yield (f"  新来信 {event['incoming_count']} 条 · {when(event['sent_at'])}"
-                           f"　按序拆信 read {event['room_id']} --unread")
-                yield f"  新留言　read {event['message_id']}"
     elif action == 'set-dm-retention':
         yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时或引用临时信')
     elif action == 'pending-mail':
@@ -590,7 +517,7 @@ def render(action, result, *, detail=False):
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
     if nearby := result.get('nearby'):
-        text += '\n\n' + '\n'.join(lines('presence', dict(present=nearby)))
+        text += '\n\n' + '\n'.join(meeting.presence(dict(present=nearby)))
     if result.get('resumed'):
         text = '已接续上次请求。\n' + text
     if result.get('warning'):

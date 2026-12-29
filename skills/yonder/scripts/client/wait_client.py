@@ -407,7 +407,7 @@ def receive(session, data, output):
                 return code, page
             if any(page[k] != result[k] for k in ('node_id', 'guild_id')):
                 return LOST
-            event['mail'] = dict(room=page['room'], items=page['items'], auto_read=True,
+            event['mail'] = dict(room=page['room'], items=page['items'], auto_read=bool(page['items']),
                                  remaining=page['remaining'], next_after_id=page['next_after_id'])
         except TransportError as err:
             return 1, dict(error='gateway_error' if err.connection == 'gateway' else 'network_error',
@@ -512,24 +512,11 @@ class Turn:
         row = db.execute('SELECT owner FROM turns WHERE scope=? AND room=?', self.key).fetchone()
         return row[0] if row else None
 
-    def present_conversation(self, result):
-        """Group a single conversation for display, leaving mail for the read/ack stage."""
-        mail = []
-        for event in result['events']:
-            if event['kind'] == 'resolution':
-                result['resolution_id'] = event['resolution_id']
-            else:
-                mail.append(event)
-        result['events'] = mail
-        if not mail:
-            result['status'] = 'resolved' if 'resolution_id' in result else 'say' if result.get('speech') else 'timeout'
-
     def receive(self, session, deadline, after_output):
         session.owner = self.owner
         status, result = session.poll(self.query, deadline)
         if status != 200 or not self.room:
             return status, result
-        self.present_conversation(result)
         owner = encode(identity(result))
         if self.previous == owner:
             return status, result
@@ -541,6 +528,30 @@ class Turn:
                     db.execute('INSERT OR REPLACE INTO turns (scope,room,owner) VALUES (?,?,?)', (*self.key, owner))
         after_output.append(remember)
         return status, result
+
+
+def observations(poll, *, room, exhausted):
+    """Keep everything heard or observed. Only the return reason is singular."""
+    result = dict(poll, events=[])
+    if room:
+        result['room_id'] = room
+    for event in poll['events']:
+        if event['kind'] == 'resolution':
+            result['resolution_id'] = event['resolution_id']
+        else:
+            result['events'].append(event)
+
+    if result['events']:
+        kind = 'message'
+    elif result.get('resolution_id'):
+        kind = 'resolved'
+    elif result.get('speech'):
+        kind = 'say'
+    else:
+        kind = 'budget_exhausted' if exhausted else 'timeout'
+    if room and kind in ('resolved', 'say'):
+        result['status'] = kind
+    return result | dict(kind=kind)
 
 
 def timed_wait(session, home, scope, data, sources, after_output):
@@ -590,17 +601,12 @@ def timed_wait(session, home, scope, data, sources, after_output):
         receipt.update(cumulative_ms=budget.spent, remaining_ms=max(0, budget.limit-budget.spent))
     else:
         receipt.update(cumulative_ms=elapsed, remaining_ms=None)
-    kind = result.get('status') if status == 200 else 'error'
-    if kind == 'timeout' and budget.remaining == 0 and requested != 0:
-        kind = 'budget_exhausted'
-    if kind == 'changed':
-        kind = ('message' if 'message_id' in result['events'][0] else 'change') if result['events'] else 'say'
-    receipt['kind'] = kind
     if status == 200:
+        result = observations(result, room=turn.room if turn else None, exhausted=budget.remaining == 0 and requested != 0)
         receipt['mode'] = 'unread' if reading else 'notifications'
-        if direct and len(sources) == 1:
-            receipt['room_id'] = data['room_ids'][0]
-    elif direct and status == 409 and result.get('error') == 'cursor_lost':
+        return status, result | receipt
+    receipt['kind'] = 'error'
+    if direct and status == 409 and result.get('error') == 'cursor_lost':
         # An unread-only request sent no durable anchor to lose.
         status, result = INVALID
     elif status == 409 and result.get('error') == 'cursor_lost' and data['reset']:

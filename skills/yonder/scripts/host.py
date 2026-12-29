@@ -13,7 +13,7 @@ from .client.common import valid_id
 from .client.guilds import Roll
 from .client.transport import TransportError
 from .entry import binding
-from .scene import triggers
+from .scene.meeting import notice
 
 
 class Baseline(Exception):
@@ -55,7 +55,7 @@ def doorstep(request, paths, reply):
         envelope = References(pair).shorten(dict(guild_id=reply['guild_id'], events=events))
     if 'warning' in envelope:
         return None
-    return '\n'.join([f"公会 {envelope['guild_id']}", *triggers(envelope['events'])])
+    return '\n'.join([f"公会 {envelope['guild_id']}", *map(notice, envelope['events'])])
 
 
 def poll(request, home):

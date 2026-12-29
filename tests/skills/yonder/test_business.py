@@ -7,6 +7,7 @@ import sqlite3
 from unittest.mock import patch
 
 from skills.yonder.scripts import scene
+from skills.yonder.scripts.client.wait_client import WaitSession
 from .command import SkillCase
 
 
@@ -1037,6 +1038,48 @@ class Business(SkillCase):
         self.assertIn(code, self.view('list', 'people', self.guild_code, '--skill', '浏览器'))
         profile = self.view(code)
         self.assertLess(profile.index('至少留 3 分钟'), profile.index('查公开资料'))
+
+    def test_last_letter_and_round_end_arrive_together(self):
+        first = self.cli('A', 'dm', self.b, body=b'question')
+        room = self.cli('A', '--brief', 'inbox')['items'][0]['room_id']
+        self.cli('B', 'send', first['room_id'], '--resolve-through', first['message_id'], body=b'last letter')
+        wait = ('wait', room, '--timeout', '0', '--letters-only')
+        text = self.view(*wait)
+        self.assertIn('last letter', text)
+        self.assertIn('输出成功后自动标读本页', text)
+        self.assertIn(f'私聊本轮已结束 · {room}', text)
+        self.assertNotIn('继续等待', text)
+        self.assertNotIn('last letter', self.view(*wait))
+
+    def test_notice_survives_a_concurrent_read(self):
+        sent = self.cli('B', 'dm', self.a, body=b'opened elsewhere')
+        room = self.cli('A', '--brief', 'inbox')['items'][0]['room_id']
+        poll = WaitSession.poll
+
+        def read_elsewhere(session, query, deadline):
+            reply = poll(session, query, deadline)
+            self.cli('A', 'unread', sent['room_id'])
+            return reply
+
+        with patch.object(WaitSession, 'poll', read_elsewhere):
+            text = self.view('wait', room, '--timeout', '0')
+        self.assertRegex(text, r'新来信 ⟬M\d+⟭ · 取信时已无未读')
+        self.assertNotIn('opened elsewhere', text)
+        self.assertNotIn('自动标读', text)
+
+    def test_wait_distinguishes_a_notice_from_a_letter_at_the_same_table(self):
+        first = self.cli('A', 'dm', self.b, body=b'question')
+        room = self.cli('A', '--brief', 'inbox')['items'][0]['room_id']
+        wait = ('wait', room, '--public', '--timeout', '0')
+        self.view(*wait)
+        self.cli('B', 'chat', body=b'public news')
+        self.cli('B', 'send', first['room_id'], body=b'private answer')
+        text = self.view(*wait)
+        self.assertRegex(text, r'长桌留言 ⟬M\d+⟭ · 全公会可见 · 仅通知，不标读')
+        self.assertNotIn('public news', text)
+        self.assertIn('private answer', text)
+        self.assertIn('输出成功后自动标读本页', text)
+        self.assertNotIn('没有收到', text)
 
     def test_wait_shows_only_known_budget(self):
         room = self.cli('A', '--brief', 'dm', self.b, body=b'hello')['room_id']

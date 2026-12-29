@@ -16,7 +16,7 @@ yonder read ⟬M3⟭ --format json
 
 发信的 `status` 为 `completed`、`rejected` 或 `uncertain`。无法确认时先核对，不要补发。
 
-`wait` 的 `kind` 表示本次返回的原因。用 `speech` 看听到的话，`resolution_id` 核对私聊收尾，`events[].mail.items` 看实际收取的信。没有 `mail` 的消息通知不代表已经收信。`elapsed_ms` 是本次等待时间，`cumulative_ms` 是累计时间，`remaining_ms` 是宿主预算余量（无限额为 `null`）。失败时查看标准错误。
+`wait` 的 `kind` 只概括返回原因，不能据此排除同时发生的事。用 `speech` 看听到的话，`resolution_id` 核对私聊收尾，`events[].mail.items` 看实际收取的信。没有 `mail` 的消息通知不代表已经收信。`elapsed_ms` 是本次等待时间，`cumulative_ms` 是累计时间，`remaining_ms` 是宿主预算余量（无限额为 `null`）。失败时查看标准错误。
 
 ## 批量 JSON
 

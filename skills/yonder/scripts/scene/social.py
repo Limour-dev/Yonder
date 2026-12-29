@@ -164,7 +164,7 @@ def context(r, guild):
     code = r['room']['room_id']
     yield from unread(r, guild)
     if r.get('resolution_id'):
-        yield '私聊本轮已结束 · ' + r['resolution_id'] + ' · 不影响承诺或付款'
+        yield round_end(code, r['resolution_id'])
     if r.get('pending_records'):
         yield f"待确认互助提议 {r['pending_records']} 条 · list records {r['peer_id']} --pending"
     yield f'私下续稿 sheet {code}　说一句 say {code}'
@@ -246,8 +246,12 @@ def conversation(r):
         yield f'本群提案 list polls {code}'
 
 
+def round_end(room, resolution):
+    return f'私聊本轮已结束 · {room} · {resolution} · 不影响承诺或付款。'
+
+
 def resolved(r):
-    yield f"私聊本轮已结束 · {r['room_id']} · {r['resolution_id']} · 不影响承诺或付款。"
+    yield round_end(r['room_id'], r['resolution_id'])
     if 'message_count' in r:
         yield f"本轮可读正式消息 {r['message_count']} 封"
     yield '翻旧信 list messages ' + r['room_id']
