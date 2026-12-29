@@ -28,6 +28,14 @@ FIELDS = {
     'space-offers': {'邀请': 'offer_id'}, 'restrictions': {'裁定': 'ruling_id'},
 }
 
+SELECTIONS = {
+    'search': {'draft_id': '追溯到手稿', 'keyword': '关键词', 'mine': '仅本人'},
+    'drafts': {'space_id': '空间', 'parent_draft_id': '续写自', 'cited_draft_id': '引用了',
+               'keyword': '关键词', 'shared': '单独分享给我'},
+    'article-relations': {'article_id': '原文献'},
+    'people': {'keyword': '关键词', 'skill': '技能'},
+}
+
 
 def domain_roles(action, filters):
     # A list of skill tags does not contain residents, even on an empty page.
@@ -98,15 +106,22 @@ class AnswerPage:
                 source = item.get('source') or next(iter(values.values()))
             yield Answer(values, source, tuple(item.get('witnesses', ())))
 
+    def selection(self):
+        """The reader's route to the page, not a claim of direct ancestry about each work."""
+        for key, name in SELECTIONS[self.action].items():
+            if key in self.filters:
+                value = self.field(self.filters, key) if key.endswith('_id') else self.filters[key]
+                yield dict(name=name, value=value)
+
     def label(self, key, role=''):
         action, data, result = self.action, self.filters, self.result
         address = Address(*self.origin, 'Q', int(key, 16))
         result.update(question_id=key, answer_roles=role_refs(address, self.roles))
         if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
-        elif action in ('search', 'people'):
-            labels = {'keyword': '关键词', 'skill': '技能', 'mine': '仅本人'}
-            result['conditions'] = [dict(name=label, value=data[k]) for k, label in labels.items() if k in data]
+        elif action in SELECTIONS and (role or action != 'article-relations'):
+            # The full revision page already opens with the original and its author.
+            result['conditions'] = list(self.selection())
         if role:
             result['projection'] = address.frame(':' + role)
             if action == 'mentions':

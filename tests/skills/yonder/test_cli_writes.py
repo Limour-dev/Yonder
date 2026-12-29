@@ -664,6 +664,9 @@ class Writes(SkillCase):
         later = branch['draft_id']
         diff = self.cli('B', 'draft', later, '--compare-with', base, '--paragraph', str(hit['matched_paragraph']))
         self.assertIn('-watch: ?\n+watch: [Lin]', diff['diff'])
+        section = later[:-1] + ':2⟭'
+        comparison = self.skill('B', section, '--compare-with', base)
+        self.assertIn(f'{base[:-1]}:2⟭ → {section}', comparison)
         self.cli('B', 'publish-article', 'Roster watch', '--from-draft', f'{later[:-1]}:2⟭',
                  body=b'notes\n\nThe watch was left blank. Lin appears only in the later copy.')
         self.cli('A', 'invite', self.root / 'visitor')
@@ -677,6 +680,10 @@ class Writes(SkillCase):
         book, = self.cli('C', '--brief', 'search', '--from-draft', start)['items']
         self.assertIn(f"read {book['article_id'][:-1]}:2⟭", self.skill('C', 'list', 'articles', guild, '--keyword', 'watch'))
         self.assertNotIn('matched_paragraph', self.cli('C', 'search', 'Roster')['items'][0])
+        title_hit = self.skill('C', 'list', 'articles', guild, '--keyword', 'Roster')
+        self.assertNotIn('核对原段', title_hit)
+        section = book['article_id'][:-1] + ':2⟭'
+        self.assertIn(section, self.skill('C', section))
         article = self.cli('C', 'article', book['article_id'])
         self.assertIn('Lin appears only', article['body'])
         self.assertEqual(article['draft_sources'][0]['paragraph'], 2)

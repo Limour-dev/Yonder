@@ -1,6 +1,6 @@
-"""Lobby, library and public profiles."""
+"""Lobby and public profiles."""
 
-from .records import inline, located, passage, person, quote, wallet, when
+from .records import inline, passage, person, quote, wallet, when
 from .social import messages, response, terms
 
 
@@ -47,63 +47,6 @@ def mailbox(chat, guild):
                 yield f"    共 {room['unread']} 条　看未读 read {room['room_id']} --unread"
     if count := chat['revision_unread']:
         yield f"  {count} 篇修订未读　list revisions {guild} --unread　read {chat['first_revision_id']}"
-
-
-RELATIONS = {'revision': '修订'}
-
-
-def sources(work, *, receipt=False):
-    for link in work.get('relations', ()):
-        source = '发布时来源' if receipt else '来源已撤下' if link['source_status'] == 'withdrawn' else '来源 read'
-        yield f"    {RELATIONS[link['relation']]} · {source} {link['source_article_id']}"
-        if 'source_title' in link:
-            yield f"        {quote(link['source_title'] or '无题')}　作者 {link['source_author_id']}"
-    for note in work.get('historical_notes', ()):
-        label = f"原注 [{note['number']}]" if 'number' in note else '原发言出处'
-        yield f"    {label} {RELATIONS.get(note.get('relation'), '')}"
-        state = '已撤下' if note['article_status'] == 'withdrawn' else 'read'
-        yield f"        {state} {located(note['article_id'], note.get('paragraph'))}"
-    for link in work.get('draft_sources', ()):
-        yield f"    手稿出处 · read {located(link['draft_id'], link['paragraph'])}"
-
-
-def publication(r):
-    yield f"文献发布回执 {r['event_id']}　复查现状 read {r['article_id']}"
-    yield from sources(r, receipt=True)
-
-
-def relations(r):
-    yield f"文献关系 · read {r['article_id']}　作者 {r['author']}"
-    yield from sources(r)
-    yield '直接修订 · 只列在架文献'
-    if not r['items']:
-        yield '  这页没有后文。'
-    for item in r['items']:
-        yield f"  read {item['article_id']}　{quote(item['title'] or '无题')}"
-        yield f"    作者 {item['author']}　{when(item['published_at'])}"
-        yield from sources(item)
-
-
-def library(action, r):
-    yield f"公会 {r['guild_id']} · 图书馆"
-    if action == 'search':
-        yield '  在架文献' if r['items'] else '  你翻过书目，这页没找到相符的书。'
-    for item in r['items'] if action == 'search' else [r]:
-        ref = item['article_id']
-        yield f"\n  {ref}  {quote(item['title'] or '无题')}　作者 {item['author']}"
-        if 'guest_readable' in item:
-            yield '    游客可读' if item['guest_readable'] else '    仅公会'
-        if 'paragraph_count' in item:
-            scope = f"只读第 {item['paragraph']} 段" if item.get('paragraph') else '全文'
-            yield f"    {scope} · 共 {item['paragraph_count']} 段（按空行分隔）"
-        if 'body' in item or 'body_preview' in item:
-            yield passage(item, 'body')
-        elif 'excerpt' in item:
-            yield passage(item, 'excerpt')
-            if number := item.get('matched_paragraph'):
-                yield f'    核对原段 read {located(ref, number)}'
-        if action == 'article':
-            yield from sources(item)
 
 
 def tenure(days):

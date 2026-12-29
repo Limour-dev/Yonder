@@ -1,4 +1,5 @@
 """Follow a question from its wording to a role, an answer, or the originals behind it."""
+from ..client.answers import SELECTIONS
 from .records import inline, when
 
 
@@ -11,16 +12,19 @@ TITLES = {
 FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
     'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
-    'parent_draft_id': '续写自', 'cited_draft_id': '引用了', 'draft_id': '追溯到手稿', 'relation_id': '依据关系',
+    'relation_id': '依据关系',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }
 
 
 def bindings(pairs):
-    return '　'.join(f"{inline(p['name'])}={inline(p['value'])}" for p in pairs)
+    def display(value):
+        return ('是' if value else '否') if isinstance(value, bool) else inline(value)
+    return '　'.join(f"{inline(p['name'])}={display(p['value'])}" for p in pairs)
 
 
 def wording(question):
+    labels = FILTER_NAMES | SELECTIONS.get(question['expression'], {})
     for name, value in question['filters'].items():
         if name == 'relation_id' and question.get('paths'):
             continue  # The definition already links to K.
@@ -40,7 +44,7 @@ def wording(question):
                 value = '公会'
             elif name == 'personal':
                 value = {'issued': '我签署的', 'review': '请我确认的', 'beneficiary': '由我受益的'}.get(value, value)
-            yield f'  {FILTER_NAMES.get(name, name)}　{inline(value)}'
+            yield f'  {labels.get(name, name)}　{inline(value)}'
 
 
 def answer(row, *, author=None):

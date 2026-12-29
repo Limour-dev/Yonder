@@ -107,7 +107,7 @@ def structured(action, status, result):
     if action in ('article-relations', 'search'):
         return answers(result, 'conditions article_id relations')
     if result.get('search_action') and action not in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
-        return answers(result)
+        return answers(result, 'conditions')
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
                      'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + mail.ANNOTATIONS)

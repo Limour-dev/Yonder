@@ -417,9 +417,18 @@ class Business(SkillCase):
             question = links[title]
             self.assertIn(f'yonder list {command} {draft}', self.view('help', draft))
             self.assertIn(draft, self.view(question, '?'))
-            items = json.loads(self.view(question, '--format', 'json'))['items']
-            self.assertEqual([row[field] for row in items], [expected])
+            page = json.loads(self.view(question, '--format', 'json'))
+            self.assertEqual([row[field] for row in page['items']], [expected])
+            self.assertIn(draft, self.view(question))
             self.assertIn(question, self.view('list', command, draft))
+            # Where I started is not the evidence for the author, nor necessarily a direct source.
+            authors = json.loads(self.view(page['answer_roles'][1], '--format', 'json'))
+            self.assertEqual(authors['conditions'], page['conditions'])
+            self.assertEqual([c['value'] for c in authors['conditions']], [draft])
+            self.assertEqual(authors['items'][0]['source'], expected)
+        original = self.view(article)
+        self.assertNotIn(draft, original)
+        self.assertIn(child, original)
         # A public work does not make the route through a private draft public.
         rejected = self.view('send', self.guild_code, '--public', body=links['后来发表的文献'].encode(), failed=True)
         self.assertIn('只在本机', rejected)

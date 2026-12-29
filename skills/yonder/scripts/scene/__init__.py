@@ -4,9 +4,9 @@ from itertools import groupby
 
 from ..client.cli_output import question_view
 from ..language import form
-from . import board, meeting, questions
-from .cooperation import drafts, polls, spaces
-from .home import library, lobby, mailbox, profiles, publication, queue, relations
+from . import board, library, meeting, questions
+from .cooperation import polls, spaces
+from .home import lobby, mailbox, profiles, queue
 from .records import HEADINGS, entries, history, inline, passage, person, wallet, when
 from .social import chat_receipt, context, conversation, inbox, original, records, resolved, unread
 
@@ -210,8 +210,6 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)
-    elif action in ('drafts', 'draft', 'write-draft', 'draft-access', 'draft-grants'):
-        yield from drafts(action, r)
     elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
         yield from polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
@@ -226,15 +224,8 @@ def lines(action, r):
             yield '暂无记录。'
     elif action in ('watch-article', 'unwatch-article', 'mark-revision'):
         yield f"已办理 · 回执 {r['event_id']}"
-    elif action == 'publish-article':
-        yield from publication(r)
-    elif action == 'article-access':
-        scope = '游客可读' if r['guest_readable'] else '仅公会'
-        yield f"授权收据 · {scope}　当前范围请重查 read {r['article_id']}"
-    elif action == 'article-relations':
-        yield from relations(r)
-    elif action in ('article', 'search'):
-        yield from library(action, r)
+    elif action in library.VIEWS:
+        yield from library.VIEWS[action](r)
     elif action == 'open':
         yield '已在本地拆封 · 失败笔记'
         yield passage(r, 'body')
