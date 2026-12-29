@@ -17,7 +17,7 @@ from unittest.mock import patch
 from skills.yonder.scripts.client import cli_writes, client_rpc, letters
 from skills.yonder.scripts.client.common import BLOCK
 from skills.yonder.scripts.client.addresses import Address, AddressBook, WrongOrigin, address_scope
-from skills.yonder.scripts.client.__main__ import run
+from skills.yonder.scripts.client.__main__ import prepare, run
 from skills.yonder.scripts.client.transport import TransportError
 from tests.client import ClientCase, SCRIPTS
 from .command import SkillCase
@@ -87,12 +87,12 @@ class Writes(SkillCase):
             self.skill('A', 'list', 'issues', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
             self.cli('A', '--brief', 'issues', '--limit', count)
 
-    def invoke(self, *args, body=b'', after_output=None):
+    def invoke(self, *args, body=b'', call=run):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
         options.pop('view')
         with patch.object(sys, 'stdin') as stdin:
             stdin.buffer.read.side_effect = [body, b'']
-            return run(options, after_output=after_output)
+            return call(options)
 
     def lose(self, *args, body=b'', before=False):
         original = client_rpc.send
@@ -316,16 +316,15 @@ class Writes(SkillCase):
     def test_overlapping_processes_and_late_output_do_not_erase_next_intent(self):
         message = ('dm', self.b)
         body = b'yes' * 12000
-        pending = []
-        status, first = self.invoke(*message, body=body, after_output=pending)
-        self.assertEqual(status, 200)
+        delivery = self.invoke(*message, body=body, call=prepare)
+        self.assertEqual(delivery.status, 200)
+        first = delivery.result
         # Start a second CLI before the first one has flushed stdout.
         other = ClientCase.cli(self, 'A', *message, body=body)
         self.assertTrue(other['resumed'])
         self.assertEqual(first['message_id'], other['message_id'])
         self.lose(*message, body=body)
-        for commit in pending:
-            commit()
+        delivery.receive()
         latest = self.cli('A', *message, body=body)
         self.assertTrue(latest['resumed'])
         self.assertNotEqual(latest['message_id'], first['message_id'])

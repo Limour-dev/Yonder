@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from functools import cached_property
 
-from . import cli_questions, client_rpc, guilds, letters, memory_client, relay_client
+from . import cli_questions, client_rpc, desk, guilds, letters, memory_client, relay_client, wait_client
 from .addresses import WrongOrigin, origin_of
 from .client_paths import MemberPaths, private_scope
 from .common import COMMAND_WRITES
@@ -66,6 +66,19 @@ class Visit:
             return None  # Permanent addresses can travel without membership.
         other.current_origin()
         return other.reader()
+
+    def mail_context(self, action, result):
+        """These bookmarks and notifications belong to this identity, not to the guild."""
+        if action == 'wake':
+            rooms = desk.bookmarks(self.paths.home, self.scope)
+            if rooms is None:
+                result['sheet_error'] = True
+            elif rooms:
+                result['sheet_room_ids'] = rooms
+        if action in ('wake', 'dm'):
+            result.update(wait_client.available(self.paths.home, self.scope))
+        if action == 'inbox':
+            wait_client.describe(self.paths.home, self.scope, result['items'])
 
     def send(self, identity, action, data, key, **options):
         # Only unaddressed credential operations (join, rotation, recovery) may

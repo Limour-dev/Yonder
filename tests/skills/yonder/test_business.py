@@ -1097,6 +1097,31 @@ class Business(SkillCase):
         for term in ('proposal', '选民', '截止', '公开范围'):
             self.assertIn(term, proposal)
 
+    def test_only_presented_pages_leave_a_continuation(self):
+        for i in range(6):
+            room = self.cli('B', '--brief', 'dm', self.a, body=f'page-{i}'.encode())['room_id']
+        # Both doorways refer to the same place. A fallback is not a page.
+        with patch.object(scene, 'lines', side_effect=RuntimeError):
+            self.assertIn('未完整展示', self.view(room, failed=True))
+        self.assertIn('no_next_page', self.view('list', 'messages', room, '--next', failed=True))
+        self.assertIn('page-5', self.view('list', 'messages', room))
+        with patch.object(scene, 'lines', side_effect=RuntimeError):
+            self.assertIn('未完整展示', self.view(room, '--next', failed=True))
+        self.assertIn('page-0', self.view(room, '--next'))
+
+    def test_partial_structured_read_shows_the_successful_page(self):
+        for i in range(6):
+            room = self.cli('B', '--brief', 'dm', self.a, body=f'part-{i}'.encode())['room_id']
+        query = json.loads(self.view('list', 'messages', room, '--format', 'json'))['question_id']
+        reply = self.skill_command('--home', self.home, '--port', self.port, 'read', query, '⟬M99999⟭', '--format', 'json')
+        self.assertEqual(reply.returncode, 1)
+        self.assertFalse(reply.stderr)
+        group = json.loads(reply.stdout)
+        self.assertEqual(group['failed'], 1)
+        self.assertIn('part-5', str(group['items'][0]))
+        self.assertEqual(group['items'][1]['error'], 'unknown_reference')
+        self.assertIn('part-0', self.view(query, '--next'))
+
     def test_typed_board_original(self):
         self.cli('B', 'post-issue', 'review', body=b'all clauses')
         code = re.search(r'⟬I[1-9][0-9]*⟭', self.view('list', 'issues', self.guild_code))[0]

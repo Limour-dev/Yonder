@@ -208,10 +208,10 @@ def browse(session, data, output):
         raise InvalidRequest('invalid_fields', '续读不用另选起止位置。')
     place = dict(room=data['room_id'], peek=peek, continue_page=resume)
     pages = cli_pages.Pages(session.paths.home, session.scope)
-    remember = pages.page('unread', place, output.commits)
+    remember = pages.page('unread', place, output.seen)
     if resume:
         data.update(place['before'])
-    status, page = unread(session, data, output.commits, peek=peek)
+    status, page = unread(session, data, output.seen, peek=peek)
     if status == 200:
         position = dict(after_id=page.get('next_after_id'))
         if 'through_id' in data:

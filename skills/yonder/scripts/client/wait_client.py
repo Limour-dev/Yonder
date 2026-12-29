@@ -395,14 +395,14 @@ def receive(session, data, output):
             output.resources.enter_context(foreground(home, room))
     waiter = WaitSession(session.member, *session.connection[:3])
     waiter.route = cli_pages.reader(home)
-    status, result = wait(waiter, home, session.scope, data, output.commits)
+    status, result = wait(waiter, home, session.scope, data, output.seen)
     if status != 200:
         return status, recovery(result, data, session.expected, session.current_origin, skill=output.view == 'scene')
     for event in result['events'] if reads else ():
         if event['kind'] not in ('dm', 'group'):
             continue
         try:
-            code, page = letters.unread(session, dict(room_id=event['room_id']), output.commits)
+            code, page = letters.unread(session, dict(room_id=event['room_id']), output.seen)
             if code != 200:
                 return code, page
             if any(page[k] != result[k] for k in ('node_id', 'guild_id')):

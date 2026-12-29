@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from skills.yonder.scripts.client import addresses as a
-from skills.yonder.scripts.client import brief, cli_objects
+from skills.yonder.scripts.client import brief, cli_objects, encounter
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.client_paths import MemberPaths
 
@@ -53,7 +53,7 @@ class Addresses(unittest.TestCase):
         reply = dict(budget_id=budget, offer_id=offer)
         refs = brief.References((1, 2)).shorten(reply)
         callbacks = []
-        cli_objects.observe(home, b'alice', 'fund', reply, callbacks, 'scene')
+        encounter.observe(home, b'alice', 'fund', reply, callbacks, 'scene')
         self.assertFalse(home.exists())
         for commit in callbacks:
             commit()
@@ -71,7 +71,8 @@ class Addresses(unittest.TestCase):
             visits = Mock()
             visit = visits.at.return_value
             visit.paths.home, visit.scope, visit.send = home, scope, fetch
-            return cli_objects.original(visits, refs[field], [])[0]
+            visit.expected = None
+            return cli_objects.original(visits, refs[field], encounter.Output())[0]
 
         self.assertEqual(read(b'bob', 'budget_id'), 400)
         self.assertEqual(read(b'bob', 'offer_id'), 400)

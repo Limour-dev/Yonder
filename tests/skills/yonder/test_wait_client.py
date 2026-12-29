@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from tests.client import ClientCase, SCRIPTS, SerialClientCase
 from skills.yonder.scripts.client import client_rpc
-from skills.yonder.scripts.client.__main__ import run
+from skills.yonder.scripts.client.__main__ import prepare
 from skills.yonder.scripts.client.transport import multipart, request
 from skills.yonder.scripts.client.wait_client import WaitSession
 from skills.yonder.scripts.client import wait_client
@@ -254,12 +254,11 @@ class Waiting(SerialClientCase):
         args = ('wait', '--room', self.room, '--timeout', '0')
         self.assertEqual(self.cli('B', *args, '--events-only')['status'], 'timeout')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], len(ids))
-        pending = []
         parsed = vars(self.parser.parse_args(['--home', str(self.root / 'B'), '--port', self.port, *args]))
         parsed.pop('view')
-        status, result = run(parsed, after_output=pending)
-        self.assertEqual(status, 200)
-        event, = result['events']
+        delivery = prepare(parsed)
+        self.assertEqual(delivery.status, 200)
+        event, = delivery.result['events']
         self.assertEqual(event['message_id'], ids[-1])
         self.assertEqual([m['message_id'] for m in event['mail']['items']], ids[:20])
         # No flush: next process must get the same originals, including long bodies.
@@ -283,16 +282,29 @@ class Waiting(SerialClientCase):
                 self.cli('B', 'rotate', '--credential-id', me['credential_id'])
             return request(port, member, action, data, *args, **kwargs)
 
-        pending = []
         with patch.object(client_rpc, 'request', side_effect=rotate_midway):
-            status, failure = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
-                                  after_output=pending)
+            delivery = prepare(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room))
+        status, failure = delivery.receive()
         self.assertEqual((status, failure['error']), (401, 'unauthorized'))
         self.assertNotIn('items', failure)
-        self.assertFalse(pending)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.assertEqual(self.cli('B', 'unread', self.room)['items'][0]['body'], body)
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
+
+    def test_unread_survives_short_output_and_failed_flush(self):
+        self.cli('C', 'send', self.room, body=b'not yet seen')
+        query = dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room)
+        for method, failure in [('write', dict(return_value=1)), ('flush', dict(side_effect=BrokenPipeError))]:
+            output = BytesIO()
+            with self.subTest(method=method), patch.object(output, method, **failure):
+                delivery = prepare(query)
+                self.assertEqual(delivery.status, 200)
+                self.assertEqual(delivery.present(output, BytesIO()), 1)
+                self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        output = BytesIO()
+        self.assertEqual(prepare(query).present(output, BytesIO()), 0)
+        self.assertEqual(json.loads(output.getvalue())['items'][0]['body'], 'not yet seen')
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
 
     def test_failed_second_room_releases_no_wait_cursors_or_read_marks(self):
         other = self.cli('A', 'dm', self.B, body=b'other')['room_id']
@@ -300,7 +312,6 @@ class Waiting(SerialClientCase):
         args = dict(home=self.root / 'B', port=int(self.port), action='wait', timeout=0,
                     room_ids=[self.room, other], space_ids=[], public=False, reset=False)
         reads = []
-        pending = []
         send = client_rpc.send
 
         def interrupt(port, origin, public, member, action, data, *rest, **kwargs):
@@ -311,11 +322,12 @@ class Waiting(SerialClientCase):
             return send(port, origin, public, member, action, data, *rest, **kwargs)
 
         with patch.object(client_rpc, 'send', interrupt):
-            status, _ = run(args, after_output=pending)
+            delivery = prepare(args)
         self.assertCountEqual(reads, args['room_ids'])
-        self.assertEqual(status, 403)
-        self.assertFalse(pending)
+        self.assertEqual(delivery.receive()[0], 403)
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 2)
+        events = self.cli('B', 'wait', '--room', self.room, '--room', other, '--timeout', '0')['events']
+        self.assertCountEqual([e['room_id'] for e in events], args['room_ids'])
 
     def test_partial_second_original_cannot_advance_unread_or_wait(self):
         for i in range(2):
@@ -425,15 +437,12 @@ class Waiting(SerialClientCase):
                  '--retry', 'invalid', body=b'fail', error='unread_changed')
         self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
         self.cli('C', 'send', self.room, body=b'c')
-        pending = []
-        status, _ = run(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room),
-                        after_output=pending)
-        self.assertEqual(status, 200)
+        delivery = prepare(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room))
+        self.assertEqual(delivery.status, 200)
         self.cli('B', 'read-chat', self.room, first)
         self.cli('C', 'withdraw-message', second)
         self.cli('C', 'send', self.room, body=b'd')
-        for mark in pending:
-            mark()
+        delivery.receive()
         page = self.cli('B', 'unread', self.room)
         self.assertEqual([m['body'] for m in page['items']], ['d'])
 

@@ -86,15 +86,18 @@ def profile(item):
 
 
 def structured(action, status, result):
+    """Render business data, never the protocol envelope (including on failures)."""
     if 'doorstep' in result:
         return result
-    """Render business data, never the protocol envelope (including on failures)."""
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
     if action == 'form' and status == 200:
         return result
-    if action == 'read' and len(result.get('items', [])) == 1:
-        entry, = result['items']
-        return structured(entry.get('command', 'question'), entry['status'], entry['result'])
+    if action == 'read' and 'items' in result:
+        # A partial batch is not an error envelope: its successful pages must be
+        # shown before their continuations can advance.
+        items = [structured(entry.get('command', 'question'), entry['status'], entry['result'])
+                 for entry in result['items']]
+        return items[0] if len(items) == 1 else dict(items=items, failed=result['failed'])
     if status != 200:
         out = fields(result, 'error hint field retry_after')
         if action == 'say' and result.get('outcome') == 'unknown':

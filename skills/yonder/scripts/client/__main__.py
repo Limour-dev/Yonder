@@ -8,14 +8,15 @@ from functools import lru_cache, partial
 from http.client import HTTPException
 from pathlib import Path
 import sys
-from typing import BinaryIO, NamedTuple
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, cli_questions, decisions, explore, guilds, letters, question, text_refs, turns
+from . import cli_forms, decisions, explore, guilds, letters, text_refs, turns
 from .addresses import address_scope
-from .client_paths import MemberPaths, StateConflict, private_scope
-from .common import COMMAND_WRITES, digest, encode
+from .client_paths import MemberPaths, StateConflict
+from .common import COMMAND_WRITES, digest
+from .encounter import Encounter, Output
+from .handoff import Delivery
 from .secret_files import ResourceUnavailable, check_layout, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -98,14 +99,18 @@ def export_text(result, output):
     return 200, {}
 
 
-class Output(NamedTuple):
-    view: str
-    commits: list
-    text: BinaryIO | None
-    resources: ExitStack | None
+def run(data, *, view='json'):
+    return prepare(data, view=view).receive()
 
 
-def run(data, *, view='json', after_output=None, text_output=None, resources=None):
+def prepare(data, *, view='json', text_output=None, resources=None):
+    output = Output(view, text_output, resources)
+    status, result = request(data, output)
+    action = data.get('expression', {}).get('action', data['action'])
+    return Delivery(action, status, result, output)
+
+
+def request(data, output):
     action = data['action']
     try:
         data = data.copy()
@@ -130,18 +135,7 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
                         return reply
                 elif action == 'dm' and data['member_id'].startswith('⟬U'):
                     first_reply = partial(doorstep.first_reply, roll, temporary)
-            # A result may need several reads. Don't release any of their marks or
-            # continuations until the whole result is ready for presentation.
-            pending = []
-            output = Output(view, pending, text_output, resources)
-            reply = execute(data, output, roll, first_reply)
-            if reply[0] in (200, 207):
-                if after_output is None:
-                    for commit in pending:
-                        commit()
-                else:
-                    after_output.extend(pending)
-            return reply
+            return execute(data, output, roll, first_reply)
     except cli_request.InvalidRequest as err:
         return 400, err.result
     except brief.BookUnavailable:
@@ -256,10 +250,10 @@ def address_request(action, data):
 
 
 def execute(data, output, roll, first_reply):
-    view, after_output = output.view, output.commits
+    view = output.view
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
-    business, compact = view == 'scene', view == 'brief'
+    business = view == 'scene'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(roll.root or home_arg, key_arg)
     if data['action'] == 'doctor':
@@ -321,7 +315,7 @@ def execute(data, output, roll, first_reply):
         # Each original names its own guild. There is no batch owner to fall back to.
         if not roll.root and not visits.single:
             raise ValueError('missing member.key')
-        return cli_objects.run(visits, None, action, data, view, after_output, sys.stdin.buffer)
+        return cli_objects.run(visits, None, action, data, output, sys.stdin.buffer)
     offline = Member.load(data['file']) if action == 'recover' else None
     if joining or offline:
         member = paths.load()
@@ -347,7 +341,6 @@ def execute(data, output, roll, first_reply):
         return status, resolved
     port, origin, public, endpoint = resolved
     send, scope = session.send, session.scope
-    page = None
     if action == 'guilds':
         return guilds.listing([session.current_origin()])
     if member:
@@ -359,7 +352,7 @@ def execute(data, output, roll, first_reply):
                 raise brief.WrongOrigin
             return memory_client.generate(home / 'memory.key')
         if action == 'batch':
-            return cli_objects.run(visits, session, action, data, view, after_output, sys.stdin.buffer)
+            return cli_objects.run(visits, session, action, data, output, sys.stdin.buffer)
         if action == 'messages' and (data.get('own_letters') or 'member_id' in data):
             status, me = session.membership
             if status != 200:
@@ -370,9 +363,6 @@ def execute(data, output, roll, first_reply):
                 data['member_id'] = me['member_id']
             if data['member_id'] == me['member_id']:
                 data['mailbox'] = True
-        if 'before' in data:
-            page = cli_pages.Pages(home, scope).page(action, data, after_output)
-
 
     if action == 'relay':
         if not member:
@@ -381,75 +371,8 @@ def execute(data, output, roll, first_reply):
             return relay_client.parcels(member, resolved[:3], session.current_origin(), data)
         return relay_client.run(member, port, origin, public, data)
 
-    if action == 'me':
-        account = data.pop('account', False)
-
-    # An upload can outlive its turn. Never attribute the receipt to a later one.
-    turn = cli_pages.reader(home) if action in cli_objects.VISITS else None
-
-    def finish(reply):
-        status, result = reply
-        if status != 200:
-            if action == 'mentions':
-                if result.get('error') == 'scope_required':
-                    return status, result | {'hint': '目标没有共同的默认范围。请用 --in 指定一个公会、空间、会话或整篇文献。'}
-                if result.get('error') == 'not_found':
-                    hint = ('无法在指定范围查找。请核对 --in 后的短码和阅读权限。' if 'scope' in data else
-                            '无法确定可查的原处。请用 --in 指定范围。查往来和自寄信，用 list mail ⟬G1⟭ --keyword 短码。')
-                    return status, result | {'hint': hint}
-            return reply
-        refs = brief.References(brief.origin_of(result) or required_origin)
-        if business and action == 'wake':
-            rooms = desk.bookmarks(home, scope)
-            if rooms is None:
-                result['sheet_error'] = True
-            elif rooms:
-                result['sheet_room_ids'] = rooms
-        if business and action in ('wake', 'dm'):
-            result.update(wait_client.available(home, scope))
-        if action == 'inbox' and business:
-            wait_client.describe(home, scope, result['items'])
-        if business and action == 'me':
-            return cli_credentials.membership(result, refs, account=account)
-        # These pages contain only the entries. Keep the place the reader chose, even on an empty page.
-        if business and action == 'issues' and data.get('space_id'):
-            result['space_id'] = data['space_id']
-        if page and refs.origin and action in question.PUBLIC | question.LOCAL:
-            reader = cli_questions.QuestionReader(home, scope, member, send, refs.origin)
-            reader.annotate(action, data, result, after_output)
-        cli_objects.visit(turn, member, send, action, data, result)
-        cli_objects.observe(home, scope, action, result, after_output, view)
-        if business or compact:
-            return status, refs.render(action, result, page, business=business)
-        if page:
-            page(brief.continuation(action, result))
-        if 'context' in result:
-            return status, result | {'context': refs.unread_detail(result['context'])}
-        if view == 'detail' and action == 'unread':
-            return status, refs.unread_detail(result)
-        return reply
-
-    if action == 'name':
-        reader = session.reader()
-        return finish(reader.name(subject, data['labels']))
-    if action in ('ask', 'show'):
-        cli_pages.prepare(action, data, view, page)
-        reader = session.reader()
-        reply = reader.ask(data) if action == 'ask' else reader.show(data)
-        return finish(reply)
-    if action == 'me' and required_origin:
-        return finish(session.membership)
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
-    if action == 'wake':
-        return finish(send(member, 'desk', {}, ''))
-    if action in ('save-memory', 'retry-memory', 'read-memory'):
-        if not member:
-            raise ValueError('missing member.key')
-        return finish(memory_client.run(action, data, sys.stdin.buffer, member, send, home))
-    if action == 'messages' and data.get('mailbox'):
-        cli_pages.prepare(action, data, view, page)
-        return finish(memory_client.mail(home, scope, member, send, data))
     if action == 'link':
         status, article = send(member, 'article', data | dict(paragraph=1), '')
         if status != 200:
@@ -458,8 +381,6 @@ def execute(data, output, roll, first_reply):
             return 200, dict(guest_readable=False)
         site = endpoint if origin else f'http://127.0.0.1:{port}'
         return 200, dict(guest_readable=True, link=f"{site}/library/{data['article_id']}")
-    if key is not None:
-        key = cli_request.retry_key(action, data, key)
     after_join = None
     if alias and member:
         status, saved = client_rpc.connection(paths, member.connection)
@@ -471,7 +392,7 @@ def execute(data, output, roll, first_reply):
         if status == 200:
             roll.record(alias, (status, result))
             if action == 'join':
-                return finish((status, result))
+                return Encounter(session, action, data, output).finish((status, result))
         elif status != 401 or action == 'lobby':
             return status, result
     if action == 'lobby':
@@ -507,58 +428,71 @@ def execute(data, output, roll, first_reply):
         if alias and not member:
             roll.reserve(alias, endpoint)
         member = cli_credentials.register(paths, member, settings, lock)
-        scope = private_scope(member, endpoint)
-        key = 'join'
-        status, result = send(member, action, data, key)
+        status, result = send(member, action, data, 'join')
         if status != 200:
             return status, result
         if alias:
             roll.record(alias, (status, result))
+        session = Visit(paths, member, required_origin, port=session.port, url=session.url)
         if after_join is None:
-            return finish((status, result))
+            return Encounter(session, action, data, output).finish((status, result))
         action, data = 'lobby', after_join
-    if action == 'lobby':
-        if business or compact:
-            data.setdefault('issue_limit', 3 if business else 0)
-            if compact:
-                data.setdefault('chat_limit', 0)
-        if member:
-            return finish(send(member, action, data, ''))
-    if action == 'rotate' and member:
-        return finish(cli_credentials.rotate(current, member, data['credential_id'], send))
-    if action == 'invite':
-        if not member:
-            raise ValueError('missing member.key')
-        letter, contact, title = data.pop('letter'), data.pop('contact'), data.pop('title')
-        if letter or contact or title or business:
-            from . import doorstep
-            return finish(doorstep.issue(data.pop('file'), session.membership, member, send, contact, title))
-        code = invite_file(data.pop('file'), create=True)
-        key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
+
+    if key is not None and action not in ('save-memory', 'retry-memory', 'read-memory'):
+        key = cli_request.retry_key(action, data, key)
+    encounter = Encounter(session, action, data, output)
     if outgoing:
-        return finish(outgoing.post(session, key, after_output))
+        reply = outgoing.post(session, key, output.receipts)
+    elif action == 'name':
+        reply = session.reader().name(subject, data['labels'])
+    else:
+        reply = perform(encounter, key, literal, select)
+    return reply if output.text is not None else encounter.finish(reply)
+
+
+def perform(encounter, key, literal, select):
+    action, data, session, output = encounter.action, encounter.data, encounter.session, encounter.output
+    home, member, scope, send = session.paths.home, session.member, session.scope, session.send
+    text_output = output.text
+    if action in ('ask', 'show'):
+        reader = session.reader()
+        return reader.ask(data) if action == 'ask' else reader.show(data)
+    if action == 'me' and session.expected:
+        return session.membership
+    if action == 'wake':
+        return send(member, 'desk', {}, '')
+    if action in ('save-memory', 'retry-memory', 'read-memory'):
+        return memory_client.run(action, data, sys.stdin.buffer, member, send, home)
+    if action == 'messages' and data.get('mailbox'):
+        return memory_client.mail(home, scope, member, send, data)
+    if action == 'lobby':
+        if output.view in ('scene', 'brief'):
+            data.setdefault('issue_limit', 3 if output.view == 'scene' else 0)
+            if output.view == 'brief':
+                data.setdefault('chat_limit', 0)
+        return send(member, action, data, '')
+    if action == 'rotate':
+        return cli_credentials.rotate(session.paths.key, member, data['credential_id'], send)
+    if action == 'invite':
+        letter, contact, title = data.pop('letter'), data.pop('contact'), data.pop('title')
+        if letter or contact or title or output.view == 'scene':
+            from . import doorstep
+            return doorstep.issue(data.pop('file'), session.membership, member, send, contact, title)
+        code = invite_file(data.pop('file'), create=True)
+        key = data['invite_hash'] = digest(code)
     if action in ('message', 'space-message'):
         status, result = send(member, action, data, '')
         if status != 200:
             return status, result
         if select:
             select(result)
-        if output.text is not None:
-            return export_text(result, output.text)
-        return finish((status, result))
+        return export_text(result, text_output) if text_output is not None else (status, result)
     if action == 'unread':
-        return finish(letters.browse(session, data, output))
+        return letters.browse(session, data, output)
     if action == 'wait':
-        return finish(wait_client.receive(session, data, output))
-    reply = perform(action, data, key, literal, session, output, page)
-    return reply if output.text is not None else finish(reply)
-
-
-def perform(action, data, key, literal, session, output, page):
-    view, after_output, text_output, _ = output
-    home, member, scope, send = session.paths.home, session.member, session.scope, session.send
+        return wait_client.receive(session, data, output)
     if action == 'presence':
         if 'hidden' in data:
             route = cli_pages.reader(home)
@@ -603,7 +537,7 @@ def perform(action, data, key, literal, session, output, page):
             return 400, dict(error='invalid_fields', hint='--skill browser；多个用空格、逗号或重复 --skill')
         data['skills'] = list(dict.fromkeys(tags))
     if action in COMMAND_WRITES:
-        return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, after_output)
+        return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, output.receipts)
     if text_output is not None:
         return client_rpc.export((*session.connection[:3], member), action, data, text_output)
     if action == 'draft' and 'compare_draft_id' in data:
@@ -617,7 +551,6 @@ def perform(action, data, key, literal, session, output, page):
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
         return status, result
-    cli_pages.prepare(action, data, view, page)
     if action == 'find':
         return cli_forms.Reader(home, scope, member, send, session.current_origin()).fetch(action, data)
     return send(member, action, data, key)
@@ -648,63 +581,30 @@ def command(scene, parser_class, resources, binding):
     text = action in ('draft', 'message', 'sheet') and data.pop('text')
     if text and structured:
         parser.error('choose --format json or --text')
-    after_output = []
     try:
-        status, result = run(data, view=view, resources=resources,
-                             after_output=after_output, text_output=sys.stdout.buffer if text else None)
+        delivery = for_terminal(data, view, resources, sys.stdout.buffer if text else None)
     except KeyboardInterrupt:
         if action != 'wait':
             raise
         return 130
+    return delivery.present(sys.stdout.buffer, sys.stderr.buffer, scene=scene, structured=structured, streaming=streaming)
+
+
+def for_terminal(data, view, resources, text):
+    try:
+        return prepare(data, view=view, resources=resources, text_output=text)
     except StateConflict as err:
-        status = 1
         result = {'error': 'member_state_conflict', 'hint': f'{err}; use doctor to check the selected location; verify private directories (0700) and member.key (0600)'}
     except TransportError as err:
-        status = 1
+        action = data.get('expression', {}).get('action', data['action'])
         result = cli_output.transport_error(action, err.connection, err.reason)
     except (ResourceUnavailable, MemoryError):
-        status, result = 1, dict(error='resource_unavailable', hint='check available memory; verify any write before retrying')
+        result = dict(error='resource_unavailable', hint='check available memory; verify any write before retrying')
     except (OSError, EOFError, ValueError, OverflowError, HTTPException) as err:
-        status = 1
         result = {'error': 'client_error', 'reason': type(err).__name__,
                   'hint': 'check the member file (0600), passphrase, endpoint, UTF-8 input and server; verify any write before retrying'}
-    action = data.get('expression', {}).get('action', action)
-    if action in ('dm', 'send', 'chat') and status != 200 and cli_output.uncertain(status, result):
-        result['hint'] = '无法确认是否已寄出。请先核对，不要补发。'
-    if action == 'say' and status != 200 and cli_output.uncertain(status, result):
-        result.update(outcome='unknown', hint='无法确认这句话是否送达，请勿重复插话。')
-    stream = sys.stdout if not streaming and status in (200, 207) else sys.stderr
-    if not (text and status == 200):
-        try:
-            if structured:
-                payload = encode(cli_output.structured(action, status, result)) + b'\n'
-            else:
-                payload = cli_output.output(action, result, view, scene)
-        except Exception:  # Presentation alone failed. Never repeat a write to reformat it.
-            if structured:
-                payload = cli_output.json_fallback(action, status, result)
-            else:
-                payload = cli_output.receipt_fallback(action, result)
-            if action not in COMMAND_WRITES:
-                # No read mark, continuation or signature guard for undelivered originals.
-                after_output.clear()
-                status = 1
-                stream = sys.stderr
-        if stream.buffer.write(payload) != len(payload):
-            return 1
-    if status in (200, 207) and after_output:
-        stream.buffer.flush()
-        try:
-            for commit in after_output:
-                commit()
-        except letters.ReadMarkError:
-            sys.stderr.buffer.write(encode(letters.ReadMarkError.result) + b'\n')
-            return 1
-        except OSError:
-            error = wait_client.CACHE_ERROR if action in ('wake', 'wait') else cli_writes.CACHE_ERROR
-            sys.stderr.buffer.write(encode(error) + b'\n')
-            return 1
-    return int(status != 200)
+    action = data.get('expression', {}).get('action', data['action'])
+    return Delivery(action, 1, result, Output(view))
 
 
 if __name__ == '__main__':

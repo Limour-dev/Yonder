@@ -79,10 +79,6 @@ class Target:
             raise WrongOrigin
 
 
-def continuation(action, result):
-    return result.get('next_before')
-
-
 @contextmanager
 def private_database(path):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -104,11 +100,8 @@ class References:
     def __init__(self, origin):
         self.origin = origin
 
-    def render(self, action, result, page=None, *, business=False):
-        result = summary(action, result, business=business)
-        if page:
-            page(continuation(action, result))
-        return self.shorten(result, action)
+    def render(self, action, result, *, business=False):
+        return self.shorten(summary(action, result, business=business), action)
 
     def unread_detail(self, result):
         room, items = result['room'], result['items']
