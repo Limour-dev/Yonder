@@ -158,8 +158,23 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.writer.run(expire_due)
         self.assertEqual([m['body'] for m in self.live(self.a, 'messages', mailbox=True)['items']], ['first', 'arrival'])
 
+    async def test_upload_preflight_cannot_authorize_a_later_write(self):
+        from dataclasses import replace
+        from io import BytesIO
+        from yonder.common import digest
+        from yonder.endpoints import preflight
+        from yonder.originals import Upload
+
+        intent = service.Intent(self.b, 'send', dict(public=True, body=digest('hello')), 'upload')
+        preflight(self.writer.reader, intent)
+        credential = self.read(self.b, 'me')['credential_id']
+        await self.write(self.b, 'rotate', credential_id=credential, new_key_hash=self.c)
+        with BytesIO(b'hello') as file, self.assertRaisesRegex(Problem, 'unauthorized'):
+            await self.writer.run(service.execute, replace(intent, upload=Upload(file, 5)))
+        self.assertFalse(self.read(self.a, 'messages')['items'])
+
     async def test_upload_admission_and_replay_use_the_same_mailbox(self):
-        from yonder.endpoints import Member, preflight
+        from yonder.endpoints import preflight
         self.call(self.c, 'join', self.invitation())
         self.appoint_appeals()
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
@@ -168,9 +183,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         report = self.call(self.c, 'report', dict(member_id=self.peer, body='report'))
         self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='social', duration_seconds=60, body='reason'))
         with patch('yonder.endpoints.utc_now', return_value=self.now):
-            preflight(self.writer.reader, Member(self.b, 'test'), 'send', data)
+            preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'test'))
             with self.assertRaisesRegex(Problem, 'restricted'):
-                preflight(self.writer.reader, Member(self.b, 'new'), 'send', data)
+                preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'new'))
         self.assertEqual(await self.write(self.b, 'send', **data), sent)
         with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
             await self.write(self.b, 'send', **(data | {'body': 'different'}))

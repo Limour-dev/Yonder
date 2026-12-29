@@ -9,7 +9,7 @@ from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
 from .parameters import page_size
-from .store import INCOME_POLICY, Problem, connect, request_digest, uid
+from .store import INCOME_POLICY, Problem, request_digest, uid
 from .transaction import Transaction
 
 
@@ -26,6 +26,15 @@ class Call:
     key: str
     funds: dict | None = None
 
+    @property
+    def receipt_scope(self):
+        return self.actor, ACTION[self.action], self.key
+
+    @property
+    def origin(self):
+        return dict(node_id=self.guild['node_id'], guild_id=self.guild['guild_id'], currency='G',
+                    policy=f'income-test-v{INCOME_POLICY}')
+
     def page(self, db, sql, params, *, cursor='seq', limit=None):
         if limit is None:
             limit = page_size(self.data)
@@ -34,29 +43,29 @@ class Call:
         return {'items': rows[:limit], 'next_before': more}
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, upload):
-    """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
-    fingerprint = access.fingerprint(key_hash)
-    with (connection if connection is not None else connect(directory)) as db:
+def invoke(intent, connection, *, access, clock, on_commit, live):
+    """Prepare before checkout. Connection owners roll back uncommitted work on exit."""
+    op = intent.operation
+    data = intent.prepare()
+    fingerprint = access.fingerprint(intent.handle)
+    with connection as db:
         if op.writing:
             db = Transaction(db, on_commit)
         else:
             mailbox.snapshot(db)
         now = epoch_ms(clock())
-        actor, credential, registered = access.authenticate(db, fingerprint, action, data, now)
+        actor, credential, registered = access.authenticate(db, fingerprint, intent.action)
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
-        call = Call(db, actor, credential, registered, guild, now, action, data, key)
+        call = Call(db, actor, credential, registered, guild, now, intent.action, data, intent.key)
         access.authorize(call)
-        origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
-                      policy=f'income-test-v{INCOME_POLICY}')
         if op.writing:
-            return _record(call, origin, access, op, upload)
+            return _record(call, intent, access)
         if op.check:
             op.check(call)
-        projection = read(call)
+        projection = intent.read(call, live)
         if isinstance(projection, originals.Source):
             return projection
-        result = origin | projection
+        result = call.origin | projection
         if not op.transient:
             project(db, result, now)
         return result
@@ -69,15 +78,15 @@ def _present(call, op, receipt):
     return project(call.db, receipt, receipt['at'])
 
 
-def _record(call, origin, access, op, upload):
+def _record(call, intent, access):
+    op, upload = intent.operation, intent.upload
     db, now = call.db, call.now
     if upload is not None:
         request_hash = originals.verified_digest(call.data, op.upload, upload)
         call.data[op.upload] = upload.file
     else:
         request_hash = request_digest(call.data)
-    scope = (call.actor, ACTION[call.action], call.key)
-    prior = mailbox.receipt(db, scope)
+    prior = mailbox.receipt(db, call.receipt_scope)
     if prior:
         if prior['request_hash'] != request_hash:
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
@@ -88,11 +97,12 @@ def _record(call, origin, access, op, upload):
     if op.check:
         op.check(call)
     event = uid(db)
+    origin = call.origin
     result = op.defer(call, event, origin, request_hash) if op.defer else None
     if result is None:
         obj, receipt = op.handler(call, event)
         result = origin | receipt | {'event_id': event, 'at': now}
-        mailbox.record(db, event, scope, request_hash, encode(result).decode(), now, call.credential, obj)
+        mailbox.record(db, event, call.receipt_scope, request_hash, encode(result).decode(), now, call.credential, obj)
         result = _present(call, op, result)
     db.commit()
     return result

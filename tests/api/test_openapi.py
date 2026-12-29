@@ -384,8 +384,8 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
         waits = Waits()
         parked = asyncio.Event()
 
-        async def snapshot(handle, action, data, key):
-            return {'member_id': handle, 'events': [], 'status': 'timeout'}
+        async def snapshot(intent):
+            return {'member_id': intent.handle, 'events': [], 'status': 'timeout'}
 
         endpoints = Endpoints(waits, None, https_proxy=None, outcome=snapshot, guest_read=None, reader=None, directory=None)
         app = create_app(endpoints)

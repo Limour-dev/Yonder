@@ -81,7 +81,7 @@ def pump(connection, now, on_commit, limit, call_type):
             origin = json.loads(row['result'])
             del origin['queued']
             result = origin | receipt | dict(event_id=event, at=now)
-            mailbox.record(db, event, (actor, ACTION['send'], call.key), row['request_hash'],
+            mailbox.record(db, event, call.receipt_scope, row['request_hash'],
                            encode(result).decode(), now, credential, obj)
             db.commit()
         except Problem:

@@ -110,7 +110,8 @@ class Budgets(GuildTest):
                 if delay:
                     raise asyncio.CancelledError
                 # A normal write can commit before the next timer transaction.
-                await app.outcome(self.b, 'send', dict(public=True, body='still here'), str(len(batches)))
+                intent = service.Intent(self.b, 'send', dict(public=True, body='still here'), str(len(batches)))
+                await app.outcome(intent)
 
             try:
                 with patch.object(app, 'scan', record), patch.object(server, 'sleep', pause):

@@ -14,7 +14,7 @@ def fingerprint(key_hash):
     return bytes.fromhex(key_hash)
 
 
-def authenticate(db, key_hash, action, data, now):
+def authenticate(db, key_hash, action):
     if action == 'invitation':  # Only the two commitments, never a membership or session.
         return None, None, False
     auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',

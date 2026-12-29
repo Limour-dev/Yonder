@@ -11,6 +11,7 @@ from .domains import OPERATIONS
 from pydantic import ValidationError
 from .common import RELAY_KEY
 from .limits import Buckets
+from .service import Intent
 from .store import Problem
 
 RATE_LIMITED = ('rate_limited', 'wait before retrying with the same key and input', 429)
@@ -132,7 +133,7 @@ class Channels:
 
         if not charge(data.get('block')):
             raise Problem(*RATE_LIMITED)
-        result = await self.outcome(handle, 'relay', data, key)
+        result = await self.outcome(Intent(handle, 'relay', data, key))
         if data.get('operation') in ('complete', 'revoke', 'abort'):
             self.expire_channels(data['transfer'])
         if not charge(result.get('block')):

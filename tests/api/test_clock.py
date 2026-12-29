@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from yonder import inspection, outages, server, store
 from yonder.common import epoch_ms, iso_time
+from yonder.service import Intent
 
 from .guild import GuildTest, NOW
 from .test_transport import exchange
@@ -133,7 +134,7 @@ class SettlementClock(GuildTest):
                         observed.append(await self.health(node))
                     if wall < 0:  # A request can discover the fault before the next scan.
                         with self.assertRaisesRegex(store.Problem, 'clock_error'):
-                            await node.outcome(self.a, 'send', dict(public=True, body='private'), 'blocked')
+                            await node.outcome(Intent(self.a, 'send', dict(public=True, body='private'), 'blocked'))
                         self.wall -= wall
                         observed.append(await self.health(node))
                     async with asyncio.timeout(2):
@@ -195,7 +196,7 @@ class SettlementClock(GuildTest):
                             await asyncio.sleep(0)
                     observed.append(await self.health(node))
                     try:
-                        await node.outcome(self.a, 'send', dict(public=True, body='private'), 'blocked')
+                        await node.outcome(Intent(self.a, 'send', dict(public=True, body='private'), 'blocked'))
                     except store.Problem as exc:
                         observed.append(exc.status)
 
