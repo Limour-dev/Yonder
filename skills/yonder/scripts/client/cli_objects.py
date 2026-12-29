@@ -110,7 +110,8 @@ def original(visits, ref, output, *, resume=False, all_pages=False, limit=None):
         reader = cli_forms.Reader(home, scope, member, send, address[:2])
         if kind == 'C':
             form = cli_forms.command(reader, address)
-            return 200, cli_forms.preview(form) | dict(search_action='form', ref=stable)
+            result = form.preview(reader.notes) if isinstance(form, cli_forms.Recipe) else cli_forms.preview(form)
+            return 200, result | dict(search_action='form', ref=stable)
         if kind == 'K':
             code = cli_forms.bind(reader, address, [])
             target = brief.resolve([code])['ids'][0]

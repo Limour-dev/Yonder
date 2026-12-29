@@ -176,6 +176,16 @@ class Doorstep(ClientCase):
         shared = pick('尚未寄出', self.run_cli(h, recipe, '公会=' + g, '!'))
         self.assertIn('尚未实施', self.run_cli(y, shared))
         self.run_cli(y, 'send', u, text='试试' + shared)
+        # Lin can read both originals without a Habitat, but cannot establish an arrangement.
+        lin = ['skills/yonder/yonder', '--home', self.root / 'A', '--port', self.port]
+        guild = pick('', self.run_cli(*lin))
+        mail = pick('', self.run_cli(*lin, 'list', 'mail', guild))
+        proposal = pick('试试', self.run_cli(*lin, mail))
+        enclosed = pick('准备:C', self.run_cli(*lin, proposal))
+        self.assertIn('收件人', self.run_cli(*lin, enclosed))
+        refused = subprocess.run([*lin, proposal, '!'], capture_output=True, timeout=15)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn('Habitat', refused.stderr.decode())
         # The same letter opens in a different home, even with a different code book.
         other = self.root / '.habitat' / 'North'
         self.run_cli(self.habitat, 'settle', 'North')
@@ -195,9 +205,17 @@ class Doorstep(ClientCase):
         letter = re.search('⟬M[0-9]+⟭', inbox)[0]
         received = pick('试试', self.run_cli(north, letter))
         self.assertIn('尚未实施', self.run_cli(north, received))
-        self.assertIn('收件人', self.run_cli(north, received, '?'))
+        opened = self.run_cli(north, received, '?')
+        nested = pick('准备=', opened)
+        self.assertIn('收件人', opened)
+        self.assertIn('收件人', self.run_cli(north, nested))
+        same = self.run_cli(north, received, '便=' + nested)
+        self.assertIn('届时直接实施', same)
+        self.assertIn('填正文', same)
+        self.assertIn('收件人', same)
         edited = self.run_cli(north, received, '便=留给我', '事物={这次.文献}')
         self.assertNotIn('填正文', edited)
+        self.assertNotIn('收件人', edited)
         self.assertNotIn('准备=', edited)
         self.assertIn('留给我', edited)
         own = pick('已建立', self.run_cli(north, received, '!'))

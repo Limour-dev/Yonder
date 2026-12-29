@@ -96,8 +96,6 @@ def validate(origin, operation, values):
     cmd = COMMANDS.get(operation)
     if not isinstance(values, dict):
         raise InvalidRequest(*INVALID)
-    if operation == 'arrange' and all(k.isidentifier() for k in values):
-        cmd = Command('建立安排', {k: ('text', k) for k in values}, '在家里单独打开以核对。')
     if not cmd or not values.keys() <= cmd.roles.keys():
         raise InvalidRequest(*INVALID)
     for name, value in values.items():
@@ -123,9 +121,17 @@ def validate(origin, operation, values):
 
 
 @dataclass(frozen=True)
-class CommandForm:
+class Original:
     """A C belongs to a guild, not to a particular reader or notebook."""
     origin: tuple
+
+    @property
+    def address(self):
+        return Address(*self.origin, 'C', int(question.identity(self.text()), 16))
+
+
+@dataclass(frozen=True)
+class CommandForm(Original):
     operation: str
     fixed: dict
     definition: Command = field(init=False, compare=False)
@@ -139,16 +145,10 @@ class CommandForm:
         return encode(['command', dict(type=self.operation, values=dict(self.fixed))]).decode()
 
     @property
-    def address(self):
-        return Address(*self.origin, 'C', int(question.identity(self.text()), 16))
-
-    @property
     def vacant(self):
         return self.definition.roles.keys() - self.fixed.keys()
 
     def filled(self, fields):
-        if self.operation == 'arrange':
-            raise InvalidRequest(*INVALID)
         roles = self.definition.roles
         values = dict(self.fixed)
         for name, raw in fields:
@@ -164,16 +164,86 @@ class CommandForm:
         return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
     def enclosed_questions(self):
-        """Only an arrangement can carry questions along with its fixed values."""
-        questions = set()
-        allowed = 'UDIVHKA'
-        if self.operation == 'arrange':
-            allowed += 'Q'
-            for value in self.fixed.values():
-                questions.update(question.frames(value))
-        if any(m[1][0] not in allowed for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDIVHKA' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
-        return questions
+        return set()
+
+
+@dataclass(frozen=True)
+class Recipe(Original):
+    """A portable home form. Its consequence can be a whole guild command, never a decision."""
+    fields: dict[str, str | CommandForm]
+    effects = frozenset(('便', '准备'))
+
+    def __post_init__(self):
+        if self.effects <= self.fields.keys():
+            raise InvalidRequest(*INVALID)
+        frames = {}
+        for name, value in self.fields.items():
+            if not name.isidentifier() or name in ('动作', '方式') or name.startswith('已填'):
+                raise InvalidRequest(*INVALID)
+            if isinstance(value, CommandForm) and name in self.effects:
+                if value.origin != self.origin:
+                    raise brief.WrongOrigin
+                value.enclosed_questions()
+                for text in value.fixed.values():
+                    text_refs.collect(text, frames)
+                continue
+            if not isinstance(value, str) or not value.strip() or text_refs.SPECIAL.search(value):
+                raise InvalidRequest(*INVALID)
+            text_refs.collect(value, frames)
+        if any(a[:2] != self.origin or a.kind not in 'UDIVHKAQ' for a in frames.values()):
+            raise InvalidRequest(*LOCAL)
+        object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
+
+    @classmethod
+    def from_home(cls, reader, fields):
+        def original(name, value):
+            if name in cls.effects and value.startswith('⟬C'):
+                return command(reader, AddressBook().lookup([value])[value])
+            return text_refs.expand(value)
+        return cls(reader.origin, {k: original(k, v) for k, v in fields.items()})
+
+    @classmethod
+    def unpack(cls, origin, values):
+        # The post office checks references in each string. Only the wire is flat.
+        fields = values.copy()
+        if '动作' in fields:
+            effect = fields.pop('方式', None)
+            if effect not in cls.effects or cls.effects & fields.keys():
+                raise InvalidRequest(*INVALID)
+            fixed = {k[2:]: fields.pop(k) for k in list(fields) if k.startswith('已填')}
+            fields[effect] = CommandForm(origin, fields.pop('动作'), fixed)
+        return cls(origin, fields)
+
+    def text(self):
+        values = {}
+        for name, value in self.fields.items():
+            if isinstance(value, CommandForm):
+                values.update(方式=name, 动作=value.operation)
+                values.update({'已填' + k: v for k, v in value.fixed.items()})
+            else:
+                values[name] = value
+        return encode(['command', dict(type='arrange', values=values)]).decode()
+
+    def enclosed_questions(self):
+        return {ref for v in self.fields.values() if isinstance(v, str) for ref in question.frames(v)}
+
+    @property
+    def enclosed(self):
+        return next((v for v in self.fields.values() if isinstance(v, CommandForm)), None)
+
+    def local(self, notes):
+        return {k: keep(notes, v) if isinstance(v, CommandForm) else text_refs.local(v)
+                for k, v in self.fields.items()}
+
+    def preview(self, notes):
+        roles = [dict(name=k, kind='C' if isinstance(self.fields[k], CommandForm) else 'text', value=v)
+                 for k, v in self.local(notes).items()]
+        result = dict(command_id=intern(self.address), title='随信的做法', roles=roles, effect='在家里打开，可另填或建立安排。')
+        if self.enclosed:
+            result['enclosed'] = preview(self.enclosed)
+        return result
 
 
 def keep(notes, form):
@@ -209,12 +279,17 @@ def command(reader, address):
     except (TypeError, ValueError):
         raise InvalidRequest(*INVALID) from None
     if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
-            or not isinstance(spec['type'], str) or encode([tag, spec]).decode() != text):
+            or not isinstance(spec['type'], str) or not isinstance(spec['values'], dict)
+            or not all(isinstance(v, str) for v in spec['values'].values()) or encode([tag, spec]).decode() != text):
         raise InvalidRequest(*INVALID)
+    if spec['type'] == 'arrange':
+        return Recipe.unpack(reader.origin, spec['values'])
     return CommandForm(reader.origin, spec['type'], spec['values'])
 
 
 def fill(form, pairs):
+    if not isinstance(form, CommandForm):
+        raise InvalidRequest(*INVALID)
     fields = []
     for pair in pairs:
         name, _, raw = pair.partition('=')
@@ -231,7 +306,7 @@ def preview(form, *, explore=False):
     roles = [dict(name=name, kind=kind, value=text_refs.local(form.fixed[name]) if name in form.fixed else None)
              for name, (kind, _) in cmd.roles.items()]
     result = dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
-    if explore and form.operation != 'arrange':
+    if explore:
         result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
         if cmd.advance:
             result['help'] += f' 若家里已获许可，可安排届时实施。{cmd.advance.value}。'

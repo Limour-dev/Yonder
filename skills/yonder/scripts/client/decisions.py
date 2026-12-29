@@ -13,6 +13,8 @@ ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
 def now(form, pairs):
     """Called only for a terminal !. Consume confirmation here, never as a role."""
+    if not isinstance(form, CommandForm):
+        raise InvalidRequest(*INVALID)
     fields = []
     confirmed = False
     cmd = form.definition
@@ -41,7 +43,7 @@ class Delegation:
 
     def __post_init__(self):
         form = self.form
-        if type(self.draft) is not bool or form.operation == 'arrange' or not self.fields.keys() <= form.vacant:
+        if type(self.draft) is not bool or not isinstance(form, CommandForm) or not self.fields.keys() <= form.vacant:
             raise WrongOrigin
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
         if self.draft:

@@ -284,6 +284,8 @@ def form_text(result):
         rows.append('单看　' + '　'.join(result['answer_roles']))
     if result.get('help'):
         rows.append(result['help'])
+    if 'enclosed' in result:
+        rows.append(form_text(result['enclosed']))
     rows.extend(f"  {path['title']}　{path['ref']}" for path in result.get('paths', []))
     return '\n'.join(rows)
 

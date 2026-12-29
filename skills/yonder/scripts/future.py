@@ -1,6 +1,6 @@
 """Typed observations and narrowly delegated commands for an adjacent Habitat."""
 
-from .client import cli_forms, decisions, question, question_exchange, text_refs
+from .client import cli_forms, decisions, question_exchange, text_refs
 from .client.__main__ import run
 from .client.addresses import Address, AddressBook, WrongOrigin
 from .client.visits import Visit
@@ -90,25 +90,7 @@ def respond(roll, request):
     if request['mode'] == 'share':
         if address.kind != 'G':
             raise WrongOrigin
-        fields = request['fields'].copy()
-        for effect in ('便', '准备'):
-            if not fields.get(effect, '').startswith('⟬C'):
-                continue
-            code = fields.pop(effect)
-            command = AddressBook().lookup([code])[code]
-            if command[:2] != origin or command.kind != 'C':
-                raise WrongOrigin
-            nested = cli_forms.command(reader, command)
-            if nested.operation not in cli_forms.COMMANDS:
-                raise WrongOrigin
-            nested.enclosed_questions()
-            fields['方式'] = effect
-            fields['动作'] = nested.operation
-            fields.update({'已填' + k: text_refs.local(v) for k, v in nested.fixed.items()})
-        values = {k: text_refs.expand(v) for k, v in fields.items()}
-        if any(addr[:2] != origin or addr.kind not in 'UDIVHKAQ' for addr, _ in question.frames(values, 'UDIVHKAQRMSFC')):
-            raise WrongOrigin
-        form = cli_forms.CommandForm(origin, 'arrange', values)
+        form = cli_forms.Recipe.from_home(reader, request['fields'])
         question_exchange.enclosures(reader, sorted(form.enclosed_questions()))
         return dict(ref=cli_forms.keep(reader.notes, form))
     visit.current_origin()

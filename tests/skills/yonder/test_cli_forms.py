@@ -48,10 +48,46 @@ class CommandForms(unittest.TestCase):
         self.assertEqual(ref, cli_forms.preview(filled)['command_id'])
         self.reader.notes.store.assert_called_once_with('C:' + question.identity(filled.text()), filled.text(), {})
 
+    def test_the_same_recipe_can_travel_back_under_different_names(self):
+        # This exact wording is already the address of a letter's enclosure.
+        text = ('["command",{"type":"arrange","values":{"动作":"dm","填正文":"看这里 = !",'
+                '"已填收件人":"\\u0000{U:0000000000000001:0000000000000002:0000000000000004}","方式":"准备"}}]')
+        address = Address(1, 2, 'C', int(question.identity(text), 16))
+        self.reader.send.return_value = 200, dict(definition=text)
+        recipe = cli_forms.command(self.reader, address)
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
+        self.assertEqual(recipe.fields, {'准备': dm, '填正文': '看这里 = !'})
+        self.assertEqual(recipe.text(), text)
+        self.assertEqual(recipe.address, address)
+        self.reader.notes.store.assert_not_called()
+        first = recipe.local(self.reader.notes)
+        with TemporaryDirectory() as other, address_scope(Path(other)):
+            cli_forms.intern(Address(1, 2, 'C', 10))
+            cli_forms.intern(Address(1, 2, 'U', 11))
+            second = recipe.local(self.reader.notes)
+            self.assertNotEqual(first['准备'], second['准备'])
+            self.assertEqual(recipe.preview(self.reader.notes)['enclosed'], cli_forms.preview(dm))
+            self.reader.send.return_value = 200, dict(definition=dm.text())
+            self.assertEqual(cli_forms.Recipe.from_home(self.reader, second).address, address)
+        with self.assertRaises(InvalidRequest):
+            decisions.now(recipe, [])
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(recipe, {}, draft=True)
+
+    def test_an_enclosed_command_cannot_hide_a_second_effect_or_private_references(self):
+        for values in ({'动作': 'dm', '方式': '准备', '便': '留给我'}, {'方式': '便'}, {'已填收件人': self.peer.frame()},
+                       {'动作': 'arrange', '方式': '便'}, {'动作': 'gift', '方式': '便', '已填确认': '付款'},
+                       {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 2, 'Q', 5).frame()},
+                       {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 3, 'D', 5).frame()},
+                       {'便': Address(1, 2, 'C', 5).frame()}, {'便': '⟬C01⟭'}, {'当': Address(1, 2, 'M', 5).frame()}):
+            with self.subTest(values=values), self.assertRaises(InvalidRequest):
+                cli_forms.Recipe.unpack(self.reader.origin, values)
+        self.reader.notes.store.assert_not_called()
+
     def test_two_recipes_carry_the_same_question_once(self):
         definition = '["search",{}]'
         q = Address(1, 2, 'Q', int(question.identity(definition), 16))
-        recipes = [cli_forms.CommandForm(q[:2], 'arrange', {'当': q.frame(), '名称': name})
+        recipes = [cli_forms.Recipe(q[:2], {'当': q.frame(), '名称': name})
                    for name in ('燕子', '春天')]
         originals = {question.identity(f.text()): f.text() for f in recipes}
         self.reader.notes.stored = lambda key: [originals[key[2:]], {}] if key.startswith('C:') else None

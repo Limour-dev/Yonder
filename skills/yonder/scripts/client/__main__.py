@@ -166,7 +166,7 @@ def prepare_expression(expr, data, visits):
     reader = visit.reader(local=True)
     if address.kind == 'C':
         form = cli_forms.command(reader, address)
-        if form.operation == 'arrange':
+        if isinstance(form, cli_forms.Recipe):
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
         if expr['mode'] != '!':

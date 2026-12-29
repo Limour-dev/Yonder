@@ -181,36 +181,37 @@ def fill(op, form, changes):
     return form | changes if op in ROLES else effects.revise(form, changes)
 
 
-def command(paths, db, cfg, op, form, target, changes, mode):
+def preview(paths, op, form, target, mode):
+    root = paths.home / 'resident'
+    ref = wishes.address(root, 'C0', op, form, target)
+    subject = f' {target[0]} · 第{target[1]}版' if op in ('改变', '结束') else ''
+    yield f'{ref} {TITLES[op]}{subject} · 尚未实施'
+    if op in ROLES:
+        fields = [display(form), *(k + '=_____' for k in ROLES[op] if k not in form)]
+        if any(fields):
+            yield '　'.join(filter(None, fields))
+        if op == '分享':
+            yield description(target) + ' · 只生成公会 C，不寄出。'
+        return
+    yield description(form)
+    if not moments.TRIGGERS.intersection(form):
+        yield '时间 / 延时 / 每隔 / 年末 / 月末 / 勿扰至 / 当　_____'
+    if '准备' in form:
+        yield '只准备命令，留在书桌上，不实施。'
+    elif form.get('便', '').startswith('⟬C'):
+        yield '届时直接实施，不再询问。请先打开命令核对内容、受众和后果。'
+    if mode == '?':
+        yield '延时=8h　便=唤醒我（默认）或 便=留给我 事物=…'
+        yield '当=U、R、M 或问题 Q 的短码　时机=下一次 / 每次 / 首次有 / 变化 / 仍无　按=角色'
+        yield '准备=命令短码 只放上书桌；便=命令短码 到时直接实施。可补填角色，如 填文献={这次.文献}'
+        yield '按现存答案试问 ' + wishes.address(root, 'Q0', '试问', target=form)
+        if (paths.home / 'bin/yonder').is_file():
+            yield TITLES['分享'] + ' ' + wishes.address(root, 'C0', '分享', target=form)
+
+
+def perform(paths, db, cfg, op, form, target):
     root = paths.home / 'resident'
     now = int(time.time())
-    form = fill(op, form, changes)
-    ref = wishes.address(root, 'C0', op, form, target)
-    if mode != '!':
-        subject = f' {target[0]} · 第{target[1]}版' if op in ('改变', '结束') else ''
-        print(ref, TITLES[op] + subject, '· 尚未实施')
-        if op not in ROLES:
-            print(description(form))
-            if not moments.TRIGGERS.intersection(form):
-                print('时间 / 延时 / 每隔 / 年末 / 月末 / 勿扰至 / 当　_____')
-            if '准备' in form:
-                print('只准备命令，留在书桌上，不实施。')
-            elif form.get('便', '').startswith('⟬C'):
-                print('届时直接实施，不再询问。请先打开命令核对内容、受众和后果。')
-            if mode == '?':
-                print('延时=8h　便=唤醒我（默认）或 便=留给我 事物=…')
-                print('当=U、R、M 或问题 Q 的短码　时机=下一次 / 每次 / 首次有 / 变化 / 仍无　按=角色')
-                print('准备=命令短码 只放上书桌；便=命令短码 到时直接实施。可补填角色，如 填文献={这次.文献}')
-                print('按现存答案试问', wishes.address(root, 'Q0', '试问', target=form))
-                if (paths.home / 'bin/yonder').is_file():
-                    print(TITLES['分享'], wishes.address(root, 'C0', '分享', target=form))
-        else:
-            fields = [display(form), *(k + '=_____' for k in ROLES[op] if k not in form)]
-            if any(fields):
-                print('　'.join(filter(None, fields)))
-            if op == '分享':
-                print(description(target), '· 只生成公会 C，不寄出。')
-        return
     if op in ROLES and set(ROLES[op]) != form.keys():
         raise ValueError('请先填写：' + '、'.join(ROLES[op]))
     if op == '分享':
@@ -276,13 +277,19 @@ def open_home(paths, db, cfg, words):
         choices.append(dict(title='为它建立的安排', ref=wishes.address(root, 'Q0', '安排', dict(当=head))))
         print(json.dumps(choices))
         return 0
-    if head == '来信':
-        form = json.load(sys.stdin)
-        if not isinstance(form, dict) or any(not isinstance(v, str) or not v.strip() for v in form.values()):
-            raise ValueError('请核对来信中的做法。')
-        command(paths, db, cfg, '建立', form, None, changes, mode)
-    elif head.startswith('⟬C0'):
-        command(paths, db, cfg, *references.lookup(root, head, 'C0'), changes, mode)
+    if head == '来信' or head.startswith('⟬C0'):
+        if head == '来信':
+            op, form, target = '建立', json.load(sys.stdin), None
+            if not isinstance(form, dict) or any(not isinstance(v, str) or not v.strip() for v in form.values()):
+                raise ValueError('请核对来信中的做法。')
+        else:
+            op, form, target = references.lookup(root, head, 'C0')
+        form = fill(op, form, changes)
+        if mode == '!':
+            perform(paths, db, cfg, op, form, target)
+        else:
+            text = '\n'.join(preview(paths, op, form, target, mode))
+            print(json.dumps(dict(text=text, choice=effects.choice(form))) if head == '来信' else text)
     elif head.startswith('⟬Q0'):
         name, fields, target = references.lookup(root, head, 'Q0')
         if name in ('安排', '待办'):

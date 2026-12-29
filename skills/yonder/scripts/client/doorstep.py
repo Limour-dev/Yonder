@@ -530,41 +530,24 @@ def local_action(roll, data):
     return page(f'已安排 · {title} · {code(addr)}')
 
 
-def adopt(roll, notes, form, expr):
-    """Translate inert, typed correspondence. Punctuation comes only from the reader."""
+def adopt(roll, notes, recipe, expr):
+    """Only the reader supplies edits and punctuation. The letter stays off argv."""
     import subprocess
     from . import cli_forms
     if not roll.root or not (cmd := habitat(roll)):
-        raise StateConflict('建立安排需要家里的 Habitat。')
-    values = {k: text_refs.local(v) for k, v in form.fixed.items()}
-    for k, v in values.items():
-        if not k.isidentifier() or '⟬⟬' in v or '⟭⟭' in v:
-            raise StateConflict('请核对安排的角色和地址。')
-    if '动作' in values:
-        operation = values.pop('动作')
-        effect = values.pop('方式', '')
-        if operation not in cli_forms.COMMANDS or effect not in ('便', '准备') or {'便', '准备'} & values.keys():
-            raise StateConflict('无法核对安排的后果。')
-        fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
-        nested = cli_forms.CommandForm(form.origin, operation, fixed)
-        values[effect] = cli_forms.keep(notes, nested)
-    # Keep the correspondent's data off argv. Only the adopting resident supplies
-    # edits and punctuation; the home applies the very same rules as for a local C.
+        if not expr['pairs'] and expr['mode'] != '!':
+            return recipe.preview(notes)
+        raise StateConflict('填写和建立安排需要家里的 Habitat。')
     args = [*cmd, 'open', '来信', *expr['pairs']]
     if expr['mode']:
         args.append(expr['mode'])
-    result = subprocess.run(args, input=encode(values), capture_output=True)
+    result = subprocess.run(args, input=encode(recipe.local(notes)), capture_output=True)
     if result.returncode:
         raise StateConflict(result.stderr.decode().strip())
-    help_text = result.stdout.decode().strip()
-    if expr['mode'] != '!' and '动作' in form.fixed:
-        # Display the fixed audience and prose only if that action survived editing.
-        selected = dict(pair.split('=', 1) for pair in expr['pairs'])
-        if not {'准备', '便'} & selected.keys() or values[effect] in (selected.get('准备'), selected.get('便')):
-            action = nested.definition
-            details = [values[effect] + ' ' + action.title + ' · ' + action.effect]
-            for role in action.roles:
-                value = json.dumps(text_refs.local(fixed[role]), ensure_ascii=False) if role in fixed else '_____'
-                details.append(f'{role}　{value}')
-            help_text += '\n' + '\n'.join(details)
-    return dict(subject=expr['ref'], help=help_text, paths=[])
+    page = dict(subject=expr['ref'], paths=[])
+    if expr['mode'] == '!':
+        return page | dict(help=result.stdout.decode().strip())
+    view = json.loads(result.stdout)
+    if recipe.enclosed and view['choice'] == cli_forms.intern(recipe.enclosed.address):
+        page['enclosed'] = cli_forms.preview(recipe.enclosed)
+    return page | dict(help=view['text'])
