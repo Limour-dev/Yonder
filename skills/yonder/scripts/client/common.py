@@ -23,6 +23,11 @@ def valid_id(value):
     return type(value) is str and ID.fullmatch(value) is not None and int(value, 16) > 0
 
 
+def valid_receipt(result):
+    return (isinstance(result, dict) and 'error' not in result and valid_id(result.get('event_id'))
+            and result.get('outcome') not in ('unknown', 'rejected'))
+
+
 def hex_id(value):
     return f'{value:016x}'
 

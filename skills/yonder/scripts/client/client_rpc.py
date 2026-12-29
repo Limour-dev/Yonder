@@ -7,7 +7,7 @@ from time import monotonic, sleep
 from cryptography.hazmat.primitives.asymmetric.mlkem import MLKEM768PublicKey
 
 from .api_generated import PATHS
-from .common import BLOCK, PORT, READ_ACTIONS, WRITES, valid_id
+from .common import BLOCK, PORT, READ_ACTIONS, WRITES, valid_receipt
 from .identity import unpack
 from .sealed import read_public
 from .transport import TransportError, encrypted_request, parse_origin, request
@@ -18,9 +18,8 @@ def send(port, origin, public, identity, action, data, key, **options):
     if action == 'list' and 'sample' in data:
         data = data | {'sample_seed': randbits(48) + 1}
     status, result = exchange(*route, action, data, key, **options)
-    if action in WRITES and status == 200:
-        if not isinstance(result, dict) or 'error' in result or not valid_id(result.get('event_id')):
-            return 1, dict(error='invalid_receipt', hint='outcome uncertain; verify the write before retrying with the original operation key and input')
+    if action in WRITES and status == 200 and not valid_receipt(result):
+        return 1, dict(error='invalid_receipt', hint='outcome uncertain; verify the write before retrying with the original operation key and input')
     if ('download-' + action not in PATHS or data.get('preview') or data.get('headers_only')
             or data.get('context_prefetch')):
         return status, result

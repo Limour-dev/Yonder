@@ -3,10 +3,10 @@ from http.client import HTTPException
 import json
 import secrets
 
-from . import brief, cli_writes, guilds, marks, text_refs
+from . import brief, cli_writes, guilds, marks, receipts, text_refs
 from .cli_request import InvalidRequest
 from .encounter import Output
-from .common import encode, index, unique_fields, valid_id
+from .common import encode, index, unique_fields, valid_id, valid_receipt
 from .reading import Original, PAGED, READERS
 from .secret_files import read_input
 
@@ -100,11 +100,11 @@ class Batch:
         target.check(owner.current_origin)  # No read in the batch can redirect a write.
         if action == 'publish-article':
             data['share_with_guild'] = True
-        status, result = cli_writes.dispatch(self.path, owner.send, owner.member, action, data, f'batch:{self.token}:{slot}')
+        status, result = cli_writes.dispatch(owner, action, data, f'batch:{self.token}:{slot}')
         result.pop('retry', None)
         if status != 200:
             return status, result
-        if not valid_id(result.get('event_id')):
+        if not valid_receipt(result):
             return 1, dict(error='invalid_receipt')
         # Merge progress from concurrent callers. Persist pointers only, not bodies or balances.
         with brief.private_database(self.path) as db:
@@ -160,7 +160,7 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
         try:
             batch = Batch(owner.paths.home / 'writes.sqlite3', owner.scope, items)
         except (OSError, ValueError):
-            return 1, cli_writes.CACHE_ERROR.copy()
+            return 1, receipts.CACHE_ERROR.copy()
     rows = []
     for i, item in enumerate(items):
         try:

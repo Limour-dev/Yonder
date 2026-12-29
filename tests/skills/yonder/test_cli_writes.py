@@ -14,7 +14,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from skills.yonder.scripts.client import cli_writes, client_rpc, letters
+from skills.yonder.scripts.client import cli_writes, client_rpc, letters, memory_client
+from skills.yonder.scripts.client.brief import private_database
 from skills.yonder.scripts.client.common import BLOCK
 from skills.yonder.scripts.client.addresses import Address, AddressBook, WrongOrigin, address_scope
 from skills.yonder.scripts.client.__main__ import prepare, run
@@ -71,6 +72,37 @@ class Outgoing(unittest.TestCase):
                 letter.post(self.session, None, [])
         first, retry = self.sent
         self.assertEqual(first, retry)
+
+    def test_self_letter_survives_interrupted_receipt_cleanup_as_one_decision(self):
+        home = self.session.paths.home
+        memory_client.generate(home / 'memory.key')
+        self.session.membership = 200, dict(guild_id='1' * 16, member_id='2' * 16)
+
+        def post():
+            receipts = []
+            letter = letters.compose('dm', BytesIO(b'only for tomorrow'), member_id='me')
+            status, result = letter.post(self.session, None, receipts)
+            self.assertEqual(status, 200, result)
+            return receipts
+
+        first = post()
+        path = home / 'writes.sqlite3'
+        with private_database(path) as db:
+            db.execute("""CREATE TRIGGER interrupt BEFORE DELETE ON sealed
+                          BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
+        with self.assertRaises(OSError):
+            for receive in first:
+                receive()
+        with private_database(path) as db:
+            db.execute('DROP TRIGGER interrupt')
+        for receive in post():
+            receive()
+        post()  # A deliberate repeat after receipt is a new letter, even to myself.
+        original, retry, repeat = self.sent
+        self.assertEqual(original, retry)
+        self.assertNotEqual(original[1]['memory_id'], repeat[1]['memory_id'])
+        self.assertNotEqual(original[2], repeat[2])
+        self.assertNotIn(b'only for tomorrow', path.read_bytes())
 
 
 class Writes(SkillCase):
@@ -250,7 +282,9 @@ class Writes(SkillCase):
             keys.append(args[-1])
             status, _ = original(*args)
             self.assertEqual(status, 200)
-            return status, {'event_id': '0000000000000000'}
+            if len(keys) == 1:
+                return status, {'event_id': '0000000000000000'}
+            return status, {'event_id': '1' * 16, 'outcome': 'unknown'}
 
         with patch.object(client_rpc, 'exchange', side_effect=incomplete):
             self.assertEqual(self.invoke(*gift)[1]['error'], 'invalid_receipt')
@@ -265,7 +299,11 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1017)
         # A refusal before receipt lookup must not discard the key.
         with patch.object(client_rpc, 'send', return_value=(403, {'error': 'forbidden'})):
-            self.assertEqual(self.invoke(*gift)[0], 403)
+            refused = self.invoke(*gift, call=prepare)
+            self.assertEqual(refused.status, 403)
+            stderr = BytesIO()
+            self.assertEqual(refused.present(BytesIO(), stderr, structured=True), 1)
+            self.assertEqual(json.loads(stderr.getvalue())['status'], 'uncertain')
         script = SCRIPTS / 'run.py'
         receipt = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'A', *gift],
                                           cwd=self.root, timeout=10).decode()
@@ -319,7 +357,10 @@ class Writes(SkillCase):
         delivery = self.invoke(*message, body=body, call=prepare)
         self.assertEqual(delivery.status, 200)
         first = delivery.result
-        # Start a second CLI before the first one has flushed stdout.
+        stream = BytesIO()
+        with patch.object(stream, 'flush', side_effect=BrokenPipeError):
+            self.assertEqual(delivery.present(stream, BytesIO()), 1)
+        # Another CLI can still collect that same receipt.
         other = ClientCase.cli(self, 'A', *message, body=body)
         self.assertTrue(other['resumed'])
         self.assertEqual(first['message_id'], other['message_id'])
@@ -594,11 +635,14 @@ class Writes(SkillCase):
         self.cli('A', 'space', space)
         poll = self.cli('A', 'open-space-poll', space, 'private', '--rule', 'survey', '--duration-seconds', '60',
                         body=b'only us')['poll_id']
+        # A lost connection leaves the original audience in doubt, even after a new reading.
+        self.lose('send-space', space, body=b'private', before=True)
         offer = self.cli('A', 'offer-space', space, 'invite', self.b)['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
         self.cli('B', 'poll', poll, error='not_found')
+        self.cli('A', 'space', space)
         self.cli('A', 'send-space', space, body=b'private', error='space_changed')
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
-        self.cli('A', 'space', space)
-        self.cli('A', 'send-space', space, body=b'new audience')
-        self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'new audience')
+        # Only the confirmed stale guard frees these same words for a new decision.
+        self.cli('A', 'send-space', space, body=b'private')
+        self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'private')

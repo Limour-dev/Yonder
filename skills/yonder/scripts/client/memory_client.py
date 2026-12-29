@@ -13,7 +13,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from . import text_refs
 from .api_generated import MEMORY_PREFIX
 from .brief import private_database
-from .cli_writes import deliver, submit
+from .cli_writes import deliver, dispatch, send_pending
+from .receipts import CACHE_ERROR, Pending, reservation
 from .client_paths import journal_key
 from .common import encode, hex_id, valid_id, unique_fields, unpack_memory
 from .secret_files import private_file, read_input
@@ -162,24 +163,19 @@ def unpack_entry(me, cipher, note, mid, index_key):
     return dict(memory_id=mid, kind=kind, tags=tags, body=raw.decode('utf8'))
 
 
-def pending(path, index_key, intent, candidate=None):
-    # Two passes for revisions: a replay must not need the consumed original.
-    # Only the reservation is serialized, never network I/O.
-    with private_database(path) as db:
-        db.execute('BEGIN IMMEDIATE')
-        db.execute('CREATE TABLE IF NOT EXISTS sealed (intent BLOB PRIMARY KEY, note BLOB, mac BLOB, shared INTEGER DEFAULT 0)')
-        row = db.execute('SELECT note,mac FROM sealed WHERE intent=?', (intent,)).fetchone()
-        if row:
-            raw, mac = row
-            if not hmac.compare_digest(mac, hmac.digest(index_key, b'retry:' + intent + raw, 'sha256')):
-                raise InvalidTag
-            db.execute('UPDATE sealed SET shared=1 WHERE intent=?', (intent,))
-            return json.loads(raw), True
-        if candidate is not None:
-            raw = encode(candidate)
-            mac = hmac.digest(index_key, b'retry:' + intent + raw, 'sha256')
-            db.execute('INSERT INTO sealed VALUES (?,?,?,0)', (intent, raw, mac))
-        return candidate, False
+def envelope(db, index_key, intent, candidate):
+    """An identical retry needs the original ciphertext, not a fresh sealing of the same text."""
+    db.execute('CREATE TABLE IF NOT EXISTS sealed (intent BLOB PRIMARY KEY, note BLOB, mac BLOB, shared INTEGER DEFAULT 0)')
+    row = db.execute('SELECT note,mac FROM sealed WHERE intent=?', (intent,)).fetchone()
+    if row:
+        raw, mac = row
+        if not hmac.compare_digest(mac, hmac.digest(index_key, b'retry:' + intent + raw, 'sha256')):
+            raise InvalidTag
+        return json.loads(raw), mac
+    raw = encode(candidate)
+    mac = hmac.digest(index_key, b'retry:' + intent + raw, 'sha256')
+    db.execute('INSERT INTO sealed(intent,note,mac) VALUES (?,?,?)', (intent, raw, mac))
+    return candidate, mac
 
 
 def keys(home, me):
@@ -191,7 +187,7 @@ def keys(home, me):
     return AESGCM(secret), hmac.digest(secret, b'yonder:journal:v1:' + owner.encode(), 'sha256')
 
 
-def post(session, me, data, key, literal, stdin, after_output):
+def post(session, me, data, key, literal, stdin, receipts):
     home, scope = session.paths.home, session.scope
     try:
         cipher, index = keys(home, me)
@@ -200,20 +196,21 @@ def post(session, me, data, key, literal, stdin, after_output):
     body = text_refs.expand(read_input(stdin).decode(), private=True, verbatim=literal)
     if not body.strip():
         return 400, dict(error='invalid_text')
-    path = home / 'writes.sqlite3'
     intent = hmac.digest(index, b'letter:' + scope + encode([key, data, body]), 'sha256')
+    candidate = seal(body.encode(), cipher, me)
     try:
-        note, _ = pending(path, index, intent, seal(body.encode(), cipher, me))
+        with reservation(session) as db:
+            note, mac = envelope(db, index, intent, candidate)
+            payload = data | dict(memory_id=note['memory_id'], body=note['ciphertext'])
+            if key is None:
+                pending = Pending.reserve(db, session, 'dm', payload, envelope=(intent, mac))
     except InvalidTag:
         return 400, dict(error='memory_auth_failed')
-    payload = data | dict(memory_id=note['memory_id'], body=note['ciphertext'])
-    status, result = submit(session, 'dm', payload, key, after_output)
-    if status == 200 and key is None:
-        def clear():
-            with private_database(path) as db:
-                db.execute('DELETE FROM sealed WHERE intent=? AND note=?', (intent, encode(note)))
-        after_output.append(clear)
-    return status, result
+    except OSError:
+        return 1, CACHE_ERROR.copy()
+    if key is not None:
+        return dispatch(session, 'dm', payload, key)
+    return send_pending(session, 'dm', payload, pending, receipts)
 
 
 def open_letter(home, item, paragraph=None, *, me=None, material=None):

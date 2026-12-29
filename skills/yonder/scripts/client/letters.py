@@ -96,7 +96,7 @@ class Letter:
     literal: bool = False
     origin: tuple[int, int] | None = None
 
-    def post(self, session, key, after_output):
+    def post(self, session, key, receipts):
         if isinstance(self.to, ToMember):
             status, me = session.membership
             if status != 200:
@@ -105,9 +105,9 @@ class Letter:
                 if isinstance(self.source, cli_writes.Original):
                     raise WrongOrigin  # A first reply to a visitor cannot be a note to self.
                 fields = self.to.fields() | dict(member_id=me['member_id'])
-                return memory_client.post(session, me, fields, key, self.literal, self.source, after_output)
+                return memory_client.post(session, me, fields, key, self.literal, self.source, receipts)
         with self.original() as original:
-            return cli_writes.submit(session, self.to.action, self.to.fields(), key, after_output, original)
+            return cli_writes.submit(session, self.to.action, self.to.fields(), key, receipts, original)
 
     def original(self):
         if isinstance(self.source, cli_writes.Original):

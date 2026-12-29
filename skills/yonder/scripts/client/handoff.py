@@ -1,7 +1,7 @@
 """A reply can be ready without having reached its reader."""
 from dataclasses import dataclass
 
-from . import cli_output, cli_writes, letters, wait_client
+from . import cli_output, letters, receipts, wait_client
 from .common import COMMAND_WRITES, encode
 from .encounter import Output
 
@@ -56,7 +56,7 @@ class Delivery:
             stderr.write(encode(letters.ReadMarkError.result) + b'\n')
             return 1
         except OSError:
-            error = wait_client.CACHE_ERROR if action in ('wake', 'wait') else cli_writes.CACHE_ERROR
+            error = wait_client.CACHE_ERROR if action in ('wake', 'wait') else receipts.CACHE_ERROR
             stderr.write(encode(error) + b'\n')
             return 1
         return int(status != 200)

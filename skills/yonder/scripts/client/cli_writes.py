@@ -1,44 +1,21 @@
-"""Local write intents. Persist before dispatch; never persist bodies or receipts."""
+"""Prepare an original once. Dispatch only after its operation key is known."""
 from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import chain
 import hashlib
 from http.client import HTTPException
-import secrets
 from io import BytesIO
 from tempfile import TemporaryFile
 from typing import BinaryIO
 
 from .addresses import WrongOrigin
 from .brief import private_database
-from . import cli_request, marks, text_refs
+from . import cli_request, text_refs
 from .cli_request import InvalidRequest
-from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, index, original_field, valid_id
+from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
+from .receipts import CACHE_ERROR, Pending, reservation
 from .secret_files import read_input
-
-
-CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
-
-
-def reserve(path, scope, action, data, intent, missing):
-    # Serialize only the lookup and reservation, not network I/O. Concurrent duplicates
-    # get the same server receipt; a late completion must not clear a newer intent.
-    with private_database(path) as db:
-        db.execute('BEGIN IMMEDIATE')
-        db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
-                      version INTEGER, shared INTEGER DEFAULT 0)''')
-        row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
-        if row:
-            db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
-            token, version = row
-        else:
-            token = 'auto:' + secrets.token_hex(16)
-            version = marks.space_version(db, scope, action, data) if missing else None
-            db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
-        if missing and type(version) is not int:
-            raise OSError('missing guard')
-        return token, data | {'version': version} if missing else data, bool(row)
 
 
 @dataclass(frozen=True)
@@ -64,12 +41,12 @@ def prepare(action, stream, *, literal, ciphertext=None):
         yield Original(digest, source, source.tell())
 
 
-def write(session, action, data, key, literal, stdin, after_output):
+def write(session, action, data, key, literal, stdin, receipts):
     if not cli_request.needs_input(action, data):
-        return submit(session, action, data, key, after_output)
+        return submit(session, action, data, key, receipts)
     stream = BytesIO(data.pop('body').encode()) if 'body' in data else stdin
     with prepare(action, stream, literal=literal, ciphertext=data.pop('ciphertext_sha256', None)) as original:
-        return submit(session, action, data, key, after_output, original)
+        return submit(session, action, data, key, receipts, original)
 
 
 def spool(source, first, stream, *, literal):
@@ -129,7 +106,8 @@ def delivery_window(path, key, window):
         return db.execute('SELECT epoch FROM windows WHERE intent=?', (intent,)).fetchone()[0]
 
 
-def dispatch(path, send, member, action, data, key, source=None):
+def dispatch(session, action, data, key, source=None):
+    send, member = session.send, session.member
     if action == 'chat':
         action, data = 'send', dict(data, public=True)
     elif action in ('dm', 'send'):
@@ -139,6 +117,7 @@ def dispatch(path, send, member, action, data, key, source=None):
             return status, window
         if 'member_id' in data and data['member_id'] == window.get('member_id') and 'memory_id' not in data:
             raise InvalidRequest('invalid_fields', '自寄请用 send me 单独加密。')
+        path = session.paths.home / 'writes.sqlite3'
         action, data = 'send', dict(data, mail_epoch=delivery_window(path, key, window))
     return deliver(send, member, action, data, key, source)
 
@@ -156,61 +135,33 @@ def deliver(send, member, action, data, key, source=None):
     return send(member, action, data, key, source=source)
 
 
-def submit(session, action, data, key, after_output, original=None):
-    path = session.paths.home / 'writes.sqlite3'
-    scope, send, member = session.scope, session.send, session.member
-    source = None
+def submit(session, action, data, key, receipts, original=None):
+    source = size = None
     if original is not None:
         data = data | dict(body=original.body)
-        source = original.source
-    missing = 'version' in data and data['version'] is None
+        source, size = original.source, original.size
     if key is not None:
-        if missing:
+        # The caller owns this decision, including any guard on its audience.
+        if 'version' in data and data['version'] is None:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
-        return dispatch(path, send, member, action, data, key, source)
-
-    # A literal message that looks like a digest must not reuse an upload's pending key.
-    # Index the command *before* resolving an omitted version. Only a fresh reservation
-    # may consult a later observation; a retry reuses both the guard and the token.
-    intent = index(scope, action, data if source is None else [data, original.size])
+        return dispatch(session, action, data, key, source)
     try:
-        token, payload, resumed = reserve(path, scope, action, data, intent, missing)
+        with reservation(session) as db:
+            pending = Pending.reserve(db, session, action, data, upload_size=size)
     except OSError:
         return 1, CACHE_ERROR.copy()
+    return send_pending(session, action, data, pending, receipts, source)
 
-    def clear(*, exclusive=False):
-        with private_database(path) as db:
-            db.execute('DELETE FROM pending WHERE intent=? AND token=? AND (shared=0 OR ?)',
-                       (intent, token, not exclusive))
 
+def send_pending(session, action, data, pending, receipts, source=None):
+    if pending.version is not None:
+        data = data | dict(version=pending.version)
     try:
-        status, result = dispatch(path, send, member, action, payload, token, source)
-    except InvalidRequest:
-        clear(exclusive=True)
-        raise
+        status, result = dispatch(session, action, data, pending.token, source)
+    except InvalidRequest as err:
+        status, result = 400, err.result
     except WrongOrigin:
-        # Report a changed guild as such, without discarding a possible retry.
-        raise
+        raise  # A changed guild cannot speak for the original one.
     except (OSError, HTTPException, ValueError, EOFError) as err:
         status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
-    result.pop('retry', None)
-    if status == 200 and valid_id(result.get('event_id')):
-        after_output.append(clear)
-        if resumed:
-            result['resumed'] = True
-    elif result.get('error') == 'receipt_lost':
-        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要换操作号补发。')
-    elif result.get('recovery') == 'key_conflict':
-        # Never turn a conflicting key into a second independent write.
-        return status, result
-    elif (400 <= status < 500 and status != 408 and result.get('outcome') != 'unknown'
-          and result.get('recovery') not in ('retry', 'unavailable')):
-        # A re-authentication failure cannot rule out an earlier commit. A stale
-        # version rejected after server receipt lookup can release the old guard.
-        stale = missing and result.get('recovery') == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
-        clear(exclusive=not stale)
-    else:
-        if status == 200:
-            status, result = 1, dict(error='invalid_receipt')
-        result['hint'] = '仍不能确认结果，请先核对原件或流水，不要另发。'
-    return status, result
+    return pending.finish(status, result, receipts)
