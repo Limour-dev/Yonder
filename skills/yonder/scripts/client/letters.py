@@ -6,7 +6,7 @@ from io import BytesIO
 import secrets
 from typing import BinaryIO
 
-from . import cli_forms, cli_pages, cli_writes, memory_client, question_exchange
+from . import brief, cli_forms, cli_pages, cli_writes, guilds, memory_client, question_exchange
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
 from .question import frames
@@ -56,12 +56,14 @@ class Correspondence:
 class ToMember(Correspondence):
     member_id: str
     action = 'dm'
+    recipient = 'member_id'
 
 
 @dataclass(frozen=True)
 class ToRoom(Correspondence):
     room_id: str
     action = 'send'
+    recipient = 'room_id'
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class ToSpace:
     space_id: str
     version: int | None = None
     action = 'send-space'
+    recipient = 'space_id'
 
     def fields(self):
         # None means the roster the writer saw, not the latest one.
@@ -91,6 +94,7 @@ class Letter:
     to: ToMember | ToRoom | ToSpace | ToGuild
     source: BinaryIO | cli_writes.Original = field(repr=False)
     literal: bool = False
+    origin: tuple[int, int] | None = None
 
     def post(self, session, membership, key, after_output):
         if isinstance(self.to, ToMember):
@@ -111,25 +115,29 @@ class Letter:
         return cli_writes.prepare(self.to.action, self.source, literal=self.literal)
 
 
-def check_address(action, fields, *, resident):
-    """Only a self-addressed letter may select a guild instead of a recipient."""
-    if action == 'dm':
-        if fields['member_id'] == 'me':
-            if resident and 'guild_id' not in fields:
-                raise WrongOrigin
-        elif 'guild_id' in fields:
+def compose(action, stdin, *, literal=False, body=None, resident=False, **fields):
+    """Resolve the addressee first. A delivery condition can veto, never select, a route."""
+    target = brief.Target()
+    recipient = {}
+    if action == 'chat' or (action == 'dm' and fields['member_id'] == 'me'):
+        guilds.destination(target, fields)
+    else:
+        if 'guild_id' in fields:
             raise WrongOrigin
-    elif action == 'send' and 'room_id' not in fields:
-        raise InvalidRequest('invalid_fields', '请指定会话。')
-
-
-def compose(action, stdin, *, literal=False, body=None, **fields):
-    """Bind the resolved audience to exactly one source, before any delivery paperwork."""
+        if action == 'send' and 'room_id' not in fields:
+            raise InvalidRequest('invalid_fields', '请指定会话。')
+        field = AUDIENCES[action].recipient
+        recipient = {field: fields.pop(field)}
+        target.expand(recipient)
+    if resident and not target.origin:
+        raise WrongOrigin  # A bare ID only makes sense with an explicitly chosen member.
+    target.expand(fields)
+    fields.update(recipient)
     if 'message_ids' in fields:
         fields['message_ids'] = tuple(fields['message_ids'])
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
-    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal)
+    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin)
 
 
 def attach(action, data, refs, local, foreign_reader):

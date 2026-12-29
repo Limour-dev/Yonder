@@ -4,7 +4,7 @@ import argparse
 from contextlib import ExitStack
 from difflib import unified_diff
 from getpass import getpass
-from functools import lru_cache
+from functools import lru_cache, partial
 from http.client import HTTPException
 from pathlib import Path
 import sys
@@ -128,13 +128,17 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
         reader = None if '_future_owner' in data else lru_cache(maxsize=None)(turns.current)
         with ExitStack() as temporary, address_scope(root), cli_pages.reading(reader):
             roll = guilds.Roll(root)
-            # A delegated letter is not a first reply consenting to a new contact.
+            # Only a direct reply can establish contact. Decide before interpreting a C.
+            first_reply = None
             if root and '_future_owner' not in data:
                 from . import doorstep
-                if (reply := doorstep.local_action(roll, data)) is not None:
-                    return reply
-                if (reply := doorstep.route(roll, data, temporary)) is not None:
-                    return reply
+                if action == 'read':
+                    if (reply := doorstep.local_action(roll, data)) is not None:
+                        return reply
+                    if (reply := doorstep.route(roll, data)) is not None:
+                        return reply
+                elif action == 'dm' and data['member_id'].startswith('⟬U'):
+                    first_reply = partial(doorstep.first_reply, roll, temporary)
             if expression := data.pop('expression', None):
                 result = prepare_expression(expression, data, roll)
                 if result is not None:
@@ -143,7 +147,8 @@ def run(data, *, view='json', after_output=None, text_output=None, resources=Non
             # A result may need several reads. Don't release any of their marks or
             # continuations until the whole result is ready for presentation.
             pending = []
-            reply = execute(data, Output(view, pending, text_output, resources), roll)
+            output = Output(view, pending, text_output, resources)
+            reply = execute(data, output, roll, first_reply)
             if reply[0] in (200, 207):
                 if after_output is None:
                     for commit in pending:
@@ -256,7 +261,33 @@ def expand_fields(action, data, target):
     return literal
 
 
-def execute(data, output, roll):
+def address_request(action, data):
+    target = brief.Target()
+    if action == 'mentions':
+        cli_refs.mentions(target, data)
+    if action == 'ask':
+        sql = data.pop('sql') if 'sql' in data else read_input(sys.stdin.buffer).decode()
+        data['sql'] = text_refs.expand_sql(sql.strip())
+    if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
+        cli_refs.relations(target, action, data)
+        if 'sql' in data:
+            action = 'ask'
+    if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
+        data['mailbox'] = True
+    # For speech and visits G is itself a place, not just a credential selector.
+    if action not in ('presence', 'say'):
+        guilds.destination(target, data)
+    cli_tasks.prepare(action, data)
+    target.expand(data, action)
+    if action in ('presence', 'say'):
+        for field in ('guild_id', 'article_id', 'draft_id', 'issue_id', 'promise_id', 'space_id', 'room_id'):
+            if field in data and not (action == 'say' and field == 'room_id'):
+                data['place'] = {field: data.pop(field)}
+                break
+    return action, target
+
+
+def execute(data, output, roll, first_reply):
     view, after_output = output.view, output.commits
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
@@ -278,38 +309,6 @@ def execute(data, output, roll):
         raise StateConflict('use a dedicated member directory outside the resident root for key maintenance')
     if action in ('keygen', 'node-keygen', 'verify-key', 'seal', 'open'):
         return local(paths, action, data, sys.stdin.buffer)
-    target = brief.Target()
-    if action == 'mentions':
-        cli_refs.mentions(target, data)
-    if action == 'name':
-        subject = brief.Address.parse(brief.resolve([data['object_id']])['refs'][0])
-        if subject.kind not in 'KQ':
-            raise brief.WrongType
-    if action == 'ask':
-        sql = data.pop('sql') if 'sql' in data else read_input(sys.stdin.buffer).decode()
-        data['sql'] = text_refs.expand_sql(sql.strip())
-    if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
-        cli_refs.relations(target, action, data)
-        if 'sql' in data:
-            action = 'ask'
-    select = desk.locate(action, data)
-    if action in letters.AUDIENCES:
-        letters.check_address(action, data, resident=bool(roll.root))
-    if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
-        data['mailbox'] = True
-    # For speech and visits G is itself a place, not just a credential selector.
-    if action not in ('presence', 'say'):
-        guilds.destination(target, data)
-    cli_tasks.prepare(action, data)
-    target.expand(data, action)
-    if action in ('presence', 'say'):
-        for field in ('guild_id', 'article_id', 'draft_id', 'issue_id', 'promise_id', 'space_id', 'room_id'):
-            if field in data and not (action == 'say' and field == 'room_id'):
-                data['place'] = {field: data.pop(field)}
-                break
-    # Only a destination selects an identity. Attachments, citations and
-    # forms below must agree with it, but cannot redirect a public write.
-    destination = target.origin
     if action == 'guilds' and roll.root:
         from .doorstep import inbox
         status, result = roll.listing()
@@ -325,15 +324,33 @@ def execute(data, output, roll):
             raise StateConflict('specify --url or --port and join --as NAME')
         paths = roll.paths(alias)
         home, current = paths.home, paths.key
-    literal = expand_fields(action, data, target)
+    pin = data.pop('_future_owner', None)
+    outgoing = None
+    if action in letters.AUDIENCES:
+        outgoing = letters.compose(action, sys.stdin.buffer, resident=bool(roll.root), **data)
+        if first_reply:
+            status, outgoing = first_reply(outgoing, key)
+            if status != 200:
+                return status, outgoing
+        destination = required_origin = outgoing.origin
+        data = outgoing.to.fields()
+    else:
+        if action == 'name':
+            subject = brief.Address.parse(brief.resolve([data['object_id']])['refs'][0])
+            if subject.kind not in 'KQ':
+                raise brief.WrongType
+        select = desk.locate(action, data)
+        action, target = address_request(action, data)
+        # A citation can constrain a previously chosen identity, never select one.
+        destination = target.origin
+        literal = expand_fields(action, data, target)
+        required_origin = target.origin
     expected = None
     routed_read = roll.root and action == 'read'
     if routed_read:
         member = None  # Each slot selects and verifies its own identity below.
     elif destination and roll.root:
-        paths, member, expected = roll.load(destination)
-        if (pin := data.pop('_future_owner', None)) and pin != (destination, expected, member.connection):
-            raise brief.WrongOrigin
+        paths, member, expected = roll.load(destination, owner=pin)
         home, current = paths.home, paths.key
         port = url = None  # A mapped key carries its own endpoint and pin.
     else:
@@ -342,11 +359,8 @@ def execute(data, output, roll):
         member = paths.load()
     if action == 'guilds' and not member:
         return guilds.listing([])
-    if target.origin and not member:
+    if required_origin and not member:
         raise brief.WrongOrigin
-    outgoing = None
-    if action in letters.AUDIENCES:
-        outgoing = letters.compose(action, sys.stdin.buffer, literal=literal, **data)
     if action == 'pin-node':
         if not member or 'node_public_key' not in member.connection:
             raise ValueError('expected RPC identity')
@@ -401,10 +415,11 @@ def execute(data, output, roll):
         return guilds.listing([current_origin()])
     if member or routed_read:
         scope = private_scope(member, endpoint) if member else None
-        target.check(current_origin)
+        if required_origin and required_origin != current_origin():
+            raise brief.WrongOrigin
         cli_writes.revision(home, scope, action, data)
         if action == 'memory-keygen':
-            if not target.origin:
+            if not required_origin:
                 raise brief.WrongOrigin
             return memory_client.generate(home / 'memory.key')
         if action in ('read', 'batch'):
@@ -448,7 +463,7 @@ def execute(data, output, roll):
                             '无法确定可查的原处。请用 --in 指定范围。查往来和自寄信，用 list mail ⟬G1⟭ --keyword 短码。')
                     return status, result | {'hint': hint}
             return reply
-        refs = brief.References(brief.origin_of(result) or target.origin)
+        refs = brief.References(brief.origin_of(result) or required_origin)
         if business and action == 'wake':
             rooms = desk.bookmarks(home, scope)
             if rooms is None:
@@ -487,7 +502,7 @@ def execute(data, output, roll):
         reader = cli_questions.QuestionReader(home, scope, member, send, current_origin())
         reply = reader.ask(data) if action == 'ask' else reader.show(data)
         return finish(reply)
-    if action == 'me' and target.origin:
+    if action == 'me' and required_origin:
         return finish(membership())
     if action in ('enroll-recovery', 'recover'):
         return cli_credentials.recovery(paths, member, action, data, send, offline)
@@ -582,7 +597,7 @@ def execute(data, output, roll):
         key = data['invite_hash'] = digest(code)
     if not member:
         raise ValueError('missing member.key')
-    session = Session(paths, member, scope, resolved, send, target.origin, current_origin)
+    session = Session(paths, member, scope, resolved, send, required_origin, current_origin)
     if outgoing:
         return finish(outgoing.post(session, membership, key, after_output))
     if action in ('message', 'space-message'):

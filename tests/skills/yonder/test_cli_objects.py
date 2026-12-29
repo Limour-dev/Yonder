@@ -164,6 +164,7 @@ class Objects(SkillCase):
             article = self.cli('C', '--brief', 'publish-article', 'There', body=b'there')['article_id']
             other_port = self.port
             self.port = previous[1]
+            peer = self.cli('B', '--brief', 'me')['member_id']
             sent = self.cli('A', 'dm', self.b, body=f'{article}{local}'.encode())
             self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], article + local)
             args = dict(port=None, action='read', refs=[article, local, article])
@@ -179,6 +180,14 @@ class Objects(SkillCase):
                     self.assertEqual(status, 200, result)
                     self.assertEqual([c.args[4] for c in calls.call_args_list], ['me', 'article', 'article'])
                     self.assertNotIn(int(self.port), [c.args[0] for c in calls.call_args_list])
+                # Mentioning the other shelf is not a visit. Waiting for its revisions would be.
+                with patch.object(client_rpc, 'send', wraps=client_rpc.send) as calls:
+                    self.skill_command('send', peer, body=article.encode()).check_returncode()
+                    self.assertEqual({c.args[0] for c in calls.call_args_list}, {int(self.port)})
+                    calls.reset_mock()
+                    refused = self.skill_command('send', peer, '--on-revision', article, body=b'later')
+                    self.assertIn(b'wrong_reference_origin', refused.stderr)
+                    calls.assert_not_called()
                 # An authorized credential for the wrong guild must not receive the object query.
                 (folder / 'C').rename(folder / 'backup')
                 (folder / 'A').rename(folder / 'C')

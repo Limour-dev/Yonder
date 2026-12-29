@@ -1,4 +1,5 @@
 """Private letters of introduction. Reading and exploring are entirely local."""
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -6,7 +7,7 @@ import stat
 import sys
 from tempfile import NamedTemporaryFile
 
-from . import cli_credentials, client_rpc, text_refs, transport
+from . import cli_credentials, cli_request, client_rpc, text_refs, transport
 from .addresses import Address, AddressBook, WrongOrigin, origin_of
 from .common import digest, encode, hex_id, parse_invite, unique_fields, valid_id
 from .guilds import doorstep_name
@@ -294,33 +295,35 @@ def invitation_action(roll, letters, addr, mode):
             return visit(roll, doc, action)
 
 
-def first_letter(roll, data, entry, resources):
-    # Validate the complete letter before disclosing an identity. Reuse the ordinary
-    # streaming writer and retry path, including for letters longer than one block.
-    from . import cli_request, cli_writes
-    if 'guild_id' in data:
-        raise WrongOrigin
-    if data.get('key') is not None:
-        cli_request.retry_key('dm', data, data['key'])
-    doc = original(entry)
-    data['body'] = resources.enter_context(cli_writes.prepare('dm', sys.stdin.buffer, literal=data.get('literal', False)))
+def first_reply(roll, resources, letter, key):
+    """Only a direct reply to an unintroduced correspondent can establish contact."""
+    recipient = Address(*letter.origin, 'U', int(letter.to.member_id, 16))
+    choice = invitation(roll, recipient, sending=True)
+    if choice is None:
+        return 200, letter
+    if choice[0] != 200:
+        return choice
+    if key is not None:
+        cli_request.retry_key('dm', {}, key)
+    doc = original(choice[1])
+    body = resources.enter_context(letter.original())
     print('首次回信将建立私人往来，对方可以回信。不会入会。', file=sys.stderr)
     reply = visit(roll, doc, 'meet')
-    return reply if reply[0] != 200 else None
+    return reply if reply[0] != 200 else (200, replace(letter, source=body))
 
 
-def route(roll, data, resources):
+def route(roll, data):
     expr = data.get('expression', {})
-    reading = data['action'] == 'read' and len(data.get('refs', ())) == 1
-    sending = data['action'] == 'dm' and data.get('member_id') != 'me'
-    ref = expr.get('ref') or (data['refs'][0] if reading else data.get('member_id') if sending else None)
+    refs = data.get('refs', ())
+    ref = expr.get('ref') or (refs[0] if len(refs) == 1 else None)
     if not ref or not ref.startswith(('⟬X', '⟬U', '⟬G', '⟬D', '⟬C')) or expr.get('pairs'):
         return
     base, suffix = text_refs.split_location(ref)
     addr = AddressBook().lookup([base])[base]
-    if sending and (addr.kind != 'U' or suffix):
-        return
-    mode = expr.get('mode', '')
+    return invitation(roll, addr, base=base, suffix=suffix, mode=expr.get('mode', ''))
+
+
+def invitation(roll, addr, *, base=None, suffix='', mode='', sending=False):
     if addr.kind == 'C':
         if addr[:2] == (1, 1):
             return invitation_action(roll, inbox(roll.root), addr, mode)
@@ -359,7 +362,7 @@ def route(roll, data, resources):
             return 403, dict(error='invalid_invite', hint='没有可用的邀请。已有往来不受影响。')
         if len(available) > 1:
             return 400, dict(error='choose_invitation', hint='请先选择一封邀请建立往来：' + ' '.join(available))
-        return first_letter(roll, data, matches[x], resources)
+        return 200, matches[x]
     doc = original(matches[x])
     letter = doc['letter']
     g, u = (code(address(doc, k)) for k in 'GU')

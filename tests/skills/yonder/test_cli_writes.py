@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from skills.yonder.scripts.client import cli_writes, client_rpc, letters
 from skills.yonder.scripts.client.common import BLOCK
+from skills.yonder.scripts.client.addresses import Address, AddressBook, WrongOrigin, address_scope
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.transport import TransportError
 from tests.client import ClientCase, SCRIPTS
@@ -33,6 +34,21 @@ class Outgoing(unittest.TestCase):
             return 200, dict(guild_id='1' * 16, member_id='2' * 16, mail_epoch='a' * 64)
         self.sent.append((action, data, key))
         return 200, dict(event_id='3' * 16)
+
+    def test_a_mention_can_cross_guilds_but_a_delivery_condition_cannot(self):
+        friend = Address(1, 2, 'U', 3)
+        paper = Address(4, 5, 'D', 6)
+        with address_scope(self.session.paths.home):
+            codes = AddressBook().intern([friend, paper])
+            source = BytesIO(f'Read this: {codes[paper]}'.encode())
+            letter = letters.compose('dm', source, member_id=codes[friend], resident=True)
+            self.assertEqual(letter.origin, friend[:2])
+            for recipient in (codes[friend], '3' * 16):
+                with self.subTest(recipient=recipient), self.assertRaises(WrongOrigin):
+                    letters.compose('dm', source, member_id=recipient, on_article_id=codes[paper], resident=True)
+            self.assertEqual(source.tell(), 0)
+            with letter.original() as original:
+                self.assertEqual(original.body, f'Read this: \0{{{paper.stable}}}')
 
     def test_reply_keeps_only_the_marks_and_conditions_chosen_at_composition(self):
         reviewed = ['4' * 16]

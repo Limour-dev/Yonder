@@ -58,6 +58,10 @@ class Doorstep(ClientCase):
             failed = subprocess.run([self.yonder, 'send', u], input=body, text=True, capture_output=True, timeout=15)
             self.assertNotEqual(failed.returncode, 0)
             self.assertFalse((self.home / 'yonder/guilds').exists())
+        failed = subprocess.run([self.yonder, 'send', u, '--ack', '⟬M990⟭'], input='Thanks', text=True,
+                                capture_output=True, timeout=15)
+        self.assertIn('unknown_reference', failed.stderr)
+        self.assertFalse((self.home / 'yonder/guilds').exists())
         self.decide(x, '谢绝')
         self.assertNotIn('私人往来', self.run_cli(self.yonder))
         self.assertNotIn('写信', self.run_cli(self.yonder, x, '?'))

@@ -119,9 +119,12 @@ class Roll:
         name, expected = row
         return self.paths(name), expected
 
-    def load(self, pair):
+    def load(self, pair, *, owner=None):
         paths, expected = self.registration(pair)
         member = paths.load()
         if not member or not ('origin' in member.connection or 'port' in member.connection):
+            raise WrongOrigin
+        # An arrangement belongs to the exact identity and connection it was granted for.
+        if owner is not None and owner != (pair, expected, member.connection):
             raise WrongOrigin
         return paths, member, expected
