@@ -6,7 +6,6 @@ from . import question, relation, text_refs
 from .addresses import Address, WrongOrigin
 from .api_generated import SQL_TABLES
 from .cli_request import InvalidRequest
-from .common import encode, hex_id
 
 
 @dataclass(frozen=True)
@@ -28,9 +27,7 @@ class Column:
 def column(reader, address, suffix):
     if address.kind == 'K':
         address = reader.notes.keep(relation.known(reader.notes, address.object_id).search())
-    status, reading = reader.resolve(hex_id(address.object_id))
-    if status != 200:
-        raise InvalidRequest('unavailable', '原信或定义已不可读。')
+    reading = reader.inspect(address)
     fields = reading.columns()
     if not fields:
         raise InvalidRequest('invalid_question', '请先打开原问题或关系，核对有哪些答案列。')
@@ -58,26 +55,38 @@ def common(columns, kind):
     return question.describe('ask', dict(sql=sql))
 
 
-def works(column, side, field):
-    if column.kind == 'D':
-        return column.join(side, field)
-    publication = relation.PUBLISHED.address(column.address[:2]).frame()
-    return (f' JOIN {publication} p{side} ON p{side}.文献 = {field}'
-            + column.join(side, f'p{side}.作者'))
-
-
-def citations(left, right):
+def citations(notes, left, right):
+    """The authors are roles of the enquiry, not part of its wording."""
+    if left.address == right.address:
+        # Two independent sets. Ordinary bindings to one Q deliberately share a row.
+        sql = f'SELECT t.{right.role} FROM {right.address.frame()} t'
+        projection = notes.keep(question.describe('ask', dict(sql=sql)), columns={right.role: right.kind})
+        right = Column(projection, right.role, right.kind, right.remote, right.scope)
     for a, b, label in ((left, right, '左边的作品引用了右边哪一篇'), (right, left, '右边的作品引用了左边哪一篇')):
-        sql = ('SELECT c.* FROM citations c' + works(a, 'a', 'c.文献') + works(b, 'b', 'c.所引文献'))
-        yield label, sql, dict(SQL_TABLES['citations'])
-    sql = ('SELECT a.文献 AS 左文献, b.文献 AS 右文献, a.所引文献 AS 共同出处 '
-           'FROM citations a JOIN citations b ON a.所引文献 = b.所引文献'
-           + works(left, 'x', 'a.文献') + works(right, 'y', 'b.文献'))
-    yield '两边的作品都引用过哪一篇', sql, {'左文献': 'D', '右文献': 'D', '共同出处': 'D'}
-    sql = ('SELECT a.所引文献 AS 左文献, b.所引文献 AS 右文献, a.文献 AS 后作 '
-           'FROM citations a JOIN citations b ON a.文献 = b.文献'
-           + works(left, 'x', 'a.所引文献') + works(right, 'y', 'b.所引文献'))
-    yield '哪篇后作同时引用了两边', sql, {'左文献': 'D', '右文献': 'D', '后作': 'D'}
+        yield label, citation('c.*', 'citations c', dict(SQL_TABLES['citations']),
+                              (a, 'c.文献', '文献', '引用者'), (b, 'c.所引文献', '所引文献', '被引作者'))
+    tables = 'citations a JOIN citations b ON '
+    yield '两边的作品都引用过哪一篇', citation(
+        'a.文献 AS 左文献, b.文献 AS 右文献, a.所引文献 AS 共同出处', tables + 'a.所引文献 = b.所引文献',
+        dict(左文献='D', 右文献='D', 共同出处='D'),
+        (left, 'a.文献', '左文献', '左作者'), (right, 'b.文献', '右文献', '右作者'))
+    yield '哪篇后作同时引用了两边', citation(
+        'a.所引文献 AS 左文献, b.所引文献 AS 右文献, a.文献 AS 后作', tables + 'a.文献 = b.文献',
+        dict(左文献='D', 右文献='D', 后作='D'),
+        (left, 'a.所引文献', '左文献', '左作者'), (right, 'b.所引文献', '右文献', '右作者'))
+
+
+def citation(outputs, tables, fields, *sides):
+    bindings = []
+    for i, (column, field, role, author) in enumerate(sides):
+        if column.kind == 'U':
+            publication = relation.PUBLISHED.address(column.address[:2]).frame()
+            tables += f' JOIN {publication} p{i} ON p{i}.文献 = {field}'
+            outputs += f', p{i}.作者 AS {author}'
+            fields[author] = 'U'
+            role = author
+        bindings.append(dict(name=role, value=column.ref))
+    return relation.constrained('ask', dict(sql=f'SELECT {outputs} FROM {tables}'), bindings, fields), fields
 
 
 def meet(reader, originals):
@@ -87,11 +96,7 @@ def meet(reader, originals):
     paths = []
 
     def offer(title, query, fields=None):
-        addr = reader.notes.keep(query)
-        if fields:
-            # As for an unopened K, its signature is known without fetching any rows.
-            schema = [dict(name=k, kind=v) for k, v in fields.items()]
-            reader.notes.store('columns:' + query.key, encode(schema).decode(), {})
+        addr = reader.notes.keep(query, columns=fields)
         paths.append(dict(title=title, ref=text_refs.local(addr.frame())))
 
     kinds = {c.kind for c in columns}
@@ -108,8 +113,8 @@ def meet(reader, originals):
             offer('同一条记录里，两边各是什么角色', question.describe('ask', dict(sql=sql)),
                   dict(左项=a.kind, 左角色='text', 关系='K', 右角色='text', 右项=b.kind))
             if kinds <= {'U', 'D'}:
-                for title, sql, fields in citations(a, b):
-                    offer(title, question.describe('ask', dict(sql=sql)), fields)
+                for title, (query, fields) in citations(reader.notes, a, b):
+                    offer(title, query, fields)
         if not a.scope or not b.scope or a.scope == b.scope:
             args = dict(focus=a.ref, kind=a.kind, other=b.ref, other_kind=b.kind)
             if scope := a.scope or b.scope:

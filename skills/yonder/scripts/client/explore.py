@@ -57,9 +57,7 @@ def continue_from(reader, address, role, kind, filters, paths):
 
 def describe_question(reader, address, suffix, result):
     key = hex_id(address.object_id)
-    status, reading = reader.resolve(key)
-    if status != 200:
-        raise InvalidRequest('unavailable', '原信或定义已不可读。')
+    reading = reader.inspect(address)
     action, args = reading.action, reading.filters
     canonical = reader.notes.canonical(key)
     result['question_id'] = intern(Address(*reader.origin, 'Q', int(canonical, 16)))
@@ -73,6 +71,17 @@ def describe_question(reader, address, suffix, result):
     local = brief.References(reader.origin).shorten(definition, 'show')
     result.update(filters=local['filters'], answer_roles=local['answer_roles'])
     result['columns'] = [f"{c['name']}:{c['kind']}" for c in local['columns']]
+    if reading.removable():
+        # Show filled roles in reading order, not the canonical Unicode sort order.
+        order = {c['name']: i for i, c in enumerate(local['columns'])}
+        bound = result['filters']['bindings']
+        bound.sort(key=lambda p: order.get(p['name'], len(order)))
+        command = f'yonder {local["question_id"]} '
+        names = [p['name'] for p in bound]
+        for name in names:
+            result['paths'].append(dict(title='留空' + name, ref=f"{command}{name}= '?'"))
+        if len(names) > 1:
+            result['paths'].append(dict(title='留空这些角色', ref=command + '= '.join(names) + "= '?'"))
     if reading.offers_evidence():
         result['paths'].append(dict(title='逐份核对依据', ref=f"yonder {local['question_id']} --evidence"))
     if action == 'promises' and args.get('include_spaces'):

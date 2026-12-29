@@ -70,6 +70,12 @@ class QuestionReader:
         question = Question.verified(item['question_id'], item['definition'])
         return 200, Reading(self, question, dict(page_size=5), remote=True)
 
+    def inspect(self, address):
+        status, reading = self.resolve(hex_id(address.object_id))
+        if status != 200:
+            raise InvalidRequest('unavailable', '原信或定义已不可读。')
+        return reading
+
     def ask(self, data):
         save = data.pop('save_only', False)
         question = describe('ask', data)
@@ -237,6 +243,30 @@ class Reading:
         else:
             return {}
         return {c['name']: c['kind'] for c in columns}
+
+    def removable(self):
+        """An implicit audience may depend on an original. Never widen it by omission."""
+        if self.action not in ('ask', 'find'):
+            return set()
+        bound = self.filters.get('bindings', [])
+        if self.action == 'find' and 'scope' not in self.filters and any(frames(bound, 'MFLIV')):
+            return set()
+        return {p['name'] for p in bound}
+
+    def without(self, roles):
+        removed = set(roles)
+        if len(roles) != len(removed) or not removed <= self.removable():
+            raise InvalidRequest('invalid_fields', '只能留空本题已填、且不决定查找范围的角色。')
+        args = self.filters.copy()
+        args['bindings'] = [p for p in args['bindings'] if p['name'] not in removed]
+        if not args['bindings'] and self.action == 'ask':
+            del args['bindings']
+            # Undo ordinary role application, without leaving an empty wrapper behind.
+            source = next(frames(args), None)
+            if source and not source[1] and source[0][:2] == self.reader.origin:
+                if args == {'sql': 'SELECT * FROM ' + source[0].frame()}:
+                    return source[0]
+        return self.reader.notes.keep(describe(self.action, args), columns=self.columns())
 
     def can_project_remotely(self):
         return not local_only(self.action, self.filters) and question_exchange.public_sources(self.sources)

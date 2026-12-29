@@ -132,6 +132,11 @@ def parse_expression(parser, ref, tail):
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
     if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
+    if kind == 'Q' and any(not p.partition('=')[2] for p in expr['pairs']):
+        if mode != '?' or any(p.partition('=')[2] for p in expr['pairs']):
+            parser.error("留空只写 角色= 并在末尾加 '?'，再用所得问题填写新值。")
+        expr['blanks'] = [p[:-1] for p in expr['pairs']]
+        expr['pairs'] = []
     return result
 
 

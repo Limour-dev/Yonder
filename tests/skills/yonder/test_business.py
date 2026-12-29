@@ -77,6 +77,11 @@ class Business(SkillCase):
             self.assertEqual(about['subject'], role)
             self.assertIn(role, about['answer_roles'])
             self.assertEqual(paths(role)['逐份核对依据'], f'yonder {author} --evidence')
+            self.assertIn(f"yonder {author} Paper= '?'", self.view(role, '?'))
+            opened = read(author, 'Paper=', mode=('?',))
+            self.assertEqual(opened['filters']['bindings'], [])
+            self.assertEqual(opened['question_id'], read(author, '文献=', mode=('?',))['question_id'])
+            self.view(author, '文献=', 'Paper=', '?', failed=True)
         records, proof = read(author), read(author, '--evidence')
         writer = records['items'][0]['bindings'][0]['value']
         by_writer = paths(writer)['发表的文献']
@@ -488,6 +493,66 @@ class Business(SkillCase):
         read('send', b, body=three)
         self.home = self.root / 'B'
         self.assertIn(morning, self.view(three))
+
+    def test_leave_the_way_open_without_passing_on_the_two_searches(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        def preview(*args):
+            return read(*args, mode=('?',))
+
+        def shared(*cols):
+            return next(p['ref'] for p in preview(*cols)['paths'] if p['title'] == '两边的作品都引用过哪一篇')
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        guild = self.guild_code
+        left, right = [read('list', 'articles', guild, '--keyword', k)['answer_roles'][1] for k in ('上游', '下游')]
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            original = shared(left, right)
+            self.assertIn(f"yonder {original} 左作者= 右作者= '?'", self.view(original, '?'))
+            half = preview(original, '左作者=')
+            self.assertEqual(half['filters']['bindings'], [dict(name='右作者', value=right)])
+            open_q = preview(half['question_id'], '右作者=')
+            template = open_q['question_id']
+            self.assertEqual(template, preview(shared(right, left), '右作者=', '左作者=')['question_id'])
+            self.assertNotIn('⟬Q', str(open_q['filters']))
+            self.assertIn('左作者:U', open_q['columns'])
+            self.assertEqual(len(preview(original)['filters']['bindings']), 2)
+            for args in [('左作者=', '左作者='), ('共同出处=',), ('左作者=', '右作者=' + left)]:
+                self.view(original, *args, '?', failed=True)
+            self.view(original, '左作者=', failed=True)
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        letter = json.loads(self.view('send', peer, '--format', 'json', body=template.encode()))['message']
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            (text,), = db.execute('SELECT definition FROM enclosures').fetchall()
+            self.assertNotIn('Q:', text)
+            self.assertNotIn('上游', text)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 0)
+        seed = publish('旧记', 'spring')
+        first = publish('雨水', seed)
+        self.home = self.root / 'B'
+        self.assertIn(template, self.view(letter))
+        a, b = [read('list', 'articles', guild, '--keyword', k)['answer_roles'][1] for k in ('雨水', '惊蛰')]
+        filled = read(template, '左作者=' + a, '右作者=' + b)
+        self.assertFalse(filled['items'])
+        later = publish('惊蛰', seed)
+        q = filled['question_id']
+        self.assertEqual(read(q[:-1] + ':共同出处⟭')['items'][0]['value'], seed)
+        self.assertIn(later, self.view(q, '--evidence'))
+        self.assertEqual(preview(q, '左作者=', '右作者=')['question_id'], template)
+        self.home = self.root / 'A'
+        self.assertFalse(read(original)['items'])
+        self.assertFalse(read(half['question_id'])['items'])
+        publish('下游', seed)
+        self.assertTrue(read(half['question_id'])['items'])
+        self.assertFalse(read(original)['items'])
+        self.home = self.root / 'B'
+        self.view(original, failed=True)  # The addressee has the new question, not the old one.
+        works = read('list', 'articles', guild)['answer_roles'][0]
+        rows = read(shared(works, works), '--all')['items']
+        self.assertTrue(any([p['value'] for p in row['bindings'][:2]] == [first, later] for row in rows))
 
     def test_intersection_with_mail_stays_local_and_can_feed_another_question(self):
         def read(*args, mode=()):

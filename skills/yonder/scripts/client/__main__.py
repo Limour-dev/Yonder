@@ -162,7 +162,7 @@ def prepare_expression(expr, data, visits):
     try:
         visit = visits.at(origin)
     except guilds.MissingMembership:
-        if expr['mode'] == '?' and not expr['pairs'] and not expr.get('place'):
+        if expr['mode'] == '?' and not expr['pairs'] and not expr.get('blanks') and not expr.get('place'):
             return explore.distant(address, suffix)
         raise
     roll = visits.roll
@@ -182,13 +182,18 @@ def prepare_expression(expr, data, visits):
         data.pop('refs')
         data.update(request)
         return
-    if expr['pairs'] or expr.get('place'):
+    if blanks := expr.get('blanks'):
+        names = brief.AddressBook().names(address)
+        address = reader.inspect(address).without([names.role(name) for name in blanks])
+    elif expr['pairs'] or expr.get('place'):
         address = relation.bind(reader.notes, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
     data['refs'] = [reading.Original(address, suffix)]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
         result = explore.nearby(reader, address, suffix)
+        if blanks:
+            result['help'] = '已留空' + '、'.join(blanks) + '。原题不变，尚未查找。分享前请核对其余条件。'
         if roll.root and not suffix:
             from .doorstep import arrangements
             result['paths'].extend(arrangements(roll, address))

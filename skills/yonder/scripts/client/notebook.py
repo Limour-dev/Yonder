@@ -54,12 +54,15 @@ class Notebook:
                 raise InvalidRequest(*INVALID)
             db.execute('INSERT OR REPLACE INTO questions VALUES (?,?)', (slot, payload))
 
-    def keep(self, question, page_size=5):
+    def keep(self, question, page_size=5, *, columns=None):
         """Offering an existing Q again must not change the reader's page size."""
         key = question.key
         prior = self.stored(key)
         if not prior or prior[0] != question.text:
             self.store(key, question.text, dict(page_size=page_size))
+        if columns:
+            schema = [dict(name=k, kind=v) for k, v in columns.items()]
+            self.store('columns:' + key, encode(schema).decode(), {})
         return Address(*self.origin, 'Q', int(key, 16))
 
     def cache(self, key, value=None):
