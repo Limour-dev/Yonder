@@ -53,7 +53,7 @@ def snapshot(reader, address):
 
 
 def delegated(roll, reader, address, request):
-    form = cli_forms.command(reader, address)
+    form = reader.command(address)
     plan = decisions.Delegation(form, request['fields'], request['draft'])
     source = request.get('source')
     if source and plan.fields and AddressBook().lookup([source])[source][:2] != form.origin:

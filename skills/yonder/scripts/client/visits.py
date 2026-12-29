@@ -2,10 +2,9 @@
 from dataclasses import dataclass
 from functools import cached_property
 
-from . import cli_forms, client_rpc, desk, guilds, letters, memory_client, relay_client, turns, wait_client
+from . import cli_forms, client_rpc, desk, guilds, memory_client, relay_client, turns, wait_client
 from .addresses import WrongOrigin, origin_of
 from .client_paths import MemberPaths, private_scope
-from .common import COMMAND_WRITES
 from .identity import Member
 from .marks import Marks
 
@@ -95,9 +94,6 @@ class Visit:
             self.current_origin()
         if action == 'parcel':
             return relay_client.parcels(identity, self.connection[:3], self.current_origin(), data | dict(operation='inspect'))
-        if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
-            if refs := letters.attachments(data, options.get('source')):
-                data = letters.attach(action, data, refs, self.reader(), self.foreign_reader)
         status, result = client_rpc.send(*self.connection[:3], identity, action, data, key, **options)
         if status == 200 and self.expected and origin_of(result) != self.expected:
             raise WrongOrigin

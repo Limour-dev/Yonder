@@ -14,7 +14,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from skills.yonder.scripts.client import cli_writes, client_rpc, letters, memory_client
+from skills.yonder.scripts.client import (cli_forms, cli_writes, client_rpc, enclosures, letters, memory_client,
+                                          question, receipts)
+from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.brief import private_database
 from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.common import BLOCK
@@ -74,6 +76,92 @@ class Outgoing(unittest.TestCase):
                 letter.post(self.session, None, [])
         first, retry = self.sent
         self.assertEqual(first, retry)
+
+    def correspondence(self):
+        session = self.session
+        session.membership = 200, dict(member_id='2' * 16)
+        session.current_origin = lambda: (1, 2)
+        member = SimpleNamespace(recipient=SimpleNamespace(private_bytes_raw=lambda: bytes(32)))
+        reader = cli_forms.Reader(session.paths.home, session.scope, member, self.send, session.current_origin())
+        session.reader = lambda: reader
+        session.foreign_reader = lambda address: None
+        return reader
+
+    def test_an_unreadable_enclosure_neither_becomes_a_copy_nor_settles_the_letter(self):
+        reader = self.correspondence()
+        form = cli_forms.CommandForm(reader.origin, 'dm', {'正文': 'unpublished words'})
+        reader.send = lambda *args: (200, dict(definition=form.text()))
+        fields = dict(room_id='4' * 16, body=form.address.frame())
+        cli_writes.submit(self.session, 'send', fields, None, [])
+        reader.send = lambda *args: (404, dict(error='not_found'))
+        status, error = cli_writes.submit(self.session, 'send', fields, None, [])
+        self.assertEqual((status, error['error'], error['outcome']), (400, 'enclosures_changed', 'unknown'))
+        self.assertEqual(len(self.sent), 1)
+        self.assertFalse(reader.notes.path.exists())
+        reader.send = lambda *args: (200, dict(definition=form.text()))
+        cli_writes.submit(self.session, 'send', fields, None, [])
+        first, retry = self.sent
+        self.assertEqual(first, retry)
+
+    def test_two_writers_seeing_different_editions_cannot_both_choose_the_enclosures(self):
+        reader = self.correspondence()
+        q = question.describe('search', dict(keyword='window'))
+        address = Address(*reader.origin, 'Q', int(q.key, 16))
+        meeting = Barrier(2, timeout=5)
+
+        def inspect(*args):
+            # Both have looked for a manifest. Neither can hold the journal lock here.
+            return 200, dict(definition=q.text, enclosed=bool(meeting.wait()))
+
+        reader.send = inspect
+        fields = dict(room_id='4' * 16, body=address.frame())
+        with ThreadPoolExecutor(2) as pool:
+            writers = [pool.submit(cli_writes.submit, self.session, 'send', fields, None, []) for _ in range(2)]
+            results = [writer.result() for writer in writers]
+        self.assertCountEqual([(s, r.get('error')) for s, r in results], [(200, None), (400, 'enclosures_changed')])
+        self.assertEqual(len(self.sent), 1)
+
+    def test_batch_slots_choose_their_own_enclosures_and_do_not_adopt_later_copies(self):
+        reader = self.correspondence()
+        q = question.describe('search', dict(keyword='swallows'))
+        address = Address(*reader.origin, 'Q', int(q.key, 16))
+        reader.send = lambda *args: (200, dict(definition=q.text))  # Already public.
+        fields = dict(room_id='4' * 16, body=address.frame())
+        batch = receipts.Batch.reserve(self.session, [dict(fields, action='send')] * 2)
+        first = batch.take('0')
+        with patch.object(self.session, 'send', side_effect=TimeoutError):
+            cli_writes.send_pending(self.session, 'send', fields, first, [])
+        reader.notes.keep(q)
+        for i in ('1', '0'):
+            status, result = cli_writes.send_pending(self.session, 'send', fields, batch.take(i), [])
+            self.assertEqual(status, 200, result)
+        fresh, resumed = self.sent
+        self.assertEqual(fresh[1]['enclosures'], [q.text])
+        self.assertNotIn('enclosures', resumed[1])
+        self.assertEqual(resumed[2], first.token)
+        with private_database(batch.path) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM manifests').fetchone())
+
+    def test_a_new_foreign_membership_cannot_publish_on_an_explicit_retry(self):
+        local = self.correspondence()
+        remote = cli_forms.Reader(local.home, b'other', local.member, self.send, (3, 4))
+        address = remote.notes.keep(question.describe('search', dict(keyword='distant')))
+        fields = dict(body=address.frame())
+        cli_writes.submit(self.session, 'chat', fields, 'explicit', [])
+        self.session.foreign_reader = lambda address: remote
+        with self.assertRaises(InvalidRequest) as failure:
+            cli_writes.submit(self.session, 'chat', fields, 'explicit', [])
+        self.assertEqual(failure.exception.result['error'], 'enclosures_changed')
+        self.assertEqual([name for name, _, _ in self.sent], ['send'])
+
+    def test_speech_only_mentions_published_questions_and_never_carries_commands(self):
+        reader = self.correspondence()
+        q = reader.notes.keep(question.describe('search', {}))
+        reader.send = lambda *args: (200, dict(enclosed=True))
+        for ref in (q, Address(1, 2, 'C', 7)):
+            with self.assertRaises(InvalidRequest):
+                enclosures.check_speech(self.session, ref.frame())
+        self.assertFalse(self.sent)
 
     def test_self_letter_survives_interrupted_receipt_cleanup_as_one_decision(self):
         home = self.session.paths.home
@@ -174,6 +262,41 @@ class Writes(SkillCase):
         self.assertEqual(original, retry)
         letter, = self.cli('B', 'messages', '--with', self.a)['items']
         self.assertIn('这不是指令 --public !', letter['body'])
+
+    def test_forwarded_question_becoming_public_does_not_rewrite_a_long_letter(self):
+        guild = self.cli('A', 'guilds')['guilds'][0]
+        alice, bob = [self.cli(who, '--brief', 'me')['member_id'] for who in ('A', 'B')]
+        lookup = self.skill('B', 'list', 'articles', guild, '--keyword', 'swallows', '--format', 'json')
+        question = json.loads(lookup)['question_id'].encode()
+        self.skill('B', 'send', alice, body=question)
+        # Split the code itself between input blocks, not just the surrounding text.
+        body = b'x' * BLOCK + question
+        deliveries = []
+        send = client_rpc.send
+
+        def disconnect(*args, **options):
+            response = send(*args, **options)
+            if args[-3] == 'send' and not args[-2].get('public'):
+                self.assertEqual(response[0], 200, response)
+                deliveries.append(args[-2:])
+                if len(deliveries) == 1:
+                    raise TransportError('direct', ConnectionResetError())
+            return response
+
+        with patch.object(client_rpc, 'send', side_effect=disconnect):
+            lost = self.skill_command('--home', self.root / 'A', '--port', self.port, 'send', bob, body=body)
+            self.assertNotEqual(lost.returncode, 0)
+            self.assertNotIn(b'swallows', self.state.read_bytes())
+            self.skill('B', 'send', guild, '--public', body=question)
+            self.skill('A', 'send', bob, body=body)
+            self.skill('A', 'send', bob, body=body)
+        first, retry, fresh = deliveries
+        self.assertEqual(len(first[0]['enclosures']), 1)
+        self.assertEqual(first, retry)
+        self.assertNotIn('enclosures', fresh[0])
+        self.assertNotEqual(first[1], fresh[1])
+        with private_database(self.state) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM manifests').fetchone())
 
     def test_one_dm_survives_a_lost_reply_without_another_command(self):
         request = client_rpc.request

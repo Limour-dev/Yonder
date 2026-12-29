@@ -6,32 +6,9 @@ from io import BytesIO
 import secrets
 from typing import BinaryIO
 
-from . import brief, cli_forms, cli_writes, guilds, memory_client, question_exchange
+from . import brief, cli_writes, guilds, memory_client
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
-from .question import frames
-
-
-def attachments(data, source):
-    found = set(frames(data, 'QC'))
-    if source is not None:
-        # A spooled upload is already framed. A frame can straddle a block boundary.
-        tail = b''
-        try:
-            source.seek(0)
-            while block := source.read(65536):
-                raw = tail + block
-                start = 0
-                while (pos := raw.find(b'\0', start)) >= 0:
-                    stop = raw.find(b'}', pos)
-                    if stop < 0:
-                        break
-                    found.update(frames(raw[pos:stop+1].decode(), 'QC'))
-                    start = stop + 1
-                tail = raw[pos:] if pos >= 0 else b''
-        finally:
-            source.seek(0)
-    return found
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,39 +115,6 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
     return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin)
-
-
-def attach(action, data, refs, local, foreign_reader):
-    """At the wire boundary, carry private definitions or publish questions, never both."""
-    private_mail = action in ('send', 'send-space') and not data.get('public')
-    publish = (action == 'send' and data.get('public') or action in {
-        'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
-        or action == 'post-issue' and 'space_id' not in data)
-    packet = []
-    commands = sorted(a for a, _ in refs if a.kind == 'C')
-    if commands:
-        if not private_mail or any(a[:2] != local.origin for a in commands):
-            raise InvalidRequest(*cli_forms.LOCAL)
-        for address in commands:
-            form = cli_forms.command(local, address)
-            refs.update(form.enclosed_questions())
-            packet.append(form.text())
-
-    questions = {}
-    for address, role in sorted(refs):
-        if address.kind == 'Q':
-            questions.setdefault(address[:2], []).append((address, role))
-    for pair, targets in questions.items():
-        reader = local if pair == local.origin else foreign_reader(targets[0][0])
-        if reader is None:
-            continue
-        if publish:
-            question_exchange.share(reader, targets)
-        elif private_mail and reader is local:
-            packet.extend(question_exchange.enclosures(reader, targets))
-        else:
-            question_exchange.require_public(reader, targets)
-    return data | dict(enclosures=packet) if packet else data
 
 
 class ReadMarkError(OSError):

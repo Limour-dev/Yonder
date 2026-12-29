@@ -11,7 +11,7 @@ import sys
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, decisions, explore, guilds, letters, marks, reading, text_refs
+from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, reading, text_refs
 from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
@@ -164,7 +164,7 @@ def prepare_expression(expr, data, visits):
     roll = visits.roll
     reader = visit.reader(local=True)
     if address.kind == 'C':
-        form = cli_forms.command(reader, address)
+        form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
@@ -503,6 +503,7 @@ def perform(encounter, key, literal, select):
             return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信或大量提及请用 send')
         if route:
             data['route'] = route
+        enclosures.check_speech(session, expanded)
         return send(member, action, dict(data, text=expanded), '')
     if action == 'quiet':
         duration = data['duration']

@@ -39,6 +39,37 @@ def edition(db, request, condition, identify):
 
 
 @dataclass(frozen=True)
+class Manifest:
+    """A list of content addresses, never a copy of someone else's definitions."""
+    fingerprint: bytes
+    questions: tuple[str, ...]
+
+    @classmethod
+    def lookup(cls, db, slot):
+        db.execute('''CREATE TABLE IF NOT EXISTS manifests (
+                      slot BLOB PRIMARY KEY, fingerprint BLOB NOT NULL, questions BLOB NOT NULL)''')
+        row = db.execute('SELECT fingerprint,questions FROM manifests WHERE slot=?', (slot,)).fetchone()
+        if row:
+            return cls(row[0], tuple(json.loads(row[1])))
+
+    def pin(self, db, slot, pending):
+        # Inspection can require distant reads. Recheck under the reservation lock
+        # so two writers cannot choose different contents or revive a settled key.
+        if pending and not pending.active(db):
+            raise OSError('decision already settled')
+        prior = self.lookup(db, slot)
+        if prior:
+            return prior == self
+        db.execute('INSERT INTO manifests VALUES (?,?,?)', (slot, self.fingerprint, encode(self.questions)))
+        return True
+
+
+def forget_manifest(db, token):
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='manifests'").fetchone():
+        db.execute('DELETE FROM manifests WHERE slot=?', (token.encode(),))
+
+
+@dataclass(frozen=True)
 class Pending:
     path: Path
     intent: bytes
@@ -75,11 +106,16 @@ class Pending:
             db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
         return cls(session.paths.home / 'writes.sqlite3', intent, token, version, bool(row), envelope)
 
+    def active(self, db):
+        return db.execute('SELECT 1 FROM pending WHERE intent=? AND token=?', (self.intent, self.token)).fetchone()
+
     def release(self, *, exclusive=False):
         """Late output cannot settle a later decision, even with identical wording."""
         with private_database(self.path) as db:
             removed = db.execute('DELETE FROM pending WHERE intent=? AND token=? AND (shared=0 OR ?)',
                                  (self.intent, self.token, not exclusive)).rowcount
+            if removed:
+                forget_manifest(db, self.token)
             if removed and self.envelope:
                 if not db.execute('DELETE FROM sealed WHERE intent=? AND mac=?', self.envelope).rowcount:
                     raise OSError('self-addressed envelope changed')
@@ -129,12 +165,12 @@ class Batch:
             if not row:
                 raise OSError('batch already delivered')
             slots = json.loads(row[0])
-            yield slots
+            yield db, slots
             db.execute('UPDATE batches SET done=? WHERE intent=?', (encode(slots), self.intent))
 
     def take(self, position):
         # An absent position on an unfinished sheet has no proof it was never sent.
-        with self.journal() as slots:
+        with self.journal() as (_, slots):
             prior = slots.get(position)
             if isinstance(prior, dict):
                 return prior | {'skipped': True}
@@ -158,12 +194,18 @@ class Slot:
     def token(self):
         return f'batch:{self.batch.token}:{self.position}'
 
+    def active(self, db):
+        row = db.execute('SELECT done FROM batches WHERE intent=? AND token=?',
+                         (self.batch.intent, self.batch.token)).fetchone()
+        return row and json.loads(row[0]).get(self.position) in ('pending', 'shared')
+
     def confirm(self, result, receipts):
-        with self.batch.journal() as slots:
+        with self.batch.journal() as (db, slots):
+            forget_manifest(db, self.token)
             slots[self.position] = {k: v for k, v in result.items() if k.endswith('_id') and valid_id(v)}
 
     def refuse(self, stale):
-        with self.batch.journal() as slots:
+        with self.batch.journal() as (_, slots):
             if slots[self.position] != 'pending':
                 return False
             slots[self.position] = 'ready'

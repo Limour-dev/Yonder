@@ -48,7 +48,7 @@ class Original:
         kind = address.kind
         if kind == 'C':
             reader = session.reader(local=True)
-            form = cli_forms.command(reader, address)
+            form = reader.command(address)
             result = form.preview(reader.notes) if isinstance(form, cli_forms.Recipe) else cli_forms.preview(form)
             return 200, result
         if kind in 'KQ':

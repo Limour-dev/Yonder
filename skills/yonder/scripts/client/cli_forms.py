@@ -8,6 +8,7 @@ from . import brief, cli_questions, cli_refs, question, text_refs
 from .addresses import Address, AddressBook, address_in
 from .answers import Answer
 from .cli_request import InvalidRequest
+from .enclosures import LOCAL
 from .common import encode, hex_id
 
 
@@ -70,7 +71,6 @@ COMMANDS = {
 }
 
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
-LOCAL = ('private_command', '命令只随原公会私信、固定群或空间留言传递；请核对所填内容和受众。')
 POSTED, SIGNED, SHOWN, CITED, DESIGNATED, CAPABILITY, SPOKEN, BACKED = range(0x7fffffffffffff01, 0x7fffffffffffff09)
 EFFECTS = 0x7ffffffffffffe01
 RELATIONS = {
@@ -200,7 +200,7 @@ class Recipe(Original):
     def from_home(cls, reader, fields):
         def original(name, value):
             if name in cls.effects and value.startswith('⟬C'):
-                return command(reader, AddressBook().lookup([value])[value])
+                return reader.command(AddressBook().lookup([value])[value])
             return text_refs.expand(value)
         return cls(reader.origin, {k: original(k, v) for k, v in fields.items()})
 
@@ -259,32 +259,6 @@ def keep(notes, form):
 
 def command_code(notes, operation, values):
     return keep(notes, CommandForm(notes.origin, operation, values))
-
-
-def command(reader, address):
-    if address.kind != 'C' or address[:2] != reader.origin:
-        raise brief.WrongOrigin
-    key = hex_id(address.object_id)
-    if saved := reader.notes.stored('C:' + key):
-        text = saved[0]
-    else:
-        status, item = reader.send(reader.member, 'question', dict(question_id=key), '')
-        if status != 200:
-            raise InvalidRequest('unavailable', '原信或定义已不可读。')
-        text = item['definition']
-    if question.identity(text) != key:
-        raise InvalidRequest(*INVALID)
-    try:
-        tag, spec = json.loads(text)
-    except (TypeError, ValueError):
-        raise InvalidRequest(*INVALID) from None
-    if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
-            or not isinstance(spec['type'], str) or not isinstance(spec['values'], dict)
-            or not all(isinstance(v, str) for v in spec['values'].values()) or encode([tag, spec]).decode() != text):
-        raise InvalidRequest(*INVALID)
-    if spec['type'] == 'arrange':
-        return Recipe.unpack(reader.origin, spec['values'])
-    return CommandForm(reader.origin, spec['type'], spec['values'])
 
 
 def fill(form, pairs):
@@ -390,7 +364,7 @@ def catalogue(reader, action, focus, selected):
         operations = ESTABLISHES
         if selected:
             address = bound_address(reader, selected, 'C')
-            operations = [command(reader, address).operation]
+            operations = [reader.command(address).operation]
         for op in operations:
             code = selected or text_refs.expand(command_code(reader.notes, op, {}))
             for n in ESTABLISHES.get(op, ()):
@@ -460,6 +434,31 @@ def choices(reader, action, args, role, skip, limit):
 
 class Reader(cli_questions.QuestionReader):
     """Local-only leaves share the regular projection and pagination lifecycle."""
+    def command(self, address):
+        if address.kind != 'C' or address[:2] != self.origin:
+            raise brief.WrongOrigin
+        key = hex_id(address.object_id)
+        if saved := self.notes.stored('C:' + key):
+            text = saved[0]
+        else:
+            status, item = self.send(self.member, 'question', dict(question_id=key), '')
+            if status != 200:
+                raise InvalidRequest('unavailable', '原信或定义已不可读。')
+            text = item['definition']
+        if question.identity(text) != key:
+            raise InvalidRequest(*INVALID)
+        try:
+            tag, spec = json.loads(text)
+        except (TypeError, ValueError):
+            raise InvalidRequest(*INVALID) from None
+        if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
+                or not isinstance(spec['type'], str) or not isinstance(spec['values'], dict)
+                or not all(isinstance(v, str) for v in spec['values'].values()) or encode([tag, spec]).decode() != text):
+            raise InvalidRequest(*INVALID)
+        if spec['type'] == 'arrange':
+            return Recipe.unpack(self.origin, spec['values'])
+        return CommandForm(self.origin, spec['type'], spec['values'])
+
     def fetch(self, action, data):
         if action in question.TABLES:
             return choices(self, action, data, '', data.get('before', 0), data.get('page_size', 5))

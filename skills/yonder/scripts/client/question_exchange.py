@@ -8,14 +8,14 @@ from .common import encode, hex_id
 from .question import INVALID, PRIVATE, PUBLIC, Question, frames, identity, local_only
 
 
-def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=False):
+def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=False, included=None):
     ordered = {}
 
     def visit(address):
         if address[:2] != reader.origin:
             raise WrongOrigin
         key = hex_id(address.object_id)
-        if key in ordered:
+        if key in ordered or included is not None and key not in included:
             return
         if saved := reader.notes.stored(key):
             question = Question.verified(key, saved[0])
@@ -23,8 +23,8 @@ def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=Fals
             status, item = reader.send(reader.member, 'question', dict(question_id=key), '')
             if status != 200:
                 raise InvalidRequest(*INVALID)
-            if not item.get('enclosed'):
-                return  # The recipient can already resolve a public address.
+            if included is None and not item.get('enclosed'):
+                return  # Only a new letter may leave out a now-public definition.
             question = Question.verified(key, item['definition'])
         else:
             return
@@ -62,10 +62,11 @@ def require_public(reader, targets):
             raise InvalidRequest('private_question', '这个问题未公开。请用原公会的信件或空间留言传递。')
 
 
-def share(reader, targets):
+def share(reader, definitions):
+    """Only register prerequisites selected before the first publication."""
     missing = []
-    definitions = dependencies(reader, targets, sharing=True)
-    for key, question in definitions.items():
+    for question in definitions:
+        key = question.key
         status, result = reader.send(reader.member, 'question', dict(question_id=key), '')
         if (status == 404 and result.get('error') == 'not_found') or (status == 200 and result.get('enclosed')):
             missing.append(question.text)
@@ -79,9 +80,9 @@ def share(reader, targets):
         if status != 200:
             raise InvalidRequest(reply.get('error', 'question_unavailable'), '问题未能登记，未传递正文。请核对条件是否可公开。')
 
-    for key, question in definitions.items():
+    for question in definitions:
         if question.unpack()[0] in ('ask', 'find'):
-            reader.revisit(key)
+            reader.revisit(question.key)
 
 
 def propose_equivalence(reader, result, plan):

@@ -11,7 +11,8 @@ from typing import BinaryIO
 
 from .addresses import WrongOrigin
 from .brief import private_database
-from . import cli_request, text_refs
+from . import cli_request, enclosures, text_refs
+from .question import frames
 from .cli_request import InvalidRequest
 from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
 from .receipts import CACHE_ERROR, Pending, finish, reservation
@@ -24,6 +25,7 @@ class Original:
     body: str
     source: BinaryIO | None = None
     size: int | None = None
+    references: frozenset = frozenset()
 
 
 @contextmanager
@@ -33,12 +35,13 @@ def prepare(action, stream, *, literal, ciphertext=None):
         yield Original(text_refs.expand(cli_request.body(action, first), verbatim=literal))
         return
     with TemporaryFile() as source:
+        references = set()
         if ciphertext is None:
-            digest = spool(source, first, stream, literal=literal)
+            digest = spool(source, first, stream, references, literal=literal)
         else:
             spool_sealed(source, first, stream, ciphertext)
             digest = ciphertext
-        yield Original(digest, source, source.tell())
+        yield Original(digest, source, source.tell(), frozenset(references))
 
 
 def write(session, action, data, key, literal, stdin, receipts):
@@ -49,13 +52,16 @@ def write(session, action, data, key, literal, stdin, receipts):
         return submit(session, action, data, key, receipts, original)
 
 
-def spool(source, first, stream, *, literal):
+def spool(source, first, stream, references, *, literal):
     digest = hashlib.sha256()
     nonblank = False
     try:
         chunks = chain([first], iter(lambda: stream.read(BLOCK), b''))
         for raw in text_refs.expand_chunks(chunks, verbatim=literal):
-            nonblank = nonblank or bool(raw.decode().strip())
+            # Expansion emits whole frames, even when a short code crossed input blocks.
+            text = raw.decode()
+            references.update(frames(text, 'QC'))
+            nonblank = nonblank or bool(text.strip())
             digest.update(raw)
             source.write(raw)
     except UnicodeDecodeError:
@@ -106,11 +112,18 @@ def delivery_window(path, key, window):
         return db.execute('SELECT epoch FROM windows WHERE intent=?', (intent,)).fetchone()[0]
 
 
-def dispatch(session, action, data, key, source=None):
-    send, member = session.send, session.member
+def dispatch(session, action, data, key, original=None, *, pending=None):
     if action == 'chat':
         action, data = 'send', dict(data, public=True)
-    elif action in ('dm', 'send'):
+    elif action == 'dm':
+        action = 'send'
+    refs = set(frames(data, 'QC'))
+    if original:
+        refs.update(original.references)
+    if refs:
+        data = enclosures.prepare(session, action, data, refs, key, pending, original.size if original else None)
+    send, member = session.send, session.member
+    if action == 'send' and not data.get('public'):
         # Automatic, explicit and batch keys all pin the epoch before the first write.
         status, window = send(member, 'mail-window', {}, '')
         if status != 200:
@@ -118,8 +131,8 @@ def dispatch(session, action, data, key, source=None):
         if 'member_id' in data and data['member_id'] == window.get('member_id') and 'memory_id' not in data:
             raise InvalidRequest('invalid_fields', '自寄请用 send me 单独加密。')
         path = session.paths.home / 'writes.sqlite3'
-        action, data = 'send', dict(data, mail_epoch=delivery_window(path, key, window))
-    return deliver(send, member, action, data, key, source)
+        data = dict(data, mail_epoch=delivery_window(path, key, window))
+    return deliver(send, member, action, data, key, original.source if original else None)
 
 
 def deliver(send, member, action, data, key, source=None):
@@ -136,16 +149,16 @@ def deliver(send, member, action, data, key, source=None):
 
 
 def submit(session, action, data, key, receipts, original=None):
-    source = size = None
+    size = None
     if original is not None:
         data = data | dict(body=original.body)
-        source, size = original.source, original.size
+        size = original.size
     condition = session.marks.condition(action, data)
     if key is not None:
         # An explicit retry must carry the original condition, not a new observation.
         if condition is not None:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
-        return dispatch(session, action, data, key, source)
+        return dispatch(session, action, data, key, original)
     try:
         with reservation(session) as db:
             pending = Pending.reserve(db, session, action, data, upload_size=size, condition=condition)
@@ -153,12 +166,12 @@ def submit(session, action, data, key, receipts, original=None):
                 data = data | condition.fields(pending.version)
     except OSError:
         return 1, CACHE_ERROR.copy()
-    return send_pending(session, action, data, pending, receipts, source)
+    return send_pending(session, action, data, pending, receipts, original)
 
 
-def send_pending(session, action, data, pending, receipts, source=None):
+def send_pending(session, action, data, pending, receipts, original=None):
     try:
-        status, result = dispatch(session, action, data, pending.token, source)
+        status, result = dispatch(session, action, data, pending.token, original, pending=pending)
     except InvalidRequest as err:
         status, result = 400, err.result
     except WrongOrigin:

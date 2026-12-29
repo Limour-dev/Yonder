@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import future
-from skills.yonder.scripts.client import cli_forms, decisions, letters, question
+from skills.yonder.scripts.client import cli_forms, decisions, enclosures, question
 from skills.yonder.scripts.client.addresses import Address, WrongOrigin, address_scope
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 
@@ -15,8 +15,10 @@ class CommandForms(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(address_scope(self.root))
-        self.reader = SimpleNamespace(origin=(1, 2), member=SimpleNamespace(connection={}), owner='0000000000000003',
-                                      notes=SimpleNamespace(origin=(1, 2), stored=lambda key: None, store=Mock()), send=Mock())
+        member = SimpleNamespace(connection={}, recipient=SimpleNamespace(private_bytes_raw=lambda: bytes(32)))
+        self.reader = cli_forms.Reader(self.root, b'reader', member, Mock(), (1, 2))
+        self.reader.owner = '0000000000000003'
+        self.reader.notes.store = Mock()
         self.peer = Address(1, 2, 'U', 4)
 
     def test_confirmation_never_belongs_to_the_form(self):
@@ -37,7 +39,7 @@ class CommandForms(unittest.TestCase):
         text = '["command",{"type":"dm","values":{}}]'
         original = Address(1, 2, 'C', int(question.identity(text), 16))
         self.reader.send.return_value = 200, dict(definition=text)
-        form = cli_forms.command(self.reader, original)
+        form = self.reader.command(original)
         self.assertEqual(cli_forms.preview(form)['command_id'], cli_forms.intern(original))
         self.reader.notes.store.assert_not_called()
         filled = cli_forms.fill(form, ['正文=确认=付款 !'])
@@ -54,7 +56,7 @@ class CommandForms(unittest.TestCase):
                 '"已填收件人":"\\u0000{U:0000000000000001:0000000000000002:0000000000000004}","方式":"准备"}}]')
         address = Address(1, 2, 'C', int(question.identity(text), 16))
         self.reader.send.return_value = 200, dict(definition=text)
-        recipe = cli_forms.command(self.reader, address)
+        recipe = self.reader.command(address)
         dm = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
         self.assertEqual(recipe.fields, {'准备': dm, '填正文': '看这里 = !'})
         self.assertEqual(recipe.text(), text)
@@ -92,8 +94,8 @@ class CommandForms(unittest.TestCase):
         originals = {question.identity(f.text()): f.text() for f in recipes}
         self.reader.notes.stored = lambda key: [originals[key[2:]], {}] if key.startswith('C:') else None
         self.reader.send.return_value = 200, dict(definition=definition, enclosed=True)
-        packet = letters.attach('send', {}, {(f.address, '') for f in recipes}, self.reader, None)
-        self.assertCountEqual(packet['enclosures'], [*originals.values(), definition])
+        packet = enclosures.collect('send', {}, {(f.address, '') for f in recipes}, self.reader, None)
+        self.assertCountEqual(packet.enclosed, [*originals.values(), definition])
         self.reader.send.assert_called_once()
 
     def test_draft_can_use_an_answer_without_granting_it_an_audience(self):
