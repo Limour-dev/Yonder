@@ -34,9 +34,7 @@ def identity(text):
 
 def frames(value, kinds='Q'):
     if isinstance(value, str):
-        for match in text_refs.FRAME.finditer(value):
-            if match[1][0] in kinds:
-                yield Address.parse(match[1]), (match[2] or '')[1:]
+        yield from text_refs.references(value, kinds)
     elif isinstance(value, (list, dict)):
         for part in value.values() if isinstance(value, dict) else value:
             yield from frames(part, kinds)

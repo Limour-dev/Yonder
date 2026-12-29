@@ -157,6 +157,13 @@ def diagnostic(value):
     return value
 
 
+def references(text, kinds):
+    """Only explicit addresses, before shortening. An example in literal brackets is prose."""
+    for match in FRAME.finditer(text):
+        if match[1][0] in kinds:
+            yield Address.parse(match[1]), (match[2] or '')[1:]
+
+
 def collect(text, frames):
     """Stash explicit frame identities for the same transaction as structured IDs."""
     if '\0' in FRAME.sub('', text):

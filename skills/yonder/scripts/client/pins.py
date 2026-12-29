@@ -8,6 +8,10 @@ from .connections import PARTICIPANTS
 INPUTS = PARTICIPANTS | relation.SCALARS | {'*'}
 
 
+def accepts(kind, suffix):
+    return kind in PARTICIPANTS and (not suffix or kind == 'D')
+
+
 def openings(reading, fields):
     """Applying a Q uses it as a table. Never forward a local filter to make that work."""
     if not reading.can_project_remotely():
@@ -63,7 +67,13 @@ def paths(notes, kind, value):
     for key, role, target, title in notes.pins(kind):
         if relation.compatible(kind, target):
             form = Address.parse(key)
-            binding = dict(name=role, value=value)
-            query = relation.constrained('ask', dict(sql=question.application(form)), [binding], {role: target})
+            result = apply(notes, form, role, target, value)
             yield dict(title=title, via=text_refs.local(form.frame(':' + role)),
-                       using=text_refs.local(value), ref=text_refs.local(notes.keep(query).frame()))
+                       using=text_refs.local(value), ref=text_refs.local(result.frame()))
+
+
+def apply(notes, form, role, target, value):
+    """A borrowed path and a personal one lead to exactly the same question."""
+    binding = dict(name=role, value=value)
+    query = relation.constrained('ask', dict(sql=question.application(form)), [binding], {role: target})
+    return notes.keep(query)

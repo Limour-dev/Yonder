@@ -554,6 +554,77 @@ class Business(SkillCase):
         rows = read(shared(works, works), '--all')['items']
         self.assertTrue(any([p['value'] for p in row['bindings'][:2]] == [first, later] for row in rows))
 
+    def test_borrow_methods_from_an_article_without_collecting_or_running_them(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        guild = self.guild_code
+        paper = publish('上游', '今天见到第一只。')
+        q = read('ask', '--in', guild, '--save-only', body='SELECT * FROM citations')['question_id']
+        cited, citing = q[:-1] + ':所引文献⟭', q[:-1] + ':文献⟭'
+        author = read('list', 'articles', guild)['answer_roles'][1]
+        work = publish('燕子归来', f'整题 {q}，例子 ⟬⟬Q123:示例⟭⟭\r\n　\r\n谁引用过它？{cited}\n再问 {cited}\n\n它又引了谁？{citing}\n这个人写过什么？{author}')
+        self.home = self.root / 'B'
+        self.assertIn('list methods ' + work, self.view(work))
+        with patch('skills.yonder.scripts.client.cli_questions.QuestionReader.inspect', side_effect=AssertionError('only the work')):
+            index = read('list', 'methods', work)['items']
+            self.assertEqual([row['via'] for row in index], [cited, citing, author])
+            self.assertEqual(index[0]['source'], work[:-1] + ':2⟭')
+            self.assertIn('谁引用过它', self.view(index[0]['source']))
+            self.assertEqual(read('list', 'methods', index[0]['source'])['items'], index[:1])
+        space = self.cli('B', '--brief', 'create-space', 'Atelier')['space_id']
+        draft = self.cli('B', '--brief', 'write-draft', space, body=f'笔记\n\n{cited}'.encode())['draft_id']
+        section = draft[:-1] + ':2⟭'
+        self.assertIn('list methods ' + section, self.view(section))
+        self.assertEqual(read('list', 'methods', draft)['items'][0]['source'], section)
+        self.view('name', q, '所引文献=旧作')
+        alias = q[:-1] + ':旧作⟭'
+        with patch('skills.yonder.scripts.client.cli_questions.Reading.collect', side_effect=AssertionError('no answers')):
+            first, second, third = read('list', 'methods', work, '--for', paper)['items']
+            self.assertEqual(first['via'], alias)
+            self.assertEqual(third['reason'], 'type_mismatch')
+            self.assertNotEqual(first['ref'], second['ref'])
+            self.assertFalse(read('list', 'pins', guild)['items'])
+            self.assertIn('核对试填', self.view('list', 'methods', work, '--for', paper))
+        self.assertEqual(read(first['ref'], mode=('?',))['filters']['bindings'][0]['value'], paper)
+        self.assertFalse(read(first['ref'])['items'])
+        later = publish('下游', '另见 ' + paper)
+        self.assertIn(later, self.view(first['ref']))
+        self.view('pin', alias, '谁引用过它')
+        docs = read('list', 'articles', guild)['answer_roles'][0]
+        for using in [paper, docs, paper[:-1] + ':1⟭']:
+            borrowed = read('list', 'methods', work, '--for', using)['items'][0]['ref']
+            personal = next(p for p in read(using, mode=('?',))['paths'] if p.get('via') == alias)
+            self.assertEqual(borrowed, personal['ref'])
+        mail = read('list', 'mail', guild)['answer_roles'][0]
+        self.view('list', 'methods', work, '--for', mail, failed=True)
+
+    def test_methods_follow_the_original_letter_not_a_copy(self):
+        def read(*args, body=''):
+            return json.loads(self.view(*args, '--format', 'json', body=body.encode()))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        role = read('ask', '--in', guild, '--save-only', body='SELECT * FROM citations')['answer_roles'][0]
+        message = read('send', peer, body=f'翻到这里\n- {role}')['message']
+        self.home = self.root / 'B'
+        self.assertIn('list methods ' + message, self.view(message))
+        docs = read('list', 'articles', guild)['answer_roles'][0]
+        path, = read('list', 'methods', message, '--for', docs)['items']
+        self.assertEqual(path['source'], message[:-1] + ':L2⟭')
+        self.assertIn(role, self.view(path['source']))
+        self.assertIn('list methods ' + path['source'], self.view(path['source']))
+        self.assertFalse(read('list', 'methods', message[:-1] + ':L1⟭')['items'])
+        self.assertFalse(read(path['ref'])['items'])
+        self.home = self.root / 'A'
+        self.view('withdraw', message)
+        self.home = self.root / 'B'
+        self.view('list', 'methods', message, failed=True)
+        self.view(path['ref'], failed=True)
+
     def test_collect_a_role_from_a_letter_then_ask_from_a_book_or_a_whole_column(self):
         def read(*args, body='', mode=()):
             return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))

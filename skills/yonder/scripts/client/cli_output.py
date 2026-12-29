@@ -1,5 +1,5 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
-from . import mail
+from . import mail, text_refs
 from .common import COMMAND_WRITES, encode, fields
 
 
@@ -75,7 +75,7 @@ def structured(action, status, result):
     if 'doorstep' in result:
         return result
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
-    if action in ('form', 'pin', 'pins') and status == 200:
+    if action in ('form', 'pin', 'pins', 'methods') and status == 200:
         return result
     if action == 'read' and 'items' in result:
         # A partial batch is not an error envelope: its successful pages must be
@@ -208,6 +208,9 @@ def summary(action, result, *, business=False):
         result = mail.history(result)
     else:
         result = result.copy()
+    if business and action in ('article', 'draft', 'message', 'space-message'):
+        if any(m[1][0] == 'Q' and m[2] for m in text_refs.FRAME.finditer(result.get('body') or '')):
+            result['has_methods'] = True
     if action == 'wait':
         result['events'] = [event | {'mail': mail.unread(event['mail'])} if 'mail' in event else event
                             for event in result['events']]

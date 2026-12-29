@@ -131,7 +131,7 @@ def nearby(reader, address, suffix):
         if focus.participates:
             offer('实际参与的关系', 'relations', focus=address.frame())
 
-    if focus.participates or kind == 'D' and suffix:
+    if pins.accepts(kind, suffix):
         paths.extend(pins.paths(reader.notes, kind, address.frame(suffix)))
     if suffix:
         path('整件', focus.whole)

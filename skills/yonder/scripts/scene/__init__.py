@@ -7,7 +7,8 @@ from ..language import form
 from . import board, library, meeting, questions
 from .cooperation import polls, spaces
 from .home import lobby, mailbox, profiles, queue
-from .records import HEADINGS, entries, history, inline, passage, person, wallet, when
+from .letters import item_ref, message_ref
+from .records import HEADINGS, entries, history, inline, located, passage, person, wallet, when
 from .social import chat_receipt, context, conversation, inbox, neighborhood, original, records, resolved, unread
 
 
@@ -59,6 +60,9 @@ def lines(action, r):
         else:
             yield f"本机收藏　{inline(r['title'])} · {r['column']}"
             yield f"在相合的原件或答案列旁加 '?'，就能从这里问起。取消用 yonder pin {r['column']} --off"
+        return
+    if action == 'methods':
+        yield from questions.methods(r)
         return
     if action == 'pins':
         yield r['guild_id'] + '　我收藏的问法 · 仅在本机'
@@ -349,6 +353,14 @@ def render(action, result, *, detail=False):
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
+    if result.get('has_methods') and not result.get('warning'):
+        if action in ('message', 'space-message'):
+            work = message_ref(result)
+            if result.get('selection') and len(result['items']) == 1:
+                work = item_ref(result['message_id'], result['items'][0])
+        else:
+            work = located(result[action + '_id'], result.get('paragraph'))
+        text += f'\n文中有问法　yonder list methods {work}'
     if nearby := result.get('nearby'):
         text += '\n\n' + '\n'.join(meeting.presence(dict(present=nearby)))
     if result.get('resumed'):

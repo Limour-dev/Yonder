@@ -65,6 +65,31 @@ def answer(row, *, author=None):
         yield '    依此找到　' + '　'.join(others)
 
 
+def methods(page):
+    work = page['work']
+    using = page.get('using')
+    yield work + '　文中问法 · ' + (f'试填 {using}，尚未查找' if using else '按首次出现排列，尚未核对')
+    if not page['items']:
+        yield '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。'
+        return
+    reasons = {'other_guild': '不同公会', 'unavailable': '无法核对原题', 'not_open': '不是可填的角色',
+               'type_mismatch': '类型不合'}
+    for item in page['items']:
+        label = item['via']
+        if 'ref' in item:
+            label += ' → ' + item['ref']
+        elif 'reason' in item:
+            label += ' · ' + reasons[item['reason']]
+        yield f"  {label}　出处 {item['source']}"
+        yield '    │ ' + inline(item['excerpt']) + ('… 节选' if item['clipped'] else '')
+    example = next((i for i in page['items'] if 'ref' in i), page['items'][0])
+    yield f"核对原题　yonder {example['via']} '?'"
+    if not using:
+        yield f'试填　yonder list methods {work} --for 原件或答案列'
+    elif 'ref' in example:
+        yield f"核对试填　yonder {example['ref']} '?'　　收藏问法　yonder pin {example['via']} 称呼"
+
+
 def page(view, result):
     q = result['question_id']
     roles = result.get('answer_roles', ())
