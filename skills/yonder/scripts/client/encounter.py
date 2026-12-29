@@ -116,16 +116,22 @@ def observe(home, scope, action, result, after_output, view):
     hints = set()
     parents = set()
 
+    def remember(owner, parent, field, child):
+        if valid_id(parent) and valid_id(child):
+            parents.add((cli_writes.index(scope, 'E', child), owner, parent, field))
+
     def visit(node):
         if isinstance(node, list):
             for child in node:
                 visit(child)
         elif isinstance(node, dict):
-            for owner in ('issue', 'clause', 'promise'):
-                field = 'completion_id' if owner == 'promise' else 'revision_id'
-                parent, child = node.get(owner + '_id'), node.get(field)
-                if valid_id(parent) and valid_id(child) and (owner != 'promise' or node.get('outcome') == 'fulfilled'):
-                    parents.add((cli_writes.index(scope, 'E', child), owner, parent, field))
+            for owner in ('issue', 'clause'):
+                remember(owner, node.get(owner + '_id'), 'revision_id', node.get('revision_id'))
+            if node.get('outcome') == 'fulfilled':
+                remember('promise', node.get('promise_id'), 'completion_id', node.get('completion_id'))
+            if 'guarantee' in node:
+                # The delivery belongs to the work, not to any of its financial backers.
+                remember('promise', node.get('subject_promise_id'), 'completion_id', node.get('delivery_id'))
             for key, value in node.items():
                 if isinstance(value, (dict, list)):
                     visit(value)
@@ -134,6 +140,8 @@ def observe(home, scope, action, result, after_output, view):
                     if kind in ('X', 'E'):
                         hints.add((cli_writes.index(scope, kind, value), key))
 
+    if action == 'fulfil-promise':
+        remember('promise', result.get('promise_id'), 'completion_id', result.get('event_id'))
     visit(result)
     if not hints and not parents:
         return

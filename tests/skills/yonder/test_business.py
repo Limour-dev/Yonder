@@ -491,6 +491,7 @@ class Business(SkillCase):
         edition = code('E', self.view(grant))
         preview = self.view('fill', grant, edition, '--amount', '10')
         self.assertIn(owner, preview)
+        self.assertIn('未动用资金', preview)
         self.assertIn('3600', preview)
         pledge = code('V', self.view('back', work, code('U', text), 'Review', '--amount', '10',
                                      '--duration-seconds', '3600', '--reviewer', owner, '--clause', grant, edition))
@@ -522,6 +523,48 @@ class Business(SkillCase):
         self.home = self.root / 'B'
         self.assertIn('已付款', self.view('list', 'promises', self.guild_code, '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view(code('V', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))))
+
+    def test_one_delivery_two_guarantees_and_independent_reviews(self):
+        self.cli('A', 'invite', self.root / 'third')
+        self.cli('C', 'join', 'Cam', self.root / 'third')
+        owner, author, reviewer = (self.cli(who, '--brief', 'me')['member_id'] for who in 'ABC')
+        self.home = self.root / 'B'
+        work = re.search(r'⟬V\d+⟭', self.view('sign', 'Compare', self.guild_code))[0]
+        self.home = self.root / 'A'
+        back = ('back', work, author, 'Review', '--amount', '10', '--duration-seconds', '3600', '--reviewer', owner)
+        solo = re.search(r'⟬V\d+⟭', self.view(*back))[0]
+        joint = re.search(r'⟬V\d+⟭', self.view(*back, '--reviewer', reviewer))[0]
+        self.assertNotIn('交付凭据', self.view(joint))
+        self.home = self.root / 'B'
+        delivery = re.search(r'⟬E\d+⟭', self.view('fulfil', work, body=b'Both methods agree'))[0]
+        self.assertIn('Both methods agree', self.view(delivery))
+
+        self.home = self.root / 'A'
+        self.assertIn(f'保障的工作 read {work}', self.view(joint))
+        invitation = self.view('list', 'promises', self.guild_code, '--personal', 'review')
+        self.assertIn(f'出资人 {owner}', invitation)
+        self.assertIn(f'受益人 {author}', invitation)
+        self.assertIn(f'保障的工作 read {work} · 交付凭据 {delivery}', invitation)
+        original = self.view(delivery)
+        self.assertIn(f'签署人 {author}', original)
+        self.assertIn('Both methods agree', original)
+        self.assertIn('不代表验收', original)
+        receipt = self.view('confirm', delivery, solo, joint)
+        self.assertIn(f'本次付款：{solo}', receipt.splitlines())
+        partial = self.view(joint)
+        self.assertIn(f'已确认：{owner}', partial)
+        self.assertIn(f'尚未确认：{reviewer}', partial.splitlines())
+        self.assertNotIn('已付款', partial)
+        self.assertIn('已付款', self.view(solo))
+
+        self.home = self.root / 'C'
+        self.assertIn(delivery, self.view('list', 'promises', self.guild_code, '--personal', 'review'))
+        self.assertIn('Both methods agree', self.view(delivery))
+        self.assertIn(f'本次付款：{joint}', self.view('confirm', delivery, joint))
+        settled = self.view(joint)
+        self.assertIn(f'已确认：{reviewer}', settled)
+        self.assertNotIn('尚未确认', settled)
+        self.assertIn('已付款', settled)
 
     def test_find_private_commitments_from_the_queue_without_publishing_them(self):
         space = self.cli('A', '--brief', 'create-space', 'atelier')['space_id']

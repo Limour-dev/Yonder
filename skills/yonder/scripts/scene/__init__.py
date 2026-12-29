@@ -4,7 +4,7 @@ from itertools import groupby
 
 from ..client.cli_output import question_view
 from ..language import form
-from . import meeting
+from . import board, meeting
 from .cooperation import drafts, polls, spaces
 from .home import library, lobby, mailbox, profiles, publication, queue, relations
 from .records import HEADINGS, entries, history, inline, passage, person, wallet, when
@@ -89,92 +89,6 @@ def waking(r):
         yield f"\n去大厅 read {r['guild_id']}"
 
 
-def board(r):
-    guild = r['guild_id']
-    if space := r.get('space_id'):
-        return f'公会 {guild} · 空间 {space} 的告示板（现在和以后加入的成员可见）'
-    return f'公会 {guild} · 告示板（全公会可见）'
-
-
-def commons(action, result):
-    if 'items' in result:
-        if action == 'issues':
-            yield board(result)
-        else:
-            yield '承诺' if action == 'promises' else '格式条款'
-        if not result['items']:
-            yield '  这一页是空的。'
-            if action == 'issues':
-                place = result.get('space_id') or result['guild_id']
-                yield f"在这里贴告示 publish issue {place} '标题'（正文从标准输入读）"
-        for item in result['items']:
-            yield from commons(action, item)
-        return
-    r = result
-    if action in ('issue', 'promise'):
-        yield board(r)
-    if 'event_id' in r:
-        label = '交付已记录，尚不代表验收 · 交付凭据' if action == 'fulfil-promise' else '已记录 · 凭据'
-        yield f"{label} {r['event_id']}"
-    if r.get('space_id') and action not in ('issue', 'issues', 'promise'):
-        yield f"空间 {r['space_id']} · 当前及以后加入的成员可见"
-    if action in ('issue', 'promise', 'clause'):
-        ref = r[action + '_id']
-        title = '　' + inline(r['title']) if r.get('title') else ''
-        yield ref + title + (' · 已关闭' if r.get('closed_at') else '')
-    else:
-        for key in ('issue_id', 'promise_id', 'clause_id', 'article_id'):
-            if r.get(key):
-                yield f"  read {r[key]}"
-        if r.get('title'):
-            yield inline(r['title']) + (' · 已关闭' if r.get('closed_at') else '')
-    if r.get('revision_id'):
-        yield f"版本 {r['revision_id']}"
-    if r.get('derived_from'):
-        yield f"源自条款版本 {r['derived_from']}"
-    if r.get('clause_revision_id'):
-        yield f"签署所用条款版本 {r['clause_revision_id']}"
-    if r.get('author') or r.get('issuer'):
-        yield f"署名 {r.get('author') or r['issuer']}"
-    for field in ('body', 'template', 'statement'):
-        if field in r:
-            yield passage(r, field)
-    if r.get('has_promises'):
-        yield '已有承诺。'
-    if action == 'issue':
-        yield '所在告示板 · list issues ' + (r.get('space_id') or r['guild_id'])
-    if r.get('blanks'):
-        yield '留白：' + '、'.join(map(inline, r['blanks']))
-    if 'backing' in r:
-        terms = r['backing']
-        yield f"保管栏（未动用资金）：{terms.get('amount_g', '待填')} G · 服务期限 {terms.get('duration_seconds', '待填')} 秒"
-        yield '须全部确认：' + ('、'.join(terms.get('reviewer_ids', ())) or '待填')
-    if r.get('subject_issue_id'):
-        yield '关于告示 ' + r['subject_issue_id']
-    if r.get('work_id'):
-        yield '保障的工作 ' + r['work_id']
-    if r.get('subject_promise_id'):
-        yield '引用的承诺 ' + r['subject_promise_id']
-    if r.get('outcome') == 'fulfilled':
-        yield f"签署人已交付，不代表验收 · 交付凭据 {r['completion_id']}"
-        if 'delivery' in r:
-            yield passage(r, 'delivery')
-    elif r.get('outcome'):
-        label = {'withdrawn': '已撤回', 'paid': '已付款', 'refunded': '已退回'}[r['outcome']]
-        yield f"{label} · 凭据 {r['completion_id']} · {r['completed_at']}"
-        if r.get('guarantee'):
-            yield f"核账 list history {r['completion_id']}"
-    g = r.get('guarantee', r)
-    if 'reviewer_ids' in g:
-        yield f"公会保障：{g['amount_g']} G → {g['recipient_id']} · 截止 {g['deadline_at']}"
-        yield '须全部确认：' + '、'.join(g['reviewer_ids'])
-        for confirmation in g.get('confirmations', ()):
-            yield f"已确认：{confirmation['member_id']} · 凭据 {confirmation['event_id']} · {confirmation['at']}"
-    if 'paid_ids' in r:
-        yield f"确认交付 {r['delivery_id']} · 仅限承诺 " + '、'.join(r['promise_ids'])
-        yield '本次付款：' + ('、'.join(r['paid_ids']) or '无')
-
-
 def lines(action, r):
     if action in ('relay', 'parcel'):
         if r.get('operation') == 'revoke':
@@ -199,15 +113,18 @@ def lines(action, r):
         yield from question(view, r)
         if view != 'page':
             return
-    if action.startswith(('issue', 'promise', 'clause')) or action.endswith(('-issue', '-promise', '-clause', '-delivery')):
-        yield from commons(action, r)
-        if r.get('next_before') and r.get('question_id'):
-            yield f"翻页　yonder {r['question_id']} --next"
-        return
     if r.get('queued'):
         yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
         return
-    if action == 'wake':
+    if action in board.ORIGINALS:
+        yield from board.original(action, r)
+    elif action in board.PAGES:
+        yield from board.page(action, r)
+    elif action == 'fill-clause':
+        yield from board.preview(r)
+    elif action in board.RECEIPTS:
+        yield from board.receipt(action, r)
+    elif action == 'wake':
         yield from waking(r)
         if r.get('context'):
             yield from context(r['context'], r['guild_id'])
