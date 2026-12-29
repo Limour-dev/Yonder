@@ -75,7 +75,7 @@ PORTS = {
                      'spaces': 'current locate'},
     'polls': {'rooms': 'membership'},
     'notices': {'spaces': 'current'},
-    'social': {'spaces': 'message'},
+    'social': {'spaces': 'message message_context'},
     'pledges': {'income': 'check_surplus'},
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending mutate'},

@@ -38,6 +38,21 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def test_context_spans_live_and_stored_letters_but_not_retired_ones(self):
+        first = await self.write(self.a, 'send', member_id=self.peer, body='first')
+        ref = dict(room_id=first['room_id'])
+        note = await self.write(self.b, 'send', **ref, temporary=True, body='brief')
+        await self.write(self.a, 'send', 'end', **ref, body='last')
+        mid = dict(message_id=note['message_id'])
+        page = self.live(self.a, 'message-context', **mid)
+        self.assertEqual([m['body'] for m in page['items']], ['first', 'brief', 'last'])
+        self.assertEqual(page['items'][1]['retention'], 'temporary')
+        await self.write(self.b, 'withdraw-message', **mid)
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.a, 'message-context', **mid)
+        page = self.live(self.a, 'message-context', message_id=first['message_id'])
+        self.assertEqual([m['body'] for m in page['items']], ['first', 'last'])
+
     async def test_temporary_question_never_enters_the_persistent_store(self):
         from .test_mentions import address
         from .test_questions import search
@@ -90,6 +105,8 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         letter, = self.live(self.b, 'messages', mailbox=True, unread_only=True)['items']
         self.assertEqual(event['message_id'], letter['message_id'])
         self.assertNotIn('room_id', letter)
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'message-context', message_id=letter['message_id'])
         self.assertEqual(letter['body'], data['body'])
         self.assertEqual(self.live(self.b, 'attention'), attention)
         chat = self.live(self.b, 'desk')['chat']

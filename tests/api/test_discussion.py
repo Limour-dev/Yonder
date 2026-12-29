@@ -42,6 +42,12 @@ class Discussion(GuildTest):
         self.assertEqual([m['message_id'] for m in page['items']], [mine, second])
         tail = self.read(self.b, 'space-messages', **self.scope, before=page['next_before'])
         self.assertEqual([m['message_id'] for m in tail['items']], [first])
+        window = self.read(self.b, 'message-context', message_id=second)
+        self.assertEqual(window['space_id'], self.scope['space_id'])
+        self.assertNotIn('room_id', window)
+        self.assertFalse(window['has_earlier'])
+        self.assertEqual([m['message_id'] for m in window['items']], [first, second, mine])
+        self.assertFalse(any('seq' in m for m in window['items']))
 
     def test_rejoining_retires_even_an_empty_subscription_and_my_own_old_letters(self):
         self.invite(self.b, 1)
@@ -63,6 +69,7 @@ class Discussion(GuildTest):
             self.scope, kind='space', joined_version=4, after=mid)]), '')
         self.reject('not_found', self.b, 'space-messages', dict(self.scope, before=cursor), '')
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
+        self.reject('not_found', self.b, 'message-context', dict(message_id=mid), '')
         self.reject('invalid_reference', self.b, 'send-space', dict(self.scope, version=4,
                                                                   body=address('M', old, 'message_id')), 'cite')
         now = self.send(self.b, 4, 'now')

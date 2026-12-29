@@ -27,6 +27,10 @@ def commands(parsers):
 
 
 def locate(action, data, *, structured=False):
+    if action == 'message-context':
+        # A passage points into a letter; the letter is what has neighbors.
+        data['message_id'], _ = text_refs.parse_location(data['message_id'])
+        return
     if action not in ('article', 'draft', 'message', 'space-message'):
         return
     field = 'message_id' if action == 'space-message' else action + '_id'

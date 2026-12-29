@@ -913,6 +913,14 @@ class MessageId(Empty):
     message_id: Identifier
 
 
+Direction = Literal['around', 'earlier', 'later']
+
+
+class MessageContext(MessageId):
+    """Around includes the original; earlier and later start strictly beyond it."""
+    direction: NotRequired[Direction]
+
+
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
     paragraph: NotRequired[Version]

@@ -98,6 +98,8 @@ def nearby(reader, address, suffix):
 
     if suffix:
         path('整件', focus.whole)
+    if kind == 'M':
+        path('当时的交谈（自寄信除外）', f'yonder {focus.whole} --context')
     if kind == 'Q':
         return describe_question(reader, address, result)
     if kind == 'K':

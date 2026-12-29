@@ -96,6 +96,10 @@ class Operations(GuildTest):
         matching = self.read(self.c, 'messages', replies_to=first['message_id'], headers_only=True)['items']
         self.assertEqual([item['message_id'] for item in matching], [second['message_id']])
         self.assertNotIn('body', matching[0])
+        window = self.read(self.c, 'message-context', message_id=first['message_id'])
+        self.assertEqual([m['message_id'] for m in window['items']], [first['message_id'], second['message_id']])
+        public = self.call(self.a, 'send', dict(public=True, body='members only'))
+        self.reject('forbidden', self.c, 'message-context', dict(message_id=public['message_id']), '')
         self.assertEqual(self.call(self.c, 'join', self.invitation())['member_id'], visitor)
         self.assertEqual(self.call(self.b, 'send', dict(member_id=visitor, body='yes'))['room_id'], first['room_id'])
         self.assertEqual(self.read(self.c, 'message', message_id=first['message_id'])['body'], 'hello')

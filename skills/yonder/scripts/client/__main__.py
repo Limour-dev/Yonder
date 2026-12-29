@@ -66,7 +66,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'messages',
+    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
                  'ask', 'show', 'name', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
                  'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):

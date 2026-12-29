@@ -26,6 +26,8 @@ def query(call):
         return correspondence.directory(call.db, call.actor, call.data, call.page)
     if call.action == 'message':
         return read_message(call)
+    if call.action == 'message-context':
+        return message_context(call)
     if call.data.get('mailbox') or call.data.get('member_id') == call.actor:
         return post.page(call)
     if call.data.get('unread_only'):
@@ -59,10 +61,32 @@ def read_message(call):
         if item := spaces.message(db, actor, data):
             return item
         room_id = message_room(db, actor, mid)
-    if room_id != PUBLIC_ROOM:
-        membership(db, actor, room_id)
+    place = conversation(db, actor, room_id)
     item = find_message(db, room_id, mid, call.now, where=where, args=args, details=True)
-    return scope | {'room_id': room_id, 'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
+    return scope | place | {'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
+
+
+def conversation(db, actor, room_id):
+    kind = 'public' if room_id == PUBLIC_ROOM else membership(db, actor, room_id)['kind']
+    return dict(room_id=room_id, room_kind=kind)
+
+
+def message_context(call):
+    """Only a readable original can anchor a window. Never pivot on a retired envelope."""
+    db, actor, mid = call.db, call.actor, call.data['message_id']
+    direction = call.data.get('direction', 'around')
+    if window := spaces.message_context(db, actor, mid, direction):
+        return window
+    room_id = message_room(db, actor, mid)
+    place = conversation(db, actor, room_id)
+    anchor = find_message(db, room_id, mid, call.now)
+
+    def adjacent(earlier, limit):
+        seek = ' AND m.seq<? ORDER BY m.seq DESC' if earlier else ' AND m.seq>? ORDER BY m.seq'
+        rows = db.execute(MESSAGES + seek + ' LIMIT ?', (call.now, room_id, anchor['seq'], limit))
+        return [message(db, row) for row in rows]
+
+    return place | originals.message_window(db, anchor, direction, adjacent)
 
 
 def replies(call, target):

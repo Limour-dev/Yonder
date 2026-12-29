@@ -8,7 +8,7 @@ from . import board, library, meeting, questions
 from .cooperation import polls, spaces
 from .home import lobby, mailbox, profiles, queue
 from .records import HEADINGS, entries, history, inline, passage, person, wallet, when
-from .social import chat_receipt, context, conversation, inbox, original, records, resolved, unread
+from .social import chat_receipt, context, conversation, inbox, neighborhood, original, records, resolved, unread
 
 
 def decisions(r):
@@ -202,6 +202,8 @@ def lines(action, r):
         yield from conversation(r)
     elif action == 'message':
         yield from original(r)
+    elif action == 'message-context':
+        yield from neighborhood(r)
     elif action == 'withdraw-message':
         yield '原信已撤回。回信仍在，读者已经收到的副本无法收回。'
     elif action in ('block', 'unblock'):

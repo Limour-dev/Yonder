@@ -36,7 +36,7 @@ def records(items):
             yield '  提议方评价 ' + quote(item['review'])
 
 
-def messages(items, label='留言', *, headers_only=False):
+def messages(items, label='留言', *, headers_only=False, focus=None):
     # A signature is itself the link to a person.
     day = None
     seen = set()
@@ -52,7 +52,7 @@ def messages(items, label='留言', *, headers_only=False):
         if 'message_id' in item:
             line += f'　{label} {message_ref(item)}'
         seen.add(sender)
-        yield '  ' + line
+        yield ('→ ' if focus and item.get('message_id') == focus else '  ') + line
         yield from annotations(item)
         if headers_only:
             continue
@@ -105,8 +105,23 @@ def surroundings(item):
         return f'空间 {code} · 本次加入以来的讨论', f'同一空间 list messages {code}'
     if code == 'public':
         return PUBLIC, f"这里是公屏 · send {item['guild_id']} --public 向全公会发言"
-    # Without the roster we don't know if this is a private exchange or a group.
-    return f'会话 {code}', f'回到交谈 yonder {code}　写给会话全体 send {code}'
+    kind = {'dm': '私信', 'group': '群聊'}.get(item.get('room_kind'), '会话')
+    return f'{kind} {code}', f'回到交谈 yonder {code}　写给会话全体 send {code}'
+
+
+def neighborhood(page):
+    place, _ = surroundings(page)
+    mid, items = page['message_id'], page['items']
+    where = {'around': '前后', 'earlier': '之前', 'later': '之后'}[page['direction']]
+    yield f"公会 {page['guild_id']} · {place} · {mid} {where} · 从早到晚，不标读"
+    if not items:
+        yield f'  暂无更多可见的交谈。回到原信 yonder {mid}'
+        return
+    if page['has_earlier']:
+        yield f"再往前　yonder {items[0]['message_id']} --context earlier"
+    yield from messages(items, focus=mid)
+    if page['has_later']:
+        yield f"往下读　yonder {items[-1]['message_id']} --context later"
 
 
 def original(item):
@@ -122,6 +137,7 @@ def original(item):
         yield f"看署名者的简卡 yonder {item['sender']}　翻旧信 list messages {item['sender']}"
     if after:
         yield f"查后续来信目录 list messages --after-incoming {item['message_id']}"
+    yield f"当时的交谈 yonder {item['message_id']} --context"
     yield back
     yield f'同处发言时正文可提及 {message_ref(item)}'
 

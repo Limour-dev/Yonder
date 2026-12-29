@@ -423,6 +423,21 @@ def fill(db, items, *, ref='message_id', field='body', preview=False, space=Fals
             detail(db, item, ref=ref, field=field, space=space, position=item[cursor] if cursor else None)
 
 
+def message_window(db, anchor, direction, adjacent):
+    """Each source supplies visible neighbors nearest first. Only open the displayed excerpts."""
+    radius = 3
+    limit = radius if direction == 'around' else 2 * radius
+    before = adjacent(True, limit + 1) if direction != 'later' else []
+    after = adjacent(False, limit + 1) if direction != 'earlier' else []
+    middle = [anchor] if direction == 'around' else []
+    items = before[:limit][::-1] + middle + after[:limit]
+    fill(db, items, preview=True)
+    # On a one-sided page the original itself lies beyond the opposite edge.
+    return dict(message_id=anchor['message_id'], direction=direction, items=items,
+                has_earlier=len(before) > limit or direction == 'later',
+                has_later=len(after) > limit or direction == 'earlier')
+
+
 def message_detail(db, item, data, *, space=False):
     # Only scan the one authorized original, and only on a located read.
     if not (number := data.get('paragraph')):

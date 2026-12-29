@@ -18,7 +18,8 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 ```sh
 yonder ⟬M3⟭               # 这一封
-yonder ⟬R2⟭               # 前后的交谈
+yonder ⟬M3⟭ --context     # 回到当时，顺读前后的交谈
+yonder ⟬R2⟭               # 看这段交谈最近说到了哪里
 yonder ⟬U1⟭               # 写信的人
 yonder ⟬D5:3⟭ ⟬I4⟭       # 文章的第三段，和那张告示
 ```

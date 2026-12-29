@@ -708,6 +708,27 @@ class Business(SkillCase):
         self.assertNotIn('山', self.view(room, '--unread'))
         self.assertEqual(reply['body'], issue)
 
+    def test_follow_an_old_letter_not_the_latest_conversation(self):
+        sent = [self.cli('B', '--brief', 'dm', self.a, body=f'line {i}'.encode()) for i in range(9)]
+        mid = sent[4]['message_id']
+        self.assertIn('私信 ' + sent[4]['room_id'], self.view(mid))
+        self.assertIn(f'yonder {mid} --context', self.view(mid, '?'))
+        window = self.view(mid, '--context')
+        self.assertRegex(window, rf'→ .*{mid}')
+        self.assertEqual(re.findall('line [0-9]', window), [f'line {i}' for i in range(1, 8)])
+        for direction, edge, text in [('earlier', 1, 'line 0'), ('later', 7, 'line 8')]:
+            code = sent[edge]['message_id']
+            self.assertIn(f'yonder {code} --context {direction}', window)
+            page = json.loads(self.view(code, '--context', direction, '--format', 'json'))
+            self.assertEqual((page['id'], page['room']), (code, sent[edge]['room_id']))
+            self.assertEqual([row['body'] for row in page['items']], [text])
+        self.assertEqual(self.cli('A', 'inbox')['total_unread'], 9)
+        public = self.cli('B', '--brief', 'chat', body=b'x' * 500)['message_id']
+        scene = self.view(public, '--context')
+        self.assertIn('公屏', scene)
+        self.assertIn(f'全文 yonder {public}', scene)
+        self.assertNotIn('line ', scene)
+
     def test_json_respects_reading_scope_and_continuation(self):
         first = self.cli('B', '--brief', 'dm', self.a, body=b'earlier')
         body = b'# Part\n- first\n# More\n- second\n' + b'.' * 800
@@ -835,10 +856,14 @@ class Business(SkillCase):
         mid = self.cli('B', '--brief', 'send', room, body=b'group question')['message_id']
         original = self.view(mid)
         self.assertNotIn('私信', original)
+        self.assertIn(f'群聊 {room}', original)
         self.assertIn(f'yonder {room}', original)
         self.assertIn('群聊 「Study」', self.view(room))
         self.assertIn(f'send {room}', self.view(room, '--unread'))
         receipt = self.view('send', room, body=b'group reply')
+        window = self.view(mid[:-1] + ':1⟭', '--context')
+        self.assertIn(f'群聊 {room}', window)
+        self.assertIn('group reply', window)
         self.assertIn(f'wait {room}', receipt)
         self.assertNotIn('say ', receipt)
 
@@ -1104,6 +1129,10 @@ class Business(SkillCase):
         self.assertNotRegex(opened, '回到交谈|--public')
         self.assertIn('two', self.view('read', first['message_id'], '--items', '2'))
         self.cli('B', 'send-space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
+        around = self.view(first['message_id'], '--context')
+        self.assertIn(f'空间 {space}', around)
+        self.assertIn(f"see {first['message_id'][:-1]}:I2⟭", around)
+        self.assertNotRegex(around, '回到交谈|--public')
         page = self.view('list', 'messages', space, '--limit', '1')
         self.assertNotIn('- two', page)
         ref = re.search(r'⟬M\d+:I2⟭', page)[0]

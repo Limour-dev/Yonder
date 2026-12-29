@@ -298,10 +298,23 @@ class Message(MessageIdentity, total=False):
 
 class MessageResult(Read, Message, total=False):
     public: bool
+    room_kind: Literal['dm', 'group', 'public']
     body: Required[Text]
     annotation: str
     after_message_id: ID
     space_id: ID
+
+
+class MessageContext(Read):
+    """Chronological excerpts. Continue earlier from the first item or later from the last."""
+    message_id: ID
+    direction: contract.Direction
+    room_id: NotRequired[ID]
+    room_kind: NotRequired[Literal['dm', 'group', 'public']]
+    space_id: NotRequired[ID]
+    items: list[Message]
+    has_earlier: bool
+    has_later: bool
 
 
 class RoomMember(Projection):

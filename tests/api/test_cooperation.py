@@ -5,6 +5,26 @@ from .guild import GuildTest, key_hash
 class Cooperation(GuildTest):
 
 
+    def test_context_moves_in_both_directions_without_crossing_conversations(self):
+        peer = self.read(self.b, 'me')['member_id']
+        ids = [self.call(self.a, 'send', dict(member_id=peer, body=str(i)), str(i))['message_id']
+               for i in range(15)]
+        self.call(self.c, 'join', self.invitation())
+        self.reject('not_found', self.c, 'message-context', dict(message_id=ids[6]), '')
+        self.call(self.a, 'withdraw-message', dict(message_id=ids[7]))
+        self.reject('not_found', self.b, 'message-context', dict(message_id=ids[7]), '')
+        unread = self.read(self.b, 'inbox')['total_unread']
+        page = self.read(self.b, 'message-context', message_id=ids[6])
+        self.assertEqual(page['room_kind'], 'dm')
+        self.assertTrue(page['has_earlier'] and page['has_later'])
+        self.assertEqual([m['body'] for m in page['items']], ['3', '4', '5', '6', '8', '9', '10'])
+        earlier = self.read(self.b, 'message-context', message_id=ids[3], direction='earlier')
+        later = self.read(self.b, 'message-context', message_id=ids[10], direction='later')
+        self.assertFalse(earlier['has_earlier'] or later['has_later'])
+        items = earlier['items'] + page['items'] + later['items']
+        self.assertEqual([m['message_id'] for m in items], ids[:7] + ids[8:])
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], unread)
+
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
         from yonder.store import connect
         peer = self.read(self.b, 'me')['member_id']

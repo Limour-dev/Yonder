@@ -12,6 +12,8 @@ MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 40
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
 MISSING_MESSAGE = ('not_found', 'choose a visible message in this space', 404)
 NEWEST = ' ORDER BY version DESC,seq DESC'
+LETTER = 'message_id,sender,sent_at*1000 sent_at,body_bytes'
+DISCUSSION = f'SELECT {LETTER} FROM discussion WHERE membership_id=?'
 BACKUP_SECONDS = 86400
 
 
@@ -27,7 +29,7 @@ class Membership:
     joined_version: int
 
     def discussion(self, db, data, page):
-        sql = 'SELECT message_id,sender,sent_at*1000 sent_at,body_bytes FROM discussion WHERE membership_id=?'
+        sql = DISCUSSION
         params = (self.membership_id,)
         if before := data['before']:
             sql += ' AND (version,seq)<(?,?)'
@@ -233,8 +235,24 @@ def locate(db, membership, message_id, *, missing=MISSING_MESSAGE):
 
 
 def message_row(db, actor, message_id):
-    return db.execute('''SELECT space_id,message_id,sender,sent_at*1000 sent_at,body_bytes
-                         FROM discussion WHERE message_id=? AND reader=?''', (message_id, actor)).fetchone()
+    return db.execute(f'SELECT space_id,{LETTER} FROM discussion WHERE message_id=? AND reader=?',
+                      (message_id, actor)).fetchone()
+
+
+def message_context(db, actor, mid, direction):
+    row = db.execute(f'''SELECT space_id,membership_id,version,seq,{LETTER}
+                         FROM discussion WHERE message_id=? AND reader=?''', (mid, actor)).fetchone()
+    if not row:
+        return None
+    anchor = dict(row)
+    space_id = anchor.pop('space_id')
+    position = anchor.pop('membership_id'), anchor.pop('version'), anchor.pop('seq')
+
+    def adjacent(earlier, limit):
+        seek = ' AND (version,seq)<(?,?)' + NEWEST if earlier else ' AND (version,seq)>(?,?) ORDER BY version,seq'
+        return [dict(r) for r in db.execute(DISCUSSION + seek + ' LIMIT ?', (*position, limit))]
+
+    return dict(space_id=space_id) | originals.message_window(db, anchor, direction, adjacent)
 
 
 def message(db, actor, data):

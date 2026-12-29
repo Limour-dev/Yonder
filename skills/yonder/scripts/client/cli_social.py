@@ -122,6 +122,10 @@ def conversations(commands, *, skill=False):
     source = message.add_mutually_exclusive_group()
     object_arg(source, 'room_id', skill=skill, role='--room', help='require this conversation')
     incoming(source)
+    context = commands.add_parser('message-context', allow_abbrev=False, help='read the conversation around an original')
+    context.add_argument('message_id')
+    if not skill:
+        context.add_argument('--direction', choices=('around', 'earlier', 'later'), default='around')
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
     if skill:
         unread.add_argument('--ack', dest='peek', action='store_false')

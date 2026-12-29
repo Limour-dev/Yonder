@@ -39,13 +39,13 @@ def place(item):
         return 'sealed', True
     if space := item.get('space_id'):
         return 'space', space
-    return 'room', 'public' if item.get('public') else item['room_id']
+    return 'room', 'public' if item.get('public') or item.get('room_kind') == 'public' else item['room_id']
 
 
 def original(item):
     # The desk already selected the lines, headings or items. Keep the native
     # identity roles until the address book has distinguished M, R and S.
-    return letter(item) | fields(item, 'room_id space_id public sealed outline selection ' + PASSAGE)
+    return letter(item) | fields(item, 'room_id room_kind space_id public sealed outline selection ' + PASSAGE)
 
 
 def room(record):

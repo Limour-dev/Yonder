@@ -51,6 +51,8 @@ class Encounter:
         status, result = reply
         action, data, view = self.action, self.data, self.output.view
         if status != 200:
+            if action == 'message-context' and result.get('error') == 'not_found':
+                return status, result | {'hint': '找不到这封信所在的交谈。请核对原信是否仍可读；自寄信没有交谈。'}
             if action == 'mentions':
                 if result.get('error') == 'scope_required':
                     return status, result | {'hint': '目标没有共同的默认范围。请用 --in 指定一个公会、空间、会话或整篇文献。'}
@@ -79,7 +81,7 @@ class Encounter:
 
 VISITS = {
     'lobby': 'guild_id', 'article': 'article_id', 'draft': 'draft_id', 'issue': 'issue_id',
-    'promise': 'promise_id', 'space': 'space_id', 'messages': 'room_id', 'message': 'room_id',
+    'promise': 'promise_id', 'space': 'space_id', 'messages': 'room_id', 'message': 'room_id', 'message-context': 'room_id',
     'dm': 'room_id', 'send': 'room_id', 'send-space': 'space_id', 'space-messages': 'space_id',
     'space-message': 'space_id', 'publish-article': 'article_id', 'post-issue': 'issue_id',
     'edit-issue': 'issue_id', 'write-draft': 'draft_id', 'make-promise': 'promise_id',
@@ -90,6 +92,8 @@ VISITS = {
 def visit(route, member, send, action, data, result):
     """Only a successful, user-facing activity marks a place. Never replay the original action."""
     field = VISITS.get(action)
+    if action == 'message-context' and result.get('space_id'):
+        field = 'space_id'
     if not route or not field or not valid_id(ref := result.get(field) or data.get(field)):
         return
     try:

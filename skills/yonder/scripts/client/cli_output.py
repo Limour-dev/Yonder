@@ -121,8 +121,9 @@ def structured(action, status, result):
             out['marked_read'] = True
     elif action == 'wait':
         out = waiting(result)
-    elif action == 'message':
-        out = fields(result, mail.OPENED)
+    elif action in ('message', 'message-context'):
+        content = mail.OPENED if action == 'message' else 'message_id direction items has_earlier has_later'
+        out = fields(result, content + ' room_kind')
         out['id'] = out.pop('message_id')
         place, value = mail.place(result)
         out[place] = value
@@ -203,7 +204,7 @@ def summary(action, result, *, business=False):
         result = mail.original(result) | fields(result, 'guild_id nearby ref')
     elif action == 'unread':
         result = mail.unread(result) | fields(result, 'guild_id nearby can_continue')
-    elif action in ('messages', 'space-messages') and question_view(result) in (None, 'page'):
+    elif action in ('messages', 'space-messages', 'message-context') and question_view(result) in (None, 'page'):
         result = mail.history(result)
     else:
         result = result.copy()

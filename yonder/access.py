@@ -73,7 +73,7 @@ def visitor(call):
     if action == 'presence' and 'hidden' in data:
         return  # A contact can hide their own return address, not browse the guild.
     if action not in {'join', 'meet', 'decline-invite', 'me', 'attention', 'mail-window', 'send',
-                      'messages', 'message', 'profile', 'pending-mail', 'inbox', 'unread', 'read-chat',
+                      'messages', 'message', 'message-context', 'profile', 'pending-mail', 'inbox', 'unread', 'read-chat',
                       'withdraw-message', 'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
                       'rotate', 'set-dm-retention', 'resolve-chat'} or data.get('with_account'):
         raise Problem(*FORBIDDEN)
@@ -82,7 +82,7 @@ def visitor(call):
         raise Problem(*FORBIDDEN)
     if action == 'messages' and not (data.keys() & {'room_id', 'member_id', 'after_message_id', 'replies_to'} or data.get('mailbox')):
         raise Problem(*FORBIDDEN)
-    if action == 'message' and not call.db.execute('''SELECT 1 FROM messages m JOIN participants p USING(room_id)
+    if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM messages m JOIN participants p USING(room_id)
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
     if action == 'send' and data.keys() & {'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures'}:

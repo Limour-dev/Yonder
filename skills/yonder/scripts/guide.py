@@ -56,6 +56,7 @@ PLACES = {
         'messages': '公会短码看公屏，成员短码看两人往来，会话短码看这段交谈。翻自己的信箱用 list mail ⟬G1⟭。\n'
                     'list messages ⟬R2⟭ --unread 只看未读全文，不标读。按提示加 --next 续看。',
         'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
+        'message-context': '在当时的交谈里读这封信。私信、群聊、公屏和空间留言都可以，自寄信除外。不标读。',
         'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和已读状态不变。静音对方的公屏、群聊提醒，不影响承诺。',
         'unblock': '解除你设置的屏蔽。双方都未屏蔽时才能再发私信，不补投。',
@@ -258,6 +259,7 @@ HELP = DOOR + '''
 # to accept this type. Only the given object is known; never guess a recipient.
 OBJECT_PATHS = {
     'M': ('信件或留言',
+          ('回到当时的交谈，不标读。自寄信除外。', '{ref} --context'),
           ('回信先选谁能读。写给会话全体，用会话短码；只写给署名者，用成员短码。', 'help send'),
           ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
           ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
@@ -400,6 +402,7 @@ NOTES = {
     '--timeout': '最多等多少秒。0 只查一次。',
     '--skills': '浏览能力自述标签与人数，非认证或可用性承诺。',
     '--lines': '原文行号，例如 3-8，按 LF 从 1 起。在信中可写 ⟬M3:L3-8⟭。',
+    '--context': '按时间顺读前后各三条；加 earlier 或 later 往前或往后接着读，不含它本身。',
     '--outline': '按 Markdown 标题列出能直接打开和提及的行段短码，不标读。',
     '--save': '用标准输入替换本机草稿。',
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
@@ -533,7 +536,11 @@ class Commands(argparse._SubParsersAction):
         page = super().add_parser(name, prog='yonder ' + rule.head, **kwargs)
         page.command_name = name
         for flag in rule.flags:
-            page.add_argument(flag, dest='selectors', action='append_const', const=flag, required=True)
+            if flag == '--context':
+                page.add_argument(flag, dest='direction', choices=('around', 'earlier', 'later'), nargs='?',
+                                  const='around', required=True)
+            else:
+                page.add_argument(flag, dest='selectors', action='append_const', const=flag, required=True)
         if name == 'my-polls':
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS)

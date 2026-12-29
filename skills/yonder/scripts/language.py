@@ -40,6 +40,7 @@ FORMS = {
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBC'},
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
+    'message-context': Form('read', 'M', ('--context',)),
     'send-space': Form('send', 'S'),
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
