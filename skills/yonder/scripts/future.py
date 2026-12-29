@@ -41,10 +41,10 @@ def snapshot(reader, address):
     if not roles:
         raise WrongOrigin
     rows = []
-    for item in page.result['items']:
+    for answer in page.rows():
         row = {}
         for role in roles:
-            value = page.value(item, role)
+            value = answer.values[role]
             if value is None:
                 raise WrongOrigin
             row[role] = text_refs.local(value) if isinstance(value, str) else str(value)

@@ -65,6 +65,22 @@ class Business(SkillCase):
             self.view(hall['发表'], '不存在=' + doc, '?', failed=True)
         self.assertEqual(read(author, '--limit', '1')['question_id'], author)
         published = hall['发表']
+        self.view('name', published, '作者=By')
+        self.view('name', author, '作者=Writer', '文献=Paper')
+        role = author[:-1] + ':Writer⟭'
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            about = read(role, mode=('?',))
+            self.assertEqual(about['subject'], role)
+            self.assertIn(role, about['answer_roles'])
+            self.assertEqual(paths(role)['逐份核对依据'], f'yonder {author} --evidence')
+        records, proof = read(author), read(author, '--evidence')
+        self.assertEqual(records['relation']['roles'][0]['name'], 'By')
+        self.assertEqual(records['answer_roles'], proof['answer_roles'])
+        self.assertEqual(records['items'][0]['bindings'], proof['items'][0]['bindings'])
+        self.assertEqual(proof['filters']['bindings'], [dict(name='Paper', value=doc)])
+        self.assertEqual(read(role)['items'][0]['value'], proof['items'][0]['bindings'][0]['value'])
+        self.assertIn('Writer=', self.view(author))
+        self.assertIn('依据关系　' + published, self.view(author, '--evidence'))
         self.assertIn(doc, self.view(published, '作者=' + published[:-1] + ':作者⟭'))
 
     def test_follow_a_form_without_acting_for_its_recipient(self):
@@ -362,6 +378,8 @@ class Business(SkillCase):
         target, = ask(found['answer_roles'][1])['items']
         self.assertEqual(target['value'], peer)
         self.assertEqual(target['source'], row['source'])
+        self.assertEqual(target['witnesses'], row['witnesses'])
+        self.assertNotIn('--evidence', self.view(found['answer_roles'][1], '?'))
         self.assertIn('private_question', self.view('send', guild, '--public', body=found['question_id'].encode(), failed=True))
 
     def test_quoted_codes_are_text_even_inside_questions(self):

@@ -171,15 +171,18 @@ class LocalView:
 
 
 def name_roles(book, page):
-    """Columns belong to the question, unprojected facts to their relation.
-    A nested reference is never allowed to choose another table's vocabulary.
-    """
+    """A K names its definition. A Q names its answers, including their conditions."""
+    def rename(fields, names):
+        for field in fields:
+            field['name'] = names.get(field['name'], field['name'])
+
     relation = page.get('relation', page)
-    source = page.get('question_id') if page.get('columns') else relation.get('relation_id')
-    if not isinstance(source, Address) or not (names := book.names(source)):
+    if isinstance(source := relation.get('relation_id'), Address):
+        rename(relation.get('roles', ()), book.names(source))
+    if not isinstance(question := page.get('question_id'), Address) or not (names := book.names(question)):
         return
-    for field in page.get('columns', relation.get('roles', ())):
-        field['name'] = names.get(field['name'], field['name'])
+    rename(page.get('columns', ()), names)
+    rename(page.get('conditions', ()), names)
+    rename(page.get('filters', {}).get('bindings', ()), names)
     for row in page.get('items', ()):
-        for pair in row.get('bindings', ()):
-            pair['name'] = names.get(pair['name'], pair['name'])
+        rename(row.get('bindings', ()), names)

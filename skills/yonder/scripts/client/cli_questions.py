@@ -126,6 +126,8 @@ class QuestionReader:
         if result['question_id'] != key:
             return self.show(data | dict(question_id=result['question_id']))
         result.update(expression=action, filters=args, evidence=evidence)
+        if evidence:
+            answers.AnswerPage(self.origin, action, args, result).label(key)
         return 200, result
 
     def fetch(self, action, data):
@@ -188,6 +190,10 @@ class Reading:
 
     def can_project_remotely(self):
         return not local_only(self.action, self.filters) and question_exchange.public_sources(self.sources)
+
+    def offers_evidence(self):
+        # Private intersections have local witnesses, not a guild proof to request.
+        return self.action in ('ask', 'find') and (self.remote or question_exchange.public_sources(self.sources))
 
     def relational(self, options):
         query = dict(question_id=self.key, **options)

@@ -29,6 +29,37 @@ FIELDS = {
 }
 
 
+def domain_roles(action, filters):
+    # A list of skill tags does not contain residents, even on an empty page.
+    return [] if filters.get('tags_only') else list(FIELDS.get(action, {}))
+
+
+def role_refs(address, roles):
+    return [address.frame(':' + name) for name in roles]
+
+
+@dataclass(frozen=True)
+class Answer:
+    """Roles that occurred together, and one path back to the originals."""
+    values: dict
+    source: str
+    witnesses: tuple = ()
+
+    @property
+    def path(self):
+        return tuple(dict.fromkeys((self.source, *self.witnesses)))
+
+    def record(self, role=''):
+        row = dict(source=self.source)
+        if role:
+            row['value'] = self.values[role]
+        else:
+            row['bindings'] = [dict(name=k, value=v) for k, v in self.values.items()]
+        if others := self.path[1:]:
+            row['witnesses'] = list(others)
+        return row
+
+
 @dataclass
 class AnswerPage:
     """The same roles serve a projection, a private join and a future observation."""
@@ -39,18 +70,17 @@ class AnswerPage:
 
     @property
     def roles(self):
-        if self.action == 'ask':
+        if 'roles' in self.result:  # A projected reply still names the whole question.
             return self.result['roles']
+        if 'columns' in self.result:
+            return [col['name'] for col in self.result['columns']]
         if self.action == 'find':
             return [r['name'] for r in self.result['relation']['roles']]
-        if self.filters.get('tags_only'):
-            return []
-        return list(TABLES.get(self.action) or FIELDS.get(self.action, {}))
+        if self.action in TABLES:
+            return list(TABLES[self.action])
+        return domain_roles(self.action, self.filters)
 
-    def value(self, item, role):
-        if self.action in ('find', 'ask', *TABLES):
-            return next(p['value'] for p in item['bindings'] if p['name'] == role)
-        field = FIELDS[self.action][role]
+    def field(self, item, field):
         if field == 'source':
             return item[field]
         if field == 'original':
@@ -58,15 +88,20 @@ class AnswerPage:
         address = address_in(self.origin, item, field)
         return address.frame() if address else None
 
-    def path(self, item):
-        source = item.get('source') or self.value(item, next(iter(FIELDS[self.action])))
-        return tuple(dict.fromkeys([source, *item.get('witnesses', ())]))
+    def rows(self):
+        for item in self.result['items']:
+            if self.action in ('find', 'ask', *TABLES):
+                values = {p['name']: p['value'] for p in item['bindings']}
+                source = item['source']
+            else:
+                values = {name: self.field(item, field) for name, field in FIELDS[self.action].items()}
+                source = item.get('source') or next(iter(values.values()))
+            yield Answer(values, source, tuple(item.get('witnesses', ())))
 
-    def label(self, key, role):
+    def label(self, key, role=''):
         action, data, result = self.action, self.filters, self.result
         address = Address(*self.origin, 'Q', int(key, 16))
-        names = result['roles'] if role and 'roles' in result else self.roles
-        result.update(question_id=key, answer_roles=[address.frame(':' + name) for name in names])
+        result.update(question_id=key, answer_roles=role_refs(address, self.roles))
         if action in ('find', 'ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
         elif action in ('search', 'people'):
@@ -145,10 +180,10 @@ def intersect(reader, data, deps):
                 answers = AnswerPage(reader.origin, action, query, page)
                 if any(role not in answers.roles for _, role in pairs):
                     raise InvalidRequest(*INVALID)
-                for item in page['items']:
-                    values = tuple(answers.value(item, role) for _, role in pairs)
+                for answer in answers.rows():
+                    values = tuple(answer.values[role] for _, role in pairs)
                     if all(values):
-                        insert(values, answers.path(item))
+                        insert(values, answer.path)
                 if not page.get('next_before'):
                     break
                 query['before'] = page['next_before']
@@ -194,19 +229,15 @@ def project(reader, action, data, role, skip):
             answers = AnswerPage(reader.origin, action, data, page)
             if role not in answers.roles:
                 raise InvalidRequest(*INVALID)
-            for item in page['items']:
-                value = answers.value(item, role)
+            for answer in answers.rows():
+                value = answer.values[role]
                 if not value or not seen.execute('INSERT OR IGNORE INTO projected VALUES (?)', (value,)).rowcount:
                     continue
                 if seen.total_changes <= skip:
                     continue
                 if len(items) == limit:
                     return 200, page | dict(items=items, next_before=skip + limit)
-                source, *path = answers.path(item)
-                answer = dict(value=value, source=source)
-                if path:
-                    answer['witnesses'] = path
-                items.append(answer)
+                items.append(answer.record(role))
             if not page.get('next_before'):
                 return 200, page | dict(items=items, next_before=None)
             query['before'] = page['next_before']

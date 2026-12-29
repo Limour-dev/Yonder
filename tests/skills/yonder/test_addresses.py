@@ -46,8 +46,10 @@ class Addresses(unittest.TestCase):
         self.assertNotIn('seq', shelf['items'][0])
         self.assertEqual(row['seq'], 9)
         self.assertEqual(raw['guild_id'], '0000000000000002')
-        value = answers.AnswerPage(paper[:2], 'search', {}, raw).value(row, '文献')
+        answer, = answers.AnswerPage(paper[:2], 'search', {}, raw).rows()
+        value = answer.values['文献']
         self.assertEqual(value, paper.frame())
+        self.assertEqual(answer.record('作者')['source'], paper.frame())
         body = value + ' ' + paper.frame(':3') + ' ' + other.frame()
         letter = refs.render('message', dict(body=body))
         whole, passage, distant = letter['body'].split()

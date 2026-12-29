@@ -1,0 +1,112 @@
+"""Follow a question from its wording to a role, an answer, or the originals behind it."""
+from .records import inline, when
+
+
+TITLES = {
+    'ask': '派生问题', 'find': '查找事实', 'choices': '命令与角色', 'effects': '可能建立', 'reviews': '等待我确认的交付',
+    'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
+    'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
+    'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
+}
+FILTER_NAMES = {
+    'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
+    'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
+    'parent_draft_id': '续写自', 'cited_draft_id': '引用了', 'draft_id': '追溯到手稿', 'relation_id': '依据关系',
+    'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
+}
+
+
+def bindings(pairs):
+    return '　'.join(f"{inline(p['name'])}={inline(p['value'])}" for p in pairs)
+
+
+def wording(question):
+    for name, value in question['filters'].items():
+        if name == 'relation_id' and question.get('paths'):
+            continue  # The definition already links to K.
+        if name == 'bindings':
+            if value:
+                yield '  ' + bindings(value)
+        elif name == 'sql':
+            yield '  ' + inline(value)
+        else:
+            if isinstance(value, list):
+                value = '、'.join(map(str, value))
+            elif isinstance(value, dict):
+                value = '、'.join(map(str, value.values()))
+            elif isinstance(value, bool):
+                value = '是' if value else '否'
+            elif name == 'scope' and value == 'guild':
+                value = '公会'
+            elif name == 'personal':
+                value = {'issued': '我签署的', 'review': '请我确认的', 'beneficiary': '由我受益的'}.get(value, value)
+            yield f'  {FILTER_NAMES.get(name, name)}　{inline(value)}'
+
+
+def answer(row, *, author=None):
+    source = row['source']
+    if 'value' in row:
+        value = row['value']
+        yield '  ' + inline(value) + ('　出处 ' + source if source != value else '')
+    else:
+        yield '  ' + bindings(row['bindings'])
+        credit = f" · {author} {row['author_id']} · {when(row['written_at'])}" if author else ''
+        yield '    出处 ' + source + credit
+    others = [ref for ref in dict.fromkeys(row.get('witnesses', ())) if ref != source]
+    if others:
+        yield '    依此找到　' + '　'.join(others)
+
+
+def page(view, result):
+    q = result['question_id']
+    roles = result.get('answer_roles', ())
+    if view == 'definition':
+        yield q + '　' + TITLES.get(result['expression'], '问题')
+        yield from wording(result)
+        if not result.get('evidence'):
+            if columns := result.get('columns'):
+                yield '可填写　' + '　'.join(f"{c['name']}:{c['kind']}" for c in columns)
+            return
+        yield '　'.join(['逐份依据', *roles])
+        more = q + ' --evidence'
+    else:
+        conditions = bindings(result.get('conditions', ()))
+        if view == 'projection':
+            more = result['projection']
+            yield '　'.join(filter(None, [more, conditions, '完整记录 ' + q]))
+        else:
+            more = q
+            yield '　'.join(filter(None, [q, conditions, *roles]))
+            if view == 'page':
+                return  # The bookshelf, mailbox, relation, etc. have their own views.
+    if view != 'projection' and result.get('columns'):
+        yield '　'.join(f"{c['name']}:{c['kind']}" for c in result['columns'])
+    for row in result['items']:
+        yield from answer(row)
+    if result.get('saved_only'):
+        yield '  已保存问题，尚未求值。'
+    elif not result['items']:
+        yield '  暂未找到符合条件的记录。'
+    if result.get('next_before'):
+        yield f'翻页　yonder {more} --next'
+
+
+def relations(action, result):
+    if action == 'relations' and 'focus' in result:
+        yield f"{result['focus']} · 查找范围 {result['scope']}"
+    for info in result['items'] if action == 'relations' else [result.get('relation', result)]:
+        who = '公会记录' if not info.get('creator_id') else '定义者 ' + info['creator_id']
+        roles = '，'.join(f"{v['name']}:{v['kind']}" for v in info['roles'])
+        yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
+        for role in info.get('occupied', ()):
+            scope = '' if result['scope'].startswith('⟬F') else ' --in ' + result['scope']
+            yield f"  作为{role}　yonder {info['relation_id']} {role}={result['focus']}{scope}"
+    if action == 'relation':
+        yield f"查找：yonder {result['relation_id']} {result['roles'][0]['name']}=短码　任意角色均可留空。"
+    if action == 'find':
+        yield f"范围 {result['scope']}"
+        author = '声明者' if result['relation']['creator_id'] else '作者'
+        for row in result['items']:
+            yield from answer(row, author=author)
+    if not result.get('items', [result]):
+        yield '  未找到可见的记录。'

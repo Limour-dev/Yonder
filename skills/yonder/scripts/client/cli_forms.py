@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 from . import brief, cli_questions, cli_refs, question, text_refs
 from .addresses import Address, AddressBook, address_in
+from .answers import Answer
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 
@@ -359,11 +360,10 @@ def choices(reader, action, args, role, skip, limit):
         if any(values[k] != v for k, v in filters.items()):
             continue
         if role:
-            if values[role] not in seen:
-                seen.add(values[role])
-                items.append(dict(value=values[role], source=source))
-        else:
-            items.append(dict(bindings=[dict(name=k, value=v) for k, v in values.items()], source=source))
+            if values[role] in seen:
+                continue
+            seen.add(values[role])
+        items.append(Answer(values, source).record(role))
         if len(items) > skip + limit:
             break
     result = dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items[skip:skip+limit],

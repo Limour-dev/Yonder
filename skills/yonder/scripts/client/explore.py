@@ -38,7 +38,7 @@ def describe_question(reader, address, result):
     action, args = reading.action, reading.filters
     canonical = reader.notes.canonical(key)
     result['question_id'] = intern(Address(*reader.origin, 'Q', int(canonical, 16)))
-    result.update(expression=action, filters=brief.References(reader.origin).shorten(args, 'show'))
+    result['expression'] = action
     fields = question.TABLES.get(action, {})
     if action == 'find':
         source = Address(*reader.origin, 'K', int(args['relation_id'], 16))
@@ -46,11 +46,14 @@ def describe_question(reader, address, result):
         result['paths'].append(dict(title='依据关系', ref=intern(source)))
     elif cached := reader.notes.stored('columns:' + key):
         fields = {c['name']: c['kind'] for c in json.loads(cached[0])}
-    if fields:
-        aliases = AddressBook().names(address)
-        result['columns'] = [f'{aliases.get(n, n)}:{t}' for n, t in fields.items()]
-    else:
-        result['columns'] = list(answers.FIELDS.get(action, {}))
+    roles = list(fields) or answers.domain_roles(action, args)
+    definition = dict(question_id=key, filters=args, answer_roles=answers.role_refs(address, roles),
+                      columns=[dict(name=name, kind=kind) for name, kind in fields.items()])
+    local = brief.References(reader.origin).shorten(definition, 'show')
+    result.update(filters=local['filters'], answer_roles=local['answer_roles'])
+    result['columns'] = [f"{c['name']}:{c['kind']}" for c in local['columns']] or roles
+    if reading.offers_evidence():
+        result['paths'].append(dict(title='逐份核对依据', ref=f"yonder {local['question_id']} --evidence"))
     if action == 'promises' and args.get('include_spaces'):
         result['help'] = '可填 告示=告示短码，只找展示在那里的承诺。'
     return result
@@ -58,6 +61,9 @@ def describe_question(reader, address, result):
 
 def nearby(reader, address, suffix):
     focus = Focus(intern(address), suffix)
+    if suffix and address.kind in 'KQ':
+        name = AddressBook().names(address).get(suffix[1:], suffix[1:])
+        focus = Focus(focus.whole, ':' + name)
     kind, key = address.kind, address.object_id
     paths = []
     result = dict(subject=focus.ref, paths=paths)
