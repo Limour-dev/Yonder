@@ -344,7 +344,8 @@ def execute(data, output, roll, first_reply):
     if member:
         if required_origin:
             session.current_origin()
-        session.marks.revise(action, data)
+        if action == 'fill-clause':
+            session.marks.revise(action, data)
         if action == 'memory-keygen':
             if not required_origin:
                 raise brief.WrongOrigin

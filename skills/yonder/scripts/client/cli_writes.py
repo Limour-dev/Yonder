@@ -140,22 +140,23 @@ def submit(session, action, data, key, receipts, original=None):
     if original is not None:
         data = data | dict(body=original.body)
         source, size = original.source, original.size
+    condition = session.marks.condition(action, data)
     if key is not None:
-        # The caller owns this decision, including any guard on its audience.
-        if 'version' in data and data['version'] is None:
+        # An explicit retry must carry the original condition, not a new observation.
+        if condition is not None:
             raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
         return dispatch(session, action, data, key, source)
     try:
         with reservation(session) as db:
-            pending = Pending.reserve(db, session, action, data, upload_size=size)
+            pending = Pending.reserve(db, session, action, data, upload_size=size, condition=condition)
+            if condition:
+                data = data | condition.fields(pending.version)
     except OSError:
         return 1, CACHE_ERROR.copy()
     return send_pending(session, action, data, pending, receipts, source)
 
 
 def send_pending(session, action, data, pending, receipts, source=None):
-    if pending.version is not None:
-        data = data | dict(version=pending.version)
     try:
         status, result = dispatch(session, action, data, pending.token, source)
     except InvalidRequest as err:

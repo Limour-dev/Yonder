@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from skills.yonder.scripts.client import cli_writes, client_rpc, letters, memory_client
 from skills.yonder.scripts.client.brief import private_database
+from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.common import BLOCK
 from skills.yonder.scripts.client.addresses import Address, AddressBook, WrongOrigin, address_scope
 from skills.yonder.scripts.client.__main__ import prepare, run
@@ -28,6 +29,7 @@ class Outgoing(unittest.TestCase):
     def setUp(self):
         home = Path(self.enterContext(TemporaryDirectory()))
         self.session = SimpleNamespace(paths=SimpleNamespace(home=home), member=object(), scope=b'test', send=self.send)
+        self.session.marks = Marks(home, self.session.scope)
         self.sent = []
 
     def send(self, member, action, data, key, **options):
@@ -371,6 +373,72 @@ class Writes(SkillCase):
         self.assertNotEqual(latest['message_id'], first['message_id'])
         self.assertEqual(len(self.cli('B', 'unread', first['room_id'])['items']), 2)
 
+
+    def test_a_lost_edit_returns_to_its_edition_even_after_reading_the_result(self):
+        issue = self.cli('A', '--brief', 'post-issue', 'ice', body=b'frozen')['issue_id']
+        revision = re.search(r'⟬E\d+⟭', self.skill('A', issue))[0]
+        edit = ('edit', issue, 'water')
+        original = client_rpc.send
+        attempts = []
+
+        def disconnect(*args, **options):
+            status, result = original(*args, **options)
+            if args[-3] == 'edit-issue':
+                self.assertEqual(status, 200, result)
+                attempts.append((args[-2], args[-1], result['event_id']))
+                if len(attempts) < 3:
+                    raise TransportError('direct', ConnectionResetError())
+            return status, result
+
+        with patch.object(client_rpc, 'send', side_effect=disconnect):
+            def lost():
+                result = self.skill_command('--home', self.root / 'A', '--port', self.port, *edit, body=b'thaw')
+                self.assertNotEqual(result.returncode, 0)
+
+            lost()
+            self.assertIn('thaw', self.skill('A', issue))
+            lost()  # Neither a new reading nor an ambiguous one can replace the first.
+            self.skill('A', 'edit', issue, revision, 'water', body=b'thaw')
+        self.assertEqual(attempts, [attempts[0]] * 3)
+        # Receiving through the explicit edition also settles the implicit one.
+        again = self.skill_command('--home', self.root / 'A', '--port', self.port, *edit, body=b'thaw')
+        self.assertNotEqual(again.returncode, 0)
+
+    def test_a_new_reading_cannot_retarget_an_interrupted_clause_edit(self):
+        clause = self.cli('A', '--brief', 'create-clause', 'Review', 'Read {work}')['clause_id']
+        edit = ('edit', clause, 'Review', 'Review {work}')
+        send = client_rpc.send
+        attempts = []
+
+        def interrupt(*args, **options):
+            if args[-3] == 'edit-clause':
+                attempts.append((args[-2]['revision_id'], args[-1]))
+                if len(attempts) == 1:
+                    raise TransportError('direct', ConnectionResetError())
+            return send(*args, **options)
+
+        def try_edit():
+            return self.skill_command('--home', self.root / 'A', '--port', self.port, *edit)
+
+        with patch('skills.yonder.scripts.client.turns.current', return_value='morning') as turn:
+            old = re.search(r'⟬E\d+⟭', self.skill('A', clause))[0]
+            with patch.object(client_rpc, 'send', side_effect=interrupt):
+                self.assertNotEqual(try_edit().returncode, 0)
+                turn.return_value = 'evening'
+                self.assertNotEqual(try_edit().returncode, 0)  # No reading in this turn.
+                self.assertEqual(len(attempts), 1)
+            self.skill('A', 'edit', clause, old, 'Discuss', 'Discuss {work}')
+            turn.return_value = 'morning'
+            self.assertIn('Discuss', self.skill('A', clause))
+            with patch.object(client_rpc, 'send', side_effect=interrupt):
+                stale = try_edit()
+                self.assertNotEqual(stale.returncode, 0)
+                self.assertIn(b'state_changed', stale.stdout + stale.stderr)
+                self.assertEqual(attempts[0], attempts[1])
+                self.assertIn('Discuss', self.skill('A', clause))
+                self.skill('A', *edit)
+                self.assertNotEqual(attempts[0][0], attempts[2][0])
+                self.assertNotEqual(attempts[0][1], attempts[2][1])
 
     def test_lost_signature_is_not_reinterpreted_after_a_form_edit(self):
         form = self.cli('B', 'create-clause', 'review', 'Review {article}')

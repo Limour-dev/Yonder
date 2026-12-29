@@ -5,7 +5,6 @@ import json
 from pathlib import Path
 import secrets
 
-from . import marks
 from .brief import private_database
 from .common import encode, index, valid_id, valid_receipt
 
@@ -21,6 +20,24 @@ def reservation(session):
         yield db
 
 
+def edition(db, request, condition, identify):
+    """An index into pending, not another copy of the decision. Retire both together."""
+    db.execute('CREATE TABLE IF NOT EXISTS editions (request BLOB PRIMARY KEY, intent BLOB NOT NULL)')
+    db.execute('''CREATE TRIGGER IF NOT EXISTS forget_edition AFTER DELETE ON pending
+                  BEGIN DELETE FROM editions WHERE intent=OLD.intent; END''')
+    row = db.execute('''SELECT intent,version FROM editions LEFT JOIN pending USING(intent)
+                        WHERE request=?''', (request,)).fetchone()
+    if row:
+        intent, version = row
+        if identify(version) != intent:
+            raise OSError('inconsistent edition')
+        return intent, version
+    version = condition.read(db)
+    intent = identify(version)
+    db.execute('INSERT INTO editions VALUES (?,?)', (request, intent))
+    return intent, version
+
+
 @dataclass(frozen=True)
 class Pending:
     path: Path
@@ -31,22 +48,31 @@ class Pending:
     envelope: tuple[bytes, bytes] | None = None
 
     @classmethod
-    def reserve(cls, db, session, action, data, *, upload_size=None, envelope=None):
-        # Fingerprint before supplying the observed roster version. A literal digest is not an upload.
-        intent = index(session.scope, action, data if upload_size is None else [data, upload_size])
-        guarded = 'version' in data and data['version'] is None
+    def reserve(cls, db, session, action, data, *, upload_size=None, envelope=None, condition=None):
+        def fingerprint(fields):
+            # A literal digest is not an upload.
+            return index(session.scope, action, fields if upload_size is None else [fields, upload_size])
+
         db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
                       version INTEGER, shared INTEGER DEFAULT 0)''')
+        intent = fingerprint(data)
+        version = None
+        if condition and condition.field == 'revision_id':
+            # The same edit can come back through a C, an explicit E, or the reader's
+            # original words. All three must meet at the same fully qualified intent.
+            request = condition.target + intent
+            intent, version = edition(db, request, condition, lambda v: fingerprint(data | condition.fields(v)))
         row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
         if row:
-            token, version = row
-            db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
+            token, saved = row
+            if version is None:
+                version = saved
+            db.execute('UPDATE pending SET shared=1, version=? WHERE intent=?', (version, intent))
         else:
             token = 'auto:' + secrets.token_hex(16)
-            version = marks.space_version(db, session.scope, action, data) if guarded else None
+            if condition and version is None:
+                version = condition.read(db)
             db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
-        if guarded and type(version) is not int:
-            raise OSError('missing guard')
         return cls(session.paths.home / 'writes.sqlite3', intent, token, version, bool(row), envelope)
 
     def release(self, *, exclusive=False):
@@ -63,7 +89,7 @@ class Pending:
         receipts.append(self.release)
 
     def refuse(self, stale):
-        # A stale roster is checked after receipt lookup. An authentication refusal
+        # A stale condition is checked after receipt lookup. An authentication refusal
         # can settle only an attempt nobody else has made.
         return self.release(exclusive=not stale)
 

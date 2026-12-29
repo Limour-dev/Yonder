@@ -57,14 +57,25 @@ def observations(db):
     db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, version INTEGER)')
 
 
-def space_version(db, scope, action, data):
-    """Read the guard inside the transaction reserving a new write, never on retry."""
-    observations(db)
-    source, target = ('backup', data['offer_id']) if action == 'use-backup' else ('space', data['space_id'])
-    row = db.execute('SELECT version FROM observed WHERE target=?', (index(scope, source, target),)).fetchone()
-    if not row:
+@dataclass(frozen=True)
+class Observation:
+    """Where to look for a missing condition, not permission to look again on retry."""
+    target: bytes
+    field: str
+
+    def read(self, db):
+        observations(db)
+        row = db.execute('SELECT version FROM observed WHERE target=?', (self.target,)).fetchone()
+        if row and type(row[0]) is int and (self.field == 'version' or row[0] > 0):
+            return row[0]
+        if self.field == 'revision_id':
+            raise InvalidRequest('observation_required', '请先打开原件核对。读过不同版本时，请在原件后写明选定的版本短码。')
         raise InvalidRequest('observation_required', 'inspect space on this device first; nothing sent')
-    return row[0]
+
+    def fields(self, version):
+        if type(version) is not int:
+            raise OSError('missing guard')
+        return {self.field: hex_id(version) if self.field == 'revision_id' else version}
 
 
 @dataclass(frozen=True)
@@ -94,17 +105,19 @@ class Marks:
     def edition(self, kind, target):
         return index(self.scope, kind, [self.turn, target])
 
+    def condition(self, action, data):
+        if 'version' in data and data['version'] is None:
+            source, target = ('backup', data['offer_id']) if action == 'use-backup' else ('space', data['space_id'])
+            return Observation(index(self.scope, source, target), 'version')
+        if action in ('edit-issue', 'edit-clause', 'fill-clause', 'delete-clause') and 'revision_id' not in data:
+            kind = action.split('-')[1]
+            return Observation(self.edition(kind, data[kind + '_id']), 'revision_id')
+
     def revise(self, action, data):
-        if action not in ('edit-issue', 'edit-clause', 'fill-clause', 'delete-clause') or 'revision_id' in data:
-            return
-        kind = action.split('-')[1]
-        key = self.edition(kind, data[kind + '_id'])
-        with private_database(self.home / 'writes.sqlite3') as db:
-            observations(db)
-            row = db.execute('SELECT version FROM observed WHERE target=?', (key,)).fetchone()
-        if not row or not row[0]:
-            raise InvalidRequest('observation_required', '请先打开原件核对。读过不同版本时，请在原件后写明选定的版本短码。')
-        data['revision_id'] = hex_id(row[0])
+        """A preview has no pending decision. Use the reader's current edition."""
+        if condition := self.condition(action, data):
+            with private_database(self.home / 'writes.sqlite3') as db:
+                data.update(condition.fields(condition.read(db)))
 
     def observe(self, action, result, output):
         """A list can teach a way back, but only an original can supply an edit guard."""
