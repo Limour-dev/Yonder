@@ -117,7 +117,7 @@ class Walk:
             _, roles, sql = statements.BUILTINS[relation]
             if self.scope[0] not in ('G', 'R', 'S'):
                 return
-            params = dict(room=None, space=None, floor=None) | self.sources.params
+            params = dict(room=None, membership=None) | self.sources.params
             for event, *values in self.db.execute(sql, params):
                 if event > ceiling:
                     continue
@@ -126,7 +126,7 @@ class Walk:
                 if any(pairs.get(name) != v for name, v in wanted.items()):
                     continue
                 # The very same predicates as the underlying original, including
-                # the current board, membership floor and withdrawn messages.
+                # the current board, uninterrupted membership and withdrawn messages.
                 if row := self.sources.visible(event):
                     yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
                                               written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))

@@ -205,12 +205,12 @@ def check(call, body, room=None, *, space=None):
                         (SELECT value FROM json_each(?))''', (ids,)).fetchone():
                     temporary = True
             elif kind == 'M' and space is not None:
-                count, = db.execute('''SELECT count(*) FROM space_messages WHERE space_id=? AND version>=?
-                    AND message_id IN (SELECT value FROM json_each(?))''',
-                                    (space['space_id'], space['joined_version'], ids)).fetchone()
+                count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
+                    SELECT 1 FROM discussion WHERE message_id=target.value AND membership_id=?)''',
+                                    (ids, space.membership_id)).fetchone()
             elif kind == 'I' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM issues WHERE (space_id IS NULL OR space_id=?)
-                    AND issue_id IN (SELECT value FROM json_each(?))''', (space['space_id'], ids)).fetchone()
+                    AND issue_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
             elif kind in PUBLIC:
                 # A correlated lookup per distinct target, not a scan of all visible objects.
                 count, = db.execute(f'''SELECT count(*) FROM json_each(?) AS target

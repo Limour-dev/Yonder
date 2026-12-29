@@ -61,28 +61,13 @@ def next_message(db, actor, room, after, latest, kind='public'):
 
 
 def next_space_message(db, actor, source):
-    ref = source['space_id']
-    space = spaces.current(db, actor, ref)
+    history = spaces.current(db, actor, source['space_id'])
     # Even an empty history ('start') must not follow a member across an exit.
-    if space['joined_version'] != source['joined_version']:
+    if history.joined_version != source['joined_version']:
         raise Problem('source_changed', 'space membership changed; review the current history before subscribing again', 409)
-    position = (space['joined_version'], 0)
-    if source['after'] != 'start':
-        try:
-            position = spaces.locate(db, space, source['after'])
-        except Problem:
-            raise Problem(*LOST) from None
-    if source.get('latest_incoming'):
-        row = db.execute('''SELECT message_id FROM space_messages
-                            WHERE space_id=? AND (version,seq)>(?,?) AND sender<>?
-                            ORDER BY version DESC,seq DESC LIMIT 1''', (ref, *position, actor)).fetchone()
-        return row[0] if row else None
-    row = db.execute('''SELECT message_id FROM space_messages
-                        WHERE space_id=? AND (version,seq)>(?,?) ORDER BY version,seq LIMIT 1''',
-                     (ref, *position)).fetchone()
-    return row[0] if row else None
-
-
+    after = source['after']
+    position = None if after == 'start' else spaces.locate(db, history, after, missing=LOST)
+    return history.following(db, position, incoming_for=actor if source.get('latest_incoming') else None)
 
 
 def baseline(db, actor, source):
@@ -97,11 +82,8 @@ def baseline(db, actor, source):
                          (room,)).fetchone()
         return dict(after=row[0] if row else 'start')
     if 'space_id' in source:
-        space = spaces.current(db, actor, source['space_id'])
-        joined = space['joined_version']
-        row = db.execute('''SELECT message_id FROM space_messages WHERE space_id=? AND version>=?
-                            ORDER BY version DESC,seq DESC LIMIT 1''', (space['space_id'], joined)).fetchone()
-        return dict(joined_version=joined, after=row[0] if row else 'start')
+        history = spaces.current(db, actor, source['space_id'])
+        return dict(joined_version=history.joined_version, after=history.latest(db))
 
 
 def signal(call, live):

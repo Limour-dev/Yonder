@@ -91,8 +91,8 @@ BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
            FROM events e JOIN promises ON promise_id=e.object_id
            WHERE e.id={event} AND completion_id=e.id AND delivery_bytes IS NOT NULL AND space_id IS {space}"""
 SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at*1000 written_at,
-                  NULL title, NULL inline FROM space_messages
-           WHERE message_id={event} AND space_id={space} AND version>={floor}"""
+                  NULL title, NULL inline FROM discussion
+           WHERE message_id={event} AND membership_id={membership}"""
 DRAFT = """SELECT 'F' code, draft_id ref, 'draft' kind, author_id, written_at, NULL title, NULL inline
            FROM readable_drafts WHERE draft_id={event}"""
 LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
@@ -120,7 +120,7 @@ def sources(call, kind, ref):
         return Sources(call.db, CONVERSATION, actor=call.actor, room=ref, space=None, now=call.now)
     space = spaces.current(call.db, call.actor, ref)
     return Sources(call.db, DISCUSSION, actor=call.actor, room=None, space=ref,
-                   floor=space['joined_version'], now=call.now)
+                   membership=space.membership_id, now=call.now)
 
 
 class Sources:

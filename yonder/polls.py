@@ -14,8 +14,8 @@ ELECTORATE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
                  LEFT JOIN poll_cancellations c USING(poll_id)
                  LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=v.member_id
                  LEFT JOIN participants m ON m.room_id=p.room_id AND m.member_id=v.member_id
-                 LEFT JOIN space_members s ON s.space_id=p.space_id AND s.member_id=v.member_id
-                 WHERE v.member_id={actor} AND (m.member_id IS NOT NULL OR s.joined_version<=p.space_version)'''
+                 WHERE v.member_id={actor} AND (m.member_id IS NOT NULL OR EXISTS (
+                     SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id))'''
 FOR_READER = ELECTORATE.format(actor='?')
 # Cancellation ends voting but never opens the other ballots, even after the deadline.
 DISCLOSED = '(c.cancelled_at IS NULL AND p.closes_at<={now})'
@@ -34,8 +34,8 @@ PENDING = ' AND c.cancelled_at IS NULL AND p.closes_at>? AND mine.choice IS NULL
 SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq,p.proposer_id,p.title,
              p.rule,p.quorum,p.opened_at,p.closes_at,mine.choice my_choice,
              CASE WHEN p.room_id IS NOT NULL THEN p.previous_poll_id ELSE
-               (SELECT poll_id FROM polls old WHERE old.poll_id=p.previous_poll_id
-                AND old.space_id=p.space_id AND old.space_version>=s.joined_version) END previous_poll_id,
+               (SELECT poll_id FROM space_proposals old WHERE old.poll_id=p.previous_poll_id
+                AND old.space_id=p.space_id AND old.reader=v.member_id) END previous_poll_id,
              (SELECT title FROM rooms WHERE id=p.room_id) room_title,
              (SELECT title FROM spaces WHERE space_id=p.space_id) space_title,
              (SELECT count(*) FROM poll_voters WHERE poll_id=p.poll_id) eligible_count,
@@ -50,7 +50,7 @@ def check_group(db, actor, room):
 def open_poll(db, actor, data, event, now):
     room, space = data.get('room_id'), data.get('space_id')
     if space:
-        if spaces.current(db, actor, space)['version'] != data['version']:
+        if spaces.current(db, actor, space).version != data['version']:
             raise Problem(*spaces.CHANGED)
         voters = spaces.roster(db, space)
         scope = 'space_id'

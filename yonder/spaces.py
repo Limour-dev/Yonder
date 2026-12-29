@@ -1,5 +1,7 @@
 """Space membership, invitations and roster-bound discussions."""
 
+from dataclasses import dataclass
+
 from . import originals
 from .codes import OFFER
 from .common import deadline_after
@@ -8,18 +10,59 @@ from .transaction import Source
 
 MISSING = ('not_found', 'refresh spaces or space-offers from the first page', 404)
 CHANGED = ('space_changed', 'refresh the roster and pending offers', 409)
+MISSING_MESSAGE = ('not_found', 'choose a visible message in this space', 404)
+NEWEST = ' ORDER BY version DESC,seq DESC'
 BACKUP_SECONDS = 86400
 
 
+@dataclass(frozen=True, slots=True)
+class Membership:
+    """One stay in a space. Roster changes advance version without changing membership_id."""
+    membership_id: int
+    space_id: int
+    room_id: int | None
+    title: str
+    maintainer_id: int
+    version: int
+    joined_version: int
+
+    def discussion(self, db, data, page):
+        sql = 'SELECT message_id,sender,sent_at*1000 sent_at,body_bytes FROM discussion WHERE membership_id=?'
+        params = (self.membership_id,)
+        if before := data['before']:
+            sql += ' AND (version,seq)<(?,?)'
+            params += locate(db, self, before)
+        result = page(db, sql + NEWEST + ' LIMIT ?', params, cursor='message_id')
+        originals.fill(db, result['items'], preview=data.get('preview'), space=True)
+        return {'space_id': self.space_id} | result
+
+    def latest(self, db):
+        sql = 'SELECT message_id FROM discussion WHERE membership_id=?' + NEWEST + ' LIMIT 1'
+        row = db.execute(sql, (self.membership_id,)).fetchone()
+        return row[0] if row else 'start'
+
+    def following(self, db, position, *, incoming_for=None):
+        sql = 'SELECT message_id FROM discussion WHERE membership_id=?'
+        params = (self.membership_id,)
+        if position is not None:
+            sql += ' AND (version,seq)>(?,?)'
+            params += position
+        if incoming_for is None:
+            sql += ' ORDER BY version,seq'
+        else:
+            sql += ' AND sender<>?' + NEWEST
+            params += (incoming_for,)
+        row = db.execute(sql + ' LIMIT 1', params).fetchone()
+        return row[0] if row else None
 
 
 def current(db, actor, ref):
-    row = db.execute('''SELECT s.space_id,s.room_id,s.title,s.maintainer_id,s.version,m.joined_version
+    row = db.execute('''SELECT m.membership_id,s.space_id,s.room_id,s.title,s.maintainer_id,s.version,m.joined_version
                         FROM spaces s JOIN space_members m USING(space_id)
                         WHERE s.space_id=? AND m.member_id=?''', (ref, actor)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    return row
+    return Membership(**row)
 
 
 def roster(db, ref):
@@ -48,7 +91,7 @@ def use_backup(db, actor, data, event, now):
     if not row:
         raise Problem(*MISSING)
     ref, peer, expires = row
-    if (current(db, actor, ref)['version'] != data['version'] or
+    if (current(db, actor, ref).version != data['version'] or
             db.execute('SELECT 1 FROM space_offers WHERE backup_id=?', (grant,)).fetchone()):
         raise Problem(*CHANGED)
     # Target and seat were reserved at nomination. No caller-supplied recipient or extension.
@@ -111,17 +154,17 @@ def mutate(call, event):
 
     ref = data['space_id']
     space = current(db, actor, ref)
-    if data['version'] != space['version']:
+    if data['version'] != space.version:
         raise Problem(*CHANGED)
     if action == 'send-space':
         from . import references
         references.check(call, data['body'], space=space)
         size = originals.save(db, event, data['body'])
         db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes)
-                      VALUES (?,?,?,?,?,?)''', (event, ref, space['version'], actor, now // 1000, size))
+                      VALUES (?,?,?,?,?,?)''', (event, ref, space.version, actor, now // 1000, size))
         db.changed(Source.SPACE, ref)
-        return ref, dict(space_id=ref, message_id=event, version=space['version'])
-    managing = actor == space['maintainer_id']
+        return ref, dict(space_id=ref, message_id=event, version=space.version)
+    managing = actor == space.maintainer_id
     members = roster(db, ref)
     if action == 'leave-space':
         if managing:
@@ -181,21 +224,17 @@ def pending_count(db, actor, now):
     return db.execute(f'SELECT count(*) FROM space_offers WHERE {INCOMING}', (actor, now)).fetchone()[0]
 
 
-def locate(db, space, message_id):
-    row = db.execute('''SELECT version,seq FROM space_messages
-                        WHERE space_id=? AND version>=? AND message_id=?''',
-                     (space['space_id'], space['joined_version'], message_id)).fetchone()
+def locate(db, membership, message_id, *, missing=MISSING_MESSAGE):
+    row = db.execute('SELECT version,seq FROM discussion WHERE membership_id=? AND message_id=?',
+                     (membership.membership_id, message_id)).fetchone()
     if not row:
-        raise Problem('not_found', 'choose a visible message in this space', 404)
+        raise Problem(*missing)
     return tuple(row)
 
 
 def message_row(db, actor, message_id):
-    """Only resolve an address through the reader's uninterrupted membership."""
-    return db.execute('''SELECT m.space_id,m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes
-                         FROM space_messages m JOIN space_members s USING(space_id)
-                         WHERE m.message_id=? AND s.member_id=? AND m.version>=s.joined_version''',
-                      (message_id, actor)).fetchone()
+    return db.execute('''SELECT space_id,message_id,sender,sent_at*1000 sent_at,body_bytes
+                         FROM discussion WHERE message_id=? AND reader=?''', (message_id, actor)).fetchone()
 
 
 def message(db, actor, data):
@@ -205,36 +244,23 @@ def message(db, actor, data):
     return originals.message_detail(db, dict(row), data, space='space_id' in data)
 
 
-def discussion(db, space, data, page):
-    sql = '''SELECT m.message_id,m.sender,m.sent_at*1000 sent_at,m.body_bytes FROM space_messages m
-             WHERE m.space_id=? AND m.version>=?'''
-    floor = space['joined_version']
-    params = (space['space_id'], floor)
-    if data['before']:
-        sql += ' AND (m.version,m.seq)<(?,?)'
-        params += locate(db, space, data['before'])
-    result = page(db, sql + ' ORDER BY m.version DESC,m.seq DESC LIMIT ?', params, cursor='message_id')
-    originals.fill(db, result['items'], preview=data.get('preview'), space=True)
-    return result
-
-
 def query(call):
     db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
     if action == 'space-message':
         if item := message(db, actor, data):
             return item
-        raise Problem('not_found', 'choose a visible message in this space', 404)
+        raise Problem(*MISSING_MESSAGE)
     if action == 'space-messages':
-        space = current(db, actor, data['space_id'])
-        return {'space_id': data['space_id']} | discussion(db, space, data, page)
+        return current(db, actor, data['space_id']).discussion(db, data, page)
     if action == 'space':
         ref = data['space_id']
-        result = dict(current(db, actor, ref))
+        space = current(db, actor, ref)
+        result = dict(space_id=ref, room_id=space.room_id, title=space.title, maintainer_id=space.maintainer_id,
+                      version=space.version, joined_version=space.joined_version, member_ids=roster(db, ref))
         if not db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
-                          (result['room_id'], actor)).fetchone():
+                          (space.room_id, actor)).fetchone():
             del result['room_id']
-        result['member_ids'] = roster(db, ref)
-        if actor == result['maintainer_id']:
+        if actor == space.maintainer_id:
             result['outgoing'] = [dict(row, kind=OFFER[row['kind']]) for row in db.execute('''SELECT offer_id,member_id,kind,offered_at
                 FROM space_offers WHERE space_id=? AND kind!=2 AND backup_id IS NULL
                 ORDER BY offered_at DESC,offer_id DESC''', (ref,))]
