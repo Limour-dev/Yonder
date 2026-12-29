@@ -94,9 +94,9 @@ SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, se
                   NULL title, NULL inline FROM space_messages
            WHERE message_id={event} AND space_id={space} AND version>={floor}"""
 DRAFT = """SELECT 'F' code, draft_id ref, 'draft' kind, author_id, written_at, NULL title, NULL inline
-           FROM visible WHERE draft_id={event}"""
-# A personal grant alone does not list a draft in the guild or reveal its home.
-LISTED_DRAFT = DRAFT + ' AND (CASE WHEN {space} IS NULL THEN guild_readable ELSE home_id={space} END)'
+           FROM readable_drafts WHERE draft_id={event}"""
+LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
+                  FROM listed_drafts WHERE draft_id={event} AND scope IS {space}"""
 POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
            WHERE room_id IS {{room}} AND space_id IS {{space}}"""
 

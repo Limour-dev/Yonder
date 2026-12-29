@@ -153,6 +153,30 @@ class Relations(GuildTest):
         self.reject('not_found', self.b, 'draft', key, '')
         self.reject('not_found', self.b, 'find', query, '')
 
+    def test_draft_claims_follow_each_listing_not_just_read_access(self):
+        space = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
+        peer = self.read(self.b, 'me')['member_id']
+        offer = self.call(self.a, 'offer-space', dict(space, version=1, kind='invite', member_id=peer))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        draft = self.call(self.a, 'write-draft', dict(space, body=self.form, space_access='none', share_with_future=True))
+        key = dict(draft_id=draft['draft_id'])
+
+        def listed(scope, expected):
+            for action, query, suffix in [('mentions', dict(targets=[self.k]), ''), ('find', self.query, ':1')]:
+                hits = self.read(self.b, action, scope=scope, **query)['items']
+                sources = [address('F', draft, 'draft_id', suffix)] if expected else []
+                self.assertEqual([hit['source'] for hit in hits], sources)
+
+        self.call(self.a, 'draft-access', dict(key, read_member_id=peer))
+        listed(space, True)
+        listed('guild', False)
+        self.call(self.a, 'draft-access', dict(key, share_with_guild=True), 'publish')
+        listed(space, True)
+        listed('guild', True)
+        self.call(self.a, 'draft-access', dict(key, space_only=True), 'withdraw')
+        listed(space, False)
+        listed('guild', False)
+
     def test_native_relations(self):
         ids = {r['title']: r['relation_id'] for r in self.read(self.a, 'relations')['items']}
         new = self.call(self.a, 'publish-article', dict(body=self.doc, share_with_guild=True,

@@ -56,29 +56,27 @@ def sources(db, article, *, source_id=None, identify=False):
 
 def work_links(call):
     db, actor, data = call.db, call.actor, call.data
-    # Both kinds of work use immutable event IDs. Resolve both endpoints from
-    # live views; a withdrawn source or revoked grant leaves no stub.
-    sql = manuscripts.VISIBLE.format(actor='?1') + ''', works(id,author,title) AS NOT MATERIALIZED (
-        SELECT draft_id,author_id,NULL FROM visible WHERE author_id IN (?1,?2)
-        UNION ALL SELECT article_id,author,title FROM articles WHERE author IN (?1,?2)
-    ), edges(work,source,relation) AS (
-        SELECT draft_id,parent_draft_id,'continuation' FROM drafts WHERE parent_draft_id IS NOT NULL
-        UNION ALL SELECT draft_id,source_id,'citation' FROM draft_citations
-        UNION ALL SELECT article_id,draft_id,'draft_source' FROM article_drafts
-        UNION ALL SELECT article_id,source_id,relation FROM article_relations
-        UNION ALL SELECT event_id,object_id,'mention' FROM mentions JOIN genesis USING(node_id,guild_id)
-                  JOIN articles ON article_id=event_id WHERE kind='D'
-    ) SELECT w.author author_id,s.author source_author_id,w.title,s.title source_title,
-             w.id work,s.id source,group_concat(DISTINCT e.relation) relations,
-             w.id || ':' || s.id cursor
-      FROM works w JOIN edges e ON e.work=w.id JOIN works s ON s.id=e.source
-      WHERE w.author!=s.author'''
+    # A draft link already carries both authors. Article links need a live
+    # publication at both ends; a withdrawn article leaves no stub here.
+    sql = manuscripts.VISIBLE.format(actor='?1') + ''', article_links(work,source,relation) AS (
+        SELECT article_id,source_id,relation FROM article_relations
+        UNION ALL SELECT event_id,object_id,'mention' FROM mentions JOIN genesis USING(node_id,guild_id) WHERE kind='D'
+    ), links(work,source,author_id,source_author_id,title,source_title,relation) AS (
+        SELECT draft_id,parent_draft_id,author_id,parent_author,NULL,NULL,'continuation' FROM continuations
+        UNION ALL SELECT draft_id,source_id,author_id,source_author,NULL,NULL,'citation' FROM citations
+        UNION ALL SELECT article_id,draft_id,author,source_author,title,NULL,'draft_source'
+                  FROM publications JOIN articles USING(article_id)
+        UNION ALL SELECT work,source,w.author,s.author,w.title,s.title,relation FROM article_links
+                  JOIN articles w ON w.article_id=work JOIN articles s ON s.article_id=source
+    ) SELECT author_id,source_author_id,title,source_title,work,source,group_concat(DISTINCT relation) relations,
+             work || ':' || source cursor
+      FROM links WHERE author_id IN (?1,?2) AND source_author_id IN (?1,?2) AND author_id!=source_author_id'''
     params = [actor, data['member_id']]
     if before := data['before']:
-        sql += ' AND (w.id,s.id)<(?,?)'
+        sql += ' AND (work,source)<(?,?)'
         params.extend(map(int, before.split(':')))
     # One row per pair, even for several paragraphs or a cited continuation.
-    sql += ' GROUP BY w.id,s.id ORDER BY w.id DESC,s.id DESC LIMIT ?'
+    sql += ' GROUP BY work,source ORDER BY work DESC,source DESC LIMIT ?'
     result = call.page(db, sql, params, cursor='cursor')
     for item in result['items']:
         del item['cursor']

@@ -5,14 +5,15 @@ from .store import Problem
 MISSING = ('not_found', 'choose a readable draft', 404)
 PERSONAL = {'read_member_id': 'read', 'continue_member_id': 'continue', 'revoke_member_id': 'revoke'}
 
-# Use the same snapshot and predicate at both ends of every link. Even the space
-# identifier belongs to the roster, not to readers outside the space.
-VISIBLE = '''WITH visible AS NOT MATERIALIZED (
-    SELECT d.*,e.actor author_id,e.created_at written_at,m.space_id home_id,
+# A readable version reveals neither its home to outsiders nor any other version.
+# Keep this relation inline so a lookup by event can use the draft's primary key.
+VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
+    SELECT d.draft_id,m.space_id,
            CASE WHEN m.member_id IS NOT NULL THEN coalesce(s.permission,'none') END space_access,
            g.grant_id IS NOT NULL guild_readable,p.permission personal_grant,
            (g.grant_id IS NOT NULL OR p.permission IS 'continue' OR
-            (m.member_id IS NOT NULL AND (e.actor={actor} OR s.permission IS 'continue'))) can_continue
+            (m.member_id IS NOT NULL AND (e.actor={actor} OR s.permission IS 'continue'))) can_continue,
+           d.body_bytes,e.actor author_id,e.created_at written_at
     FROM drafts d JOIN events e ON e.id=d.draft_id
     LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id={actor}
     LEFT JOIN space_drafts s USING(draft_id)
@@ -20,15 +21,30 @@ VISIBLE = '''WITH visible AS NOT MATERIALIZED (
     LEFT JOIN draft_grants p ON p.draft_id=d.draft_id AND p.member_id={actor}
     WHERE g.grant_id IS NOT NULL OR p.grant_id IS NOT NULL OR
           (m.member_id IS NOT NULL AND (e.actor={actor} OR s.grant_id IS NOT NULL))
+), listed_drafts AS NOT MATERIALIZED (
+    -- A personal grant does not list a draft in the guild (NULL scope).
+    SELECT draft_id,author_id,written_at,NULL scope FROM readable_drafts WHERE guild_readable
+    UNION ALL
+    SELECT draft_id,author_id,written_at,space_id FROM readable_drafts WHERE space_id IS NOT NULL
+), continuations AS NOT MATERIALIZED (
+    -- Both endpoints must be readable in this snapshot, in either direction.
+    SELECT d.draft_id,d.parent_draft_id,child.author_id,parent.author_id parent_author FROM drafts d
+    JOIN readable_drafts child ON child.draft_id=d.draft_id
+    JOIN readable_drafts parent ON parent.draft_id=d.parent_draft_id
+), citations AS NOT MATERIALIZED (
+    SELECT c.*,citing.author_id,cited.author_id source_author FROM draft_citations c
+    JOIN readable_drafts citing ON citing.draft_id=c.draft_id
+    JOIN readable_drafts cited ON cited.draft_id=c.source_id
+), publications AS NOT MATERIALIZED (
+    SELECT a.*,d.author_id source_author FROM article_drafts a JOIN readable_drafts d USING(draft_id)
 ) '''
 FOR_READER = VISIBLE.format(actor='?1')
-DRAFT = FOR_READER + '''SELECT d.draft_id,d.home_id space_id,d.space_access,d.guild_readable,d.personal_grant,
-    d.can_continue,d.body_bytes,d.author_id,d.written_at,
-    (SELECT draft_id FROM visible WHERE draft_id=d.parent_draft_id) parent_draft_id,
-    EXISTS(SELECT 1 FROM visible WHERE parent_draft_id=d.draft_id) continued,
-    EXISTS(SELECT 1 FROM draft_citations c JOIN visible v USING(draft_id) WHERE c.source_id=d.draft_id) cited,
-    EXISTS(SELECT 1 FROM article_drafts a WHERE a.draft_id=d.draft_id) has_articles
-    FROM visible d'''
+DRAFT = FOR_READER + '''SELECT d.*,
+    (SELECT parent_draft_id FROM continuations WHERE draft_id=d.draft_id) parent_draft_id,
+    EXISTS(SELECT 1 FROM continuations WHERE parent_draft_id=d.draft_id) continued,
+    EXISTS(SELECT 1 FROM citations WHERE source_id=d.draft_id) cited,
+    EXISTS(SELECT 1 FROM publications WHERE draft_id=d.draft_id) has_articles
+    FROM readable_drafts d'''
 
 
 def draft_flags(item):
@@ -37,7 +53,7 @@ def draft_flags(item):
 
 
 def require(db, actor, draft, *, writing=False):
-    row = db.execute(FOR_READER + 'SELECT can_continue FROM visible WHERE draft_id=?', (actor, draft)).fetchone()
+    row = db.execute(FOR_READER + 'SELECT can_continue FROM readable_drafts WHERE draft_id=?', (actor, draft)).fetchone()
     if not row:
         raise Problem(*MISSING)
     if writing and not row['can_continue']:
@@ -125,20 +141,18 @@ def source_rows(db, actor, event, items):
     return links
 
 
-# Follow both kinds of links through readable drafts only. UNION visits each
-# version once even when branches rejoin. Filter works before search and paging.
+# UNION visits each version once even when paths rejoin. Drive publication
+# lookups from this lineage, not a scan of all the guild's article sources.
 DERIVED = FOR_READER + ''', lineage(draft_id) AS (
-    SELECT ?
-    UNION SELECT v.draft_id FROM lineage l JOIN visible v ON v.parent_draft_id=l.draft_id
-    UNION SELECT v.draft_id FROM lineage l JOIN draft_citations c ON c.source_id=l.draft_id
-          JOIN visible v ON v.draft_id=c.draft_id
-), derived AS (SELECT article_id FROM article_drafts JOIN lineage USING(draft_id)) '''
+    SELECT draft_id FROM readable_drafts WHERE draft_id=?
+    UNION SELECT c.draft_id FROM lineage l JOIN continuations c ON c.parent_draft_id=l.draft_id
+    UNION SELECT c.draft_id FROM lineage l JOIN citations c ON c.source_id=l.draft_id
+), derived AS (SELECT article_id FROM lineage CROSS JOIN publications USING(draft_id)) '''
 
 
 def visible_sources(db, actor, article):
     return [dict(row) for row in db.execute(FOR_READER + '''
-        SELECT v.draft_id,c.paragraph FROM article_drafts c JOIN visible v USING(draft_id)
-        WHERE c.article_id=? ORDER BY c.position''', (actor, article))]
+        SELECT draft_id,paragraph FROM publications WHERE article_id=? ORDER BY position''', (actor, article))]
 
 
 def mutate(call, event):
@@ -165,25 +179,28 @@ def mutate(call, event):
 
 
 def drafts(db, actor, data, page):
-    sql, params = DRAFT + ' WHERE 1', [actor]
-    if data.get('shared'):
-        sql += ' AND d.personal_grant IS NOT NULL'
     if space := data.get('space_id'):
         spaces.current(db, actor, space)
-        sql += ' AND d.space_id=?'
-        params.append(space)
     if parent := data.get('parent_draft_id'):
         require(db, actor, parent)
-        sql += ' AND d.parent_draft_id=?'
-        params.append(parent)
+        # Read in continuation index order rather than sorting all children.
+        sql = DRAFT + ' JOIN continuations c USING(draft_id) WHERE c.parent_draft_id=?'
+        params, order = [actor, parent], 'c.draft_id'
+    else:
+        sql, params, order = DRAFT + ' WHERE 1', [actor], 'd.draft_id'
+    if data.get('shared'):
+        sql += ' AND d.personal_grant IS NOT NULL'
+    if space:
+        sql += ' AND d.space_id=?'
+        params.append(space)
     if source := data.get('cited_draft_id'):
         require(db, actor, source)
-        sql += ' AND d.draft_id IN (SELECT draft_id FROM draft_citations WHERE source_id=?)'
+        sql += ' AND d.draft_id IN (SELECT draft_id FROM citations WHERE source_id=?)'
         params.append(source)
     if before := data['before']:
-        sql += ' AND d.draft_id<?'
+        sql += f' AND {order}<?'
         params.append(before)
-    sql += ' ORDER BY d.draft_id DESC'
+    sql += f' ORDER BY {order} DESC'
     if keyword := data.get('keyword'):
         # Only inspect originals selected by this reader's live grants, before paging hits.
         def match(row):
@@ -209,9 +226,8 @@ def common_source(db, actor, draft, other):
     while path[-1] != comparison[-1]:
         newer = path if path[-1] > comparison[-1] else comparison
         # A missing grant ends the chain, even if earlier versions are public.
-        parent = db.execute(FOR_READER + '''
-            SELECT p.draft_id FROM drafts d JOIN visible p ON p.draft_id=d.parent_draft_id
-            WHERE d.draft_id=?''', (actor, newer[-1])).fetchone()
+        parent = db.execute(FOR_READER + 'SELECT parent_draft_id FROM continuations WHERE draft_id=?',
+                            (actor, newer[-1])).fetchone()
         if not parent:
             return dict(compare_draft_id=other, common_draft_id=None)
         newer.append(parent[0])
@@ -237,6 +253,5 @@ def query(call):
     result['paragraph_count'] = db.execute('SELECT max(paragraph) FROM draft_paragraphs WHERE draft_id=?',
                                            (ref,)).fetchone()[0]
     result['citations'] = [dict(link) for link in db.execute(FOR_READER + '''
-        SELECT v.draft_id,c.paragraph FROM draft_citations c JOIN visible v ON v.draft_id=c.source_id
-        WHERE c.draft_id=? ORDER BY c.position''', (actor, ref))]
+        SELECT source_id draft_id,paragraph FROM citations WHERE draft_id=? ORDER BY position''', (actor, ref))]
     return result
