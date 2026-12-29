@@ -51,14 +51,31 @@ class Operation:
     def transient(self):
         return self.access in (Access.RELAY, Access.WAIT, Access.SIGNAL)
 
-    def metadata(self, action):
-        return q.upload_input(action, self.input, self.upload)
+    def invocations(self, action):
+        """All forms a member can sign, with the exact input covered by each proof."""
+        yield Invocation(action, self, 'call', self.input)
+        if self.upload:
+            yield Invocation(action, self, 'upload', q.upload_input(action, self.input, self.upload))
+        if self.download:
+            yield Invocation(action, self, 'download', q.Download[self.input])
 
     @property
     def key(self):
         if self.readable or self.access is Access.SIGNAL:
             return Literal['']
         return q.RelayKey if self.access is Access.RELAY else q.WriteKey
+
+
+@dataclass(frozen=True)
+class Invocation:
+    action: str
+    operation: Operation
+    kind: Literal['call', 'upload', 'download']
+    input: type
+
+    @property
+    def operation_id(self):
+        return self.action if self.kind == 'call' else f'{self.kind}-{self.action}'
 
 
 def read(owner, model, result, description, *, download=False, validate=None, paged=False):

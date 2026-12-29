@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -117,23 +118,42 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await exchange(self.encrypted.app, '/rpc', frame, headers))[0], 400)
         return tuple(json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce)))
 
+    async def encrypted_put(self, action, data, key, raw, *, corrupt=False):
+        headers = {'content-type': 'application/octet-stream'}
+        _, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
+        proof = self.proof(nonce.hex(), action, data, key)
+        info = rpc.UPLOAD + nonce
+        secret, iv, reply = os.urandom(32), os.urandom(12), os.urandom(32)
+        encrypted = AESGCM(secret).encrypt(iv, raw, info)
+        payload = reply + secret + iv + encrypted[-16:] + encode([proof, action, data, key])
+        frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), info)
+        body = encrypted[:-16]
+        payload = multipart(frame, body[:-1] if corrupt else body, True)
+        status, result = await exchange(self.encrypted.app, '/rpc', payload, MULTIPART, method='PUT')
+        self.assertEqual(status, 200)
+        return tuple(json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce)))
+
+    async def test_rpc_verifies_proof_then_operation_id_and_framing_then_fields(self):
+        raw = b'original'
+        data = dict(public=True, body=sha256(raw).hexdigest())
+        with patch.object(self, 'proof', return_value='invalid'):
+            status, error = await self.encrypted_call('download-wallet', {})
+            self.assertEqual((status, error['error']), (401, 'unauthorized'))
+        for name in ('download-wallet', 'upload-send'):
+            with self.subTest(name=name):
+                status, error = await self.encrypted_call(name, data, 'wrong-form')
+                self.assertEqual((status, error['error']), (404, 'unknown_action'))
+        status, error = await self.encrypted_put('send', data, 'wrong-form', raw)
+        self.assertEqual((status, error['error']), (404, 'unknown_action'))
+        status, error = await self.encrypted_put('upload-send', dict(public=True, body='text'), 'bad-digest', raw)
+        self.assertEqual((status, error['error']), (400, 'invalid_fields'))
+
     async def test_encrypted_stream_is_one_authenticated_original(self):
         headers = {'content-type': 'application/octet-stream'}
         raw = ('中文🌊' * 10000).encode()
         data = dict(public=True, body=sha256(raw).hexdigest())
         for corrupt in (True, False):
-            _, nonce = await exchange(self.encrypted.app, '/rpc/challenge', b'', headers)
-            proof = self.proof(nonce.hex(), 'upload-send', data, 'upload')
-            info = rpc.UPLOAD + nonce
-            key, iv, reply = os.urandom(32), os.urandom(12), os.urandom(32)
-            encrypted = AESGCM(key).encrypt(iv, raw, info)
-            payload = reply + key + iv + encrypted[-16:] + encode([proof, 'upload-send', data, 'upload'])
-            frame = nonce + sealed.suite().encrypt(payload, self.private.public_key(), info)
-            body = encrypted[:-16]
-            payload = multipart(frame, body[:-1] if corrupt else body, True)
-            status, result = await exchange(self.encrypted.app, '/rpc', payload, MULTIPART, method='PUT')
-            self.assertEqual(status, 200)
-            code, receipt = json.loads(AESGCM(reply).decrypt(result[:12], result[12:], rpc.RESPONSE + nonce))
+            code, receipt = await self.encrypted_put('upload-send', data, 'upload', raw, corrupt=corrupt)
             self.assertEqual(code, 400 if corrupt else 200)
         query = dict(message_id=receipt['message_id'])
         status, message = await self.encrypted_call('message', query)

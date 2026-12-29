@@ -249,10 +249,9 @@ async def logout(data: contract.Empty, request: Request, endpoints: Node, auth: 
     return {}
 
 
-def register(action, op):
-    model = op.input
-    authorize = {Access.READ: read, Access.WAIT: read, Access.WRITE: signed, Access.RELAY: relay, Access.SIGNAL: signal}[op.access]
-    tag = op.handler.__module__.split('.')[-1]
+def register(invocation):
+    action, op = invocation.action, invocation.operation
+    name, model = invocation.operation_id, invocation.input
     path = '/' + action
 
     failures = INVISIBLE.copy()
@@ -263,34 +262,42 @@ def register(action, op):
     elif op.access is Access.WAIT:
         failures.update(errors({409: 'Position lost. Obtain a new baseline.'}))
 
-    @members.post(path, name=action, tags=[tag], response_model=op.result, description=op.description, responses=failures,
-                  openapi_extra={'x-yonder-access': op.access.name.lower()})
-    async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
-        return await endpoints.member_post(action, request, data, member)
-
-    if op.upload:
-        metadata = op.metadata(action)
-
-        @members.put(path, name='upload-' + action, tags=['originals'], response_model=op.result,
+    if invocation.kind == 'upload':
+        @members.put(path, name=name, tags=['originals'], response_model=op.result,
                      description=f'Send metadata first, then original. Replace {op.upload} with SHA256 hex of the '
-                                 f'exact UTF-8 bytes. Sign metadata with upload-{action}. ' + op.description,
+                                 f'exact UTF-8 bytes. Sign metadata with {name}. ' + op.description,
                      responses=failures, openapi_extra=encoding())
-        async def upload(form: Annotated[Upload[metadata], Form(media_type=MEDIA)], request: Request,
+        async def upload(form: Annotated[Upload[model], Form(media_type=MEDIA)], request: Request,
                          endpoints: Node, member: Annotated[Member, Depends(signed_upload)]):
             return await endpoints.upload(action, request, form.metadata, member, form.original)
 
-    if op.download:
-        @members.post(path + '/original', name='download-' + action, tags=['originals'],
+    elif invocation.kind == 'download':
+        @members.post(path + '/original', name=name, tags=['originals'],
                       response_class=StreamingResponse, responses=TEXT | failures)
-        async def original(data: contract.Download[model], request: Request, endpoints: Node,
+        async def original(data: model, request: Request, endpoints: Node,
                            member: Annotated[Member, Depends(read)]):
             """Stream one visible original; repeat the query without read_session. No offsets or ranges required."""
             source = await endpoints.member_post(action, request, data.query, member, source=data.source)
             return download(endpoints.directory, source)
 
+    else:
+        authorize = {Access.READ: read, Access.WAIT: read, Access.WRITE: signed,
+                     Access.RELAY: relay, Access.SIGNAL: signal}[op.access]
+        tag = op.handler.__module__.split('.')[-1]
 
+        @members.post(path, name=name, tags=[tag], response_model=op.result, description=op.description,
+                      responses=failures, openapi_extra={'x-yonder-access': op.access.name.lower()})
+        async def operation(data: model, request: Request, endpoints: Node, member: Annotated[Member, Depends(authorize)]):
+            return await endpoints.member_post(action, request, data, member)
+
+
+INVOCATIONS = {}
 for action, operation in OPERATIONS.items():
-    register(action, operation)
+    for invocation in operation.invocations(action):
+        if invocation.operation_id in INVOCATIONS:
+            raise ValueError(f'Duplicate operationId: {invocation.operation_id}')
+        INVOCATIONS[invocation.operation_id] = invocation
+        register(invocation)
 
 
 BINARY_RESULT = {200: {'content': {BINARY: {'schema': {'type': 'string', 'format': 'binary'}}}}}
@@ -314,27 +321,30 @@ async def rpc_challenge(endpoints: Node, empty: Annotated[bytes, Body(media_type
     return Response(nonce, media_type=BINARY)
 
 
+def rpc_input(operation_id, data, key, *, upload):
+    """Bind the signed inner request to the same input model FastAPI uses."""
+    invocation = INVOCATIONS.get(operation_id)
+    if invocation is None or (invocation.kind == 'upload') != upload:
+        raise Problem('unknown_action', 'check operationId', 404)
+    try:
+        contract.adapter(invocation.operation.key).validate_python(key)
+        return invocation, contract.adapter(invocation.input).validate_python(data)
+    except ValidationError:
+        raise Problem('invalid_fields', 'check request fields') from None
+
+
 async def rpc_operation(request, endpoints, frame, stream=None):
     upload = stream is not None
     try:
         envelope = await asyncio.to_thread(endpoints.receiver.receive, frame, upload=upload)
-        reply_key, challenge, proof, operation, data, key, decryptor = envelope
+        reply_key, challenge, proof, operation_id, data, key, decryptor = envelope
     except (ValueError, RecursionError, TypeError, OSError):
         raise Problem('invalid_request', 'check ciphertext and challenge') from None
     try:
-        member = await signature(proof, challenge.hex(), operation, data, key)
-        reading = operation.startswith('download-')
-        action = operation.removeprefix('upload-' if upload else 'download-')
-        op = OPERATIONS.get(action)
-        if not op or (upload and (not operation.startswith('upload-') or not op.upload)) or (reading and not op.download):
-            raise Problem('unknown_action', 'check operationId', 404)
-        model = op.metadata(action) if upload else op.input
-        try:
-            contract.adapter(op.key).validate_python(key)
-            data = contract.adapter(contract.Download[model] if reading else model).validate_python(data)
-        except ValidationError:
-            raise Problem('invalid_fields', 'check request fields') from None
-        if reading:
+        member = await signature(proof, challenge.hex(), operation_id, data, key)
+        invocation, data = rpc_input(operation_id, data, key, upload=upload)
+        action = invocation.action
+        if invocation.kind == 'download':
             source = await endpoints.member_post(action, request, data.query, member, source=data.source)
             stream = rpc.encrypt_original(content(endpoints.directory, source), reply_key, challenge)
             return StreamingResponse(stream, media_type=BINARY, headers={
@@ -343,7 +353,7 @@ async def rpc_operation(request, endpoints, frame, stream=None):
             result = await endpoints.upload(action, request, data, member, stream, decryptor)
         else:
             result = await endpoints.member_post(action, request, data, member)
-        result = contract.adapter(op.result).validate_python(result)
+        result = contract.adapter(invocation.operation.result).validate_python(result)
         status = 200
     except Problem as exc:
         status, result = exc.status, contract.error_payload(exc)
