@@ -58,7 +58,7 @@ def work_links(call):
     db, actor, data = call.db, call.actor, call.data
     # Both kinds of work use immutable event IDs. Resolve both endpoints from
     # live views; a withdrawn source or revoked grant leaves no stub.
-    sql = manuscripts.VISIBLE + ''', works(id,author,title) AS NOT MATERIALIZED (
+    sql = manuscripts.VISIBLE.format(actor='?1') + ''', works(id,author,title) AS NOT MATERIALIZED (
         SELECT draft_id,author_id,NULL FROM visible WHERE author_id IN (?1,?2)
         UNION ALL SELECT article_id,author,title FROM articles WHERE author IN (?1,?2)
     ), edges(work,source,relation) AS (

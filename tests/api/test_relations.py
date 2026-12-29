@@ -76,6 +76,44 @@ class Relations(GuildTest):
             self.assertEqual(len(self.read(self.a, 'mentions', targets=[self.k])['items'][0]['places']), 2)
             self.assertFalse(self.read(self.a, 'find', **self.query)['items'])
 
+    def test_ballot_reason_is_disclosed_to_every_reader_at_the_same_instant(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        scope = dict(room_id=room)
+        poll = self.call(self.a, 'open-poll', dict(scope, title='vote', body='why?', rule='survey', duration_seconds=30))
+        key = dict(poll_id=poll['poll_id'])
+        self.call(self.b, 'poll-vote', dict(key, choice='yes', share_with_group=True, body=self.form))
+
+        def check(reader, disclosed):
+            votes = self.read(reader, 'poll', **key)['votes']
+            self.assertEqual([v['reason'] for v in votes], [self.form] if disclosed else [])
+            for action, args in [('mentions', dict(targets=[self.k])), ('find', self.query)]:
+                hits = self.read(reader, action, scope=scope, **args)['items']
+                self.assertEqual([hit['source'] for hit in hits], [address('L', poll, 'poll_id')] if disclosed else [])
+
+        check(self.b, True)
+        self.now = '2030-01-02T03:04:34.999+00:00'
+        check(self.a, False)
+        self.now = '2030-01-02T03:04:35.000+00:00'
+        check(self.a, True)
+
+    def test_cancelled_poll_does_not_publish_a_departing_members_reason(self):
+        scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
+        peer = self.read(self.b, 'me')['member_id']
+        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        poll = self.call(self.a, 'open-space-poll', dict(scope, version=2, title='vote', body='why?',
+                                                         rule='survey', duration_seconds=30))
+        key = dict(poll_id=poll['poll_id'])
+        self.call(self.b, 'poll-vote', dict(key, choice='yes', share_with_space=True, body=self.form))
+        self.assertTrue(self.read(self.b, 'find', scope=scope, **self.query)['items'])
+        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.now = '2030-01-02T03:05:05.000+00:00'
+        detail = self.read(self.a, 'poll', **key)
+        self.assertEqual((detail['outcome'], detail['votes']), ('cancelled', []))
+        self.assertFalse(self.read(self.a, 'mentions', scope=scope, targets=[self.k])['items'])
+        self.assertFalse(self.read(self.a, 'find', scope=scope, **self.query)['items'])
+
     def test_read_mentions_from_a_private_source_without_widening_its_audience(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
@@ -97,6 +135,23 @@ class Relations(GuildTest):
             self.assertEqual(hit['source'], source)
             self.reject('not_found', self.c, 'find', query, '')
             self.reject('invalid_reference', self.a, 'mentions', dict(targets=[source]), '')
+
+    def test_granted_draft_is_readable_by_address_but_not_listed_in_the_guild(self):
+        space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=self.doc, share_with_future=True))
+        source = address('F', draft, 'draft_id')
+        peer = self.read(self.b, 'me')['member_id']
+        key = dict(draft_id=draft['draft_id'])
+        self.call(self.a, 'draft-access', dict(key, read_member_id=peer))
+        relation, = self.read(self.b, 'relations', focus=source)['items']
+        query = dict(relation_id=relation['relation_id'], bindings=pairs(出处=source))
+        hit, = self.read(self.b, 'find', **query)['items']
+        self.assertEqual(hit['source'], address('F', draft, 'draft_id', ':1'))
+        self.assertFalse(self.read(self.b, 'find', scope='guild', **query)['items'])
+        self.assertFalse(self.read(self.b, 'mentions', targets=[self.doc], scope='guild')['items'])
+        self.call(self.a, 'draft-access', dict(key, revoke_member_id=peer), 'revoke')
+        self.reject('not_found', self.b, 'draft', key, '')
+        self.reject('not_found', self.b, 'find', query, '')
 
     def test_native_relations(self):
         ids = {r['title']: r['relation_id'] for r in self.read(self.a, 'relations')['items']}

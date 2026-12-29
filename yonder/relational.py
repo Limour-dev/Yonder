@@ -59,7 +59,7 @@ class Source:
     def proof(self, event, position):
         if self.key in (relations.PUBLISHED, relations.REVISED):
             return (self.walk.local('D', event).wire().decode(),)
-        row = self.walk.visible(event)
+        row = self.walk.sources.visible(event)
         proof = self.walk.proof(event, row, position, None)
         return (proof['source'].wire().decode(),)
 
@@ -100,19 +100,15 @@ class Plan:
                 tables += ' JOIN article_relations USING(article_id)'
                 values = [values[1], self.local('D', 'source_id')]
             where = '1' if walk.scope[0] in ('G', 'D') else '0'
-            if walk.single:
-                where += ' AND a.article_id=' + self.param(walk.single)
+            if walk.sources.single:
+                where += ' AND a.article_id=' + self.param(walk.sources.single)
             proof = 'a.article_id e,0 pos'
         else:
             # Use the very same audience predicates as reading the original. Correlate
             # every arm to the claim event, including revisions and temporary mail.
             tables = 'claims claim'
-            visible = walk.sql.replace(':event', 'claim.event_id')
-            for name, value in walk.params.items():
-                visible = visible.replace(':' + name, self.param(value))
-            where = f'claim.relation_id={self.param(key)} AND EXISTS ({visible})'
-            if walk.single:
-                where += ' AND claim.event_id=' + self.param(walk.single)
+            visible = walk.sources.contains('claim.event_id', self.param)
+            where = f'claim.relation_id={self.param(key)} AND {visible}'
             proof = 'claim.event_id e,claim.offset pos'
             values = []
             for i, (name, col) in enumerate(atom.columns.items()):
@@ -209,7 +205,7 @@ class Plan:
             if facts:
                 walk = self.query.atoms[0].source.walk
                 event, pos = row[len(head):len(head)+2]
-                info = walk.visible(event)
+                info = walk.sources.visible(event)
                 answer.update(author_id=info['author_id'], written_at=info['written_at'], source_kind=info['kind'])
                 if isinstance(pos, str) and (note := json.loads(pos)[1]) is not None:
                     answer['note_number'] = note

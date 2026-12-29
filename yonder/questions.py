@@ -61,17 +61,22 @@ def canonical(db, key, text=None):
     return row[0] if row else key
 
 
+# An enclosure follows a surviving letter or a discussion since the reader joined.
+# A delivery record alone cannot keep its private definition readable.
+ENCLOSED = '''SELECT definition,roles FROM enclosures e WHERE question_id=:key AND (
+    EXISTS (SELECT 1 FROM letters m JOIN participants p USING(room_id)
+            WHERE m.message_id=e.message_id AND p.member_id=:reader)
+    OR EXISTS (SELECT 1 FROM space_messages m JOIN space_members p USING(space_id)
+               WHERE m.message_id=e.message_id AND p.member_id=:reader AND m.version>=p.joined_version))
+    LIMIT 1'''
+
+
 def load(db, key, reader=None):
     key = canonical(db, key)
     row = db.execute('SELECT definition,roles FROM questions WHERE question_id=?', (key,)).fetchone()
     if not row and reader is not None:
         # A private definition is never a public dependency or a candidate for a merge.
-        row = db.execute('''SELECT definition,roles FROM enclosures e WHERE question_id=?1 AND (
-            EXISTS (SELECT 1 FROM letters m JOIN participants p USING(room_id)
-                    WHERE m.message_id=e.message_id AND p.member_id=?2)
-            OR EXISTS (SELECT 1 FROM space_messages m JOIN space_members p USING(space_id)
-                       WHERE m.message_id=e.message_id AND p.member_id=?2 AND m.version>=p.joined_version))
-            LIMIT 1''', (key, reader)).fetchone()
+        row = db.execute(ENCLOSED, dict(key=key, reader=reader)).fetchone()
         if row:
             return dict(question_id=key, definition=row[0], roles=json.loads(row[1]), enclosed=True)
     if not row:

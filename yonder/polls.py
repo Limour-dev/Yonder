@@ -10,12 +10,26 @@ from .store import Problem
 
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)
 # A voter snapshot is not an access grant. Rejoining cannot revive an old seat.
-VISIBLE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
-              LEFT JOIN poll_cancellations c USING(poll_id)
-              LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=v.member_id
-              LEFT JOIN participants m ON m.room_id=p.room_id AND m.member_id=v.member_id
-              LEFT JOIN space_members s ON s.space_id=p.space_id AND s.member_id=v.member_id
-              WHERE v.member_id=? AND (m.member_id IS NOT NULL OR s.joined_version<=p.space_version)'''
+ELECTORATE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
+                 LEFT JOIN poll_cancellations c USING(poll_id)
+                 LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=v.member_id
+                 LEFT JOIN participants m ON m.room_id=p.room_id AND m.member_id=v.member_id
+                 LEFT JOIN space_members s ON s.space_id=p.space_id AND s.member_id=v.member_id
+                 WHERE v.member_id={actor} AND (m.member_id IS NOT NULL OR s.joined_version<=p.space_version)'''
+FOR_READER = ELECTORATE.format(actor='?')
+# Cancellation ends voting but never opens the other ballots, even after the deadline.
+DISCLOSED = '(c.cancelled_at IS NULL AND p.closes_at<={now})'
+# A proposal and each readable reason are distinct originals with one poll address.
+VISIBLE = f'''WITH seats AS NOT MATERIALIZED (
+    SELECT p.poll_id,p.room_id,p.space_id,p.proposer_id,p.opened_at,p.title,
+           mine.event_id own_vote_id,{DISCLOSED} disclosed{ELECTORATE}
+)
+SELECT poll_id,room_id,space_id,title,'poll' kind,proposer_id author_id,opened_at written_at
+FROM seats WHERE poll_id={{event}}
+UNION ALL
+SELECT poll_id,room_id,space_id,title,'vote',b.member_id,e.created_at
+FROM seats JOIN poll_votes b USING(poll_id) JOIN events e ON e.id=b.event_id
+WHERE b.event_id={{event}} AND (disclosed OR b.event_id=own_vote_id)'''
 PENDING = ' AND c.cancelled_at IS NULL AND p.closes_at>? AND mine.choice IS NULL'
 SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq,p.proposer_id,p.title,
              p.rule,p.quorum,p.opened_at,p.closes_at,mine.choice my_choice,
@@ -26,8 +40,6 @@ SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq
              (SELECT title FROM spaces WHERE space_id=p.space_id) space_title,
              (SELECT count(*) FROM poll_voters WHERE poll_id=p.poll_id) eligible_count,
              (SELECT count(*) FROM poll_votes WHERE poll_id=p.poll_id) vote_count'''
-
-
 
 
 def check_group(db, actor, room):
@@ -47,7 +59,7 @@ def open_poll(db, actor, data, event, now):
         voters = [r[0] for r in db.execute('SELECT member_id FROM participants WHERE room_id=?', (room,))]
         scope = 'room_id'
     previous = data.get('previous_poll_id')
-    if previous and not db.execute('SELECT 1' + VISIBLE + f' AND p.{scope}=? AND p.poll_id=?',
+    if previous and not db.execute('SELECT 1' + FOR_READER + f' AND p.{scope}=? AND p.poll_id=?',
                                    (actor, data[scope], previous)).fetchone():
         raise Problem(*MISSING)
     rule, quorum = data['rule'], data.get('quorum')
@@ -73,7 +85,7 @@ def mutate(call, event):
     if action in ('open-poll', 'open-space-poll'):
         return open_poll(db, actor, data, event, now)
     poll, choice = data['poll_id'], data['choice']
-    row = db.execute('SELECT p.space_id,c.cancelled_at,p.closes_at,mine.choice' + VISIBLE + ' AND p.poll_id=?',
+    row = db.execute('SELECT p.space_id,c.cancelled_at,p.closes_at,mine.choice' + FOR_READER + ' AND p.poll_id=?',
                      (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
@@ -105,12 +117,12 @@ def outcome(poll, yes, no, abstain):
 
 
 def first_pending(db, actor, now):
-    sql = 'SELECT p.poll_id,p.closes_at' + VISIBLE + PENDING + ' ORDER BY p.closes_at,p.poll_id LIMIT 1'
+    sql = 'SELECT p.poll_id,p.closes_at' + FOR_READER + PENDING + ' ORDER BY p.closes_at,p.poll_id LIMIT 1'
     return dict(db.execute(sql, (actor, now)).fetchone())
 
 
 def pending_count(db, actor, now):
-    return db.execute('SELECT count(*)' + VISIBLE + PENDING, (actor, now)).fetchone()[0]
+    return db.execute('SELECT count(*)' + FOR_READER + PENDING, (actor, now)).fetchone()[0]
 
 
 def closing_time(value):
@@ -129,7 +141,7 @@ def personal_page(db, actor, data, now, page):
     closed = data.get('closed', False)
     order, comparison = ('DESC', '<') if closed else ('ASC', '>')
     stamp = 'coalesce(c.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
-    sql = f'SELECT {SUMMARY}{VISIBLE}' + (f' AND {stamp}<=?' if closed else PENDING)
+    sql = f'SELECT {SUMMARY}{FOR_READER}' + (f' AND {stamp}<=?' if closed else PENDING)
     params = (actor, now)
     filters = {'closed': closed}
     if 'closing_by' in data:
@@ -138,7 +150,7 @@ def personal_page(db, actor, data, now, page):
         params += (filters['closing_by'],)
     if before := data['before']:
         # Pending anchors keep their original deadline even after a vote or cancellation.
-        anchor = db.execute(f'SELECT {stamp}' + VISIBLE + ' AND p.poll_id=?', (actor, before)).fetchone()
+        anchor = db.execute(f'SELECT {stamp}' + FOR_READER + ' AND p.poll_id=?', (actor, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
         sql += f' AND ({stamp},p.poll_id){comparison}(?,?)'
@@ -173,15 +185,15 @@ def query(call):
     if action == 'polls':
         room, before = data['room_id'], data['before']
         check_group(db, actor, room)
-        sql = f'SELECT {SUMMARY}{VISIBLE} AND p.room_id=? AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'
+        sql = f'SELECT {SUMMARY}{FOR_READER} AND p.room_id=? AND (?=0 OR p.seq<?) ORDER BY p.seq DESC LIMIT ?'
         return summaries(page(db, sql, (actor, room, before, before)), now)
     if action == 'space-polls':
         space = data['space_id']
         spaces.current(db, actor, space)
-        sql = f'SELECT {SUMMARY}{VISIBLE} AND p.space_id=?'
+        sql = f'SELECT {SUMMARY}{FOR_READER} AND p.space_id=?'
         params = (actor, space)
         if before := data['before']:
-            anchor = db.execute('SELECT p.seq' + VISIBLE + ' AND p.space_id=? AND p.poll_id=?',
+            anchor = db.execute('SELECT p.seq' + FOR_READER + ' AND p.space_id=? AND p.poll_id=?',
                                 params + (before,)).fetchone()
             if not anchor:
                 raise Problem(*MISSING)
@@ -189,13 +201,14 @@ def query(call):
             params += (anchor[0],)
         return summaries(page(db, sql + ' ORDER BY p.seq DESC LIMIT ?', params, cursor='poll_id'), now)
     poll = data['poll_id']
-    row = db.execute(f'SELECT {SUMMARY},p.body_bytes{VISIBLE} AND p.poll_id=?', (actor, poll)).fetchone()
+    fields = SUMMARY + ',p.body_bytes,' + DISCLOSED.format(now='?') + ' disclosed'
+    sql = f'SELECT {fields}{FOR_READER} AND p.poll_id=?'
+    row = db.execute(sql, (now, actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
     result = dict(row)
     describe(result, now)
-    # The same audience governs both the ballot and every subsequent read of its reason.
-    reveal = result['closed'] and not row['cancelled_at']
+    reveal = result.pop('disclosed')
     sql = '''SELECT member_id,choice,event_id AS vote_id,body_bytes FROM poll_votes
              WHERE poll_id=? AND (? OR member_id=?)'''
     params = (poll, reveal, actor)
