@@ -1,5 +1,5 @@
 """One immutable UTF-8 original per event. Wire and storage boundaries are independent."""
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from codecs import getincrementaldecoder, utf_8_decode
 from hashlib import sha256
 from io import BytesIO
@@ -23,26 +23,50 @@ class Upload:
 
 
 @dataclass(frozen=True)
-class Source:
+class Span:
+    """A visible range in compact UTF-8 bytes. Expansion never changes its identity."""
     event: int
     start: int
     size: int
-    mailbox: str | None = None
     owner: str | None = None
     position: int | None = None
-    compact_size: int | None = None
+
+    @property
+    def name(self):
+        digest = sha256(encode([self.event, self.start, self.size])).hexdigest()
+        return f'{self.position}.{digest}' if self.position is not None else digest
+
+    def wire_size(self, db):
+        return self.size + references.expansion(db, self.event, self.start, self.size)
+
+    def render(self, db, characters=None):
+        """Count each object as one character, then expand the retained addresses."""
+        if not self.size and characters is None:
+            return '', False
+        count = self.size if characters is None else 4 * (characters + 1)
+        text = portion(db, self.event, self.start + self.size, self.start, count)
+        clipped = characters is not None and len(text) > characters
+        return references.render(db, self.event, self.start, text[:characters]), clipped
+
+
+@dataclass(frozen=True)
+class Source:
+    """A stream bound to a store and a wire length, not a live database snapshot."""
+    span: Span
+    size: int
+    mailbox: str | None = None
 
     def chunks(self, directory):
         position = 0
-        if self.compact_size is None:
+        if self.size == self.span.size:
             while position < self.size:
-                raw = self.read(directory, position)
+                raw = self._block(directory, position)
                 position += len(raw)
                 yield raw
             return
         # Materialize at most one bounded window; never pin a WAL snapshot across I/O.
-        end = self.start + self.compact_size
-        offset = self.start
+        offset = self.span.start
+        end = offset + self.span.size
         while offset < end:
             with connect(directory, readonly=True) as db:
                 if self.mailbox:
@@ -50,8 +74,8 @@ class Source:
                     db.executescript(mailbox.VIEWS)
                     db.mailbox = self.mailbox
                 mailbox.snapshot(db)
-                raw = portion(db, self.event, end, offset, max(4, BLOCK // 16)).encode()
-                expanded = references.expand(db, self.event, offset, raw)
+                raw = portion(db, self.span.event, end, offset, max(4, BLOCK // 16)).encode()
+                expanded = references.expand(db, self.span.event, offset, raw)
             offset += len(raw)
             position += len(expanded)
             for index in range(0, len(expanded), parameters.STREAM_CHUNK_BYTES):
@@ -59,22 +83,20 @@ class Source:
         if position != self.size:
             raise Problem('storage_error', 'incomplete original', 503)
 
-    @property
-    def name(self):
-        digest = sha256(encode([self.event, self.start, self.compact_size or self.size])).hexdigest()
-        return f'{self.position}.{digest}' if self.position is not None else digest
-
     def read(self, directory, position):
-        if self.compact_size is not None:
-            for chunk in self.chunks(directory):
-                if position < len(chunk):
-                    return chunk[position:]
-                position -= len(chunk)
-            raise Problem('invalid_offset', 'outside original')
+        if self.size == self.span.size:
+            return self._block(directory, position)
+        for chunk in self.chunks(directory):
+            if position < len(chunk):
+                return chunk[position:]
+            position -= len(chunk)
+        raise Problem('invalid_offset', 'outside original')
+
+    def _block(self, directory, position):
         # One short read per block: slow receivers cannot pin a WAL snapshot.
-        offset = self.start + position
+        offset = self.span.start + position
         with connect(directory, readonly=True) as db:
-            row = mailbox.original_block(db, self.mailbox, self.event, offset - offset % BLOCK)
+            row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
             part = row[0][offset % BLOCK:offset % BLOCK + length]
@@ -92,24 +114,33 @@ def locate(query, source):
     return dict(query, before=min(query.get('before') or ceiling, int(pos) + 1), page_size=1)
 
 
+def _visible(value):
+    if isinstance(value, Span):
+        yield value
+    elif isinstance(value, (dict, list)):
+        children = value.values() if isinstance(value, dict) else value
+        for child in children:
+            yield from _visible(child)
+
+
 def project(db, result, wanted=None):
-    """Only resolve sources left visible after the domain and page selection."""
-    selected = None
+    """A name selects a span in this result; it never grants access to its event."""
+    if wanted is not None:
+        for span in _visible(result):
+            if span.name == wanted:
+                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event))
+        raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
     remaining = INLINE_BYTES
 
     def visit(value):
-        nonlocal selected, remaining
-        if isinstance(value, Source):
-            extra = references.expansion(db, value.event, value.start, value.size)
-            size = value.size + extra
-            if wanted == value.name:
-                selected = replace(value, mailbox=mailbox.original_store(db, value.event), size=size,
-                                   compact_size=value.size if extra else None)
-            if wanted is None and size <= remaining:
+        nonlocal remaining
+        if isinstance(value, Span):
+            size = value.wire_size(db)
+            if size <= remaining:
                 remaining -= size
-                text = portion(db, value.event, value.start + value.size, value.start, value.size) if value.size else ''
-                return references.render(db, value.event, value.start, text)
+                text, _ = value.render(db)
+                return text
             ref = dict(source=value.name, size=size)
             if value.owner:
                 ref['owner'] = value.owner
@@ -120,12 +151,8 @@ def project(db, result, wanted=None):
             return [visit(v) for v in value]
         return value
 
-    page = visit(result)
-    if wanted is None:
-        return page
-    if selected is None:
-        raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
-    return selected
+    return visit(result)
+
 
 def stream_digest(data, field, size, blocks, expected=None):
     """Hash encode(parsed_input) in key order. Sorted notes precede the main text."""
@@ -202,7 +229,7 @@ def wire_blocks(db, event):
 
 
 def stored_digest(db, event, data, field):
-    size = data[field] + references.expansion(db, event, 0, data[field])
+    size = Span(event, 0, data[field]).wire_size(db)
     return stream_digest(data, field, size, wire_blocks(db, event))
 
 
@@ -247,30 +274,10 @@ def save(db, event, body, *, prefix=b''):
     return size
 
 
-def lines(chunks, *, preview=None):
-    """LF positions across storage blocks, including an empty final line."""
-    pending = []
-    for block in chunks:
-        first, *rest = block.split('\n')
-        pending.append(first)
-        if rest:
-            yield ''.join(pending)
-            yield from rest[:-1]
-            pending = [rest[-1]]
-        if preview and len(pending) > 1:
-            pending = [''.join(pending)[:preview]]
-    if pending:
-        yield ''.join(pending)
-
-
-def blocks(db, event, start=0):
+def blocks(db, event):
     decoder = getincrementaldecoder('utf-8')()
-    rows = db.execute('SELECT content FROM originals WHERE event_id=? AND offset>=? ORDER BY offset',
-                      (event, start - start % BLOCK))
-    skip = start % BLOCK
-    for raw, in rows:
-        yield decoder.decode(raw[skip:])
-        skip = 0
+    for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+        yield decoder.decode(raw)
 
 
 def paragraphs(db, event):
@@ -301,20 +308,95 @@ def paragraphs(db, event):
         yield start, end
 
 
-def index_paragraphs(db, event, *, draft=False):
-    table = 'draft_paragraphs' if draft else 'article_paragraphs'
-    db.executemany(f'INSERT INTO {table} VALUES (?,?,?,?)',
-                   ((event, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
+@dataclass(frozen=True)
+class Paragraph:
+    number: int | None = None
+    start: int = 0
+    end: int | None = None
+
+    def excerpt(self, db, event, offset, inline=None):
+        """Clip around a known character boundary without leaving the paragraph."""
+        left = max(self.start, offset - 4 * LEFT_CONTEXT)
+        right = offset + 4 * SEARCH_WINDOW_CHARS
+        if self.end is not None:
+            right = min(right, self.end)
+        raw = inline.encode()[left:right] if inline is not None else _range(db, event, left, right)
+        # Only the outer edges of the byte window can cut through a character.
+        before = raw[:offset-left].decode(errors='ignore')[-LEFT_CONTEXT:]
+        after = raw[offset-left:].decode(errors='ignore')
+        start = offset - len(before.encode())
+        text = before + after
+        return _render_window(db, event, start, text[:SEARCH_WINDOW_CHARS],
+                              left=start > self.start, right=len(text) > SEARCH_WINDOW_CHARS)
+
+
+@dataclass(frozen=True)
+class ParagraphIndex:
+    """Storage layout for a numbered original. Only used after access is established."""
+    table: str
+    ref: str
+    hint: str
+
+    def build(self, db, event):
+        db.executemany(f'INSERT INTO {self.table} VALUES (?,?,?,?)',
+                       ((event, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
+
+    def select(self, db, event, number):
+        row = db.execute(f'SELECT start,end FROM {self.table} WHERE {self.ref}=? AND paragraph=?',
+                         (event, number)).fetchone()
+        if not row:
+            raise Problem('invalid_paragraph', self.hint)
+        start, end = row
+        return Span(event, start, end - start)
+
+    def detail(self, db, item, number):
+        event, size = item[self.ref], item.pop('body_bytes')
+        if number:
+            item['paragraph'] = number
+        item['body'] = self.select(db, event, number) if number else Span(event, 0, size)
+        return item
+
+    def containing(self, db, event, start, end):
+        row = db.execute(f'''SELECT paragraph,start,end FROM {self.table}
+                             WHERE {self.ref}=? AND start<=? AND end>=?''', (event, start, end)).fetchone()
+        return Paragraph(*row) if row else None
+
+
+ARTICLE = ParagraphIndex('article_paragraphs', 'article_id', 'choose a paragraph of this article')
+DRAFT = ParagraphIndex('draft_paragraphs', 'draft_id', 'choose a paragraph of this draft')
+
+
+def locations(db, event, index=None):
+    """Locate ordered references; scan an unindexed original at most once."""
+    ranges = enumerate(paragraphs(db, event), 1) if index is None else None
+    current = Paragraph()
+
+    def at(offset):
+        nonlocal current
+        if current.end is None or offset >= current.end:
+            if index is not None:
+                current = index.containing(db, event, offset, offset + 1)
+                if current is None:
+                    raise RuntimeError('indexed reference outside all paragraphs')
+            else:
+                current = next((Paragraph(i, start, end) for i, (start, end) in ranges if offset < end), Paragraph())
+        return current
+
+    return at
+
+
+def _range(db, event, offset, end):
+    start = offset - offset % BLOCK
+    rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<?
+                         ORDER BY offset''', (event, start, end))
+    return b''.join(block[max(0, offset-pos):end-pos] for pos, block in rows)
 
 
 def portion(db, event, size, offset, count):
     if offset >= size:
         raise Problem('invalid_offset', 'offset outside the original')
     end = min(size, offset + count)
-    start = offset - offset % BLOCK
-    rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<?
-                         ORDER BY offset''', (event, start, end))
-    raw = b''.join(block[max(0, offset-pos):end-pos] for pos, block in rows)
+    raw = _range(db, event, offset, end)
     if len(raw) != end - offset:
         raise Problem('storage_error', 'incomplete original', 503)
     try:
@@ -324,17 +406,12 @@ def portion(db, event, size, offset, count):
 
 
 def preview(db, item, characters, *, ref='message_id'):
-    text = portion(db, item[ref], item.pop('body_bytes'), 0, 4 * (characters + 1))
-    item.update(preview=references.render(db, item[ref], 0, text[:characters]), truncated=len(text) > characters)
-
-
-def excerpt_prefix(db, event, end, start=0):
-    text = portion(db, event, end, start, 4 * (SEARCH_WINDOW_CHARS + 1))
-    return references.render(db, event, start, text[:SEARCH_WINDOW_CHARS]), len(text) > SEARCH_WINDOW_CHARS
+    span = Span(item[ref], 0, item.pop('body_bytes'))
+    item['preview'], item['truncated'] = span.render(db, characters)
 
 
 def prefix(db, event, size, field):
-    text, clipped = excerpt_prefix(db, event, size)
+    text, clipped = Span(event, 0, size).render(db, SEARCH_WINDOW_CHARS)
     return {field + '_preview': text + '…'} if clipped else {field: text}
 
 
@@ -348,23 +425,19 @@ def fill(db, items, *, ref='message_id', field='body', preview=False, space=Fals
 
 def message_detail(db, item, data, *, space=False):
     # Only scan the one authorized original, and only on a located read.
-    if number := data.get('paragraph'):
-        for index, (start, end) in enumerate(paragraphs(db, item['message_id']), 1):
-            if index == number:
-                item.update(paragraph=number, body_bytes=end - start)
-                return detail(db, item, start=start, space=space)
-        raise Problem('not_found', 'check the paragraph on this message', 404)
-    return detail(db, item, space=space)
+    if not (number := data.get('paragraph')):
+        return detail(db, item, space=space)
+    for index, (start, end) in enumerate(paragraphs(db, item['message_id']), 1):
+        if index == number:
+            item.update(paragraph=number, body_bytes=end - start)
+            return detail(db, item, start=start, space=space)
+    raise Problem('not_found', 'check the paragraph on this message', 404)
+
 
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
-    item[field] = Source(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
+    item[field] = Span(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
-
-
-def named(item, fields):
-    for field, (event, start, end) in fields.items():
-        item[field] = Source(event, start, end - start)
 
 
 def matching_page(rows, match, cursor='seq', *, limit=None):
@@ -415,10 +488,13 @@ def _window(db, event, source, offset, hit):
         text += next(source, '')
     if not offset and len(text) <= SEARCH_WINDOW_CHARS:
         return references.render(db, event, 0, text), False
-    left = '…' if offset or start else ''
-    right = '…' if len(text) > end else ''
-    offset += len(text[:start].encode())
-    return left + references.render(db, event, offset, text[start:end]) + right, True
+    position = offset + len(text[:start].encode())
+    return _render_window(db, event, position, text[start:end], left=bool(position), right=len(text) > end), True
+
+
+def _render_window(db, event, position, text, *, left, right):
+    rendered = references.render(db, event, position, text)
+    return ('…' if left else '') + rendered + ('…' if right else '')
 
 
 def find(db, event, keyword, *, excerpt=None, with_offset=False):
@@ -436,15 +512,13 @@ def find(db, event, keyword, *, excerpt=None, with_offset=False):
     return result
 
 
-def passage(db, event, keyword, *, draft=False):
+def passage(db, event, keyword, index):
     """Locate the whole match in this edition's UTF-8 ranges, never just its first word."""
     source = blocks(db, event)
     _, offset, hit = _first(db, event, source, keyword, LEFT_CONTEXT)
     if hit:
         start = offset + len(hit.string[:hit.start()].encode())
         end = start + len(hit[0].encode())
-        kind = 'draft' if draft else 'article'
-        row = db.execute(f'''SELECT paragraph FROM {kind}_paragraphs
-                             WHERE {kind}_id=? AND start<=? AND end>=?''', (event, start, end)).fetchone()
+        paragraph = index.containing(db, event, start, end)
         text, _ = _window(db, event, source, offset, hit)
-        return dict(excerpt=text, matched_paragraph=row[0] if row else None)
+        return dict(excerpt=text, matched_paragraph=paragraph.number if paragraph else None)

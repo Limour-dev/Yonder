@@ -181,38 +181,15 @@ def matches(db, event, wanted, skip, budget):
     return places if wanted <= found else []
 
 
-def excerpt(db, event, offset, inline, start, stop):
-    """Keep a passage inside the addressed paragraph, including across block boundaries."""
-    left = max(start, offset - 4 * originals.LEFT_CONTEXT)
-    end = offset + 4 * originals.SEARCH_WINDOW_CHARS
-    if stop is not None:
-        end = min(end, stop)
-    if inline is not None:
-        raw = inline.encode()[left:end]
-    else:
-        rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<? ORDER BY offset''',
-                          (event, left - left % originals.BLOCK, end))
-        raw = b''.join(block[max(0, left-pos):end-pos] for pos, block in rows)
-    before = raw[:offset-left].decode(errors='ignore')[-originals.LEFT_CONTEXT:]
-    after = raw[offset-left:].decode(errors='ignore')
-    at = offset - len(before.encode())
-    text = before + after
-    return (('…' if at > start else '') + references.render(db, event, at, text[:originals.SEARCH_WINDOW_CHARS])
-            + ('…' if len(text) > originals.SEARCH_WINDOW_CHARS else ''))
-
-
-def location(db, event, code, offset, paragraphs=None):
-    if code in ('D', 'F'):
-        table = 'article' if code == 'D' else 'draft'
-        return db.execute(f'''SELECT paragraph,start,end FROM {table}_paragraphs
-            WHERE {table}_id=? AND start<=? AND end>?''', (event, offset, offset)).fetchone()
+def location(db, event, code):
+    """Bind a locator only for an original already selected by the audience query."""
+    if code == 'D':
+        return originals.locations(db, event, originals.ARTICLE)
+    if code == 'F':
+        return originals.locations(db, event, originals.DRAFT)
     if code == 'M':
-        if paragraphs is None:
-            paragraphs = enumerate(originals.paragraphs(db, event), 1)
-        for number, (start, end) in paragraphs:
-            if offset < end:
-                return number, start, end
-    return None, 0, None
+        return originals.locations(db, event)
+    return lambda offset: originals.Paragraph()
 
 
 def describe(db, origin, event, row, hits):
@@ -221,18 +198,16 @@ def describe(db, origin, event, row, hits):
     if not item['title']:
         del item['title']
     source = frame(origin, code, ref)
-    paragraphs = enumerate(originals.paragraphs(db, event), 1) if code == 'M' else None
-    number, start, end = None, 0, None
+    locate = location(db, event, code)
     places = []
     for offset, note, target in hits:
         place = dict(at=source, target=target.wire().decode())
         if note is not None:
             place['note_number'] = note
         else:
-            if end is None or offset >= end:
-                number, start, end = location(db, event, code, offset, paragraphs)
-            place['at'] = frame(origin, code, ref, number)
-            place['excerpt'] = excerpt(db, event, offset, inline, start, end)
+            paragraph = locate(offset)
+            place['at'] = frame(origin, code, ref, paragraph.number)
+            place['excerpt'] = paragraph.excerpt(db, event, offset, inline)
         places.append(place)
     return item | dict(source=source, places=places)
 
@@ -264,13 +239,13 @@ def evidence(call):
         code, key = row['code'], row['ref']
         source = references.Reference((code, *origin, key), None)
         path = [source.wire().decode()]
+        locate = location(db, event, code)
         for offset, _, target, whole in positions(db, event, wanted):
             if target not in missing and whole not in missing:
                 continue
             missing.difference_update((target, whole))
             if offset is not None:
-                number, _, _ = location(db, event, code, offset)
-                path.append(frame(origin, code, key, number))
+                path.append(frame(origin, code, key, locate(offset).number))
             if not missing:
                 yield source, tuple(dict.fromkeys(path))
                 break

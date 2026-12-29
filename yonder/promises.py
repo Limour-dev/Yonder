@@ -39,7 +39,7 @@ def describe(db, row, *, detail=False):
     row['outcome'] = OUTCOME[row.pop('closing')]
     size = row.pop('delivery_bytes')
     if detail and size is not None:
-        row['delivery'] = originals.Source(row['completion_id'], 0, size)
+        row['delivery'] = originals.Span(row['completion_id'], 0, size)
     receipt = row.pop('result')
     if row.pop('action') == ACTION['back-promise']:
         row['guarantee'] = guarantee(db, row['promise_id'], receipt)

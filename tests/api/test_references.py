@@ -1,8 +1,9 @@
 """One body, explicit objects, across reads, storage and signed editions."""
 import sqlite3
+from unittest.mock import patch
 
 from .guild import GuildTest
-from yonder import originals, store
+from yonder import originals, parameters, service, store
 
 
 FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
@@ -91,6 +92,29 @@ class References(GuildTest):
             self.assertEqual(hit['matched_paragraph'], 2)
         for keyword in (third + third, '🏮' + eighth, eighth + third, third.replace(':3}', ':30}')):
             self.assertFalse(self.read(self.b, 'search', keyword=keyword)['items'])
+
+    def test_download_selects_the_visible_paragraph_not_its_event(self):
+        # Split the compact object marker across blocks, not the expanded wire frame.
+        prefix = 'x' * (originals.BLOCK - 8) + '\r\n\r\n'
+        paragraph = '海' + FOREIGN + '\ufffc🧭'
+        body = prefix + paragraph + '\n\n' + FOREIGN
+        article = self.call(self.a, 'publish-article', dict(body=body, share_with_guild=True))
+        query = dict(article_id=article['article_id'], paragraph=2)
+        self.assertEqual(self.read(self.b, 'article', **query)['body'], paragraph)
+        raw = paragraph.encode()
+        with patch.object(originals, 'INLINE_BYTES', len(raw) - 1):
+            ref = self.read(self.b, 'article', **query)['body']
+        self.assertEqual(ref['size'], len(raw))
+
+        def download(data):
+            return service.invoke(self.path, self.b, 'article', data, source=ref['source'], clock=lambda: self.now)
+
+        with patch.object(parameters, 'STREAM_CHUNK_BYTES', 5):
+            self.assertEqual(b''.join(download(query).chunks(self.path)), raw)
+        for other in (dict(query, paragraph=3), dict(article_id=query['article_id'])):
+            with self.assertRaises(store.Problem) as failure:
+                download(other)
+            self.assertEqual(failure.exception.code, 'not_found')
 
     def test_keyword_checks_follow_authentication_even_on_empty_pages(self):
         for action in ('search', 'messages', 'people', 'drafts'):

@@ -156,7 +156,8 @@ class Walk:
     def proof(self, event, row, offset, note):
         number = None
         if offset is not None:
-            number, _, _ = mentions.location(self.db, event, row['code'], offset)
+            locate = mentions.location(self.db, event, row['code'])
+            number = locate(offset).number
         result = dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
                       author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
         result['occurrence'] = offset if offset is not None else f'n{note}'

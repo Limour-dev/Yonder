@@ -42,7 +42,7 @@ def query(call):
         return result
     ref = data['issue_id']
     row = visible(call, ref)
-    row['body'] = originals.Source(row['revision_id'], 0, row.pop('body_bytes'))
+    row['body'] = originals.Span(row['revision_id'], 0, row.pop('body_bytes'))
     return row
 
 

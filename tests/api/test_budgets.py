@@ -73,8 +73,8 @@ class Budgets(GuildTest):
             with patch.object(originals, 'INLINE_BYTES', 1):
                 ref = self.read(self.b, 'message', **data)['body']
             self.assertEqual(ref['size'], len(raw))
-            source = originals.Source(int(receipt['message_id'], 16), 0, len(raw))
-            self.assertEqual(ref['source'], source.name)
+            source = service.invoke(self.path, self.b, 'message', data, source=ref['source'], clock=lambda: self.now)
+            self.assertEqual(ref['source'], originals.Span(int(receipt['message_id'], 16), 0, len(raw)).name)
             self.assertEqual(b''.join(source.read(self.path, i) for i in range(0, len(raw), 5)), raw)
         self.assert_ledger(2000)
 

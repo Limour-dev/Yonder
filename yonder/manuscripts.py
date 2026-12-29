@@ -44,14 +44,6 @@ def require(db, actor, draft, *, writing=False):
         raise Problem('forbidden', 'this version is read-only; ask the author to allow continuations and citations', 403)
 
 
-def paragraph_range(db, draft, number):
-    row = db.execute('SELECT start,end FROM draft_paragraphs WHERE draft_id=? AND paragraph=?',
-                     (draft, number)).fetchone()
-    if not row:
-        raise Problem('invalid_paragraph', 'choose a paragraph of this draft')
-    return row
-
-
 def share(db, draft, event):
     db.execute('''INSERT INTO guild_drafts VALUES (?,?)
                   ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id''', (draft, event))
@@ -128,7 +120,7 @@ def source_rows(db, actor, event, items):
         source, number = int(item['draft_id'], 16), item.get('paragraph')
         require(db, actor, source, writing=True)
         if number is not None:
-            paragraph_range(db, source, number)
+            originals.DRAFT.select(db, source, number)
         links.append((event, position, source, number))
     return links
 
@@ -166,7 +158,7 @@ def mutate(call, event):
     share_in_space(db, event, permission, event)
     if guild:
         share(db, event, event)
-    originals.index_paragraphs(db, event, draft=True)
+    originals.DRAFT.build(db, event)
     db.executemany('INSERT INTO draft_citations VALUES (?,?,?,?)', links)
     return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild,
                        space_access=permission)
@@ -195,7 +187,7 @@ def drafts(db, actor, data, page):
     if keyword := data.get('keyword'):
         # Only inspect originals selected by this reader's live grants, before paging hits.
         def match(row):
-            if hit := originals.passage(db, row['draft_id'], keyword, draft=True):
+            if hit := originals.passage(db, row['draft_id'], keyword, originals.DRAFT):
                 item = dict(row)
                 del item['body_bytes']
                 return item | hit
@@ -241,13 +233,10 @@ def query(call):
     draft_flags(result)
     if other := data.get('compare_draft_id'):
         result.update(common_source(db, actor, ref, other))
-    start = 0
-    if number := data.get('paragraph'):
-        start, end = paragraph_range(db, ref, number)
-        result.update(paragraph=number, body_bytes=end - start)
+    originals.DRAFT.detail(db, result, data.get('paragraph'))
     result['paragraph_count'] = db.execute('SELECT max(paragraph) FROM draft_paragraphs WHERE draft_id=?',
                                            (ref,)).fetchone()[0]
     result['citations'] = [dict(link) for link in db.execute(FOR_READER + '''
         SELECT v.draft_id,c.paragraph FROM draft_citations c JOIN visible v ON v.draft_id=c.source_id
         WHERE c.draft_id=? ORDER BY c.position''', (actor, ref))]
-    return originals.detail(db, result, ref='draft_id', start=start)
+    return result

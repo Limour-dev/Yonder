@@ -20,7 +20,8 @@ def article(directory, article_id):
         row = db.execute(f'SELECT {FIELDS},a.body_bytes {PUBLIC} WHERE g.article_id=?', (int(article_id, 16),)).fetchone()
         if not row:
             return None
-        return originals.Source(row['article_id'], 0, row['body_bytes'])
+        span = originals.Span(row['article_id'], 0, row['body_bytes'])
+        return originals.Source(span, span.size)
 
 
 def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE):

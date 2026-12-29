@@ -129,14 +129,6 @@ def revision_updates(call):
     return result
 
 
-def paragraph_range(db, article, number):
-    row = db.execute('SELECT start,end FROM article_paragraphs WHERE article_id=? AND paragraph=?',
-                     (article, number)).fetchone()
-    if not row:
-        raise Problem('invalid_paragraph', 'choose a paragraph of this article')
-    return row
-
-
 def watches(call):
     before = call.data.get('before', 0)
     return call.page(call.db, '''SELECT article_id FROM revision_watches WHERE member_id=?
@@ -153,11 +145,7 @@ def read_article(call):
     if not row:
         raise Problem(*MISSING)
     result = dict(row, guest_readable=bool(row['guest_readable'])) | provenance(db, call.actor, article)
-    start = 0
-    if number := call.data.get('paragraph'):
-        start, end = paragraph_range(db, article, number)
-        result.update(paragraph=number, body_bytes=end - start)
-    return originals.detail(db, result, ref='article_id', start=start)
+    return originals.ARTICLE.detail(db, result, call.data.get('paragraph'))
 
 
 def search(call):
@@ -176,7 +164,7 @@ def search(call):
     needle = keyword.encode().lower()
 
     def match(row):
-        hit = originals.passage(db, row['article_id'], keyword) if keyword else None
+        hit = originals.passage(db, row['article_id'], keyword, originals.ARTICLE) if keyword else None
         if not hit and (needle in row['title'].encode().lower() or historical_hit(db, row['article_id'], keyword)):
             hit = dict(excerpt=excerpt(db, row['article_id']))
         if hit:
@@ -242,7 +230,7 @@ def publish(call, event):
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
                   VALUES (?,?,?,?,?)''', (event, actor, call.now // 1000, data.get('title', ''), size))
-    originals.index_paragraphs(db, event)
+    originals.ARTICLE.build(db, event)
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)

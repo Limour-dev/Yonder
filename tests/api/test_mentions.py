@@ -34,6 +34,16 @@ class Mentions(GuildTest):
         for bad in [target[1:], target + REMOTE, target + 'x', target[:-1] + ':I2}']:
             self.reject('invalid_reference', self.a, 'mentions', dict(targets=[bad]), '')
 
+    def test_ordered_mentions_in_an_unindexed_letter_stay_in_their_paragraphs(self):
+        middle = '🧭' * 60 + REMOTE + '岸' * 120
+        body = 'first\r\n\r\n' + middle + '\n\n' + REMOTE + REMOTE + '\n\nlast'
+        letter = self.call(self.a, 'send', dict(public=True, body=body))
+        hit, = self.read(self.b, 'mentions', targets=[REMOTE], scope='guild')['items']
+        self.assertEqual([p['at'] for p in hit['places']],
+                         [address('M', letter, 'message_id', ':' + n) for n in '233'])
+        self.assertEqual([p['excerpt'] for p in hit['places']],
+                         ['…' + '🧭' * 48 + REMOTE + '岸' * 111 + '…', REMOTE * 2, REMOTE * 2])
+
     def test_visible_page_only_and_continuation_inside_a_book(self):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.a, 'send', dict(member_id=peer, body='hidden ' + REMOTE))
