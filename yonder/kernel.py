@@ -35,6 +35,13 @@ class Call:
         return dict(node_id=self.guild['node_id'], guild_id=self.guild['guild_id'], currency='G',
                     policy=f'income-test-v{INCOME_POLICY}')
 
+    def complete(self, event, digest, write):
+        """Run the write and bind its receipt to the request before projecting live fields."""
+        obj, receipt = write(self, event)
+        result = self.origin | receipt | {'event_id': event, 'at': self.now}
+        mailbox.record(self, event, digest, obj, encode(result).decode())
+        return result
+
     def page(self, db, sql, params, *, cursor='seq', limit=None):
         if limit is None:
             limit = page_size(self.data)
@@ -80,7 +87,7 @@ def _present(call, op, receipt):
 
 def _record(call, intent, access):
     op, upload = intent.operation, intent.upload
-    db, now = call.db, call.now
+    db = call.db
     if upload is not None:
         request_hash = originals.verified_digest(call.data, op.upload, upload)
         call.data[op.upload] = upload.file
@@ -97,12 +104,9 @@ def _record(call, intent, access):
     if op.check:
         op.check(call)
     event = uid(db)
-    origin = call.origin
-    result = op.defer(call, event, origin, request_hash) if op.defer else None
+    result = op.defer(call, event, request_hash) if op.defer else None
     if result is None:
-        obj, receipt = op.handler(call, event)
-        result = origin | receipt | {'event_id': event, 'at': now}
-        mailbox.record(db, event, call.receipt_scope, request_hash, encode(result).decode(), now, call.credential, obj)
+        result = call.complete(event, request_hash, op.handler)
         result = _present(call, op, result)
     db.commit()
     return result

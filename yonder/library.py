@@ -1,6 +1,6 @@
 """Guild articles and revisions."""
 
-from . import manuscripts, originals, references
+from . import mailbox, manuscripts, originals, references
 from .store import Problem
 
 MISSING = ('not_found', 'check the published article ID in search', 404)
@@ -263,9 +263,7 @@ def revision_links(db, actor, event, relations):
 
 
 def announce_revision(db, actor, event):
-    if db.mailbox:
-        db.execute('''UPDATE live.outbox SET due=0,article=NULL,sender=NULL
-                      WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
+    mailbox.revised(db, event)
     db.execute('''INSERT INTO revision_notices(member_id,revision_id)
                   SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
                   JOIN revision_watches w ON w.article_id=c.source_id

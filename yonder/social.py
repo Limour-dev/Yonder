@@ -192,11 +192,8 @@ def check_letter(call, room_id, peer):
     return temporary
 
 
-def send(call, event):
+def send_to_room(call, event):
     db, actor, data = call.db, call.actor, call.data
-    if data.get('member_id') == actor:
-        return post.deliver(call, event, data.get('notify', False))
-
     room, peer = audience(db, actor, data)
     room_id = room['room_id']
     temporary = check_letter(call, room_id, peer)
@@ -208,7 +205,7 @@ def send(call, event):
     boundary = reviewed_through(db, room_id, peer, data.get('resolve_through_id'))
     seq = append_letter(call, room_id, event)
     if peer is not None:
-        notify_recipient(call, peer)
+        mailbox.arrived(db, peer, actor, call.now)
 
     receipt = dict(room_id=room_id, message_id=event, seq=seq)
     receipt.update(mailbox.delivery(db, call.now))
@@ -230,14 +227,6 @@ def append_letter(call, room_id, event):
     size = originals.save(db, event, call.data['body'])
     mailbox.store(db, room_id, seq, event, call.actor, size, call.now)
     return seq
-
-
-def notify_recipient(call, peer):
-    db = call.db
-    db.changed(Source.UNREAD, peer)
-    if db.mailbox:
-        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
-                      WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (peer, call.actor, call.now))
 
 
 def reviewed_through(db, room_id, peer, through):
@@ -280,10 +269,12 @@ def read_chat(call):
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 
-def mutate(call, event):
+def mutate(call, event, *, scheduled=False):
     db, actor, action, data = call.db, call.actor, call.action, call.data
     if action == 'send':
-        return send(call, event)
+        if data.get('member_id') == actor:
+            return post.deliver(call, event, notify=scheduled)
+        return send_to_room(call, event)
     if action == 'read-chat':
         return read_chat(call)
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
