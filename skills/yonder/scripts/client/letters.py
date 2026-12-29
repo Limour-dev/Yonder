@@ -144,22 +144,23 @@ def unread(session, query, commits, *, peek=False):
     return status, page
 
 
-def browse(session, data, output):
+def browse(encounter):
     """An explicit read owns a continuation. A wait always reads from the unread head."""
+    data = encounter.data
     peek = data.pop('peek', False)
     resume = data.pop('continue_page', False)
     if resume and ('after_id' in data or 'through_id' in data):
         raise InvalidRequest('invalid_fields', '续读不用另选起止位置。')
-    bookmark = session.marks.page('unread', dict(room=data['room_id'], peek=peek), resume)
+    bookmark = encounter.bookmark('unread', dict(room=data['room_id'], peek=peek), resume)
     if resume:
         data.update(bookmark.cursor)
-    status, page = unread(session, data, output.seen, peek=peek)
+    status, page = unread(encounter.session, data, encounter.seen, peek=peek)
     if status == 200:
         position = dict(after_id=page.get('next_after_id'))
         if 'through_id' in data:
             position['through_id'] = data['through_id']
-        bookmark.leave(output.seen, position if position['after_id'] else None)
+        bookmark.leave(position if position['after_id'] else None)
         page['can_continue'] = True
-        if not peek and output.view in ('brief', 'scene'):
+        if not peek and encounter.output.view in ('brief', 'scene'):
             page['auto_read'] = True
     return status, page

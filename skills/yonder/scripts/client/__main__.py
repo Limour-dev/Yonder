@@ -15,8 +15,8 @@ from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks,
 from .addresses import address_scope, located
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
-from .encounter import Encounter, Output
-from .handoff import Delivery
+from .encounter import Encounter
+from .handoff import Delivery, Output
 from .secret_files import ResourceUnavailable, check_layout, invite_file, read_input
 from .identity import Member, b64
 from .sealed import local, verified_public
@@ -485,9 +485,9 @@ def perform(encounter, key, literal, select):
         status, result = reading.fetch(encounter, select)
         return export_text(result, text_output) if status == 200 and text_output is not None else (status, result)
     if action == 'unread':
-        return letters.browse(session, data, output)
+        return letters.browse(encounter)
     if action == 'wait':
-        return wait_client.receive(session, data, output)
+        return wait_client.receive(encounter)
     if action == 'presence':
         if 'hidden' in data:
             route = session.marks.turn

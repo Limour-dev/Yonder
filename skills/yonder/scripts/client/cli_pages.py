@@ -12,11 +12,11 @@ def page_limit(value):
     raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
 
 
-def prepare(action, data, view, marks):
+def prepare(action, data, view, open_page):
     # The reader's choice of filters precedes any defaults for this rendering.
     resume = data.pop('continue_page', False)
     filters = {k: v for k, v in data.items() if k != 'before'}
-    bookmark = marks.page(action, filters, resume)
+    bookmark = open_page(action, filters, resume)
     if resume:
         data['before'] = bookmark.cursor
     previews = ('messages', 'space-messages')

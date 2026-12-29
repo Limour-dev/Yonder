@@ -1,6 +1,7 @@
 """Address book invariants in an isolated user home, without a running guild."""
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import chdir, closing
+from io import BytesIO
 import multiprocessing
 import os
 from pathlib import Path
@@ -11,10 +12,11 @@ from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import addresses as a
-from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, encounter, text_refs
+from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, text_refs
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
-from skills.yonder.scripts.client.handoff import Delivery
+from skills.yonder.scripts.client.encounter import Encounter
+from skills.yonder.scripts.client.handoff import Delivery, Output
 from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.__main__ import run
 from skills.yonder.scripts.client.client_paths import MemberPaths
@@ -126,11 +128,11 @@ class Addresses(unittest.TestCase):
         budget, offer = '0000000000000004', '0000000000000005'
         reply = dict(budget_id=budget, offer_id=offer)
         refs = brief.References((1, 2)).shorten(reply)
-        output = encounter.Output('scene')
-        Marks(home, b'alice').observe('fund', reply, output)
+        output = Output('scene')
+        visit = Mock(marks=Marks(home, b'alice'))
+        Encounter(visit, 'fund', {}, output).record(reply)
         self.assertFalse(home.exists())
-        for commit in output.seen:
-            commit()
+        Delivery('fund', 200, refs, output).receive()
 
         requests = []
 
@@ -147,7 +149,7 @@ class Addresses(unittest.TestCase):
             visit.paths.home, visit.scope, visit.send = home, scope, fetch
             visit.marks = Marks(home, scope)
             visit.expected = None
-            return cli_objects.original(visits, refs[field], encounter.Output())[0]
+            return cli_objects.original(visits, refs[field], Output())[0]
 
         self.assertEqual(read(b'bob', 'budget_id'), 400)
         self.assertEqual(read(b'bob', 'offer_id'), 400)
@@ -163,9 +165,9 @@ class Addresses(unittest.TestCase):
         visits = Mock()
         visits.at.return_value = visit
         edition = a.Address(1, 2, 'E', 4).stable
-        output = encounter.Output('scene')
-        visit.marks.observe('issues', dict(items=[issue]), output)
-        self.assertEqual(cli_objects.original(visits, edition, encounter.Output())[0], 400)
+        output = Output('scene')
+        Encounter(visit, 'issues', {}, output).record(dict(items=[issue]))
+        self.assertEqual(cli_objects.original(visits, edition, Output())[0], 400)
         Delivery('issues', 200, {}, output).receive()
         edit = dict(issue_id=issue['issue_id'])
         with self.assertRaises(InvalidRequest):
@@ -182,6 +184,46 @@ class Addresses(unittest.TestCase):
             Marks(visit.paths.home, visit.scope, lambda _: 'evening').revise('edit-issue', edit)
         visit.marks.revise('edit-issue', edit)
         self.assertEqual(edit, issue)
+
+    def test_visiting_is_immediate_but_only_delivered_originals_choose_an_edition(self):
+        visits = Mock()
+        visit = visits.at.return_value
+        visit.marks = Marks(Path.home() / 'member', b'alice', lambda _: 'morning')
+        first = dict(issue_id=hex_id(3), revision_id=hex_id(4))
+        second = dict(issue_id=hex_id(5), revision_id=hex_id(6))
+        visit.send.side_effect = [(200, first), (200, {}), (200, second), (200, {})]
+        items = [dict(action='read', ref=a.Address(1, 2, 'I', i).stable) for i in (3, 5)]
+        output = Output('scene')
+        # The second original fails locally after its edit condition has already been captured.
+        with patch('skills.yonder.scripts.client.provenance.collect', side_effect=[None, ValueError]):
+            status, result = cli_objects.execute(visits, None, items, output)
+        self.assertEqual(status, 207)
+        self.assertEqual([c.args[1] for c in visit.send.call_args_list], ['issue', 'presence', 'issue', 'presence'])
+        delivery = Delivery('read', status, result, output)
+        stream = BytesIO()
+        with patch.object(stream, 'flush', side_effect=BrokenPipeError):
+            self.assertEqual(delivery.present(stream, BytesIO()), 1)
+        edit = dict(issue_id=first['issue_id'])
+        with self.assertRaises(InvalidRequest):
+            visit.marks.revise('edit-issue', edit)
+        # A partial result exits nonzero even when the successful item reached its reader.
+        self.assertEqual(delivery.present(BytesIO(), BytesIO()), 1)
+        visit.marks.revise('edit-issue', edit)
+        self.assertEqual(edit, first)
+        with self.assertRaises(InvalidRequest):
+            visit.marks.revise('edit-issue', dict(issue_id=second['issue_id']))
+        self.assertEqual(visit.send.call_count, 4)
+
+    def test_minimal_receipt_settles_only_the_write_once(self):
+        output = Output('scene')
+        settled, seen = Mock(), Mock()
+        output.receipts.append(settled)
+        output.seen.append(seen)
+        delivery = Delivery('send', 200, dict(message_id='⟬M1⟭'), output)
+        self.assertEqual(delivery.present(BytesIO(), BytesIO(), scene=Mock(side_effect=ValueError)), 0)
+        delivery.receive()
+        settled.assert_called_once_with()
+        seen.assert_not_called()
 
     def test_parallel_first_registration_and_read_only_hits(self):
         with ProcessPoolExecutor(4, mp_context=multiprocessing.get_context('spawn')) as pool:

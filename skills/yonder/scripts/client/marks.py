@@ -1,6 +1,6 @@
 """What this member has read. A turn owns its place and its choice of edition."""
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property, partial
 import json
 from pathlib import Path
@@ -21,13 +21,14 @@ class Bookmark:
     path: Path
     query: bytes
     previous: bytes | None
+    seen: list = field(repr=False, compare=False)
 
     @property
     def cursor(self):
         return json.loads(self.previous) if self.previous is not None else None
 
-    def leave(self, seen, cursor):
-        seen.append(partial(self.advance, cursor))
+    def leave(self, cursor):
+        self.seen.append(partial(self.advance, cursor))
 
     def advance(self, cursor):
         """Only after delivery, and only if nobody has already turned this page."""
@@ -88,7 +89,7 @@ class Marks:
     def turn(self):
         return self.resolve(self.home) if self.resolve else None
 
-    def page(self, action, filters, resume=False):
+    def page(self, action, filters, resume=False, *, seen):
         """Only the fingerprint of the expanded filters belongs in the bookmark."""
         scope = self.scope + (encode(self.turn) if self.turn else b'')
         query = index(scope, action, filters)
@@ -100,7 +101,7 @@ class Marks:
                 if not row:
                     raise NoNextPage
                 previous, = row
-        return Bookmark(path, query, previous)
+        return Bookmark(path, query, previous, seen)
 
     def edition(self, kind, target):
         return index(self.scope, kind, [self.turn, target])
@@ -119,19 +120,19 @@ class Marks:
             with private_database(self.home / 'writes.sqlite3') as db:
                 data.update(condition.fields(condition.read(db)))
 
-    def observe(self, action, result, output):
+    def observe(self, action, result, seen, *, local):
         """A list can teach a way back, but only an original can supply an edit guard."""
         if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
             key = self.edition(action, result[action + '_id'])
             rows = [(key, int(result['revision_id'], 16))]
-            output.seen.append(partial(self.save, rows, ambiguous=not self.turn))
+            seen.append(partial(self.save, rows, ambiguous=not self.turn))
         elif action == 'space':
             rows = [(index(self.scope, 'space', result['space_id']), result['version'])]
             if backup := result.get('backup'):
                 rows.append((index(self.scope, 'backup', backup['offer_id']), result['version']))
-            output.seen.append(partial(self.save, rows))
-        if self.scope and output.view in ('scene', 'brief'):
-            provenance.collect(self.home, self.scope, action, result, output.seen)
+            seen.append(partial(self.save, rows))
+        if self.scope and local:
+            provenance.collect(self.home, self.scope, action, result, seen)
 
     def save(self, rows, *, ambiguous=False):
         with private_database(self.home / 'writes.sqlite3') as db:

@@ -4,7 +4,6 @@ import json
 
 from . import brief, cli_writes, guilds, marks, receipts, text_refs
 from .cli_request import InvalidRequest
-from .encounter import Output
 from .common import encode, unique_fields
 from .reading import Original, PAGED, READERS
 from .secret_files import read_input
@@ -137,11 +136,7 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
     for i, item in enumerate(items):
         try:
             if item['action'] == 'read':
-                # A failed slot in a 207 response must not advance its own reader.
-                part = Output(output.view, structured=output.structured)
-                status, result, command = original(visits, item['ref'], part, resume=resume, all_pages=all_pages, limit=limit)
-                if status == 200:
-                    output.seen.extend(part.seen)
+                status, result, command = original(visits, item['ref'], output, resume=resume, all_pages=all_pages, limit=limit)
             else:
                 command = item['action']
                 status, result = write(batch, str(i), item, owner, output)

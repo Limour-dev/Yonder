@@ -1,9 +1,30 @@
 """A reply can be ready without having reached its reader."""
-from dataclasses import dataclass
+from contextlib import ExitStack
+from dataclasses import dataclass, field
+from typing import BinaryIO, Callable
 
 from . import cli_output, letters, receipts, wait_client
 from .common import COMMAND_WRITES, encode
-from .encounter import Output
+
+
+@dataclass
+class Output:
+    view: str = 'json'
+    text: BinaryIO | None = None
+    resources: ExitStack | None = None
+    structured: bool = False
+    receipts: list[Callable] = field(default_factory=list, init=False, repr=False)
+    seen: list[Callable] = field(default_factory=list, init=False, repr=False)
+
+    def delivered(self, *, complete):
+        """A minimal receipt settles a write, but cannot stand in for reading an original."""
+        receipts, seen = self.receipts, self.seen
+        self.receipts, self.seen = [], []
+        for settle in receipts:
+            settle()
+        if complete:
+            for remember in seen:
+                remember()
 
 
 @dataclass
@@ -15,11 +36,8 @@ class Delivery:
 
     def receive(self):
         """In-process readers take the result itself. The CLI must first flush its rendering."""
-        receipts, seen = self.output.receipts, self.output.seen
-        self.output.receipts, self.output.seen = [], []
         if self.status in (200, 207):
-            for commit in receipts + seen:
-                commit()
+            self.output.delivered(complete=True)
         return self.status, self.result
 
     def present(self, stdout, stderr, *, scene=None, structured=False, streaming=False):
@@ -30,6 +48,7 @@ class Delivery:
             elif action == 'say':
                 result.update(outcome='unknown', hint='无法确认这句话是否送达，请勿重复插话。')
         stream = stdout if not streaming and status in (200, 207) else stderr
+        complete = True
         if not (self.output.text is not None and status == 200):
             try:
                 if structured:
@@ -37,7 +56,7 @@ class Delivery:
                 else:
                     payload = cli_output.output(action, result, self.output.view, scene)
             except Exception:  # Never replay an operation to reformat its receipt.
-                self.output.seen.clear()
+                complete = False
                 payload = (cli_output.json_fallback(action, status, result) if structured else
                            cli_output.receipt_fallback(action, result))
                 if action not in COMMAND_WRITES:
@@ -51,7 +70,7 @@ class Delivery:
         if status not in (200, 207):
             return 1
         try:
-            self.receive()
+            self.output.delivered(complete=complete)
         except letters.ReadMarkError:
             stderr.write(encode(letters.ReadMarkError.result) + b'\n')
             return 1

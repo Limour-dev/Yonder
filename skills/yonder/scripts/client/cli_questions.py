@@ -147,16 +147,16 @@ class QuestionReader:
     def project(self, action, data, role, skip):
         return answers.project(self, action, data, role, skip)
 
-    def annotate(self, action, data, result, marks, seen):
+    def annotate(self, action, data, result, open_page):
         """A fresh search gives the reader a Q to return to."""
         question = describe(action, data, result)
         options = {k: v for k, v in data.items() if k in OPTIONS}
         self.notes.store(question.key, question.text, options)
         key = result.get('question_id', question.key)
-        bookmark = marks.page('question', dict(key=key, role=''))
-        self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark, seen)
+        bookmark = open_page('question', dict(key=key, role=''))
+        self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark)
 
-    def record(self, page, key, role, options, bookmark, seen):
+    def record(self, page, key, role, options, bookmark):
         action, result = page.action, page.result
         if action in ('find', 'relations'):
             for info in result.get('items', []) if action == 'relations' and not role else [result.get('relation')]:
@@ -167,7 +167,7 @@ class QuestionReader:
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)
         cursor = result.get('next_before')
-        bookmark.leave(seen, dict(before=cursor, options=options) if cursor else None)
+        bookmark.leave(dict(before=cursor, options=options) if cursor else None)
 
 
 class Reading:
@@ -254,11 +254,11 @@ class Reading:
         """A whole observation has no place in the foreground reader's pagination."""
         return self.collect('', self.defaults | dict(page_size=PAGE_LIMIT), None, True)
 
-    def read(self, role, resume, marks, seen, *, all_pages=False, limit=None):
+    def read(self, role, resume, open_page, *, all_pages=False, limit=None):
         key = self.key
         if self.action == 'find' and not role and self.can_project_remotely():
             key = self.reader.revisit(key) or key
-        bookmark = marks.page('question', dict(key=key, role=role), resume)
+        bookmark = open_page('question', dict(key=key, role=role), resume)
         cursor = bookmark.cursor
         before, defaults = cursor, self.defaults
         if isinstance(cursor, dict) and 'options' in cursor:
@@ -276,6 +276,6 @@ class Reading:
             result['space_id'] = self.filters['space_id']
         canonical = result.get('question_id', key)
         self.reader.notes.remember_alias(self.key, canonical)
-        self.reader.record(page, canonical, role, options, bookmark, seen)
+        self.reader.record(page, canonical, role, options, bookmark)
         result['search_action'] = self.action
         return 200, result

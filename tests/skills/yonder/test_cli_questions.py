@@ -1,4 +1,5 @@
 """Question identity, a reader's place, and an observation have different lifetimes."""
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -20,7 +21,8 @@ class Readings(unittest.TestCase):
         self.enterContext(address_scope(home))
         member = SimpleNamespace(recipient=SimpleNamespace(private_bytes_raw=lambda: bytes(32)))
         self.reader = cli_forms.Reader(home, b'reader', member, Mock(), (1, 2))
-        self.marks = Marks(home, self.reader.scope)
+        self.pending = []
+        self.bookmark = partial(Marks(home, self.reader.scope).page, seen=self.pending)
         self.query = question.describe('search', dict(keyword='湖'))
         self.address = Address(1, 2, 'Q', int(self.query.key, 16))
 
@@ -48,15 +50,13 @@ class Readings(unittest.TestCase):
         self.reader.notes.keep(self.query)
         self.reader.send.side_effect = [self.article(5, 4), self.article(6, 5), self.article(5), self.article(4)]
         _, reading = self.reader.resolve(self.query.key)
-        commits = []
-        reading.read('', False, self.marks, commits)
-        commit, = commits
-        commit()
+        reading.read('', False, self.bookmark)
+        self.pending.pop()()
         observed = future.snapshot(self.reader, self.address)
         self.assertEqual([row['文献'] for row in observed['rows']],
                          [cli_forms.intern(Address(1, 2, 'D', n)) for n in (6, 5)])
         _, reading = self.reader.resolve(self.query.key)
-        reading.read('', True, self.marks, [])
+        reading.read('', True, self.bookmark)
         calls = [call.args[2] for call in self.reader.send.call_args_list]
         self.assertEqual([c.get('before') for c in calls], [None, None, 5, 4])
         self.assertEqual(calls[-1]['page_size'], 1)
@@ -64,25 +64,28 @@ class Readings(unittest.TestCase):
 
     def test_turns_keep_their_place_and_late_delivery_cannot_turn_back_a_page(self):
         current = Mock(return_value='morning')
-        morning = Marks(self.reader.home, self.reader.scope, current)
+
+        def turn():
+            return partial(Marks(self.reader.home, self.reader.scope, current).page, seen=self.pending)
+
+        morning = turn()
         query = ('question', dict(key=self.query.key, role='作者'))
-        pending = []
-        morning.page(*query).leave(pending, 3)
+        morning(*query).leave(3)
         current.return_value = 'evening'
         with self.assertRaises(NoNextPage):
-            morning.page(*query, resume=True)
-        pending.pop()()
-        self.assertEqual(morning.page(*query, resume=True).cursor, 3)
+            morning(*query, resume=True)
+        self.pending.pop()()
+        self.assertEqual(morning(*query, resume=True).cursor, 3)
         current.assert_called_once_with(self.reader.home)
-        evening = Marks(self.reader.home, self.reader.scope, current)
+        evening = turn()
         with self.assertRaises(NoNextPage):
-            evening.page(*query, resume=True)
-        late = morning.page(*query, resume=True)
-        morning.page(*query, resume=True).leave(pending, 6)
-        late.leave(pending, None)
-        for deliver in pending:
+            evening(*query, resume=True)
+        late = morning(*query, resume=True)
+        morning(*query, resume=True).leave(6)
+        late.leave(None)
+        for deliver in self.pending:
             deliver()
-        self.assertEqual(morning.page(*query, resume=True).cursor, 6)
+        self.assertEqual(morning(*query, resume=True).cursor, 6)
 
     def test_received_question_is_resolved_once_per_observation_not_adopted(self):
         original = 200, dict(question_id=self.query.key, definition=self.query.text, enclosed=True)
@@ -100,7 +103,7 @@ class Readings(unittest.TestCase):
                                                          definition=question.describe('search', {}).text)))
         _, reading = self.reader.resolve(self.query.key)
         with self.assertRaises(InvalidRequest):
-            reading.read('作者', False, self.marks, [])
+            reading.read('作者', False, self.bookmark)
 
     def outline(self, number, *, registered=True, role='作者'):
         node = dict(sources=['r', 'r'], widths=[1, 1], equal=[[0, 1]], parts=[], head=[0], kinds=['U'])

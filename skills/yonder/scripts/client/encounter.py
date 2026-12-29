@@ -1,34 +1,37 @@
 """One foreground encounter, whether reached by a verb or by opening an original."""
-from contextlib import ExitStack
-from dataclasses import dataclass, field
 from http.client import HTTPException
-from typing import BinaryIO
 
 from . import brief, cli_credentials, cli_pages, cli_questions, question
 from .common import valid_id
-
-
-@dataclass
-class Output:
-    view: str = 'json'
-    text: BinaryIO | None = None
-    resources: ExitStack | None = None
-    structured: bool = False
-    # A minimal receipt can settle a write, but cannot stand in for reading an original.
-    receipts: list = field(default_factory=list, init=False, repr=False)
-    seen: list = field(default_factory=list, init=False, repr=False)
 
 
 class Encounter:
     def __init__(self, session, action, data, output):
         self.session, self.action, self.data = session, action, data
         self.output = output
+        self.marks = session.marks
+        self.seen = []  # Private to this result until it earns a place in the output.
         self.account = data.pop('account', False) if action == 'me' else False
         # An upload can outlive its turn. Never attribute the receipt to a later one.
-        self.turn = session.marks.turn if action in VISITS else None
+        self.turn = self.marks.turn if action in VISITS else None
         self.page = None
         if 'before' in data and session.member:
-            self.page = cli_pages.prepare(action, data, output.view, session.marks)
+            self.page = cli_pages.prepare(action, data, output.view, self.bookmark)
+
+    def bookmark(self, action, filters, resume=False):
+        return self.marks.page(action, filters, resume, seen=self.seen)
+
+    def remember(self, action, result):
+        self.marks.observe(action, result, self.seen, local=self.output.view in ('scene', 'brief'))
+        self.output.seen.extend(self.seen)
+        self.seen.clear()
+
+    def follow(self, reply):
+        """A Q or receipt can show an original without making a visit to its place."""
+        status, result = reply
+        if status == 200:
+            self.remember(result['search_action'], result)
+        return reply
 
     def record(self, result):
         """Meet others now. Capture stable IDs before any shortening or summarizing."""
@@ -37,11 +40,11 @@ class Encounter:
         origin = brief.origin_of(result) or session.expected
         if self.page and origin and action in question.PUBLIC | question.LOCAL:
             reader = cli_questions.QuestionReader(home, scope, session.member, session.send, origin)
-            reader.annotate(action, data, result, session.marks, self.output.seen)
+            reader.annotate(action, data, result, self.bookmark)
         visit(self.turn, session.member, session.send, action, data, result)
-        session.marks.observe(action, result, self.output)
         if self.page:
-            self.page.leave(self.output.seen, result.get('next_before'))
+            self.page.leave(result.get('next_before'))
+        self.remember(action, result)
         return brief.References(origin)
 
     def finish(self, reply):

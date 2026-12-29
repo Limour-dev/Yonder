@@ -51,6 +51,7 @@ class Original:
             form = reader.command(address)
             result = form.preview(reader.notes) if isinstance(form, cli_forms.Recipe) else cli_forms.preview(form)
             return 200, result
+        action, field = READERS[kind]
         if kind in 'KQ':
             reader = session.reader()
             if kind == 'K':
@@ -58,22 +59,16 @@ class Original:
             status, reading = reader.resolve(hex_id(address.object_id))
             if status != 200:
                 return status, reading
-            status, result = reading.read(self.suffix[1:], resume, session.marks, output.seen,
-                                          all_pages=all_pages, limit=limit)
-            if status == 200:
-                session.marks.observe(result['search_action'], result, output)
-            return status, result
+            encounter = Encounter(session, action, {}, output)
+            reply = reading.read(self.suffix[1:], resume, encounter.bookmark, all_pages=all_pages, limit=limit)
+            return encounter.follow(reply)
 
         session.current_origin()  # Check before consulting private receipt and paging state.
-        action, field = READERS[kind]
         target = hex_id(address.object_id)
         if kind in 'EX':
             source = provenance.lookup(session.paths.home, session.scope, kind, target)
             if source != field:
-                status, result = receipt(session, source, target, resume)
-                if status == 200:
-                    session.marks.observe(result['search_action'], result, output)
-                return status, result
+                return Encounter(session, action, {}, output).follow(receipt(session, source, target, resume))
         data = {field: target} if field else {}
         if kind == 'G':
             data.update(chat_limit=2, issue_limit=3)
