@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 from . import access, codes, mailbox, originals, rpc
 from .channels import Channels
 from .domains import OPERATIONS, Access
-from .identity import KEY_CHANGES, verify_request
+from .identity import verify_request
 from .limits import Buckets, client_address
 from .parameters import STREAM_CHUNK_BYTES
 from .sessions import ReadSessions
@@ -74,8 +74,6 @@ class Endpoints:
         return client_address(peer, request.headers, trusted), trusted
 
     async def upload(self, action, request, data, member, stream, decryptor=None):
-        field = OPERATIONS[action].upload
-        digest = data[field]
         actor, private = await asyncio.to_thread(preflight, self.reader, member, action, data)
         # One worker and several buffers per stream. Keep workers available for
         # authentication and reads, and leave slots for other members.
@@ -114,9 +112,9 @@ class Endpoints:
                         raise Problem('invalid_original', 'check encrypted original') from None
                 if not size:
                     raise Problem(*originals.INVALID)
-                data[field] = originals.Upload(file, size, digest)
+                upload = originals.Upload(file, size)
                 # Cancellation cannot close a file still being read by SQLite's worker.
-                task = asyncio.create_task(self.member_post(action, request, data, member))
+                task = asyncio.create_task(self.member_post(action, request, data, member, upload=upload))
                 try:
                     return await asyncio.shield(task)
                 finally:
@@ -127,11 +125,11 @@ class Endpoints:
                 del self.uploads[actor]
             self.reserved -= cost
 
-
-    async def member_post(self, action, request, data, member, *, source=None):
-        if action in KEY_CHANGES:
-            del data['candidate_proof']  # Never persist or hash randomized signatures.
-        issue = data.pop('read_session', False)
+    async def member_post(self, action, request, data, member, *, source=None, upload=None):
+        issue = data.get('read_session', False)
+        if 'read_session' in data or 'candidate_proof' in data:
+            # Keep the signed request intact and randomized proofs out of the receipt hash.
+            data = {k: v for k, v in data.items() if k not in ('candidate_proof', 'read_session')}
         if issue and (member.token or self.receiver is not None or source):
             raise Problem('invalid_fields', 'request a session on a signed JSON read')
         handle = member.handle
@@ -166,7 +164,7 @@ class Endpoints:
                                            lifetime=self.sessions.remaining(member.token) if member.token else None)
             check_session()
         else:
-            result = await self.outcome(handle, action, data, member.key)
+            result = await self.outcome(handle, action, data, member.key, upload=upload)
         if issue:
             result = result | self.sessions.issue(handle)
         return result

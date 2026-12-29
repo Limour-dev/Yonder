@@ -6,31 +6,25 @@ from . import access, dashboard, delivery, kernel, originals
 from .contract import adapter
 from .domains import OPERATIONS, Access
 from .store import utc_now, wallet
-from .validation import domain_model, validate
+from .validation import validate
 
 
 def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connection=None, on_commit=None,
-           relays=None, source=None):
+           relays=None, source=None, upload=None):
     """One operation under a verified credential. Source selection never bypasses the query."""
-    parsed = validate(action, data, key)
-    result = execute(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                     on_commit=on_commit, relays=relays, source=source)
+    fields = validate(action, data, key, upload=upload)
+    result = execute(directory, key_hash, action, fields, key, clock=clock, connection=connection,
+                     on_commit=on_commit, relays=relays, source=source, upload=upload)
     return result if isinstance(result, originals.Source) else adapter(OPERATIONS[action].result).validate_python(result)
 
 
 def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection=None, on_commit=None,
-            relays=None, source=None, live=None):
+            relays=None, source=None, live=None, upload=None):
     """Execute a structurally validated request. Keep semantic checks before checkout."""
     op = OPERATIONS[action]
     if op.validate:
         op.validate(action, data, key)
-    upload = data.get(op.upload)
-    model = adapter(domain_model(action))
-    if isinstance(upload, originals.Upload):
-        parsed = model.dump_python(data | {op.upload: upload.digest})
-        parsed[op.upload] = upload
-    else:
-        parsed = model.dump_python(data)
+    parsed = adapter(op.domain_input).dump_python(data)
     if source and op.paged_originals:
         parsed = originals.locate(parsed, source)
 
@@ -46,4 +40,4 @@ def execute(directory, key_hash, action, data, key, *, clock=utc_now, connection
         return originals.project(call.db, result, source)
 
     return kernel.invoke(directory, key_hash, action, parsed, key, clock=clock, connection=connection,
-                         access=access, read=read, op=op, defer=delivery.defer, on_commit=on_commit)
+                         access=access, read=read, op=op, upload=upload, defer=delivery.defer, on_commit=on_commit)

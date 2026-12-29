@@ -84,9 +84,10 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(following['items'][0]['message_id'], first['message_id'])
 
-    def proof(self, nonce, action, data, key):
-        public = identity.b64(self.key.public_key().public_bytes_raw())
-        signature = identity.b64(self.key.sign(identity.message(nonce, action, data, key)))
+    def proof(self, nonce, action, data, key, *, signer=None):
+        signer = signer or self.key
+        public = identity.b64(signer.public_key().public_bytes_raw())
+        signature = identity.b64(signer.sign(identity.message(nonce, action, data, key)))
         return f'{identity.PROOF_SCHEME} {nonce} {public} {signature}'
 
     async def headers(self, action, data, key):
@@ -147,6 +148,38 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((status, error['error']), (404, 'unknown_action'))
         status, error = await self.encrypted_put('upload-send', dict(public=True, body='text'), 'bad-digest', raw)
         self.assertEqual((status, error['error']), (400, 'invalid_fields'))
+
+    async def test_fresh_candidate_proof_replays_the_same_enrollment(self):
+        _, member = await self.post('me', {})
+        candidate = mldsa.MLDSA65PrivateKey.generate()
+        target = {name: member[name] for name in ('node_id', 'guild_id', 'member_id')}
+        target['new_key_hash'] = identity.fingerprint(candidate.public_key())
+        acceptance = [identity.fingerprint(self.key.public_key()), target]
+        action, key = 'enroll-recovery', 'enrollment'
+
+        async def enroll():
+            _, challenge = await exchange(self.plain.app, '/v1/challenge', b'{}', {})
+            nonce = challenge['challenge']
+            proof = self.proof(nonce, identity.CANDIDATE_PREFIX + action, acceptance, key, signer=candidate)
+            data = dict(target, candidate_proof=proof)
+            headers = {'authorization': self.proof(nonce, action, data, key), 'idempotency-key': key}
+            return await exchange(self.plain.app, '/v1/' + action, encode(data), headers)
+
+        status, receipt = await enroll()
+        self.assertEqual(status, 200, receipt)
+        self.assertEqual(await enroll(), (200, receipt))
+
+    async def test_memory_retries_share_one_receipt_across_uploads_and_inline_calls(self):
+        mid = '00000000000000af'
+        raw = b'ym2:' + b'A' * 64
+        metadata = dict(memory_id=mid, ciphertext=sha256(raw).hexdigest())
+        status, receipt = await self.put('save-memory', metadata, mid, raw)
+        self.assertEqual(status, 200, receipt)
+        self.assertEqual(await self.encrypted_put('upload-save-memory', metadata, mid, raw), (200, receipt))
+        inline = dict(memory_id=mid, ciphertext=raw.decode())
+        self.assertEqual(await self.encrypted_call('save-memory', inline, mid), (200, receipt))
+        status, error = await self.put('save-memory', metadata, mid, raw[:-1] + b'B')
+        self.assertEqual((status, error['error']), (400, 'invalid_original'))
 
     async def test_encrypted_stream_is_one_authenticated_original(self):
         headers = {'content-type': 'application/octet-stream'}

@@ -34,6 +34,12 @@ class Operation:
     validate: Callable | None = None
     receipt_view: Callable | None = None
     paged_originals: bool = False
+    target: type | None = None
+
+    @property
+    def domain_input(self):
+        """The signed model without candidate proofs or relay stream credentials."""
+        return self.target or self.input
 
     @property
     def readable(self):
@@ -51,11 +57,14 @@ class Operation:
     def transient(self):
         return self.access in (Access.RELAY, Access.WAIT, Access.SIGNAL)
 
+    def metadata(self, action):
+        return q.upload_input(action, self.input, self.upload)
+
     def invocations(self, action):
         """All forms a member can sign, with the exact input covered by each proof."""
         yield Invocation(action, self, 'call', self.input)
         if self.upload:
-            yield Invocation(action, self, 'upload', q.upload_input(action, self.input, self.upload))
+            yield Invocation(action, self, 'upload', self.metadata(action))
         if self.download:
             yield Invocation(action, self, 'download', q.Download[self.input])
 
@@ -89,8 +98,8 @@ def write(owner, model, result, description, *, upload=None, validate=None, lett
                      validate=validate or getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
 
 
-def authenticated(model, result, description):
-    return Operation(Access.WRITE, members.mutate_authenticated, model, result, description)
+def authenticated(model, result, description, *, target=None):
+    return Operation(Access.WRITE, members.mutate_authenticated, model, result, description, target=target)
 
 
 OPERATIONS = {
@@ -132,9 +141,12 @@ OPERATIONS = {
     'invitation': read(members, q.Introduction, r.Door, 'Check an invitation commitment without registering or spending it.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
     'revoke-invite': authenticated(q.RevokeInvite, r.Invite, 'Invalidate an unused invitation.'),
-    'rotate': authenticated(q.Rotate, r.Credential, 'Replace the signing credential with the proven candidate.'),
-    'enroll-recovery': authenticated(q.Recovery, r.Credential, 'Enroll a separate recovery key. Keep it offline.'),
-    'recover': authenticated(q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.'),
+    'rotate': authenticated(q.Rotate, r.Credential, 'Replace the signing credential with the proven candidate.',
+                            target=q.RotationTarget),
+    'enroll-recovery': authenticated(q.Recovery, r.Credential, 'Enroll a separate recovery key. Keep it offline.',
+                                     target=q.RecoveryTarget),
+    'recover': authenticated(q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.',
+                             target=q.RecoveryTarget),
     'revoke-recovery': authenticated(q.RevokeRecovery, r.Recovery, 'Revoke the indicated recovery key.'),
     'lease-name': write(names, q.Name, r.NameReceipt, 'Reserve a printable nickname; IDs remain stable.'),
     'renew-name': write(names, q.Lease, r.NameReceipt, 'Renew during the priority window returned by me.'),
@@ -268,5 +280,6 @@ OPERATIONS = {
                        'If full or wait, back off and probe. Finish with file_hash (SHA256 hex of the complete file). '
                        'Pull at the next offset only after verifying and saving each block: this acknowledges the previous block. '
                        'Repeat an unacknowledged offset on reply loss. At EOF verify size and file_hash then complete with that hash. '
-                       'Either side may abort. Sender may revoke. No progress for five minutes or node restart can discard the transfer.', validate=relay.validate),
+                       'Either side may abort. Sender may revoke. No progress for five minutes or node restart can discard the transfer.',
+                       target=q.RelayControl, validate=relay.validate),
 }

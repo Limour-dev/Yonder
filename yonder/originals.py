@@ -20,7 +20,6 @@ INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 class Upload:
     file: object
     size: int
-    digest: str
 
 
 @dataclass(frozen=True)
@@ -182,9 +181,8 @@ def verified_digest(data, field, upload):
     source = upload.file
     source.seek(0)
     chunks = iter(lambda: source.read(parameters.STREAM_CHUNK_BYTES), b'')
-    result = stream_digest(data, field, upload.size, chunks, upload.digest)
+    result = stream_digest(data, field, upload.size, chunks, data[field])
     source.seek(0)
-    data[field] = source
     return result
 
 

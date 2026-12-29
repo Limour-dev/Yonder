@@ -84,7 +84,7 @@ class Channels:
                     channel.handshake = False
                 else:
                     try:
-                        data = contract.adapter(contract.RelayControl).validate_python(stream.receive(records))
+                        data = contract.adapter(OPERATIONS['relay'].domain_input).validate_python(stream.receive(records))
                     except ValidationError:
                         raise ValueError('invalid control') from None
                     if not channel.permits(data):

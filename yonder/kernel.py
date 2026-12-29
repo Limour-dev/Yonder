@@ -34,7 +34,7 @@ class Call:
         return {'items': rows[:limit], 'next_before': more}
 
 
-def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, defer):
+def invoke(directory, key_hash, action, data, key, *, clock, connection, on_commit, access, read, op, defer, upload):
     """Data is validated before checkout. Connection owners roll back uncommitted work on exit."""
     fingerprint = access.fingerprint(key_hash)
     with (connection if connection is not None else connect(directory)) as db:
@@ -53,9 +53,9 @@ def invoke(directory, key_hash, action, data, key, *, clock, connection, on_comm
         origin = dict(node_id=guild['node_id'], guild_id=guild['guild_id'], currency='G',
                       policy=f'income-test-v{INCOME_POLICY}')
         if op.writing:
-            upload = data.get(op.upload)
-            if isinstance(upload, originals.Upload):
+            if upload is not None:
                 request_hash = originals.verified_digest(data, op.upload, upload)
+                data[op.upload] = upload.file
             else:
                 request_hash = request_digest(data)
             result = _record(call, origin, access, op.handler, request_hash, op.receipt_view, defer)

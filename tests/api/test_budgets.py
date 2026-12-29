@@ -3,7 +3,7 @@ import asyncio
 from io import BytesIO
 from unittest.mock import patch
 
-from yonder import originals, parameters, server
+from yonder import originals, parameters, server, service
 from yonder.common import digest
 from yonder.store import connect
 from yonder.transitions import ExpiryBatch, expire_due
@@ -64,8 +64,10 @@ class Budgets(GuildTest):
         text = '海🌊' * 9
         raw = text.encode()
         with patch.object(parameters, 'STREAM_CHUNK_BYTES', 5):
-            upload = originals.Upload(BytesIO(raw), len(raw), digest(text))
-            receipt = self.call(self.a, 'send', dict(public=True, body=upload))
+            metadata = dict(public=True, body=digest(text))
+            receipt = service.invoke(self.path, self.a, 'send', metadata, 'test', clock=lambda: self.now,
+                                     upload=originals.Upload(BytesIO(raw), len(raw)))
+            self.assertEqual(metadata['body'], digest(text))
             data = dict(message_id=receipt['message_id'])
             self.assertEqual(self.read(self.b, 'message', **data)['body'], text)
             with patch.object(originals, 'INLINE_BYTES', 1):

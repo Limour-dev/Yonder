@@ -1,21 +1,12 @@
-"""Trusted callers supply domain inputs without transport credentials."""
+"""Direct service calls use domain fields and the same upload metadata as signed requests."""
 from pydantic import ValidationError
 
-from . import contract, originals
+from . import contract
 from .domains import OPERATIONS
-from .identity import KEY_CHANGES
 from .store import Problem
 
 
-def domain_model(action):
-    if action in KEY_CHANGES:
-        return contract.RotationTarget if action == 'rotate' else contract.RecoveryTarget
-    if action == 'relay':
-        return contract.RelayControl
-    return OPERATIONS[action].input
-
-
-def validate(action, data, key):
+def validate(action, data, key, *, upload):
     op = OPERATIONS.get(action)
     if not op:
         raise Problem('unknown_action', 'check the action name', 404)
@@ -26,13 +17,10 @@ def validate(action, data, key):
             raise Problem('invalid_key', 'provide a stable Idempotency-Key') from None
     if not isinstance(data, dict):
         raise Problem('invalid_fields', 'expected a JSON object')
-    upload = data.get(op.upload)
-    if isinstance(upload, originals.Upload):
-        data = data | {op.upload: upload.digest}
+    if upload is not None and not op.upload:
+        raise Problem('invalid_fields', 'check request fields')
+    model = op.metadata(action) if upload is not None else op.domain_input
     try:
-        parsed = contract.adapter(domain_model(action)).validate_python(data)
+        return contract.adapter(model).validate_python(data)
     except ValidationError:
         raise Problem('invalid_fields', 'check request fields') from None
-    if isinstance(upload, originals.Upload):
-        parsed[op.upload] = upload
-    return parsed
