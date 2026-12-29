@@ -93,7 +93,6 @@ def item_lines(parts):
 
 def indexed(selected, result):
     parts = result['body'].split('\n')
-    result['sections'] = sections(parts)
     lines = list(item_lines(parts))
     numbers = selected or range(1, len(lines) + 1)
     if numbers and max(numbers) > len(lines):
@@ -110,6 +109,8 @@ def indexed(selected, result):
     if selected:
         result['body'] = '\n'.join(row['text'] for row in items)
         result['selection'] = True
+    else:
+        result['sections'] = sections(parts)
     result['items'] = items
 
 

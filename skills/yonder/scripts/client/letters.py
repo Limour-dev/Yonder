@@ -6,7 +6,7 @@ from io import BytesIO
 import secrets
 from typing import BinaryIO
 
-from . import brief, cli_writes, guilds, memory_client
+from . import brief, cli_writes, guilds, mail, memory_client
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
 
@@ -127,7 +127,7 @@ def unread(session, query, commits, *, peek=False):
     if status != 200 or peek or not page['items']:
         return status, page
     room = query['room_id']
-    if page['room']['room_id'] != room or not all(isinstance(m.get('body'), str) for m in page['items']):
+    if page['room']['room_id'] != room or not all(mail.complete(m) for m in page['items']):
         raise ValueError('invalid unread page')
     ids = [m['message_id'] for m in page['items']]
 

@@ -1,5 +1,6 @@
 """CLI presentation of authorized responses. No transport, terminal or cache access."""
-from .common import COMMAND_WRITES, encode
+from . import mail
+from .common import COMMAND_WRITES, encode, fields
 
 
 def uncertain(status, result):
@@ -7,44 +8,11 @@ def uncertain(status, result):
             or result.get('error') == 'receipt_lost')
 
 
-def fields(record, names):
-    return {key: record[key] for key in names.split() if key in record}
-
-
-ANNOTATIONS = 'annotation expires_at'
-LETTER = ('message_id sender name sent_at body body_preview paragraph '
-          'profile_published retention ' + ANNOTATIONS)
-SCOPE = 'after_message_id'
-
-
-def room(record):
-    out = fields(record, 'room_id kind title unread')
-    if 'members' in record:
-        out['members'] = [fields(m, 'member_id name') for m in record['members']]
-    return out
-
-
-def mail(page):
-    out = fields(page, 'auto_read remaining next_after_id through_id skipped peer_id pending_records resolution_id')
-    out['room'] = room(page['room'])
-    out['items'] = [fields(item, LETTER) for item in page['items']]
-    for item in out['items']:
-        if not isinstance(item.get('body'), str):
-            item.pop('body', None)  # A deferred original is not a downloadable reference for the agent.
-    return out
-
-
-def notification(event):
-    out = fields(event, 'kind room_id message_id incoming_count sent_at space_id version state')
-    if 'mail' in event:
-        out['mail'] = mail(event['mail'])
-    return out
-
-
 def waiting(result):
     out = fields(result, 'kind mode elapsed_ms cumulative_ms remaining_ms resolution_id hint')
     out.setdefault('remaining_ms', None)  # No host budget.
-    out['events'] = [notification(event) for event in result['events']]
+    out['events'] = [fields(event, 'kind room_id message_id incoming_count sent_at space_id version state mail')
+                     for event in result['events']]
     if 'room_id' in result:
         out['room'] = result['room_id']
     if len(out['events']) == 1:
@@ -73,7 +41,7 @@ def identity(action, result):
             if chat.get(queue):
                 out['chat'][queue] = [fields(item, 'room_id unread sender sent_at message_id') for item in chat[queue]]
         if result.get('context'):
-            out['context'] = mail(result['context'])
+            out['context'] = result['context']
     return out
 
 
@@ -142,7 +110,7 @@ def structured(action, status, result):
         return answers(result)
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + ANNOTATIONS)
+                     'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + mail.ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
@@ -154,27 +122,20 @@ def structured(action, status, result):
     elif action == 'wait':
         out = waiting(result)
     elif action == 'message':
-        out = fields(result, LETTER + ' ' + SCOPE + ' items first last total_lines')
+        out = fields(result, mail.OPENED)
         out['id'] = out.pop('message_id')
-        if 'space_id' in result:
-            out['space'] = result['space_id']
-        elif result.get('sealed'):
-            out['sealed'] = True
-        else:
-            out['room'] = 'public' if result.get('public') else result['room_id']
-        if not result.get('selection') and 'first' not in result:
-            out['sections'] = result.get('outline', result.get('sections', []))
+        place, value = mail.place(result)
+        out[place] = value
+        if 'outline' in result:
+            out['sections'] = result['outline']
     elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion', 'withdraw-assertion'):
         out = fields(result, 'mathematical_id relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':
-        out = fields(result, SCOPE + ' headers_only filtered mailbox unreadable')
-        if result.get('room'):
-            out['room'] = room(result['room'])
-        out['items'] = [fields(item, LETTER + ' room_id peer_id sealed locked unread') for item in result['items']]
+        out = fields(result, 'after_message_id headers_only filtered mailbox unreadable room items')
     elif action == 'unread':
-        out = mail(result)
+        out = fields(result, mail.UNREAD)
     elif action in ('me', 'wake'):
         out = identity(action, result)
     elif action == 'people':
@@ -238,7 +199,19 @@ def page_item(action, item):
 
 def summary(action, result, *, business=False):
     """Reduce an already authorized reply; preserve clock, money, pagination and receipt fields."""
-    result = result.copy()
+    if action == 'message':
+        result = mail.original(result) | fields(result, 'guild_id nearby ref')
+    elif action == 'unread':
+        result = mail.unread(result) | fields(result, 'guild_id nearby can_continue')
+    elif action in ('messages', 'space-messages') and question_view(result) in (None, 'page'):
+        result = mail.history(result)
+    else:
+        result = result.copy()
+    if action == 'wait':
+        result['events'] = [event | {'mail': mail.unread(event['mail'])} if 'mail' in event else event
+                            for event in result['events']]
+    if action == 'wake' and result.get('context'):
+        result['context'] = mail.unread(result['context'])
     if action in ('wake', 'desk'):
         action = 'lobby'
     if action not in ('lobby', 'join', 'me'):

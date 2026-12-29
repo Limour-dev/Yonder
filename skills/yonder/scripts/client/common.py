@@ -19,6 +19,10 @@ ID = re.compile(ID_PATTERN)
 ID_ROLES = frozenset(ROLE_NAMES)
 
 
+def fields(record, names):
+    return {key: record[key] for key in names.split() if key in record}
+
+
 def valid_id(value):
     return type(value) is str and ID.fullmatch(value) is not None and int(value, 16) > 0
 

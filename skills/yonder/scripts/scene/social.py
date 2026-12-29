@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from ..client import mail
 from .letters import annotations, body, letter, message_ref
 from .records import HEADINGS, entries, passage, person, quote, when
 
@@ -97,15 +98,14 @@ def inbox(r):
 
 
 def surroundings(item):
-    """A signature names the author, never the audience of a reply."""
-    if item.get('sealed'):
+    place, code = mail.place(item)
+    if place == 'sealed':
         return '自己 → 自己 · 本地解密', None
-    if space := item.get('space_id'):
-        return f'空间 {space} · 本次加入以来的讨论', f'同一空间 list messages {space}'
-    if item.get('public') or item.get('room_id') == 'public':
+    if place == 'space':
+        return f'空间 {code} · 本次加入以来的讨论', f'同一空间 list messages {code}'
+    if code == 'public':
         return PUBLIC, f"这里是公屏 · send {item['guild_id']} --public 向全公会发言"
     # Without the roster we don't know if this is a private exchange or a group.
-    code = item['room_id']
     return f'会话 {code}', f'回到交谈 yonder {code}　写给会话全体 send {code}'
 
 

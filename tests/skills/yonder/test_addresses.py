@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import addresses as a
-from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, text_refs
+from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, desk, letters, text_refs
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
 from skills.yonder.scripts.client.encounter import Encounter
@@ -62,6 +62,56 @@ class Addresses(unittest.TestCase):
         self.assertEqual((whole, passage), (code, code[:-1] + ':3⟭'))
         self.assertNotEqual(distant, code)
         self.assertEqual(text_refs.expand(letter['body']), body)
+
+    def test_one_letter_from_history_unread_and_a_question(self):
+        refs = brief.References(USER[:2])
+        key = hex_id(4)
+        author = hex_id(USER.object_id)
+        room = dict(kind='dm', room_id=key, members=[], unread=1)
+        item = dict(message_id=key, sender=author, name=author, body=USER.frame(), seq=3)
+        page = dict(guild_id=hex_id(2), room=room, items=[item])
+        opened = refs.render('message', item | dict(room_id=key, guild_id=hex_id(2)), business=True)
+        code = opened['message_id']
+        self.assertNotEqual(opened['room_id'], code)
+        self.assertEqual(opened['body'], opened['sender'])
+        self.assertEqual(cli_output.structured('message', 200, opened)['id'], code)
+        for action in ('messages', 'unread'):
+            shown = refs.render(action, page, business=True)
+            self.assertIn(code, scene.render(action, shown))
+            row, = cli_output.structured(action, 200, shown)['items']
+            self.assertEqual(row, dict(message_id=code, sender=opened['sender'], name=opened['sender'], body=opened['body']))
+        q = a.Address(1, 2, 'Q', 5)
+        result = dict(question_id=hex_id(5), projection=q.frame(':发件人'),
+                      items=[dict(source=a.Address(1, 2, 'M', 4).frame(), value=USER.frame())])
+        answer = refs.render('messages', result, business=True)
+        self.assertIn(code, scene.render('messages', answer))
+        self.assertEqual(cli_output.structured('messages', 200, answer)['items'], [dict(source=code, value=opened['sender'])])
+
+    def test_unread_parts_do_not_enter_the_address_book(self):
+        refs = brief.References(USER[:2])
+        hidden = a.Address(1, 2, 'D', 9)
+        original = dict(message_id=hex_id(4), sender=hex_id(3), room_id=hex_id(6),
+                        body='# ' + hidden.frame() + '\n- first\n- second')
+        selected = original.copy()
+        desk.selection({}, ':I2')(selected)
+        for business in (True, False):
+            item = refs.render('message', selected, business=business)
+            self.assertEqual(item['body'], '- second')
+            self.assertNotIn('sections', item)
+            page = refs.render('messages', dict(items=[original], headers_only=True), business=business)
+            self.assertNotIn('body', page['items'][0])
+        with self.book.database() as db:
+            self.assertFalse(db.execute("SELECT 1 FROM refs WHERE kind='D'").fetchone())
+
+    def test_a_preview_cannot_earn_a_read_mark(self):
+        session = Mock()
+        row = dict(message_id=hex_id(4), body='whole', body_preview='excerpt')
+        room = hex_id(6)
+        session.send.return_value = 200, dict(room=dict(room_id=room), items=[row])
+        commits = []
+        with self.assertRaises(ValueError):
+            letters.unread(session, dict(room_id=room), commits)
+        self.assertFalse(commits)
 
     def test_only_the_record_can_identify_an_edition_or_a_person(self):
         key = '0000000000000003'
