@@ -118,7 +118,7 @@ class LocalConditions:
         return [json.loads(v) for v in row] if row else None
 
 
-def intersect(book, data, deps):
+def intersect(reader, data, deps):
     # Neither mailbox keywords nor the resulting selection may be sent to the guild.
     # Ask only for the ordinary visible facts and intersect here, one tuple per row.
     literals, groups, names = [], {}, set()
@@ -141,10 +141,10 @@ def intersect(book, data, deps):
                 query['preview'] = True
             insert = tests.relation(pairs)
             while True:
-                status, page = book.fetch(action, query)
+                status, page = reader.fetch(action, query)
                 if status != 200:
                     return status, page
-                answers = AnswerPage(book.origin, action, query, page)
+                answers = AnswerPage(reader.origin, action, query, page)
                 if any(role not in answers.roles for _, role in pairs):
                     raise InvalidRequest(*INVALID)
                 for item in page['items']:
@@ -159,7 +159,7 @@ def intersect(book, data, deps):
         limit = data.get('page_size', PAGE_LIMIT)
         items = []
         while True:
-            status, page = book.send(book.member, 'find', query, '')
+            status, page = reader.send(reader.member, 'find', query, '')
             if status != 200:
                 return status, page
             page.pop('outline', None)  # The public leaf alone is not this private intersection.
@@ -183,17 +183,17 @@ def intersect(book, data, deps):
             query['before'] = page['next_before']
 
 
-def project(book, action, data, role, skip):
+def project(reader, action, data, role, skip):
     # Deduplicate across page boundaries, not just in the page being displayed.
     limit = data.get('page_size', 5)
     query, items = data | dict(page_size=PAGE_LIMIT), []
     with closing(sqlite3.connect(':memory:')) as seen:
         seen.execute('CREATE TABLE projected (value TEXT PRIMARY KEY) WITHOUT ROWID')
         while True:
-            status, page = book.fetch(action, query)
+            status, page = reader.fetch(action, query)
             if status != 200:
                 return status, page
-            answers = AnswerPage(book.origin, action, data, page)
+            answers = AnswerPage(reader.origin, action, data, page)
             if role not in answers.roles:
                 raise InvalidRequest(*INVALID)
             for item in page['items']:

@@ -191,8 +191,16 @@ def canonical(head, body, deadline, permutation=None):
     return output, form
 
 
-def plan(origin, outline, cache, certificate=None):
+class Plan(NamedTuple):
+    # Execution keeps the first witness. Equivalence need not, and may be unknown.
+    reductions: list | None = None
+    mathematical_id: str | None = None
+    certificate: dict | None = None
+
+
+def plan(origin, outline, cache):
     until = monotonic() + SECONDS
+    identity = certificate = None
 
     earlier, proofs = [], []
     for index, node in enumerate(outline):
@@ -205,7 +213,7 @@ def plan(origin, outline, cache, certificate=None):
         try:
             graph = expand(node, earlier)
         except OverflowError:
-            return None, None
+            return Plan()
         key = sha256(encode([origin, node['kinds'], graph])).digest()
         saved = cache(key)
         if saved:
@@ -241,10 +249,10 @@ def plan(origin, outline, cache, certificate=None):
                 identity = sha256(encode(['cq1', origin, node['kinds'], form])).hexdigest()
             except (TimeoutError, RecursionError):
                 pass
-        if remaining == 1 and certificate is not None and witness:
+        if remaining == 1 and witness:
             final, order = witness
-            certificate.update(reductions=[*proofs[:-1], final], order=order)
+            certificate = dict(reductions=[*proofs[:-1], final], order=order)
         state = [targets, complete, identity, witness]
         if state != saved:
             cache(key, state)
-    return proofs if any(proofs) else None, identity
+    return Plan(proofs if any(proofs) else None, identity, certificate)

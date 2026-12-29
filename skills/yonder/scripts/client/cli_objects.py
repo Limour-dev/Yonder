@@ -198,14 +198,14 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
     kind, target = stable[0], args['object_id']
     if kind in 'KQC':
         address = brief.Address.parse(stable)
-        notebook = cli_forms.Reader(home, scope, member, send, address[:2])
+        reader = cli_forms.Reader(home, scope, member, send, address[:2])
         if kind == 'C':
-            form = cli_forms.command(notebook, address)
+            form = cli_forms.command(reader, address)
             return 200, cli_forms.preview(form) | dict(search_action='form', ref=stable)
         if kind == 'K':
-            code = cli_forms.bind(notebook, address, [])
+            code = cli_forms.bind(reader, address, [])
             target = brief.resolve([code])['ids'][0]
-        status, reading = notebook.resolve(target)
+        status, reading = reader.resolve(target)
         if status != 200:
             return status, reading | {'ref': stable + suffix}
         status, result = reading.read(suffix[1:], resume, after_output, all_pages=all_pages, limit=limit)
@@ -252,8 +252,8 @@ def original(home, scope, expand, member, send, ref, after_output, *, resume=Fal
         if select:
             select(result)
         if page and (origin := brief.origin_of(result)):
-            notebook = cli_questions.Notebook(home, scope, member, send, origin)
-            notebook.annotate(action, data, result, after_output)
+            reader = cli_questions.QuestionReader(home, scope, member, send, origin)
+            reader.annotate(action, data, result, after_output)
         visit(turn, member, send, action, data, result)
         observe(home, scope, action, result, after_output, view)
         if page:

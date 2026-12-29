@@ -5,7 +5,7 @@ from . import answers, brief, question
 from .addresses import Address, AddressBook
 from .cli_forms import COMMANDS, EFFECTS, RELATIONS, CommandForm, bind, frame, intern, relation_info
 from .cli_request import InvalidRequest
-from .common import encode, hex_id
+from .common import hex_id
 from .connections import Focus
 
 
@@ -30,21 +30,21 @@ def distant(address, suffix):
     return dict(subject=focus.ref, paths=paths, help=hint + f'\n类型说明　yonder help {focus.whole}')
 
 
-def describe_question(book, address, result):
+def describe_question(reader, address, result):
     key = hex_id(address.object_id)
-    status, reading = book.resolve(key)
+    status, reading = reader.resolve(key)
     if status != 200:
         raise InvalidRequest('unavailable', '原信或定义已不可读。')
     action, args = reading.action, reading.filters
-    canonical = book.cache(encode(['canonical', key])) or key
-    result['question_id'] = intern(Address(*book.origin, 'Q', int(canonical, 16)))
-    result.update(expression=action, filters=brief.References(book.origin).shorten(args, 'show'))
+    canonical = reader.notes.canonical(key)
+    result['question_id'] = intern(Address(*reader.origin, 'Q', int(canonical, 16)))
+    result.update(expression=action, filters=brief.References(reader.origin).shorten(args, 'show'))
     fields = question.TABLES.get(action, {})
     if action == 'find':
-        source = Address(*book.origin, 'K', int(args['relation_id'], 16))
-        result['title'], fields = relation_info(book, source.object_id)
+        source = Address(*reader.origin, 'K', int(args['relation_id'], 16))
+        result['title'], fields = relation_info(reader, source.object_id)
         result['paths'].append(dict(title='依据关系', ref=intern(source)))
-    elif cached := book.stored('columns:' + key):
+    elif cached := reader.notes.stored('columns:' + key):
         fields = {c['name']: c['kind'] for c in json.loads(cached[0])}
     if fields:
         aliases = AddressBook().names(address)
@@ -56,7 +56,7 @@ def describe_question(book, address, result):
     return result
 
 
-def nearby(book, address, suffix):
+def nearby(reader, address, suffix):
     focus = Focus(intern(address), suffix)
     kind, key = address.kind, address.object_id
     paths = []
@@ -66,10 +66,10 @@ def nearby(book, address, suffix):
         paths.append(dict(title=title, ref=code))
 
     def offer(title, action, **args):
-        path(title, intern(book.keep(question.describe(action, args))))
+        path(title, intern(reader.notes.keep(question.describe(action, args))))
 
     def relation(n):
-        return Address(*book.origin, 'K', n)
+        return Address(*reader.origin, 'K', n)
 
     def backlinks():
         for target in focus.mentions():
@@ -81,20 +81,20 @@ def nearby(book, address, suffix):
     if suffix:
         path('整件', focus.whole)
     if kind == 'Q':
-        return describe_question(book, address, result)
+        return describe_question(reader, address, result)
     if kind == 'K':
-        title, fields = relation_info(book, key)
+        title, fields = relation_info(reader, key)
         if fields:
             aliases = AddressBook().names(address)
             result.update(title=title, columns=[f'{aliases.get(n, n)}:{t}' for n, t in fields.items()])
             if key == EFFECTS:
                 return result
             if key in RELATIONS:
-                path('可能建立这类事实的命令', bind(book, relation(EFFECTS), ['关系=' + focus.whole]))
+                path('可能建立这类事实的命令', bind(reader, relation(EFFECTS), ['关系=' + focus.whole]))
         else:
             result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
         if key not in RELATIONS:
-            path('发表声明', CommandForm(book, 'relate', {'关系': frame(address)}).ref())
+            path('发表声明', CommandForm(reader, 'relate', {'关系': frame(address)}).ref())
     if suffix:
         backlinks()
         if kind == 'D':
@@ -112,10 +112,10 @@ def nearby(book, address, suffix):
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')
     elif kind == 'D':
-        path('直接修订', bind(book, relation(3), ['原文献=' + focus.whole]))
-        path('作者', bind(book, relation(1), ['文献=' + focus.whole]))
+        path('直接修订', bind(reader, relation(3), ['原文献=' + focus.whole]))
+        path('作者', bind(reader, relation(1), ['文献=' + focus.whole]))
     elif kind == 'U':
-        path('发表的文献', bind(book, relation(1), ['作者=' + focus.whole]))
+        path('发表的文献', bind(reader, relation(1), ['作者=' + focus.whole]))
     for link in focus.followups():
         offer(link.title, link.action, **{link.field: hex_id(key)})
     if kind in 'UYRGDFISV':
@@ -133,7 +133,7 @@ def nearby(book, address, suffix):
         cmd = COMMANDS[op]
         for name, (accepted, _) in cmd.roles.items():
             if kind in accepted:
-                path(cmd.title + ' · ' + name, CommandForm(book, op, {name: frame(address)}).ref())
+                path(cmd.title + ' · ' + name, CommandForm(reader, op, {name: frame(address)}).ref())
     if not paths:
         result['help'] = '类型说明　yonder help ' + focus.whole
     return result

@@ -552,7 +552,7 @@ def adopt(roll, form, expr):
         if operation not in cli_forms.COMMANDS or effect not in ('便', '准备') or {'便', '准备'} & values.keys():
             raise StateConflict('无法核对安排的后果。')
         fixed = {k[2:]: text_refs.expand(values.pop(k)) for k in list(values) if k.startswith('已填')}
-        nested = cli_forms.CommandForm(form.book, operation, fixed)
+        nested = cli_forms.CommandForm(form.reader, operation, fixed)
         values[effect] = nested.ref()
     # Keep the correspondent's data off argv. Only the adopting resident supplies
     # edits and punctuation; the home applies the very same rules as for a local C.

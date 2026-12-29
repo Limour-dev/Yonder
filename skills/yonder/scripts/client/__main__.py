@@ -195,9 +195,9 @@ def prepare_expression(expr, data, roll):
             raise brief.WrongOrigin
         return client_rpc.send(*connection[:3], identity, action, args, key)
 
-    book = cli_questions.Notebook(paths.home, None, member, fetch, origin)
+    reader = cli_questions.QuestionReader(paths.home, None, member, fetch, origin)
     if address.kind == 'C':
-        form = cli_forms.command(book, address)
+        form = cli_forms.command(reader, address)
         if form.operation == 'arrange':
             from .doorstep import adopt
             return adopt(roll, form, expr)
@@ -210,13 +210,13 @@ def prepare_expression(expr, data, roll):
         data.update(request)
         return
     if expr['pairs'] or expr.get('place'):
-        code = cli_forms.bind(book, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
+        code = cli_forms.bind(reader, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
         address = brief.AddressBook().lookup([code])[code]
         data['refs'] = [code[:-1] + suffix + '⟭']
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
     if expr['mode'] == '?':
-        result = explore.nearby(book, address, suffix)
+        result = explore.nearby(reader, address, suffix)
         if roll.root and not suffix:
             from .doorstep import arrangements
             result['paths'].extend(arrangements(roll, address))
@@ -367,8 +367,8 @@ def execute(data, output, roll):
                 data.setdefault('chat_limit', 0)
         if (action in COMMAND_WRITES or action == 'say') and action != 'register-question':
             if refs := letters.attachments(data, options.get('source')):
-                book = cli_questions.Notebook(home, scope, identity, send, current_origin())
-                data = letters.attach(action, data, refs, book, foreign_notebook)
+                reader = cli_questions.QuestionReader(home, scope, identity, send, current_origin())
+                data = letters.attach(action, data, refs, reader, foreign_reader)
         status, result = client_rpc.send(port, origin, public, identity, action, data, key, **options)
         if status == 200 and action == 'message' and result.get('memory_id'):
             return memory_client.open_letter(home, result, data.get('paragraph'))
@@ -382,12 +382,12 @@ def execute(data, output, roll):
         # A matching URL is not sufficient: the server behind it may have changed.
         return guilds.verified(membership(), expected)
 
-    def foreign_notebook(address):
+    def foreign_reader(address):
         if not roll.root:
             return None
         route = slot_resolver(roll, member, current_origin)
         try:
-            return cli_questions.Notebook(*route({'object_id': address.stable}), address[:2])
+            return cli_questions.QuestionReader(*route({'object_id': address.stable}), address[:2])
         except guilds.MissingMembership:
             return None  # Foreign permanent addresses travel without membership.
 
@@ -459,8 +459,8 @@ def execute(data, output, roll):
         if business and action == 'issues' and data.get('space_id'):
             result['space_id'] = data['space_id']
         if page and refs.origin and action in question.PUBLIC | question.LOCAL:
-            notebook = cli_questions.Notebook(home, scope, member, send, refs.origin)
-            notebook.annotate(action, data, result, after_output)
+            reader = cli_questions.QuestionReader(home, scope, member, send, refs.origin)
+            reader.annotate(action, data, result, after_output)
         cli_objects.visit(turn, member, send, action, data, result)
         cli_objects.observe(home, scope, action, result, after_output, view)
         if business or compact:
@@ -474,12 +474,12 @@ def execute(data, output, roll):
         return reply
 
     if action == 'name':
-        notebook = cli_questions.Notebook(home, scope, member, send, current_origin())
-        return finish(notebook.name(subject, data['labels']))
+        reader = cli_questions.QuestionReader(home, scope, member, send, current_origin())
+        return finish(reader.name(subject, data['labels']))
     if action in ('ask', 'show'):
         cli_pages.prepare(action, data, view, page)
-        notebook = cli_questions.Notebook(home, scope, member, send, current_origin())
-        reply = notebook.ask(data) if action == 'ask' else notebook.show(data)
+        reader = cli_questions.QuestionReader(home, scope, member, send, current_origin())
+        reply = reader.ask(data) if action == 'ask' else reader.show(data)
         return finish(reply)
     if action == 'me' and target.origin:
         return finish(membership())

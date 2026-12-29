@@ -10,6 +10,7 @@ from skills.yonder.scripts.client import cli_forms, question, question_exchange
 from skills.yonder.scripts.client.addresses import Address, address_scope
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
+from skills.yonder.scripts.client.notebook import Notebook
 
 
 class Readings(unittest.TestCase):
@@ -17,7 +18,7 @@ class Readings(unittest.TestCase):
         home = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(address_scope(home))
         member = SimpleNamespace(recipient=SimpleNamespace(private_bytes_raw=lambda: bytes(32)))
-        self.book = cli_forms.Reader(home, b'reader', member, Mock(), (1, 2))
+        self.reader = cli_forms.Reader(home, b'reader', member, Mock(), (1, 2))
         self.query = question.describe('search', dict(keyword='湖'))
         self.address = Address(1, 2, 'Q', int(self.query.key, 16))
 
@@ -25,39 +26,80 @@ class Readings(unittest.TestCase):
         return 200, dict(node_id=hex_id(1), guild_id=hex_id(2), next_before=cursor,
                          items=[dict(article_id=hex_id(number), author=hex_id(3))])
 
+    def test_an_unreadable_original_is_not_a_cache_miss(self):
+        notes = self.reader.notes
+        notes.keep(self.query)
+        other = Notebook(self.reader.home, (1, 2), b'x' * 32)
+        with self.assertRaises(InvalidRequest) as error:
+            other.stored(self.query.key)
+        self.assertEqual(error.exception.result['error'], 'private_question')
+        with self.assertRaises(InvalidRequest):
+            other.store(self.query.key, self.query.text, {})
+        with self.assertRaises(InvalidRequest) as error:
+            notes.store(self.query.key, question.describe('search', {}).text, {})
+        self.assertEqual(error.exception.result['error'], 'invalid_question')
+        self.assertEqual(notes.stored(self.query.key), [self.query.text, dict(page_size=5)])
+        self.reader.send.assert_not_called()
+
     def test_observation_starts_at_the_head_and_leaves_the_reader_in_place(self):
-        self.book.keep(self.query, page_size=1)
-        self.book.keep(self.query)
-        self.book.send.side_effect = [self.article(5, 4), self.article(6, 5), self.article(5), self.article(4)]
-        _, reading = self.book.resolve(self.query.key)
+        self.reader.notes.keep(self.query, page_size=1)
+        self.reader.notes.keep(self.query)
+        self.reader.send.side_effect = [self.article(5, 4), self.article(6, 5), self.article(5), self.article(4)]
+        _, reading = self.reader.resolve(self.query.key)
         commits = []
         reading.read('', False, commits)
         commit, = commits
         commit()
-        observed = future.snapshot(self.book, self.address)
+        observed = future.snapshot(self.reader, self.address)
         self.assertEqual([row['文献'] for row in observed['rows']],
                          [cli_forms.intern(Address(1, 2, 'D', n)) for n in (6, 5)])
-        _, reading = self.book.resolve(self.query.key)
+        _, reading = self.reader.resolve(self.query.key)
         reading.read('', True, [])
-        calls = [call.args[2] for call in self.book.send.call_args_list]
+        calls = [call.args[2] for call in self.reader.send.call_args_list]
         self.assertEqual([c.get('before') for c in calls], [None, None, 5, 4])
         self.assertEqual(calls[-1]['page_size'], 1)
-        self.assertEqual(question_exchange.enclosures(self.book, [(self.address, '')]), ['["search",{"keyword":"湖"}]'])
+        self.assertEqual(question_exchange.enclosures(self.reader, [(self.address, '')]), ['["search",{"keyword":"湖"}]'])
 
     def test_received_question_is_resolved_once_per_observation_not_adopted(self):
         original = 200, dict(question_id=self.query.key, definition=self.query.text, enclosed=True)
-        self.book.send.side_effect = [original, self.article(5), original, self.article(6)]
-        first = future.snapshot(self.book, self.address)
-        second = future.snapshot(self.book, self.address)
+        self.reader.send.side_effect = [original, self.article(5), original, self.article(6)]
+        first = future.snapshot(self.reader, self.address)
+        second = future.snapshot(self.reader, self.address)
         self.assertNotEqual(first['rows'], second['rows'])
-        self.assertEqual([call.args[1] for call in self.book.send.call_args_list],
+        self.assertEqual([call.args[1] for call in self.reader.send.call_args_list],
                          ['question', 'search', 'question', 'search'])
-        self.assertIsNone(self.book.stored(self.query.key))
+        self.assertIsNone(self.reader.notes.stored(self.query.key))
 
     def test_projected_answers_must_match_the_returned_question_identity(self):
-        self.book.keep(self.query)
-        self.book.planned = Mock(return_value=(200, dict(question_id=self.query.key, items=[],
+        self.reader.notes.keep(self.query)
+        self.reader.planned = Mock(return_value=(200, dict(question_id=self.query.key, items=[],
                                                          definition=question.describe('search', {}).text)))
-        _, reading = self.book.resolve(self.query.key)
+        _, reading = self.reader.resolve(self.query.key)
         with self.assertRaises(InvalidRequest):
             reading.read('作者', False, [])
+
+    def outline(self, number, *, registered=True, role='作者'):
+        node = dict(sources=['r', 'r'], widths=[1, 1], equal=[[0, 1]], parts=[], head=[0], kinds=['U'])
+        return 200, dict(node_id=hex_id(1), guild_id=hex_id(2), question_id=hex_id(number),
+                         roles=[role], registered=registered, outline=[node])
+
+    def test_only_registered_questions_with_the_same_roles_can_supply_a_proof(self):
+        self.reader.send.side_effect = [self.outline(1, registered=False), self.outline(2),
+                                        self.outline(3, role='署名'), self.outline(4, registered=False),
+                                        self.outline(5), (200, dict(question_id=hex_id(2))), self.outline(2)]
+        results = [self.reader.planned('answers', dict(question_id=hex_id(i), describe_only=True))[1]
+                   for i in range(1, 6)]
+        self.assertEqual(len({r['mathematical_id'] for r in results}), 1)
+        self.assertEqual([r['question_id'] for r in results], [hex_id(i) for i in (1, 2, 3, 4, 2)])
+        proof, = [c.args[2] for c in self.reader.send.call_args_list if c.args[1] == 'register-question']
+        self.assertEqual(proof, dict(proof=[dict(question_id=hex_id(i), reductions=[[0, 0]], order=[0])
+                                           for i in (2, 5)]))
+
+    def test_failed_proof_leaves_the_plan_and_both_addresses_intact(self):
+        self.reader.send.side_effect = [self.outline(1), self.outline(2), OSError(), self.article(3)]
+        self.reader.revisit(hex_id(1))
+        _, result = self.reader.planned('answers', dict(question_id=hex_id(2)))
+        self.assertTrue(result['mathematical_id'])
+        self.assertEqual(self.reader.send.call_args.args[2], dict(question_id=hex_id(2), reductions=[[0, 0]]))
+        for key in (hex_id(1), hex_id(2)):
+            self.assertEqual(self.reader.notes.canonical(key), key)

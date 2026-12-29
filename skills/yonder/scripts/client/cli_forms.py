@@ -89,7 +89,7 @@ def local(value):
     return text_refs.render(text_refs.literal(value), frames, AddressBook().intern(frames.values()))
 
 
-def validate(book, operation, values):
+def validate(reader, operation, values):
     cmd = COMMANDS.get(operation)
     if not isinstance(values, dict):
         raise InvalidRequest(*INVALID)
@@ -114,16 +114,16 @@ def validate(book, operation, values):
             match = text_refs.FRAME.fullmatch(value)
             if not match or match[2] or match[1][0] not in kind:
                 raise InvalidRequest(*INVALID)
-            if Address.parse(match[1])[:2] != book.origin:
+            if Address.parse(match[1])[:2] != reader.origin:
                 raise brief.WrongOrigin
     return cmd
 
 
 class CommandForm:
     """A C fixes values, never a decision. Filling it leaves the original intact."""
-    def __init__(self, book, operation, values, *, address=None):
-        self.definition = validate(book, operation, values)
-        self.book = book
+    def __init__(self, reader, operation, values, *, address=None):
+        self.definition = validate(reader, operation, values)
+        self.reader = reader
         self.operation = operation
         self.fixed = MappingProxyType(values.copy())
         self.address = address
@@ -137,10 +137,10 @@ class CommandForm:
             return intern(self.address)
         text = self.text()
         key = question.identity(text)
-        prior = self.book.stored('C:' + key)
+        prior = self.reader.notes.stored('C:' + key)
         if not prior or prior[0] != text:
-            self.book.store('C:' + key, text, {})
-        return intern(Address(*self.book.origin, 'C', int(key, 16)))
+            self.reader.notes.store('C:' + key, text, {})
+        return intern(Address(*self.reader.origin, 'C', int(key, 16)))
 
     @property
     def vacant(self):
@@ -161,7 +161,7 @@ class CommandForm:
                 values[name] = raw
             else:
                 values[name] = frame(AddressBook().lookup([raw])[raw])
-        return self if len(values) == len(self.fixed) else CommandForm(self.book, self.operation, values)
+        return self if len(values) == len(self.fixed) else CommandForm(self.reader, self.operation, values)
 
     def request(self, *, confirmation=None):
         if self.operation == 'arrange':
@@ -181,18 +181,18 @@ class CommandForm:
             allowed += 'Q'
             for value in self.fixed.values():
                 questions.update(question.frames(value))
-            question_exchange.enclosures(self.book, sorted(questions))
+            question_exchange.enclosures(self.reader, sorted(questions))
         if any(m[1][0] not in allowed for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return questions
 
 
-def command(book, address):
+def command(reader, address):
     key = hex_id(address.object_id)
-    if saved := book.stored('C:' + key):
+    if saved := reader.notes.stored('C:' + key):
         text = saved[0]
     else:
-        status, item = book.send(book.member, 'question', dict(question_id=key), '')
+        status, item = reader.send(reader.member, 'question', dict(question_id=key), '')
         if status != 200:
             raise InvalidRequest('unavailable', '原信或定义已不可读。')
         text = item['definition']
@@ -205,7 +205,7 @@ def command(book, address):
     if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
             or not isinstance(spec['type'], str) or encode([tag, spec]).decode() != text):
         raise InvalidRequest(*INVALID)
-    return CommandForm(book, spec['type'], spec['values'], address=address)
+    return CommandForm(reader, spec['type'], spec['values'], address=address)
 
 
 def read_fields(form, pairs, mode):
@@ -239,7 +239,7 @@ def preview(form, *, explore=False):
             result['help'] += ' 若家里已获许可，可安排届时实施' + scope + '。'
         else:
             result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
-        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.book.origin, 'K', n)))
+        result['paths'] = [dict(title='可能建立 · ' + RELATIONS[n][0], ref=intern(Address(*form.reader.origin, 'K', n)))
                            for n in ESTABLISHES.get(form.operation, ())]
     return result
 
@@ -266,7 +266,7 @@ def _member_request(form):
     elif operation in ('publish-article', 'revise'):
         request.update(action='publish-article', share_with_guild=True)
         if operation == 'revise':
-            origin = form.book.origin
+            origin = form.reader.origin
             request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
             request['relations'] = [dict(source_article_id=request.pop('original'), relation='revision')]
     elif operation in ('write-draft', 'continue-draft'):
@@ -278,54 +278,54 @@ def _member_request(form):
     return request
 
 
-def relation_info(book, key):
+def relation_info(reader, key):
     if key in RELATIONS:
         title, roles = RELATIONS[key]
         return title, dict(role.split(':') for role in roles.split())
-    if cached := book.stored('K:' + hex_id(key)):
+    if cached := reader.notes.stored('K:' + hex_id(key)):
         info = json.loads(cached[0])
         return info['title'], {r['name']: r['kind'] for r in info['roles']}
     return '', {}
 
 
-def bound_address(book, value, kind):
+def bound_address(reader, value, kind):
     ref = text_refs.FRAME.fullmatch(value)
     if not ref or ref[1][0] != kind or ref[2]:
         raise InvalidRequest(*INVALID)
     address = Address.parse(ref[1])
-    if address[:2] != book.origin:
+    if address[:2] != reader.origin:
         raise brief.WrongOrigin
     return address
 
 
-def bind(book, address, pairs, place=None, page_size=5):
+def bind(reader, address, pairs, place=None, page_size=5):
     data = dict(relation_id=intern(address), pairs=pairs)
     if place:
         data['place'] = place
     target = brief.Target()
     cli_refs.relations(target, 'find', data)
-    if target.origin != book.origin:
+    if target.origin != reader.origin:
         raise brief.WrongOrigin
     bindings = data['bindings']
     action = 'ask' if 'sql' in data else 'find'
     fields = {}
     if address.kind == 'K':
-        _, fields = relation_info(book, address.object_id)
+        _, fields = relation_info(reader, address.object_id)
         if address.object_id == EFFECTS:
             if place:
                 raise InvalidRequest(*INVALID)
             action, data = 'effects', {}
-    elif saved := book.stored(hex_id(address.object_id)):
+    elif saved := reader.notes.stored(hex_id(address.object_id)):
         source, args = question.Question(saved[0]).unpack()
         if source == 'promises' and args.get('include_spaces'):
             # A particular board fixes the audience. Preserve the personal and
             # outstanding predicates, not the cross-board enumeration mode.
             if len(bindings) != 1 or bindings[0]['name'] != '告示':
                 raise InvalidRequest(*INVALID)
-            issue = bound_address(book, bindings[0]['value'], 'I')
+            issue = bound_address(reader, bindings[0]['value'], 'I')
             del args['include_spaces']
             args['issue_id'] = hex_id(issue.object_id)
-            return intern(book.keep(question.describe(source, args), page_size))
+            return intern(reader.notes.keep(question.describe(source, args), page_size))
         if source in question.TABLES:
             action, data = source, args
             fields = question.TABLES[source]
@@ -338,49 +338,49 @@ def bind(book, address, pairs, place=None, page_size=5):
         match = text_refs.FRAME.fullmatch(pair['value'])
         if match and match[1][0] == 'K' and match[2]:
             source = Address.parse(match[1])
-            if source[:2] != book.origin:
+            if source[:2] != reader.origin:
                 raise brief.WrongOrigin
-            code = bind(book, source, [])
+            code = bind(reader, source, [])
             pair['value'] = frame(AddressBook().lookup([code])[code], match[2])
     data['bindings'] = sorted(bindings, key=lambda p: p['name'])
-    return intern(book.keep(question.describe(action, data), page_size))
+    return intern(reader.notes.keep(question.describe(action, data), page_size))
 
 
-def catalogue(book, action, focus, selected):
+def catalogue(reader, action, focus, selected):
     if action == 'effects':
         # Filling a command does not change its operation. Keep the actual C in the answer.
         operations = ESTABLISHES
         if selected:
-            address = bound_address(book, selected, 'C')
-            operations = [command(book, address).operation]
+            address = bound_address(reader, selected, 'C')
+            operations = [command(reader, address).operation]
         for op in operations:
-            code = selected or text_refs.expand(CommandForm(book, op, {}).ref())
+            code = selected or text_refs.expand(CommandForm(reader, op, {}).ref())
             for n in ESTABLISHES.get(op, ()):
-                yield {'命令': code, '关系': frame(Address(*book.origin, 'K', n))}
+                yield {'命令': code, '关系': frame(Address(*reader.origin, 'K', n))}
         return
     for op, cmd in COMMANDS.items():
         for name, (kind, _) in cmd.roles.items():
             if focus and focus[2] not in kind:
                 continue
-            code = CommandForm(book, op, {name: focus} if focus else {}).ref()
+            code = CommandForm(reader, op, {name: focus} if focus else {}).ref()
             yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
 
 
-def reviews(book):
+def reviews(reader):
     query = dict(personal='review')
     while True:
-        status, page = book.fetch('promises', query)
+        status, page = reader.fetch('promises', query)
         if status != 200:
             raise InvalidRequest(page.get('error', 'unavailable'), '未能核对确认邀请。')
-        if brief.origin_of(page) != book.origin:
+        if brief.origin_of(page) != reader.origin:
             raise brief.WrongOrigin
         for row in page['items']:
             if not row.get('delivery_id'):
                 continue
             def ref(kind, field):
-                return frame(Address(*book.origin, kind, int(row[field], 16)))
+                return frame(Address(*reader.origin, kind, int(row[field], 16)))
             values = {'交付凭据': ref('E', 'delivery_id'), '资金承诺': ref('V', 'promise_id')}
-            code = CommandForm(book, 'confirm-delivery', values).ref()
+            code = CommandForm(reader, 'confirm-delivery', values).ref()
             yield {'工作承诺': ref('V', 'subject_promise_id'), '资金承诺': values['资金承诺'],
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
         if not page.get('next_before'):
@@ -388,7 +388,7 @@ def reviews(book):
         query['before'] = page['next_before']
 
 
-def choices(book, action, args, role, skip, limit):
+def choices(reader, action, args, role, skip, limit):
     """The local catalogue is a relation over the installed operations, not a list of grants."""
     fields = question.TABLES[action]
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
@@ -396,7 +396,7 @@ def choices(book, action, args, role, skip, limit):
         raise InvalidRequest(*INVALID)
     focus = args.get('focus')
     items, seen = [], set()
-    rows = reviews(book) if action == 'reviews' else catalogue(book, action, focus, filters.get('命令'))
+    rows = reviews(reader) if action == 'reviews' else catalogue(reader, action, focus, filters.get('命令'))
     for values in rows:
         source = values.get('工作承诺') or values['命令']
         if any(values[k] != v for k, v in filters.items()):
@@ -409,14 +409,14 @@ def choices(book, action, args, role, skip, limit):
             items.append(dict(bindings=[dict(name=k, value=v) for k, v in values.items()], source=source))
         if len(items) > skip + limit:
             break
-    result = dict(node_id=hex_id(book.origin[0]), guild_id=hex_id(book.origin[1]), items=items[skip:skip+limit],
+    result = dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items[skip:skip+limit],
                   next_before=skip + limit if len(items) > skip + limit else None)
     if not role:
         result['columns'] = [dict(name=k, kind=v) for k, v in fields.items()]
     return 200, result
 
 
-class Reader(cli_questions.Notebook):
+class Reader(cli_questions.QuestionReader):
     """Local-only leaves share the regular projection and pagination lifecycle."""
     def fetch(self, action, data):
         if action in question.TABLES:

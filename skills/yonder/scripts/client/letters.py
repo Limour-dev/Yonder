@@ -58,7 +58,7 @@ def post(session, membership, action, data, key, literal, stdin, after_output):
     return cli_writes.write(session, action, data, key, literal, stdin, after_output)
 
 
-def attach(action, data, refs, local, foreign_notebook):
+def attach(action, data, refs, local, foreign_reader):
     """At the wire boundary, carry private definitions or publish questions, never both."""
     private_mail = action in ('send', 'send-space') and not data.get('public')
     publish = (action == 'send' and data.get('public') or action in {
@@ -79,15 +79,15 @@ def attach(action, data, refs, local, foreign_notebook):
         if address.kind == 'Q':
             questions.setdefault(address[:2], []).append((address, role))
     for pair, targets in questions.items():
-        book = local if pair == local.origin else foreign_notebook(targets[0][0])
-        if book is None:
+        reader = local if pair == local.origin else foreign_reader(targets[0][0])
+        if reader is None:
             continue
         if publish:
-            question_exchange.share(book, targets)
-        elif private_mail and book is local:
-            packet.extend(question_exchange.enclosures(book, targets))
+            question_exchange.share(reader, targets)
+        elif private_mail and reader is local:
+            packet.extend(question_exchange.enclosures(reader, targets))
         else:
-            question_exchange.require_public(book, targets)
+            question_exchange.require_public(reader, targets)
     return data | dict(enclosures=packet) if packet else data
 
 
