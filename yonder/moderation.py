@@ -128,6 +128,9 @@ def query(call):
     else:
         sql += ' AND r.member_id<>?'
         params += (actor,)
+    if 'report_id' in data:
+        sql += ' AND r.report_id=?'
+        params += (data['report_id'],)
     if 'ruling_id' in data:
         sql += ' AND d.ruling_id=?'
         params += (data['ruling_id'],)

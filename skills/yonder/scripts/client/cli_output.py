@@ -84,7 +84,7 @@ def structured(action, status, result):
                  for entry in result['items']]
         return items[0] if len(items) == 1 else dict(items=items, failed=result['failed'])
     if status != 200:
-        out = fields(result, 'error hint field retry_after')
+        out = fields(result, 'error hint original field retry_after')
         if action == 'say' and result.get('outcome') == 'unknown':
             out['outcome'] = 'unknown'
         if write:

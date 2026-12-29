@@ -596,6 +596,11 @@ class Business(SkillCase):
         self.home = self.root / 'B'
         delivery = re.search(r'⟬E\d+⟭', self.view('fulfil', work, body=b'Both methods agree'))[0]
         self.assertIn('Both methods agree', self.view(delivery))
+        address, = self.cli('B', 'resolve', delivery)['refs']
+        with patch.dict(os.environ, HOME=str(self.root / 'new-device')):
+            original = self.view('read', address)
+            self.assertIn('Both methods agree', original)
+            self.assertIn('不代表验收', original)
 
         self.home = self.root / 'A'
         self.assertIn(f'保障的工作 read {work}', self.view(joint))
@@ -619,9 +624,8 @@ class Business(SkillCase):
         paths = json.loads(self.view(self.guild_code, '--format', 'json', '?'))['paths']
         reviews = next(p['ref'] for p in paths if p['title'] == '等待我确认的交付')
         self.assertIn(joint, self.view(reviews[:-1] + ':资金承诺⟭'))
-        unopened = self.skill_command('--home', self.home, '--port', self.port, delivery)
-        self.assertEqual(unopened.returncode, 1, unopened.stderr)
-        self.assertIn(b'context_required', unopened.stdout)
+        # The reviewer has only seen the funding column, not the delivery or its owner.
+        self.assertIn('Both methods agree', self.view(delivery))
         self.assertIn(delivery, self.view(reviews[:-1] + ':交付凭据⟭'))
         self.assertIn('Both methods agree', self.view(delivery))
         self.assertIn(delivery, self.view('list', 'promises', self.guild_code, '--personal', 'review'))
@@ -1076,6 +1080,7 @@ class Business(SkillCase):
         stale = self.skill_command('--home', self.home, '--port', self.port, revision)
         self.assertEqual(stale.returncode, 1)
         self.assertIn('state_changed', stale.stdout.decode())
+        self.assertIn(f'yonder {issue}', stale.stdout.decode())
         self.view('edit', issue, 'ice', body=b'stale', failed=True)
 
     def test_context_continuation_preserves_scope_and_explicit_ack(self):
@@ -1276,7 +1281,8 @@ class Business(SkillCase):
         message = re.search(r'⟬M\d+⟭', sent)[0]
         self.assertIn('only inside', self.view(message))
         receipt = re.search(r'⟬E\d+⟭', sent)[0]
-        self.assertEqual(self.view(receipt), self.view('list', 'history', receipt))
+        self.assertEqual(self.view(receipt), self.view(message))
+        self.assertIn('没有流水', self.view('list', 'history', receipt))
 
     def test_originals(self):
         self.assertIn('告示板', self.view(self.guild_code))

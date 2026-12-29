@@ -18,7 +18,7 @@ issues issue post-issue edit-issue close-issue reopen-issue
 clauses clause create-clause edit-clause delete-clause fill-clause promises promise make-promise
 withdraw-promise fulfil-promise attach-promise detach-promise back-promise confirm-delivery
 records resolve-chat propose-record approve-record withdraw-record
-article-watches unwatch-article draft draft-grants drafts fund history inbox invites invitation
+article-watches unwatch-article draft draft-grants drafts fund history receipt inbox invites invitation
 attention lobby me memory message message-context messages my-polls people poll polls profile
 read-memory reports restrictions revision-updates search space
 space-message space-messages space-offers space-polls spaces ubi unread wait say presence quiet hear heard pending-mail set-dm-retention wallet

@@ -32,10 +32,13 @@ class Reference(NamedTuple):
     address: tuple[str, int, int, int]
     locator: int | str | None
 
-    def wire(self):
+    def stable(self):
         kind, node, guild, target = self.address
         suffix = f':{self.locator}' if self.locator else ''
-        return f'\0{{{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}}}'.encode()
+        return f'{kind}:{node:016x}:{guild:016x}:{target:016x}{suffix}'
+
+    def wire(self):
+        return f'\0{{{self.stable()}}}'.encode()
 
 
 def resolve(db, ref):

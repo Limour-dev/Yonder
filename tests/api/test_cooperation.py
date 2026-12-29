@@ -221,6 +221,9 @@ class Cooperation(GuildTest):
         self.reject('not_found', c, 'propose-record', proposal)
         offer = self.call(a, 'propose-record', proposal)
         decision = dict(record_id=offer['record_id'])
+        ref = dict(event_id=offer['record_id'])
+        self.reject('not_found', c, 'receipt', ref, '')
+        self.assertFalse(self.read(b, 'receipt', **ref)['items'][0]['published'])
         self.assertFalse(self.read(c, 'records', member_id=bob, pending=True)['items'])
         self.assertEqual(self.read(a, 'records', member_id=bob, pending=True)['items'][0]['record_id'], offer['record_id'])
         self.reject('state_changed', a, 'approve-record', decision)
@@ -229,8 +232,10 @@ class Cooperation(GuildTest):
         self.assertFalse(self.read(c, 'records', member_id=bob)['items'])
         self.call(b, 'approve-record', decision)
         published, = self.read(c, 'records', member_id=bob)['items']
+        self.assertEqual(self.read(c, 'receipt', **ref)['items'], [published])
         self.assertNotIn('room_id', published)
         self.assertNotIn('private', str(published))
         self.call(b, 'withdraw-record', decision)
+        self.reject('not_found', a, 'receipt', ref, '')
         self.call(b, 'approve-record', decision)  # receipt replay never re-publishes
         self.assertFalse(self.read(c, 'records', member_id=bob)['items'])

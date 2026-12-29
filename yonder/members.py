@@ -17,9 +17,12 @@ def query(call):
         if not row:
             raise Problem('invalid_invite', 'check the original invitation', 403)
         return dict(row) | dict(admission=bool(row['admission']))
-    return page(db, '''SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status
-                       WHERE issuer=? AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?''',
-                (actor, data['before'], data['before']))
+    sql = 'SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status WHERE issuer=?'
+    params = (actor,)
+    if 'invite_id' in data:
+        sql += ' AND invite_id=?'
+        params += (data['invite_id'],)
+    return page(db, sql + ' AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?', params + (data['before'], data['before']))
 
 
 def mutate_authenticated(call, event):

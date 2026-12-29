@@ -289,6 +289,9 @@ def query(call):
     if action == 'space-offers':
         table, cursor, stamp = 'space_offers', 'offer_id', 'offered_at'
         extra, where, params = ',kind,invitee_id,expires_at', INCOMING, (actor, now)
+        if 'offer_id' in data:
+            where += ' AND offer_id=?'
+            params += (data['offer_id'],)
     else:
         table, cursor, stamp = 'space_members', 'membership_id', 'joined_at'
         extra, where, params = '', 'member_id=?', (actor,)

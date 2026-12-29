@@ -116,6 +116,8 @@ class Error(BaseModel, strict=True, extra='forbid'):
     error: str = Field(description='Machine-readable code. New values may appear.',
                        examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
     hint: str | None = Field(default=None, description='Optional human-readable guidance')
+    original: str | None = Field(default=None, pattern='^[IH](:' + common.ID.pattern + '){3}$',
+                                 description='Visible parent of a superseded edition. Reading it is a separate request.')
 
 
 def error_payload(exc):
@@ -132,7 +134,8 @@ def error_payload(exc):
                     410: 'denied', 429: 'retry', 500: 'retry', 503: 'unavailable'}.get(exc.status, 'correct_input')
     # An interrupted transfer or server failure is not proof of a rollback.
     outcome = 'unknown' if exc.status == 408 or exc.status >= 500 else 'rejected'
-    return Error(error=exc.code, hint=exc.hint, recovery=recovery, outcome=outcome).model_dump(exclude_none=True)
+    return Error(error=exc.code, hint=exc.hint, recovery=recovery, outcome=outcome,
+                 original=exc.original).model_dump(exclude_none=True)
 
 
 class Challenge(BaseModel, strict=True, extra='forbid'):

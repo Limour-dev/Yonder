@@ -1,7 +1,7 @@
 """A location selects part of an original. Neither the spelling nor the surrounding list chooses its reader."""
 from dataclasses import dataclass
 
-from . import cli_forms, desk, provenance, relation
+from . import cli_forms, desk, relation
 from .addresses import Address, AddressBook, STABLE, parse_location
 from .cli_request import InvalidRequest
 from .common import hex_id
@@ -10,7 +10,7 @@ from .encounter import Encounter
 
 READERS = {
     'B': ('parcel', 'parcel_id'),
-    'G': ('lobby', None), 'E': ('history', 'event_id'), 'X': ('budget', 'budget_id'),
+    'G': ('lobby', None), 'E': ('receipt', 'event_id'), 'X': ('receipt', 'entry_id'),
     'M': ('message', 'message_id'),
     'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
     'S': ('space', 'space_id'),
@@ -21,7 +21,6 @@ READERS = {
     'F': ('draft', 'draft_id'),
     'Y': ('presence', 'presence_id'),
 }
-PAGED = {'messages', 'history', 'budget'}
 
 
 @dataclass(frozen=True)
@@ -61,16 +60,12 @@ class Original:
             reply = reading.read(self.suffix[1:], resume, encounter.bookmark, all_pages=all_pages, limit=limit)
             return encounter.follow(reply)
 
-        session.current_origin()  # Check before consulting private receipt and paging state.
+        session.current_origin()
         target = hex_id(address.object_id)
-        if kind in 'EX':
-            source = provenance.lookup(session.paths.home, session.scope, kind, target)
-            if source != field:
-                return Encounter(session, action, {}, output).follow(receipt(session, source, target, resume))
         data = {field: target} if field else {}
         if kind == 'G':
             data.update(chat_limit=2, issue_limit=3)
-        if action in PAGED:
+        if kind in 'RE':
             data.update(before=None, continue_page=resume)
         elif resume:
             raise InvalidRequest('no_next_page', '这个对象不分页。')
@@ -79,7 +74,21 @@ class Original:
         status, result = fetch(encounter, select)
         if status == 200:
             encounter.record(result)
+        elif action == 'receipt':
+            if result.get('error') == 'state_changed':
+                result['hint'] = replaced(address, result.get('original'))
+            elif result.get('error') == 'not_found':
+                result['hint'] = '找不到这份凭据对应的可见原件。请核对地址、身份和当前权限。'
         return status, result
+
+
+def replaced(address, original):
+    hint = '这已不是当前版本。'
+    if isinstance(original, str) and STABLE.fullmatch(original):
+        parent = Address.parse(original)
+        if parent[:2] == address[:2] and parent.kind in 'IH':
+            return hint + f'另看新版：yonder {cli_forms.intern(parent)}'
+    return hint + '请重新打开原件。'
 
 
 def fetch(encounter, select):
@@ -89,31 +98,3 @@ def fetch(encounter, select):
     if status == 200 and select:
         select(result)
     return status, result
-
-
-def receipt(session, source, target, resume):
-    """A local note can point back to an owner, never substitute for its current record."""
-    member, send = session.member, session.send
-    if resume:
-        raise InvalidRequest('no_next_page', '这个对象不分页。')
-    if isinstance(source, provenance.Owner):
-        return source.open(session, target)
-    if source == 'ruling_id':
-        status, result = send(member, 'restrictions', {source: target}, '')
-        return status, result | dict(search_action='restrictions')
-    action = {'invite_id': 'invites', 'offer_id': 'space-offers', 'watch_id': 'article-watches'}.get(source)
-    if not action:
-        hint = provenance.ROLES.get(source, '请从原列表核对用途；流水用 list history，预算用 read budget。')
-        return 400, dict(error='context_required', hint=hint)
-    # Only metadata lists. Never scan unrelated mail or obtain an invitation secret.
-    query = {}
-    while True:
-        status, page = send(member, action, query, '')
-        if status != 200:
-            return status, page
-        for item in page['items']:
-            if item.get(source) == target:
-                return 200, page | dict(items=[item], next_before=None, search_action=action)
-        if not page.get('next_before') or page['next_before'] == query.get('before'):
-            return 404, dict(error='not_found', hint='这项记录已不在当前可见的清单中。')
-        query['before'] = page['next_before']

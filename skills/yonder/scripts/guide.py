@@ -852,8 +852,8 @@ class GuildParser(argparse.ArgumentParser):
         if CODE.fullmatch(topic):
             kind = topic[1]
             if kind in 'EX':
-                return ('这个短码有多种用途，请先回原列表核对。打开原件不接受邀请，也不确认交付。\n'
-                        f'本机见过出处时，用 yonder {topic} 核对原件。参见 yonder help objects。')
+                return (f'用 yonder {topic} 核对当前可见的原件，不接受邀请，也不确认交付。\n'
+                        '旧版本不会换成新版。凭据不授予权限。参见 yonder help objects。')
             return self.object_help(topic)
         if topic in DECISIONS:
             return self.pages['decide-space'].format_help().rstrip()

@@ -18,13 +18,16 @@ def record(db, row):
 
 
 def directory(db, actor, data, page):
-    member = data['member_id']
-    if data.get('pending'):
+    if 'record_id' in data:
+        where = 'record_id=? AND (published OR proposer=? OR peer_id=?)'
+        params = data['record_id'], actor, actor
+    elif data.get('pending'):
+        member = data['member_id']
         where = 'NOT published AND ((proposer=? AND peer_id=?) OR (proposer=? AND peer_id=?))'
         params = actor, member, member, actor
     else:
         where = 'published AND (proposer=? OR peer_id=?)'
-        params = member, member
+        params = data['member_id'], data['member_id']
     result = page(db, RECORD + f' WHERE {where} AND (?=0 OR seq<?) ORDER BY seq DESC LIMIT ?',
                   (*params, data['before'], data['before']))
     result['items'] = [record(db, row) for row in result['items']]

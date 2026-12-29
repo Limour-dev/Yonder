@@ -5,7 +5,7 @@ import json
 from . import brief, cli_writes, guilds, marks, receipts, text_refs
 from .cli_request import InvalidRequest
 from .common import encode, unique_fields
-from .reading import Original, PAGED, READERS
+from .reading import Original, READERS
 from .secret_files import read_input
 
 
@@ -67,7 +67,11 @@ def original(visits, ref, output, **options):
             hint += (f'仍可在信的正文里提及 {ref}，传递的是原件地址，不是阅读权限。'
                      f'要在别处找提及，用 yonder mentions {ref} --in ⟬G1⟭，换成愿意向其透露地址的公会。')
         return 400, dict(error='wrong_reference_origin', hint=hint), None
-    command = result.get('search_action') or READERS[item.address.kind][0]
+    command = READERS[item.address.kind][0]
+    if command == 'receipt' and status == 200:
+        command = result['view']
+    elif command in ('question', 'relation'):
+        command = result.get('search_action', command)
     if command == 'form' and output.view in ('scene', 'brief'):
         # A preview already speaks the reader's language. Its address is command_id.
         return status, result, command
@@ -108,7 +112,7 @@ def run(visits, owner, action, data, output, stdin):
             name = entry['command']
             refs = brief.References(brief.origin_of(original))
             entry['result'] = refs.render(name, original, business=view == 'scene')
-            if view == 'scene' and (name in PAGED or 'question_id' in original) and original.get('next_before'):
+            if view == 'scene' and original.get('next_before'):
                 if not isinstance(ref := items[entry['index']]['ref'], Original):
                     entry['result']['continue_ref'] = ref
     if action == 'batch':

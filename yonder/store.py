@@ -115,8 +115,9 @@ FORBIDDEN = ('forbidden', 'check your role in this operation', 403)
 
 
 class Problem(Exception):
-    def __init__(self, code, hint, status=400, *, recovery=None):
+    def __init__(self, code, hint, status=400, *, recovery=None, original=None):
         self.recovery = recovery
+        self.original = original
         super().__init__(code)
         self.code, self.hint, self.status = code, hint, status
 

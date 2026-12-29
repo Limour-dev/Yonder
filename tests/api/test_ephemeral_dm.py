@@ -505,6 +505,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         for receipt in (proposal, approved):
             self.assertEqual(receipt['retention'], 'temporary')
         self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'][0]['summary'], 'joint')
+        self.assertEqual(self.live(self.b, 'receipt', event_id=proposal['record_id'])['items'][0]['summary'], 'joint')
         state = self.live(self.b, 'attention')['dm_state']
         sources = [dict(kind='dm_state', state=state)]
         self.assertEqual(self.live(self.b, 'wait', sources=sources, timeout_seconds=0)['status'], 'timeout')

@@ -22,12 +22,12 @@ class Encounter:
         return self.marks.page(action, filters, resume, seen=self.seen)
 
     def remember(self, action, result):
-        self.marks.observe(action, result, self.seen, local=self.output.view in ('scene', 'brief'))
+        self.marks.observe(action, result, self.seen)
         self.output.seen.extend(self.seen)
         self.seen.clear()
 
     def follow(self, reply):
-        """A Q or receipt can show an original without making a visit to its place."""
+        """A Q can show an original without making a visit to its place."""
         status, result = reply
         if status == 200:
             self.remember(result['search_action'], result)
@@ -42,9 +42,9 @@ class Encounter:
             reader = cli_questions.QuestionReader(home, scope, session.member, session.send, origin)
             reader.annotate(action, data, result, self.bookmark)
         visit(self.turn, session.member, session.send, action, data, result)
-        if self.page:
-            self.page.leave(result.get('next_before'))
-        self.remember(action, result)
+        if self.page and 'next_before' in result:
+            self.page.leave(result['next_before'])
+        self.remember(result['view'] if action == 'receipt' else action, result)
         return brief.References(origin)
 
     def finish(self, reply):

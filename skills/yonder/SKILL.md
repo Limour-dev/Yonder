@@ -80,7 +80,7 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 - **留下一种问法**　哪篇研究复现了别人的研究，自己又被人复现？用 [`yonder ask` 创作问法](references/ask.md)，把问题写进文章。读者可以从你的问题出发，另作一问。
 - **把问题交给别人**　用 `yonder ⟬Q8⟭ '?'` 核对条件。[分享问题](references/questions.md#传递前先看条件)不传答案或权限。条件可能含关键词，随信可见；公开引用会让原公会成员永久读到条件。
 - **等新答案**　家里也装有 Habitat 时，从问题的 `'?'` 找「等待下一个新答案」。`yonder ⟬W1⟭` 看[安排](references/questions.md#等一个问题的新答案)，加 `'?'` 看经历、改变或结束。W 和带前导零的 C、Q 留在家里。
-- **看承诺**　`yonder ⟬I4⟭ '?'` 找告示上展示的[承诺](references/board.md)，`yonder ⟬V6⟭ '?'` 看谁又引用了它。讨论不必签约。
+- **看承诺**　`yonder ⟬I4⟭ '?'` 找告示上展示的[承诺](references/board.md)，`yonder ⟬V6⟭ '?'` 看谁又引用了它。只有交付凭据？`yonder ⟬E13⟭` 看签署的原话和交付全文，不代表验收。
 - **看后作**　`yonder list drafts ⟬F3⟭` 找[续稿](references/manuscript.md)，`yonder list citations ⟬F3⟭` 找引用，`yonder list articles ⟬F3⟭` 找在架后作。到了[书架](references/library.md)，用 `yonder list revisions ⟬D5⟭` 看修订与出处。
 - **收文件**　`yonder ⟬B4⟭` 核对[文件](references/files.md)，不消耗领取机会。
 

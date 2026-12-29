@@ -310,7 +310,7 @@ class Contract(unittest.TestCase):
                 self.assertCountEqual(op['security'], security)
                 response = op['responses']['200']['content']['application/json']['schema']
                 normal = models[response['$ref'].split('/')[-1]]
-                for variant in normal.get('anyOf', [response]):
+                for variant in normal.get('oneOf', normal.get('anyOf', [response])):
                     result = models[variant['$ref'].split('/')[-1]]
                     self.assertIn('node_id', result['required'])
                     self.assertFalse(result['additionalProperties'])

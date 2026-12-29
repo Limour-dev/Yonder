@@ -15,7 +15,7 @@ GROUPS = {
     'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
     'presentation': 'cli_output mail brief addresses text_refs connections cli_request',
-    'commands': 'desk guilds letters enclosures explore cli_refs cli_tasks question relation notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social receipts cli_writes cli_objects reading encounter marks provenance cli_credentials memory_client',
+    'commands': 'desk guilds letters enclosures explore cli_refs cli_tasks question relation notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social receipts cli_writes cli_objects reading encounter marks cli_credentials memory_client',
     'client': '__main__ visits handoff doorstep wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
@@ -28,7 +28,7 @@ GROUPS = {
     'commons': 'notices promises clauses pledges transitions',
     'economy': 'economy income fund',
     'dashboard': 'dashboard mentions relations relational',
-    'assembly': 'access delivery domains service validation projection contract commons_api relation_api questions cq responses sessions',
+    'assembly': 'witness access delivery domains service validation projection contract commons_api relation_api questions cq responses sessions',
     'audit': 'audit audit_checks audit_promises audit_restrictions',
     'lifecycle': 'genesis ownership inspection',
     'node': 'server api endpoints channels middleware multipart limits waiting writer',
@@ -46,6 +46,7 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
+    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices promises social spaces'.split()},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
                   'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},

@@ -11,7 +11,7 @@ from . import (dashboard, economy, fund, library, manuscripts, members, memory, 
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
-from . import delivery, questions, references
+from . import delivery, questions, references, witness
 
 
 class Access(Enum):
@@ -246,6 +246,8 @@ OPERATIONS = {
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
+    'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
+                    'Open a visible original by event_id or entry_id. Only personal transfers paginate. Replaced editions conflict; a receipt grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),

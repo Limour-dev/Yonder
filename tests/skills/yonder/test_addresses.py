@@ -173,39 +173,16 @@ class Addresses(unittest.TestCase):
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute('DELETE FROM refs')
 
-    def test_only_displayed_objects_guide_the_same_member(self):
-        home = Path.home() / 'member'
-        budget, offer = '0000000000000004', '0000000000000005'
-        reply = dict(budget_id=budget, offer_id=offer)
-        refs = brief.References((1, 2)).shorten(reply)
-        output = Output('scene')
-        visit = Mock(marks=Marks(home, b'alice'))
-        Encounter(visit, 'fund', {}, output).record(reply)
-        self.assertFalse(home.exists())
-        Delivery('fund', 200, refs, output).receive()
-
-        requests = []
-
-        def fetch(member, command, data, key):
-            if command == 'space-offers':
-                requests.append((command, data))
-                return 200, dict(items=[dict(offer_id=offer)])
-            requests.append((command, data['budget_id']))
-            return 200, {}
-
-        def read(scope, field):
-            visits = Mock()
-            visit = visits.at.return_value
-            visit.paths.home, visit.scope, visit.send = home, scope, fetch
-            visit.marks = Marks(home, scope)
-            visit.expected = None
-            return cli_objects.original(visits, refs[field], Output())[0]
-
-        self.assertEqual(read(b'bob', 'budget_id'), 400)
-        self.assertEqual(read(b'bob', 'offer_id'), 400)
-        self.assertEqual(read(b'alice', 'offer_id'), 200)
-        self.assertEqual(read(b'alice', 'budget_id'), 200)
-        self.assertEqual(requests, [('space-offers', {}), ('budget', budget)])
+    def test_receipts_are_read_by_address_not_by_local_history(self):
+        visits = Mock()
+        visit = visits.at.return_value
+        visit.marks = Marks(Path.home() / 'member', b'bob')
+        for key, view in [('event_id', 'history'), ('entry_id', 'space-offers')]:
+            kind = 'E' if key == 'event_id' else 'X'
+            visit.send.return_value = 200, dict(view=view, items=[], next_before=None)
+            status, _, action = cli_objects.original(visits, a.Address(1, 2, kind, 5).stable, Output())
+            self.assertEqual((status, action), (200, view))
+            visit.send.assert_called_with(visit.member, 'receipt', {key: hex_id(5)}, '')
 
     def test_a_list_leads_back_to_an_edition_but_only_the_original_can_guard_an_edit(self):
         visit = Mock()
@@ -217,12 +194,11 @@ class Addresses(unittest.TestCase):
         edition = a.Address(1, 2, 'E', 4).stable
         output = Output('scene')
         Encounter(visit, 'issues', {}, output).record(dict(items=[issue]))
-        self.assertEqual(cli_objects.original(visits, edition, Output())[0], 400)
         Delivery('issues', 200, {}, output).receive()
         edit = dict(issue_id=issue['issue_id'])
         with self.assertRaises(InvalidRequest):
             visit.marks.revise('edit-issue', edit)
-        visit.send.side_effect = [(200, issue | dict(revision_id=hex_id(5))), (200, issue)]
+        visit.send.side_effect = [(409, dict(error='state_changed')), (200, issue | dict(view='issue'))]
         self.assertEqual(cli_objects.original(visits, edition, output)[0], 409)
         self.assertFalse(output.seen)
         status, reply, action = cli_objects.original(visits, edition, output)
@@ -245,7 +221,14 @@ class Addresses(unittest.TestCase):
         items = [dict(action='read', ref=a.Address(1, 2, 'I', i).stable) for i in (3, 5)]
         output = Output('scene')
         # The second original fails locally after its edit condition has already been captured.
-        with patch('skills.yonder.scripts.client.provenance.collect', side_effect=[None, ValueError]):
+        observe = visit.marks.observe
+
+        def fail_second(action, result, seen):
+            observe(action, result, seen)
+            if result is second:
+                raise ValueError
+
+        with patch.object(Marks, 'observe', lambda _, *args: fail_second(*args)):
             status, result = cli_objects.execute(visits, None, items, output)
         self.assertEqual(status, 207)
         self.assertEqual([c.args[1] for c in visit.send.call_args_list], ['issue', 'presence', 'issue', 'presence'])

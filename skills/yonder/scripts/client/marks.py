@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from . import provenance
 from .brief import private_database
 from .cli_request import InvalidRequest
 from .common import encode, hex_id, index, valid_id
@@ -120,8 +119,8 @@ class Marks:
             with private_database(self.home / 'writes.sqlite3') as db:
                 data.update(condition.fields(condition.read(db)))
 
-    def observe(self, action, result, seen, *, local):
-        """A list can teach a way back, but only an original can supply an edit guard."""
+    def observe(self, action, result, seen):
+        """Only a delivered original can supply an edit guard."""
         if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
             key = self.edition(action, result[action + '_id'])
             rows = [(key, int(result['revision_id'], 16))]
@@ -131,8 +130,6 @@ class Marks:
             if backup := result.get('backup'):
                 rows.append((index(self.scope, 'backup', backup['offer_id']), result['version']))
             seen.append(partial(self.save, rows))
-        if self.scope and local:
-            provenance.collect(self.home, self.scope, action, result, seen)
 
     def save(self, rows, *, ambiguous=False):
         with private_database(self.home / 'writes.sqlite3') as db:
