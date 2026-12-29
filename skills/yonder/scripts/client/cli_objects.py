@@ -1,12 +1,11 @@
 """Typed original reads and independent batch operations on one identity."""
 from http.client import HTTPException
 import json
-import secrets
 
 from . import brief, cli_writes, guilds, marks, receipts, text_refs
 from .cli_request import InvalidRequest
 from .encounter import Output
-from .common import encode, index, unique_fields, valid_id, valid_receipt
+from .common import encode, unique_fields
 from .reading import Original, PAGED, READERS
 from .secret_files import read_input
 
@@ -74,47 +73,20 @@ def original(visits, ref, output, **options):
     return status, result | dict(ref=item.stable), command
 
 
-class Batch:
-    """A batch token fixes each slot's receipt, even across a crash before checkpointing."""
-    def __init__(self, path, scope, items):
-        self.path = path
-        self.intent = index(scope, 'batch', items)
-        with brief.private_database(path) as db:
-            db.execute('BEGIN IMMEDIATE')
-            db.execute('CREATE TABLE IF NOT EXISTS batches (intent BLOB PRIMARY KEY, token TEXT, done BLOB)')
-            db.execute('INSERT OR IGNORE INTO batches VALUES (?,?,?)', (self.intent, secrets.token_hex(16), b'{}'))
-            self.token, done = db.execute('SELECT token,done FROM batches WHERE intent=?', (self.intent,)).fetchone()
-            self.done = json.loads(done)
-
-    def clear(self):
-        with brief.private_database(self.path) as db:
-            db.execute('DELETE FROM batches WHERE intent=? AND token=?', (self.intent, self.token))
-
-    def write(self, slot, item, owner):
-        if slot in self.done:
-            return 200, self.done[slot] | {'skipped': True}
-        data = item.copy()
-        action = data.pop('action')
-        target = brief.Target()
-        target.expand(data, action)
-        target.check(owner.current_origin)  # No read in the batch can redirect a write.
-        if action == 'publish-article':
-            data['share_with_guild'] = True
-        status, result = cli_writes.dispatch(owner, action, data, f'batch:{self.token}:{slot}')
-        result.pop('retry', None)
-        if status != 200:
-            return status, result
-        if not valid_receipt(result):
-            return 1, dict(error='invalid_receipt')
-        # Merge progress from concurrent callers. Persist pointers only, not bodies or balances.
-        with brief.private_database(self.path) as db:
-            db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT done FROM batches WHERE token=? AND intent=?', (self.token, self.intent)).fetchone()
-            if row:
-                done = json.loads(row[0])
-                done[slot] = {k: v for k, v in result.items() if k.endswith('_id') and valid_id(v)}
-                db.execute('UPDATE batches SET done=? WHERE intent=?', (encode(done), self.intent))
-        return status, result
+def write(batch, position, item, owner, output):
+    if position in batch.confirmed:
+        return 200, batch.confirmed[position] | {'skipped': True}
+    data = item.copy()
+    action = data.pop('action')
+    target = brief.Target()
+    target.expand(data, action)
+    target.check(owner.current_origin)  # No read in the batch can redirect a write.
+    if action == 'publish-article':
+        data['share_with_guild'] = True
+    slot = batch.take(position)
+    if isinstance(slot, dict):
+        return 200, slot
+    return cli_writes.send_pending(owner, action, data, slot, output.receipts)
 
 
 def run(visits, owner, action, data, output, stdin):
@@ -158,7 +130,7 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
     batch = None
     if any(item['action'] != 'read' for item in items):
         try:
-            batch = Batch(owner.paths.home / 'writes.sqlite3', owner.scope, items)
+            batch = receipts.Batch.reserve(owner, items)
         except (OSError, ValueError):
             return 1, receipts.CACHE_ERROR.copy()
     rows = []
@@ -172,7 +144,7 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
                     output.seen.extend(part.seen)
             else:
                 command = item['action']
-                status, result = batch.write(str(i), item, owner)
+                status, result = write(batch, str(i), item, owner, output)
         except marks.NoNextPage:
             raise
         except brief.UnknownReference:

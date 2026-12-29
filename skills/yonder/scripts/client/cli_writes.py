@@ -14,7 +14,7 @@ from .brief import private_database
 from . import cli_request, text_refs
 from .cli_request import InvalidRequest
 from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
-from .receipts import CACHE_ERROR, Pending, reservation
+from .receipts import CACHE_ERROR, Pending, finish, reservation
 from .secret_files import read_input
 
 
@@ -164,4 +164,4 @@ def send_pending(session, action, data, pending, receipts, source=None):
         raise  # A changed guild cannot speak for the original one.
     except (OSError, HTTPException, ValueError, EOFError) as err:
         status, result = 1, dict(error='client_error', reason=getattr(err, 'reason', type(err).__name__))
-    return pending.finish(status, result, receipts)
+    return finish(pending, status, result, receipts)

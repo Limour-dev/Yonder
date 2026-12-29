@@ -415,14 +415,40 @@ class Objects(SkillCase):
             status, partial = run(dict(home=self.home, action='batch', port=int(self.port)))
             self.assertEqual((status, partial['failed']), (207, 1))
             self.assertEqual([row['status'] for row in partial['items']], [200, 1, 200])
+            self.assertEqual(partial['items'][1]['result']['outcome'], 'unknown')
+        # Refusing this connection cannot undo the second gift. The other two
+        # receipts already exist; neither needs another trip to the guild.
+        with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', return_value=(403, dict(error='forbidden'))) as send:
+            stdin.buffer.read.side_effect = [body, b'']
+            status, refused = run(dict(home=self.home, action='batch', port=int(self.port)))
+            self.assertEqual(status, 207)
+            send.assert_called_once()
+            self.assertEqual(send.call_args.args[-1], keys[1])
+            self.assertEqual(refused['items'][1]['result']['outcome'], 'unknown')
         self.assertNotIn(b'private batch text', (self.home / 'writes.sqlite3').read_bytes())
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1014)
         rows = self.cli('A', 'batch', body=body)['items']
         self.assertEqual([r['result'].get('skipped', False) for r in rows], [True, False, True])
+        self.assertTrue(rows[1]['result']['resumed'])
         self.assertEqual(len({r['result']['event_id'] for r in rows}), 3)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1014)
         self.cli('A', 'batch', body=body)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
+
+    def test_a_refusal_only_settles_its_own_slot(self):
+        gift = dict(action='gift', member_id=self.b, amount_g=7)
+        body = json.dumps([gift, gift]).encode()
+        refused = 403, dict(error='forbidden', outcome='rejected')
+
+        def submit(*replies):
+            with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', side_effect=replies):
+                stdin.buffer.read.side_effect = [body, b'']
+                status, response = run(dict(home=self.home, action='batch', port=int(self.port)))
+            self.assertEqual(status, 207)
+            return [row['result']['outcome'] for row in response['items']]
+
+        self.assertEqual(submit((200, {}), refused), ['unknown', 'rejected'])
+        self.assertEqual(submit(refused, refused), ['unknown', 'rejected'])
 
     def test_skill_partial_receipts_and_strict_batch(self):
         data = [dict(action='publish', object='article', title='draft', body='text'), dict(action='read', ref='⟬unknown')]

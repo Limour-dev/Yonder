@@ -1,12 +1,13 @@
 """What survives a lost reply. No body, open stream or credential belongs to a receipt."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import secrets
 
 from . import marks
 from .brief import private_database
-from .common import index, valid_receipt
+from .common import encode, index, valid_id, valid_receipt
 
 
 CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
@@ -58,32 +59,114 @@ class Pending:
                     raise OSError('self-addressed envelope changed')
             return bool(removed)
 
-    def finish(self, status, result, receipts):
-        """A receipt settles the decision only when it reaches the resident."""
-        if status == 200 and not valid_receipt(result):
-            status, result = 1, dict(error='invalid_receipt')
-        result = result.copy()
-        result.pop('retry', None)
-        if status == 200:
-            receipts.append(self.release)
-            if self.resumed:
-                result['resumed'] = True
-            return status, result
+    def confirm(self, result, receipts):
+        receipts.append(self.release)
 
-        if result.get('error') == 'receipt_lost':
-            return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要换操作号补发。')
-        if self.settle_refusal(status, result):
-            return status, result
-        return status, result | dict(outcome='unknown', hint='仍不能确认结果，请先核对原件或流水，不要另发。')
-
-    def settle_refusal(self, status, result):
-        """Did the guild refuse the decision, or just this attempt to reach it?"""
-        outcome, recovery = result.get('outcome'), result.get('recovery')
-        if not 400 <= status < 500 or status == 408 or outcome == 'unknown' or recovery == 'key_conflict':
-            return False
-        if recovery in ('retry', 'unavailable'):
-            return not self.resumed and outcome == 'rejected'  # Keep the original key.
+    def refuse(self, stale):
         # A stale roster is checked after receipt lookup. An authentication refusal
         # can settle only an attempt nobody else has made.
-        stale = self.version is not None and recovery == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
         return self.release(exclusive=not stale)
+
+
+@dataclass(frozen=True)
+class Batch:
+    """One key per position. Confirm each write now; retire the batch only after output."""
+    path: Path
+    intent: bytes
+    token: str
+    confirmed: dict
+
+    @classmethod
+    def reserve(cls, session, items):
+        intent = index(session.scope, 'batch', items)
+        with reservation(session) as db:
+            db.execute('CREATE TABLE IF NOT EXISTS batches (intent BLOB PRIMARY KEY, token TEXT, done BLOB)')
+            row = db.execute('SELECT token,done FROM batches WHERE intent=?', (intent,)).fetchone()
+            if row:
+                token, saved = row
+                slots = json.loads(saved)
+            else:
+                token = secrets.token_hex(16)
+                slots = {str(i): 'ready' for i, item in enumerate(items) if item['action'] != 'read'}
+                db.execute('INSERT INTO batches VALUES (?,?,?)', (intent, token, encode(slots)))
+        # Receipts are final. Reading them again requires neither a lock nor a trip to the guild.
+        confirmed = {i: value for i, value in slots.items() if isinstance(value, dict)}
+        if not all(valid_receipt(value) for value in confirmed.values()):
+            raise OSError('invalid saved receipt')
+        return cls(session.paths.home / 'writes.sqlite3', intent, token, confirmed)
+
+    @contextmanager
+    def journal(self):
+        with private_database(self.path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT done FROM batches WHERE intent=? AND token=?', (self.intent, self.token)).fetchone()
+            if not row:
+                raise OSError('batch already delivered')
+            slots = json.loads(row[0])
+            yield slots
+            db.execute('UPDATE batches SET done=? WHERE intent=?', (encode(slots), self.intent))
+
+    def take(self, position):
+        # An absent position on an unfinished sheet has no proof it was never sent.
+        with self.journal() as slots:
+            prior = slots.get(position)
+            if isinstance(prior, dict):
+                return prior | {'skipped': True}
+            resumed = prior != 'ready'
+            slots[position] = 'shared' if resumed else 'pending'
+        return Slot(self, position, resumed)
+
+    def clear(self):
+        with private_database(self.path) as db:
+            db.execute('DELETE FROM batches WHERE intent=? AND token=?', (self.intent, self.token))
+
+
+@dataclass(frozen=True)
+class Slot:
+    batch: Batch
+    position: str
+    resumed: bool
+    version = None
+
+    @property
+    def token(self):
+        return f'batch:{self.batch.token}:{self.position}'
+
+    def confirm(self, result, receipts):
+        with self.batch.journal() as slots:
+            slots[self.position] = {k: v for k, v in result.items() if k.endswith('_id') and valid_id(v)}
+
+    def refuse(self, stale):
+        with self.batch.journal() as slots:
+            if slots[self.position] != 'pending':
+                return False
+            slots[self.position] = 'ready'
+            return True
+
+
+def finish(pending, status, result, receipts):
+    """Only a receipt, or a refusal covering every attempt, can settle a decision."""
+    if status == 200 and not valid_receipt(result):
+        status, result = 1, dict(error='invalid_receipt')
+    result = result.copy()
+    result.pop('retry', None)
+    if status == 200:
+        pending.confirm(result, receipts)
+        if pending.resumed:
+            result['resumed'] = True
+        return status, result
+    if result.get('error') == 'receipt_lost':
+        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要换操作号补发。')
+    if settle_refusal(pending, status, result):
+        return status, result
+    return status, result | dict(outcome='unknown', hint='仍不能确认结果，请先核对原件或流水，不要另发。')
+
+
+def settle_refusal(pending, status, result):
+    outcome, recovery = result.get('outcome'), result.get('recovery')
+    if not 400 <= status < 500 or status == 408 or outcome == 'unknown' or recovery == 'key_conflict':
+        return False
+    if recovery in ('retry', 'unavailable'):
+        return not pending.resumed and outcome == 'rejected'  # Keep the original key.
+    stale = pending.version is not None and recovery == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
+    return pending.refuse(stale)
