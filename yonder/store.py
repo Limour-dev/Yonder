@@ -123,31 +123,20 @@ class Problem(Exception):
         self.code, self.hint, self.status = code, hint, status
 
 
-# Merge both account indexes in ledger order. Lifetime debits alone can
-# overflow SQLite's integer sum, but every running balance fits in ±MAX_G.
-_BALANCE = '''SELECT coalesce(sum(delta_g),0) FROM (
-                  SELECT seq,-amount_g AS delta_g FROM transfers WHERE source={account}
-                  UNION ALL
-                  SELECT seq,amount_g FROM transfers WHERE destination={account}
-                  ORDER BY seq)'''
-_ACCOUNT_SQL = _BALANCE.format(account='?1')
-# Sum each escrow's net balance, not lifetime credits or debits across escrows.
-_ESCROW_SQL = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
-                  FROM accounts a WHERE a.owner=? AND a.kind!=0 '''
+# Each transfer fits in SQLite, but neither lifetime issuance nor accumulated
+# wealth has a ceiling. Stream the two indexed ranges into Python integers.
+_DELTAS = '''SELECT -amount_g FROM transfers WHERE source=?1
+             UNION ALL SELECT amount_g FROM transfers WHERE destination=?1'''
 
 
 def balance(db, account):
-    return db.execute(_ACCOUNT_SQL, (account,)).fetchone()[0]
+    return sum(delta for delta, in db.execute(_DELTAS, (account,)))
 
 
 def transfer(db, event, kind, ref, source, destination, amount):
     if type(amount) is not int or not 0 < amount <= MAX_G:
-        raise Problem('invalid_amount', 'use positive whole G within the test limit')
-    available = balance(db, source)
-    if source == ISSUANCE:
-        if amount - available > MAX_G:
-            raise Problem('issuance_limit', 'test guild supply limit reached', 409)
-    elif amount > available:
+        raise Problem('invalid_amount', f'use 1 to {MAX_G} whole G per transfer')
+    if source != ISSUANCE and amount > balance(db, source):
         raise Problem('insufficient_funds', 'check wallet and contract amounts', 409)
     cursor = db.execute('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)
                            VALUES (?,?,?,?,?,?)''', (event, TRANSFER_CODE[kind], ref, source, destination, amount))
@@ -155,9 +144,8 @@ def transfer(db, event, kind, ref, source, destination, amount):
 
 
 def escrow_balance(db, actor):
-    return db.execute(_ESCROW_SQL, (actor,)).fetchone()[0]
-
-
+    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind!=0', (actor,))
+    return sum(balance(db, account) for account, in accounts)
 
 
 def wallet(db, actor):

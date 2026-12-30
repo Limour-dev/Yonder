@@ -135,6 +135,10 @@ class LocalView:
             return [self.item(record, key, v) for v in value]
         if not isinstance(value, str):
             return value
+        if key == 'mark' and value.startswith('z:'):
+            address = Address.parse(value)
+            self.objects.append(address)
+            return address
         if address := address_in(self.origin, record, key, value):
             self.objects.append(address)
             return address

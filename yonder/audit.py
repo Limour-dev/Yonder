@@ -104,7 +104,6 @@ class Replay:
         self.balances[destination] += value
         if src == store.ISSUANCE:
             self.issued += amount
-            require(self.issued <= store.MAX_G, 'issuance limit', seq)
 
     def receipts(self):
         # In this schema successful writes append events under one writer lock.

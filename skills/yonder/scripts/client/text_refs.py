@@ -53,6 +53,8 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
             except UnknownReference:
                 raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
             for code, (address, suffix) in zip(codes, AddressBook().resolve_many(refs), strict=True):
+                if address.kind == 'O':
+                    raise InvalidRequest('invalid_reference', f'唯一物 {code} 不能作为普通引用。打开它，用对应的标记谈论它。尚未发送。')
                 if address.kind == 'C' and address.node == address.guild:
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':

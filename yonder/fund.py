@@ -3,6 +3,17 @@ from .codes import TRANSFER
 from .store import CONSUMED, CREATE_G, FORBIDDEN, INVITE_G, Problem, balance, transfer
 
 
+def mark(call, obj):
+    # A separate wire tag keeps even a deliberately identical free Z distinct.
+    # No registry to bind or rewrite: the object's birth fixes its mark forever.
+    return f"z:{call.guild['node_id']:016x}:{call.guild['guild_id']:016x}:{obj:016x}"
+
+
+def receipt_view(call, receipt):
+    if 'object_id' in receipt:
+        receipt['mark'] = mark(call, receipt['object_id'])
+
+
 def payer(call):
     if 'seal_id' not in call.data:
         return call.actor
@@ -68,14 +79,20 @@ def mutate(call, event):
 
 def query(call):
     db, data = call.db, call.data
+    if call.action == 'object':
+        obj = data['object_id']
+        if not db.execute('SELECT 1 FROM objects WHERE id=?', (obj,)).fetchone():
+            raise Problem('not_found', 'check the object address', 404)
+        return dict(object_id=obj, mark=mark(call, obj))
     before, seal = data['before'], data.get('seal_id')
     if call.action == 'objects':
-        holder = None if data.get('table') else call.actor
+        holder = None if data.get('hall') else call.actor
         result = call.page(db, '''SELECT o.id seq,o.id object_id,a.kind IS 5 seal FROM objects o
             LEFT JOIN accounts a USING(id) WHERE holder IS ? AND deposit IS NULL
             AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (holder, before, before))
         for item in result['items']:
             item['seal'] = bool(item['seal'])
+            item['mark'] = mark(call, item['object_id'])
         return result
     if call.action == 'fund-history':
         if not db.execute('SELECT 1 FROM accounts WHERE id=? AND kind=5', (seal,)).fetchone():
@@ -91,7 +108,7 @@ def query(call):
                               AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?''', (seal, seal, before, before))
     for item in result['items']:
         item['available_g'] = balance(db, item['seal_id'])
-        item['escrow_g'], = db.execute('''SELECT coalesce(sum(r.amount_g),0) FROM transfers t
-            JOIN reservations r ON r.promise_id=t.destination WHERE t.kind=17 AND t.source=?''',
-                                      (item['seal_id'],)).fetchone()
+        held = db.execute('''SELECT r.amount_g FROM transfers t JOIN reservations r ON r.promise_id=t.destination
+                             WHERE t.kind=17 AND t.source=?''', (item['seal_id'],))
+        item['escrow_g'] = sum(amount for amount, in held)
     return result

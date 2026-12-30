@@ -143,9 +143,12 @@ def lines(action, r):
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
         yield '公会列表 list guilds'
+    elif action == 'object':
+        yield f"唯一物 {r['object_id']}　标记 {r['mark']}"
+        yield '谈论它时写标记，不交付实物，也不透露所在。'
     elif action == 'objects':
         for obj in r['items']:
-            yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}"
+            yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
         if not r['items']:
             yield '没有物品。'
     elif action == 'fund':
@@ -159,7 +162,7 @@ def lines(action, r):
         if not r['items']:
             yield '没有收支。'
     elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object'):
-        yield f"{'公印' if action == 'create-fund' else '唯一物'} {r['object_id']}　凭据 {r['event_id']}"
+        yield f"{'公印' if action == 'create-fund' else '唯一物'} {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"
         if 'amount_g' in r:
             yield f"划入公共基金 {r['amount_g']} G"
         if 'cost_g' in r:
@@ -377,7 +380,8 @@ def render(action, result, *, detail=False):
         return '\n'.join(parts)
     if action == 'mark':
         code = result['mark']
-        return f"{code}　标记 · 不可撤销\n接着问　yonder {code} '?'"
+        identity = f"唯一物 {result['object_id']}（打开核对）" if 'object_id' in result else '自由标记'
+        return f"{code}　{identity} · 不可撤销\n接着问　yonder {code} '?'"
     if action == 'form':
         return form_text(result)
     if action == 'guilds':

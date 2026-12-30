@@ -5,8 +5,53 @@ from yonder.common import digest
 from yonder.secret_files import invite_code
 
 
-class LongTable(GuildTest):
+class Accumulation(GuildTest):
+    policy = dict(public_fund_g=store.MAX_G, daily_g=store.MAX_G, unclaimed_cap_g=store.MAX_G)
+
+    def test_projection_remains_exact_past_sqlite_sum_range(self):
+        with store.connect(self.path) as db:
+            # Uncommitted synthetic postings isolate projection arithmetic from claim policy.
+            db.execute('BEGIN')
+            actor, = db.execute('SELECT min(id) FROM members').fetchone()
+            count = (1 << 63) // store.MAX_G + 1
+            db.executemany('INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g) VALUES (?,7,?,?,?,?)',
+                           ((n, n, store.ISSUANCE, actor, store.MAX_G) for n in range(1, count + 1)))
+            self.assertEqual(store.balance(db, actor), count * store.MAX_G)
+            self.assertEqual(store.balance(db, store.ISSUANCE), -(count + 1) * store.MAX_G)
+            db.rollback()
+
+    def test_the_past_cannot_spend_tomorrow(self):
+        for day in range(3, 6):
+            self.now = f'2030-01-{day:02}T03:04:05.000+00:00'
+            self.call(self.a, 'claim-ubi', dict(amount_g=store.MAX_G), str(day))
+        self.assert_assets(self.a, 3 * store.MAX_G)
+        self.call(self.b, 'claim-ubi', dict(amount_g=store.MAX_G))
+        self.assert_assets(self.b, store.MAX_G)
+        self.assert_ledger(5 * store.MAX_G)
+
+
+class Custody(GuildTest):
     policy = dict(public_fund_g=30, daily_g=4000, unclaimed_cap_g=4000)
+
+    def test_identifying_an_object_neither_moves_it_nor_reveals_custody(self):
+        args = dict(seal_id=self.seed)
+        item = self.call(self.a, 'create-object', args)
+        obj = dict(object_id=item['object_id'])
+        self.assertEqual(item, self.call(self.a, 'create-object', args))
+        identity = self.read(self.b, 'object', **obj)
+        self.assertEqual(identity, {k: item[k] for k in ('node_id', 'guild_id', 'currency', 'policy', 'object_id', 'mark')})
+        self.reject('forbidden', self.b, 'take-object', obj)
+        self.reject('invalid_fields', self.a, 'create-object', dict(mark='Z' + item['mark'][1:]), 'bind')
+        code = invite_code()
+        deposit = self.call(self.a, 'invite', dict(invite_hash=digest(code), **obj, **args))
+        self.assertEqual(deposit['mark'], item['mark'])
+        self.assertEqual(self.read(self.b, 'object', **obj), identity)
+        self.assertFalse(self.read(self.b, 'objects', hall=True)['items'])
+        received = self.call(self.c, 'join', dict(invite=code))
+        self.assertEqual(received['mark'], item['mark'])
+        self.assertEqual(self.read(self.c, 'objects')['items'][0]['mark'], item['mark'])
+        self.assertEqual(self.read(self.a, 'object', **obj), identity)
+        self.assert_ledger(30)
 
     def test_only_unclaimed_time_can_fill_up(self):
         self.assert_assets(self.b, 0)
@@ -21,7 +66,7 @@ class LongTable(GuildTest):
         self.assert_assets(self.b, 6000)
         self.assert_ledger(6030)
 
-    def test_table_competition_and_deposit_are_exclusive(self):
+    def test_hall_competition_and_deposit_are_exclusive(self):
         seal = dict(seal_id=self.seed)
         obj = dict(object_id=self.seed)
         self.call(self.a, 'place-object', obj)

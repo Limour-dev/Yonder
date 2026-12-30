@@ -18,7 +18,7 @@ def lobby(r):
     yield queue(r)
     yield from mailbox(r['chat'], r['guild_id'])
     if r['chat'].get('public'):
-        yield '\n长桌旁 · 公屏摘录'
+        yield '\n大厅 · 公屏摘录'
         yield from messages(r['chat']['public'])
     for item in r.get('issues', {}).get('items', []):
         yield f"  {inline(item['title'])} · read {item['issue_id']}"
@@ -26,7 +26,7 @@ def lobby(r):
     guild = r['guild_id']
     yield f'  门边　信箱 list chats {guild}　议事 list polls {guild}　已结束 list polls {guild} --closed'
     yield f'  告示板 list issues {guild}　承诺 list promises {guild}　格式条款 list clauses {guild}'
-    yield f'  厅内　长桌 list messages {guild}　名册 list people {guild}'
+    yield f'  厅内　公屏 list messages {guild}　名册 list people {guild}'
     yield f'  楼上　书架 list articles {guild}'
     yield f"  这里的入口　yonder {guild} '?'　　其他空间　yonder list spaces {guild}"
 

@@ -46,12 +46,36 @@ class Business(SkillCase):
         self.assertIn('14 G', self.view('read', 'fund', guild))
         self.assertIn('15 G', self.view('list', 'fund-history', seal))
         self.view('place', 'object', seal)
-        self.assertIn(seal, self.view('list', 'objects', guild, '--table'))
+        self.assertIn(seal, self.view('list', 'objects', guild, '--hall'))
         self.view('take', 'object', seal)
         bob = self.cli('B', '--brief', 'me')['member_id']
         self.view('give', 'object', seal, bob)
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
+
+    def test_a_star_can_be_named_in_another_book_without_changing_hands(self):
+        star = self.view('create', 'object', self.guild_code)
+        obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')
+        self.assertIn(mark, self.view(obj))
+        self.assertIn(obj, self.view(mark))
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        self.view('send', peer, body=obj.encode(), failed=True)
+        self.view('send', peer, body=f'那颗星星 {mark}，还是 {mark}。'.encode())
+        with patch.dict(os.environ, HOME=str(self.root / 'fresh')):
+            self.home = self.root / 'B'
+            guild = self.guild_code
+            room = re.search(r'⟬R\d+⟭', self.view('list', 'chats', guild))[0]
+            first, second = re.findall(r'⟬Z\d+⟭', self.view(room))
+            self.assertEqual(first, second)
+            other = re.search(r'⟬O\d+⟭', self.view(first))[0]
+            self.assertIn(first, self.view(other))
+            self.assertNotIn(other, self.view('list', 'objects', guild))
+            relation = self.view('define', 'relation', guild, '称作', '--role', '所指:Z', '--role', '名字:text')
+            key = re.search(r'⟬K\d+⟭', relation)[0]
+            self.view('relate', key, '所指=' + first, "名字='北辰'")
+            self.assertIn('北辰', self.view('ask', body=f'SELECT 名字 FROM {key} WHERE 所指 = {first}'.encode()))
+        self.home = self.root / 'A'
+        self.assertIn(obj, self.view('list', 'objects', self.guild_code))
 
     def test_explore_local_rules_and_read_a_question_one_page_at_a_time(self):
         def read(*args, mode=()):
@@ -1961,7 +1985,7 @@ class Business(SkillCase):
         self.cli('B', 'chat', body=b'public news')
         self.cli('B', 'send', first['room_id'], body=b'private answer')
         text = self.view(*wait)
-        self.assertRegex(text, r'长桌留言 ⟬M\d+⟭ · 全公会可见 · 仅通知，不标读')
+        self.assertRegex(text, r'大厅留言 ⟬M\d+⟭ · 全公会可见 · 仅通知，不标读')
         self.assertNotIn('public news', text)
         self.assertIn('private answer', text)
         self.assertIn('输出成功后自动标读本页', text)

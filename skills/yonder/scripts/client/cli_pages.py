@@ -36,7 +36,7 @@ def pages(commands, *, skill=False):
                               ('reports', 'reports I filed, or all for authorized review'),
                               ('restrictions', 'my restrictions and appeals'),
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
-                              ('objects', 'my possessions or the public table'),
+                              ('objects', 'objects on me or in the hall'),
                               ('issues', 'open notices in the hall or a space'),
                               ('promises', 'signed declarations and guarantees'),
                               ('clauses', 'reusable forms'),
@@ -122,7 +122,7 @@ def pages(commands, *, skill=False):
         if action == 'fund':
             page.add_argument('--seal', default=argparse.SUPPRESS, dest='seal_id')
         if action == 'objects':
-            page.add_argument('--table', action='store_true', default=argparse.SUPPRESS)
+            page.add_argument('--hall', action='store_true', default=argparse.SUPPRESS)
         if action == 'draft-grants':
             page.add_argument('draft_id')
         if action in ('drafts', 'citations'):

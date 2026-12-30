@@ -95,6 +95,8 @@ def structured(action, status, result):
             out.update(kind='error', **fields(result, 'elapsed_ms cumulative_ms remaining_ms'))
         return out
 
+    if action == 'object':
+        return fields(result, 'object_id mark')
     if action == 'presence':
         return fields(result, 'present hidden visited')
     if action == 'link':

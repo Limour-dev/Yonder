@@ -114,7 +114,7 @@ CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
 
 
 -- A seal is the unique object with the same ID as a public account.
--- Neither holder nor deposit means on the public table. No duplicate custody.
+-- Neither holder nor deposit means directly in the hall. No duplicate custody.
 CREATE TABLE objects (
     id INTEGER PRIMARY KEY,
     holder INTEGER REFERENCES identities(id),
@@ -391,8 +391,7 @@ CREATE TABLE transfers (
     CHECK (source <> destination),
     UNIQUE (kind,reference)
 ) STRICT;
--- Cover both sides of the balance merge. Keep seq before amount_g so the
--- streams stay in ledger order and history cursors can still seek by seq.
+-- Cover both sides of every balance; history cursors can still seek by seq.
 CREATE INDEX by_source ON transfers(source,seq,amount_g);
 CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 -- Within one receipt, rowid (= seq) already orders the transfers.

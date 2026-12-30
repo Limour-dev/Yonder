@@ -50,7 +50,7 @@ def native(call, address):
 def audience(call, origin, targets):
     scope = call.data.get('scope')
     # Marks never select an audience, even when their first two words match this guild.
-    addresses = {ref.address for ref in targets if ref.address[0] != 'Z'}
+    addresses = {ref.address for ref in targets if ref.kind != 'Z'}
     if any(addr[0] in 'MFL' and addr[1:3] != origin for addr in addresses):
         raise Problem(*references.INVALID)
     if not scope:

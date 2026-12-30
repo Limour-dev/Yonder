@@ -110,7 +110,8 @@ def letter(owner, model, description, *, check=None, defer=None):
 
 
 def authenticated(model, result, description, *, target=None):
-    return Operation(Access.WRITE, members.mutate_authenticated, model, result, description, target=target)
+    return Operation(Access.WRITE, members.mutate_authenticated, model, result, description, target=target,
+                     receipt_view=fund.receipt_view if result in (r.Join, r.Invite) else None)
 
 
 OPERATIONS = {
@@ -253,12 +254,13 @@ OPERATIONS = {
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
     'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
-    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List your objects, or use table to see unheld objects.'),
+    'object': read(fund, q.ObjectId, r.ObjectIdentity, 'Verify an object and read its permanent mark, not custody or location.'),
+    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you, or in the hall with hall=true.'),
     'create-object': write(fund, q.Funding, r.ObjectReceipt, 'Consume 1 G from wallet or held seal to create a unique object.'),
     'create-fund': write(fund, q.CreateFund, r.ObjectReceipt, 'Spend 1 G creating a new seal and commit amount_g to its public account.'),
     'give-object': write(fund, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
-    'place-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Leave on the public table for anyone to take.'),
-    'take-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Pick up an object from the public table.'),
+    'place-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Leave in the hall for anyone to take.'),
+    'take-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Pick up an object from the hall.'),
 
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': prose(moderation, q.Report, r.RulingReceipt, 'Submit a private report.'),

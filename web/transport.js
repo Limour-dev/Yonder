@@ -43,6 +43,17 @@ async function original(response, signal) {
   return {response, result: {size, text: parts.join('')}};
 }
 
+// Individual postings fit in a Number; the sum of a lifetime's claims need not.
+async function reply(response) {
+  return JSON.parse(await response.text(), (key, value, context) => {
+    if (key.endsWith('_g') && typeof value === 'number' && !Number.isSafeInteger(value)) {
+      if (!context?.source) throw Error('浏览器无法准确显示这笔余额，请使用新版浏览器或命令行。');
+      return BigInt(context.source);
+    }
+    return value;
+  });
+}
+
 // Credentials belong to this loaded identity only, never to a page preview or a receipt.
 export function memberSession({origin, sign}) {
   let token, expires = 0, acquiring = false;
@@ -54,7 +65,7 @@ export function memberSession({origin, sign}) {
       const used = token;
       const response = await post(origin, action, data, `Bearer ${used}`, key, signal);
       if (download && response.ok) return original(response, signal);
-      const result = await response.json();
+      const result = await reply(response);
       signal.throwIfAborted();
       if (response.status !== 401 || result.error !== 'invalid_token') return {response, result};
       // Server restart or eviction: only this read may make one signed recovery attempt.
@@ -70,7 +81,7 @@ export function memberSession({origin, sign}) {
       const proof = await authorize(origin, sign, operation, input, key, signal);
       const response = await post(origin, operation, input, proof, key, signal, false, upload);
       if (download && response.ok) return original(response, signal);
-      const {access_token, expires_in, ...result} = await response.json();
+      const {access_token, expires_in, ...result} = await reply(response);
       signal.throwIfAborted();
       if (issue && response.ok && typeof access_token === 'string' && new RegExp(TOKEN_PATTERN).test(access_token)
           && Number.isInteger(expires_in) && expires_in > 0 && expires_in <= SESSION_TTL) {

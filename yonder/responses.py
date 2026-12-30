@@ -130,8 +130,20 @@ class MemberReceipt(Receipt):
     member_id: ID
 
 
-class Join(MemberReceipt, Name):
+ObjectMark = Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
+
+
+class Marked(Projection):
     object_id: ID
+    mark: ObjectMark
+
+
+class ObjectIdentity(Read, Marked):
+    pass
+
+
+class Join(MemberReceipt, Name, Marked):
+    pass
 
 
 class NameReceipt(Receipt, Name):
@@ -154,6 +166,7 @@ class Door(Read):
 class Invite(Receipt):
     invite_id: ID
     object_id: NotRequired[ID]
+    mark: NotRequired[ObjectMark]
     seal_id: NotRequired[ID]
     cost_g: NotRequired[int]
     state: NotRequired[Literal['revoked']]
@@ -1021,14 +1034,12 @@ class History(PageInfo):
     event_totals: NotRequired[Totals]
 
 
-class Possession(Projection):
+class Possession(Marked):
     seq: int
-    object_id: ID
     seal: bool
 
 
-class ObjectReceipt(Receipt):
-    object_id: ID
+class ObjectReceipt(Receipt, Marked):
     member_id: NotRequired[ID]
     seal_id: NotRequired[ID]
     amount_g: NotRequired[int]

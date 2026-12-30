@@ -127,18 +127,18 @@ async function appendPage(group, action, data, render) {
 async function loadObjects() {
   const box = $('possessions');
   box.replaceChildren();
-  for (const table of [false, true]) {
+  for (const hall of [false, true]) {
     const group = document.createElement('div');
-    group.textContent = table ? '长桌' : '随身';
+    group.textContent = hall ? '大厅里' : '身上';
     box.append(group);
-    await appendPage(group, 'objects', table ? {table} : {}, ({object_id, seal}) => {
+    await appendPage(group, 'objects', hall ? {hall} : {}, ({object_id, seal, mark}) => {
       const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
-      const line = text('p', label);
-      const action = text('button', table ? '拿起' : '放在长桌');
-      action.onclick = () => objectWrite(table ? 'take-object' : 'place-object', {object_id},
-        table ? `拿起${label}？` : `放下${label}，允许任何人拿走并行使其权利？`);
+      const line = text('p', `${label}　标记 ⟬${mark}⟭`);
+      const action = text('button', hall ? '拿起' : '放在大厅');
+      action.onclick = () => objectWrite(hall ? 'take-object' : 'place-object', {object_id},
+        hall ? `拿起${label}？` : `放下${label}，允许任何人拿走并行使其权利？`);
       line.append(action);
-      if (!table) {
+      if (!hall) {
         const give = text('button', '交付');
         give.onclick = () => {
           const member_id = prompt('接收人的完整成员 ID');

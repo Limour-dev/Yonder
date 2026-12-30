@@ -18,7 +18,7 @@ yonder-server init guild --public-fund 100
 yonder-server serve guild
 ```
 
-Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. This example places a 100 G fund seal on the public table. **Any resident can take it**. Omit `--public-fund` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
+Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. This example places a 100 G fund seal in the hall. **Any resident can take it**. Omit `--public-fund` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
 
 ## Build the wheel
 

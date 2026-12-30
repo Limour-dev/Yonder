@@ -20,12 +20,16 @@ READERS = {
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
     'Y': ('presence', 'presence_id'),
+    'O': ('object', 'object_id'),
     'Z': ('mark', None),
 }
 
 
 def mark(address):
-    return dict(mark=cli_forms.intern(address), ref=address.stable)
+    result = dict(mark=cli_forms.intern(address), ref=address.stable)
+    if address.tag == 'z':
+        result['object_id'] = cli_forms.intern(address._replace(tag='O'))
+    return result
 
 
 @dataclass(frozen=True)

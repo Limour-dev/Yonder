@@ -195,7 +195,7 @@ class CommandForm(Original):
         return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
     def enclosed_questions(self):
-        if any(m[1][0] not in 'UDIVHKAZ' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDIVHKAZz' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set()
 

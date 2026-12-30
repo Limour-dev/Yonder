@@ -18,7 +18,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQCZ'
+PROSE_KINDS = b'UDIVHMKAQCZz'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
@@ -31,6 +31,11 @@ INVALID = ('invalid_reference', 'check the object address and audience')
 class Reference(NamedTuple):
     address: tuple[str, int, int, int]
     locator: int | str | None
+
+    @property
+    def kind(self):
+        # Both mark namespaces fill Z roles. Equality still compares the full address.
+        return self.address[0].upper()
 
     def stable(self):
         kind, node, guild, target = self.address
@@ -130,6 +135,7 @@ def addresses(body, block):
 # Only guild-wide kinds travel between guilds. A foreign address is an assertion
 # by the writer, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
+    'z': 'SELECT 1 FROM objects WHERE id=target.value',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
@@ -169,8 +175,8 @@ def check(call, body, room=None, *, space=None):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
-            # A mark is its entire opaque address. It has no issuing guild or target row.
-            if kind == 'Z':
+            # Free marks have no target. An object mark can be verified at its origin.
+            if ref.kind == 'Z' and (kind == 'Z' or (node, guild) != origin):
                 continue
             if (node, guild) == origin:
                 if visitor:

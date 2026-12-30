@@ -57,8 +57,9 @@ ROLES = {
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
 KINDS = ''.join(ROLES) + 'Z'  # No API field identifies a mark by object_id alone.
+TAGS = KINDS + 'z'  # Object marks occupy a disjoint wire namespace, but display and behave as Z.
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
-STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
+STABLE = re.compile(r'([' + TAGS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
 SUFFIX = r'(?:' + LOCATOR + r'|[^:{}⟬⟭\x00]+)'
@@ -110,8 +111,12 @@ def origin_of(reply):
 class Address(NamedTuple):
     node: int
     guild: int
-    kind: str
+    tag: str
     object_id: int
+
+    @property
+    def kind(self):
+        return self.tag.upper()
 
     @classmethod
     def mark(cls):
@@ -125,7 +130,7 @@ class Address(NamedTuple):
 
     @property
     def stable(self):
-        return f'{self.kind}:{hex_id(self.node)}:{hex_id(self.guild)}:{hex_id(self.object_id)}'
+        return f'{self.tag}:{hex_id(self.node)}:{hex_id(self.guild)}:{hex_id(self.object_id)}'
 
     def frame(self, suffix=''):
         return '\0{' + self.stable + suffix + '}'
@@ -175,7 +180,7 @@ REFS = f'''CREATE TABLE refs (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     node_id INTEGER NOT NULL CHECK(node_id > 0),
     guild_id INTEGER NOT NULL CHECK(guild_id > 0),
-    kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{KINDS}',kind)>0),
+    kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{TAGS}',kind)>0),
     object_id INTEGER NOT NULL CHECK(object_id > 0),
     UNIQUE(node_id, guild_id, kind, object_id)
 ) STRICT;'''
@@ -258,7 +263,7 @@ def begin(db, *, writing=False):
 def upgrade_kinds(db):
     """Expand the original CHECK in the same guarded transaction, keeping every local number."""
     original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
-    if KINDS in original:
+    if TAGS in original:
         return
     bases = (KINDS, KINDS.removesuffix('Z'), KINDS.removesuffix('YZ'), KINDS.removesuffix('CYZ'))
     if not any(base.replace(extra, '') in original for base in bases
@@ -345,7 +350,7 @@ class AddressBook:
         with self.database() as db:
             for code, number in numbers.items():
                 row = db.execute('SELECT node_id,guild_id,kind,object_id FROM refs WHERE number=?', (number,)).fetchone()
-                if not row or row[2] != code[1] or min(row[0], row[1], row[3]) <= 0:
+                if not row or row[2].upper() != code[1] or min(row[0], row[1], row[3]) <= 0:
                     raise UnknownReference
                 if row[2] == 'G' and row[1] != row[3]:
                     raise UnknownReference

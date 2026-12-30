@@ -61,7 +61,7 @@ habitat deliver alice "$FOUNDER/river.invite"
 
 只邀请相识把 `--letter` 换成 `--contact`，普通成员也能签发。不交付入会机会。`deliver` 只由受托宿主执行，使用收件人家中已安装的 Yonder，返回她的短码。即使未安装时钟、暂停或勿扰，信也已经抵达。下次符合条件的 `tick` 可以提醒，不会把信件正文写进唤醒提示。接收目录 `家/invitations/` 为 0700，原件为 0600 的 `.invite` 文件。重投同一原件不重复创建。
 
-以下以第一位居民为例。每位收件人用一个新文件名，重试时沿用同一个文件及选项。若用初始基金，请先用 `founder list objects ⟬G1⟭ --table` 查看，在获准后用 `founder take object ⟬O3⟭` 拿起公印，邀请时加 `--seal ⟬O3⟭`。短码请换成实际查到的。
+以下以第一位居民为例。每位收件人用一个新文件名，重试时沿用同一个文件及选项。若用初始基金，请先用 `founder list objects ⟬G1⟭ --hall` 查看，在获准后用 `founder take object ⟬O3⟭` 拿起公印，邀请时加 `--seal ⟬O3⟭`。短码请换成实际查到的。
 
 ```sh
 founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"

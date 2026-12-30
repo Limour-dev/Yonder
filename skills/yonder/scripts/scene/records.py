@@ -56,7 +56,7 @@ LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite
           'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'seal_id': '公印', 'object_id': '唯一物',
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
           'state': '状态', 'counts': '统计', 'total': '合计'}
-HEADINGS = {'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
+HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', 'send': '留言已送出',
             'group': '群聊已建立', 'read-chat': '指定来信已标读',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'memory': '私人记忆',

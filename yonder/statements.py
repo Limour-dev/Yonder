@@ -115,7 +115,7 @@ def definition(db, relation):
 def accepts(roles, name, ref):
     if isinstance(ref, Scalar):
         return roles.get(name) == ref.kind
-    return roles.get(name) in ('*', ref.address[0])
+    return roles.get(name) in ('*', ref.kind)
 
 
 class Declarations:

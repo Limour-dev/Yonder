@@ -88,7 +88,7 @@ class Query:
             if isinstance(term, int):
                 return self.kinds[term]
             if term.startswith('\0'):
-                return reference(term).address[0]
+                return reference(term).kind
             return statements.scalar(term).kind
 
         a, b = kind(left), kind(right)

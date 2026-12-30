@@ -172,10 +172,10 @@ class Addresses(unittest.TestCase):
         self.assertEqual(message['body'], '⟬⟬D5⟭⟭ {' + USER.stable + '}')
 
     def test_first_encounter_keeps_old_codes_and_clause_kind(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('YZ'))):
-            clause = USER._replace(kind='H')
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.removesuffix('YZ'))):
+            clause = USER._replace(tag='H')
             old = self.book.intern([clause])[clause]
-        turn = USER._replace(kind='Y')
+        turn = USER._replace(tag='Y')
         new = self.book.intern([turn])[turn]
         self.assertEqual(self.book.lookup([old, new]), {old: clause, new: turn})
 
@@ -190,8 +190,24 @@ class Addresses(unittest.TestCase):
             self.assertEqual(page['items'][0]['result']['ref'], ref)
             self.assertEqual(self.book.resolve(page['items'][0]['result']['mark'])[0].stable, ref)
 
+    def test_an_existing_free_mark_cannot_be_claimed_by_an_identical_object_number(self):
+        free = a.Address(1, 2, 'Z', 3)
+        obj = free._replace(tag='O')
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS)):
+            old = self.book.intern([free, obj])
+        paired = free._replace(tag='z')
+        status, page = run(dict(action='read', refs=[free.stable, paired.stable]))
+        self.assertEqual(status, 200)
+        original, new = (entry['result'] for entry in page['items'])
+        self.assertNotIn('object_id', original)
+        self.assertEqual(original['mark'], old[free])
+        self.assertEqual(new['object_id'], old[obj])
+        self.assertNotEqual(new['mark'], old[free])
+        self.assertEqual(self.book.resolve(new['mark'])[0], paired)
+        self.assertEqual(self.book.resolve(old[free])[0], free)
+
     def test_offline_mark_upgrades_a_book_without_renumbering(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('Z'))):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.removesuffix('Z'))):
             old = self.book.intern([USER])[USER]
         mark = a.Address.mark()
         code = self.book.intern([mark])[mark]
@@ -201,9 +217,9 @@ class Addresses(unittest.TestCase):
             db.execute("DELETE FROM refs WHERE kind='Z'")
 
     def test_new_kinds_preserve_existing_numbers_and_guards(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.replace('KA', ''))):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.replace('KA', ''))):
             old = self.book.intern([USER])[USER]
-        relation = USER._replace(kind='K')
+        relation = USER._replace(tag='K')
         code = self.book.intern([relation])[relation]
         self.assertEqual(self.book.lookup([old, code]), {old: USER, code: relation})
         with self.book.database() as db:
@@ -309,7 +325,7 @@ class Addresses(unittest.TestCase):
         self.assertEqual(self.book.lookup(['⟬M12⟭'])['⟬M12⟭'].object_id, 11)
 
     def test_offline_scope_and_syntax(self):
-        targets = [USER, USER._replace(node=4), USER._replace(guild=5), USER._replace(kind='R')]
+        targets = [USER, USER._replace(node=4), USER._replace(guild=5), USER._replace(tag='R')]
         codes = self.book.intern(targets)
         self.assertEqual(list(codes.values()), ['⟬U1⟭', '⟬U2⟭', '⟬U3⟭', '⟬R4⟭'])
         with chdir(Path.home()), patch.object(MemberPaths, 'select', side_effect=AssertionError):

@@ -40,7 +40,7 @@ class GuildTest(unittest.TestCase):
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
         self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()
         self.call(self.a, 'join', dict(invite=self.root, name='same'))
-        self.seed = self.read(self.a, 'objects', table=True)['items'][0]['object_id']
+        self.seed = self.read(self.a, 'objects', hall=True)['items'][0]['object_id']
         self.call(self.a, 'take-object', dict(object_id=self.seed), 'seed')
         self.call(self.b, 'join', self.invitation())
         if self.funded:

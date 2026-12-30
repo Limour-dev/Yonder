@@ -8,7 +8,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invalid_tags: '每组填写不同的可打印标签，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   invalid_recipient: '请填写本公会其他成员的完整 ID',
-  ubi_limit: '超过当前可领金额，请刷新额度', issuance_limit: '公会发行已达技术上限，未扣除权益',
+  ubi_limit: '超过当前可领金额，请刷新额度',
   restricted: '操作受限，请到「个人菜单 → 举报与我的限制」查看原因、到期时间和 CLI 申诉方式',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   forbidden: '无权执行这项操作，请核对签署人、确认范围和可见性。',

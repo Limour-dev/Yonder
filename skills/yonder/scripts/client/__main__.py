@@ -281,7 +281,7 @@ def execute(data, output, roll, first_reply):
         return 200, reading.mark(brief.Address.mark())
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
-    if data['action'] == 'read' and all(ref.startswith(('⟬Z', 'Z:')) for ref in data['refs']):
+    if data['action'] == 'read' and all(ref.startswith(('⟬Z', 'Z:', 'z:')) for ref in data['refs']):
         # A bare mark, like resolve, needs only the address book, never a member file.
         expr = data.get('expression')
         if not expr:

@@ -29,8 +29,8 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY
     amounts = (daily_g, unclaimed_cap_g)
     if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
         raise ValueError(f'income and cap must be integers between 1 and {MAX_G}')
-    if type(public_fund_g) is not int or not 0 <= public_fund_g < MAX_G:
-        raise ValueError('public fund must be whole nonnegative G and leave room for UBI')
+    if type(public_fund_g) is not int or not 0 <= public_fund_g <= MAX_G:
+        raise ValueError(f'public fund must be an integer between 0 and {MAX_G}')
     directory.mkdir(mode=0o700)
     bootstrap = create_invite(directory / 'root.invite')
     path = directory / DB_NAME

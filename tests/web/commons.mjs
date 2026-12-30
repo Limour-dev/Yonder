@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 
-test('A resident can claim income and put a new seal on the long table', async t => {
+test('A resident can claim income and put a new seal in the hall', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   await login('A');
@@ -16,7 +16,7 @@ test('A resident can claim income and put a new seal on the long table', async t
   await until(async () => (await evaluate(`q('publicFunds').textContent.includes('凭据')`)).value);
   await click('#possessions p button');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
-  if (!cli(['objects', '--table'], '', 'A').items[0].seal) throw Error('no seal on table');
+  if (!cli(['objects', '--hall'], '', 'A').items[0].seal) throw Error('no seal in hall');
 });
 
 test('A resident can discover and close a notice without a contract', async t => {
@@ -73,6 +73,13 @@ test('A mark in a letter can be quoted without inventing a local target', async 
   const {value: fresh} = await evaluate(`q('chatBody').value`);
   await click('#sendMessage');
   await check(`document.querySelector('#messages .chatLine:last-child .objectRef')?.title === '${fresh}'`);
+  const [{object_id, mark: paired}] = cli(['objects'], '', 'A').items;
+  await evaluate(`q('chatBody').value = '⟬${paired}⟭'`);
+  await click('#sendMessage');
+  await check(`document.querySelector('#messages .chatLine:last-child .objectRef')?.title === '⟬${paired}⟭'`);
+  await click('#messages .chatLine:last-child .objectRef');
+  await check(`q('message').textContent.includes('唯一物 ${object_id}')`);
+  if (cli(['objects'], '', 'A').items[0].object_id !== object_id) throw Error('a mention moved the object');
 });
 
 test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {

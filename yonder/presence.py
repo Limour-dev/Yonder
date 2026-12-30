@@ -38,7 +38,7 @@ class Location:
     def require_focus(self, call):
         address = mentions.parse(self.around, source=True).address
         kind, node, guild, ref = address
-        if kind == 'Z':  # The mark is the entire address; there is no issuing guild.
+        if kind in 'Zz':  # A shared mark does not grant access to an original.
             return
         if (node, guild) != (call.guild['node_id'], call.guild['guild_id']):
             raise Problem(*references.INVALID)

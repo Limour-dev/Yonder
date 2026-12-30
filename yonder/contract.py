@@ -308,6 +308,7 @@ Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'K is U,D,I,V,H,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
+    'Lowercase z is also a Z mark, but its three IDs identify a unique object. It never moves the object. '
     'Q accepts :role (a Unicode identifier); this cites the question, never its current answers. '
     'D and M accept a paragraph suffix :N. M also accepts :L3, :L3-8 (inclusive LF lines) or :I3 (item). '
     'Each number is decimal 1..1000000000000000 without leading zeros. Unprefixed braces and U+FFFC are literal.'))]
@@ -1200,7 +1201,7 @@ class FundHistory(AccountPage):
 
 
 class Objects(AccountPage, total=False):
-    table: Flag
+    hall: Flag
 
 
 
