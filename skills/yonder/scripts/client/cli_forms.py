@@ -1,6 +1,6 @@
 """Commands fix content, not decisions. A reader can open or keep an original."""
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from types import MappingProxyType
 
@@ -143,12 +143,7 @@ class Original:
     origin: tuple
 
     def text(self):
-        return encode(['command', dict(type=self.operation, values=dict(self.fixed))]).decode()
-
-    def enclosed_questions(self):
-        if any(m[1][0] not in 'UDIVHKAZz' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
-            raise InvalidRequest(*LOCAL)
-        return set()
+        return encode(['command', dict(type=self.operation, values=self.wire)]).decode()
 
     @property
     def address(self):
@@ -159,12 +154,45 @@ class Original:
 class CommandForm(Original):
     operation: str
     fixed: dict
+    sources: dict = field(default_factory=dict)  # A column to choose from, never a value or a grant.
     definition: Command = field(init=False, compare=False)
 
     def __post_init__(self):
         values = dict(self.fixed)
         object.__setattr__(self, 'definition', validate(self.origin, self.operation, values))
         object.__setattr__(self, 'fixed', MappingProxyType(values))
+        object.__setattr__(self, 'sources', MappingProxyType(dict(self.sources)))
+        for name, ref in self.sources.items():
+            match = text_refs.FRAME.fullmatch(ref)
+            if not match or match[1][0] != 'Q' or not match[2] or not match[2][1:].isidentifier():
+                raise InvalidRequest(*INVALID)
+            if Address.parse(match[1]).origin != self.origin:
+                raise brief.WrongOrigin
+            if name in values or not self.accepts(name, '*'):
+                raise InvalidRequest(*INVALID)
+
+    @property
+    def wire(self):
+        return self.fixed | {'取_' + k: v for k, v in self.sources.items()}
+
+    @classmethod
+    def unpack(cls, origin, operation, values):
+        fixed = dict(values)
+        sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
+        return cls(origin, operation, fixed, sources)
+
+    def enclosed_questions(self):
+        # A column is an explicit dependency. A Q buried in prose is not.
+        if any(m[1][0] not in 'UDIVHKAZz' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+            raise InvalidRequest(*LOCAL)
+        return set(question.frames(dict(self.sources)))
+
+    def accepts(self, name, kind):
+        """Only address roles and literal citations can receive an address."""
+        accepted, field = self.definition.roles.get(name, ('', ''))
+        if field in ('body', 'statement'):
+            accepted = 'UDIVHKA'
+        return accepted.isupper() and (kind == '*' or kind in accepted)
 
     def local(self, name):
         kind, field = self.definition.roles[name]
@@ -175,7 +203,7 @@ class CommandForm(Original):
 
     @property
     def vacant(self):
-        return self.definition.roles.keys() - self.fixed.keys()
+        return self.definition.roles.keys() - self.fixed.keys() - self.sources.keys()
 
     def place_role(self, kind):
         """Only an open destination, never an article, beneficiary or subject of a promise."""
@@ -211,7 +239,7 @@ class CommandForm(Original):
                 values[name] = AddressBook().lookup([raw])[raw].frame()
         if self.operation == 'relate' and '填写' in values and '填写' not in self.fixed:
             values['填写'] = statement(self.origin, values, local=False)
-        return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
+        return replace(self, fixed=values) if len(values) != len(self.fixed) else self
 
 
 @dataclass(frozen=True)
@@ -229,12 +257,12 @@ class Recipe(Original):
             if not name.isidentifier() or name in ('动作', '方式') or name.startswith('已填'):
                 raise InvalidRequest(*INVALID)
             if isinstance(value, (CommandForm, Steps)) and name in self.effects:
-                if isinstance(value, Steps) and name != '准备':
+                if name != '准备' and (isinstance(value, Steps) or value.sources):
                     raise InvalidRequest(*INVALID)
                 if value.origin != self.origin:
                     raise brief.WrongOrigin
                 value.enclosed_questions()
-                for text in value.fixed.values():
+                for text in value.wire.values():
                     text_refs.collect(text, frames)
                 continue
             if not isinstance(value, str) or not value.strip() or text_refs.SPECIAL.search(value):
@@ -265,18 +293,19 @@ class Recipe(Original):
         return cls(origin, fields)
 
     @property
-    def fixed(self):
+    def wire(self):
         values = {}
         for name, value in self.fields.items():
             if isinstance(value, Original):
                 values.update(方式=name, 动作=value.operation)
-                values.update({'已填' + k: v for k, v in value.fixed.items()})
+                values.update({'已填' + k: v for k, v in value.wire.items()})
             else:
                 values[name] = value
         return values
 
     def enclosed_questions(self):
-        return {ref for v in self.fields.values() if isinstance(v, str) for ref in question.frames(v)}
+        refs = {ref for v in self.fields.values() if isinstance(v, str) for ref in question.frames(v)}
+        return refs | self.enclosed.enclosed_questions() if self.enclosed else refs
 
     @property
     def enclosed(self):
@@ -312,12 +341,11 @@ class Steps(Original):
             if role not in following.vacant or not previous.definition.result:
                 raise InvalidRequest('invalid_link', '请把上一步的结果接到下一步的空角色。')
             kind = brief.TYPE[previous.definition.result]
-            accepted, field = following.definition.roles[role]
-            if kind not in accepted and not (field in ('body', 'statement') and kind in 'DIVHKA'):
+            if not following.accepts(role, kind):
                 raise InvalidRequest('invalid_link', f'下一步的「{role}」不能填入 {kind}。')
 
     @property
-    def fixed(self):
+    def wire(self):
         # Keep every value (including its address frames) visible to the same
         # audience checks as a single command. No nested strings to interpret.
         values = {}
@@ -325,7 +353,7 @@ class Steps(Original):
             values[f'动作{i}'] = form.operation
             if i:
                 values[f'接入{i}'] = self.links[i - 1]
-            values.update({f'填{i}_{k}': v for k, v in form.fixed.items()})
+            values.update({f'填{i}_{k}': v for k, v in form.wire.items()})
         return values
 
     @classmethod
@@ -336,8 +364,11 @@ class Steps(Original):
                 index, _, role = key[1:].partition('_')
                 fixed.setdefault(index, {})[role] = value
         count = sum(key.startswith('动作') for key in values)
-        forms = tuple(CommandForm(origin, values.get(f'动作{i}'), fixed.get(str(i), {})) for i in range(count))
+        forms = tuple(CommandForm.unpack(origin, values.get(f'动作{i}'), fixed.get(str(i), {})) for i in range(count))
         return cls(origin, forms, tuple(values.get(f'接入{i}') for i in range(1, count)))
+
+    def enclosed_questions(self):
+        return {ref for form in self.forms for ref in form.enclosed_questions()}
 
     def start_with(self, first):
         return Steps(self.origin, (first, *self.forms[1:]), self.links)
@@ -349,14 +380,14 @@ class Steps(Original):
         if not address:
             raise InvalidRequest(*INVALID)
         second = self.forms[1]
-        filled = CommandForm(self.origin, second.operation, dict(second.fixed) | {self.links[0]: address.frame()})
+        filled = replace(second, fixed=second.fixed | {self.links[0]: address.frame()})
         return sequence((filled, *self.forms[2:]), self.links[1:])
 
 
 def method(origin, operation, values):
     if operation == 'steps':
         return Steps.unpack(origin, values)
-    return CommandForm(origin, operation, values)
+    return CommandForm.unpack(origin, operation, values)
 
 
 def sequence(forms, links):
@@ -376,12 +407,12 @@ def compose(left, right, role):
     return sequence(a + b, (*before, role, *after))
 
 
-def revise(form, pairs, blanks):
-    """Edit any steps together, retaining the links and rechecking all their inputs."""
+def edit(form, items, change):
+    """Address roles the same way when filling, reopening or connecting a column."""
     steps = isinstance(form, Steps)
     forms = list(form.forms) if steps else [form]
     edits = {}
-    for item in blanks or pairs:
+    for item in items:
         name, sep, value = item.partition('=')
         number, dot, role = name.rpartition('.')
         index = int(number) - 1 if dot else 0
@@ -389,15 +420,77 @@ def revise(form, pairs, blanks):
             raise InvalidRequest('invalid_form', '请核对组合做法的步骤序号。')
         edits.setdefault(index, []).append(role + sep + value)
     for index, fields in edits.items():
-        part = forms[index]
-        if blanks:
-            if len(set(fields)) != len(fields) or not set(fields) <= part.fixed.keys():
-                raise InvalidRequest('invalid_form', '只能留空已经填过的角色，每个角色写一次。')
-            remaining = {k: v for k, v in part.fixed.items() if k not in fields}
-            forms[index] = CommandForm(part.origin, part.operation, remaining)
-        else:
-            forms[index] = fill(part, fields)
-    return Steps(form.origin, tuple(forms), form.links) if steps else forms[0]
+        forms[index] = change(forms[index], fields)
+    return replace(form, forms=tuple(forms)) if steps else forms[0]
+
+
+def reopen(part, fields):
+    if len(set(fields)) != len(fields) or not set(fields) <= part.fixed.keys() | part.sources.keys():
+        raise InvalidRequest('invalid_form', '只能留空已经填过或接入答案列的角色，每个角色写一次。')
+    return replace(part, fixed={k: v for k, v in part.fixed.items() if k not in fields},
+                   sources={k: v for k, v in part.sources.items() if k not in fields})
+
+
+def revise(form, pairs, blanks):
+    return edit(form, blanks or pairs, reopen if blanks else fill)
+
+
+def openings(form, kind):
+    """Only unoccupied inputs, including those beyond the first decision."""
+    if isinstance(form, Recipe):
+        return
+    steps = isinstance(form, Steps)
+    for i, part in enumerate(form.forms if steps else (form,)):
+        linked = form.links[i - 1] if i else None
+        for name in part.definition.roles:
+            if name != linked and name in part.vacant and part.accepts(name, kind):
+                yield f'{i + 1}.{name}' if steps else name
+
+
+def suggest(point, form, names):
+    """Offer a column, not a snapshot. Even an empty column can be shared."""
+    def connect(part, roles):
+        if (len(set(roles)) != len(roles) or not set(roles) <= part.vacant
+                or not all(part.accepts(name, point.kind) for name in roles)):
+            raise InvalidRequest('invalid_link', '请把答案列接到类型相合的空角色。')
+        return replace(part, sources=part.sources | dict.fromkeys(roles, point.ref))
+
+    if not isinstance(form, (CommandForm, Steps)) or not point.role:
+        raise InvalidRequest(*INVALID)
+    return edit(form, names, connect)
+
+
+def pick(reader, form, pairs):
+    """Choose by stable address, never row number. Compare locally; store only the choice."""
+    values = {p.partition('=')[2] for p in pairs}
+    if len(values) != 1:
+        raise InvalidRequest('invalid_link', '每次选一个地址，可填入多处。')
+    code = values.pop()
+    address = AddressBook().lookup([code])[code]
+    if address.origin != reader.origin:
+        raise brief.WrongOrigin
+    refs = set()
+
+    def choose(part, names):
+        for name in names:
+            if name not in part.sources or not part.accepts(name, address.kind):
+                raise InvalidRequest('invalid_link', '请指定接入答案列且类型相合的角色。')
+            refs.add(part.sources[name])
+        return replace(reopen(part, names), fixed=part.fixed | dict.fromkeys(names, address.frame()))
+
+    result = edit(form, [p.partition('=')[0] for p in pairs], choose)
+    if len(refs) != 1:
+        raise InvalidRequest('invalid_link', '请一次从同一列选择。')
+    source, role = next(question.frames(refs.pop()))
+    reading = reader.inspect(source)
+    if reading.columns().get(role) not in (address.kind, '*'):
+        raise InvalidRequest('invalid_link', '请核对原问题、答案列和所选地址的类型。')
+    for status, rows in reading.projection(role):
+        if status != 200:
+            raise InvalidRequest('unavailable', '现在无法核对答案，未填写。')
+        if any(row['value'] == address.frame() for row in rows):
+            return result
+    raise InvalidRequest('not_an_answer', '当前可见答案中没有这个地址。请重新打开这一列。')
 
 
 def keep(notes, form):
@@ -465,7 +558,10 @@ def describe_step(form):
         if name in form.fixed:
             value = (text_refs.local(statement(form.origin, form.fixed, local=True))
                      if cmd.roles[name][1] == 'pairs' else form.local(name))
-        roles.append(dict(name=name, kind=kind, value=value))
+        role = dict(name=name, kind=kind, value=value)
+        if name in form.sources:
+            role['choose_from'] = text_refs.local(form.sources[name])
+        roles.append(role)
     result = dict(title=cmd.title, roles=roles, effect=form.effect(), consent=cmd.consent)
     if field := cmd.result:
         result['produces'] = brief.TYPE[field]

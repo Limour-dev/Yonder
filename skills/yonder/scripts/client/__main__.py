@@ -195,10 +195,17 @@ def prepare_expression(expr, data, visits):
         raise
     roll = visits.roll
     reader = visit.reader(local=True)
+    if address.kind == 'Q' and 'then' in expr:
+        from .crossings import starting_point
+        point = starting_point(reader, original, implicit_column=True)
+        following = reader.command(reading.Original.resolve(expr['then']).address)
+        form = cli_forms.suggest(point, following, expr['into'])
+        cli_forms.keep(reader.notes, form)
+        return explore.command(form)
     if address.kind == 'C':
         form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
-            if expr.keys() & {'then', 'step', 'blanks'}:
+            if expr.keys() & {'then', 'step', 'blanks', 'pick'}:
                 raise cli_request.InvalidRequest(*cli_forms.INVALID)
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
@@ -207,7 +214,9 @@ def prepare_expression(expr, data, visits):
                 if not isinstance(form, cli_forms.Steps) or step > len(form.forms):
                     raise cli_request.InvalidRequest(*cli_forms.INVALID)
                 form = form.forms[step - 1]
-            if expr['pairs'] or expr.get('blanks'):
+            if expr.get('pick'):
+                form = cli_forms.pick(visit.reader(), form, expr['pairs'])
+            elif expr['pairs'] or expr.get('blanks'):
                 form = cli_forms.revise(form, expr['pairs'], expr.get('blanks'))
             if other := expr.get('then'):
                 following = reader.command(reading.Original.resolve(other).address)

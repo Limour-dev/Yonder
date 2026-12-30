@@ -257,19 +257,16 @@ def common(reader, data):
             return
         # Reuse the projection, including its deduplication, access checks and
         # witnesses. A public source need only return this column, not its texts.
-        options = dict(page_size=PAGE_LIMIT)
-        if reading.action in ('messages', 'space-messages'):
-            options['preview'] = True
-        status, page = reading.collect(role, options, None, True)
-        if status != 200:
-            yield status, page
-            return
         current = {}
-        for row in page.result['items']:
-            value = row['value']
-            if matches is None or value in matches:
-                prior = () if matches is None else matches[value]
-                current[value] = (*prior, row['source'], *row.get('witnesses', ()))
+        for status, rows in reading.projection(role):
+            if status != 200:
+                yield status, rows
+                return
+            for row in rows:
+                value = row['value']
+                if matches is None or value in matches:
+                    prior = () if matches is None else matches[value]
+                    current[value] = (*prior, row['source'], *row.get('witnesses', ()))
         matches = current
     filters = {p['name']: p['value'] for p in data.get('bindings', ())}
     rows = (Answer({'共同': value}, path[0], path[1:]).record() for value, path in matches.items()

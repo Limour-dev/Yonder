@@ -156,6 +156,40 @@ class CommandForms(unittest.TestCase):
         self.assertCountEqual(packet.enclosed, [*originals.values(), definition])
         self.reader.send.assert_called_once()
 
+    def test_an_open_choice_is_neither_an_advance_decision_nor_a_publication(self):
+        source = question.describe('article-watches', {})
+        q = Address(1, 2, 'Q', int(source.key, 16))
+        watch = cli_forms.CommandForm(q.origin, 'watch-article', {}, {'文献': q.frame(':文献')})
+        with self.assertRaises(InvalidRequest):
+            decisions.now(watch, [])
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(watch, {}, draft=False)
+        with self.assertRaises(InvalidRequest):
+            cli_forms.Recipe(q.origin, {'便': watch})
+        recipe = cli_forms.Recipe(q.origin, {'准备': watch})
+        self.assertEqual(recipe.enclosed_questions(), {(q, '文献')})
+        self.reader.notes.stored = lambda key: (recipe.text() if key.startswith('C:') else source.text, {})
+        with self.assertRaises(InvalidRequest) as error:
+            enclosures.collect('send', {}, {(recipe.address, '')}, self.reader, None)
+        self.assertEqual(error.exception.result['error'], 'private_question')
+        self.reader.send.assert_not_called()
+
+    def test_choose_privately_across_pages_and_stop_at_the_selected_address(self):
+        source = question.describe('article-watches', {})
+        q = Address(1, 2, 'Q', int(source.key, 16))
+        watch = cli_forms.CommandForm(q.origin, 'watch-article', {}, {'文献': q.frame(':文献')})
+        self.reader.notes.stored = lambda key: (source.text, {})
+        article = Address(1, 2, 'D', 9)
+        self.reader.send.side_effect = [
+            (200, dict(node_id='0000000000000001', guild_id='0000000000000002',
+                       items=[dict(article_id=f'{i:016x}')], next_before=i)) for i in (8, 9)]
+        filled = cli_forms.pick(self.reader, watch, ['文献=' + cli_forms.intern(article)])
+        self.assertEqual(filled, cli_forms.CommandForm(q.origin, 'watch-article', {'文献': article.frame()}))
+        self.assertFalse(filled.enclosed_questions())
+        self.assertEqual(self.reader.send.call_count, 2)
+        self.assertEqual(self.reader.send.call_args.args[2]['before'], 8)
+        self.reader.notes.store.assert_not_called()
+
     def test_draft_can_use_an_answer_without_granting_it_an_audience(self):
         form = cli_forms.CommandForm(self.reader.origin, 'dm', {'正文': '你好'})
         fields = {'收件人': '{这次.作者}'}

@@ -215,9 +215,9 @@ def summary(action, result, *, business=False):
         result = result.copy()
     if business and action in ('article', 'draft', 'message', 'space-message'):
         for address, _ in text_refs.openings(result.get('body') or ''):
-            if address.kind == 'Q':
+            if address.kind in 'QC':
                 result['has_methods'] = True
-            else:
+            if address.kind in 'KC':
                 result['has_scoped_methods'] = True
     if action == 'wait':
         result['events'] = [event | {'mail': mail.unread(event['mail'])} if 'mail' in event else event

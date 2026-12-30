@@ -99,6 +99,15 @@ def forms(pages, head):
     return [name for name in pages if form(name).head == head]
 
 
+def targets(parser, names):
+    for name in names.split(','):
+        number, dot, role = name.rpartition('.')
+        if not role.isidentifier() or dot and not (number.isascii() and number.isdecimal()
+                                                   and len(number) <= 19 and not number.startswith('0')):
+            parser.error('请用角色名或 步骤序号.角色。')
+        yield name
+
+
 def parse_expression(parser, ref, tail):
     """Interpret punctuation only in the last argv slot of an address expression."""
     if not (CODE.fullmatch(ref) or LOCATED.fullmatch(ref)):
@@ -108,7 +117,7 @@ def parse_expression(parser, ref, tail):
     if not mode:
         if tail and (CODE.fullmatch(tail[0]) or LOCATED.fullmatch(tail[0]) or STABLE.fullmatch(tail[0])):
             return  # Multiple originals have no shared bindings or intent.
-        if kind != 'C' and not (kind in 'KQ' and any(a in ('--in', '--limit') or '=' in a and not a.startswith('--')
+        if kind != 'C' and not (kind in 'KQ' and any(a in ('--in', '--limit', '--then') or '=' in a and not a.startswith('--')
                                                      for a in tail)):
             return
     if mode == '!' and kind != 'C':
@@ -130,12 +139,16 @@ def parse_expression(parser, ref, tail):
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind in 'KQ':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
-        elif kind == 'C' and arg == '--then' and 'then' not in expr:
+        elif kind == 'C' and arg == '--pick' and 'pick' not in expr:
+            expr['pick'] = True
+        elif kind in 'QC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C' or next(args, '') != '--into':
                 parser.error('请写 --then ⟬C2⟭ --into 角色。')
             expr['then'], expr['into'] = other, next(args, '')
-            if not expr['into'].isidentifier():
+            if kind == 'Q':
+                expr['into'] = list(targets(parser, expr['into']))
+            elif not expr['into'].isidentifier():
                 parser.error('--into 需要一个空角色的名字。')
         elif kind == 'C' and arg == '--step' and 'step' not in expr:
             number = next(args, '')
@@ -147,11 +160,7 @@ def parse_expression(parser, ref, tail):
         elif kind == 'C' and mode != '!' and '=' in arg:
             # One edit may put the same value into several roles. Never parse the value itself.
             names, _, value = arg.partition('=')
-            for name in names.split(','):
-                number, dot, role = name.rpartition('.')
-                if not role.isidentifier() or dot and not (number.isascii() and number.isdecimal()
-                                                           and len(number) <= 19 and not number.startswith('0')):
-                    parser.error('请用 角色=值 或 步骤序号.角色=值。')
+            for name in targets(parser, names):
                 expr['pairs'].append(name + '=' + value)
         elif mode == '?' and (CODE.fullmatch(arg) or LOCATED.fullmatch(arg)):
             expr.setdefault('alongside', []).append(arg)
@@ -161,6 +170,11 @@ def parse_expression(parser, ref, tail):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
     if ('then' in expr or 'step' in expr) and (mode == '!' or 'alongside' in expr):
         parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
+    if kind == 'Q' and 'then' in expr and (expr['pairs'] or 'page_size' in expr or result.keys() & {'continue_page', 'all_pages'}):
+        parser.error('请先填好问题，再用答案列接入 C。')
+    if 'pick' in expr and (mode or not expr['pairs'] or expr.keys() & {'then', 'step'}
+                           or not all(CODE.fullmatch(p.partition('=')[2]) for p in expr['pairs'])):
+        parser.error("请单独用 --pick 角色=短码 核对答案。选择时不加 '?' 或 '!'。")
     if kind in 'QC' and any(not p.partition('=')[2] for p in expr['pairs']):
         if mode != '?' or any(p.partition('=')[2] for p in expr['pairs']):
             parser.error("留空只写 角色= 并在末尾加 '?'，再用所得短码填写新值。")

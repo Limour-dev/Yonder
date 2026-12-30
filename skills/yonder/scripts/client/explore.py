@@ -48,7 +48,9 @@ def command(form):
     result['help'] = "用 角色=值 填写，角色= 加 '?' 可重新留空。核对后，决定实施才在末尾加 '!'。"
     if result.get('produces'):
         result['help'] += ' 用 --then 另一份C --into 角色 连接下一步。'
-    if advance := form.definition.advance:
+    if form.sources:
+        result['help'] += ' 先打开答案列，再用 --pick 角色=短码 选一件。只准备，不实施。'
+    elif advance := form.definition.advance:
         result['help'] += f' 若家里已获许可，可安排届时实施。{advance.value}。'
     else:
         result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
@@ -116,6 +118,8 @@ def describe_question(reader, address, suffix, result):
         role = suffix[1:] if suffix else next(iter(fields))
         continue_from(reading, address, role, fields[role], result['paths'])
         result.setdefault('help', '想找交集或联系，把另一列短码也放在问号前。')
+        if fields[role] == '*' or fields[role].isupper() and any(roles_for(fields[role])):
+            result['help'] += " 用 --then 一份C --into 角色 '?' 让人从这列里选。"
     elif len(fields) > 1:
         result['help'] = f"沿任一列接着问，例如 yonder {local['answer_roles'][0]} '?'。"
     return result

@@ -412,6 +412,9 @@ def form_text(result):
             value = inline(role['value']) if role['value'] is not None else '____'
             if role['name'] == step.get('into'):
                 value = '← 上一步的结果'
+            elif column := role.get('choose_from'):
+                target = f"{i}." if 'steps' in result else ''
+                value = f"← 从 {column} 选一件　--pick {target}{role['name']}=短码"
             rows.append(f"  {role['name']}:{role['kind']}　{value}")
         rows.append('尚未实施。' + step['effect'])
         if step.get('produces'):
@@ -500,7 +503,7 @@ def render(action, result, *, detail=False):
         else:
             work = located(result[action + '_id'], result.get('paragraph'))
         if result.get('has_methods'):
-            text += f'\n文中有问法　yonder list methods {work}'
+            text += f'\n文中的方法　yonder list methods {work}'
         if result.get('has_scoped_methods'):
             text += f'\n拿到别处试试　yonder list methods {work} --in 地点短码'
     if nearby := result.get('nearby'):

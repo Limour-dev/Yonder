@@ -84,7 +84,7 @@ def methods(page):
             if page.get('cross_guild'):
                 yield '  查找时会把文献地址交给所选地点的公会。'
     else:
-        yield work + '　文中问法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
+        yield work + '　文中的方法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
     if not page['items'] and 'scope' not in page:
         yield '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。'
         return
@@ -100,6 +100,8 @@ def methods(page):
         elif 'reason' in item:
             label += ' · ' + reasons[item['reason']]
         yield f"  {label}　出处 {item['source']}"
+        for target in item.get('targets', ()):
+            yield f"    从这一列选　yonder {using} --then {item['via']} --into {target} '?'"
         if 'scope' not in page:
             yield '    │ ' + inline(item['excerpt']) + ('… 节选' if item['clipped'] else '')
     if 'scope' in page:
@@ -119,7 +121,7 @@ def methods(page):
         yield f'分别收藏　yonder pin {a} 称呼　　yonder pin {b} 称呼'
         return
     example = next((i for i in page['items'] if 'ref' in i), page['items'][0])
-    yield f"核对原题　yonder {example['via']} '?'"
+    yield f"核对原件　yonder {example['via']} '?'"
     if not using:
         yield f'试填　yonder list methods {work} --for 原件或答案列 [另一件或另一列]'
     elif 'ref' in example:

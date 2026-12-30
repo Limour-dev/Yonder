@@ -18,6 +18,8 @@ def now(form, pairs):
     fields = []
     confirmed = False
     cmd = form.definition
+    if form.sources:
+        raise InvalidRequest('choice_required', '请先用 --pick 选定答案，核对新 C 后再决定是否实施。')
     for pair in pairs:
         name, _, value = pair.partition('=')
         if name != '确认':
@@ -51,7 +53,7 @@ class Delegation:
         if self.draft:
             return
         cmd = form.definition
-        if cmd.consent or form.vacant != self.fields.keys():
+        if form.sources or cmd.consent or form.vacant != self.fields.keys():
             raise WrongOrigin
         if not cmd.advance or not cmd.advance.accepts(self.fields):
             raise WrongOrigin

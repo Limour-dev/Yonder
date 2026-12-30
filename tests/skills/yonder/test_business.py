@@ -95,6 +95,57 @@ class Business(SkillCase):
         self.view(onward, '接收人=' + alice, '确认=交付物品', '!')
         self.assertNotIn(book, self.view('list', 'objects', self.guild_code))
 
+    def test_choose_a_reader_from_a_letter_without_passing_on_an_answer_or_a_book(self):
+        def read(*args, mode=(), body=''):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def inspect(*args):
+            return read(*args, mode=('?',))
+
+        guild = self.guild_code
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        alice = self.cli('A', '--brief', 'me')['member_id']
+        book = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        offer = next(p['ref'] for p in inspect(book)['paths'] if p['title'].startswith('交付唯一物'))
+        onward = inspect(offer, '物品=')['command_id']
+        chain = inspect(offer, '--then', onward, '--into', '物品')['command_id']
+        papers, authors = read('list', 'articles', guild, '--keyword', '春天')['answer_roles']
+        self.view(papers, '--then', chain, '--into', '接收人', '?', failed=True)
+        self.view(authors, '--then', chain, '--into', '确认', '?', failed=True)
+        self.view(authors, '--then', chain, '--into', '接收人', '!', failed=True)
+        with patch('skills.yonder.scripts.client.cli_questions.Reading.projection', side_effect=AssertionError('no answers')):
+            plan = inspect(authors, '--then', chain, '--into', '接收人,2.接收人')['command_id']
+            self.assertEqual(inspect(plan, '接收人,2.接收人=')['command_id'], chain)
+            self.assertIn('--pick 2.接收人=', self.view(plan))
+            letter = read('send', bob, body='传给谁？' + plan)['message']
+        self.home = self.root / 'B'
+        self.assertIn(plan, self.view(letter))
+        self.assertIn(authors, self.view(plan))
+        with patch('skills.yonder.scripts.client.cli_questions.Reading.projection', side_effect=AssertionError('no answers')):
+            self.assertEqual(read('list', 'methods', letter)['items'][0]['via'], plan)
+            own = inspect(plan, '接收人,2.接收人=')['command_id']
+            reply = read('send', alice, body='我想这样传：' + own)['message']
+            trial = self.view('list', 'methods', reply, '--for', authors)
+            self.assertIn(f"{authors} --then {own} --into 2.接收人 '?'", trial)
+            self.assertNotIn('--into 2.物品', trial)
+        self.view(plan, '--pick', '接收人=' + bob, failed=True)
+        self.view('publish', 'article', guild, '春天', body=b'ice')
+        self.view(plan, '--pick', '接收人=' + alice, failed=True)
+        ready = read(plan, '--pick', '接收人=' + bob)['command_id']
+        self.view(ready, '确认=交付物品', '!', failed=True)  # Knowing the address is not holding the book.
+        self.home = self.root / 'A'
+        self.view('publish', 'article', guild, '春天', body=b'snow')
+        self.view(plan, '接收人=' + bob, '确认=交付物品', '!', failed=True)
+        self.view(plan, '--pick', '接收人=' + bob, '?', failed=True)
+        self.view(plan, '--pick', '接收人=' + bob, '!', failed=True)
+        self.assertEqual(read(plan, '--pick', '接收人=' + bob)['command_id'], ready)
+        both = read(plan, '--pick', '接收人,2.接收人=' + bob)['command_id']
+        self.assertEqual(both, inspect(chain, '接收人,2.接收人=' + bob)['command_id'])
+        self.assertIn(book, self.view('list', 'objects', guild))
+        receipt = read(ready, '确认=交付物品', mode=('!',))
+        self.assertIn(authors, self.view(receipt['next_command']))
+        self.assertNotIn(book, self.view('list', 'objects', guild))
+
     def test_a_new_studio_does_not_admit_the_next_reader_by_itself(self):
         def path(ref, name):
             page = json.loads(self.view(ref, '--format', 'json', '?'))

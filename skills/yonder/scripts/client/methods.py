@@ -28,10 +28,30 @@ def entries(work, body, kinds):
                                    excerpt=excerpt, clipped=excerpt != line)
 
 
+def try_command(reader, address, point, item):
+    """Offer the reader a spelling, not a saved copy of a stranger's letter."""
+    if address.origin != reader.origin:
+        item['reason'] = 'other_guild'
+        return
+    try:
+        form = reader.command(address)
+    except InvalidRequest:
+        item['reason'] = 'unavailable'
+        return
+    targets = list(cli_forms.openings(form, point.kind))
+    if targets:
+        item['targets'] = targets
+    else:
+        item['reason'] = 'type_mismatch'
+
+
 def try_roles(reader, points, entries, page):
     """Read each signature once. Only roles actually cited in this selection can be paired."""
     groups = {}
     for form, role, item in entries:
+        if form.kind == 'C':
+            try_command(reader, form, points[0], item)
+            continue
         groups.setdefault(form, {})[role] = item
     for form, items in groups.items():
         reason = 'other_guild'
@@ -135,7 +155,10 @@ def browse(visits, output, ref, using, resume=False, place=None):
         return status, result
     if 'body' not in result:
         raise InvalidRequest('unavailable', '当前读不到正文，无法翻看里面的问法。')
-    roles = list(entries(work, result['body'], 'KC' if place is not None else 'Q'))
+    kinds = 'KC' if place is not None else 'Q'
+    if place is None and (not inputs or len(points) == 1 and points[0].role):
+        kinds = 'QC'
+    roles = list(entries(work, result['body'], kinds))
     page = dict(work=work.address.frame(work.suffix), items=[item for _, _, item in roles])
     if result.get('nearby'):
         page['nearby'] = result['nearby']

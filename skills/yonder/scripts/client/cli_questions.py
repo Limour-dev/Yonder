@@ -308,6 +308,23 @@ class Reading:
             return status, result
         return 200, answers.AnswerPage(self.reader.origin, self.action, self.filters, result)
 
+    def projection(self, role):
+        """Stream just this column, without advancing a foreground bookmark."""
+        origin = self.reader.origin
+        if self.action == 'ask' or self.can_project_remotely():
+            for status, page in answers.pages(origin, self.relational, dict(role=role, page_size=PAGE_LIMIT)):
+                yield status, page['items'] if status == 200 else page
+            return
+        query = self.filters | dict(page_size=PAGE_LIMIT)
+        if self.action in ('messages', 'space-messages'):
+            query['preview'] = True
+        seen = set()
+        for status, page in self.reader.pages(self.action, query, self.sources):
+            if status != 200:
+                yield status, page
+                return
+            yield 200, answers.AnswerPage(origin, self.action, query, page).projected(role, seen)
+
     def observe(self):
         """A whole observation has no place in the foreground reader's pagination."""
         return self.collect('', self.defaults | dict(page_size=PAGE_LIMIT), None, True)
