@@ -4,8 +4,7 @@ import re
 from types import MappingProxyType
 
 from .addresses import Address, WrongOrigin
-from .cli_forms import INVALID, CommandForm, fill, intern
-from .text_refs import local
+from .cli_forms import INVALID, CommandForm, Steps, fill, intern
 from .cli_request import InvalidRequest
 from .relation import bound_address
 
@@ -38,12 +37,14 @@ def now(form, pairs):
 @dataclass(frozen=True)
 class Delegation:
     """Check the same limits at permit and fulfil, before looking at any answer."""
-    form: CommandForm
+    form: CommandForm | Steps
     fields: dict
     draft: bool
 
     def __post_init__(self):
-        form = self.form
+        if isinstance(self.form, Steps) and not self.draft:
+            raise WrongOrigin
+        form = self.first
         if type(self.draft) is not bool or not isinstance(form, CommandForm) or not self.fields.keys() <= form.vacant:
             raise WrongOrigin
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
@@ -55,12 +56,16 @@ class Delegation:
         if not cmd.advance or not cmd.advance.accepts(self.fields):
             raise WrongOrigin
 
+    @property
+    def first(self):
+        return self.form.forms[0] if isinstance(self.form, Steps) else self.form
+
     def _means_owner(self, role, template):
-        return template == '我' and 'U' in self.form.definition.roles[role][0]
+        return template == '我' and 'U' in self.first.definition.roles[role][0]
 
     def check_fixed(self):
         fixed = ((k, v) for k, v in self.fields.items() if not self._means_owner(k, v) and not ANSWER.search(v))
-        self.form.filled(fixed)
+        self.first.filled(fixed)
 
     def fulfil(self, owner, row):
         def value(role, template):
@@ -68,7 +73,9 @@ class Delegation:
                 return intern(Address(*self.form.origin, 'U', int(owner, 16)))
             return ANSWER.sub(lambda m: row[m[1]], template)
 
-        filled = self.form.filled((k, value(k, v)) for k, v in self.fields.items())
+        filled = self.first.filled((k, value(k, v)) for k, v in self.fields.items())
+        if isinstance(self.form, Steps):
+            return self.form.start_with(filled), None
         return filled, None if self.draft else _member_request(filled)
 
 
@@ -85,7 +92,7 @@ def _member_request(form):
         if field == 'relation_id':
             request[field] = bound_address(form.origin, value, 'K').stable
             continue
-        value = int(value) if kind == 'number' else local(value)
+        value = int(value) if kind == 'number' else form.local(name)
         if field == 'target':
             field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
         if field.endswith('_ids'):

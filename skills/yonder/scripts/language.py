@@ -130,6 +130,18 @@ def parse_expression(parser, ref, tail):
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind in 'KQ':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
+        elif kind == 'C' and arg == '--then' and 'then' not in expr:
+            other = next(args, '')
+            if not CODE.fullmatch(other) or other[1] != 'C' or next(args, '') != '--into':
+                parser.error('请写 --then ⟬C2⟭ --into 角色。')
+            expr['then'], expr['into'] = other, next(args, '')
+            if not expr['into'].isidentifier():
+                parser.error('--into 需要一个空角色的名字。')
+        elif kind == 'C' and arg == '--step' and 'step' not in expr:
+            number = next(args, '')
+            if not number.isascii() or not number.isdecimal() or len(number) > 19 or not int(number):
+                parser.error('--step 需要从 1 开始的步骤序号。')
+            expr['step'] = int(number)
         elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
             expr['pairs'].append(arg)
         elif mode == '?' and (CODE.fullmatch(arg) or LOCATED.fullmatch(arg)):
@@ -138,9 +150,11 @@ def parse_expression(parser, ref, tail):
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
     if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
-    if kind == 'Q' and any(not p.partition('=')[2] for p in expr['pairs']):
+    if ('then' in expr or 'step' in expr) and (mode == '!' or 'alongside' in expr):
+        parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
+    if kind in 'QC' and any(not p.partition('=')[2] for p in expr['pairs']):
         if mode != '?' or any(p.partition('=')[2] for p in expr['pairs']):
-            parser.error("留空只写 角色= 并在末尾加 '?'，再用所得问题填写新值。")
+            parser.error("留空只写 角色= 并在末尾加 '?'，再用所得短码填写新值。")
         expr['blanks'] = [p[:-1] for p in expr['pairs']]
         expr['pairs'] = []
     return result

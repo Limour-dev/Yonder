@@ -405,13 +405,19 @@ def record_lines(record, indent='  '):
 def form_text(result):
     title = result.get('title', '')
     rows = [result.get('command_id', result.get('subject', '')) + '　' + inline(title)]
-    if 'command_id' in result:
-        for role in result['roles']:
+    for i, step in enumerate(result.get('steps', [result] if 'command_id' in result else []), 1):
+        if 'steps' in result:
+            rows.append(f"第 {i} 步　{inline(step['title'])}")
+        for role in step['roles']:
             value = inline(role['value']) if role['value'] is not None else '____'
+            if role['name'] == step.get('into'):
+                value = '← 上一步的结果'
             rows.append(f"  {role['name']}:{role['kind']}　{value}")
-        rows.append('尚未实施。' + result['effect'])
-        if result.get('consent'):
-            rows.append('仅在实施当次填写 确认=' + result['consent'])
+        rows.append('尚未实施。' + step['effect'])
+        if step.get('produces'):
+            rows.append('可接着用　' + step['produces'])
+        if step.get('consent'):
+            rows.append('仅在实施当次填写 确认=' + step['consent'])
     if result.get('expression'):
         if not title:
             rows[0] += questions.TITLES.get(result['expression'], '问题')
@@ -482,6 +488,10 @@ def render(action, result, *, detail=False):
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' if target else ref for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
+    if result.get('next_command'):
+        text += f"\n下一步 {result['next_command']} 已准备，尚未实施。请打开核对。"
+    if result.get('continuation_error'):
+        text += '\n' + result['continuation_error']
     if (result.get('has_methods') or result.get('has_scoped_methods')) and not result.get('warning'):
         if action in ('message', 'space-message'):
             work = message_ref(result)

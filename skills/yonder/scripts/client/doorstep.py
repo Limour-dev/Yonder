@@ -508,7 +508,7 @@ def local_action(roll, data):
     import subprocess
     expr = data.get('expression', {})
     ref = expr.get('ref', '')
-    if not ref.startswith('⟬C') or expr.get('pairs') or not (cmd := habitat(roll)):
+    if not ref.startswith('⟬C') or expr.get('pairs') or expr.keys() & {'then', 'step', 'blanks'} or not (cmd := habitat(roll)):
         return
     with roll.database() as db:
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='arrangements'").fetchone():

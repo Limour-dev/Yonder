@@ -114,7 +114,8 @@ def structured(action, status, result):
         return answers(result, 'conditions')
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail article_id issue_id promise_id delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + mail.ANNOTATIONS)
+                     'newer_mail object_id authority_id cost_g draft_id clause_id article_id issue_id promise_id '
+                     'delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + mail.ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
@@ -154,7 +155,7 @@ def structured(action, status, result):
         raise ValueError('no business JSON renderer')
     if action in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
         out['has_more'] = bool(result.get('next_before'))
-    return out | fields(result, 'warning question_id answer_roles conditions nearby')
+    return out | fields(result, 'warning question_id answer_roles conditions nearby next_command continuation_error')
 
 
 def output(action, result, view, scene):

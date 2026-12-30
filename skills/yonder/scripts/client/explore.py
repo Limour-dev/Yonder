@@ -3,7 +3,7 @@
 from . import answers, brief, pins, question
 from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, column_scope, known
 from .addresses import Address, AddressBook
-from .cli_forms import ESTABLISHES, command_code, intern, preview, roles_for
+from .cli_forms import ESTABLISHES, Steps, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus, column_paths
@@ -43,7 +43,11 @@ def distant(address, suffix):
 
 def command(form):
     result = preview(form)
-    result['help'] = "用 角色=值 填写。核对内容和受众后，决定实施才在末尾单独加 '!'。"
+    if isinstance(form, Steps):
+        return result
+    result['help'] = "用 角色=值 填写，角色= 加 '?' 可重新留空。核对后，决定实施才在末尾加 '!'。"
+    if result.get('produces'):
+        result['help'] += ' 用 --then 另一份C --into 角色 连接下一步。'
     if advance := form.definition.advance:
         result['help'] += f' 若家里已获许可，可安排届时实施。{advance.value}。'
     else:

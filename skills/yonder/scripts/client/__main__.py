@@ -198,13 +198,26 @@ def prepare_expression(expr, data, visits):
     if address.kind == 'C':
         form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
+            if expr.keys() & {'then', 'step', 'blanks'}:
+                raise cli_request.InvalidRequest(*cli_forms.INVALID)
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
         if expr['mode'] != '!':
-            if expr['pairs']:
-                form = cli_forms.fill(form, expr['pairs'])
+            if step := expr.get('step'):
+                if not isinstance(form, cli_forms.Steps) or step > len(form.forms):
+                    raise cli_request.InvalidRequest(*cli_forms.INVALID)
+                form = form.forms[step - 1]
+            if expr['pairs'] or expr.get('blanks'):
+                form = cli_forms.revise(form, expr['pairs'], expr.get('blanks'))
+            if other := expr.get('then'):
+                following = reader.command(reading.Original.resolve(other).address)
+                form = cli_forms.compose(form, following, expr['into'])
+            if form.address != address:
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
+        if isinstance(form, cli_forms.Steps):
+            expr['continuation'] = form
+            form = form.forms[0]
         request = decisions.now(form, expr['pairs'])
         expr['action'] = request['action']
         data.pop('refs')
@@ -499,7 +512,17 @@ def execute(data, output, roll, first_reply):
         reply = session.reader().name(subject, data['labels'])
     else:
         reply = perform(encounter, key, literal, select)
-    return reply if output.text is not None else encounter.finish(reply)
+    result = reply if output.text is not None else encounter.finish(reply)
+    if expression and (steps := expression.get('continuation')) and reply[0] == 200:
+        # The first write has succeeded. A local failure must not turn it into a retry.
+        receipt = reply[1]
+        if not receipt.get('queued') and receipt.get('outcome') != 'unknown':
+            try:
+                following = steps.rest(receipt)
+                result[1]['next_command'] = cli_forms.keep(session.reader(local=True).notes, following)
+            except (ValueError, OSError):
+                result[1]['continuation_error'] = '第一步已完成，未能准备下一步。请核对回执，不要重做。'
+    return result
 
 
 def perform(encounter, key, literal, select):

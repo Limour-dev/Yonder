@@ -41,6 +41,34 @@ class CommandForms(unittest.TestCase):
             self.assertEqual(cli_forms.fill(form, ['查询=' + shown]).address, filled.address)
             self.assertEqual(decisions.now(received, [])['sql'], sql.replace(code, k.frame()).replace('p.Work', 'p.文献'))
 
+    def test_a_plan_can_be_prepared_from_an_answer_but_cannot_inherit_consent(self):
+        give = cli_forms.CommandForm((1, 2), 'give-object', {})
+        plan = cli_forms.compose(give, give, '物品')
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(plan, {}, draft=False)
+        prepare = decisions.Delegation(plan, {'接收人': '{这次.读者}'}, draft=True)
+        ready, request = prepare.fulfil(self.reader.owner, {'读者': cli_forms.intern(self.peer)})
+        self.assertIsNone(request)
+        self.assertEqual(ready.forms[0].fixed, {'接收人': self.peer.frame()})
+        self.assertEqual(ready.forms[1], give)
+        recipe = cli_forms.Recipe(plan.origin, {'准备': ready, '名称': '传给下一位读者'})
+        self.reader.send.return_value = 200, dict(definition=recipe.text())
+        received = self.reader.command(recipe.address)
+        self.assertEqual(received.enclosed, ready)
+        self.assertEqual(received.preview(self.reader.notes)['enclosed'], cli_forms.preview(ready))
+        with self.assertRaises(InvalidRequest):
+            cli_forms.Recipe(plan.origin, {'便': ready})
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(give, give, '确认')
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(give, give, '接收人')
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(give, cli_forms.CommandForm((1, 3), 'give-object', {}), '物品')
+        with self.assertRaises(InvalidRequest):
+            cli_forms.fill(give, ['物品=' + cli_forms.intern(Address(1, 2, 'Z', 4))])
+        with self.assertRaises(WrongOrigin):
+            plan.rest(dict(node_id='0000000000000001', guild_id='0000000000000003', object_id='0000000000000004'))
+
     def test_confirmation_never_belongs_to_the_form(self):
         fund = cli_forms.CommandForm(self.reader.origin, 'create-fund', {'公会': Address(1, 2, 'G', 2).frame()})
         with self.assertRaises(InvalidRequest):

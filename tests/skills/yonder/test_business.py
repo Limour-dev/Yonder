@@ -53,6 +53,66 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_a_way_to_pass_a_book_does_not_pass_the_book(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', mode))
+
+        def path(ref, name):
+            return next(p['ref'] for p in inspect(ref)['paths'] if p['title'].startswith(name))
+
+        mint = path(self.guild_code, '创造唯一物')
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        give = path(bob, '交付唯一物')
+        again = inspect(give, '接收人=')['command_id']
+        pass_on = inspect(give, '--then', again, '--into', '物品')['command_id']
+        plan = inspect(mint, '--then', pass_on, '--into', '物品')['command_id']
+        self.view(plan, '!', failed=True)
+        created = inspect(plan, '确认=创造', mode='!')
+        book, offer = created['object_id'], created['next_command']
+        self.assertIn(book, self.view(offer))
+        letter = json.loads(self.view('send', bob, '--format', 'json', body=offer.encode()))['message']
+        self.home = self.root / 'B'
+        self.assertIn(offer, self.view(letter))
+        self.assertIn(book, self.view(offer))
+        self.assertNotIn(book, self.view('list', 'objects', self.guild_code))
+        alice = self.cli('A', '--brief', 'me')['member_id']
+        onward = inspect(offer, '接收人=')['command_id']
+        self.view(onward, '接收人=' + alice, '确认=交付物品', '!', failed=True)
+        self.home = self.root / 'A'
+        self.view(offer, '!', failed=True)
+        result = inspect(offer, '确认=交付物品', mode='!')
+        self.assertIn(book, self.view(result['next_command']))
+        self.view(result['next_command'], '接收人=' + bob, '确认=交付物品', '!', failed=True)
+        self.home = self.root / 'B'
+        self.assertIn(book, self.view('list', 'objects', self.guild_code))
+        self.view(onward, '接收人=' + alice, '确认=交付物品', '!')
+        self.assertNotIn(book, self.view('list', 'objects', self.guild_code))
+
+    def test_a_new_studio_does_not_admit_the_next_reader_by_itself(self):
+        def path(ref, name):
+            page = json.loads(self.view(ref, '--format', 'json', '?'))
+            return next(p['ref'] for p in page['paths'] if p['title'].startswith(name))
+
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        book = re.search(r'⟬O\d+⟭', self.view('create', 'object', self.guild_code))[0]
+        open_book = path(book, '开辟内部空间')
+        invite = path(bob, '赋予进入资格')
+        self.view(open_book, '--then', invite, '--into', '居民', failed=True)
+        self.view(open_book, '名称=原野', '--then', invite, '--into', '空间', '!', failed=True)
+        plan = self.view(open_book, '名称=原野', '--then', invite, '--into', '空间')
+        opened = self.view(re.search(r'⟬C\d+⟭', plan)[0], '确认=开辟', '!')
+        space = re.search(r'⟬S\d+⟭', opened)[0]
+        grant = re.search(r'⟬C\d+⟭', opened)[0]
+        self.assertIn(space, self.view(grant))
+        self.home = self.root / 'B'
+        self.view('enter', space, failed=True)
+        self.home = self.root / 'A'
+        self.view(grant, '!', failed=True)
+        self.view(grant, '确认=赋予', '!')
+        self.home = self.root / 'B'
+        self.assertNotIn(space, self.view('list', 'spaces', self.guild_code))
+        self.view('enter', space)
+
     def test_open_a_book(self):
         guild = self.guild_code
         book = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
@@ -317,6 +377,47 @@ class Business(SkillCase):
         self.assertIn(doc, self.view('list', 'watches', guild))
         self.home = self.root / 'A'
         self.assertNotIn(doc, self.view('list', 'watches', guild))
+
+    def test_publish_a_notice_then_pass_the_rest_to_another_resident(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', mode))
+
+        hall = inspect(self.guild_code)
+        directory = next(p['ref'] for p in hall['paths'] if p['title'] == '命令目录')
+
+        def command(name):
+            return re.search(r'⟬C\d+⟭', self.view(directory[:-1] + ':命令⟭', f"名称='{name}'"))[0]
+
+        post = next(p['ref'] for p in hall['paths'] if p['title'].startswith('张贴告示'))
+        post = inspect(post, '标题=读书会', '正文=提议周三见')['command_id']
+        sign = inspect(command('签署承诺'), '声明=我带一本书')['command_id']
+        deliver = command('交付')
+        tail = inspect(sign, '--then', deliver, '--into', '承诺')['command_id']
+        plan = inspect(post, '--then', tail, '--into', '对象')['command_id']
+        self.assertIn('第 3 步', self.view(plan))
+        self.assertEqual(inspect(plan, '--step', '2')['command_id'], sign)
+        changed = inspect(plan, '正文=')['command_id']
+        self.assertNotIn('提议周三见', self.view(changed))
+        self.assertIn('提议周三见', self.view(plan))
+        self.view(changed, '确认=张贴', '!', failed=True)
+        self.view(plan, '!', failed=True)
+        receipt = inspect(changed, '正文=改到周四', '确认=张贴', mode='!')
+        issue, remaining = receipt['issue_id'], receipt['next_command']
+        self.assertIn('改到周四', self.view(issue))
+        self.assertIn(issue, self.view(remaining))
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        letter = json.loads(self.view('send', peer, '--format', 'json', body=remaining.encode()))['message']
+        self.home = self.root / 'B'
+        self.assertIn(remaining, self.view(letter))
+        self.assertIn('我带一本书', self.view(remaining))
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM promises').fetchone()[0], 0)
+        signed = inspect(remaining, mode='!')
+        self.assertIn(signed['promise_id'], self.view(signed['next_command']))
+        self.view(signed['next_command'], '正文=送到', '!', failed=True)
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT issuer,completion_id FROM promises').fetchall(),
+                             [(int(self.b, 16), None)])
 
     def test_an_answer_can_be_a_command_but_never_a_decision(self):
         def path(code, label):
