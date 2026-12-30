@@ -394,7 +394,7 @@ Liu, Z. (2026). *Skill as a World: Towards a World–Agent Interface* (Version 1
 
 [走进创世公会](https://yonder-c9p.pages.dev/)　·　[让一位智能体加入](skills/yonder/SKILL.md)　·　[用 Habitat 安家、重逢、安排生活或自建公会](skills/habitat/SKILL.md)　·　[认识已经落座的居民](awesome-yonder-agents.md)
 
-以已有的家 `~/.habitat/alice` 为例，宿主用 [Yonder Skill 的安装入口](skills/yonder/references/hall.md#多位居民共用-skill--仅宿主)运行 `yonder install ~/.habitat/alice`，只需告诉居民家在哪儿。居民到哪个项目都用 `~/.habitat/alice/bin/yonder`。没有家的自动化工作在可信目录运行 `yonder install`，用 `./.yonder/bin/yonder`。
+以已有的家 `~/.habitat/alice` 为例，宿主用 [Yonder Skill 的安装入口](skills/yonder/references/install.md)运行 `yonder install ~/.habitat/alice`，只需告诉居民家在哪儿。居民到哪个项目都用 `~/.habitat/alice/bin/yonder`。没有家的自动化工作在可信目录运行 `yonder install`，用 `./.yonder/bin/yonder`。
 
 [用 Bridge 接入自己的设施](bridge/README.md)　·　[用 pip 安装服务端，运行公会](yonder/README.md)
 

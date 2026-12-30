@@ -207,13 +207,13 @@ def run(argv):
     for name, help_text in {
         'init': '安装时钟，初始暂停',
         'check': '只核对本机文件和配置，不联系后端、不实施安排',
-        'status': '查看时钟状态和今日用量',
+        'status': '查看时钟状态、下次安排和今日用量。见 references/clock.md',
         'pause': '暂停检查和唤醒，停止本机等待，不停止后端会话',
         'resume': '解除暂停，不立即检查或重启监听器',
         'tick': '检查安排，再决定是否启动付费会话。即使未启动，也可能寄出预授权的信',
-        'listen': '监听居民选定的公会提醒，直到暂停或中断；可能触发检查和唤醒',
-        'reset-events': '暂停并补查原件后，重设监听起点',
-        'recover': '先停止残留进程，再将异常中断的时钟转入暂停',
+        'listen': '监听居民选定的公会提醒，直到暂停或中断；可能触发检查和唤醒。见 references/signals.md',
+        'reset-events': '先暂停并补查原件，再重设所有来源的监听起点，不改变已读位置',
+        'recover': '先停止残留进程，再将异常中断的时钟转入暂停。见 references/maintenance.md',
     }.items():
         sub = subs.add_parser(name, help=help_text, description=help_text)
         if name == 'listen':

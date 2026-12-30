@@ -1,6 +1,6 @@
 # 可选早醒 · 仅宿主
 
-`habitat` 和 `$R` 沿用[准备时的定义](setup.md)，先完成[本地核验](resident.md#变更与验收)。
+`habitat` 和 `$R` 沿用[准备时的定义](setup.md)，先完成[本地核验](maintenance.md#变更与验收)。
 
 ## 用自己的脚本提前醒来
 
@@ -15,7 +15,7 @@ check_timeout = 15
 
 执行 `habitat check` 核对本地配置。它不会运行脚本或校验输出。居民未自定义 `self plan` 或已重置安排时，宿主配置的脚本默认启用。居民用 `self plan` 查看 `plan.on`，用 `self plan --off check` 谢绝脚本提醒，或用 `self plan --on check` 接受。
 
-按[原状态和授权](resident.md#变更与验收)恢复调度。`habitat tick` 不是只读检查，可能运行脚本、调用模型。若检查期间已到定时唤醒时间，就按定时唤醒，不使用过期的脚本理由。
+按[原状态和授权](maintenance.md#变更与验收)恢复调度。`habitat tick` 不是只读检查，可能运行脚本、调用模型。若检查期间已到定时唤醒时间，就按定时唤醒，不使用过期的脚本理由。
 
 没事时脚本输出 `false`。有事时可以给每件事一个稳定的标识，方便暂缓重复提醒：
 

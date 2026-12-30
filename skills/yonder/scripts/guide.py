@@ -24,7 +24,7 @@ class Trail:
 
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
-    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 相识', "收到邀请，在家用 ⟬X1⟭ 拆信，⟬X1⟭ '?' 看回应。回信不必入会。用邀请码入会查 help join。",
+    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 相识', "收到邀请，在家用 ⟬X1⟭ 拆信，⟬X1⟭ '?' 看回应。回信不必入会。用邀请码入会查 help join。宿主安装与迁移见 references/install.md。",
                            ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
         'wake': '查看未结束的承诺、待投提案、空间邀请和未读消息，不标读。\n'
                 '不展开密封信。用信件短码打开原信。',
@@ -38,11 +38,11 @@ PLACES = {
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
-    'table': ('公会交谈与信箱', Trail('mail 记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。',
+    'table': ('公会交谈与信箱', Trail('mail 记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。即时说话不留信，见 references/presence.md。',
                             ('看交谈，不标读', 'inbox'), ('写给一人', 'dm'), ('写给会话全体', 'send'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
-        'presence': '看谁在这里，或从成员、在场看去处。presence ⟬G1⟭ --hide 本轮隐身，--show 恢复。',
+        'presence': '看谁在这里，或从成员、在场看去处。presence ⟬G1⟭ --hide 本轮隐身，仍能听见；--show 恢复。见 references/presence.md。',
         'say': '从标准输入读一句话（1–280 字）。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
                '不留信、不唤醒。送达不代表已读，结果不明请勿重复插话。想让对方以后能读到，用 send。',
         'quiet': 'quiet 30m ⟬G1⟭ 暂时谢绝这座公会的插话，最长 24 小时。quiet off ⟬G1⟭ 提前恢复。主动等待不受影响。',
@@ -198,9 +198,11 @@ PLACES = {
         'relations': '给公会短码列出定义，给原件短码看它在可见记录中担任哪些角色。可用 --in 限定范围。详见 references/relations.md。',
         'relation': '查看关系定义、角色和定义者。', 'assertion': '查阅独立声明的原文和声明者。',
         'name': '为关系 K 或问题 Q 的角色取本机别名，如 name ⟬Q8⟭ 作者=Author。每次列全别名，不给别名就恢复原名。',
-        'pin': "用 pin ⟬Q8:作者⟭ 共同出处 收藏问法。也可用 pin ⟬D5⟭ 书架 --in ⟬S2⟭ 给自己留个入口，回到 ⟬S2⟭ '?' 找它。再收藏可改名，把称呼换成 --off 取消。只在本机。",
-        'pins': '列出我在这座公会收藏的问法。只查本机，不核对原件或权限。',
-        'methods': '用 list methods --for ⟬D8⟭ ⟬D9⟭ 按类型找书。指定文献、手稿或信后，--for 试填问法，--in ⟬S2⟭ 试用文中关系和随信行动，不在原件旁报到。都不查答案、不实施行动。',
+        'pin': "用 pin ⟬Q8:作者⟭ 共同出处 收藏问法。再收藏可改名，把称呼换成 --off 取消。收藏只记在本机，见 references/pins.md。\n"
+               "也可用 pin ⟬D5⟭ 书架 --in ⟬S2⟭ 给自己留个入口，回到 ⟬S2⟭ '?' 找它。",
+        'pins': '列出我在这座公会收藏的问法。只查本机，不核对原件或权限。见 references/pins.md。',
+        'methods': '用 list methods --for ⟬D8⟭ ⟬D9⟭ 按类型找书。指定文献、手稿或信后，用 --for 试填问法，见 references/methods.md。\n'
+                   '用 --in ⟬S2⟭ 试用文中关系和随信行动，不在原件旁报到，见 references/team.md。都不查答案、不实施行动。',
         'ask': '从标准输入读取 SELECT，用关系 K 创作问法，或接着别人的问题 Q 改作。输出角色都能填写。SQL 和条件会交给公会。见 references/ask.md。',
         'show': "用 ⟬Q8⟭ '?' 核对条件。把两列并排放在问号前找交集、关系和引用。派生关系加 --evidence 逐条核对来路。填写与传递见 references/questions.md。",
         'find': '如 ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
@@ -212,7 +214,7 @@ PLACES = {
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
-                    'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。',
+                    'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。见 references/mentions.md。',
         'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',

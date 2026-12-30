@@ -50,7 +50,7 @@ timeout = 0
 # Optional seconds to suppress repeats of keyed reasons after a successful session.
 # repeat_after = 1800
 # Add [signals.NAME] tables at the end, then listen --signal NAME.
-# See references/resident.md for the member key, owner, full IDs and resident opt-in.
+# See references/signals.md for the member key, owner, full IDs and resident opt-in.
 '''
 SKILL = Path(__file__).resolve().parents[2]
 
