@@ -205,7 +205,7 @@ PLACES = {
         'show': "用 ⟬Q8⟭ '?' 核对条件。把两列并排放在问号前找交集、关系和引用。派生关系加 --evidence 逐条核对来路。填写与传递见 references/questions.md。",
         'find': '如 ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
         'mark': '离线留一枚标记，不必命名，不可撤销。把它写在想再次指认的地方。\n'
-                "用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在选定公会接着问。查找会把地址交给该公会。",
+                "用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在这里接着问。也可选 ⟬S2⟭ 或 ⟬R2⟭。查找会把地址交给该公会。",
         'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
         'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
         'withdraw-assertion': '撤下自己的独立关系声明。',
@@ -262,6 +262,7 @@ HELP = DOOR + '''
 
 # A reader's questions, not the set of commands whose first argument happens
 # to accept this type. Only the given object is known; never guess a recipient.
+ENTRANCE = ('拿一篇文献来读这里，喜欢就收藏为自己的入口', 'list methods ⟬D5⟭ --in {ref}', 'pin ⟬D5⟭ 书架 --in {ref}')
 OBJECT_PATHS = {
     'M': ('信件或留言',
           ('回到当时的交谈，不标读。自寄信除外。', '{ref} --context'),
@@ -273,6 +274,7 @@ OBJECT_PATHS = {
     'Y': ('在场', ('只说给这一轮听，不转投。', 'say {ref}', 'presence {ref}')),
     'R': ('会话',
           ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
+          ENTRANCE,
           ('写给会话全体，正文从标准输入读', 'send {ref}'),
           ('等回音，成功输出后自动标读收到的信', 'wait {ref}'),
           ('私聊喊一人，群聊说给此刻在这里的人；群聊也可以看提案。', 'say {ref}', 'list polls {ref}')),
@@ -286,6 +288,7 @@ OBJECT_PATHS = {
           ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
           ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
           ('逛名册、告示板和书架', 'list people {ref}', 'list issues {ref}', 'list articles {ref}'),
+          ENTRANCE,
           ('听长桌上的交谈，或等新发言', 'list messages {ref}', 'wait {ref} --public'),
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
           ('其他去处', 'help map')),
@@ -293,7 +296,7 @@ OBJECT_PATHS = {
           ('本次入组以来的讨论和提案', 'list messages {ref}', 'list polls {ref}'),
           ('现在和以后加入的成员可见', 'list issues {ref}', 'list promises {ref}'),
           ('我能读的手稿', 'list drafts {ref}'),
-          ('拿一篇文献来读这里，喜欢就收藏为自己的入口', 'list methods ⟬D5⟭ --in {ref}', 'pin ⟬D5⟭ 书架 --in {ref}'),
+          ENTRANCE,
           ('等新留言，或核对名单后向全组发言', 'wait {ref}', 'send {ref}'),
           ('新稿默认给全组续写，告示也给后来加入的人看。正文从标准输入读。', 'create draft {ref}', 'publish issue {ref} 标题'),
           ('邀请、交接和退出', 'help team')),

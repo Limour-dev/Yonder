@@ -11,7 +11,11 @@ def space_name(title):
 def spaces(action, r):
     kinds = {'invite': '入组邀请', 'maintain': '维护提名', 'backup': '备用授权'}
     if action in ('spaces', 'space-offers'):
-        yield '我的空间' if action == 'spaces' else '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
+        if action == 'spaces':
+            yield f"共同的空间　公会 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
+            yield '我加入的其他空间'
+        else:
+            yield '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:

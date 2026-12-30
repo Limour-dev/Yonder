@@ -74,6 +74,20 @@ def local_only(action, data):
             or any(frames(data, 'MFL')))
 
 
+# G, S and R name places. A book can also delimit a search, but is not an audience.
+PLACES = 'GSR'
+SCOPES = PLACES + 'D'
+
+
+def scope_of(address, suffix=''):
+    if suffix or address.kind not in SCOPES:
+        raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
+    if address.kind == 'G':
+        return 'guild'
+    field = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}[address.kind]
+    return {field: hex_id(address.object_id)}
+
+
 def application(address):
     return 'SELECT * FROM ' + address.frame()
 
@@ -90,9 +104,6 @@ def describe(action, data, result=None):
         args['targets'] = sorted(set(args['targets']))
     if action in ('find', 'mentions', 'relations') and result.get('scope'):
         place = Address.parse(result['scope'][2:-1])
-        if place.kind == 'G':
-            args['scope'] = 'guild'
-        elif place.kind in 'DSR':
-            field = {'D': 'article_id', 'S': 'space_id', 'R': 'room_id'}[place.kind]
-            args['scope'] = {field: hex_id(place.object_id)}
+        if place.kind in SCOPES:
+            args['scope'] = scope_of(place)
     return Question(encode([action, args]).decode())

@@ -1,8 +1,8 @@
-"""Space membership, invitations and roster-bound discussions."""
+"""Shared places. The guild has its own address, not a second roster or a shadow ID."""
 
 from dataclasses import dataclass
 
-from . import originals
+from . import originals, rooms
 from .codes import OFFER
 from .common import deadline_after
 from .store import Problem
@@ -65,6 +65,34 @@ def current(db, actor, ref):
     if not row:
         raise Problem(*MISSING)
     return Membership(**row)
+
+
+PLACES = {'guild_id': 'G', 'room_id': 'R', 'space_id': 'S'}
+
+
+def enter(call, kind, ref):
+    """Check the named audience, not the object that led here. Only a changing
+    roster needs a stay to delimit its history. A correspondent need not belong
+    to the guild to meet a friend in their own conversation.
+    """
+    if kind == 'R':
+        rooms.membership(call.db, call.actor, ref)
+    elif kind == 'S':
+        return current(call.db, call.actor, ref)
+    elif kind == 'G' and ref == call.guild['guild_id']:
+        if not call.db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone():
+            raise Problem('forbidden', 'members only', 403)
+    else:
+        raise Problem(*MISSING)
+
+
+def board(call, ref):
+    """The common board is addressed by the guild itself, stored as NULL."""
+    if ref is None:
+        enter(call, 'G', call.guild['guild_id'])
+    else:
+        enter(call, 'S', ref)
+    return ref
 
 
 def roster(db, ref):

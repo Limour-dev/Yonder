@@ -9,21 +9,15 @@ from .store import Problem
 def require(call, place):
     db, actor = call.db, call.actor
     field, ref = place
-    if field == 'room_id':
-        rooms.membership(db, actor, ref)
-        return
-    if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
-        raise Problem('forbidden', 'members only', 403)
-    if field == 'space_id':
-        return spaces.current(db, actor, ref)
-    elif field == 'draft_id':
+    if field in spaces.PLACES:
+        return spaces.enter(call, spaces.PLACES[field], ref)
+    spaces.enter(call, 'G', call.guild['guild_id'])
+    if field == 'draft_id':
         manuscripts.require(db, actor, ref)
     elif field == 'issue_id':
         notices.visible(call, ref)
     elif field == 'promise_id':
         promises.visible(call, ref)
-    elif field == 'guild_id' and call.guild['guild_id'] == ref:
-        return
     elif field == 'article_id' and db.execute('SELECT 1 FROM events WHERE id=? AND action=?',
                                              (ref, ACTION['publish-article'])).fetchone():
         return

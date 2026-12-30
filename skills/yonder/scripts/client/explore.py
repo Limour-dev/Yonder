@@ -117,7 +117,7 @@ def describe_question(reader, address, suffix, result):
     return result
 
 
-def nearby(reader, address, suffix):
+def nearby(reader, address, suffix, *, scope=None):
     if address.origin not in (None, reader.origin):
         raise brief.WrongOrigin
     focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
@@ -137,15 +137,19 @@ def nearby(reader, address, suffix):
     def backlinks():
         for target in focus.mentions():
             title = '提到这里的原件' if target == focus else '提到整件的原件'
-            offer(title, 'mentions', targets=[address.frame(target.suffix)])
-        if kind in 'DZ':
+            offer(title, 'mentions', targets=[address.frame(target.suffix)], **within)
+        if kind in 'DZ' and not within:
             guild = intern(Address(*reader.origin, 'G', reader.origin[1]))
             path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
         if focus.has_prose:
             follow('这里提到了什么', MENTIONED, '出处')
         if focus.participates:
-            offer('实际参与的关系', 'relations', focus=address.frame())
+            offer('实际参与的关系', 'relations', focus=address.frame(), **within)
 
+    within = dict(scope=scope) if scope else {}
+    if scope:
+        backlinks()
+        return result
     if pins.accepts(kind, suffix):
         paths.extend(pins.paths(reader.notes, kind, address.frame(suffix)))
         if kind not in 'KQZ':
@@ -178,16 +182,20 @@ def nearby(reader, address, suffix):
             path('谁也在读这篇文章', 'yonder presence ' + focus.whole)
         return result
 
-    if kind in 'GSRD':
+    if kind in question.SCOPES:
         paths.extend(pins.guides(reader.notes, address))
-    if kind == 'S':
-        here = dict(space_id=hex_id(key))
-        path('这里提到过什么', intern(reader.notes.keep(MENTIONED.search(scope=here))))
+    if kind in question.PLACES:
+        path('这里提到过什么', intern(reader.notes.keep(MENTIONED.search(scope=question.scope_of(address)))))
+        path('这里的交谈', f'yonder list messages {focus.whole}')
+        if kind in 'GS':
+            board = dict(space_id=hex_id(key)) if kind == 'S' else {}
+            offer('告示板', 'issues', **board)
+            offer('这里的承诺', 'promises', **board)
     if kind == 'G':
         path('我收藏的问法', f'yonder list pins {focus.whole}')
         for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
             path(relation.title, intern(relation.address(reader.origin)))
-        for title, action in [('名册', 'people'), ('书架', 'search'), ('告示板', 'issues'), ('格式条款', 'clauses'),
+        for title, action in [('名册', 'people'), ('书架', 'search'), ('格式条款', 'clauses'),
                               ('关系目录', 'relations'), ('空间邀请', 'space-offers'), ('未读修订', 'revision-updates')]:
             offer(title, action)
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)

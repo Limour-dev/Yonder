@@ -14,17 +14,11 @@ def describe(row):
     return row
 
 
-def audience(call, space):
-    if space is not None:
-        spaces.current(call.db, call.actor, space)
-    return space
-
-
 def visible(call, ref):
     row = call.db.execute(BOARD + 'WHERE issue_id=?', (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    audience(call, row['space_id'])
+    spaces.board(call, row['space_id'])
     return describe(dict(row))
 
 
@@ -32,7 +26,7 @@ def query(call):
     db, data = call.db, call.data
     before = data['before'] or (1 << 63) - 1
     if call.action == 'issues':
-        space = audience(call, data.get('space_id'))
+        space = spaces.board(call, data.get('space_id'))
         result = call.page(db, BOARD + '''WHERE i.space_id IS ? AND (i.closed_at IS NULL)=?
                           AND i.issue_id<? ORDER BY i.issue_id DESC LIMIT ?''',
                            (space, not data.get('closed'), before), cursor='issue_id')
@@ -49,7 +43,7 @@ def query(call):
 def mutate(call, event):
     db, actor, data, action = call.db, call.actor, call.data, call.action
     if action == 'post-issue':
-        space = audience(call, data.get('space_id'))
+        space = spaces.board(call, data.get('space_id'))
         db.execute('INSERT INTO issues VALUES (?,?,?,?,?,?,NULL)',
                    (event, actor, space, data['title'], event, originals.save(db, event, data['body'])))
         return event, dict(issue_id=event)

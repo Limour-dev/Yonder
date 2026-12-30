@@ -31,7 +31,7 @@ def now(form, pairs):
     if missing := filled.vacant:
         raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
     if cmd.consent and not confirmed:
-        raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
+        raise InvalidRequest('confirmation_required', f"{filled.effect()} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
     return _member_request(filled)
 
 

@@ -1,7 +1,7 @@
 """A collection is the work itself. Only a reader's explicit choice can supply an input."""
 import re
 
-from . import brief, cli_forms, cli_refs, crossings, pins, question, relation, text_refs
+from . import brief, cli_forms, crossings, pins, question, relation, text_refs
 from .cli_request import InvalidRequest
 from .reading import Original
 
@@ -96,7 +96,7 @@ def try_scope(reader, here, scope, entries):
                 continue
             if isinstance(command, cli_forms.CommandForm) and (role := command.place_role(here.kind)):
                 # Offer the ordinary preview. Only choosing it makes a local copy of a received form.
-                item.update(role=role, title=command.definition.title, effect=command.definition.effect)
+                item.update(role=role, title=command.definition.title, effect=command.effect(here.kind))
             else:
                 item['reason'] = 'wrong_scope'
 
@@ -114,7 +114,7 @@ def browse(visits, output, ref, using, resume=False, place=None):
         raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
     if place is not None:
         here = Original.resolve(place)
-        scope = cli_refs.search_scope(here.address, here.suffix)
+        scope = question.scope_of(here.address, here.suffix)
         reader = visits.at(here.address.origin).reader(local=True)
     if inputs:
         origins = {o.address.origin for o in inputs if o.address.origin}
@@ -140,7 +140,9 @@ def browse(visits, output, ref, using, resume=False, place=None):
     if result.get('nearby'):
         page['nearby'] = result['nearby']
     if place is not None:
-        page['scope'] = here.address.frame()
+        # The author's introduction is part of the entrance. Keep the selected prose
+        # intact and separate from the actions and scope supplied by the reader.
+        page.update(scope=here.address.frame(), body=result['body'])
         if work.address.kind == 'D':
             # The text itself can be the subject, even if it offers no methods.
             query = question.describe('mentions', dict(targets=[page['work']], scope=scope))

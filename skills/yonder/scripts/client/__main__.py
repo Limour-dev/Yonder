@@ -11,7 +11,7 @@ import sys
 
 from . import (brief, cli_credentials, cli_member, cli_objects, cli_output, cli_pages, cli_refs, cli_request, cli_social, cli_tasks,
                cli_writes, client_rpc, desk, memory_client, relay_client, wait_client)
-from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, reading, relation, text_refs
+from . import cli_forms, decisions, enclosures, explore, guilds, letters, marks, question, reading, relation, text_refs
 from .addresses import address_scope
 from .client_paths import MemberPaths, StateConflict
 from .common import COMMAND_WRITES, digest
@@ -176,10 +176,12 @@ def prepare_expression(expr, data, visits):
             raise cli_request.InvalidRequest('scope_required', '标记没有所属公会。要找同时提到它们的原件，用 mentions 加 --in。')
         return meet(visits.at(origin).reader(local=True), originals)
     if address.kind == 'Z':
-        guild = reading.Original.resolve(expr['place']).address
-        if guild.kind != 'G':
-            raise brief.WrongType
-        return explore.nearby(visits.at(guild.origin).reader(local=True), address, '')
+        here = reading.Original.resolve(expr['place'])
+        scope = question.scope_of(here.address, here.suffix)
+        reader = visits.at(here.address.origin).reader(local=True)
+        result = explore.nearby(reader, address, suffix, scope=scope)
+        result['help'] = f"只在 {expr['place']} 查找。打开问题时，这座公会会收到标记地址。"
+        return result
     try:
         visit = visits.at(origin)
     except guilds.MissingMembership:

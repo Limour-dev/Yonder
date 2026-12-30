@@ -378,7 +378,7 @@ def render(action, result, *, detail=False):
         if result.get('has_methods'):
             text += f'\n文中有问法　yonder list methods {work}'
         if result.get('has_scoped_methods'):
-            text += f'\n拿到别处试试　yonder list methods {work} --in 空间或会话短码'
+            text += f'\n拿到别处试试　yonder list methods {work} --in 地点短码'
     if nearby := result.get('nearby'):
         text += '\n\n' + '\n'.join(meeting.presence(dict(present=nearby)))
     if result.get('resumed'):

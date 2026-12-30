@@ -1,7 +1,7 @@
 """Personal paths are named openings in existing questions, not copies of them."""
 from itertools import combinations, product
 
-from . import cli_refs, question, relation, text_refs
+from . import question, relation, text_refs
 from .addresses import Address, AddressBook, WrongType
 from .cli_request import InvalidRequest
 from .connections import PARTICIPANTS
@@ -52,7 +52,7 @@ def manage(visits, data):
     column = text_refs.local(form.frame(suffix))
     if data.get('place') is not None:
         here, location = book.resolve(data['place'])
-        cli_refs.search_scope(here, location)
+        question.scope_of(here, location)
         if form.kind not in 'DFM':
             raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信作入口，也可以只选其中一段。')
         notes = visits.at(here.origin).reader(local=True).notes

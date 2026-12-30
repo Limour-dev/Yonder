@@ -20,13 +20,6 @@ def binding_source(book, ref):
     return ref, book.names(ref)
 
 
-def search_scope(obj, suffix=''):
-    if obj.kind not in 'GSRD' or suffix:
-        raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
-    fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
-    return 'guild' if obj.kind == 'G' else {fields[obj.kind]: hex_id(obj.object_id)}
-
-
 def relations(target, action, data):
     book = AddressBook()
 
@@ -50,7 +43,7 @@ def relations(target, action, data):
         return
     if place := data.pop('place', None):
         obj, suffix = book.resolve(place)
-        data['scope'] = search_scope(obj, suffix)
+        data['scope'] = question.scope_of(obj, suffix)
         target.origin = obj[:2]
     if action == 'ask':
         sql = data['sql']
@@ -112,7 +105,7 @@ def mentions(target, data):
     if scopes:
         scope, _ = targets.pop()
         target.origin = scope[:2]
-        data['scope'] = search_scope(scope)
+        data['scope'] = question.scope_of(scope)
     else:
         origins = {a.origin for a, _ in targets if a.origin}
         if not origins:

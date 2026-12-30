@@ -588,6 +588,36 @@ class Business(SkillCase):
         rows = read(shared(works, works), '--all')['items']
         self.assertTrue(any([p['value'] for p in row['bindings'][:2]] == [first, later] for row in rows))
 
+    def test_here_is_one_audience_even_when_it_is_the_guild(self):
+        def read(*args, mode=(), body=''):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        mark = read('mark')['mark']
+        guide = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, body='这里没有名字。'.encode()))[0]
+        space = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
+        self.view(space)
+        read('send', space, body=mark)
+        read('send', peer, body=mark)
+        room = re.search(r'⟬R\d+⟭', self.view('list', 'chats', guild))[0]
+        read('send', guild, '--public', body=mark)
+        read('pin', guide, '无名', '--in', guild)
+        self.assertIn(guild, self.view('list', 'spaces', guild))
+        seen = set()
+        for here in (guild, space, room):
+            with patch.object(client_rpc, 'send', side_effect=AssertionError('only offer paths')):
+                paths = {p['title']: p['ref'] for p in read(here, mode=('?',))['paths']}
+                self.assertEqual('我的入口 · 无名' in paths, here == guild)
+                lookup = read(mark, '--in', here, mode=('?',))['paths']
+                query = next(p['ref'] for p in lookup if p['title'] == '提到这里的原件')
+            self.assertIn(mark, self.view(paths['这里提到过什么']))
+            item, = read(query)['items']
+            seen.add(item['source'])
+            self.assertEqual(read(query)['scope'], here)
+        self.assertEqual(len(seen), 3)
+        self.view(mark, '--in', mark, '?', failed=True)
+
     def test_one_reading_guide_two_spaces(self):
         def read(*args, body='', mode=()):
             return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
@@ -606,6 +636,8 @@ class Business(SkillCase):
         with patch('skills.yonder.scripts.client.cli_questions.Reading.collect', side_effect=AssertionError('no answers')):
             page = read(*trial, north)
             self.assertEqual(page['scope'], north)
+            self.assertEqual(page['body'], body)
+            self.assertIn('│ 书架', self.view(*trial, north))
             item, = page['items']
             self.assertEqual(item['via'], k)
             self.assertEqual(item['source'], guide[:-1] + ':2⟭')
@@ -681,11 +713,20 @@ class Business(SkillCase):
 
         note = read(form('在空间留言'), '正文=燕子到了')['command_id']
         promise = form('签署承诺')
-        letter = read('send', peer, body=f'报告 {note}\n请勿代签 {promise}\n再看 {note}')['message']
+        post = read(form('张贴告示'), '标题=春天', '正文=燕子到了')['command_id']
+        letter = read('send', peer, body=f'报告 {note}\n请勿代签 {promise}\n再看 {note}\n公告 {post}')['message']
         self.home = self.root / 'B'
         here = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
         trial = ('list', 'methods', letter, '--in', here)
-        action, untouched = read(*trial)['items']
+        action, untouched, local_post = read(*trial)['items']
+        unavailable, _, public_post = read(*trial[:-1], guild)['items']
+        self.assertEqual(unavailable['reason'], 'wrong_scope')  # A private note cannot become public.
+        self.assertIn('全公会', public_post['effect'])
+        self.assertIn('仅该空间', local_post['effect'])
+        for place, choice in [(guild, public_post), (here, local_post)]:
+            plan = read(post, '地点=' + place, mode=('?',))
+            self.assertEqual(plan['effect'], choice['effect'])
+            self.assertIn(plan['effect'], self.view(plan['command_id'], '!', failed=True))
         self.assertEqual(untouched['reason'], 'wrong_scope')
         self.assertEqual(action['role'], '空间')
         self.assertNotIn('ref', action)

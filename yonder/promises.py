@@ -1,7 +1,7 @@
 """A signature survives removal from the board. Only the signer can report delivery."""
 import json
 
-from . import clauses, notices, originals, references
+from . import clauses, notices, originals, references, spaces
 from .codes import ACTION
 from .notices import CHANGED, MISSING
 from .outages import tick
@@ -30,7 +30,7 @@ def visible(call, ref, *, columns=STATUS):
     row = call.db.execute(f'SELECT {columns} {SIGNATURES} WHERE p.promise_id=?', (ref,)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    notices.audience(call, row['space_id'])
+    spaces.board(call, row['space_id'])
     return dict(row)
 
 
@@ -68,7 +68,7 @@ def board(call, subject):
     if subject:
         boards.add(visible(call, subject)['space_id'])
     if 'space_id' in data:
-        boards.add(notices.audience(call, data['space_id']))
+        boards.add(spaces.board(call, data['space_id']))
     if len(boards) > 1:
         raise Problem(*MISSING)
     return next(iter(boards), None)

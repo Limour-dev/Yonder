@@ -1,6 +1,6 @@
 """Walk from an address to visible originals, never from an event to an access grant."""
 
-from . import library, manuscripts, notices, originals, polls, references, rooms, spaces
+from . import library, manuscripts, originals, polls, references, rooms, spaces
 from .parameters import QUERY_PAGE_SIZE, page_size
 from .store import PUBLIC_ROOM, Problem
 
@@ -42,7 +42,7 @@ def native(call, address):
         row = call.db.execute(sql, (ref,)).fetchone()
         if not row:
             raise Problem(*spaces.MISSING)
-        if space := notices.audience(call, row[0]):
+        if space := spaces.board(call, row[0]):
             return 'S', space
     return 'G', guild
 
@@ -112,14 +112,15 @@ def sources(call, kind, ref):
         return Sources(call.db, ARTICLE, single=ref)
     if kind == 'F':
         return Sources(call.db, manuscripts.VISIBLE + DRAFT, single=ref, actor=call.actor)
+    if kind == 'R' and ref == PUBLIC_ROOM:
+        # The public conversation alone is a narrower search than the whole guild.
+        spaces.enter(call, 'G', call.guild['guild_id'])
+        return Sources(call.db, LETTER, room=ref)
+    space = spaces.enter(call, kind, ref)
     if kind == 'G':
         return Sources(call.db, GUILD, actor=call.actor, room=PUBLIC_ROOM, space=None)
     if kind == 'R':
-        if ref == PUBLIC_ROOM:
-            return Sources(call.db, LETTER, room=ref)
-        rooms.membership(call.db, call.actor, ref)
         return Sources(call.db, CONVERSATION, actor=call.actor, room=ref, space=None, now=call.now)
-    space = spaces.current(call.db, call.actor, ref)
     return Sources(call.db, DISCUSSION, actor=call.actor, room=None, space=ref,
                    membership=space.membership_id, now=call.now)
 

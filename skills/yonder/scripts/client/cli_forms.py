@@ -164,6 +164,17 @@ class CommandForm(Original):
             if role in self.vacant and kind in accepted and field in ('space_id', 'room_id', 'guild_id', 'destination'):
                 return role
 
+    def effect(self, here=None):
+        """A guide can suggest a destination, but cannot describe its audience for us."""
+        if self.operation == 'post-issue':
+            if target := self.fixed.get('地点'):
+                here = Address.parse(text_refs.FRAME.fullmatch(target)[1]).kind
+            if here == 'G':
+                return '全公会可见，包括后来加入的居民。'
+            if here == 'S':
+                return '仅该空间的成员可见，包括后来加入的人。'
+        return self.definition.effect
+
     def filled(self, fields):
         roles = self.definition.roles
         values = dict(self.fixed)
@@ -320,7 +331,7 @@ def preview(form):
                 value = statement(form.origin, form.fixed, local=True)
             value = text_refs.local(value, sql=field == 'sql')
         roles.append(dict(name=name, kind=kind, value=value))
-    return dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
+    return dict(command_id=intern(form.address), title=cmd.title, roles=roles, effect=form.effect(), consent=cmd.consent)
 
 
 def catalogue(reader, action, focus, selected):
