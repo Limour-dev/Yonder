@@ -70,20 +70,47 @@ def current(db, actor, ref):
 PLACES = {'guild_id': 'G', 'room_id': 'R', 'space_id': 'S'}
 
 
-def enter(call, kind, ref):
-    """Check the named audience, not the object that led here. Only a changing
-    roster needs a stay to delimit its history. A correspondent need not belong
-    to the guild to meet a friend in their own conversation.
+@dataclass(frozen=True, slots=True)
+class GuildMember:
+    member_id: int
+    guild_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class Correspondent:
+    member_id: int
+    room_id: int
+    kind: str
+
+
+@dataclass(frozen=True, slots=True)
+class Stay:
+    member_id: int
+    space_id: int
+    membership_id: int
+
+
+type Participation = GuildMember | Correspondent | Stay
+
+
+def enter(call, kind, ref) -> Participation:
+    """Identify this person's uninterrupted participation in the current snapshot.
+
+    Guild admission and fixed correspondence do not lapse. Only a stay can
+    start afresh. A change of duties or of neighbours does not end it.
+    This identity can be compared across snapshots, never used as a grant.
     """
+    db, actor = call.db, call.actor
     if kind == 'R':
-        rooms.membership(call.db, call.actor, ref)
-    elif kind == 'S':
-        return current(call.db, call.actor, ref)
-    elif kind == 'G' and ref == call.guild['guild_id']:
-        if not call.db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone():
+        room = rooms.membership(db, actor, ref)
+        return Correspondent(actor, ref, room['kind'])
+    if kind == 'S':
+        return Stay(actor, ref, current(db, actor, ref).membership_id)
+    if kind == 'G' and ref == call.guild['guild_id']:
+        if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
             raise Problem('forbidden', 'members only', 403)
-    else:
-        raise Problem(*MISSING)
+        return GuildMember(actor, ref)
+    raise Problem(*MISSING)
 
 
 def board(call, ref):

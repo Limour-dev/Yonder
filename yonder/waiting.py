@@ -6,7 +6,7 @@ from secrets import randbelow, token_hex
 from time import monotonic
 
 from .common import digest
-from .presence import Location
+from .presence import Encounter, Location, Visit
 from .store import Problem
 from .wait_sources import interests
 from .transaction import Source
@@ -56,11 +56,15 @@ class Route:
         self.places = {}
         self.hidden = False
 
-    def visit(self, place, now):
-        self.places[place] = now + PRESENCE_TTL
+    def visit(self, visit, now):
+        self.places[visit.location] = visit, now + PRESENCE_TTL
+
+    def at(self, location, now):
+        if (entry := self.places.get(location)) and entry[1] > now:
+            return entry[0]
 
     def expire(self, now):
-        for place, until in list(self.places.items()):
+        for place, (_, until) in list(self.places.items()):
             if until <= now:
                 del self.places[place]
 
@@ -101,7 +105,7 @@ class Waits:
         now = monotonic()
         if key and (route := self.routes(actor, now).get(key)):
             for room in rooms:
-                route.visit(Location('room_id', room), now)
+                route.visit(Visit.dm(actor, room), now)
 
     def turns(self):
         now = monotonic()
@@ -116,9 +120,13 @@ class Waits:
         for owner, route in self.turns():
             if route.hidden or peer and owner != peer or turn and route.address != turn:
                 continue
-            if place and place not in route.places:
-                continue
-            yield route.address, (owner, (place,) if place else tuple(route.places))
+            if place:
+                if place not in route.places:
+                    continue
+                visits = (route.places[place][0],)
+            else:
+                visits = tuple(visit for visit, _ in route.places.values())
+            yield route.address, (owner, visits)
 
     def notify(self, changed):
         scopes = {kind for kind, _ in changed}
@@ -147,7 +155,7 @@ class Waits:
             result = await authorize()
         actor = result['member_id']
         if action == 'presence':
-            place = result.pop('visit', None)
+            visit = result.pop('visit', None)
             if key := data.get('route'):
                 now = monotonic()
                 route = self.routes(actor, now).get(key)
@@ -156,13 +164,14 @@ class Waits:
                 if 'hidden' in data:
                     route.hidden = data['hidden']
                     return dict(result, hidden=route.hidden, outcome='ready')
-                route.visit(place, now)
+                route.visit(visit, now)
             # The database check can straddle a departure or one place's deadline.
             active = {r.address: r for _, r in self.turns() if not r.hidden}
+            now = monotonic()
             present = []
             for row in result.pop('present'):
                 if current := active.get(row['presence_id']):
-                    places = [p for p in row['places'] if Location.of(p) in current.places]
+                    places = [v.location.fields() for v in row['places'] if current.at(v.location, now) == v]
                     if places or 'presence_id' in data:
                         present.append(dict(row, places=places))
             return dict(result, present=present, outcome='ready')
@@ -184,22 +193,22 @@ class Waits:
         source = self.routes(actor, now).get(data.get('route'))
         if source and not source.hidden:
             speech['presence_id'] = source.address
-        if place := result.pop('place', None):
-            location = Location.of(place)
+        if visit := result.pop('visit', None):
             if source:
-                source.visit(location, now)
-            speech['place'] = place
+                source.visit(visit, now)
+            speech['place'] = visit.location.fields()
             # No recipient count or receipt: a hidden listener must remain invisible.
             for owner, route in self.turns():
-                if owner != actor and location in route.places and route.ready and self.quiet.get(owner, 0) <= now:
-                    route.poll.set_result((None, speech))
+                if owner != actor and route.ready and self.quiet.get(owner, 0) <= now:
+                    if listener := route.at(visit.location, now):
+                        route.poll.set_result((Encounter(visit, listener), speech))
             return dict(result, outcome='spoken')
         if not peer:
             return dict(result, outcome='faded')
         if room := result.get('room_id'):
             speech['room_id'] = room
             if source:
-                source.visit(Location('room_id', room), now)
+                source.visit(Visit.dm(actor, room), now)
         return result | await self.say(peer, speech, target)
 
     async def hear(self, reader, result, authorize, data):
@@ -230,20 +239,21 @@ class Waits:
             await asyncio.wait((future, disconnected), timeout=10, return_when=asyncio.FIRST_COMPLETED)
             if not future.done() or disconnected.done() or future.result() is None:
                 return dict(result, outcome='timeout')
-            ticket, speech = future.result()
-            checked = await authorize(speech)
+            delivery, speech = future.result()
+            checked = await authorize(delivery if isinstance(delivery, Encounter) else speech)
             now = monotonic()
             permitted = (turns.get(key) is route and checked['member_id'] == actor and
                          checked['permitted'] and not disconnected.done())
-            if ticket is None:
-                location = Location.of(speech['place'])
+            if isinstance(delivery, Encounter):
+                location = delivery.listener.location
                 if location.field == 'room_id' and any(
                         s.member == actor and s.mode == 'letters' and location.ref in s.rooms and s.deadline > now
                         for s in self.listeners.values()):
                     return dict(result, outcome='timeout')
-                if permitted and route.places.get(location, 0) > now and self.quiet.get(actor, 0) <= now:
+                if permitted and route.at(location, now) == delivery.listener and self.quiet.get(actor, 0) <= now:
                     return dict(result, outcome='offer', speech=speech)
                 return dict(result, outcome='timeout')
+            ticket = delivery
             if ticket not in self.offers:
                 return dict(result, outcome='timeout')
             _, target, ack = self.offers[ticket]

@@ -28,11 +28,12 @@ class Location:
 
     def require(self, call):
         if self.field not in spaces.PLACES:
-            return require_original(call, self.field, self.ref)
-        stay = spaces.enter(call, spaces.PLACES[self.field], self.ref)
-        if self.around is not None:
-            self.require_focus(call)
-        return stay
+            participant = require_original(call, self.field, self.ref)
+        else:
+            participant = spaces.enter(call, spaces.PLACES[self.field], self.ref)
+            if self.around is not None:
+                self.require_focus(call)
+        return Visit(self, participant)
 
     def require_focus(self, call):
         address = mentions.parse(self.around, source=True).address
@@ -54,12 +55,25 @@ class Location:
         else:
             raise Problem(*references.INVALID)
 
+
+@dataclass(frozen=True, slots=True)
+class Visit:
+    location: Location
+    participant: spaces.Participation
+
+    @classmethod
+    def dm(cls, actor, room):
+        # A direct call or a wait has already checked this fixed correspondence.
+        return cls(Location('room_id', room), spaces.Correspondent(actor, room, 'dm'))
+
+    def current(self, call):
+        return self == self.location.require(call)
+
     def visible(self, call, owner):
         try:
-            self.require(call)
             if owner != call.actor:
-                self.require(replace(call, actor=owner))
-            return True
+                self.location.require(call)
+            return self.current(replace(call, actor=owner))
         except Problem:
             return False
 
@@ -69,18 +83,17 @@ ORIGINALS = {'F': 'draft_id', 'I': 'issue_id', 'V': 'promise_id', 'D': 'article_
 
 def require_original(call, field, ref):
     db, actor = call.db, call.actor
-    spaces.enter(call, 'G', call.guild['guild_id'])
+    member = spaces.enter(call, 'G', call.guild['guild_id'])
     if field == 'draft_id':
         manuscripts.require(db, actor, ref)
     elif field == 'issue_id':
         notices.visible(call, ref)
     elif field == 'promise_id':
         promises.visible(call, ref)
-    elif field == 'article_id' and db.execute('SELECT 1 FROM events WHERE id=? AND action=?',
-                                             (ref, ACTION['publish-article'])).fetchone():
-        return
-    else:
+    elif field != 'article_id' or not db.execute('SELECT 1 FROM events WHERE id=? AND action=?',
+                                                (ref, ACTION['publish-article'])).fetchone():
         raise Problem('not_found', 'choose a visible place', 404)
+    return member
 
 
 def find(call, snapshot):
@@ -88,17 +101,33 @@ def find(call, snapshot):
     for turn, (owner, places) in snapshot.items():
         if not rooms.reachable(db, actor, owner) or correspondence.blocked(db, actor, owner):
             continue
-        locations = [p.fields() for p in places if p.visible(call, owner)]
+        locations = [visit for visit in places if visit.visible(call, owner)]
         if locations or 'presence_id' in call.data:
             yield dict(presence_id=turn, member_id=owner, name=names.display(db, owner, call.now), places=locations)
 
 
+@dataclass(frozen=True, slots=True)
+class Encounter:
+    speaker: Visit
+    listener: Visit
+
+    def permitted(self, call):
+        if self.speaker.location != self.listener.location:
+            return False
+        sender = self.speaker.participant.member_id
+        try:
+            return (not correspondence.blocked(call.db, call.actor, sender) and self.listener.current(call)
+                    and self.speaker.current(replace(call, actor=sender)))
+        except Problem:
+            return False
+
+
 def accepts(call, speech):
+    if isinstance(speech, Encounter):
+        return speech.permitted(call)
     sender = speech['sender']
     if correspondence.blocked(call.db, call.actor, sender):
         return False
-    if 'place' in speech:
-        return Location.of(speech['place']).visible(call, sender)
     if room := speech.get('room_id'):
         return (rooms.membership(call.db, call.actor, room)['kind'] == 'dm' and
                 rooms.dm_peer(call.db, room, call.actor) == sender)

@@ -116,13 +116,13 @@ def sources(call, kind, ref):
         # The public conversation alone is a narrower search than the whole guild.
         spaces.enter(call, 'G', call.guild['guild_id'])
         return Sources(call.db, LETTER, room=ref)
-    space = spaces.enter(call, kind, ref)
-    if kind == 'G':
-        return Sources(call.db, GUILD, actor=call.actor, room=PUBLIC_ROOM, space=None)
-    if kind == 'R':
-        return Sources(call.db, CONVERSATION, actor=call.actor, room=ref, space=None, now=call.now)
-    return Sources(call.db, DISCUSSION, actor=call.actor, room=None, space=ref,
-                   membership=space.membership_id, now=call.now)
+    participant = spaces.enter(call, kind, ref)
+    if isinstance(participant, spaces.GuildMember):
+        return Sources(call.db, GUILD, actor=participant.member_id, room=PUBLIC_ROOM, space=None)
+    if isinstance(participant, spaces.Correspondent):
+        return Sources(call.db, CONVERSATION, actor=participant.member_id, room=participant.room_id, space=None, now=call.now)
+    return Sources(call.db, DISCUSSION, actor=participant.member_id, room=None, space=participant.space_id,
+                   membership=participant.membership_id, now=call.now)
 
 
 class Sources:

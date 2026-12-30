@@ -96,25 +96,22 @@ def signal(call, live):
             result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
     elif call.action == 'presence':
         if 'place' in data:
-            visit = presence.Location.of(data['place'])
-            visit.require(call)
-            result['visit'] = visit
+            result['visit'] = presence.Location.of(data['place']).require(call)
         result['present'] = list(presence.find(call, live or {}))
     elif call.action == 'say':
         text = data['text']
         if not text.strip() or len(references.search_pattern(text)[0]) > 280:
             raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
         result['name'] = names.display(db, actor, call.now)
-        place = data.get('place', {})
-        room = data.get('room_id') or place.get('room_id')
-        if room and 'around' not in place:
-            # A bare DM addresses the peer. A focused visit never calls them away from elsewhere.
-            group = rooms.membership(db, actor, room)['kind'] == 'group'
-            place = dict(room_id=room) if group else {}
-        if place:
-            space = presence.Location.of(place).require(call)
-            result['place'] = place
-            room = place.get('room_id')
+        place = data.get('place')
+        if 'room_id' in data:
+            place = dict(room_id=data['room_id'])
+        visit = presence.Location.of(place).require(call) if place else None
+        participant = visit.participant if visit else None
+        room = participant.room_id if isinstance(participant, spaces.Correspondent) else None
+        # Only a bare DM calls the peer away from elsewhere.
+        if visit and not (room and participant.kind == 'dm' and visit.location.around is None):
+            result['visit'] = visit
         else:
             if room:
                 peer = rooms.dm_peer(db, room, actor)
@@ -132,7 +129,7 @@ def signal(call, live):
             result['peer'] = peer
             if room:
                 result['room_id'] = room
-        references.check(call, text, room, space=space if place else None)
+        references.check(call, text, room, space=participant if isinstance(participant, spaces.Stay) else None)
     return result
 
 
