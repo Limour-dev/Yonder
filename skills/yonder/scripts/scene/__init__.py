@@ -127,6 +127,11 @@ def lines(action, r):
         else:
             yield '公会身份　' + person(r)
             yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
+            if 'object_id' in r:
+                if 'space_id' in r:
+                    yield f"  已抵达 {r['space_id']}"
+                else:
+                    yield f"  未指定落脚处。查看可进入的地方：list passages {r['guild_id']}"
         yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
         if r.get('name_lease'):
             yield '\n昵称租约'
@@ -150,6 +155,14 @@ def lines(action, r):
     elif action == 'objects':
         for obj in r['items']:
             yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
+            if 'space_id' in obj:
+                yield f"  内部空间 {obj['space_id']}，能否进入另看 list passages {r['guild_id']}"
+            if 'grants_space_id' in obj:
+                yield f"  可授予 {obj['grants_space_id']} 的进入资格"
+            if 'unlocks_id' in obj:
+                yield f"  可解除 {obj['unlocks_id']} 的固定"
+            if 'key_id' in obj:
+                yield f"  {'已固定，钥匙' if obj['fixed'] else '未固定，附着的钥匙'} {obj['key_id']}"
         if not r['items']:
             yield '没有物品。'
     elif action == 'fund':
@@ -162,8 +175,28 @@ def lines(action, r):
             yield f"{item['event_id']}　{item['kind']} {item['amount_g']} G　{item['source']} → {item['destination']}"
         if not r['items']:
             yield '没有收支。'
-    elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object'):
+    elif action == 'passages':
+        for item in r['items']:
+            via = item.get('object_id') or '本人'
+            effect = '取得个人资格一次' if item['acquire'] else '进入'
+            yield f"{item['space_id']}　{inline(item['title'])}　凭{via}{effect}"
+        if not r['items']:
+            yield '还没有可以进入的地方。'
+    elif action == 'grant-entry':
+        yield f"已赋予 {r.get('member_id') or r['object_id']} 进入 {r['space_id']} 的资格。"
+    elif action == 'enter-space':
+        yield f"已进入 {r['space_id']}　版本 {r['version']}"
+        if r['acquired']:
+            yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
+    elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
+                    'open-interior', 'fix-object', 'unfix-object'):
         yield f"{'公印' if action == 'create-fund' else '唯一物'} {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"
+        if action == 'open-interior':
+            yield f"可进入 enter {r['space_id']}　可授予进入资格的物件 {r['authority_id']}"
+        elif action == 'fix-object':
+            yield f"已固定，钥匙 {r['key_id']} 在你身上。"
+        elif action == 'unfix-object':
+            yield f"已解除固定，钥匙 {r['key_id']} 附着于原物。"
         if 'amount_g' in r:
             yield f"划入公共基金 {r['amount_g']} G"
         if 'cost_g' in r:

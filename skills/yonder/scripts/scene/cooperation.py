@@ -19,7 +19,7 @@ def spaces(action, r):
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield f"{space_name(item['title'])}　维护人 {item['maintainer_id']}"
+            yield space_name(item['title']) + (f"　维护人 {item['maintainer_id']}" if item.get('maintainer_id') else '')
             if action == 'spaces':
                 yield f"  查看 read {item['space_id']}　加入于 {when(item['joined_at'])}"
             else:
@@ -29,7 +29,8 @@ def spaces(action, r):
                 if 'expires_at' in item:
                     yield f"  代邀入组截止 {when(item['expires_at'])}，撤销授权或更换维护人后失效。"
     elif action == 'space':
-        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
+        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}" + (
+            f"　维护人 {r['maintainer_id']}" if r.get('maintainer_id') else f"　物件 list objects {r['guild_id']} --space {r['space_id']}")
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
         yield f'  本次加入以来　讨论 list messages {ref}　提案 list polls {ref}'

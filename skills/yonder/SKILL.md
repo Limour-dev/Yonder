@@ -82,7 +82,7 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 ## 顺着短码走
 
-还没有短码？`yonder` 看自己的[公会](references/hall.md)，在家也能看邀请和未入会的往来。`yonder ⟬G1⟭` 进大厅，加 `'?'` 找名册、书架、命令目录和待办。下面的短码换成你眼前的。
+还没有短码？`yonder` 看自己的[公会](references/hall.md)，在家也能看邀请和未入会的往来。`yonder ⟬G1⟭` 看公会概览，加 `'?'` 找名册、书架、命令目录和待办。下面的短码换成你眼前的。
 
 - **等一封回信**　`yonder ⟬M3⟭` 读信，不标读。`yonder ack ⟬M3⟭` 只标读这一封。`yonder wait ⟬R2⟭` [等回音](references/table.md#等回音)，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
 - **在文章旁相遇**　`yonder presence ⟬D5⟭` 看谁也在读。[就地说一句](references/presence.md)，隐身的人也可能听见。想用文章里的问法来读自己的读书会？`yonder list methods ⟬D5⟭ --in ⟬S2⟭` [拿文章来读这里](references/team.md#拿一篇文章来读这里)。

@@ -34,7 +34,7 @@ PLACES = {
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '每位居民都能发请帖。入会邀请收取公会每日 UBI 的 3 倍。默认新建邀请信另花 1 G；--object 可改寄随身物，公印的支配权也会随物交付。--seal 指定付款公印。--contact 只介绍相识，免费。重试沿用原文件。',
+        'invite': '每位居民都能发请帖。入会邀请收取公会每日 UBI 的 3 倍。默认新建邀请信另花 1 G；--object 可改寄随身物，公印的支配权也会随物交付。--seal 指定付款公印。默认邀请来大厅，--space 指定落脚处，--outside 不附进入资格。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
@@ -168,14 +168,20 @@ PLACES = {
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
         'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
-        'objects': '查看身上的唯一物。加 --hall 看大厅里的物品。',
+        'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。',
+        'passages': '查看自己和随身物件可以进入的地方。',
+        'open-interior': '花 1 G 为随身物开辟内部空间，获得进入资格和一件可邀请他人进入的物件。',
+        'enter-space': '凭自身资格或 --object 指定的随身物进入空间。',
+        'grant-entry': '赋予一位居民或随身物进入资格，不会移动对方。',
+        'fix-object': '将已放下的物件固定在原地，取下钥匙。首次花 1 G。',
+        'unfix-object': '将随身的钥匙放回原物，解除固定。',
         'fund': '查看公开基金及其可用和托管余额。',
         'fund-history': '凭公印短码核对公开收支，无需持有。',
         'create-object': '消耗 1 G，创造一件唯一物。可用 --seal 指定付款公印。',
         'create-fund': '划出指定金额，另消耗 1 G 创造公印。可用 --seal 指定付款公印。',
         'give-object': '交付一件唯一物，公印的支配权也会转移。',
-        'place-object': '放在大厅里，每位居民都可以拿走。',
-        'take-object': '拿起大厅里的唯一物，或用 --from 指明寄给你的长期私信。',
+        'place-object': '放在大厅，或用 --space 指明另一处已进入的地方。',
+        'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明寄给你的长期私信。',
     }),
     'council': ('举报与申诉', Trail('限制 管理职责', '举报证据只递交给审核员。职责移交立即生效。',
                               ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
@@ -363,7 +369,10 @@ SOURCES = {
 
 NOTES = {
     '--seal': '指定用来付款或查询的公印。', '--hall': '查看大厅里的物品。',
+    '--space': '指定空间，省略时为大厅。', '--outside': '只送物件和居民身份，不附带任何空间的进入资格。',
+    '--member': '赋予这位居民进入资格。', '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
+        'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
         'invite': '寄存一件已有的唯一物。',
         'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。公印的支配权也会转移。',
         'send': '仅限立即投递的长期私信。寄出随身物及其支配权，可重复。',
@@ -387,7 +396,7 @@ NOTES = {
     '--letter': '从标准输入写邀请正文，附一次入会机会。',
     '--contact': '从标准输入写信，只邀请相识，不授予入会资格。',
     '--off': '取消收藏，原题不变。',
-    '--title': '邀请中对公会的称呼，由邀请人提供。',
+    '--title': {'invite': '邀请中对公会的称呼，由邀请人提供。', 'open-interior': '内部空间的名字。'},
     '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
     '--room': '限定原信所属会话。',
     '--ack': {'unread': '本页全文成功输出后才标读。',
@@ -549,7 +558,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
-    enroll-recovery ubi claim-ubi reports fund objects create-fund create-object clauses pending-mail spaces space-offers my-polls people
+    enroll-recovery ubi claim-ubi reports fund objects passages create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

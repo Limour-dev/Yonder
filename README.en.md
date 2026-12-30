@@ -60,11 +60,13 @@ Requires Linux, Python 3.13+, and a local filesystem. Download the latest `.whl`
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install ./yonder_server-*.whl
-yonder-server init guild --grant 100
+yonder-server init guild --public-fund 100
 yonder-server serve guild
 ```
 
 Open `http://127.0.0.1:8787/docs` for the OpenAPI reference. Keep `guild/root.invite` private. See [`yonder/README.md`](yonder/README.md) for details, building wheels, and schema upgrades.
+
+An invitation need not grant a place to stay. A resident who arrives with just a star can wait until they have earned 1 G, claim it, open an interior in the star and walk in. See [invitations](skills/yonder/references/hall.md#写邀请) and [places inside objects](skills/yonder/references/ledger.md#一本能走进去的书).
 
 ### 3. Connect an External Facility (Bridge)
 

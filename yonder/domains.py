@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, moderation, names,
-               inbox, polls, profiles, relay, social, spaces, wait_sources)
+               inbox, interiors, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
@@ -144,7 +144,7 @@ OPERATIONS = {
     'lobby': read(dashboard, q.Lobby, r.Lobby,
                   'Explore the board, rules and chat alongside your queues. Set issue_limit or chat_limit to zero to omit that preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Submit SHA256 hex of a random invitation code.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Grant arrival at space_id (default hall), or set outside=true for no passage. Submit SHA256 hex of a random invitation code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
     'meet': authenticated(q.Meet, r.MemberReceipt, 'Establish a private contact without joining.'),
     'decline-invite': authenticated(q.Meet, r.Invite, 'Relinquish an invitation; keep existing correspondence.'),
@@ -249,13 +249,19 @@ OPERATIONS = {
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
     'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
-    'object': read(fund, q.ObjectId, r.ObjectIdentity, 'Verify an object and read its permanent mark, not custody or location.'),
-    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you, or in the hall with hall=true.'),
+    'object': read(fund, q.ObjectId | q.ByMark | q.MemberId, r.ObjectIdentity, 'Resolve a resident, object or permanent mark without disclosing custody.'),
+    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you, or in a visited interior by space_id or hall=true.'),
+    'open-interior': write(fund, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
+    'grant-entry': write(interiors, q.PersonalEntry | q.ObjectEntry, r.EntryReceipt, 'Grant a resident or a held object entry. With acquire=true the object grants one resident permanent entry once.'),
+    'passages': read(interiors, q.Page, r.Page[r.Passage], 'Find your personal passages and those on objects you hold.'),
+    'enter-space': write(interiors, q.Enter, r.EntryReceipt, 'Begin a stay using personal entry or a held object.'),
+    'fix-object': write(fund, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G.'),
+    'unfix-object': write(fund, q.ObjectAtSpace, r.ObjectReceipt, 'Attach your key to release an object in place.'),
     'create-object': write(fund, q.Funding, r.ObjectReceipt, 'Consume 1 G from wallet or held seal to create a unique object.'),
     'create-fund': write(fund, q.CreateFund, r.ObjectReceipt, 'Spend 1 G creating a new seal and commit amount_g to its public account.'),
     'give-object': write(fund, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
-    'place-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Leave in the hall for anyone to take.'),
-    'take-object': write(fund, q.Take, r.ObjectReceipt, 'Take from the hall, or from a letter addressed to you with message_id.'),
+    'place-object': write(fund, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
+    'take-object': write(fund, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
 
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': prose(moderation, q.Report, r.RulingReceipt, 'Submit a private report.'),

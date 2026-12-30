@@ -1,6 +1,7 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
+from . import interiors
 from .codes import TRANSFER
-from .store import CONSUMED, CREATE_G, FORBIDDEN, INVITE_DAYS, Problem, balance, invite_fee, transfer
+from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, transfer, uid
 
 
 def mark(call, obj):
@@ -24,12 +25,58 @@ def payer(call):
     return seal
 
 
-def create(call, event, source):
+def create(call, event, source, *, obj=None):
     transfer(call.db, event, 'create', event, source, CONSUMED, CREATE_G)
-    call.db.execute('INSERT INTO objects(id,holder) VALUES (?,?)', (event, call.actor))
+    call.db.execute('INSERT INTO objects(id,holder) VALUES (?,?)', (obj or event, call.actor))
+
+
+def open_interior(call, event):
+    db, actor, data = call.db, call.actor, call.data
+    obj = data['object_id']
+    if not db.execute('SELECT 1 FROM objects WHERE id=? AND holder=?', (obj, actor)).fetchone():
+        raise Problem(*FORBIDDEN)
+    if db.execute('SELECT 1 FROM interiors WHERE object_id=?', (obj,)).fetchone():
+        raise Problem('already_open', 'this object already contains a space', 409)
+    authority = uid(db)
+    create(call, event, payer(call), obj=authority)
+    db.execute('INSERT INTO spaces(space_id,title,version) VALUES (?,?,1)', (event, data.get('title', '')))
+    db.execute('INSERT INTO interiors VALUES (?,?,?)', (event, obj, authority))
+    interiors.grant(db, event, actor)
+    return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
+
+
+def fastening(call, event):
+    db, actor, data = call.db, call.actor, call.data
+    obj, space = data['object_id'], data.get('space_id', HALL)
+    interiors.inside(db, actor, space)
+    row = db.execute('''SELECT key_id FROM objects LEFT JOIN fastenings ON id=object_id
+                        WHERE id=? AND space_id=?''', (obj, space)).fetchone()
+    if not row:
+        raise Problem(*FORBIDDEN)
+    key, = row
+    cost = 0
+    if call.action == 'unfix-object':
+        if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',
+                          (obj, key, actor)).rowcount:
+            raise Problem(*FORBIDDEN)
+        interiors.check_parent(db, key, space)
+    elif key is None:
+        create(call, event, payer(call))
+        key, cost = event, CREATE_G
+        db.execute('INSERT INTO fastenings VALUES (?,?)', (obj, key))
+    elif not db.execute('UPDATE objects SET holder=?,attached_to=NULL WHERE id=? AND attached_to=?',
+                        (actor, key, obj)).rowcount:
+        raise Problem(*FORBIDDEN)
+    return obj, data | dict(key_id=key, cost_g=cost)
 
 
 def deposit(call, event, invite):
+    if not call.data.get('outside'):
+        destination = call.data.get('space_id', HALL)
+        # A transferable one-use passage can be mailed by someone other than its issuer.
+        if not interiors.has_invitation(call.db, call.data.get('object_id'), destination):
+            interiors.authorize(call.db, call.actor, destination)
+        call.db.execute('INSERT INTO arrivals VALUES (?,?)', (invite, destination))
     source = payer(call)
     fee = invite_fee(call.guild['daily_g'])
     cost = fee
@@ -42,6 +89,7 @@ def deposit(call, event, invite):
         raise Problem(*FORBIDDEN)
     transfer(call.db, event, 'invite', event, source, CONSUMED, fee)
     result = dict(object_id=obj, cost_g=cost, invite_days=INVITE_DAYS)
+    result.update({k: call.data[k] for k in ('space_id', 'outside') if k in call.data})
     if source != call.actor:
         result['seal_id'] = source
     return result
@@ -56,7 +104,7 @@ def collect(db, invite, recipient):
 
 
 def mutate(call, event):
-    db, actor, action, data = call.db, call.actor, call.action, call.data
+    db, action, data = call.db, call.action, call.data
     if action in ('create-object', 'create-fund'):
         source = payer(call)
         create(call, event, source)
@@ -64,41 +112,47 @@ def mutate(call, event):
             db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (event,))
             transfer(db, event, 'allocate', event, source, event, data['amount_g'])
         return event, data | dict(object_id=event, cost_g=CREATE_G)
-    obj = data['object_id']
-    old, new = actor, None
-    if action == 'give-object':
-        new = data['member_id']
-        if new == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (new,)).fetchone():
-            raise Problem('invalid_recipient', 'choose another resident')
-    elif action == 'take-object':
-        old, new = None, actor
-    letter = data.get('message_id')
-    if letter is not None and not db.execute('''SELECT 1 FROM main.letters m JOIN rooms r ON r.id=m.room_id
-            WHERE m.message_id=? AND r.kind=1 AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
-            (letter, actor, actor)).fetchone():
-        raise Problem(*FORBIDDEN)
-    if not db.execute('''UPDATE objects SET holder=?,message_id=NULL
-                         WHERE id=? AND holder IS ? AND deposit IS NULL AND message_id IS ?''',
-                      (new, obj, old, letter)).rowcount:
-        raise Problem(*FORBIDDEN)
-    return obj, data
+    if action == 'open-interior':
+        return open_interior(call, event)
+    if action in ('fix-object', 'unfix-object'):
+        return fastening(call, event)
+    return interiors.move(call)
 
 
 def query(call):
     db, data = call.db, call.data
     if call.action == 'object':
-        obj = data['object_id']
-        if not db.execute('SELECT 1 FROM objects WHERE id=?', (obj,)).fetchone():
+        if 'mark' in data:
+            obj = int(data['mark'].split(':')[-1], 16)
+            if data['mark'] != mark(call, obj):
+                raise Problem('not_found', 'check mark origin', 404)
+        else:
+            obj = data.get('member_id', data.get('object_id'))
+        member = db.execute('SELECT 1 FROM members WHERE id=?', (obj,)).fetchone()
+        if not member and ('member_id' in data or not db.execute('SELECT 1 FROM objects WHERE id=?', (obj,)).fetchone()):
             raise Problem('not_found', 'check the object address', 404)
-        return dict(object_id=obj, mark=mark(call, obj))
+        result = dict(object_id=obj, mark=mark(call, obj))
+        if member:
+            result['member_id'] = obj
+        return result
     before, seal = data['before'], data.get('seal_id')
     if call.action == 'objects':
-        holder = None if data.get('hall') else call.actor
-        result = call.page(db, '''SELECT o.id seq,o.id object_id,a.kind IS 5 seal FROM objects o
-            LEFT JOIN accounts a USING(id) WHERE holder IS ? AND deposit IS NULL AND message_id IS NULL
-            AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (holder, before, before))
+        space = HALL if data.get('hall') else data.get('space_id')
+        if space:
+            interiors.inside(db, call.actor, space)
+        location = 'o.space_id' if space else 'o.holder'
+        result = call.page(db, f'''SELECT o.id seq,o.id object_id,a.kind IS 5 seal,i.space_id,
+            g.space_id grants_space_id,f.key_id,k.object_id unlocks_id,EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
+            FROM objects o LEFT JOIN accounts a ON a.id=o.id LEFT JOIN interiors i ON i.object_id=o.id
+            LEFT JOIN interiors g ON g.authority_id=o.id LEFT JOIN fastenings f ON f.object_id=o.id
+            LEFT JOIN fastenings k ON k.key_id=o.id
+            WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (space or call.actor, before, before))
         for item in result['items']:
             item['seal'] = bool(item['seal'])
+            item['fixed'] = bool(item['fixed'])
+            for field in ('space_id', 'grants_space_id', 'key_id', 'unlocks_id'):
+                if item[field] is None:
+                    del item[field]
             item['mark'] = mark(call, item['object_id'])
         return result
     if call.action == 'fund-history':

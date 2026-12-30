@@ -123,7 +123,7 @@ class TwoClients(SerialClientCase):
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--retry', 'yes', body=b'why')
         self.cli('C', 'leave-space', ref, '--version', '2', '--retry', 'out')
         self.assertEqual(self.cli('C', *accept), receipt)
-        self.assertFalse(self.cli('C', 'spaces')['items'])
+        self.assertNotIn(ref, [item['space_id'] for item in self.cli('C', 'spaces')['items']])
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
         self.cli('C', 'poll', poll, error='not_found')

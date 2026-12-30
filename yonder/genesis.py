@@ -51,14 +51,19 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY
         db.execute('INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?)',
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
                     store.INCOME_POLICY, store.CONTRACT_RULES, public_fund_g, *amounts, now))
+        db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,129,?,?,'{}')",
+                   (store.HALL, store.HALL, now))
+        db.execute("INSERT INTO spaces(space_id,title,version) VALUES (?,'大厅',1)", (store.HALL,))
+        db.execute('INSERT INTO interiors VALUES (?,NULL,NULL)', (store.HALL,))
         letter = uid(db)
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
         db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,?)', (letter, letter))
+        db.execute('INSERT INTO arrivals VALUES (?,?)', (letter, store.HALL))
         db.execute('INSERT INTO accounts VALUES (?,4,NULL)', (ISSUANCE,))
         db.execute('INSERT INTO accounts VALUES (?,6,NULL)', (CONSUMED,))
         if public_fund_g:
             db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (PUBLIC_FUND,))
-            db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,NULL)', (PUBLIC_FUND,))
+            db.execute('INSERT INTO objects(id,space_id) VALUES (?,?)', (PUBLIC_FUND, store.HALL))
             seed = uid(db)
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                           VALUES (?,0,?,?,?)''',

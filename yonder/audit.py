@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 import json
 
-from . import income, originals, store
+from . import audit_interiors, income, originals, store
 from .audit_promises import PromiseReplay
 from .audit_checks import AuditError, require
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
@@ -17,9 +17,10 @@ from .outages import validate
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
-ACTIONS = DECISIONS + PROMISES + ('seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite',
-                                 'introduce', 'meet', 'decline-invite', 'create-object', 'create-fund',
-                                 'give-object', 'take-object', 'place-object')
+ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
+    'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
+    'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object',
+)
 
 
 @dataclass
@@ -58,6 +59,7 @@ class Replay:
         root = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()
         require(root, 'founding letter')
         self.objects = {root[0]: (None, root[0])}
+        self.interiors = audit_interiors.Interiors(self, root[0])
         self.issuers = {root[0]: None}
         self.deposits = {root[0]: root[0]}
         self.contacts = {}
@@ -167,7 +169,7 @@ class Replay:
             require(obj == store.PUBLIC_FUND and self.seq == 0 and at == self.created_at and
                     data['amount_g'] == self.seed_due > 0, 'seed fund commitment')
             self.open(obj, 'public_fund')
-            self.objects[obj] = None, None
+            self.objects[obj] = None, ('space', store.HALL)
             self.move('seed_fund', obj, store.ISSUANCE, obj, data['amount_g'])
             self.seed_due = 0
         elif action == 'join':
@@ -180,6 +182,9 @@ class Replay:
             self.open(actor, 'wallet', actor)
             self.members.add(actor)
             self.entitlements[actor] = Entitlement(at, *self.income_policy)
+            self.interiors.join(actor, row[0], data, at)
+        elif action in audit_interiors.ACTIONS:
+            self.interiors.apply(action, actor, obj, data, at, fingerprint)
         elif action == 'claim-ubi':
             require(actor == obj, 'claim recipient')
             self.move('ubi', event, store.ISSUANCE, actor, data['amount_g'])
@@ -196,6 +201,7 @@ class Replay:
                 self.contacts[obj] = None, False
             if action == 'invite':
                 letter = data['object_id']
+                self.interiors.invite(actor, obj, data, request)
                 source = self.payer(actor, data)
                 if source != actor:
                     request['seal_id'] = source
@@ -264,6 +270,15 @@ class Replay:
                 request = dict(object_id=obj)
                 expected = None if action == 'take-object' else actor
                 deposit = None
+                if action in ('place-object', 'take-object') and 'message_id' not in data:
+                    ref = data.get('space_id', store.HALL)
+                    if 'space_id' in data:
+                        request['space_id'] = ref
+                    self.interiors.inside(actor, ref)
+                    if action == 'take-object':
+                        deposit = ('space', ref)
+                        key = self.interiors.keys.get(obj)
+                        require(not key or self.objects[key] == (None, ('attached', obj)), 'fixed object')
                 if action == 'take-object' and 'message_id' in data:
                     mid = request['message_id'] = data['message_id']
                     deposit = ('mail', mid)
@@ -275,19 +290,26 @@ class Replay:
                 if action == 'give-object':
                     recipient = request['member_id'] = data['member_id']
                     require(actor != recipient in self.members, 'recipient')
-                self.objects[obj] = recipient, None
+                self.objects[obj] = recipient, None if recipient else ('space', ref)
             require(fingerprint == store.request_digest(request), 'object request')
 
-    def mint(self, actor, source):
-        require(self.event not in self.objects, 'duplicate object')
-        self.objects[self.event] = actor, None
+    def mint(self, actor, source, obj=None):
+        obj = obj or self.event
+        require(obj not in self.objects, 'duplicate object')
+        self.objects[obj] = actor, None
         self.move('create', self.event, source, store.CONSUMED, store.CREATE_G)
 
     def check_escrows(self):
         self.owned, self.associated, self.reserved = Counter(), Counter(), Counter()
         require(self.members == {m for m, in self.db.execute('SELECT id FROM members')}, 'member wallets')
-        actual = {o: (h, ('mail', mid) if mid is not None else d)
-                  for o, h, d, mid in self.db.execute('SELECT id,holder,deposit,message_id FROM objects')}
+        self.interiors.check()
+        actual = {}
+        for row in self.db.execute('SELECT id,holder,deposit,message_id,space_id,attached_to FROM objects'):
+            location = row['deposit']
+            for column, kind in (('message_id', 'mail'), ('space_id', 'space'), ('attached_to', 'attached')):
+                if row[column] is not None:
+                    location = kind, row[column]
+            actual[row['id']] = row['holder'], location
         require(self.objects == actual, 'custody')
         require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invites')), 'invitations')
         contacts = self.db.execute('SELECT invitation,recipient,declined FROM letters_of_introduction')

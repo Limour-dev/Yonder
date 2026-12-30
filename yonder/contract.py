@@ -1071,6 +1071,14 @@ class Invitation(Empty):
     description_hash: NotRequired[Digest]
     seal_id: NotRequired[Identifier]
     object_id: NotRequired[Identifier]
+    space_id: NotRequired[Identifier]
+    outside: NotRequired[Flag]
+
+    @model_validator(mode='after')
+    def destination(self):
+        if 'outside' in self and 'space_id' in self:
+            raise ValueError('choose one arrival')
+        return self
 
 
 class Introduction(Empty):
@@ -1191,8 +1199,38 @@ class ObjectId(Empty):
     object_id: Identifier
 
 
-class Take(ObjectId):
-    message_id: NotRequired[Identifier]
+class ByMark(Empty):
+    mark: Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
+
+
+class ObjectAtSpace(ObjectId):
+    space_id: NotRequired[Identifier]
+
+
+class Fix(ObjectAtSpace, Funding):
+    pass
+
+
+class TakeLetter(ObjectId):
+    message_id: Identifier
+
+
+class Interior(ObjectId, Funding):
+    title: NotRequired[Text]
+
+
+class Enter(Empty):
+    space_id: Identifier
+    object_id: NotRequired[Identifier]
+
+
+class PersonalEntry(MemberId):
+    space_id: Identifier
+
+
+class ObjectEntry(ObjectId):
+    space_id: Identifier
+    acquire: NotRequired[Flag]
 
 
 class Give(ObjectId, MemberId):
@@ -1209,11 +1247,13 @@ class FundHistory(AccountPage):
 
 class Objects(AccountPage, total=False):
     hall: Flag
+    space_id: Identifier
 
-
-
-
-
+    @model_validator(mode='after')
+    def location(self):
+        if 'hall' in self and 'space_id' in self:
+            raise ValueError('choose one location')
+        return self
 
 
 @cache

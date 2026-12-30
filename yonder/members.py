@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from . import fund, names
+from . import fund, interiors, names
 from .store import FORBIDDEN, Problem, uid
 from .transaction import Source
 
@@ -31,10 +31,10 @@ def mutate_authenticated(call, event):
         db.execute('UPDATE identities SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
         return actor, data
     if action == 'join':
-        obj = admit(call)
+        admission = admit(call, event)
         identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
                     else {'name': actor, 'name_lease': None})
-        return actor, {'member_id': actor, 'object_id': obj} | identity
+        return actor, admission | identity
     if action in ('meet', 'decline-invite'):
         row = find_invitation(db, actor, data)
         if action == 'decline-invite':
@@ -93,7 +93,7 @@ def register(db, key_hash):
     return actor, credential
 
 
-def admit(call):
+def admit(call, event):
     db, actor = call.db, call.actor
     if db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
         raise Problem('already_joined', 'use me or a separate client profile', 409)
@@ -102,7 +102,9 @@ def admit(call):
         raise Problem(*FORBIDDEN)
     db.execute('UPDATE identities SET invite_id=?,joined_at=? WHERE id=?', (row['invite_id'], call.now, actor))
     db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
-    return fund.collect(db, row['invite_id'], actor)
+    obj = fund.collect(db, row['invite_id'], actor)
+    return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
+
 
 def change_key(db, actor, credential, action, data, now):
     recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",

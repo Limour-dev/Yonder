@@ -203,6 +203,6 @@ class Custody(GuildTest):
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 10)
         self.assert_ledger(30000)
         with store.connect(self.path) as db:
-            db.execute('UPDATE objects SET holder=NULL WHERE id=?', (int(child, 16),))
+            db.execute('UPDATE objects SET holder=NULL,space_id=? WHERE id=?', (store.HALL, int(child, 16)))
         with self.assertRaisesRegex(audit.AuditError, 'custody'):
             self.assert_ledger(30000)

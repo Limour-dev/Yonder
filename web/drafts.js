@@ -155,7 +155,6 @@ async function edit({parent, citation} = {}) {
   spaces.replaceChildren(new Option(options.length ? '请选择存放空间' : '请先新建写作空间', ''), ...options);
   const preferred = [previous, parent?.space_id].find(id => options.some(o => o.value === id));
   if (preferred) spaces.value = preferred;
-  else if (options.length === 1) spaces.value = options[0].value;
   if (parent) {
     form.dataset.parent = parent.draft_id;
     const unlink = text('button', '不再续自这一版', 'quiet');

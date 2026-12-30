@@ -26,7 +26,7 @@ CREATE TABLE id_sequence (
     singleton INTEGER PRIMARY KEY CHECK (singleton=1),
     last_id INTEGER NOT NULL CHECK (last_id>=3)
 ) STRICT;
-INSERT INTO id_sequence VALUES (1,4); -- 4 records irreversible consumption
+INSERT INTO id_sequence VALUES (1,5); -- 4 records irreversible consumption; 5 is the first space
 CREATE TABLE invites (
     id INTEGER PRIMARY KEY,
     digest BLOB NOT NULL UNIQUE CHECK (length(digest)=32),
@@ -74,13 +74,13 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 128 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 134 AND action NOT IN (29,50,57)), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action<=6 OR action=100) = (actor IS NULL)),
+    CHECK ((action<=6 OR action IN (100,129)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -114,15 +114,45 @@ CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
 
 
 -- A seal is the unique object with the same ID as a public account.
--- With no holder, invitation or permanent letter, the object is in the hall.
+-- Only an immediate location is stored. Moving a vessel never rewrites its contents.
 CREATE TABLE objects (
     id INTEGER PRIMARY KEY,
     holder INTEGER REFERENCES identities(id),
     deposit INTEGER UNIQUE REFERENCES invites(id),
-    message_id INTEGER REFERENCES messages(message_id) CHECK (message_id IS NULL OR (holder IS NULL AND deposit IS NULL)),
-    CHECK (holder IS NULL OR deposit IS NULL)
+    message_id INTEGER REFERENCES messages(message_id),
+    space_id INTEGER REFERENCES interiors(space_id),
+    attached_to INTEGER UNIQUE REFERENCES objects(id) CHECK (attached_to<>id),
+    CHECK ((holder IS NOT NULL)+(deposit IS NOT NULL)+(message_id IS NOT NULL)+
+           (space_id IS NOT NULL)+(attached_to IS NOT NULL)=1)
 ) STRICT;
 CREATE INDEX possessions ON objects(holder,id);
+CREATE INDEX contents ON objects(space_id,id);
+CREATE TABLE fastenings (
+    object_id INTEGER PRIMARY KEY REFERENCES objects(id),
+    key_id INTEGER NOT NULL UNIQUE REFERENCES objects(id) CHECK(key_id<>object_id)
+) STRICT;
+CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN objects k ON k.id=f.key_id
+    WHERE k.attached_to IS NOT f.object_id;
+
+-- The first space has no enclosing object. A grant belongs to a bearer, never its maker.
+CREATE TABLE interiors (
+    space_id INTEGER PRIMARY KEY REFERENCES spaces(space_id),
+    object_id INTEGER UNIQUE REFERENCES objects(id),
+    authority_id INTEGER UNIQUE REFERENCES objects(id),
+    CHECK ((space_id=5)=(object_id IS NULL)),
+    CHECK ((space_id=5)=(authority_id IS NULL))
+) STRICT;
+CREATE TABLE passages (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    space_id INTEGER NOT NULL REFERENCES interiors(space_id),
+    bearer INTEGER NOT NULL, -- member or movable object in the common ID namespace
+    acquire INTEGER NOT NULL CHECK (acquire IN (0,1)),
+    UNIQUE(bearer,space_id)
+) STRICT;
+CREATE TABLE arrivals (
+    invitation INTEGER PRIMARY KEY REFERENCES invites(id),
+    space_id INTEGER NOT NULL REFERENCES interiors(space_id)
+) STRICT;
 
 
 -- Only actively shared articles. A citation keeps the publication ID, not a copy.

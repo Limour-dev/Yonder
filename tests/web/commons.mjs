@@ -31,6 +31,27 @@ test('A resident can claim income and put a new seal in the hall', async t => {
   if (!cli(['objects', '--hall'], '', 'A').items[0].seal) throw Error('no seal in hall');
 });
 
+test('A resident outside the hall can enter the star and fix an object there', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '31'], '', 'A');
+  cli(['invite', '--outside', `${guild}/star`], '', 'A');
+  cli(['join', 'B', `${guild}/star`], '', 'B');
+  cli(['claim-ubi', '--amount', '3'], '', 'B');
+  await login('B');
+  await click('#income');
+  await check(`q('objectSpace').disabled && !q('possessions').textContent.includes('放下')`);
+  await evaluate(`window.prompt = () => '原野'`);
+  await click('#possessions p button:last-child');
+  await click('#benefits details summary');
+  await click('#passages button');
+  await check(`q('objectSpace').selectedOptions[0].text.includes('原野')`);
+  await click('#mint');
+  await click('#possessions p button');
+  await click('#possessions div:last-child p button:last-child');
+  await check(`q('possessions').textContent.includes('已固定') && q('available').textContent === '0 G'`);
+});
+
 test('A resident can discover and close a notice without a contract', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

@@ -1,0 +1,149 @@
+"""A star outside, an inhabited ship and a key that can change hands."""
+from .guild import GuildTest
+from yonder import audit, store
+from yonder.common import digest
+from yonder.secret_files import invite_code
+
+
+class Interiors(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.fund = dict(seal_id=self.seed)
+        self.bob = self.read(self.b, 'me')['member_id']
+
+    def mint(self, key):
+        return self.call(self.a, 'create-object', self.fund, key)['object_id']
+
+    def open(self, obj):
+        return self.call(self.a, 'open-interior', dict(object_id=obj, title='湖上', **self.fund), obj)
+
+    def join(self, **destination):
+        code = invite_code()
+        self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
+        return self.call(self.c, 'join', dict(invite=code))
+
+    def test_star_outside(self):
+        star = self.mint('star')
+        receipt = self.join(object_id=star, outside=True)
+        self.assertNotIn('space_id', receipt)
+        self.assertEqual(self.read(self.c, 'object', mark=receipt['mark'])['object_id'], star)
+        self.assertFalse(self.read(self.c, 'passages')['items'])
+        self.assertFalse(self.read(self.c, 'spaces')['items'])
+        with self.assertRaises(store.Problem):
+            self.read(self.c, 'objects', hall=True)
+        self.reject('forbidden', self.c, 'place-object', dict(object_id=star))
+        self.reject('insufficient_funds', self.c, 'open-interior', dict(object_id=star))
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.call(self.c, 'claim-ubi', dict(amount_g=1))
+        opened = self.call(self.c, 'open-interior', dict(object_id=star))
+        ref = dict(space_id=opened['space_id'])
+        self.call(self.c, 'enter-space', ref)
+        self.assertEqual(self.read(self.c, 'space', **ref)['member_ids'], [receipt['member_id']])
+        self.reject('forbidden', self.a, 'enter-space', ref)
+        self.reject('containment_cycle', self.c, 'place-object', dict(object_id=star, **ref))
+        self.assert_ledger(1001)
+
+    def test_ship(self):
+        ship, table = self.mint('ship'), self.mint('table')
+        opened = self.open(ship)
+        ref = dict(space_id=opened['space_id'])
+        version = self.call(self.a, 'enter-space', ref)['version']
+        self.call(self.a, 'send-space', dict(version=version, body='昨日', **ref))
+        item = dict(object_id=table, **ref)
+        self.call(self.a, 'place-object', item)
+        fixed = self.call(self.a, 'fix-object', item | self.fund)
+        self.assertEqual(fixed['cost_g'], 1)
+        sent = self.call(self.a, 'send', dict(member_id=self.bob, body='船', object_ids=[ship]))
+        self.call(self.b, 'take-object', dict(object_id=ship, message_id=sent['message_id']))
+        self.reject('forbidden', self.b, 'enter-space', ref)
+        self.reject('forbidden', self.b, 'take-object', item, 'table')
+        self.call(self.a, 'grant-entry', dict(member_id=self.bob, **ref))
+        self.call(self.b, 'enter-space', ref)
+        self.assertFalse(self.read(self.b, 'space-messages', **ref)['items'])
+        self.assertTrue(self.read(self.b, 'objects', **ref)['items'][0]['fixed'])
+        self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=fixed['key_id']))
+        self.reject('forbidden', self.a, 'unfix-object', item)
+        self.reject('forbidden', self.b, 'take-object', item, 'fixed')
+        self.call(self.b, 'unfix-object', item)
+        self.call(self.b, 'take-object', item, 'released')
+        self.call(self.b, 'place-object', dict(object_id=table))
+        again = self.call(self.b, 'fix-object', dict(object_id=table))
+        self.assertEqual((again['key_id'], again['cost_g']), (fixed['key_id'], 0))
+        self.assert_ledger(1000)
+
+    def test_entry_is_not_authority(self):
+        opened = self.open(self.mint('book'))
+        ref = dict(space_id=opened['space_id'])
+        guest = self.join(**ref)
+        self.assertEqual([r['space_id'] for r in self.read(self.c, 'spaces')['items']], [ref['space_id']])
+        target = dict(member_id=self.bob, **ref)
+        self.reject('forbidden', self.c, 'grant-entry', target)
+        self.call(self.a, 'give-object', dict(member_id=guest['member_id'], object_id=opened['authority_id']))
+        self.reject('forbidden', self.a, 'grant-entry', target)
+        self.call(self.c, 'grant-entry', target)
+        self.call(self.b, 'enter-space', ref)
+        self.assert_ledger(1000)
+        with store.connect(self.path) as db:
+            db.execute('DELETE FROM passages WHERE bearer=?', (int(self.bob, 16),))
+        with self.assertRaisesRegex(audit.AuditError, 'passages'):
+            self.assert_ledger(1000)
+
+    def test_acquisition_is_not_a_reusable_ticket(self):
+        ref = dict(space_id=self.open(self.mint('book'))['space_id'])
+        card = dict(object_id=self.mint('card'))
+        self.call(self.a, 'grant-entry', dict(acquire=True, **ref, **card))
+        self.call(self.a, 'give-object', dict(member_id=self.bob, **card))
+        entered = self.call(self.b, 'enter-space', ref | card)
+        self.assertTrue(entered['acquired'])
+        self.call(self.b, 'leave-space', dict(version=entered['version'], **ref))
+        self.assertEqual(entered, self.call(self.b, 'enter-space', ref | card))
+        self.reject('forbidden', self.b, 'enter-space', ref | card, 'again')
+        self.call(self.b, 'enter-space', ref, 'personal')
+        self.assert_ledger(1000)
+
+    def test_reusable_ticket_follows_the_holder_not_the_maker(self):
+        ref = dict(space_id=self.open(self.mint('book'))['space_id'])
+        card = dict(object_id=self.mint('ticket'))
+        self.call(self.a, 'grant-entry', ref | card)
+        self.call(self.a, 'give-object', dict(member_id=self.bob, **card))
+        visit = self.call(self.b, 'enter-space', ref | card)
+        self.assertFalse(visit['acquired'])
+        guest = self.join(outside=True)
+        self.call(self.b, 'give-object', dict(member_id=guest['member_id'], **card))
+        self.call(self.b, 'leave-space', dict(version=visit['version'], **ref))
+        self.reject('forbidden', self.b, 'enter-space', ref | card, 'again')
+        self.call(self.c, 'enter-space', ref | card)
+        self.assert_ledger(1000)
+
+    def test_a_passage_can_go_to_the_door_via_a_messenger(self):
+        ref = dict(space_id=self.open(self.mint('book'))['space_id'])
+        card = dict(object_id=self.mint('card'))
+        self.call(self.a, 'grant-entry', dict(acquire=True, **ref, **card))
+        for obj in (card['object_id'], self.seed):
+            self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=obj), obj)
+        code = invite_code()
+        letter = dict(invite_hash=digest(code), **ref, **self.fund)
+        self.reject('forbidden', self.b, 'invite', letter)
+        self.call(self.b, 'invite', letter | card)
+        receipt = self.call(self.c, 'join', dict(invite=code))
+        self.assertEqual(receipt['space_id'], ref['space_id'])
+        self.assertEqual(receipt['object_id'], card['object_id'])
+        personal, = self.read(self.c, 'passages')['items']
+        self.assertFalse(personal.get('object_id'))
+        self.assert_ledger(1000)
+
+    def test_a_resident_has_a_mark_but_is_not_cargo(self):
+        person = self.read(self.a, 'object', member_id=self.bob)
+        self.assertEqual(self.read(self.b, 'object', mark=person['mark']), person)
+        self.call(self.a, 'send', dict(member_id=self.bob, body='你好 \0{' + person['mark'] + '}'))
+        self.reject('forbidden', self.a, 'take-object', dict(object_id=person['object_id']))
+        self.reject('forbidden', self.b, 'place-object', dict(object_id=person['object_id']))
+
+    def test_nesting_cannot_close_a_cycle(self):
+        a, b = self.mint('a'), self.mint('b')
+        left, right = [dict(space_id=self.open(obj)['space_id']) for obj in (a, b)]
+        self.call(self.a, 'enter-space', left, 'left')
+        self.call(self.a, 'enter-space', right, 'right')
+        self.call(self.a, 'place-object', dict(object_id=b, **left))
+        self.reject('containment_cycle', self.a, 'place-object', dict(object_id=a, **right), 'cycle')
+        self.assert_ledger(1000)

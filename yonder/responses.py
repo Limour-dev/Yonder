@@ -139,11 +139,11 @@ class Marked(Projection):
 
 
 class ObjectIdentity(Read, Marked):
-    pass
+    member_id: NotRequired[ID]
 
 
 class Join(MemberReceipt, Name, Marked):
-    pass
+    space_id: NotRequired[ID]
 
 
 class NameReceipt(Receipt, Name):
@@ -170,6 +170,8 @@ class Invite(Receipt):
     seal_id: NotRequired[ID]
     cost_g: NotRequired[int]
     invite_days: NotRequired[int]
+    outside: NotRequired[bool]
+    space_id: NotRequired[ID]
     state: NotRequired[Literal['revoked']]
 
 
@@ -709,7 +711,7 @@ class Offer(Projection, total=False):
 class Space(Projection):
     space_id: ID
     title: str
-    maintainer_id: ID
+    maintainer_id: ID | None
 
 
 class Membership(Space):
@@ -1046,9 +1048,35 @@ class History(PageInfo):
 class Possession(Marked):
     seq: int
     seal: bool
+    fixed: bool
+    space_id: NotRequired[ID]
+    grants_space_id: NotRequired[ID]
+    key_id: NotRequired[ID]
+    unlocks_id: NotRequired[ID]
+
+
+class Passage(Projection):
+    seq: int
+    space_id: ID
+    title: str
+    object_id: ID | None
+    acquire: bool
+
+
+class EntryReceipt(Receipt):
+    space_id: ID
+    member_id: NotRequired[ID]
+    object_id: NotRequired[ID]
+    version: NotRequired[int]
+    acquire: NotRequired[bool]
+    acquired: NotRequired[bool]
 
 
 class ObjectReceipt(Receipt, Marked):
+    space_id: NotRequired[ID]
+    key_id: NotRequired[ID]
+    authority_id: NotRequired[ID]
+    title: NotRequired[str]
     message_id: NotRequired[ID]
     member_id: NotRequired[ID]
     seal_id: NotRequired[ID]

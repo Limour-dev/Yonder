@@ -4,7 +4,7 @@ Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The whee
 
 ## Guild compatibility
 
-Schema 127 is for new guilds. Never change an old database's version number or reinitialize its directory. Keep the matching server for existing guilds; this checkout does not convert their mandates, reserves or admission rights.
+Schema 129 is for new guilds. Never change an old database's version number or reinitialize its directory. Keep the matching server for existing guilds; this checkout does not convert their mandates, reserves or admission rights.
 
 ## Install and start a guild
 
@@ -18,7 +18,7 @@ yonder-server init guild --public-fund 100
 yonder-server serve guild
 ```
 
-Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. This example places a 100 G fund seal in the hall. **Any resident can take it**. Omit `--public-fund` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
+Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. This example places a 100 G fund seal in the hall. **Anyone in the hall can take it until fixed or moved**. Omit `--public-fund` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
 
 ## Build the wheel
 

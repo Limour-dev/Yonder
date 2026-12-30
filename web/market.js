@@ -1,5 +1,5 @@
 import {$, text, money} from './ui.js';
-import {api, full, socialButton, hold, member, run, write} from './runtime.js';
+import {api, full, socialButton, hold, run, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 
 // Never request the moderation queue, even if this member is a reviewer.
@@ -56,7 +56,7 @@ function restrictionCard(node, row) {
 }
 
 
-async function loadIncome() {
+async function loadIncome(preferred) {
   hold('benefits');
   const info = await api('ubi', {with_account: true});
   view('benefits');
@@ -67,7 +67,7 @@ async function loadIncome() {
   $('incomeAmount').max = pending_g;
   $('incomeAmount').value = pending_g || '';
   $('collect').disabled = $('incomeAmount').disabled = !pending_g;
-  await loadObjects();
+  await loadObjects(preferred);
   const funds = $('publicFunds');
   funds.replaceChildren();
   await appendPage(funds, 'fund', {}, ({seal_id, available_g, escrow_g}) => {
@@ -99,8 +99,9 @@ $('claimIncome').onsubmit = event => {
 
 function objectWrite(action, data, message) {
   if (confirm(message)) run(() => write(action, data, async receipt => {
-    await loadIncome();
-    return `唯一物 ${receipt.object_id} · 收据 ${receipt.event_id}`;
+    await loadIncome(action === 'enter-space' ? data.space_id : undefined);
+    const label = receipt.object_id ? `唯一物 ${receipt.object_id}` : `空间 ${receipt.space_id}`;
+    return `${label} · 收据 ${receipt.event_id}`;
   }));
 }
 
@@ -124,27 +125,83 @@ async function appendPage(group, action, data, render) {
   }
 }
 
-async function loadObjects() {
-  const box = $('possessions');
+async function loadObjects(preferred) {
+  const select = $('objectSpace'), passages = $('passages');
+  const previous = preferred || select.value;
+  select.replaceChildren();
+  passages.replaceChildren();
+  let before;
+  do {
+    const page = await api('spaces', {before});
+    for (const place of page.items) {
+      if (place.maintainer_id == null) select.add(new Option(`${place.title || '无名空间'} · ${place.space_id}`, place.space_id));
+    }
+    before = page.next_before;
+  } while (before);
+  const inside = new Set(Array.from(select.options, option => option.value));
+  if (inside.has(previous)) select.value = previous;
+  select.disabled = !inside.size;
+  if (!inside.size) select.add(new Option('尚未进入任何地方', ''));
+  select.onchange = () => run(showObjects);
+  await appendPage(passages, 'passages', {}, ({space_id, title, object_id, acquire}) => {
+    const via = object_id ? `凭物 ${object_id}` : '本人';
+    const label = `${title || '无名空间'} · ${space_id}`;
+    const line = text('p', `${label} · ${via}${acquire ? '（使用后取得个人资格）' : ''}`);
+    if (!inside.has(space_id)) {
+      const enter = text('button', '进入');
+      enter.onclick = () => objectWrite('enter-space', {space_id, object_id: object_id || undefined},
+        `进入 ${label}？在场者可看到你的成员编号。${acquire ? '这次邀请会被使用。' : ''}`);
+      line.append(enter);
+    }
+    return line;
+  });
+  if (!passages.childElementCount) passages.append(text('p', '还没有进入资格。可以给随身物开辟空间。'));
+  await showObjects();
+}
+
+async function showObjects() {
+  const box = $('possessions'), select = $('objectSpace');
+  const space_id = select.value, place = select.selectedOptions[0].text;
   box.replaceChildren();
-  for (const hall of [false, true]) {
-    const group = document.createElement('div');
-    group.textContent = hall ? '大厅里' : '身上';
+  for (const held of space_id ? [true, false] : [true]) {
+    const group = text('div', held ? '身上' : place);
     box.append(group);
-    await appendPage(group, 'objects', hall ? {hall} : {}, ({object_id, seal, mark}) => {
+    await appendPage(group, 'objects', held ? {} : {space_id}, obj => {
+      const {object_id, seal, mark, fixed, key_id, grants_space_id} = obj;
       const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
       const line = text('p', `${label}　标记 ⟬${mark}⟭`);
-      const action = text('button', hall ? '拿起' : '放在大厅');
-      action.onclick = () => objectWrite(hall ? 'take-object' : 'place-object', {object_id},
-        hall ? `拿起${label}？` : `放下${label}，允许任何人拿走并行使其权利？`);
-      line.append(action);
-      if (!hall) {
-        const give = text('button', '交付');
-        give.onclick = () => {
+      if (obj.space_id) line.append(text('small', `内部空间 ${obj.space_id}`));
+      if (obj.unlocks_id) line.append(text('small', `可解除 ${obj.unlocks_id} 的固定`));
+      if (key_id) line.append(text('small', `${fixed ? '已固定，钥匙' : '附着钥匙'} ${key_id}`));
+      function button(title, act) {
+        const control = text('button', title);
+        control.onclick = act;
+        line.append(control);
+      }
+      if (held) {
+        if (space_id) button('放下', () => objectWrite('place-object', {object_id, space_id},
+          `将${label}放在 ${place}？在场者可拿走并行使其权利。`));
+        button('交付', () => {
           const member_id = prompt('接收人的完整成员 ID');
           if (member_id) objectWrite('give-object', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
-        };
-        line.append(give);
+        });
+        if (!obj.space_id) button('开辟空间', () => {
+          const title = prompt('空间名称（可留空）');
+          if (title !== null) objectWrite('open-interior', {object_id, title: title || undefined},
+            `消耗钱包中 1 G 给${label}开辟内部空间，取得进入资格和一件可邀请他人的物件？`);
+        });
+      } else {
+        if (!fixed) button('拿起', () => objectWrite('take-object', {object_id, space_id}, `拿起${label}？`));
+        if (fixed) button('解除固定', () => objectWrite('unfix-object', {object_id, space_id}, `把钥匙放回${label}，允许在场者拿走？`));
+        else button('固定', () => objectWrite('fix-object', {object_id, space_id},
+          `在 ${place} 固定${label}？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
+      }
+      if (grants_space_id && (held || grants_space_id === space_id)) {
+        button(`邀请到 ${grants_space_id}`, () => {
+          const member_id = prompt('授予永久进入资格的成员完整 ID');
+          if (member_id) objectWrite('grant-entry', {space_id: grants_space_id, member_id},
+            `允许 ${member_id} 随时进入 ${grants_space_id}？不会替对方进入。`);
+        });
       }
       return line;
     });

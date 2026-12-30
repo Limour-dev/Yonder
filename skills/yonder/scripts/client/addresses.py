@@ -42,7 +42,7 @@ ROLES = {
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
     'I': 'issue_id subject_issue_id', 'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
     'H': 'clause_id', 'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
-    'S': 'space_id space_ids', 'K': 'relation_id', 'A': 'assertion_id', 'Q': 'question_id',
+    'S': 'space_id space_ids grants_space_id', 'K': 'relation_id', 'A': 'assertion_id', 'Q': 'question_id',
     'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
     'L': 'poll_id previous_poll_id',
@@ -52,7 +52,7 @@ ROLES = {
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'lease_id credential_id revoked_credential_id recovery_id invite invite_id report_id ruling_id '
          'offer_id sent_offer_id watch_id',
-    'O': 'object_id object_ids seal_id',
+    'O': 'object_id object_ids seal_id authority_id key_id unlocks_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}

@@ -11,6 +11,7 @@ SUPPORTED = set('''
 challenge end-session guest-article guest-catalogue protocol
 article article-access article-relations claim-ubi draft drafts work-links desk
 mail-window object objects fund fund-history take-object place-object give-object create-object create-fund group hide-profile history inbox invite invites join lease-name
+passages grant-entry enter-space open-interior fix-object unfix-object
 lobby me message messages people profile publish-article publish-profile read-chat release-name renew-name
 report reports restrictions revoke-invite search send ubi unread wait say quiet wallet
 issues issue post-issue close-issue

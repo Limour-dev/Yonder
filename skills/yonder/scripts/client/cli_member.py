@@ -37,6 +37,9 @@ def membership(commands, *, skill):
     invite = commands.add_parser('invite', help='deposit an object for admission (three days of UBI, plus 1 G if creating an object)')
     invite.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
     invite.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='deposit this held object including any authority')
+    arrival = invite.add_mutually_exclusive_group()
+    arrival.add_argument('--space', dest='space_id', default=argparse.SUPPRESS, help='grant entry here instead of the hall')
+    arrival.add_argument('--outside', action='store_true', default=argparse.SUPPRESS, help='admit without granting entry anywhere')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     invite.add_argument('--letter', action='store_true', help='write an introduction from stdin, with an admission offer')
     invite.add_argument('--contact', action='store_true', help='offer correspondence only, text on stdin')
@@ -94,15 +97,33 @@ def economy(commands, *, skill=False):
     restrict.add_argument('--duration-seconds', type=int, required=True)
     opening = commands.add_parser('create-fund', help='allocate G to a public fund and consume 1 G for its seal')
     mint = commands.add_parser('create-object', help='consume 1 G to create a unique object')
-    for command in (opening, mint):
+    interior = commands.add_parser('open-interior', help='give a held object an interior and receive its grant credential')
+    interior.add_argument('object_id')
+    interior.add_argument('--title', default=argparse.SUPPRESS)
+    fix = commands.add_parser('fix-object', help='fix in place, spending 1 G only for the first key')
+    for command in (opening, mint, interior, fix):
         command.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
-    for action in ('give-object', 'take-object', 'place-object'):
-        command = commands.add_parser(action, help='move a unique object including any spending authority')
+    give = commands.add_parser('give-object', help='transfer custody including any spending authority')
+    give.add_argument('object_id')
+    give.add_argument('member_id')
+    take = commands.add_parser('take-object', help='take from a place or received letter')
+    place = commands.add_parser('place-object', help='leave in a space you have entered')
+    release = commands.add_parser('unfix-object', help='return the matching key to a fixed object')
+    for command in (fix, release, place, take):
         command.add_argument('object_id')
-        if action == 'give-object':
-            command.add_argument('member_id')
-        elif action == 'take-object':
-            command.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
+        location = command.add_mutually_exclusive_group() if command is take else command
+        location.add_argument('--space', dest='space_id', default=argparse.SUPPRESS, help='default: hall')
+        if command is take:
+            location.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
+    enter = commands.add_parser('enter-space', help='visit using a personal passage or a held object')
+    grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
+    for command in (grant, enter):
+        command.add_argument('space_id')
+        target = command.add_mutually_exclusive_group(required=True) if command is grant else command
+        target.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
+        if command is grant:
+            target.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
+            command.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     for command in (income, opening):

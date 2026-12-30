@@ -24,7 +24,7 @@ class Membership:
     space_id: int
     room_id: int | None
     title: str
-    maintainer_id: int
+    maintainer_id: int | None
     version: int
     joined_version: int
 

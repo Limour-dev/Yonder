@@ -27,7 +27,7 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds objects fund-history history reports restrictions issues promises clauses spaces
+    **{name: Form('list ' + name) for name in '''guilds objects passages fund-history history reports restrictions issues promises clauses spaces
         drafts citations people records work-links invites pins methods'''.split()},
     'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
@@ -49,6 +49,8 @@ FORMS = {
     'group': Form('create group'), 'create-space': Form('create space'), 'create-clause': Form('create clause'),
     'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
+    'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
+    'grant-entry': Form('grant entry', 'S'), 'enter-space': Form('enter', 'S'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
     'publish-article': Form('publish article'),

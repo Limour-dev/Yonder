@@ -17,9 +17,9 @@ SCOPES = {
                'register-question',
                'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',
-               'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
+               'grant-entry', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access'},
-    'trade': {'create-object', 'create-fund', 'give-object', 'place-object', 'invite', 'back-promise'},
+    'trade': {'create-object', 'create-fund', 'give-object', 'place-object', 'open-interior', 'fix-object', 'invite', 'back-promise'},
 }
 JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events v ON v.id=d.ruling_id

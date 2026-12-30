@@ -53,6 +53,25 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_open_a_book(self):
+        guild = self.guild_code
+        book = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        opened = self.view('open', 'interior', book, '--title', '原野')
+        ref = re.search(r'⟬S\d+⟭', opened)[0]
+        self.assertIn(ref, self.view('list', 'passages', guild))
+        self.view('enter', ref)
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        self.view('grant', 'entry', ref, '--member', bob)
+        star = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        self.view('place', 'object', star, '--space', ref)
+        self.view('fix', 'object', star, '--space', ref)
+        self.assertIn('已固定', self.view('list', 'objects', guild, '--space', ref))
+        self.view('unfix', 'object', star, '--space', ref)
+        self.home = self.root / 'B'
+        self.view('enter', ref)
+        self.view('take', 'object', star, '--space', ref)
+        self.assertIn(star, self.view('list', 'objects', guild))
+
     def test_letter_holds_a_star_until_its_recipient_takes_it(self):
         star = self.view('create', 'object', self.guild_code)
         obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')

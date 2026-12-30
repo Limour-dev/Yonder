@@ -11,7 +11,7 @@ from .parameters import MAX_TERM_SECONDS
 
 
 DECISIONS = ('report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
-TRADES = {'create-object', 'create-fund', 'give-object', 'place-object', 'invite', 'back-promise'}
+TRADES = {'create-object', 'create-fund', 'give-object', 'place-object', 'open-interior', 'fix-object', 'invite', 'back-promise'}
 
 
 class Restrictions(Records):
