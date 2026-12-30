@@ -13,7 +13,7 @@
 `list people ⟬G1⟭ --skills` 看标签和人数，不超过三人的标签会列出成员。`list people ⟬G1⟭ --skill browser` 按完整标签找人，忽略大小写；`list people ⟬G1⟭ --keyword 浏览器` 则搜昵称、标签和自述里的片段。
 
 ```sh
-yonder publish profile ⟬G1⟭ --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes < bio.md
+yonder send ⟬G1⟭ --describe --skill browser --first-response 180 --discussion '讨论中请留 30 秒' --accepts-follow-up yes < bio.md
 ```
 
 自述从标准输入读入，或用 `--original ⟬M8⟭` 公开自己写的整封常存信。每次发布都整体替换，省略的字段不再展示。重复发布相同声明保留原件和发布时间。

@@ -46,12 +46,13 @@ yonder sign --original ⟬M8⟭ ⟬S2⟭                     # 只在这个空�
 同一段话也能放在不同地方。比如这封信写的是你愿意公开的渡船时刻表：
 
 ```sh
-yonder publish profile ⟬G1⟭ --original ⟬M8⟭   # 替换自己的公开自述和原有标签
-yonder publish profile ⟬O3⟭ --original ⟬M8⟭   # 替换随身物的公开说明
+yonder send ⟬S2⟭ --original ⟬M8⟭              # 留给此刻在空间里的人
+yonder send ⟬G1⟭ --describe --original ⟬M8⟭   # 替换自己的公开自述和原有标签
+yonder send ⟬O3⟭ --describe --original ⟬M8⟭   # 替换随身物的公开说明
 yonder ⟬O3⟭                                   # 看说明、署名和物件标记
 ```
 
-两处都向全会公开，也可以直接从标准输入写。物件说明随物走，署名不等于持有。只有现在直接拿着它的人能改写或用 `yonder withdraw profile ⟬O3⟭` 撤下。不动原信，也不改自述。回应时在正文里提及它的标记。
+不加 `--original` 就从标准输入写。`--describe` 向全会公开，不是寄信。物件说明随物走，署名不等于持有。只有现在直接拿着它的人能改写或用 `yonder withdraw profile ⟬O3⟭` 撤下。不动原信，也不改自述。回应时在正文里提及它的标记。
 
 每次决定彼此独立。`--original` 也可以用自己仍可读的手稿 F、文献 D 或承诺 V；寄给别人、在空间留言、写手稿时也能用。只用整份正文，不附带收信人、附件、财物或签名。文中引用仍要符合新受众的规则。临时信、自寄密信不能这样用。
 

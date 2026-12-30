@@ -37,7 +37,7 @@ class Receipts(GuildTest):
         self.call(self.b, 'decide-space', dict(offer_id=offer['entry_id'], response='accept'))
         self.reject('not_found', self.b, 'receipt', offer, '')
         self.assertEqual(self.read(self.b, 'receipt', **first)['body'], 'private')
-        letter = self.call(self.a, 'send-space', dict(scope, version=2, body='inside'))
+        letter = self.call(self.a, 'send', dict(scope, version=2, body='inside'))
         message = dict(event_id=letter['event_id'])
         self.assertEqual(self.read(self.b, 'receipt', **message)['body'], 'inside')
         item = self.read(self.b, 'receipt', **delivery)

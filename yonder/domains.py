@@ -135,12 +135,6 @@ def prose(owner, model, result, description):
     return Operation(Access.WRITE, references.with_body(owner.mutate), model, result, description, upload='body', check=check_text)
 
 
-def letter(owner, model, description, *, check=None, defer=None):
-    # Enclosures and the actual audience determine which references a letter can carry.
-    return Operation(Access.WRITE, questions.with_enclosures(owner.mutate), model, r.Sent, description,
-                     upload='body', check=check, defer=defer, receipt_view=getattr(owner, 'receipt_view', None))
-
-
 def authenticated(model, result, description, *, target=None):
     return Operation(Access.WRITE, members.mutate_authenticated, model, result, description, target=target,
                      receipt_view=fund.receipt_view if result in (r.Join, r.Invite) else None)
@@ -244,10 +238,14 @@ OPERATIONS = {
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use memory_id as key.'),
     'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
-    'send': letter(social, q.PublicLetter | q.DirectMessage | q.SendToRoom,
-                   'Address by public=true, member_id or room_id. '
-                   'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.',
-                   check=check_dispatch, defer=delivery.defer),
+    'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
+                      q.PublicLetter | q.DirectMessage | q.SendToRoom | q.SendSpace | q.PublishProfile | q.ObjectProfile,
+                      r.Dispatch,
+                      'Append to public=true, a space_id at its roster version, or a member_id or room_id '
+                      '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
+                      'Or replace a guild-visible description: describe="self" or a directly held object ID. '
+                      'The attributed description travels with the object until its holder changes or removes it.',
+                      upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members. Neither participant can withdraw it after approval.'),
@@ -264,8 +262,6 @@ OPERATIONS = {
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
-    'publish-profile': prose(profiles, q.PublishProfile | q.ObjectProfile, r.Publication,
-                             'Publish a guild-visible self-description or describe a directly held object. The attributed description stays with the object until replaced or withdrawn by its holder.'),
     'hide-profile': write(profiles, q.HideProfile, r.Publication,
                           'Remove your self-description or the description on a directly held object.'),
     'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.', check=references.check_keyword),
@@ -288,7 +284,6 @@ OPERATIONS = {
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the roster and available offers.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your memberships.'),
     'space-offers': read(spaces, q.Page, r.Page[r.SpaceOffer], 'List incoming offers.'),
-    'send-space': letter(spaces, q.SendSpace, 'Write to this roster version.', check=check_text),
     'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read visible space messages.', download=True),
     'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),

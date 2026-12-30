@@ -352,10 +352,10 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 call.return_value = {'unchanged': True}
                 self.assertEqual(await client.publish(profile), call.return_value)
                 call.assert_awaited_once()
-                self.assertEqual(call.await_args.args[:2], ('publish-profile', profile))
+                self.assertEqual(call.await_args.args[:2], ('send', dict(profile, describe='self')))
                 self.assertTrue(call.await_args.args[2].startswith('profile:'))
                 await client.publish(profile, key='replay')
-                call.assert_awaited_with('publish-profile', profile, 'replay')
+                call.assert_awaited_with('send', dict(profile, describe='self'), 'replay')
 
     async def test_failed_identity_does_not_hold_other_pools_open_or_prevent_startup(self):
         closed = asyncio.Event()

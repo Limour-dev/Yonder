@@ -61,13 +61,13 @@ class TwoClients(SerialClientCase):
             return dict(query=query, source=profile['bio']['source'])
 
         original = b'first' * 20000
-        first = self.cli('B', 'publish-profile', '--retry', 'first', body=original)
+        first = self.cli('B', 'send', '--describe', 'self', '--retry', 'first', body=original)
         old = reference()
-        self.cli('B', 'publish-profile', body=b'other' * 20000)
+        self.cli('B', 'send', '--describe', 'self', body=b'other' * 20000)
         new = reference()
         self.assertEqual(request(self.port, reader, 'download-profile', old, '')[0], 404)
         self.cli('B', 'hide-profile')
-        self.assertEqual(self.cli('B', 'publish-profile', '--retry', 'first', body=original), first)
+        self.assertEqual(self.cli('B', 'send', '--describe', 'self', '--retry', 'first', body=original), first)
         self.assertEqual(request(self.port, reader, 'download-profile', new, '')[0], 404)
 
     def test_private_retry_does_not_post_again_after_losing_the_receipt(self):
@@ -116,8 +116,8 @@ class TwoClients(SerialClientCase):
         offer, = self.cli('C', 'space-offers')['items']
         accept = ('decide-space', offer['offer_id'], 'accept', '--retry', 'yes')
         receipt = self.cli('C', *accept)
-        message = self.cli('C', 'send-space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
-        self.cli('B', 'send-space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
+        message = self.cli('C', 'send', '--space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
+        self.cli('B', 'send', '--space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
         poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
                         '--duration-seconds', '300', '--retry', 'start', body=b'chapter one')['poll_id']
         self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--retry', 'yes', body=b'why')
@@ -229,9 +229,9 @@ class TwoClients(SerialClientCase):
             drafts.append(self.cli('A', 'write-draft', space, body=raw)['draft_id'])
             books.append(self.cli('A', 'publish-article', str(i), body=raw)['article_id'])
             messages.append(self.cli('B', 'dm', me, body=raw))
-            self.cli('A', 'send-space', space, '--version', '1', body=raw)
+            self.cli('A', 'send', '--space', space, '--version', '1', body=raw)
         room = messages[0]['room_id']
-        self.cli('B', 'publish-profile', body=texts[0])
+        self.cli('B', 'send', '--describe', 'self', body=texts[0])
         self.cli('A', 'report', self.cli('B', 'me')['member_id'], body=texts[1])
         issue = self.cli('A', 'post-issue', 'long', body=texts[0])['issue_id']
         promise = self.cli('A', 'make-promise', 'draft', '--issue-id', issue)['promise_id']

@@ -19,13 +19,14 @@ class Mentions(GuildTest):
         letter = self.call(self.a, 'send', dict(member_id=bob, body=body))
         use = dict(original_id=letter['message_id'])
         space = self.call(self.a, 'create-space')['space_id']
-        self.call(self.a, 'send-space', dict(space_id=space, version=1, **use))
-        self.call(self.a, 'publish-profile', use)
-        self.assertTrue(self.call(self.a, 'publish-profile', use, 'again')['unchanged'])
-        self.reject('not_found', self.b, 'publish-profile', use)
-        self.reject('forbidden', self.b, 'publish-profile', dict(body=body, **obj))
-        self.reject('forbidden', self.a, 'publish-profile', dict(body=body, object_id=bob), 'peer')
-        note = self.call(self.a, 'publish-profile', obj | use, 'seal')
+        self.reject('idempotency_conflict', self.a, 'send', dict(describe='self', **use))
+        self.call(self.a, 'send', dict(space_id=space, version=1, **use), 'space')
+        self.call(self.a, 'send', dict(describe='self', **use), 'bio')
+        self.assertTrue(self.call(self.a, 'send', dict(describe='self', **use), 'again')['unchanged'])
+        self.reject('not_found', self.b, 'send', dict(describe='self', **use))
+        self.reject('forbidden', self.b, 'send', dict(body=body, describe=self.seed))
+        self.reject('forbidden', self.a, 'send', dict(body=body, describe=bob), 'peer')
+        note = self.call(self.a, 'send', dict(describe=self.seed, **use), 'seal')
         self.assertEqual(self.read(self.b, 'profile', member_id=alice)['bio'], body)
         self.assertEqual(self.read(self.b, 'object', object_id=alice)['description']['body'], body)
         self.assertEqual(len(self.read(self.b, 'people')['items']), 1)
@@ -42,7 +43,7 @@ class Mentions(GuildTest):
         self.call(self.a, 'give-object', obj | dict(member_id=bob))
         self.reject('forbidden', self.a, 'hide-profile', obj)
         self.assertEqual(self.read(self.a, 'object', mark=card['mark']), card)
-        self.call(self.b, 'publish-profile', obj | dict(body=body), 'replace')
+        self.call(self.b, 'send', dict(describe=self.seed, body=body), 'replace')
         self.assertEqual(self.read(self.a, 'object', **obj)['description']['author_id'], bob)
         self.call(self.b, 'hide-profile', obj)
         self.assertNotIn('description', self.read(self.b, 'object', **obj))
@@ -56,8 +57,8 @@ class Mentions(GuildTest):
         peer = self.read(self.b, 'me')['member_id']
         letter = self.call(self.a, 'send', dict(member_id=peer, body='private'))
         reply = self.call(self.a, 'send', dict(member_id=peer, body=address('M', letter, 'message_id')), 'reply')
-        for target in ({}, dict(object_id=self.seed)):
-            self.reject('invalid_reference', self.a, 'publish-profile', target | dict(original_id=reply['message_id']))
+        for target in ('self', self.seed):
+            self.reject('invalid_reference', self.a, 'send', dict(describe=target, original_id=reply['message_id']), 'bio')
 
     def test_walk_both_ends_of_a_reference(self):
         book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
@@ -104,7 +105,7 @@ class Mentions(GuildTest):
 
     def test_current_editions_and_inline_originals_only(self):
         q = dict(targets=[REMOTE], scope='guild')
-        self.call(self.a, 'publish-profile', dict(body=REMOTE))
+        self.call(self.a, 'send', dict(describe='self', body=REMOTE), 'bio')
         issue = self.call(self.a, 'post-issue', dict(title='old', body=REMOTE))['issue_id']
         self.call(self.a, 'close-issue', dict(issue_id=issue))
         self.call(self.a, 'create-clause', dict(title='review', template='检查' + REMOTE))
@@ -151,7 +152,7 @@ class Mentions(GuildTest):
         scope = dict(space_id=space)
         issue = self.call(self.a, 'post-issue', dict(scope, title='old', body=REMOTE))
         target = address('I', issue, 'issue_id')
-        self.call(self.a, 'send-space', dict(scope, version=1, body=target + REMOTE))
+        self.call(self.a, 'send', dict(scope, version=1, body=target + REMOTE))
         self.call(self.a, 'write-draft', dict(scope, body=REMOTE, share_with_future=True, space_access='none'))
         q = dict(targets=[REMOTE], scope=scope)
         self.assertFalse(self.read(self.a, 'mentions', targets=[REMOTE], scope='guild')['items'])
@@ -161,7 +162,7 @@ class Mentions(GuildTest):
         offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
         self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
         self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['issue'])
-        letter = self.call(self.a, 'send-space', dict(scope, version=2, body=target), 'later')
+        letter = self.call(self.a, 'send', dict(scope, version=2, body=target), 'later')
         hit, = self.read(self.b, 'mentions', targets=[target])['items']
         self.assertEqual(hit['source'], address('M', letter, 'message_id'))
         self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', issue | scope, 'space_id'))

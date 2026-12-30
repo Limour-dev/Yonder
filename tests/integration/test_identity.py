@@ -52,7 +52,7 @@ class Identity(SerialClientCase):
         self.assertEqual(send(self.member.handle), 401)  # A public fingerprint is not proof.
         self.assertEqual(send(proof(), body='changed'), 401)
         self.assertEqual(send(proof(), key='changed'), 401)
-        self.assertEqual(send(proof(), action='publish-profile'), 401)
+        self.assertEqual(send(proof(), action='publish-article'), 401)
         auth = proof()
         self.assertNotIn(b64(self.member.signing.private_bytes_raw()), auth)
         self.assertNotIn(b64(self.member.recipient.private_bytes_raw()), auth)

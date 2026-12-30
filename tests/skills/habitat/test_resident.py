@@ -135,7 +135,7 @@ class HomeSignals(ResidentCLI):
             db.execute('UPDATE clock SET paused=0')
         self.start_signal(db, cfg, 'bell')
         sent = self.cli('A', 'send', room, body=f'When is {question}?'.encode())
-        self.cli('A', 'send-space', space, '--version', '2', body=b'Field notes')
+        self.cli('A', 'send', '--space', space, '--version', '2', body=b'Field notes')
         prompt = self.hear(paths, db, cfg, 'bell', speech=(room, f'See {question}'))
         for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬I'):
             self.assertNotIn(private, prompt)

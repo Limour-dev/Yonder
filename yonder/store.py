@@ -77,11 +77,15 @@ def guard_publications(db):
     actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise')
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
+        # A holder can remove the current description, never edit a letter or a reused root.
+        guard = f'id IN ({ids}) AND action IN ({immutable})'
+        if op == 'DELETE':
+            guard += ' AND NOT EXISTS (SELECT 1 FROM descriptions WHERE bio_id=events.id)'
         db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
-                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action IN ({immutable}))
+                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
         db.execute(f'''CREATE TEMP TRIGGER immutable_refs_{op} BEFORE {op} ON main.original_references
-                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action IN ({immutable}))
+                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
                          OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 

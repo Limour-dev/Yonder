@@ -225,7 +225,7 @@ function publishProfile(event, profile) {
   run(async () => {
     const value = proseInput($('bio').value);
     data.body = profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value;
-    return write('publish-profile', data, async receipt => {
+    return write('send', {...data, describe: 'self'}, async receipt => {
       $('bioForm').reset();
       $('bioForm').onsubmit = null;
       await findPeople();

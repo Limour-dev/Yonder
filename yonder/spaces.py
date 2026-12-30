@@ -197,6 +197,25 @@ def decide(db, actor, data, event, now):
     return ref, result
 
 
+def reviewed_roster(call):
+    space = current(call.db, call.actor, call.data['space_id'])
+    if call.data['version'] != space.version:
+        raise Problem(*CHANGED)
+    return space
+
+
+def send(call, event):
+    from . import references
+    space = reviewed_roster(call)
+    db, ref, body = call.db, call.data['space_id'], call.data['body']
+    references.check(call, body, space=space)
+    size = originals.save(db, event, body)
+    db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes)
+                  VALUES (?,?,?,?,?,?)''', (event, ref, space.version, call.actor, call.now // 1000, size))
+    db.changed(Source.SPACE, ref)
+    return ref, dict(space_id=ref, message_id=event, version=space.version)
+
+
 def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'create-space':
@@ -210,17 +229,7 @@ def mutate(call, event):
         return use_backup(db, actor, data, event, now)
 
     ref = data['space_id']
-    space = current(db, actor, ref)
-    if data['version'] != space.version:
-        raise Problem(*CHANGED)
-    if action == 'send-space':
-        from . import references
-        references.check(call, data['body'], space=space)
-        size = originals.save(db, event, data['body'])
-        db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes)
-                      VALUES (?,?,?,?,?,?)''', (event, ref, space.version, actor, now // 1000, size))
-        db.changed(Source.SPACE, ref)
-        return ref, dict(space_id=ref, message_id=event, version=space.version)
+    space = reviewed_roster(call)
     managing = actor == space.maintainer_id
     members = roster(db, ref)
     if action == 'leave-space':

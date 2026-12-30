@@ -70,12 +70,12 @@ class Questions(GuildTest):
         text = search('search', keyword='sample')
         key = dict(question_id=hex_id(questions.identity(text)))
         data = dict(scope, body=address('Q', peer | key, 'question_id'), enclosures=[text])
-        self.call(self.a, 'send-space', dict(data, version=1))
+        self.call(self.a, 'send', dict(data, version=1))
         offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer['member_id']))
         self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'question', **key)
-        self.call(self.a, 'send-space', dict(data, version=2), 'later')
+        self.call(self.a, 'send', dict(data, version=2), 'later')
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
         self.call(self.b, 'leave-space', dict(scope, version=2))
         with self.assertRaisesRegex(store.Problem, 'not_found'):

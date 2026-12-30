@@ -68,7 +68,7 @@ class Everyday(SerialClientCase):
         code = self.cli('B', '--brief', 'article', book)['article_id']
         citation = self.cli('B', 'publish-article', 'Comparison', body=f'One lag {code}'.encode())['article_id']
         self.cli('B', 'article-access', citation, '--share-with-guests')
-        self.cli('B', 'publish-profile', body=b'\x01' * 12000 + '校对🌏'.encode())
+        self.cli('B', 'send', '--describe', 'self', body=b'\x01' * 12000 + '校对🌏'.encode())
         dm = self.cli('A', 'dm', self.reader, body=b'Check page two')
         self.stop()
         self.start(self.guild, '--resume-timers')

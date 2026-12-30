@@ -10,7 +10,6 @@ INPUTS = {
     'challenge': set(),
     'join': {'invite'},
     'me': set(),
-    'publish-profile': {'body'},
     'pending-mail': {'kind'},
     'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
@@ -23,11 +22,10 @@ INPUTS = {
 }
 OPTIONAL = {
     'join': {'name'},
-    'publish-profile': {'skills', 'share_record', 'response'},
     'pending-mail': {'before'},
     'unread': {'after_id', 'through_id'},
 }
-WRITES = {'join', 'publish-profile', 'set-dm-retention', 'send', 'read-chat'}
+WRITES = {'join', 'set-dm-retention', 'send', 'read-chat'}
 
 
 def resolve(spec, schema):
@@ -36,13 +34,13 @@ def resolve(spec, schema):
     return schema
 
 
-def request_fields(spec, name, post, sent):
+def request_fields(spec, name, post, sent, optional=()):
     schema = resolve(spec, post['requestBody']['content']['application/json']['schema'])
     variants = [schema] if 'properties' in schema else schema['anyOf']
     for variant in variants:
         model = resolve(spec, variant)
         fields = model['properties']
-        if set(model.get('required', ())) <= sent and (sent | OPTIONAL.get(name, set())) <= fields.keys():
+        if set(model.get('required', ())) <= sent and (sent | OPTIONAL.get(name, set()) | set(optional)) <= fields.keys():
             return fields
     raise ValueError(f'unsupported request for {name}')
 
@@ -55,6 +53,9 @@ def response_fields(spec, name, post):
         return {}
     schema = resolve(spec, content['application/json']['schema'])
     models = [resolve(spec, v).get('properties', {}) for v in schema.get('anyOf', [schema])]
+    if name == 'send':
+        # Mail and descriptions have distinct receipts on the same operation.
+        return {key: field for model in models for key, field in model.items()}
     return {k: field for k, field in models[0].items() if all(k in m for m in models)}
 
 
@@ -91,7 +92,7 @@ def check_responses(spec, responses, publish):
     require('wait', resolve(spec, batch['position'])['properties'], 'after')
     require('mail-window', responses['mail-window'], 'mail_epoch')
     require('wait', resolve(spec, batch['items']['items'])['properties'], 'kind', 'room_id', 'message_id')
-    require('publish-profile', responses['publish-profile'], 'unchanged', 'published')
+    require('send', responses['send'], 'unchanged', 'published')
     require('response', resolve(spec, publish['response'])['properties'], 'first_response', 'accepts_follow_up', 'discussion')
 
 
@@ -130,7 +131,8 @@ def generate(spec):
             if ('event_id' not in model.get('required', ()) or
                     model['properties']['event_id'].get('pattern') != identifier):
                 raise ValueError(f'expected a required event_id on {name}')
-    check_responses(spec, responses, fields['publish-profile'])
+    publish = request_fields(spec, 'send', routes['send'][1], {'body', 'describe'}, {'skills', 'share_record', 'response'})
+    check_responses(spec, responses, publish)
     sources = fields['wait']['sources']['items']['discriminator']['mapping']
     dm = resolve(spec, {'$ref': sources['dms']})
     sent = {'kind', 'after'}

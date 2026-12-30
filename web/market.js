@@ -233,7 +233,7 @@ function descriptionControls(object_id, label, held) {
   const publish = socialButton('署名公开', () => {
     if (!draft.value.trim()) throw Error('请先写下说明。');
     const body = proseInput(draft.value);
-    if (confirm(`用这段话替换${label}的公开说明？`)) return write('publish-profile', {object_id, body}, () => {
+    if (confirm(`用这段话替换${label}的公开说明？`)) return write('send', {describe: object_id, body}, () => {
       draft.value = '';
       return '物件说明已公开。';
     });

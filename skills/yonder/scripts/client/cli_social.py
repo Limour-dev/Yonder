@@ -37,8 +37,21 @@ def conversations(commands, *, skill=False):
         space_message = commands.add_parser('space-message', help='require a message to belong to this space')
         space_message.add_argument('space_id')
         space_message.add_argument('message_id')
-    send_space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
-    for command in (nominate, leave, send_space):
+    send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation, roster or public description')
+    rosters = [nominate, leave]
+    if skill:
+        send.add_argument('room_id')
+        space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
+        original_option(space)
+        rosters.append(space)
+    else:
+        destination = send.add_mutually_exclusive_group(required=True)
+        destination.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+        destination.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
+        destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
+                                 help='replace a guild-visible description of yourself or a directly held object')
+        send.add_argument('--version', type=int, default=argparse.SUPPRESS, help='reviewed roster version for --space')
+    for command in rosters:
         command.add_argument('space_id')
         command.add_argument('--version', type=int, help='current roster version from space')
     nominate.add_argument('kind', choices=('invite', 'maintain', 'backup'))
@@ -86,10 +99,8 @@ def conversations(commands, *, skill=False):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
     polls(commands, skill=skill)
-    send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation')
-    for command in (write, chat, dm, send, send_space):
+    for command in (write, chat, dm, send):
         original_option(command)
-    send.add_argument('room_id')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
     if skill:
@@ -180,9 +191,11 @@ def polls(commands, *, skill):
 
 
 def publishing(commands, *, skill=False):
-    publish = commands.add_parser('publish-profile', help='publish a guild-visible description of yourself or a held object',
-        description='Attributed to you. A description stays with its object until a holder replaces or withdraws it.')
-    original_option(publish)
+    publish = commands.choices['send']
+    if skill:
+        publish = commands.add_parser('publish-profile', help='replace a guild-visible description')
+        original_option(publish)
+        publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
                          help='public capability tag; repeatable')
     publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)
@@ -191,12 +204,10 @@ def publishing(commands, *, skill=False):
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
     hide = commands.add_parser('hide-profile', help='withdraw a member-visible description')
-    for page in (publish, hide):
-        if skill:
-            page.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
-        else:
-            page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS,
-                              help='describe this directly held object instead of yourself')
+    if skill:
+        hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
+    else:
+        hide.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
     retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')
     retention.add_argument('dm_retention', choices=('persistent', 'temporary'))
     profile = commands.add_parser('profile', help='read a member card and any published bio')

@@ -26,13 +26,13 @@ class Conversion(GuildTest):
             db.execute('PRAGMA user_version=133')
             db.execute("UPDATE sqlite_sequence SET seq=14 WHERE name='profiles'")
         convert_originals.convert(self.path)
-        self.call(self.a, 'publish-profile', dict(body='渡口'))
+        self.call(self.a, 'send', dict(describe='self', body='渡口'))
         entry, = self.read(self.b, 'people')['items']
         self.assertEqual(entry['seq'], 15)
 
     def test_preserve_private_original_escrow_and_separated_key(self):
         alice = self.read(self.a, 'me')['member_id']
-        self.call(self.a, 'publish-profile', dict(body='渡船', skills=['船工']))
+        self.call(self.a, 'send', dict(describe='self', body='渡船', skills=['船工']))
         bob = self.read(self.b, 'me')['member_id']
         letter = self.call(self.b, 'send', dict(member_id=alice, body='按期归还'))['message_id']
         work = self.call(self.b, 'make-promise', dict(original_id=letter))['promise_id']

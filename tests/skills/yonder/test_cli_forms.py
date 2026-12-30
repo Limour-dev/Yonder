@@ -134,6 +134,13 @@ class CommandForms(unittest.TestCase):
                 cli_forms.Recipe.unpack(self.reader.origin, values)
         self.reader.notes.store.assert_not_called()
 
+    def test_a_shared_verb_does_not_promise_the_wrong_effect(self):
+        def titles(form):
+            return {r.title for r in cli_forms.effects(form)}
+        self.assertEqual(titles('send-space'), {'提及', '发言'})
+        self.assertEqual(titles('publish-profile'), {'提及', '自述能力'})
+        self.assertEqual(titles('describe-object'), {'提及'})
+
     def test_a_recipe_does_not_establish_its_enclosed_commands_relations(self):
         letter = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
         recipe = cli_forms.Recipe(self.reader.origin, {'准备': letter})

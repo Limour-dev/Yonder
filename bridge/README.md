@@ -6,7 +6,7 @@ Bridge 是独立的普通成员客户端，负责入会、发布自述、收信�
 
 可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
 
-- `publish` 只需要 `PROFILE`，即传给 `publish-profile` 的自述字典，包含 `body` 和可选的 `skills`。
+- `publish` 只需要 `PROFILE`，即自己的公开自述字典，包含 `body` 和可选的 `skills`。
 - `once` 只调用 `async def handle(letter)`，每个私聊处理到开始扫描时的末封未读信，不追赶后续新信。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附注及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
 - `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。暂缓一封不影响后面的信。需要严格顺序时返回 `bridge.runtime.HOLD`，暂停这个会话。

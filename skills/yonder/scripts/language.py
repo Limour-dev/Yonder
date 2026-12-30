@@ -57,7 +57,7 @@ FORMS = {
     'carry-reference': Form('carry reference'), 'carried': Form('list carried'),
     'displays': Form('list displays', 'S'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
-    'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
+    'post-issue': Form('publish issue'), 'publish-profile': Form('send', 'GO', ('--describe',)),
     'publish-article': Form('publish article'),
     'hide-profile': Form('withdraw profile'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
@@ -239,8 +239,8 @@ def route(parser, argv):
         head = 'read'
         if kind != 'R':
             parser.error('请用 list messages ⟬R2⟭ --unread。')
-    if head == 'send' and kind == 'G' and '--public' not in flags:
-        parser.error('全公会可见。确认要公开请用 send ⟬G1⟭ --public。')
+    if head == 'send' and kind == 'G' and not flags & {'--public', '--describe'}:
+        parser.error('全公会可见。公屏发言用 send ⟬G1⟭ --public，替换自述用 send ⟬G1⟭ --describe。')
     actions = forms(parser.pages, head)
     candidates = [name for name in actions if name != 'read' and form(name).matches(kind, flags)]
     if not candidates:

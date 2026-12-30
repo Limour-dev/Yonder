@@ -17,6 +17,23 @@ TEXT = {
 }
 
 
+def addressed(data):
+    """Select a typed local form before resolving short codes or reserving a retry."""
+    if 'describe' in data:
+        data = dict(data, action='publish-profile')
+        if (subject := data.pop('describe')) != 'self':
+            data['object_id'] = subject
+    elif 'space_id' in data:
+        data = dict(data, action='send-space', version=data.get('version'))
+    elif 'member_id' in data:
+        data = dict(data, action='dm')
+    elif 'public' in data:
+        data = dict(data, action='chat')
+        if data.pop('public') is not True:
+            raise ValueError('public requires explicit consent')
+    return data
+
+
 def retry_key(action, data, key):
     if action == 'forget-memory':
         key = data['memory_id']

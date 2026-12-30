@@ -131,7 +131,11 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
             fields[name] = tuple(fields[name])
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
-    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin, original_id)
+    try:
+        destination = AUDIENCES[action](**fields)
+    except TypeError:
+        raise InvalidRequest('invalid_fields', '请核对收件人和投递选项。') from None
+    return Letter(destination, stdin if body is None else body, literal, target.origin, original_id)
 
 
 class ReadMarkError(OSError):

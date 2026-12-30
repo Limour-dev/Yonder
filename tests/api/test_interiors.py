@@ -287,7 +287,7 @@ class Interiors(GuildTest):
         opened = self.open(ship)
         ref = dict(space_id=opened['space_id'])
         version = self.call(self.a, 'enter-space', ref)['version']
-        self.call(self.a, 'send-space', dict(version=version, body='昨日', **ref))
+        self.call(self.a, 'send', dict(version=version, body='昨日', **ref), 'yesterday')
         item = dict(object_id=table, **ref)
         self.call(self.a, 'place-object', item)
         fixed = self.call(self.a, 'fix-object', item | self.fund)

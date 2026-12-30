@@ -10,7 +10,7 @@ from .addresses import Address, AddressBook, address_in
 from .answers import Answer, common
 from .cli_request import InvalidRequest
 from .enclosures import LOCAL
-from .common import encode, hex_id
+from .common import SEND_FORMS, encode, hex_id
 
 
 class Advance(Enum):
@@ -50,6 +50,7 @@ COMMANDS = {
     'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', result='draft_id'),
     'create-clause': Command('发布格式条款', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '模板': ('text', 'template')}, '向公会提供一种写法，不签署。', '公开', result='clause_id'),
     'publish-profile': Command('自述能力', {'公会': ('G', 'guild_id'), '能力': ('text', 'skills'), '正文': ('text', 'body')}, '替换自己的公开自述，不展示履历。', '公开'),
+    'describe-object': Command('给物件写说明', {'物件': ('O', 'object_id'), '正文': ('text', 'body')}, '替换直接持有物的公开说明，署名随物保留。', '公开'),
     'ask': Command('留下问题', {'公会': ('G', 'place'), '查询': ('text', 'sql')}, '把 SELECT 和条件交给公会检查；保存问题，不执行查询。'),
     'post-issue': Command('张贴告示', {'地点': ('GS', 'destination'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '向所选公会或空间张贴，不能改写。', '张贴', result='issue_id'),
     'close-issue': Command('关闭告示', {'告示': ('I', 'issue_id')}, '关闭后不能重开，不代表验收。'),
@@ -79,10 +80,17 @@ INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所�
 
 def effects(operation):
     """A form can specialize an API operation, never promise its result."""
-    action = {'chat': 'send', 'dm': 'send', 'revise': 'publish-article', 'continue-draft': 'write-draft'}.get(operation, operation)
+    action = {'revise': 'publish-article', 'continue-draft': 'write-draft', 'describe-object': 'publish-profile'}.get(operation, operation)
+    if action in SEND_FORMS:
+        action = 'send'
     for relation in BUILTINS.values():
         if action not in relation.established_by:
             continue
+        if action == 'send':
+            if 'M' in relation.roles.values() and COMMANDS[operation].result != 'message_id':
+                continue
+            if 'text' in relation.roles.values() and operation != 'publish-profile':
+                continue  # Only the self-description supplies skills.
         if relation is REVISED and operation != 'revise':
             continue  # Only this form supplies a source article.
         if operation == 'poll-vote':

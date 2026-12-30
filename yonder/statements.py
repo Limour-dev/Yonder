@@ -57,8 +57,8 @@ PUBLISHED, MENTIONED, REVISED = 1, 2, 3
 FOUNDING = {
     PUBLISHED: Builtin('发表', {'作者': 'U', '文献': 'D'}, ('publish-article',)),
     MENTIONED: Builtin('提及', {'出处': '*', '目标': '*'}, (
-        'publish-article', 'publish-profile', 'post-issue', 'create-clause', 'edit-clause',
-        'send', 'send-space', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
+        'publish-article', 'post-issue', 'create-clause', 'edit-clause',
+        'send', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
         'open-poll', 'open-space-poll', 'poll-vote')),
     REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),
 }
@@ -76,9 +76,9 @@ BUILTINS = {
                                 'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     0x7fffffffffffff05: Builtin('指定确认', {'资金承诺': 'V', '确认人': 'U'}, ('back-promise',),
                                 'SELECT promise_id,promise_id,member_id FROM reviewers'),
-    0x7fffffffffffff06: Builtin('自述能力', {'居民': 'U', '能力': 'text'}, ('publish-profile',),
+    0x7fffffffffffff06: Builtin('自述能力', {'居民': 'U', '能力': 'text'}, ('send',),
                                 'SELECT bio_id,member_id,s.value FROM profiles,json_each(skills) s'),
-    0x7fffffffffffff07: Builtin('发言', {'发言人': 'U', '信件': 'M'}, ('send', 'send-space'),
+    0x7fffffffffffff07: Builtin('发言', {'发言人': 'U', '信件': 'M'}, ('send',),
                                 '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
                                    UNION ALL SELECT message_id,sender,message_id FROM discussion
                                    WHERE membership_id=:membership'''),

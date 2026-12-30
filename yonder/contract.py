@@ -42,8 +42,9 @@ Signed reads may include read_session=true; use the returned bearer token only f
 `expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
 On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
-For send, use public=true or address a member or room. Before first dispatch of a non-public
-address, obtain mail_epoch from mail-window. Persist it with the key and keep both unchanged across
+For send, choose exactly one destination: public=true, member_id, room_id, space_id with version,
+or describe ("self" or a directly held object ID). Only member and room addresses need mail_epoch
+from mail-window before first dispatch. Persist it with the key and keep both unchanged across
 retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
 if the epoch changed. If it cannot be recovered, 409 receipt_lost refuses a stale delivery. This
 does not establish whether an earlier attempt succeeded. Never silently refresh this epoch.
@@ -1002,6 +1003,7 @@ class PendingMail(Page, total=False):
 
 
 class PublishProfile(Body):
+    describe: Literal['self']
     response: NotRequired[ResponseTerms]
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
@@ -1016,7 +1018,7 @@ class PublishProfile(Body):
 
 
 class ObjectProfile(Body):
-    object_id: Identifier
+    describe: Identifier
 
 
 class HideProfile(Empty, total=False):

@@ -62,6 +62,16 @@ class Contract(unittest.TestCase):
         for target in ({'room_id': identifier}, {'member_id': identifier}):
             data = dict(body='text', mail_epoch='a' * 64, **target)
             self.assertEqual(send.validate_python(data), data)
+        for target in (dict(describe='self'), dict(describe=identifier), dict(space_id=identifier, version=1)):
+            data = dict(body='text', **target)
+            self.assertEqual(send.validate_python(data), data)
+            for extra in (dict(public=True), dict(member_id=identifier, mail_epoch='a' * 64), dict(temporary=True)):
+                with self.assertRaises(ValidationError):
+                    send.validate_python(data | extra)
+        for target in (dict(space_id=identifier), dict(describe=identifier, skills=['A']),
+                       dict(describe='self', space_id=identifier, version=1)):
+            with self.assertRaises(ValidationError):
+                send.validate_python(dict(body='text', **target))
         with self.assertRaises(ValidationError):
             send.validate_python({'body': 'text'})
         with self.assertRaises(ValidationError):

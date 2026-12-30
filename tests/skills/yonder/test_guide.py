@@ -41,7 +41,7 @@ class Guide(unittest.TestCase):
         self.assertTrue(self.guide.parse_args(shlex.split(example)).mailbox)
         self.assertNotIn('--after-incoming', mailbox)
         send = self.guide.visit('send')
-        for target in ('⟬U1⟭', '⟬R2⟭', '⟬S2⟭', '⟬G1⟭ --public', 'me ⟬G1⟭'):
+        for target in ('⟬U1⟭', '⟬R2⟭', '⟬S2⟭', '⟬G1⟭ --public', '⟬G1⟭ --describe', '⟬O3⟭ --describe', 'me ⟬G1⟭'):
             self.assertIn('yonder send ' + target, send)
         self.assertEqual(send.count('--on-mail'), 1)
         self.assertNotIn('--ack', self.guide.visit('send me'))
@@ -84,6 +84,8 @@ class Guide(unittest.TestCase):
     def test_action_dispatch(self):
         for command, operation in {
             'send ⟬U1⟭': 'dm', 'send ⟬R2⟭': 'send', 'send ⟬G1⟭ --public': 'chat', 'send ⟬S1⟭': 'send-space',
+            'send ⟬G1⟭ --describe': 'publish-profile', 'send ⟬O3⟭ --describe': 'publish-profile',
+            'send ⟬G1⟭ --describe --public': None, 'send ⟬O3⟭': None, 'send ⟬U1⟭ --describe': None,
             'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'say ⟬M1⟭': None,
             'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬M3⟭': 'resolve-chat',
             'list polls ⟬G1⟭ --pending': 'my-polls', 'list polls ⟬S1⟭': 'space-polls',

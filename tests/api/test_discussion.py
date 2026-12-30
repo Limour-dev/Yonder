@@ -29,7 +29,7 @@ class Discussion(GuildTest):
         self.call(actor, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
 
     def send(self, actor, version, body):
-        return self.call(actor, 'send-space', dict(self.scope, version=version, body=body), body)
+        return self.call(actor, 'send', dict(self.scope, version=version, body=body), body)
 
     def position(self):
         return self.read(self.b, 'positions', baseline=[self.scope])['positions'][0]
@@ -84,7 +84,7 @@ class Discussion(GuildTest):
         self.reject('not_found', self.b, 'space-messages', dict(self.scope, before=cursor), '')
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
         self.reject('not_found', self.b, 'message-context', dict(message_id=mid), '')
-        self.reject('invalid_reference', self.b, 'send-space', dict(self.scope, version=4,
+        self.reject('invalid_reference', self.b, 'send', dict(self.scope, version=4,
                                                                   body=address('M', old, 'message_id')), 'cite')
         now = self.send(self.b, 4, 'now')
         speech = next(r for r in self.read(self.b, 'relations')['items'] if r['title'] == '发言')

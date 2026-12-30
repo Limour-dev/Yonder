@@ -14,7 +14,7 @@ from .brief import private_database
 from . import cli_request, enclosures, text_refs
 from .question import frames
 from .cli_request import InvalidRequest
-from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, encode, original_field, valid_id
+from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, SEND_FORMS, encode, original_field, valid_id
 from .receipts import CACHE_ERROR, Pending, finish, reservation
 from .secret_files import read_input
 
@@ -114,8 +114,11 @@ def delivery_window(path, key, window):
 
 def dispatch(session, action, data, key, original=None, *, pending=None):
     if action == 'chat':
-        action, data = 'send', dict(data, public=True)
-    elif action == 'dm':
+        data = dict(data, public=True)
+    elif action == 'publish-profile':
+        data = data.copy()
+        data['describe'] = data.pop('object_id', 'self')
+    if action in SEND_FORMS:
         action = 'send'
     refs = set(frames(data, 'QC'))
     if original:
@@ -123,7 +126,7 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
     if refs:
         data = enclosures.prepare(session, action, data, refs, key, pending, original.size if original else None)
     send, member = session.send, session.member
-    if action == 'send' and not data.get('public'):
+    if action == 'send' and data.keys() & {'member_id', 'room_id'}:
         # Automatic, explicit and batch keys all pin the epoch before the first write.
         status, window = send(member, 'mail-window', {}, '')
         if status != 200:

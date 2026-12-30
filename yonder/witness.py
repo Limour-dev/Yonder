@@ -100,8 +100,9 @@ def event(call, ref, action, parent):
         if item['completion_id'] != ref:
             raise Problem(*MISSING)
         return item
-    elif action == 'send-space':
-        return read(call, social.query, 'message', message_id=ref, space_id=parent)
+    elif action in ('send', 'send-space') and call.db.execute(
+            'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
+        return read(call, social.query, 'message', message_id=ref)
     elif action == 'propose-record' or action is None:  # Temporary records have no durable event.
         return read(call, social.query, 'records', record_id=ref)
     else:

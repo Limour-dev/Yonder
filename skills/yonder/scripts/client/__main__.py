@@ -84,10 +84,13 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
-                 'ask', 'show', 'name', 'pin', 'pins', 'methods', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion',
-                 'mark', 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
-                 'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
+    formats = ('me', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
+               'ask', 'show', 'name', 'pin', 'pins', 'methods', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion',
+               'mark', 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
+               'people', 'profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record')
+    if skill:
+        formats += ('send-space', 'publish-profile')
+    for name in formats:
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
     # These writes derive their retry key from the request or a local file.
@@ -122,6 +125,8 @@ def run(data, *, view='json'):
 
 
 def prepare(data, *, view='json', text_output=None, resources=None):
+    if data['action'] == 'send':
+        data = cli_request.addressed(data)
     output = Output(view, text_output, resources, structured=data.get('output_format') == 'json')
     status, result = request(data, output)
     action = data.get('expression', {}).get('action', data['action'])
@@ -133,6 +138,10 @@ def request(data, output):
     try:
         data = data.copy()
         data.pop('output_format', None)
+        if action == 'publish-profile' and data.keys() & {
+                'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id', 'temporary',
+                'object_ids', 'message_ids', 'resolve_through_id', 'version'}:
+            raise cli_request.InvalidRequest('invalid_fields', '公开说明不接受投递条件、附件或名单版本。')
         root = data.pop('resident', None)
         if root is not None:
             root = Path(root)

@@ -444,6 +444,7 @@ NOTES = {
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
+    '--describe': '替换公开说明，全会可见。给公会写自己的自述，给随身物写物件说明。',
     '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
@@ -956,6 +957,9 @@ class GuildParser(argparse.ArgumentParser):
             for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
                                    ('send-space', '空间当前全体成员'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
+            lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
+                          '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
+                          '原文可从标准输入写，也可用 --original ⟬M8⟭ 复用自己写的持久原文。'])
         options = self.pages['dm']._option_string_actions
         lines.extend(['  yonder send me ⟬G1⟭　本机加密，默认静静留在自己的信箱里',
                       '信件发出后不能撤回。正文从标准输入读。提及原件，把短码写进正文。', option_line(options['--literal'], 'dm'),
@@ -967,6 +971,10 @@ class GuildParser(argparse.ArgumentParser):
             lines.append('\n立即寄给成员或会话时，还可以：')
             for flag in ('--object', '--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
+            lines.append('\n写自己的公开自述时，还可以：')
+            profile = self.pages['publish-profile']._option_string_actions
+            for flag in ('--skill', '--first-response', '--discussion', '--accepts-follow-up', '--share-record'):
+                lines.append(option_line(profile[flag], 'publish-profile'))
         return '\n'.join(lines)
 
     def page(self, name, place, story, *, syntax=None, omit=()):

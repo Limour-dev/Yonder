@@ -174,7 +174,7 @@ def lines(action, r):
             else:
                 yield '在你身上。'
             yield from capabilities(r['guild_id'], r['object_id'], held)
-            yield f"给它写说明，全会可读：publish profile {r['object_id']}"
+            yield f"给它写说明，全会可读：send {r['object_id']} --describe"
         if note := r.get('description'):
             yield f"{note['author_id']} 写于 {when(note['written_at'])} · 全会可读"
             yield passage(note, 'body')

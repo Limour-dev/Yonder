@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals, post, references, spaces
+from . import correspondence, mailbox, originals, post, profiles, references, spaces
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, reachable, roster)
@@ -301,12 +301,20 @@ def read_chat(call):
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 
-def mutate(call, event, *, scheduled=False):
+def send(call, event, *, scheduled=False):
+    data = call.data
+    if 'describe' in data:
+        references.check(call, data['body'])
+        return profiles.mutate(call, event)
+    if 'space_id' in data:
+        return spaces.send(call, event)
+    if data.get('member_id') == call.actor:
+        return post.deliver(call, event, notify=scheduled)
+    return send_to_room(call, event)
+
+
+def mutate(call, event):
     db, actor, action, data = call.db, call.actor, call.action, call.data
-    if action == 'send':
-        if data.get('member_id') == actor:
-            return post.deliver(call, event, notify=scheduled)
-        return send_to_room(call, event)
     if action == 'read-chat':
         return read_chat(call)
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):

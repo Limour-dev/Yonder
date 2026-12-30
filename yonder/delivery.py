@@ -8,7 +8,7 @@ from .transaction import Transaction
 
 
 # Scheduling is a fact of dispatch, never a field in the sender's letter.
-send_scheduled = questions.with_enclosures(partial(social.mutate, scheduled=True))
+send_scheduled = questions.with_enclosures(partial(social.send, scheduled=True))
 
 
 def check_epoch(call):
@@ -63,7 +63,7 @@ def queued_payload(db, data):
 
 
 def defer(call, event, digest):
-    if not scheduled(call):
+    if 'mail_epoch' not in call.data or not scheduled(call):
         return None
     db = call.db
     if not db.mailbox:

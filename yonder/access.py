@@ -82,7 +82,8 @@ def visitor(call):
     if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM messages m JOIN participants p USING(room_id)
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
-    if action == 'send' and data.keys() & {'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'object_ids'}:
+    if action == 'send' and ('mail_epoch' not in data or data.keys() & {
+            'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'object_ids'}):
         raise Problem(*FORBIDDEN)
     peer = data.get('member_id', data.get('peer_id'))
     if peer is not None and peer != call.actor and not contact(call.db, call.actor, peer):

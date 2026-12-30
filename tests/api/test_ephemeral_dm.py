@@ -23,7 +23,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             pass
 
     async def write(self, actor, action, key='test', **data):
-        if action == 'send' and not data.get('public') and 'mail_epoch' not in data:
+        if action == 'send' and data.keys() & {'room_id', 'member_id'} and 'mail_epoch' not in data:
             await self.writer.dispatch(self.ensure_live)
             data['mail_epoch'] = self.live(actor, 'mail-window')['mail_epoch']
         return await self.writer.run(service.invoke, actor, action, data, key)
@@ -574,7 +574,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_other_audiences_stay_permanent(self):
         await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
         with self.assertRaisesRegex(Problem, 'invalid_fields'):
-            await self.write(self.a, 'publish-profile', body='old', skills=['EPHEMERAL-DM'])
+            await self.write(self.a, 'send', describe='self', body='old', skills=['EPHEMERAL-DM'])
         await self.write(self.a, 'send', 'private', member_id=self.peer, body='temporary')
         group = await self.write(self.b, 'group', member_ids=[self.read(self.a, 'me')['member_id']], title='group')
         await self.write(self.a, 'send', room_id=group['room_id'], body='group')

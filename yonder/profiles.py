@@ -118,14 +118,14 @@ def query(call):
 
 
 def mutate(call, event):
-    db, actor, action, data = call.db, call.actor, call.action, call.data
-    if 'object_id' in data:
-        subject = data['object_id']
+    db, actor, data = call.db, call.actor, call.data
+    published = 'describe' in data
+    subject = data['describe'] if published else data.get('object_id', 'self')
+    if subject == 'self':
+        subject, field = actor, 'member_id'
+    else:
         interiors.require_held(db, actor, subject)
         field = 'object_id'
-    else:
-        subject, field = actor, 'member_id'
-    published = action == 'publish-profile'
     result = {field: subject, 'published': published}
     previous = db.execute(f'''SELECT d.*,e.actor FROM descriptions d JOIN events e ON e.id=d.bio_id
                               WHERE d.{field}=?''', (subject,)).fetchone()

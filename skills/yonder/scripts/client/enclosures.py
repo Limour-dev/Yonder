@@ -33,9 +33,9 @@ class Contents:
 
 
 def collect(action, data, refs, local, foreign_reader, included=None):
-    private = action in ('send', 'send-space') and not data.get('public')
-    publish = (action == 'send' and data.get('public') or action in {
-        'publish-article', 'publish-profile', 'create-clause', 'edit-clause', 'relate'}
+    private = action == 'send' and not ('public' in data or 'describe' in data)
+    publish = (action == 'send' and not private or action in {
+        'publish-article', 'create-clause', 'edit-clause', 'relate'}
         or action == 'post-issue' and 'space_id' not in data)
     commands = sorted({a for a, _ in refs if a.kind == 'C'})
     if commands and (not private or any(a[:2] != local.origin for a in commands)):

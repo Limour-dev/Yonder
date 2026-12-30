@@ -404,7 +404,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_space_speech_can_point_back_to_the_original_here_only(self):
         space = self.call(self.a, 'create-space', dict(title='Desk'))
-        message = self.call(self.a, 'send-space', dict(space_id=space['space_id'], version=space['version'], body='hello'))
+        message = self.call(self.a, 'send', dict(space_id=space['space_id'], version=space['version'], body='hello'))
         text = f"\0{{M:{message['node_id']}:{message['guild_id']}:{message['message_id']}}}"
         here = await self.signal(self.a, 'say', place=dict(space_id=space['space_id']), text=text)
         self.assertEqual(here['outcome'], 'spoken')

@@ -192,7 +192,7 @@ test('A mark in a letter can be quoted without inventing a local target', async 
   await check(`document.querySelector('#messages .chatLine:last-child .objectRef')?.title === '⟬${paired}⟭'`);
   await click('#messages .chatLine:last-child .objectRef');
   await check(`q('message').textContent.includes('唯一物 ${object_id}')`);
-  skill(['publish', 'profile', skill(['list', 'objects', hall]).match(/⟬O\d+⟭/)[0]], `North star ${mark}`);
+  skill(['send', skill(['list', 'objects', hall]).match(/⟬O\d+⟭/)[0], '--describe'], `North star ${mark}`);
   await click('#messages .chatLine:last-child .objectRef');
   await check(`document.querySelector('dialog[open] pre').textContent.includes('North star')`);
   await check(`document.querySelector('dialog[open] pre .objectRef').title === '⟬${ref}⟭'`);

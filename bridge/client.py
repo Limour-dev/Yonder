@@ -139,7 +139,7 @@ class Client:
 
     async def publish(self, profile, *, key=None):
         """Declare the whole profile; comparison and replacement share a transaction."""
-        return await self.call('publish-profile', profile, 'profile:' + token_hex(16) if key is None else key)
+        return await self.call('send', dict(profile, describe='self'), 'profile:' + token_hex(16) if key is None else key)
 
     async def dm(self, member_id, body, *, key=None, **fields):
         """One letter per call. External event consumers can supply their own stable identity."""
@@ -172,7 +172,7 @@ class Client:
         return batch['items'], batch['position']['after']
 
     async def call(self, operation, data, key=''):
-        if operation == 'send' and not data.get('public'):
+        if operation == 'send' and data.keys() & {'member_id', 'room_id'}:
             path = self.home / 'deliveries.sqlite3'
             intent = sha256(encode([self.origin, self.public, key])).digest()
             epoch = await asyncio.to_thread(delivery_window, path, intent)

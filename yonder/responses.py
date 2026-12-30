@@ -468,6 +468,9 @@ class Sent(RoundView):
     object_ids: NotRequired[list[ID]]
 
 
+Dispatch = TypeAliasType('Dispatch', Sent | SelfPublication | ObjectPublication)
+
+
 class RoomReceipt(RoundView):
     room_id: NotRequired[ID]
     message_id: NotRequired[ID]

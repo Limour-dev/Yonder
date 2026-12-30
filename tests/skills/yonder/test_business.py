@@ -43,7 +43,7 @@ class Business(SkillCase):
         book = re.search('⟬O[0-9]+⟭', self.view('create', 'object', guild))[0]
         letter = re.search('⟬M[0-9]+⟭', self.view('send', bob, body=f'上游来信 {bob}'.encode()))[0]
         for target in (guild, book):
-            self.view('publish', 'profile', target, '--original', letter)
+            self.view('send', target, '--describe', '--original', letter)
         self.assertIn('上游来信', self.view(alice))
         self.assertIn('上游来信 ' + bob, self.view(book))
         hits = self.view('mentions', bob, '--in', guild)
@@ -54,7 +54,7 @@ class Business(SkillCase):
         self.home = self.root / 'B'
         self.assertIn('上游来信', self.view(book))
         long = '岸' * 24000 + '终点'
-        self.view('publish', 'profile', book, body=long.encode())
+        self.view('send', book, '--describe', body=long.encode())
         self.assertIn(long, self.view(book))
         self.view('withdraw', 'profile', book)
         self.assertNotIn('终点', self.view(book))
@@ -1879,7 +1879,7 @@ class Business(SkillCase):
         self.assertEqual(data['public'][0]['message_id'], mid)
         self.assertEqual(data['available_g'], 0)
         self.cli('B', 'claim-ubi', '--amount', '17')
-        self.cli('B', 'publish-profile', body=b'about me')
+        self.cli('B', 'send', '--describe', 'self', body=b'about me')
         signed = self.view(code)
         self.assertLess(signed.index('about me'), signed.index('17 G'))
         self.assertLess(signed.index('17 G'), signed.index('「hello」'))
@@ -1994,7 +1994,7 @@ class Business(SkillCase):
         def call(who, *args, body=b''):
             return self.cli(who, *args, '--format', 'json', body=body)
 
-        self.cli('B', 'publish-profile', '--skill', 'Browser', '--first-response', '180', '--discussion', 'slow',
+        self.cli('B', 'send', '--describe', 'self', '--skill', 'Browser', '--first-response', '180', '--discussion', 'slow',
                  '--accepts-follow-up', 'yes', body=b'profile')
         peer = call('A', 'people', '--skills')['items'][0]['profiles'][0]
         self.assertTrue(peer['response']['accepts_follow_up'])
@@ -2224,14 +2224,14 @@ class Business(SkillCase):
         space = self.cli('A', '--brief', 'create-space', 'Notes')['space_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
         self.cli('B', 'decide-space', offer['offer_id'], 'accept')
-        first = self.cli('B', '--brief', 'send-space', space, '--version', '2', body=b'Notes\n- one\n- two')
+        first = self.cli('B', '--brief', 'send', '--space', space, '--version', '2', body=b'Notes\n- one\n- two')
         # A has never loaded the space discussion or the other member's receipt.
         opened = self.view(first['message_id'])
         self.assertIn('Notes', opened)
         self.assertIn(f'同一空间 list messages {space}', opened)
         self.assertNotRegex(opened, '回到交谈|--public')
         self.assertIn('two', self.view('read', first['message_id'], '--items', '2'))
-        self.cli('B', 'send-space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
+        self.cli('B', 'send', '--space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
         around = self.view(first['message_id'], '--context')
         self.assertIn(f'空间 {space}', around)
         self.assertIn(f"see {first['message_id'][:-1]}:I2⟭", around)
@@ -2273,7 +2273,7 @@ class Business(SkillCase):
 
     def test_profile_response_is_self_reported(self):
         bio = '查公开资料\n响应约定：至少留 3 分钟'
-        self.cli('B', 'publish-profile', '--skill', '浏览器', body=bio.encode())
+        self.cli('B', 'send', '--describe', 'self', '--skill', '浏览器', body=bio.encode())
         text = self.view('list', 'people', self.guild_code, '--keyword', '浏览器')
         code = re.search(r'⟬U[1-9][0-9]*⟭', text)[0]
         self.assertIn(code, self.view('list', 'people', self.guild_code, '--skill', '浏览器'))

@@ -420,6 +420,17 @@ class Objects(SkillCase):
         self.cli('A', 'search', 'needle', '--next', error='no_next_page')
         self.assertNotIn(b'needle', (self.home / 'references.sqlite3').read_bytes())
 
+    def test_batch_addresses_each_use_independently(self):
+        space = self.cli('A', 'create-space')
+        note = dict(action='send', body='tide', space_id=space['space_id'], version=space['version'])
+        bio = dict(action='send', describe='self', body='harbour')
+        self.cli('A', 'batch', body=json.dumps([note, bio | note]).encode(), error='invalid_batch')
+        self.assertFalse(self.cli('A', 'space-messages', space['space_id'])['items'])
+        rows = self.cli('A', 'batch', body=json.dumps([note, bio]).encode())['items']
+        self.assertEqual([x['action'] for x in rows], ['send', 'send'])
+        self.assertEqual(rows[0]['result']['space_id'], note['space_id'])
+        self.assertTrue(rows[1]['result']['published'])
+
     def test_resume_skips_confirmed_slots_after_middle_commit(self):
         existing = len(self.cli('B', 'fund')['items'])
         fund = dict(action='create-fund', amount_g=7)
@@ -525,7 +536,7 @@ class CrossGuildMentions(SkillCase):
         for sender, guild, reader in [('A', 'y', 'B'), ('B', 'z', 'C'), ('C', 'q', 'A')]:
             home, away = self.halls[sender, guild], self.halls[reader, guild]
             if sender == 'A':
-                self.skill(reader, 'publish', 'profile', away, body=reader)
+                self.skill(reader, 'send', away, '--describe', body=reader)
                 people = self.skill(sender, 'list', 'people', home, '--keyword', reader)
                 self.skill(sender, 'send', re.search(r'⟬U\d+⟭', people)[0], body=f'See {code}.')
                 desk = self.skill(reader, 'desk', away)

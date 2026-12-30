@@ -3,14 +3,15 @@ from http.client import HTTPException
 import json
 
 from . import brief, cli_writes, guilds, marks, receipts, text_refs
-from .cli_request import InvalidRequest
-from .common import encode, unique_fields
+from .cli_request import InvalidRequest, addressed
+from .common import SEND_FORMS, encode, unique_fields
 from .reading import Original, READERS
 from .secret_files import read_input
 
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
-read ref; send member_id/room_id/public body; create-fund amount_g;
+read ref; send body with member_id, room_id, public=true, space_id + version,
+or describe (self or held object ID, guild-visible); create-fund amount_g;
 publish article [title] body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
 FIELDS = {'read': {'ref'}, 'create-fund': {'amount_g'}, 'publish': {'object', 'title', 'body'}}
@@ -21,22 +22,23 @@ def parse(raw):
         items = json.loads(raw.decode(), object_pairs_hook=unique_fields)
         if not isinstance(items, list):
             raise ValueError
-        for item in items:
+        for position, item in enumerate(items):
             if not isinstance(item, dict) or not isinstance(item.get('action'), str):
                 raise ValueError
             if item['action'] == 'send':
                 targets = item.keys() - {'action', 'body'}
-                if targets not in ({'member_id'}, {'room_id'}, {'public'}) or not isinstance(item.get('body'), str):
+                if not isinstance(item.get('body'), str):
                     raise ValueError
-                target, = targets
-                if target == 'public':
-                    if item.pop(target) is not True:
+                if targets == {'space_id', 'version'}:
+                    if type(item['version']) is not int or item['version'] < 1 or not isinstance(item['space_id'], str):
                         raise ValueError
-                    item['action'] = 'chat'
-                elif not isinstance(item[target], str):
-                    raise ValueError
-                elif target == 'member_id':
-                    item['action'] = 'dm'
+                elif targets != {'public'}:
+                    if len(targets) != 1 or not targets <= {'member_id', 'room_id', 'describe'}:
+                        raise ValueError
+                    target, = targets
+                    if not isinstance(item[target], str):
+                        raise ValueError
+                items[position] = addressed(item)
                 continue
             fields = FIELDS.get(item['action'])
             if item['action'] == 'publish' and 'title' not in item:
@@ -117,7 +119,7 @@ def run(visits, owner, action, data, output, stdin):
                     entry['result']['continue_ref'] = ref
     if action == 'batch':
         for entry in result.get('items', ()):
-            if entry['action'] in ('chat', 'dm'):
+            if entry['action'] in SEND_FORMS:
                 entry['action'] = 'send'
             elif entry['action'] == 'publish-article':
                 entry.update(action='publish', object='article')

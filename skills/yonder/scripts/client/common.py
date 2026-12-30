@@ -10,9 +10,10 @@ from .api_generated import (ID_PATTERN,
                             MEMORY_PREFIX, ORIGINAL_FIELDS, PORT,
                             READ_ACTIONS, RELAY_BLOCK, RELAY_KEY, SEALED_PREFIX, WRITES)
 
-# Command names, not extra wire operations. All three address a single send.
-COMMAND_WRITES = WRITES | {'dm', 'chat'}
-ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS) | {'dm', 'chat'}
+# Typed command forms share a single wire operation, including streamed originals.
+SEND_FORMS = {'dm', 'chat', 'send-space', 'publish-profile'}
+COMMAND_WRITES = WRITES | SEND_FORMS
+ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS) | SEND_FORMS
 REQUEST_KEY = re.compile(KEY_PATTERN)
 INVITE_CODE = re.compile(INVITE_PATTERN)
 ID = re.compile(ID_PATTERN)
@@ -37,7 +38,7 @@ def hex_id(value):
 
 
 def original_field(action):
-    return ORIGINAL_FIELDS.get('send' if action in ('dm', 'chat') else action)
+    return ORIGINAL_FIELDS.get('send' if action in SEND_FORMS else action)
 
 
 def encode(value):

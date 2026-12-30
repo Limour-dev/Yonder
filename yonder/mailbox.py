@@ -278,7 +278,7 @@ def private_upload(db, action, data):
         return True
     if action != 'send':
         return False
-    if 'member_id' in data or 'public' in data:
+    if 'room_id' not in data:
         return 'member_id' in data
     known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
     return not known or known[0] == 1

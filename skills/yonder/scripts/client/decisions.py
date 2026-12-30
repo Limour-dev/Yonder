@@ -128,6 +128,8 @@ def _member_request(form):
         request.update(action='write-draft', share_with_future=True)
     elif operation == 'publish-profile':
         request['skills'] = [request['skills']]
+    elif operation == 'describe-object':
+        request['action'] = 'publish-profile'
     elif operation == 'ask':
         request.update(save_only=True, before=None)
     return request

@@ -28,8 +28,8 @@ hide-profile invite introduce meet decline-invite join lease-name leave-space li
 offer-space create-object create-fund open-poll open-space-poll poll-vote
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key withdraw-key key-offers grant-entry enter-space
 displays place-reference take-reference
-publish-article publish-profile read-chat recover relay release-name renew-name
-report restrict revoke-invite revoke-recovery rotate save-memory send send-space
+publish-article read-chat recover relay release-name renew-name
+report restrict revoke-invite revoke-recovery rotate save-memory send
 set-duty unblock use-backup watch-article write-draft
 '''.split())
 

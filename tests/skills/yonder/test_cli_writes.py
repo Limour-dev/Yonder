@@ -820,13 +820,13 @@ class Writes(SkillCase):
         poll = self.cli('A', 'open-space-poll', space, 'private', '--rule', 'survey', '--duration-seconds', '60',
                         body=b'only us')['poll_id']
         # A lost connection leaves the original audience in doubt, even after a new reading.
-        self.lose('send-space', space, body=b'private', before=True)
+        self.lose('send', '--space', space, body=b'private', before=True)
         offer = self.cli('A', 'offer-space', space, 'invite', self.b)['offer_id']
         self.cli('B', 'decide-space', offer, 'accept')
         self.cli('B', 'poll', poll, error='not_found')
         self.cli('A', 'space', space)
-        self.cli('A', 'send-space', space, body=b'private', error='space_changed')
+        self.cli('A', 'send', '--space', space, body=b'private', error='space_changed')
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
         # Only the confirmed stale guard frees these same words for a new decision.
-        self.cli('A', 'send-space', space, body=b'private')
+        self.cli('A', 'send', '--space', space, body=b'private')
         self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'private')
