@@ -12,7 +12,7 @@ SIGNATURES = '''FROM promises p JOIN events e ON e.id=p.promise_id
 # Checking authority or a subject's audience does not require loading the signed text or receipt.
 STATUS = 'p.promise_id,p.issuer,p.space_id,p.completion_id,e.action,c.action closing'
 PUBLICATION = '''p.promise_id,p.issuer,p.space_id,p.subject_issue_id,p.subject_promise_id,
-                 p.clause_revision_id,p.statement,p.completion_id,p.delivery_bytes,
+                 p.clause_revision_id,p.statement_bytes,p.completion_id,p.delivery_bytes,
                  e.created_at issued_at,e.action,e.result,c.action closing,c.created_at completed_at'''
 OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled', ACTION['withdraw-promise']: 'withdrawn',
            ACTION['confirm-delivery']: 'paid', ACTION['expire-promise']: 'refunded'}
@@ -35,7 +35,8 @@ def visible(call, ref, *, columns=STATUS):
 
 
 def describe(db, row, *, detail=False):
-    row['statement'] = references.render(db, row['promise_id'], 0, row['statement'])
+    ref = row['promise_id']
+    row['statement'] = originals.Span(ref, 0, row.pop('statement_bytes'), position=None if detail else ref)
     row['outcome'] = OUTCOME[row.pop('closing')]
     size = row.pop('delivery_bytes')
     if detail and size is not None:
@@ -137,11 +138,14 @@ def sign(call, event, *, subject, space, revision):
     """Keep the signed words and form inputs, independent of later edits and display links."""
     data, db = call.data, call.db
     form = {k: data[k] for k in ('clause', 'fields') if k in data}
+    if 'original_id' in data:
+        form['original_id'] = data['original_id']
+        form['text_digest'] = originals.text_digest(db, data['original_id'])
     if space is not None and 'space_id' not in data:
         form['inherited_space'] = True  # Replay the exact signed input, not the resolved scope.
     db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
                (event, call.actor, space, data.get('issue_id'), subject, revision,
-                originals.compact(db, event, data['statement']), json.dumps(form, ensure_ascii=False)))
+                originals.save(db, event, data['statement']), json.dumps(form, ensure_ascii=False)))
 
 
 def declare(call, event):

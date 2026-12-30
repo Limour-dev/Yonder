@@ -1,4 +1,4 @@
-"""One immutable UTF-8 original per event. Wire and storage boundaries are independent."""
+"""Immutable UTF-8 originals. Each use has its own audience and download handle."""
 from dataclasses import dataclass
 from codecs import getincrementaldecoder, utf_8_decode
 from hashlib import sha256
@@ -217,7 +217,7 @@ def wire_blocks(db, event):
     start = 0
     decoder = getincrementaldecoder('utf-8')()
     expected = 0
-    for pos, block in db.execute('SELECT offset,content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+    for pos, block in db.execute('SELECT offset,content FROM text_blocks WHERE event_id=? ORDER BY offset', (event,)):
         if pos != expected:
             raise Problem('invalid_original', 'missing original bytes')
         expected += len(block)
@@ -226,6 +226,13 @@ def wire_blocks(db, event):
             yield references.expand(db, event, start, raw)
             start += len(raw)
     decoder.decode(b'', final=True)
+
+
+def text_digest(db, event):
+    digest = sha256()
+    for block in wire_blocks(db, event):
+        digest.update(block)
+    return digest.hexdigest()
 
 
 def stored_digest(db, event, data, field):
@@ -260,6 +267,13 @@ def compact(db, event, text):
 
 
 def save(db, event, body, *, prefix=b''):
+    if isinstance(body, references.Stored):
+        if db.schema != 'main' or prefix:
+            raise Problem('invalid_fields', 'reuse requires a complete persistent original')
+        db.execute('''INSERT INTO original_uses(event_id,source_id,root_id)
+                      VALUES (?1,?2,coalesce((SELECT root_id FROM original_uses WHERE event_id=?2),?2))''',
+                   (event, body.event))
+        return body.size
     if not prefix:
         return references.save(db, event, BytesIO(body.encode()) if isinstance(body, str) else body, BLOCK, mailbox.append_original)
     source = BytesIO(body.encode()) if isinstance(body, str) else body
@@ -276,7 +290,8 @@ def save(db, event, body, *, prefix=b''):
 
 def blocks(db, event):
     decoder = getincrementaldecoder('utf-8')()
-    for raw, in db.execute('SELECT content FROM originals WHERE event_id=? ORDER BY offset', (event,)):
+    # Keep the ordering column in the projection so SQLite merges the indexed ranges.
+    for _, raw in db.execute('SELECT offset,content FROM text_blocks WHERE event_id=? ORDER BY offset', (event,)):
         yield decoder.decode(raw)
 
 
@@ -387,7 +402,7 @@ def locations(db, event, index=None):
 
 def _range(db, event, offset, end):
     start = offset - offset % BLOCK
-    rows = db.execute('''SELECT offset,content FROM originals WHERE event_id=? AND offset>=? AND offset<?
+    rows = db.execute('''SELECT offset,content FROM text_blocks WHERE event_id=? AND offset>=? AND offset<?
                          ORDER BY offset''', (event, start, end))
     return b''.join(block[max(0, offset-pos):end-pos] for pos, block in rows)
 

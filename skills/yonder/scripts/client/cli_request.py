@@ -33,7 +33,7 @@ def needs_input(action, data):
     """Never read a body for a plain vote."""
     if action == 'poll-vote':
         return data.pop('with_reason')
-    return action in TEXT
+    return action in TEXT and 'original_id' not in data
 
 
 def body(action, raw):

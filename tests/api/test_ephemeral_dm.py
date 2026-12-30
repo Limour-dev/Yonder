@@ -42,6 +42,15 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.now = '2030-01-03T03:04:05.000+00:00'
         await self.writer.run(expire_due)
 
+    async def test_using_a_temporary_original_cannot_make_it_persistent(self):
+        note = await self.write(self.a, 'send', member_id=self.peer, body='gone', temporary=True)
+        before = self.counts()
+        for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True))]:
+            with self.assertRaises(Problem) as error:
+                await self.write(self.a, action, original_id=note['message_id'], **fields)
+            self.assertEqual(error.exception.code, 'not_found')
+        self.assertEqual(self.counts(), before)
+
     async def test_unique_objects_never_enter_a_disappearing_mailbox(self):
         mark = self.read(self.a, 'object', object_id=self.seed)['mark']
         body = '\0{' + mark + '}'

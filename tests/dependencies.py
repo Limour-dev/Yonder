@@ -53,7 +53,7 @@ PORTS = {
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
     'service': {'dashboard': 'account'},
-    'domains': {'members': 'mutate_authenticated', 'fund': 'receipt_view',
+    'domains': {'members': 'mutate_authenticated', 'fund': 'receipt_view', 'manuscripts': 'FOR_READER',
                 'wait_sources': 'signal transient', 'relay': 'transient validate'},
     'endpoints': {'kernel': 'Call'},
     'waiting': {'wait_sources': 'interests', 'presence': 'Encounter Location Visit'},

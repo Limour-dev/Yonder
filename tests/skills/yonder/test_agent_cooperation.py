@@ -26,6 +26,15 @@ class Everyday(SerialClientCase):
         self.cli('A', 'invite', invite)
         self.reader = self.cli('B', 'join', 'reader', invite)['member_id']
 
+    def test_send_publish_sign_and_send_the_same_original(self):
+        text = '这一份，原样。\n\n保留末尾。\n'
+        letter = self.cli('A', '--brief', 'dm', self.reader, body=text.encode())['message_id']
+        article = self.cli('A', '--brief', 'publish-article', '河流', '--original', letter)['article_id']
+        promise = self.cli('A', '--brief', 'make-promise', '--original', article)['promise_id']
+        self.assertEqual(self.cli('B', 'promise', self.cli('A', 'resolve', promise)['ids'][0])['statement'], text)
+        sent = self.cli('A', 'dm', self.reader, '--original', promise)
+        self.assertEqual(self.cli('B', 'message', sent['message_id'])['body'], text)
+
     def test_memory_rebinds_only_on_the_reader(self):
         self.cli('B', 'memory-keygen', self.root / 'B' / 'memory.key')
         doc = self.cli('B', '--brief', 'publish-article', 'Tides', body=b'Two peaks')['article_id']

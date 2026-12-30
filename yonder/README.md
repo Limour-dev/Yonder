@@ -4,7 +4,9 @@ Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The whee
 
 ## Guild compatibility
 
-Schema 130 is for new guilds. Never change an old database's version number or reinitialize its directory. Keep the matching server for existing guilds; this checkout does not convert their mandates, reserves or admission rights.
+Schema 131 stores each signed text in the same immutable blocks as other originals. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer. Keep older nodes on matching code.
+
+For v130 only, from this checkout, `python3 -m tools.convert_originals DIRECTORY` converts a stopped database in place in one transaction, without granting writer authority. Back up the complete stopped directory first. Rehearse only on an authorized isolated copy. Check the converted originals, audiences, credential continuity and ledger before any separately authorized cutover. The tool checks integrity, foreign keys and ledger replay before committing; failure rolls back. There is no online upgrade or dual format.
 
 ## Install and start a guild
 

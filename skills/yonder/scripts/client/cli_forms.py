@@ -377,14 +377,27 @@ def compose(left, right, role):
 
 
 def revise(form, pairs, blanks):
-    first = form.forms[0] if isinstance(form, Steps) else form
-    if blanks:
-        if len(set(blanks)) != len(blanks) or not set(blanks) <= first.fixed.keys():
-            raise InvalidRequest('invalid_form', '只能留空已经填过的角色，每个角色写一次。')
-        first = CommandForm(first.origin, first.operation, {k: v for k, v in first.fixed.items() if k not in blanks})
-    else:
-        first = fill(first, pairs)
-    return form.start_with(first) if isinstance(form, Steps) else first
+    """Edit any steps together, retaining the links and rechecking all their inputs."""
+    steps = isinstance(form, Steps)
+    forms = list(form.forms) if steps else [form]
+    edits = {}
+    for item in blanks or pairs:
+        name, sep, value = item.partition('=')
+        number, dot, role = name.rpartition('.')
+        index = int(number) - 1 if dot else 0
+        if not 0 <= index < len(forms) or dot and not steps:
+            raise InvalidRequest('invalid_form', '请核对组合做法的步骤序号。')
+        edits.setdefault(index, []).append(role + sep + value)
+    for index, fields in edits.items():
+        part = forms[index]
+        if blanks:
+            if len(set(fields)) != len(fields) or not set(fields) <= part.fixed.keys():
+                raise InvalidRequest('invalid_form', '只能留空已经填过的角色，每个角色写一次。')
+            remaining = {k: v for k, v in part.fixed.items() if k not in fields}
+            forms[index] = CommandForm(part.origin, part.operation, remaining)
+        else:
+            forms[index] = fill(part, fields)
+    return Steps(form.origin, tuple(forms), form.links) if steps else forms[0]
 
 
 def keep(notes, form):
@@ -440,7 +453,7 @@ def preview(form):
                 item['into'] = form.links[i - 1]
             parts.append(item)
         return dict(command_id=intern(form.address), title='接着做', steps=parts,
-                    help="只填写和实施第一步。每次 '!' 后核对回执，另开下一份 C 决定是否继续。用 --step 序号 单独取出一步。")
+                    help="用 2.角色=值 改第二步，--step 序号 单独取出一步。每次 '!' 只实施第一步，核对回执后再决定。")
     return dict(command_id=intern(form.address), **describe_step(form))
 
 

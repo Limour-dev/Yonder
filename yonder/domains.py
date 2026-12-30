@@ -12,6 +12,7 @@ from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
 from . import delivery, questions, references, witness
+from .store import Problem
 
 
 class Access(Enum):
@@ -89,18 +90,48 @@ class Invocation:
         return self.action if self.kind == 'call' else f'{self.kind}-{self.action}'
 
 
+def authored(call, source):
+    """Only current, readable acts of this writer, never temporary or sealed mail.
+
+    Check the named use, not its root: an earlier audience may no longer exist.
+    No lookup of the text or its references until this check succeeds.
+    """
+    row = call.db.execute(manuscripts.FOR_READER + '''
+        SELECT body_bytes FROM main.letters JOIN participants USING(room_id)
+            WHERE message_id=?2 AND sender=?1 AND member_id=?1
+        UNION ALL SELECT body_bytes FROM discussion WHERE message_id=?2 AND reader=?1 AND sender=?1
+        UNION ALL SELECT body_bytes FROM articles WHERE article_id=?2 AND author=?1
+        UNION ALL SELECT body_bytes FROM readable_drafts WHERE draft_id=?2 AND author_id=?1
+        UNION ALL SELECT statement_bytes FROM promises WHERE promise_id=?2 AND issuer=?1 AND
+            (space_id IS NULL OR space_id IN (SELECT space_id FROM space_members WHERE member_id=?1))
+        ''', (call.actor, source)).fetchone()
+    if not row:
+        raise Problem('not_found', 'choose your own readable persistent original', 404)
+    return references.Stored(source, row[0])
+
+
+def check_text(call):
+    if source := call.data.get('original_id'):
+        call.data['statement' if call.action == 'make-promise' else 'body'] = authored(call, source)
+
+
+def check_dispatch(call):
+    delivery.check_epoch(call)
+    check_text(call)
+
+
 def read(owner, model, result, description, *, download=False, check=None, paged=False):
     return Operation(Access.READ, owner.query, model, result, description, download=download or paged,
                      validate=getattr(owner, 'validate', None), check=check, paged_originals=paged)
 
 
-def write(owner, model, result, description, *, upload=None):
-    return Operation(Access.WRITE, owner.mutate, model, result, description, upload,
+def write(owner, model, result, description, *, upload=None, check=None):
+    return Operation(Access.WRITE, owner.mutate, model, result, description, upload, check=check,
                      validate=getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
 
 
 def prose(owner, model, result, description):
-    return Operation(Access.WRITE, references.with_body(owner.mutate), model, result, description, upload='body')
+    return Operation(Access.WRITE, references.with_body(owner.mutate), model, result, description, upload='body', check=check_text)
 
 
 def letter(owner, model, description, *, check=None, defer=None):
@@ -125,11 +156,12 @@ OPERATIONS = {
     'edit-clause': write(clauses, c.Amend, c.ClauseReceipt, 'Edit your form; signed text and copies stay unchanged.'),
     'delete-clause': write(clauses, c.Edition, c.ClauseReceipt, 'Retire your form without revoking signatures.'),
     'fill-clause': read(clauses, c.Fill, c.Rendering, 'Fill any subset of blanks. Preview the statement and any backing separately. Copy both to specialize. Signing a backing form requires back-promise with all terms explicit.'),
-    'make-promise': write(promises, c.Declare, c.PromiseReceipt, 'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.'),
+    'make-promise': write(promises, c.Declare, c.PromiseReceipt,
+                          'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', check=check_text),
     'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
                      'List declarations on the subject’s board, or the hall by default. All supplied scopes must agree. For your signatures across all current boards, use personal=issued with include_spaces=true. '
                      'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
-                     'Set outstanding=true to omit completed declarations.'),
+                     'Set outstanding=true to omit completed declarations.', download=True, paged=True),
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
     'attach-promise': write(promises, c.Link, c.PromiseReceipt, 'Display your promise on an issue with the same audience.'),
     'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),
@@ -192,7 +224,7 @@ OPERATIONS = {
     'send': letter(social, q.PublicLetter | q.DirectMessage | q.SendToRoom,
                    'Address by public=true, member_id or room_id. '
                    'Except for public=true supply mail_epoch from mail-window. On receipt_lost stop: delivery unknown.',
-                   check=delivery.check_epoch, defer=delivery.defer),
+                   check=check_dispatch, defer=delivery.defer),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
     'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members. Neither participant can withdraw it after approval.'),
@@ -231,7 +263,7 @@ OPERATIONS = {
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the roster and available offers.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your memberships.'),
     'space-offers': read(spaces, q.Page, r.Page[r.SpaceOffer], 'List incoming offers.'),
-    'send-space': letter(spaces, q.SendSpace, 'Write to this roster version.'),
+    'send-space': letter(spaces, q.SendSpace, 'Write to this roster version.', check=check_text),
     'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read visible space messages.', download=True),
     'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),

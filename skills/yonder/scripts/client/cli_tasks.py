@@ -45,7 +45,10 @@ def discovery(commands, *, skill=False):
     command('fulfil-promise', 'promise_id', help='declare fulfilment; immutable delivery on stdin')
     for action in ('attach-promise', 'detach-promise'):
         command(action, 'promise_id', 'issue_id')
-    sign = command('make-promise', 'statement', help='sign this exact declaration; no transfer')
+    sign = command('make-promise', help='sign this exact declaration; no transfer')
+    text = sign.add_mutually_exclusive_group(required=True)
+    text.add_argument('statement', nargs='?')
+    text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill, signing=True)
     back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve G until unanimous review or expiry')
     back.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')

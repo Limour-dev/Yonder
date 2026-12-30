@@ -73,10 +73,10 @@ VIEWS = '''
 CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT * FROM live.resolutions;
 CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL SELECT * FROM live.collaborations;
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
-CREATE TEMP VIEW originals AS SELECT * FROM main.originals UNION ALL SELECT * FROM live.originals;
+CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures UNION ALL SELECT * FROM live.enclosures;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
-CREATE TEMP VIEW claims AS SELECT * FROM main.claims UNION ALL SELECT * FROM live.claims;
+CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims UNION ALL SELECT * FROM live.claims;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
 );
@@ -293,9 +293,8 @@ def original_store(db, event):
 def original_block(db, uri, event, offset):
     if uri:
         db.execute('ATTACH DATABASE ? AS live', (uri,))
-    schema = 'live' if uri else 'main'
-    return db.execute(f'SELECT content FROM {schema}.originals WHERE event_id=? AND offset=?',
-                      (event, offset)).fetchone()
+    table = 'live.originals' if uri else 'main.text_blocks'
+    return db.execute(f'SELECT content FROM {table} WHERE event_id=? AND offset=?', (event, offset)).fetchone()
 
 
 def append_original(db, event, offset, raw):

@@ -126,6 +126,8 @@ class Mentions(GuildTest):
         target = address('D', a, 'article_id')
         first = target[:-1] + ':1}'
         with store.connect(self.path) as db:
+            # Seed a legacy detached note before enforcing today's append-only text guards.
+            db.execute('DROP TRIGGER temp.immutable_refs_INSERT')
             db.execute('INSERT INTO object_addresses VALUES (1,?,?,?,?)', ('D', *(int(a[k], 16) for k in ('node_id', 'guild_id', 'article_id'))))
             db.execute('INSERT INTO original_references(event_id,address_id,paragraph,note_number) VALUES (?,1,1,3)', (int(b['article_id'], 16),))
             db.commit()

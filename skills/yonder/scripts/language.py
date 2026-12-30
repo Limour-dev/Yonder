@@ -144,6 +144,15 @@ def parse_expression(parser, ref, tail):
             expr['step'] = int(number)
         elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
             expr['pairs'].append(arg)
+        elif kind == 'C' and mode != '!' and '=' in arg:
+            # One edit may put the same value into several roles. Never parse the value itself.
+            names, _, value = arg.partition('=')
+            for name in names.split(','):
+                number, dot, role = name.rpartition('.')
+                if not role.isidentifier() or dot and not (number.isascii() and number.isdecimal()
+                                                           and len(number) <= 19 and not number.startswith('0')):
+                    parser.error('请用 角色=值 或 步骤序号.角色=值。')
+                expr['pairs'].append(name + '=' + value)
         elif mode == '?' and (CODE.fullmatch(arg) or LOCATED.fullmatch(arg)):
             expr.setdefault('alongside', []).append(arg)
         else:

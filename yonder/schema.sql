@@ -491,7 +491,7 @@ CREATE TABLE guest_articles (
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 
--- One original per publishing event. Authorization belongs to the referencing domain.
+-- Only newly written text owns blocks. Later uses name that immutable root.
 CREATE TABLE originals (
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     offset INTEGER NOT NULL,
@@ -499,10 +499,6 @@ CREATE TABLE originals (
     PRIMARY KEY (event_id,offset)
 ) STRICT, WITHOUT ROWID;
 
--- The envelope remains a stable position for replies and offline readers.
-CREATE VIEW letters AS SELECT * FROM messages m WHERE EXISTS (
-    SELECT 1 FROM originals WHERE event_id=m.message_id AND offset=0
-);
 CREATE TABLE chat_blocks (
     member_id INTEGER NOT NULL REFERENCES identities(id),
     sender INTEGER NOT NULL REFERENCES identities(id),
@@ -575,7 +571,7 @@ CREATE TABLE promises (
     subject_issue_id INTEGER REFERENCES issues(issue_id),
     subject_promise_id INTEGER REFERENCES promises(promise_id),
     clause_revision_id INTEGER REFERENCES events(id),
-    statement TEXT NOT NULL,
+    statement_bytes INTEGER NOT NULL CHECK(statement_bytes>0),
     form_input TEXT NOT NULL,
     completion_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     delivery_bytes INTEGER,

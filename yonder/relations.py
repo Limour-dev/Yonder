@@ -123,7 +123,7 @@ class Walk:
                     yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
                                               written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))
             return
-        sql = 'SELECT event_id,offset,bindings FROM claims WHERE '
+        sql = 'SELECT event_id,offset,bindings FROM text_claims WHERE '
         args = []
         if address := next((v.address for v in wanted.values() if isinstance(v, references.Reference)), None):
             sql += f'event_id IN (SELECT event_id FROM mentions WHERE {references.TARGET}) AND '
@@ -207,7 +207,7 @@ def discover(call):
         return page
     walk = Walk(call, [focus])
     candidates = call.db.execute(f'''SELECT relation_id FROM {statements.catalog()} WHERE relation_id<?5 AND (creator IS NULL OR
-        relation_id IN (SELECT relation_id FROM claims WHERE event_id IN (SELECT event_id FROM mentions
+        relation_id IN (SELECT relation_id FROM text_claims WHERE event_id IN (SELECT event_id FROM mentions
         WHERE {references.TARGET}))) ORDER BY relation_id DESC''', (*focus.address, ceiling))
     page = dict(focus=focus.wire().decode(), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
     for key, in candidates:

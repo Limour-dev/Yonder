@@ -74,6 +74,7 @@ class Letter:
     source: BinaryIO | cli_writes.Original = field(repr=False)
     literal: bool = False
     origin: tuple[int, int] | None = None
+    original_id: str | None = None
 
     def post(self, session, key, receipts):
         if isinstance(self.to, ToMember):
@@ -81,12 +82,17 @@ class Letter:
             if status != 200:
                 return status, me
             if self.to.member_id in ('me', me['member_id']):
+                if self.original_id:
+                    raise InvalidRequest('invalid_fields', '自寄信须在本地加密，不能直接复用原文。')
                 if self.to.object_ids:
                     raise InvalidRequest('invalid_fields', '自寄信不能寄物。')
                 if isinstance(self.source, cli_writes.Original):
                     raise WrongOrigin  # A first reply to a visitor cannot be a note to self.
                 fields = self.to.fields() | dict(member_id=me['member_id'])
                 return memory_client.post(session, me, fields, key, self.literal, self.source, receipts)
+        if self.original_id:
+            data = self.to.fields() | dict(original_id=self.original_id)
+            return cli_writes.submit(session, self.to.action, data, key, receipts)
         with self.original() as original:
             return cli_writes.submit(session, self.to.action, self.to.fields(), key, receipts, original)
 
@@ -116,13 +122,16 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     if resident and not target.origin:
         raise WrongOrigin  # A bare ID only makes sense with an explicitly chosen member.
     target.expand(fields)
+    original_id = fields.pop('original_id', None)
+    if original_id and body is not None:
+        raise InvalidRequest('invalid_fields', '请选择正文或整份原文。')
     fields.update(recipient)
     for name in ('message_ids', 'object_ids'):
         if name in fields:
             fields[name] = tuple(fields[name])
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
-    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin)
+    return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin, original_id)
 
 
 class ReadMarkError(OSError):

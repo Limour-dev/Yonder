@@ -41,7 +41,8 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FU
         from .references import schema
         scripts = ''.join(Path(__file__).with_name(name).read_text(encoding='utf8')
                           for name in ('schema.sql', 'question_aliases.sql', 'enclosures.sql'))
-        db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main'))
+        uses = Path(__file__).with_name('uses.sql').read_text(encoding='utf8')
+        db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main') + uses)
         db.executemany('INSERT INTO relations VALUES (?,NULL,?,?)',
                        ((key, spec.title, json.dumps(spec.roles, ensure_ascii=False, separators=(',', ':')))
                         for key, spec in FOUNDING.items()))

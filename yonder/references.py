@@ -165,13 +165,26 @@ def check_keyword(call):
         search_pattern(keyword)
 
 
+class Stored(NamedTuple):
+    """A complete original already authorized in this transaction."""
+    event: int
+    size: int
+
+
+def stored_addresses(db, event):
+    rows = db.execute('''SELECT kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
+                         FROM mentions WHERE event_id=? AND offset IS NOT NULL''', (event,))
+    for *address, locator in rows:
+        yield Reference(tuple(address), locator)
+
+
 def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
     visitor = call.action in ('send', 'say') and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
     temporary = False
-    stream = addresses(body, STREAM_CHUNK_BYTES)
+    stream = stored_addresses(db, body.event) if isinstance(body, Stored) else addresses(body, STREAM_CHUNK_BYTES)
     while batch := set(islice(stream, 1024)):
         groups = {}
         for ref in batch:

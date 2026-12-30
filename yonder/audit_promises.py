@@ -1,7 +1,7 @@
 """Independent replay of signed declarations, approvals and ledger movements."""
 import json
 
-from . import originals, references, store
+from . import originals, store
 from .audit_checks import require
 from .common import deadline_after
 from .outages import tick
@@ -25,7 +25,18 @@ class PromiseReplay:
         if action in ('make-promise', 'back-promise'):
             row = book.db.execute('SELECT * FROM promises WHERE promise_id=?', (obj,)).fetchone()
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')
-            request = json.loads(row['form_input']) | dict(statement=references.render(book.db, obj, 0, row['statement']))
+            request = json.loads(row['form_input'])
+            size = row['statement_bytes']
+            stored, = book.db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (obj,)).fetchone()
+            require(size == stored, 'signed text length')
+            if 'original_id' in request:
+                source = book.db.execute('''SELECT u.source_id FROM original_uses u
+                    JOIN events e ON e.id=u.source_id LEFT JOIN original_uses s ON s.event_id=e.id
+                    WHERE u.event_id=? AND e.actor=? AND u.root_id=coalesce(s.root_id,e.id)''', (obj, actor)).fetchone()
+                require(source and source[0] == request['original_id'] and
+                        originals.text_digest(book.db, obj) == request.pop('text_digest'), 'signed original')
+            else:
+                request['statement'], _ = originals.Span(obj, 0, size).render(book.db)
             require(row['clause_revision_id'] == request.get('clause', {}).get('revision_id'), 'clause edition')
             self.signers[obj] = actor
             if action == 'make-promise':

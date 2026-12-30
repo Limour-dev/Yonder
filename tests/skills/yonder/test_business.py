@@ -66,6 +66,13 @@ class Business(SkillCase):
         again = inspect(give, '接收人=')['command_id']
         pass_on = inspect(give, '--then', again, '--into', '物品')['command_id']
         plan = inspect(mint, '--then', pass_on, '--into', '物品')['command_id']
+        open_plan = inspect(plan, '2.接收人=')['command_id']
+        both = inspect(open_plan, '2.接收人,3.接收人=' + bob)['command_id']
+        self.assertEqual(inspect(both, '3.接收人=')['command_id'], plan)
+        self.assertEqual(inspect(both, '--step', '3')['command_id'], give)
+        self.view(plan, '3.确认=交付物品', '?', failed=True)
+        self.view(plan, '3.接收人=' + bob, '确认=创造', '!', failed=True)
+        self.view(plan, '4.接收人=' + bob, '?', failed=True)
         self.view(plan, '!', failed=True)
         created = inspect(plan, '确认=创造', mode='!')
         book, offer = created['object_id'], created['next_command']

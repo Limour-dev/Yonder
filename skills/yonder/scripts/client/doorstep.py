@@ -307,6 +307,8 @@ def first_reply(roll, resources, letter, key):
     if key is not None:
         cli_request.retry_key('dm', {}, key)
     doc = original(choice[1])
+    if letter.original_id:
+        raise cli_request.InvalidRequest('invalid_fields', '首次建立往来前请单独写信。')
     body = resources.enter_context(letter.original())
     print('首次回信将建立私人往来，对方可以回信。不会入会。', file=sys.stderr)
     reply = visit(roll, doc, 'meet')

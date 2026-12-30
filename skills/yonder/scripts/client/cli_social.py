@@ -87,6 +87,8 @@ def conversations(commands, *, skill=False):
                            metavar='MEMBER_ID', help=description)
     polls(commands, skill=skill)
     send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation')
+    for command in (write, chat, dm, send, send_space):
+        original_option(command)
     send.add_argument('room_id')
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
     proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
@@ -146,6 +148,11 @@ def conversations(commands, *, skill=False):
         mark.add_argument('message_ids', nargs='+')
 
 
+def original_option(command):
+    command.add_argument('--original', dest='original_id', default=argparse.SUPPRESS,
+                         help='use your entire persistent M/F/D/V text instead of stdin')
+
+
 def polls(commands, *, skill):
     open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
     open_poll.add_argument('room_id')
@@ -192,6 +199,7 @@ def publishing(commands, *, skill=False):
     share = commands.add_parser('publish-article', help='publish UTF-8 stdin with an optional title to the guild',
                                 allow_abbrev=False)
     share.add_argument('title', nargs='?', default=argparse.SUPPRESS)
+    original_option(share)
     share.add_argument('--revision-of', action=ArticleRelation, const='revision', default=argparse.SUPPRESS,
                        metavar='ARTICLE_ID', help='revise your own published work; repeatable')
     share.add_argument('--from-draft', dest='draft_sources', action='append', default=argparse.SUPPRESS, metavar='⟬F3:2⟭',

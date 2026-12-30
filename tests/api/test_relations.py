@@ -53,6 +53,18 @@ class Relations(GuildTest):
         self.assertNotEqual(hit['author_id'], found['relation']['creator_id'])
         self.assertEqual(self.read(self.b, 'relations', focus=self.doc)['items'][0]['occupied'], ['原作', '译本'])
 
+    def test_reusing_a_claim_projects_only_the_new_visible_witness(self):
+        peer = self.read(self.b, 'me')['member_id']
+        letter = self.call(self.a, 'send', dict(member_id=peer, body=self.form))
+        space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
+        signed = self.call(self.a, 'make-promise', dict(original_id=letter['message_id'], space_id=space))
+        self.assertFalse(self.read(self.b, 'find', **self.query)['items'])
+        doc = self.call(self.a, 'publish-article', dict(original_id=signed['promise_id'], share_with_guild=True), 'reuse')
+        hit, = self.read(self.b, 'find', **self.query)['items']
+        self.assertEqual(hit['source'], address('D', doc, 'article_id', ':1'))
+        self.reject('not_found', self.b, 'promise', dict(promise_id=signed['promise_id']), '')
+        self.assertEqual(self.read(self.a, 'promise', promise_id=signed['promise_id'])['statement'], self.form)
+
     def test_claims_follow_visibility_and_are_not_cross_joined(self):
         letter = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=self.form))
         self.assertFalse(self.read(self.b, 'find', **self.query)['items'])

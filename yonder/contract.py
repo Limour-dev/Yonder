@@ -350,8 +350,34 @@ class ClauseId(Empty):
 
 
 
-class Body(Empty):
+OriginalId = Annotated[Identifier, Field(description=(
+    'Instead of new text, use the complete text of your own still-readable persistent message, draft, '
+    'article or signature here. No envelope, attachments, links, consent or permissions travel with it.'))]
+
+
+LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
+               'on_sender_id', 'unless_sender_id', 'on_article_id'}
+
+
+def original_choice(field, incompatible):
+    return {'oneOf': [
+        {'required': [field], 'not': {'required': ['original_id']}},
+        {'required': ['original_id'], 'not': {'anyOf': [{'required': [key]} for key in sorted({field, *incompatible})]}},
+    ]}
+
+
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
+class Body(Empty, total=False):
     body: Original
+    original_id: OriginalId
+
+    @model_validator(mode='after')
+    def one_text(self):
+        if ('body' in self) == ('original_id' in self):
+            raise ValueError('supply either new text or an existing original')
+        if 'original_id' in self and self.keys() & LETTER_ONLY:
+            raise ValueError('reuse requires an immediate persistent letter without attachments')
+        return self
 
 
 class RecordProposal(RoundAnchor):
@@ -796,9 +822,8 @@ class AccountPage(AccountRead, Page):
 
 
 
-class PublishArticle(Empty):
+class PublishArticle(Body):
     title: NotRequired[Text]
-    body: Original
     share_with_guild: Flag
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
     draft_sources: NotRequired[Annotated[list[DraftSource], Field(min_length=1)]]
@@ -1040,8 +1065,7 @@ class SendSpace(LeaveSpace, Body):
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
 
-class WriteDraft(SpaceAnchor):
-    body: Original
+class WriteDraft(SpaceAnchor, Body):
     share_with_future: Flag
     parent_draft_id: NotRequired[Identifier]
     share_with_guild: NotRequired[Flag]

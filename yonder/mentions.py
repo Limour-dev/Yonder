@@ -86,7 +86,7 @@ HALL = """SELECT 'U', member_id, 'profile', member_id, e.created_at, NULL, NULL
 BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
            FROM events e JOIN issues ON issue_id=e.object_id
            WHERE e.id={event} AND revision_id=e.id AND space_id IS {space}
-           UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, statement
+           UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
            FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
            FROM events e JOIN promises ON promise_id=e.object_id

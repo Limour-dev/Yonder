@@ -1,6 +1,8 @@
 """Wire vocabulary for notices, reusable declarations and independent signatures."""
 from typing import Literal, NotRequired
 
+from pydantic import model_validator, with_config
+
 from . import contract as q, responses as r
 from .contract import ClauseId, IssueId, PromiseId
 
@@ -111,10 +113,23 @@ class Signature(q.Empty):
     fields: NotRequired[list[Blank]]
 
 
-class Declare(Signature, total=False):
+@with_config(strict=True, extra='forbid', json_schema_extra=q.original_choice('statement', {'clause', 'fields'}))
+class Declare(q.Empty, total=False):
+    statement: q.Prose
+    original_id: q.OriginalId
+    clause: Edition
+    fields: list[Blank]
     issue_id: q.Identifier
     subject_promise_id: q.Identifier
     space_id: q.Identifier
+
+    @model_validator(mode='after')
+    def one_text(self):
+        if ('statement' in self) == ('original_id' in self):
+            raise ValueError('supply either a new statement or an existing original')
+        if 'original_id' in self and self.keys() & {'clause', 'fields'}:
+            raise ValueError('review and submit the filled text for a clause')
+        return self
 
 
 class Back(Signature):
@@ -201,7 +216,7 @@ class Declaration(r.Projection):
     subject_issue_id: r.ID | None
     subject_promise_id: r.ID | None
     clause_revision_id: r.ID | None
-    statement: str
+    statement: r.Text
     issued_at: r.Time
     completion_id: r.ID | None
     completed_at: r.Time | None
