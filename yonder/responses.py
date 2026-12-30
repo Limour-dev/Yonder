@@ -1116,6 +1116,21 @@ class ObjectReceipt(Receipt, Marked):
     seal_id: NotRequired[ID]
     amount_g: NotRequired[int]
     cost_g: NotRequired[int]
+    peer_id: NotRequired[ID]
+    recipient_id: NotRequired[ID]
+    release_id: NotRequired[ID]
+    issuer: NotRequired[ID]
+
+
+class KeyOffer(Projection):
+    seq: int
+    release_id: ID
+    issuer: ID
+    object_id: ID
+    key_id: ID
+    peer_id: ID
+    recipient_id: ID
+    state: Literal['live', 'delivered', 'withdrawn', 'ended']
 
 
 class PublicFund(Projection):

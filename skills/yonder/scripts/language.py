@@ -50,6 +50,7 @@ FORMS = {
     'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
+    'offer-key': Form('offer key'), 'withdraw-key': Form('withdraw key'), 'key-offers': Form('list key-offers'),
     'grant-entry': Form('grant entry', 'S'), 'enter-space': Form('enter', 'S'),
     'transfer-grant': Form('transfer grant', 'S'),
     'place-reference': Form('place reference', 'S'), 'take-reference': Form('take reference', 'S'),

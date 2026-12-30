@@ -75,6 +75,11 @@ class Replay:
         self.entitlements = {}
         self.promises = PromiseReplay(self)
 
+    def relocate(self, obj, holder, location):
+        # An offer is a decision of the current bearer, never a property of the key.
+        self.interiors.offers.pop(obj, None)
+        self.objects[obj] = holder, location
+
     def payer(self, actor, data):
         require(actor in self.members, 'spending membership')
         if 'seal_id' not in data:
@@ -176,7 +181,7 @@ class Replay:
             require(actor == obj == data['member_id'] and row and row[1] == at and
                     self.deposits.pop(row[0]) == letter and self.objects[letter] == (None, row[0]) and
                     self.contacts.get(row[0], (None, False))[0] in (None, actor), 'admission')
-            self.objects[letter] = actor, None
+            self.relocate(letter, actor, None)
             self.open(actor, 'wallet', actor)
             self.members.add(actor)
             self.entitlements[actor] = Entitlement(at, *self.income_policy)
@@ -208,7 +213,7 @@ class Replay:
                 else:
                     request['object_id'] = letter
                 require(self.objects[letter] == (actor, None), 'invitation custody')
-                self.objects[letter] = None, obj
+                self.relocate(letter, None, obj)
                 self.deposits[obj] = letter
                 # Receipts predating daily pricing recorded a flat 2 G admission charge.
                 if 'invite_days' in data:
@@ -233,7 +238,7 @@ class Replay:
                         self.db, event, request | dict(body=row['body_bytes']), 'body'), 'mail request')
             for item in data['object_ids']:
                 require(self.objects[item] == (actor, None), 'mail custody')
-                self.objects[item] = None, ('mail', event)
+                self.relocate(item, None, ('mail', event))
         elif action == 'meet':
             require(self.contacts[obj] == (None, False) and actor != self.issuers[obj] and
                     data['member_id'] == actor, 'introduction')
@@ -250,7 +255,7 @@ class Replay:
             if obj in self.deposits:
                 letter = self.deposits.pop(obj)
                 require(letter == data['object_id'] and self.objects[letter] == (None, obj), 'deposit')
-                self.objects[letter] = issuer, None
+                self.relocate(letter, issuer, None)
             else:
                 require(obj in self.contacts and 'object_id' not in data, 'missing deposit')
         else:
@@ -293,7 +298,7 @@ class Replay:
                 if action == 'give-object':
                     recipient = request['member_id'] = data['member_id']
                     require(actor != recipient in self.members, 'recipient')
-                self.objects[obj] = recipient, None if recipient else ('space', ref)
+                self.relocate(obj, recipient, None if recipient else ('space', ref))
             require(fingerprint == store.request_digest(request), 'object request')
 
     def mint(self, actor, source, obj=None):

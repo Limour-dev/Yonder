@@ -27,6 +27,28 @@ class Objects(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
 
+    def test_offer_and_use_a_key_in_the_resident_language(self):
+        def skill(who, *args):
+            reply = self.skill_command('--port', self.port, '--home', self.root / who, *args)
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            return reply.stdout.decode()
+
+        book = self.cli('A', '--brief', 'create-object')['object_id']
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        guild = self.cli('A', 'guilds')['guilds'][0]
+        key = re.search(r'钥匙 (⟬O\d+⟭)', skill('A', 'fix', 'object', book, '--place'))[1]
+        terms = ('offer', 'key', key, book, '--by', peer, '--to', peer)
+        first = re.search(r'⟬E\d+⟭', skill('A', *terms))[0]
+        self.assertIn(first, skill('A', 'withdraw', 'key', first))
+        second = re.search(r'⟬E\d+⟭', skill('A', *terms))[0]
+        self.assertNotEqual(first, second)
+        self.assertIn(second, skill('B', 'list', 'key-offers', guild))
+        self.assertIn(book, skill('B', second))
+        done = skill('B', 'unfix', 'object', book, '--using', second, '--to', peer)
+        self.assertIn('已交给 ' + peer, done)
+        self.assertIn(second, done)
+        self.assertNotIn(second, skill('A', 'list', 'key-offers', guild))
+
     def test_explore_a_distant_notice_without_joining(self):
         resident = self.root / 'visitor'
         with address_scope(resident):

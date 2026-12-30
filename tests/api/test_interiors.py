@@ -101,6 +101,110 @@ class Interiors(GuildTest):
         self.assertTrue(self.read(self.a, 'objects', hall=True)['items'][0]['fixed'])
         self.assert_ledger(1000)
 
+    def test_presence_and_key_can_contribute_to_one_exact_delivery(self):
+        alice = self.read(self.a, 'me')['member_id']
+        reader = self.join(outside=True)['member_id']
+        room = dict(space_id=self.open(self.mint('cabinet'))['space_id'])
+        visit = self.call(self.a, 'enter-space', room)
+        book = dict(object_id=self.seed)
+        fixed = self.call(self.a, 'fix-object', dict(place=True, **book, **room, **self.fund))
+        key = fixed['key_id']
+        self.call(self.a, 'give-object', dict(object_id=key, member_id=self.bob))
+        terms = dict(key_id=key, peer_id=alice, recipient_id=reader, **book)
+        self.reject('forbidden', self.a, 'offer-key', terms)
+        self.reject('forbidden', self.b, 'offer-key', terms | dict(peer_id=self.bob))
+        offer = self.call(self.b, 'offer-key', terms)
+        self.reject('already_offered', self.b, 'offer-key', terms, 'duplicate')
+        ref = dict(release_id=offer['event_id'])
+        delivery = dict(recipient_id=reader, **book, **room, **ref)
+        visible, = self.read(self.a, 'key-offers')['items']
+        self.assertEqual(visible, self.read(self.b, 'receipt', event_id=offer['event_id'])['items'][0])
+        self.assertEqual(visible['issuer'], self.bob)
+        self.assertNotIn('space_id', visible)
+        self.assertFalse(self.read(self.c, 'key-offers')['items'])
+        self.reject('not_found', self.c, 'receipt', dict(event_id=offer['event_id']), '')
+        self.reject('forbidden', self.a, 'withdraw-key', ref)
+        self.reject('forbidden', self.b, 'enter-space', room)
+        self.reject('forbidden', self.b, 'unfix-object', book | room)
+        self.reject('forbidden', self.a, 'unfix-object', book | room)
+        self.reject('forbidden', self.a, 'unfix-object', delivery | dict(recipient_id=alice))
+        self.reject('invalid_fields', self.a, 'unfix-object', book | room | ref)
+        self.reject('invalid_fields', self.a, 'unfix-object', delivery | dict(take=True))
+        self.call(self.a, 'leave-space', room | dict(version=visit['version']))
+        self.assertFalse(self.read(self.a, 'key-offers')['items'])
+        self.reject('forbidden', self.a, 'unfix-object', delivery)
+        self.call(self.a, 'enter-space', room, 'return')
+        self.call(self.b, 'offer-key', terms | dict(recipient_id=alice), 'alternative')
+        self.assert_ledger(1000)
+        self.reject('forbidden', self.b, 'create-object', self.fund)
+        result, theft = self.race((self.a, 'unfix-object', delivery), (self.a, 'take-object', book | room))
+        self.assertEqual(theft, 'forbidden')
+        self.assertEqual(result['issuer'], self.bob)
+        self.assertEqual(result, self.call(self.a, 'unfix-object', delivery))
+        self.assertEqual(offer, self.call(self.b, 'offer-key', terms))
+        self.assertFalse(self.read(self.b, 'key-offers')['items'])
+        for who in self.a, self.b:
+            outcome, = self.read(who, 'receipt', event_id=offer['event_id'])['items']
+            self.assertEqual(outcome, visible | dict(state='delivered'))
+        self.reject('not_found', self.c, 'receipt', dict(event_id=offer['event_id']), '')
+        self.assertEqual(self.read(self.c, 'object', **book)['held']['key_id'], key)
+        self.assertFalse(self.read(self.c, 'spaces')['items'])
+        self.call(self.c, 'create-object', self.fund)
+        self.assert_ledger(1000)
+
+    def test_moving_a_key_even_temporarily_ends_consent(self):
+        book = dict(object_id=self.mint('book'))
+        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        terms = dict(key_id=key, peer_id=self.bob, recipient_id=self.bob, **book)
+
+        def offer(label):
+            return dict(release_id=self.call(self.a, 'offer-key', terms, label)['release_id'])
+
+        first = offer('first')
+        self.call(self.a, 'withdraw-key', first)
+        second = offer('second')
+        sent = self.call(self.a, 'send', dict(member_id=self.bob, body='钥匙', object_ids=[key]))
+        self.call(self.b, 'take-object', dict(object_id=key, message_id=sent['message_id']))
+        self.call(self.b, 'give-object', dict(object_id=key, member_id=self.read(self.a, 'me')['member_id']))
+        current = offer('current')
+        for old, state in ((first, 'withdrawn'), (second, 'ended')):
+            self.assertEqual(self.read(self.a, 'receipt', event_id=old['release_id'])['items'][0]['state'], state)
+            self.reject('not_found', self.b, 'receipt', dict(event_id=old['release_id']), '')
+        for stale in (first, second):
+            self.reject('forbidden', self.b, 'unfix-object', dict(recipient_id=self.bob, **book, **stale))
+        self.assert_ledger(1000)
+        delivered, withdrawn = self.race((self.b, 'unfix-object', dict(recipient_id=self.bob, **book, **current)),
+                                         (self.a, 'withdraw-key', current, 'cancel'))
+        self.assertEqual([delivered, withdrawn].count('forbidden'), 1)
+        self.assertFalse(self.read(self.b, 'key-offers')['items'])
+        self.assert_ledger(1000)
+
+    def test_key_offer_does_not_bypass_a_later_trade_restriction(self):
+        self.call(self.c, 'join', self.invitation())
+        self.appoint_appeals()
+        alice = self.read(self.a, 'me')['member_id']
+        book = dict(object_id=self.mint('book'))
+        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=key))
+        terms = dict(key_id=key, peer_id=alice, recipient_id=alice, **book)
+        ref = dict(release_id=self.call(self.b, 'offer-key', terms)['release_id'])
+        self.reject('forbidden', self.c, 'unfix-object', dict(recipient_id=alice, **book, **ref))
+        report = self.call(self.c, 'report', dict(member_id=self.bob, body='report'))
+        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade', duration_seconds=60, body='reason'))
+        self.reject('restricted', self.a, 'unfix-object', dict(recipient_id=alice, **book, **ref))
+        self.call(self.b, 'withdraw-key', ref)
+        self.reject('restricted', self.b, 'offer-key', terms, 'again')
+        self.assertTrue(self.read(self.a, 'objects', hall=True)['items'][0]['fixed'])
+
+    def test_offers_are_reconciled_even_before_anyone_uses_them(self):
+        book = dict(object_id=self.mint('book'))
+        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        self.call(self.a, 'offer-key', dict(key_id=key, peer_id=self.bob, recipient_id=self.bob, **book))
+        with store.connect(self.path) as db:
+            db.execute('DELETE FROM key_offers')
+        with self.assertRaisesRegex(audit.AuditError, 'key offers'):
+            self.assert_ledger(1000)
+
     def test_the_book_itself_can_become_a_public_seal(self):
         book = dict(object_id=self.mint('book'))
         original = self.read(self.a, 'object', **book)

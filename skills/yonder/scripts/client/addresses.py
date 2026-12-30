@@ -47,7 +47,7 @@ ROLES = {
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
     'L': 'poll_id previous_poll_id',
     'E': 'event_id closing_event_id seed_event_id resolution_id record_id delivery_id completion_id '
-         'clause_revision_id derived_from',
+         'clause_revision_id derived_from release_id',
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'lease_id credential_id revoked_credential_id recovery_id invite invite_id report_id ruling_id '

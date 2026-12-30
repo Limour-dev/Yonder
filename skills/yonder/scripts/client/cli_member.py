@@ -116,7 +116,17 @@ def economy(commands, *, skill=False):
     take = commands.add_parser('take-object', help='take from a place or received letter')
     place = commands.add_parser('place-object', help='leave in a space you have entered')
     release = commands.add_parser('unfix-object', help='return the matching key to a fixed object')
-    release.add_argument('--take', action='store_true', default=argparse.SUPPRESS, help='release and take atomically')
+    destination = release.add_mutually_exclusive_group()
+    destination.add_argument('--take', action='store_true', default=argparse.SUPPRESS, help='release and take atomically')
+    destination.add_argument('--to', dest='recipient_id', default=argparse.SUPPRESS, help='deliver directly to this resident')
+    release.add_argument('--using', dest='release_id', default=argparse.SUPPRESS, help='with --to, use this exact key offer')
+    offer = commands.add_parser('offer-key', help='offer a held key for one exact delivery; moving the key ends every offer')
+    offer.add_argument('key_id')
+    offer.add_argument('object_id')
+    offer.add_argument('--by', dest='peer_id', required=True, help='resident who can complete this delivery in place')
+    offer.add_argument('--to', dest='recipient_id', required=True, help='the only permitted recipient')
+    withdraw = commands.add_parser('withdraw-key', help='withdraw one unused key offer')
+    withdraw.add_argument('release_id')
     for command in (fix, release, place, take):
         command.add_argument('object_id')
         location = command.add_mutually_exclusive_group() if command is take else command

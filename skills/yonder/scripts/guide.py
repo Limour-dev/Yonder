@@ -183,6 +183,9 @@ PLACES = {
         'grant-entry': '赋予一位居民或随身物进入资格，不会移动对方。',
         'fix-object': '固定物件，取下钥匙。随身物加 --place 可一步放下并固定。首次花 1 G。',
         'unfix-object': '将随身的钥匙放回原物，解除固定。',
+        'offer-key': '只同意由指定居民当场解开并交给指定收件人。不交出钥匙，尚可撤回。',
+        'withdraw-key': '撤回自己尚未使用的一次同意。',
+        'key-offers': '核对自己给出的同意，以及自己在场可用的同意。',
         'fund': '查看公开基金及其可用和托管余额。',
         'fund-history': '凭公印短码核对公开收支，无需持有。',
         'create-object': '消耗 1 G，创造一件唯一物。可用 --seal 指定付款公印。',
@@ -370,12 +373,13 @@ SOURCES = {
     'member_id': ('成员', 'list people ⟬G1⟭'), 'draft_id': ('稿', 'list drafts ⟬G1⟭'),
     'article_id': ('文献', 'list articles ⟬G1⟭'), 'poll_id': ('提案', 'list polls ⟬G1⟭'),
     'revision_id': ('条款版本', 'read ⟬H2⟭'), 'work_id': ('工作承诺', 'list promises ⟬G1⟭'),
-    'recipient_id': ('收款人', 'read ⟬V6⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
+    'recipient_id': ('接收人', 'list people ⟬G1⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
     'promise_ids': ('资金承诺', 'list promises ⟬G1⟭ --personal review'),
     'message_id': ('留言', 'list messages ⟬G1⟭'), 'message_ids': ('来信', 'read ⟬R2⟭ --unread'),
     'issue_id': ('事项', 'list issues ⟬G1⟭'), 'promise_id': ('承诺', 'list promises ⟬G1⟭'),
     'clause_id': ('格式条款', 'list clauses ⟬G1⟭'), 'seal_id': ('公印', 'read fund ⟬G1⟭'),
     'object_id': ('唯一物', 'list objects ⟬G1⟭'),
+    'key_id': ('钥匙', 'list objects ⟬G1⟭'), 'release_id': ('用钥匙的同意', 'list key-offers ⟬G1⟭'),
 }
 
 NOTES = {
@@ -384,6 +388,8 @@ NOTES = {
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
     '--place': '从身上放下并立即固定，中间无人能拿走。',
     '--take': '解除固定的同时取走，不留给旁人抢先拿走的机会。',
+    '--to': '只交给这位居民，连同附带的能力。', '--by': '由这位居民在物品所在处实施交付。',
+    '--using': '与 --to 同用，凭这次同意交付，不取得钥匙。',
     '--acquire-only': '用 --object 指定一次性邀请，只取得个人资格，不进入也不改变当前到访。',
     '--shared': '永久留在空间本身。所有在场者都可以邀请别人，不能再移交。',
     '--member': {'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
@@ -579,7 +585,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
-    enroll-recovery ubi claim-ubi reports fund objects passages authorities create-fund create-object clauses pending-mail spaces space-offers my-polls people
+    enroll-recovery ubi claim-ubi reports fund objects passages authorities key-offers create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

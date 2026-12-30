@@ -38,6 +38,7 @@ def pages(commands, *, skill=False):
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
                               ('passages', 'entry on yourself and objects you hold'),
+                              ('key-offers', 'live offers of your keys and those you can use here'),
                               ('displays', 'references on display in a visited space'),
                               ('authorities', 'where you can grant entry, and how'),
                               ('issues', 'open notices in the hall or a space'),

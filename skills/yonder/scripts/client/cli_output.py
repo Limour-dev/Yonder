@@ -114,7 +114,7 @@ def structured(action, status, result):
         return answers(result, 'conditions')
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail object_id authority_id cost_g draft_id clause_id article_id issue_id promise_id '
+                     'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id clause_id article_id issue_id promise_id '
                      'delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record ' + mail.ANNOTATIONS)
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',

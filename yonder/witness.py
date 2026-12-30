@@ -65,8 +65,13 @@ class Letter(r.MessageResult):
     view: Literal['message']
 
 
+class KeyOffers(r.PageInfo):
+    items: list[r.KeyOffer]
+    view: Literal['key-offers']
+
+
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence | Letter,
+    Notice | Edition | Completion | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence | Letter | KeyOffers,
     Field(discriminator='view'),
 ]
 
@@ -84,6 +89,8 @@ def read(call, reader, action, **filters):
 
 
 def event(call, ref, action, parent):
+    if action == 'offer-key':
+        return read(call, fund.query, 'key-offers', release_id=ref)
     if action in ('post-issue', 'edit-issue'):
         item = read(call, notices.query, 'issue', issue_id=parent)
     elif action in ('create-clause', 'edit-clause'):

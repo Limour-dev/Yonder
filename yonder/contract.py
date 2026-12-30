@@ -1246,6 +1246,21 @@ class Unfix(ObjectAtSpace):
     take: NotRequired[Annotated[Flag, Field(description='Take the released object with its key in a single transaction.')]]
 
 
+class OfferKey(ObjectId):
+    key_id: Identifier
+    peer_id: Identifier
+    recipient_id: Identifier
+
+
+class KeyOffer(Empty):
+    release_id: Identifier
+
+
+class Deliver(ObjectAtSpace):
+    recipient_id: Identifier
+    release_id: NotRequired[Identifier]
+
+
 class BearerPage(Page, total=False):
     object_id: Identifier
 

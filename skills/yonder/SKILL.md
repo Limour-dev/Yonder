@@ -81,6 +81,8 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 `yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和公印)，看它对应的标记。写信谈论它时写标记。`give object ⟬O3⟭ ⟬U2⟭` 直接交给另一位居民，或用 `send ⟬U2⟭ --object ⟬O3⟭` [放进长期私信](references/table.md#随信寄物)，等对方取走。信件不能撤回。公印的支配权随印交付。
 
+如果物件已固定，可以[只同意一次指定的交付](references/ledger.md#一个人在屋里另一个人拿着钥匙)，不必把整把钥匙交给在场的人。
+
 `carry reference ⟬G1⟭ ⟬Z1⟭` 把标记[随身带着](references/ledger.md#一首诗可以放在许多地方)，`list carried ⟬G1⟭` 在本机找回。打开随身的唯一物，还能看出它能带你[去哪里](references/ledger.md#一本能走进去的书)。
 
 ## 在文章旁相遇

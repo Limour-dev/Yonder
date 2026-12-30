@@ -74,7 +74,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 137 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 139 AND action NOT IN (29,50,57)), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -133,6 +133,23 @@ CREATE TABLE fastenings (
 ) STRICT;
 CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN objects k ON k.id=f.key_id
     WHERE k.attached_to IS NOT f.object_id;
+
+-- Only live offers. The key never leaves its holder until the agreed delivery.
+CREATE TABLE key_offers (
+    release_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    key_id INTEGER NOT NULL REFERENCES fastenings(key_id),
+    peer_id INTEGER NOT NULL REFERENCES identities(id),
+    recipient_id INTEGER NOT NULL REFERENCES identities(id),
+    UNIQUE(key_id,peer_id,recipient_id)
+) STRICT;
+CREATE INDEX offered_to ON key_offers(peer_id,release_id);
+CREATE TRIGGER end_key_offers AFTER UPDATE OF holder ON objects
+WHEN OLD.holder IS NOT NULL AND NEW.holder IS NOT OLD.holder
+BEGIN
+    DELETE FROM key_offers WHERE key_id=OLD.id;
+END;
+-- One terminal act per offer; a key that simply leaves custody has no such act.
+CREATE UNIQUE INDEX key_outcome ON events(json_extract(result,'$.release_id')) WHERE action IN (134,139);
 
 -- The first space has no enclosing object. A grant belongs to a bearer, never its maker.
 CREATE TABLE interiors (

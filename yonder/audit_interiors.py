@@ -3,7 +3,7 @@ from . import store
 from .audit_checks import require
 
 ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
-           'enter-space', 'leave-space', 'fix-object', 'unfix-object')
+           'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key', 'withdraw-key')
 
 
 class Interiors:
@@ -14,6 +14,7 @@ class Interiors:
         self.tickets = set()
         self.places = {store.HALL: (None, store.HALL, '大厅')}
         self.keys = {}
+        self.offers = {}  # key -> {(executor, recipient): event}, only during uninterrupted custody
         self.displays = {}
         self.passages = {}
         self.stays = {}
@@ -69,11 +70,56 @@ class Interiors:
                 del self.passages[data['object_id'], ref]
         self.arrive(actor, ref, at)
 
+    def offer(self, action, actor, obj, data):
+        key, ref = data['key_id'], data['release_id']
+        require(self.keys[obj] == key and self.objects[key] == (actor, None) and data['object_id'] == obj,
+                'offered key custody')
+        if action == 'withdraw-key':
+            choices = self.offers[key]
+            pair = next((pair for pair, event in choices.items() if event == ref), None)
+            require(pair is not None, 'withdraw live key offer')
+            del choices[pair]
+            return dict(release_id=ref)
+        pair = data['peer_id'], data['recipient_id']
+        choices = self.offers.setdefault(key, {})
+        require(actor != pair[0] and set(pair) <= self.ledger.members and pair not in choices
+                and ref == self.ledger.event, 'key offer')
+        choices[pair] = ref
+        return dict(key_id=key, object_id=obj, peer_id=pair[0], recipient_id=pair[1])
+
+    def release(self, actor, obj, key, data, request, at):
+        holder = actor
+        recipient = data.get('recipient_id')
+        if recipient is not None:
+            self.ledger.restrictions.check_trade(actor, at)
+            require(recipient in self.ledger.members and 'take' not in data, 'direct delivery')
+            request['recipient_id'] = recipient
+            if 'release_id' in data:
+                holder = data['issuer']
+                self.ledger.restrictions.check_trade(holder, at)
+                request['release_id'] = data['release_id']
+                require(holder != actor and self.offers.get(key, {}).get((actor, recipient)) == data['release_id'],
+                        'exact key offer')
+            else:
+                require(actor != recipient, 'recipient')
+            self.ledger.relocate(obj, recipient, None)
+        elif data.get('take'):
+            request['take'] = True
+            self.ledger.relocate(obj, actor, None)
+        if 'release_id' not in request:
+            require('issuer' not in data and 'release_id' not in data, 'unexpected key offer')
+        require(self.objects[key] == (holder, None), 'key custody')
+        self.ledger.relocate(key, None, ('attached', obj))
+
     def apply(self, action, actor, obj, data, at, fingerprint):
         event = self.ledger.event
         require(actor in self.ledger.members, 'resident')
         ref = data.get('space_id', store.HALL)
         request = {k: data[k] for k in ('space_id', 'member_id', 'object_id', 'title', 'seal_id', 'acquire') if k in data}
+        if action in ('offer-key', 'withdraw-key'):
+            request = self.offer(action, actor, obj, data)
+            require(store.request_digest(request) == fingerprint, 'key request')
+            return
         if action == 'leave-space':
             if ref not in self.places:
                 return  # A discussion group, not a physical interior.
@@ -148,21 +194,20 @@ class Interiors:
                 self.keys[obj] = key
             else:
                 require(key == self.keys[obj] and data['cost_g'] == 0, 'same key')
-                held, attached = (actor, None), (None, ('attached', obj))
-                before, after = (attached, held) if action == 'fix-object' else (held, attached)
-                require(self.objects[key] == before, 'key custody')
-                self.objects[key] = after
+                if action == 'unfix-object':
+                    self.release(actor, obj, key, data, request, at)
+                else:
+                    require(self.objects[key] == (None, ('attached', obj)), 'key custody')
+                    self.ledger.relocate(key, actor, None)
             if placing:
-                self.objects[obj] = None, ('space', ref)
-            if data.get('take'):
-                require(action == 'unfix-object', 'atomic release')
-                request['take'] = True
-                self.objects[obj] = actor, None
+                self.ledger.relocate(obj, None, ('space', ref))
         require(store.request_digest(request) == fingerprint, 'interior request')
 
     def check(self):
         db = self.ledger.db
         require(self.keys == dict(db.execute('SELECT object_id,key_id FROM fastenings')), 'fastenings')
+        offers = {(event, key, *pair) for key, choices in self.offers.items() for pair, event in choices.items()}
+        require(offers == set(map(tuple, db.execute('SELECT * FROM key_offers'))), 'key offers')
         displays = db.execute('SELECT space_id,reference,seq FROM displays')
         require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
         require(self.arrivals == dict(db.execute('SELECT invitation,space_id FROM arrivals')), 'destinations')

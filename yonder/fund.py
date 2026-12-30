@@ -1,6 +1,6 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
-from . import interiors
-from .codes import TRANSFER
+from . import interiors, moderation
+from .codes import ACTION, TRANSFER
 from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
 
 
@@ -42,6 +42,55 @@ def open_interior(call, event):
     return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
 
 
+def offer_key(call, event):
+    db, actor, data = call.db, call.actor, call.data
+    if call.action == 'withdraw-key':
+        row = db.execute('''DELETE FROM key_offers WHERE release_id=? AND key_id IN
+                            (SELECT id FROM objects WHERE holder=?) RETURNING key_id''',
+                         (data['release_id'], actor)).fetchone()
+        if not row:
+            raise Problem(*FORBIDDEN)
+        obj, = db.execute('SELECT object_id FROM fastenings WHERE key_id=?', row).fetchone()
+        return obj, data | dict(object_id=obj, key_id=row[0])
+
+    obj, key = data['object_id'], data['key_id']
+    peer, recipient = data['peer_id'], data['recipient_id']
+    if peer == actor or not db.execute('''SELECT 1 FROM fastenings f JOIN objects k ON k.id=f.key_id
+            WHERE f.object_id=? AND k.id=? AND k.holder=? AND ? IN (SELECT id FROM members)
+            AND ? IN (SELECT id FROM members)''', (obj, key, actor, peer, recipient)).fetchone():
+        raise Problem(*FORBIDDEN)
+    if not db.execute('''INSERT INTO key_offers VALUES (?,?,?,?)
+                         ON CONFLICT(key_id,peer_id,recipient_id) DO NOTHING''', (event, key, peer, recipient)).rowcount:
+        raise Problem('already_offered', 'check your live key offers', 409)
+    return obj, data | dict(release_id=event)
+
+
+def release(call, obj, key, space):
+    db, actor, data = call.db, call.actor, call.data
+    holder = actor
+    recipient = data.get('recipient_id')
+    if recipient is not None:
+        moderation.enforce(db, actor, 'give-object', call.now)
+        if 'release_id' in data:
+            row = db.execute('''SELECT e.actor FROM key_offers o JOIN events e ON e.id=o.release_id
+                                WHERE release_id=? AND key_id=? AND peer_id=? AND recipient_id=?''',
+                             (data['release_id'], key, actor, recipient)).fetchone()
+            if not row:
+                raise Problem(*FORBIDDEN)
+            holder, = row
+            moderation.enforce(db, holder, 'give-object', call.now)
+        elif recipient == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (recipient,)).fetchone():
+            raise Problem('invalid_recipient', 'choose another resident or take the object')
+    if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',
+                      (obj, key, holder)).rowcount:
+        raise Problem(*FORBIDDEN)
+    if recipient is not None or data.get('take'):
+        interiors.take(db, recipient or actor, obj, space)
+    else:
+        interiors.check_parent(db, key, space)
+    return dict(issuer=holder) if holder != actor else {}
+
+
 def fastening(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, space = data['object_id'], data.get('space_id', HALL)
@@ -55,13 +104,7 @@ def fastening(call, event):
     key, = row
     cost = 0
     if call.action == 'unfix-object':
-        if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',
-                          (obj, key, actor)).rowcount:
-            raise Problem(*FORBIDDEN)
-        if data.get('take'):
-            interiors.take(db, actor, obj, space)
-        else:
-            interiors.check_parent(db, key, space)
+        data = data | release(call, obj, key, space)
     elif key is None:
         create(call, event, payer(call))
         key, cost = event, CREATE_G
@@ -122,6 +165,8 @@ def mutate(call, event):
         return obj, data | dict(object_id=obj, cost_g=cost)
     if action == 'open-interior':
         return open_interior(call, event)
+    if action in ('offer-key', 'withdraw-key'):
+        return offer_key(call, event)
     if action in ('fix-object', 'unfix-object'):
         return fastening(call, event)
     return interiors.move(call)
@@ -176,11 +221,36 @@ def identity(call):
     return result
 
 
+def key_offers(call):
+    # A past act stays legible to its actors, not to a nominee who never took part.
+    # Neither this projection nor a live offer discloses the location to the issuer.
+    if 'release_id' in call.data:
+        return call.page(call.db, f'''SELECT e.id seq,e.id release_id,e.actor issuer,e.object_id,
+                json_extract(e.result,'$.key_id') key_id,json_extract(e.result,'$.peer_id') peer_id,
+                json_extract(e.result,'$.recipient_id') recipient_id,
+                CASE WHEN k.release_id IS NOT NULL THEN 'live' WHEN t.action={ACTION['unfix-object']} THEN 'delivered'
+                     WHEN t.action={ACTION['withdraw-key']} THEN 'withdrawn' ELSE 'ended' END state
+            FROM events e LEFT JOIN key_offers k ON k.release_id=e.id
+            LEFT JOIN events t ON t.action IN ({ACTION['unfix-object']},{ACTION['withdraw-key']}) AND json_extract(t.result,'$.release_id')=e.id
+            WHERE e.id=?1 AND e.action={ACTION['offer-key']} AND (e.actor=?2 OR t.actor=?2 OR
+                (k.peer_id=?2 AND EXISTS (SELECT 1 FROM objects o JOIN space_members s USING(space_id)
+                                         WHERE o.id=e.object_id AND s.member_id=?2))) LIMIT ?''',
+            (call.data['release_id'], call.actor))
+    return call.page(call.db, '''SELECT k.release_id seq,k.*,e.actor issuer,f.object_id,'live' state
+        FROM key_offers k JOIN events e ON e.id=k.release_id JOIN fastenings f USING(key_id)
+        WHERE (k.key_id IN (SELECT id FROM objects WHERE holder=?1) OR
+              (k.peer_id=?1 AND EXISTS (SELECT 1 FROM objects o JOIN space_members s USING(space_id)
+                                       WHERE o.id=f.object_id AND s.member_id=?1)))
+        AND (?2=0 OR k.release_id<?2) ORDER BY k.release_id DESC LIMIT ?''', (call.actor, call.data['before']))
+
+
 def query(call):
     db, data = call.db, call.data
     if call.action == 'object':
         return identity(call)
     before, seal = data['before'], data.get('seal_id')
+    if call.action == 'key-offers':
+        return key_offers(call)
     if call.action == 'objects':
         space = HALL if data.get('hall') else data.get('space_id')
         if space:

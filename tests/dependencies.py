@@ -81,6 +81,7 @@ PORTS = {
     'promises': {'spaces': 'board'},
     'social': {'spaces': 'message message_context'},
     'members': {'fund': 'deposit collect', 'interiors': 'admit'},
+    'fund': {'moderation': 'enforce'},
     'pledges': {'fund': 'payer'},
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending mutate'},

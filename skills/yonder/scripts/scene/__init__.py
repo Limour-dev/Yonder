@@ -193,6 +193,18 @@ def lines(action, r):
                 yield f"在本机找回：list carried {r['guild_id']}"
             else:
                 yield f"本机未能保存引用。稍后可用 carry reference {r['guild_id']} {r['reference']}"
+    elif action == 'key-offers':
+        for item in r['items']:
+            state = {'live': '待用', 'delivered': '已交付', 'withdrawn': '已撤回', 'ended': '已失效'}[item['state']]
+            yield (f"{item['release_id']}　{state}　{item['issuer']} 同意用钥匙 {item['key_id']}，"
+                   f"仅由 {item['peer_id']} 将 {item['object_id']} 交给 {item['recipient_id']}。")
+        if not r['items']:
+            yield '没有可见的用钥匙约定。'
+    elif action == 'offer-key':
+        yield f"{r['release_id']}　你同意用钥匙 {r['key_id']}，仅由 {r['peer_id']} 将 {r['object_id']} 交给 {r['recipient_id']}。"
+        yield f"这次同意没有移动物件。尚未使用时可撤回：withdraw key {r['release_id']}"
+    elif action == 'withdraw-key':
+        yield f"已撤回 {r['release_id']}，未移动钥匙 {r['key_id']}。"
     elif action == 'objects':
         for obj in r['items']:
             yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
@@ -254,6 +266,10 @@ def lines(action, r):
             yield f"已解除固定，钥匙 {r['key_id']} 附着于原物。"
             if r.get('take'):
                 yield '原物已一起取回。'
+            elif 'recipient_id' in r:
+                yield f"原物连同附带能力已交给 {r['recipient_id']}。"
+                if 'release_id' in r:
+                    yield f"用钥匙的同意 {r['release_id']} 来自 {r['issuer']}。"
         if 'amount_g' in r:
             yield f"划入公共基金 {r['amount_g']} G"
         if 'cost_g' in r:
