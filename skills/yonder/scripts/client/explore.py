@@ -178,6 +178,8 @@ def nearby(reader, address, suffix):
             path('谁也在读这篇文章', 'yonder presence ' + focus.whole)
         return result
 
+    if kind in 'GSRD':
+        paths.extend(pins.guides(reader.notes, address))
     if kind == 'S':
         here = dict(space_id=hex_id(key))
         path('这里提到过什么', intern(reader.notes.keep(MENTIONED.search(scope=here))))

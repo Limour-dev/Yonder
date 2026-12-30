@@ -164,6 +164,18 @@ def references(text, kinds):
             yield Address.parse(match[1]), (match[2] or '')[1:]
 
 
+CLAIM = re.compile(r'（[^：，（）\s\x00]+：')
+
+
+def openings(text):
+    """A Q role, a bare relation (not the head of a claim), or an enclosed command."""
+    for match in FRAME.finditer(text):
+        kind, suffix = match[1][0], match[2]
+        if (kind == 'Q' and suffix or kind == 'C'
+                or kind == 'K' and not suffix and not CLAIM.match(text, match.end())):
+            yield Address.parse(match[1]), (suffix or '')[1:]
+
+
 def collect(text, frames):
     """Stash explicit frame identities for the same transaction as structured IDs."""
     if '\0' in FRAME.sub('', text):

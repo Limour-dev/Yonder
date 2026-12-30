@@ -68,10 +68,10 @@ class Notebook:
     def _pin_index(self, *parts):
         return hmac.digest(self.plan_key, encode(['pins', *self.origin, *parts]), 'sha256')
 
-    def pin(self, address, role, kind=None, title=None):
-        """One private entry per original role. No copy of a correspondent's definition."""
-        owner = self._pin_index()
-        slot = self._pin_index(address.stable, role)
+    def pin(self, address, role, kind=None, title=None, *, beside=None):
+        """A role follows compatible objects. A guide stays beside one chosen place."""
+        owner = self._pin_index(beside.stable) if beside else self._pin_index()
+        slot = self._pin_index(address.stable, role, beside.stable) if beside else self._pin_index(address.stable, role)
         with private_database(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS pins(
                 owner BLOB, slot BLOB, bucket BLOB, payload BLOB NOT NULL, PRIMARY KEY(owner,slot))''')
@@ -81,13 +81,14 @@ class Notebook:
             db.execute('INSERT OR REPLACE INTO pins VALUES (?,?,?,?)', (owner, slot, self._pin_index(kind), payload))
             return True
 
-    def pins(self, kind=None):
+    def pins(self, kind=None, *, beside=None):
         if not self.path.exists():
             return []
         with private_database(self.path) as db:
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='pins'").fetchone():
                 return []
-            query, args = 'SELECT slot,payload FROM pins WHERE owner=?', [self._pin_index()]
+            owner = self._pin_index(beside.stable) if beside else self._pin_index()
+            query, args = 'SELECT slot,payload FROM pins WHERE owner=?', [owner]
             if kind and kind != '*':
                 query += ' AND bucket IN (?,?)'
                 args.extend((self._pin_index(kind), self._pin_index('*')))

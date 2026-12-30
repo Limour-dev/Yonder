@@ -624,6 +624,81 @@ class Business(SkillCase):
         self.view('leave', north)
         self.view(q, failed=True)
 
+    def test_personal_entrances_do_not_visit_or_copy_the_guide(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        k = read('define', 'relation', guild, '抵达', '--role', '地点:text', '--role', '鸟:text')['relation_id']
+        claim = f"{k}（地点：'旧址'，鸟：'燕子'）"
+        letter = read('send', peer, body=f'{claim}\n今年的记录 {k}')['message']
+        guide = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '观测站', body=('记录\n\n这里的候鸟 ' + k).encode()))[0]
+        self.home = self.root / 'B'
+        north = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
+        south = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
+        section = guide[:-1] + ':2⟭'
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('local bookmarks only')):
+            self.view('pin', section, '物候', '--in', north)
+            self.view('pin', letter, '旧友', '--in', north)
+            self.view('pin', section, '旧历', '--in', south)
+            self.assertIn('物候', self.view(north, '?'))
+            self.assertNotIn('旧友', self.view(south, '?'))
+            self.assertNotIn('物候', self.view(south, '?'))
+            self.assertFalse(read('list', 'pins', guild)['items'])
+            self.assertTrue(read('pin', section, '--off', '--in', north)['removed'])
+            self.assertIn('旧历', self.view(south, '?'))
+            self.assertNotIn('物候', self.view(north, '?'))
+            pin, = [p for p in read(north, mode=('?',))['paths'] if 'work' in p]
+            self.assertEqual(pin['ref'], f'yonder list methods {letter} --in {north}')
+        with patch('skills.yonder.scripts.client.encounter.visit', side_effect=AssertionError('no visit')):
+            self.assertEqual(read(*pin['ref'].split()[1:])['items'][0]['source'], letter[:-1] + ':L2⟭')
+            self.assertEqual(read('list', 'methods', section, '--in', south)['items'][0]['via'], k)
+        poem = guide[:-1] + ':1⟭'
+        north_page, south_page = [read('list', 'methods', poem, '--in', s) for s in (north, south)]
+        self.assertFalse(north_page['items'])
+        self.assertIn(north_page['mentions'], self.view('list', 'methods', poem, '--in', north))
+        self.view(north)
+        self.view('send', north, body=f'想起了 {poem}'.encode())
+        self.assertTrue(read(north_page['mentions'])['items'])
+        self.assertFalse(read(south_page['mentions'])['items'])
+        self.home = self.root / 'A'
+        self.assertNotIn('旧友', self.view(north, '?'))
+        self.view('withdraw', letter)
+        self.home = self.root / 'B'
+        self.view(*pin['ref'].split()[1:], failed=True)
+
+    def test_borrow_an_enclosed_destination_not_another_persons_decision(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        guild = self.guild_code
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        directory = next(p['ref'] for p in read(guild, mode=('?',))['paths'] if p['title'] == '命令目录')
+
+        def form(title):
+            return re.search(r'⟬C\d+⟭', self.view(directory[:-1] + ':命令⟭', f"名称='{title}'"))[0]
+
+        note = read(form('在空间留言'), '正文=燕子到了')['command_id']
+        promise = form('签署承诺')
+        letter = read('send', peer, body=f'报告 {note}\n请勿代签 {promise}\n再看 {note}')['message']
+        self.home = self.root / 'B'
+        here = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
+        trial = ('list', 'methods', letter, '--in', here)
+        action, untouched = read(*trial)['items']
+        self.assertEqual(untouched['reason'], 'wrong_scope')
+        self.assertEqual(action['role'], '空间')
+        self.assertNotIn('ref', action)
+        self.assertIn(f"yonder {note} 空间={here} '?'", self.view(*trial))
+        self.assertIn('后来加入', self.view(*trial))
+        prepared = read(note, '空间=' + here, mode=('?',))['command_id']
+        self.assertIn('燕子到了', self.view(prepared, '?'))
+        self.assertNotIn('燕子到了', self.view('list', 'messages', here))
+        self.view('send', peer, body=prepared.encode(), failed=True)
+        self.view(here)
+        self.view(prepared, '!')
+        self.assertIn('燕子到了', self.view('list', 'messages', here))
+
     def test_borrow_methods_from_an_article_without_collecting_or_running_them(self):
         def read(*args, body='', mode=()):
             return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))

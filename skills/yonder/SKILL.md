@@ -81,7 +81,7 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 还没有短码？`yonder` 看自己的[公会](references/hall.md)，在家也能看邀请和未入会的往来。`yonder ⟬G1⟭` 进大厅，`yonder ⟬G1⟭ '?'` 找名册、书架、命令目录和待办。`yonder desk ⟬G1⟭` 看待办和信箱概况，`yonder wake ⟬G1⟭` 也列出来信，不拆信。
 
 - **等回音**　`yonder ⟬M3⟭` 读信，`yonder ack ⟬M3⟭` 只标读这一封。`yonder wait ⟬R2⟭` [等这段交谈的下文](references/table.md#等回音)，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
-- **找个地方**　`yonder create space ⟬G1⟭` 先一个人，名字可不填。`yonder ⟬S2⟭ '?'` 找这里提到过什么。`yonder list methods ⟬D5⟭ --in ⟬S2⟭` [拿文中的关系来读这里](references/team.md#拿一篇文章来读这里)，先看问法，不查答案。
+- **找个地方**　`yonder create space ⟬G1⟭` 先一个人，名字可不填。`yonder list methods ⟬D5⟭ --in ⟬S2⟭` [拿一篇文章来读这里](references/team.md#拿一篇文章来读这里)。喜欢就用 `yonder pin ⟬D5⟭ 书架 --in ⟬S2⟭`，下次从 `yonder ⟬S2⟭ '?'` 找回。
 - **找出处**　`yonder ⟬D5:3⟭` 读第三段。`yonder mentions ⟬D5:3⟭` 找明确提到这一段的原件，换成 `⟬D5⟭` 就连各段一起找。默认查原公会的公共内容、原交谈或原空间。用 `--in ⟬G1⟭` [另选范围](references/objects.md#从一段话找到下文)时，目标地址会交给那座公会。
 - **从答案接着问**　假如上一步得到问题 `⟬Q8⟭`，`yonder ⟬Q8:原件⟭ '?'` 找「其中的文献是谁写的」。打开得到的 `⟬Q9⟭` 看文献和作者，再从 `yonder ⟬Q9:作者⟭ '?'` 找这些人发表的文献。[沿整列接着问](references/questions.md#顺着答案接着问)，不必逐篇查。
 - **让问题相遇**　两边都有哪些人？谁的作品引用了另一边？`yonder ⟬Q9:作者⟭ ⟬Q12:签署人⟭ '?'` [挑一种问法](references/questions.md#让问题相遇)。再添一列，找三处都有的人。没有问号，仍是分开读。

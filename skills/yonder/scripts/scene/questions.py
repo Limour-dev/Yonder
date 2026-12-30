@@ -76,27 +76,35 @@ def methods(page):
     using = page.get('using')
     inputs = '、'.join(using) if 'pairs' in page else using
     if 'scope' in page:
-        yield f"{work}　文中关系 · 在 {page['scope']} 问，尚未查找"
+        yield f"{work}　试填地点 {page['scope']} · 未查答案，未实施行动"
+        if mentions := page.get('mentions'):
+            yield f'  这里哪些原件提到了它？　{mentions}'
+            if page.get('cross_guild'):
+                yield '  查找时会把文献地址交给所选地点的公会。'
     else:
         yield work + '　文中问法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
-    if not page['items']:
-        yield ('这里没有单独写出的关系短码。' if 'scope' in page else
+    if not page['items'] and not page.get('mentions'):
+        yield ('这里没有单独写出的关系或行动短码。' if 'scope' in page else
                '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。')
         return
-    reasons = {'other_guild': '不同公会', 'unavailable': '无法核对原题', 'not_open': '不是可填的角色',
+    reasons = {'other_guild': '不同公会', 'unavailable': '无法核对原件', 'not_open': '不是可填的角色',
                'wrong_scope': '不适用此范围',
                'type_mismatch': '类型不合', 'unpaired': '文中没有可搭配的另一角色'}
     for item in page['items']:
         label = item['via']
         if 'ref' in item:
             label += ' → ' + item['ref']
+        elif 'role' in item:
+            label = f"{item['title']} · {item['effect']}　yonder {label} {item['role']}={page['scope']} '?'"
         elif 'reason' in item:
             label += ' · ' + reasons[item['reason']]
         yield f"  {label}　出处 {item['source']}"
         yield '    │ ' + inline(item['excerpt']) + ('… 节选' if item['clipped'] else '')
     if 'scope' in page:
-        if first := next((i['ref'] for i in page['items'] if 'ref' in i), None):
-            yield f"核对范围　yonder {first} '?'　　查找　yonder {first}"
+        if first := next((i['ref'] for i in page['items'] if 'ref' in i), page.get('mentions')):
+            yield f"核对范围　yonder {first} '?'"
+        if first or any('role' in i for i in page['items']):
+            yield f"收藏入口　yonder pin {work} 称呼 --in {page['scope']}"
         return
     if 'pairs' in page:
         for pair in page['pairs']:

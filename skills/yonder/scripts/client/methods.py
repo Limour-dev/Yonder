@@ -1,13 +1,13 @@
 """A collection is the work itself. Only a reader's explicit choice can supply an input."""
 import re
 
-from . import brief, cli_refs, crossings, pins, question, relation, text_refs
+from . import brief, cli_forms, cli_refs, crossings, pins, question, relation, text_refs
 from .cli_request import InvalidRequest
 from .reading import Original
 
 
-def entries(work, body, kind):
-    """First occurrence of each Q role or whole K, with a way back to the author's words."""
+def entries(work, body, kinds):
+    """First occurrence of each opening, with a way back to the author's words."""
     seen = set()
     paragraph, blank = 0, True
     letter = work.address.kind == 'M'
@@ -18,8 +18,8 @@ def entries(work, body, kind):
         if blank:
             paragraph += 1
             blank = False
-        for form, role in text_refs.references(line, kind):
-            if bool(role) != (kind == 'Q') or (form, role) in seen:
+        for form, role in text_refs.openings(line):
+            if form.kind not in kinds or (form, role) in seen:
                 continue
             seen.add((form, role))
             suffix = work.suffix or (f':L{number}' if letter else f':{paragraph}')
@@ -77,18 +77,28 @@ def discover(visits, output, reader, points, resume):
     return status, brief.References(reader.origin).render('search', result, business=True)
 
 
-def try_scope(reader, scope, entries):
-    # Only bare relations take a new scope. A cited Q already has its own conditions.
-    for form, _, item in entries:
-        if form.origin != reader.origin:
+def try_scope(reader, here, scope, entries):
+    # A cited Q already has its own conditions. Never reinterpret a subject as a place.
+    for address, _, item in entries:
+        if address.origin != reader.origin:
             item['reason'] = 'other_guild'
-            continue
-        rel = relation.known(reader.notes, form.object_id)
-        if rel is relation.EFFECTS or (rel in (relation.PUBLISHED, relation.REVISED)
-                                      and scope != 'guild' and 'article_id' not in scope):
-            item['reason'] = 'wrong_scope'
-            continue
-        item['ref'] = reader.notes.keep(rel.search(scope=scope)).frame()
+        elif address.kind == 'K':
+            rel = relation.known(reader.notes, address.object_id)
+            if rel.supports(scope):
+                item['ref'] = reader.notes.keep(rel.search(scope=scope)).frame()
+            else:
+                item['reason'] = 'wrong_scope'
+        else:
+            try:
+                command = reader.command(address)
+            except InvalidRequest:
+                item['reason'] = 'unavailable'
+                continue
+            if isinstance(command, cli_forms.CommandForm) and (role := command.place_role(here.kind)):
+                # Offer the ordinary preview. Only choosing it makes a local copy of a received form.
+                item.update(role=role, title=command.definition.title, effect=command.definition.effect)
+            else:
+                item['reason'] = 'wrong_scope'
 
 
 def browse(visits, output, ref, using, resume=False, place=None):
@@ -119,18 +129,25 @@ def browse(visits, output, ref, using, resume=False, place=None):
             raise InvalidRequest('invalid_fields', '请选能在公会接着问的答案列。')
         if not ref:
             return discover(visits, output, reader, points, resume)
-    status, result = work.read(visits, output)
+    # Consulting a guide elsewhere is not a visit to the original or to the chosen place.
+    status, result = work.read(visits, output, visit=place is None)
     if status != 200:
         return status, result
     if 'body' not in result:
         raise InvalidRequest('unavailable', '当前读不到正文，无法翻看里面的问法。')
-    roles = list(entries(work, result['body'], 'K' if place is not None else 'Q'))
+    roles = list(entries(work, result['body'], 'KC' if place is not None else 'Q'))
     page = dict(work=work.address.frame(work.suffix), items=[item for _, _, item in roles])
     if result.get('nearby'):
         page['nearby'] = result['nearby']
     if place is not None:
         page['scope'] = here.address.frame()
-        try_scope(reader, scope, roles)
+        if work.address.kind == 'D':
+            # The text itself can be the subject, even if it offers no methods.
+            query = question.describe('mentions', dict(targets=[page['work']], scope=scope))
+            page['mentions'] = reader.notes.keep(query).frame()
+            if work.address.origin != reader.origin:
+                page['cross_guild'] = True
+        try_scope(reader, here.address, scope, roles)
     elif inputs:
         if len(points) == 1:
             page['using'] = points[0].ref

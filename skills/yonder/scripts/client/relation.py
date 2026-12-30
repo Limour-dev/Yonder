@@ -50,10 +50,17 @@ class Relation:
             raise InvalidRequest(*INVALID)
         return self.along(role, original.frame(suffix))
 
+    def supports(self, scope):
+        if not scope:
+            return True
+        if self is EFFECTS:
+            return False  # Installed commands do not belong to any search scope.
+        return self not in (PUBLISHED, REVISED) or scope == 'guild' or 'article_id' in scope
+
     def accepting(self, kind, scope=None):
         """A mixed column can meet a narrower role, but never a scalar."""
-        if scope and self in (PUBLISHED, REVISED) and 'article_id' not in scope:
-            return  # No books are published into a room or space.
+        if not self.supports(scope):
+            return
         for name, target in self.roles.items():
             if compatible(kind, target):
                 yield name

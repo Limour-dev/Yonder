@@ -211,11 +211,11 @@ def summary(action, result, *, business=False):
     else:
         result = result.copy()
     if business and action in ('article', 'draft', 'message', 'space-message'):
-        for m in text_refs.FRAME.finditer(result.get('body') or ''):
-            if m[1][0] == 'Q' and m[2]:
+        for address, _ in text_refs.openings(result.get('body') or ''):
+            if address.kind == 'Q':
                 result['has_methods'] = True
-            if m[1][0] == 'K' and not m[2]:
-                result['has_relations'] = True
+            else:
+                result['has_scoped_methods'] = True
     if action == 'wait':
         result['events'] = [event | {'mail': mail.unread(event['mail'])} if 'mail' in event else event
                             for event in result['events']]

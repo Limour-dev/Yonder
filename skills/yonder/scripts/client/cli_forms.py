@@ -38,7 +38,7 @@ class Command:
 COMMANDS = {
     'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER),
     'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。'),
-    'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '空间成员可见。'),
+    'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '发送时的成员可见；后来加入或重新加入的人看不到。'),
     'chat': Command('在公屏发言', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '全公会可见。', '公开'),
     'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=Advance.WATCH),
     'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。', advance=Advance.WATCH),
@@ -157,6 +157,12 @@ class CommandForm(Original):
     @property
     def vacant(self):
         return self.definition.roles.keys() - self.fixed.keys()
+
+    def place_role(self, kind):
+        """Only an open destination, never an article, beneficiary or subject of a promise."""
+        for role, (accepted, field) in self.definition.roles.items():
+            if role in self.vacant and kind in accepted and field in ('space_id', 'room_id', 'guild_id', 'destination'):
+                return role
 
     def filled(self, fields):
         roles = self.definition.roles

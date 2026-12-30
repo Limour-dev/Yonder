@@ -55,6 +55,14 @@ def lines(action, r):
         yield ('游客可读，任何人可保存或转发。\n' + r['link'] if r['guest_readable'] else '仅公会成员可读，没有开放游客链接。')
         return
     if action == 'pin':
+        if 'scope' in r:
+            work, place = r['work'], r['scope']
+            if 'removed' in r:
+                yield f'{place} · {work}　' + ('已取消收藏。' if r['removed'] else '未收藏。')
+            else:
+                yield f"我的入口 · 仅在本机　{inline(r['title'])}　{work}"
+                yield f"从这里找回　yonder {place} '?'　　取消　yonder pin {work} --in {place} --off"
+            return
         if 'removed' in r:
             yield r['column'] + ('　已取消收藏。原问题不变。' if r['removed'] else '　未收藏。')
         else:
@@ -360,7 +368,7 @@ def render(action, result, *, detail=False):
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' if target else ref for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
-    if (result.get('has_methods') or result.get('has_relations')) and not result.get('warning'):
+    if (result.get('has_methods') or result.get('has_scoped_methods')) and not result.get('warning'):
         if action in ('message', 'space-message'):
             work = message_ref(result)
             if result.get('selection') and len(result['items']) == 1:
@@ -369,8 +377,8 @@ def render(action, result, *, detail=False):
             work = located(result[action + '_id'], result.get('paragraph'))
         if result.get('has_methods'):
             text += f'\n文中有问法　yonder list methods {work}'
-        if result.get('has_relations'):
-            text += f'\n换个地方问文中关系　yonder list methods {work} --in 空间或会话短码'
+        if result.get('has_scoped_methods'):
+            text += f'\n拿到别处试试　yonder list methods {work} --in 空间或会话短码'
     if nearby := result.get('nearby'):
         text += '\n\n' + '\n'.join(meeting.presence(dict(present=nearby)))
     if result.get('resumed'):

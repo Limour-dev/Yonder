@@ -44,7 +44,7 @@ class Original:
     def stable(self):
         return self.address.stable + self.suffix
 
-    def read(self, visits, output, *, resume=False, all_pages=False, limit=None):
+    def read(self, visits, output, *, resume=False, all_pages=False, limit=None, visit=True):
         address = self.address
         if address.kind == 'Z':
             if resume:
@@ -82,7 +82,8 @@ class Original:
         encounter = Encounter(session, action, data, output)
         status, result = fetch(encounter, select)
         if status == 200:
-            encounter.record(result)
+            if visit:
+                encounter.record(result)
         elif action == 'receipt':
             if result.get('error') == 'state_changed':
                 result['hint'] = replaced(address, result.get('original'))

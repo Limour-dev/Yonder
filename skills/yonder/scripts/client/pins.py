@@ -1,7 +1,7 @@
 """Personal paths are named openings in existing questions, not copies of them."""
 from itertools import combinations, product
 
-from . import question, relation, text_refs
+from . import cli_refs, question, relation, text_refs
 from .addresses import Address, AddressBook, WrongType
 from .cli_request import InvalidRequest
 from .connections import PARTICIPANTS
@@ -42,26 +42,43 @@ def manage(visits, data):
                  for key, role, kind, title in notes.pins()]
         return dict(guild_id=data['guild_id'], items=items)
 
-    form, suffix = book.resolve(data['column'])
-    if form.kind != 'Q' or not suffix:
-        raise InvalidRequest('invalid_fields', "请从问题的 '?' 选一个角色，如 ⟬Q8:作者⟭。")
-    reader = visits.at(form[:2]).reader(local=True)
-    role = suffix[1:]
-    column = text_refs.local(form.frame(suffix))
     title = data['caption']
     if data['off']:
         if title is not None:
-            raise InvalidRequest('invalid_fields', '取消收藏只写角色短码和 --off。')
-        removed = reader.notes.pin(form, role)
-        return dict(column=column, removed=removed)
-    if not title or not title.strip() or not title.replace('　', ' ').isprintable():
-        raise InvalidRequest('invalid_fields', '请给问法取个单行称呼，如 pin ⟬Q8:作者⟭ 共同出处。')
+            raise InvalidRequest('invalid_fields', '取消收藏时不必填写称呼。')
+    elif not title or not title.strip() or not title.replace('　', ' ').isprintable():
+        raise InvalidRequest('invalid_fields', '请给收藏取个单行称呼。')
+    form, suffix = book.resolve(data['column'])
+    column = text_refs.local(form.frame(suffix))
+    if data.get('place') is not None:
+        here, location = book.resolve(data['place'])
+        cli_refs.search_scope(here, location)
+        if form.kind not in 'DFM':
+            raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信作入口，也可以只选其中一段。')
+        notes = visits.at(here.origin).reader(local=True).notes
+        changed = notes.pin(form, suffix, form.kind, title, beside=here)
+        result = dict(work=column, scope=text_refs.local(here.frame()))
+        return result | (dict(removed=changed) if data['off'] else dict(title=title))
+    if form.kind != 'Q' or not suffix:
+        raise InvalidRequest('invalid_fields', '收藏问法请选问题的角色；收藏入口用 --in 指明放在哪里。')
+    reader = visits.at(form[:2]).reader(local=True)
+    role = suffix[1:]
+    if data['off']:
+        return dict(column=column, removed=reader.notes.pin(form, role))
     reading = reader.inspect(form)
     kind = openings(reading, reading.columns()).get(role)
     if not kind:
         raise InvalidRequest('invalid_fields', '请选能在公会接着问、尚未填写的角色。已填的角色可先留空。')
     reader.notes.pin(form, role, kind, title)
     return dict(column=column, kind=kind, title=title)
+
+
+def guides(notes, place):
+    """Going back to a place offers the address, never a saved copy or a visit."""
+    here = text_refs.local(place.frame())
+    for key, suffix, _, title in notes.pins(beside=place):
+        work = text_refs.local(Address.parse(key).frame(suffix))
+        yield dict(title='我的入口 · ' + title, work=work, ref=f'yonder list methods {work} --in {here}')
 
 
 def shelf_path(*refs):
