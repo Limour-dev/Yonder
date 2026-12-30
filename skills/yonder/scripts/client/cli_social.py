@@ -29,7 +29,7 @@ def conversations(commands, *, skill=False):
     group.add_argument('title')
     group.add_argument('member_ids', nargs='+')
     create = commands.add_parser('create-space', help='start a private space; only you join')
-    create.add_argument('title', help='new plaintext title visible to invitees')
+    create.add_argument('title', nargs='?', default=argparse.SUPPRESS, help='optional plaintext title visible to invitees')
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
     nominate = commands.add_parser('offer-space', help='invite a nonmember, nominate a successor or authorize one timed invitation')
     leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')

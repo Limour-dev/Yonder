@@ -227,7 +227,7 @@ OPERATIONS = {
     'poll-vote': prose(polls, q.GroupVote | q.SpaceVote, r.PollReceipt, 'Cast one final named vote. Confirm disclosure including your reason.'),
     'poll': read(polls, q.PollQuery, r.PollResult, 'Only your vote is visible before close or after cancellation. Otherwise all votes and reasons are visible to the electorate.', download=True),
     'my-polls': read(polls, q.PendingPolls | q.ClosedPolls, r.PersonalPolls, 'Pending polls by earliest deadline, optionally through closing_by. Use closed for past polls.'),
-    'create-space': write(spaces, q.Title, r.SpaceReceipt, 'Create a collaboration space as maintainer.'),
+    'create-space': write(spaces, q.NewSpace, r.SpaceReceipt, 'Start a private space with just you as maintainer. Omit title to leave it unnamed (empty title on reads).'),
     'offer-space': write(spaces, Annotated[q.DirectOffer | q.BackupOffer, Field(discriminator='kind')], r.SpaceReceipt, 'Invite a nonmember or nominate a maintainer. A backup authorizes one member to invite a named nonmember before expiry.'),
     'decide-space': write(spaces, q.Decision, r.SpaceReceipt, 'Respond to a space offer.'),
     'use-backup': write(spaces, q.UseBackup, r.SpaceReceipt, 'Exercise a backup invitation.'),

@@ -20,6 +20,13 @@ def binding_source(book, ref):
     return ref, book.names(ref)
 
 
+def search_scope(obj, suffix=''):
+    if obj.kind not in 'GSRD' or suffix:
+        raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
+    fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
+    return 'guild' if obj.kind == 'G' else {fields[obj.kind]: hex_id(obj.object_id)}
+
+
 def relations(target, action, data):
     book = AddressBook()
 
@@ -43,11 +50,8 @@ def relations(target, action, data):
         return
     if place := data.pop('place', None):
         obj, suffix = book.resolve(place)
-        if obj.kind not in 'GSRD' or suffix:
-            raise InvalidRequest('invalid_scope', '请用 --in 指定公会、空间、会话或整篇文献。')
+        data['scope'] = search_scope(obj, suffix)
         target.origin = obj[:2]
-        fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
-        data['scope'] = 'guild' if obj.kind == 'G' else {fields[obj.kind]: f'{obj.object_id:016x}'}
     if action == 'ask':
         sql = data['sql']
         origins = {Address.parse(m[1]).origin for m in text_refs.FRAME.finditer(sql)}
@@ -108,13 +112,7 @@ def mentions(target, data):
     if scopes:
         scope, _ = targets.pop()
         target.origin = scope[:2]
-        fields = {'S': 'space_id', 'R': 'room_id', 'D': 'article_id'}
-        if scope.kind == 'G':
-            data['scope'] = 'guild'
-        elif scope.kind in fields:
-            data['scope'] = {fields[scope.kind]: f'{scope.object_id:016x}'}
-        else:
-            raise InvalidRequest('invalid_scope', '--in 后请指定公会、空间、会话或整篇文献。')
+        data['scope'] = search_scope(scope)
     else:
         origins = {a.origin for a, _ in targets if a.origin}
         if not origins:

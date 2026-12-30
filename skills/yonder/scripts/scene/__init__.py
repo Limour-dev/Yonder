@@ -360,14 +360,17 @@ def render(action, result, *, detail=False):
     if action == 'resolve':
         return '\n'.join(f'{target}　{ref}' if target else ref for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
-    if result.get('has_methods') and not result.get('warning'):
+    if (result.get('has_methods') or result.get('has_relations')) and not result.get('warning'):
         if action in ('message', 'space-message'):
             work = message_ref(result)
             if result.get('selection') and len(result['items']) == 1:
                 work = item_ref(result['message_id'], result['items'][0])
         else:
             work = located(result[action + '_id'], result.get('paragraph'))
-        text += f'\n文中有问法　yonder list methods {work}'
+        if result.get('has_methods'):
+            text += f'\n文中有问法　yonder list methods {work}'
+        if result.get('has_relations'):
+            text += f'\n换个地方问文中关系　yonder list methods {work} --in 空间或会话短码'
     if nearby := result.get('nearby'):
         text += '\n\n' + '\n'.join(meeting.presence(dict(present=nearby)))
     if result.get('resumed'):

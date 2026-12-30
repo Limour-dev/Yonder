@@ -146,7 +146,7 @@ def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'create-space':
         db.execute('INSERT INTO spaces(space_id,title,maintainer_id,version) VALUES (?,?,?,1)',
-                   (event, data['title'], actor))
+                   (event, data.get('title', ''), actor))
         db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (event, actor, event, now))
         return event, dict(space_id=event, version=1)
     if action == 'decide-space':

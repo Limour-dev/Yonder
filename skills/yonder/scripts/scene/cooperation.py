@@ -4,14 +4,18 @@ from .letters import body, message_ref
 from .records import passage, quote, when
 
 
+def space_name(title):
+    return quote(title) if title else '未命名空间'
+
+
 def spaces(action, r):
     kinds = {'invite': '入组邀请', 'maintain': '维护提名', 'backup': '备用授权'}
     if action in ('spaces', 'space-offers'):
-        yield '我的协作空间' if action == 'spaces' else '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
+        yield '我的空间' if action == 'spaces' else '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield f"{quote(item['title'])}　维护人 {item['maintainer_id']}"
+            yield f"{space_name(item['title'])}　维护人 {item['maintainer_id']}"
             if action == 'spaces':
                 yield f"  查看 read {item['space_id']}　加入于 {when(item['joined_at'])}"
             else:
@@ -21,12 +25,13 @@ def spaces(action, r):
                 if 'expires_at' in item:
                     yield f"  代邀入组截止 {when(item['expires_at'])}，撤销授权或更换维护人后失效。"
     elif action == 'space':
-        yield f"公会 {r['guild_id']} · {quote(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
+        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}　维护人 {r['maintainer_id']}"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
         yield f'  本次加入以来　讨论 list messages {ref}　提案 list polls {ref}'
         yield f'  现在和以后加入的成员可见　告示 list issues {ref}　承诺 list promises {ref}'
         yield f'  可读手稿 list drafts {ref}'
+        yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"
         if 'room_id' in r:
             yield f"  原群（与空间独立） list messages {r['room_id']}　list polls {r['room_id']}"
         if 'outgoing' in r:
@@ -68,7 +73,7 @@ def spaces(action, r):
         elif action == 'leave-space':
             yield '  已关闭空间' if r['closed'] else '  已退出空间'
         else:
-            yield f"已建立空间 {r['space_id']}"
+            yield f"已建立空间 {r['space_id']}，初始成员只有你。"
         if 'expires_at' in r:
             yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 read {r['space_id']}"
     if action == 'spaces':
@@ -85,7 +90,7 @@ OUTCOMES = {'survey': '意向分布', 'no_quorum': '参与人数不足', 'no_val
 def poll_summary(item):
     yield f"{quote(item['title'])}　原案 read {item['poll_id']}"
     if 'space_id' in item:
-        yield f"  空间 {quote(item['space_title'])} {item['space_id']}　提案人 {item['proposer_id']}"
+        yield f"  空间 {space_name(item['space_title'])} {item['space_id']}　提案人 {item['proposer_id']}"
     else:
         yield f"  固定群 {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
     rule = f"简单多数，至少 {item['quorum']} 人参与" if item['rule'] == 'majority' else '意向调查'

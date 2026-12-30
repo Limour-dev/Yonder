@@ -8,6 +8,20 @@ class Discussion(GuildTest):
         super().setUp()
         self.scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Garden'))['space_id'])
 
+    def test_unnamed_spaces_have_distinct_boundaries(self):
+        first = self.call(self.a, 'create-space', {}, 'first')
+        self.assertEqual(self.call(self.a, 'create-space', {}, 'first'), first)
+        self.scope = dict(space_id=first['space_id'])
+        second = self.call(self.a, 'create-space', {}, 'second')['space_id']
+        view = self.read(self.a, 'space', **self.scope)
+        self.assertEqual(view['title'], '')
+        self.assertEqual(view['member_ids'], [self.read(self.a, 'me')['member_id']])
+        self.send(self.a, 1, 'private')
+        self.invite(self.b, 1)
+        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'], [])
+        self.assertEqual(self.read(self.b, 'spaces')['items'][0]['title'], '')
+        self.reject('not_found', self.b, 'space', dict(space_id=second))
+
     def invite(self, actor, version):
         peer = self.read(actor, 'me')['member_id']
         offer = self.call(self.a, 'offer-space', dict(self.scope, version=version, kind='invite', member_id=peer),

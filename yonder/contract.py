@@ -878,6 +878,10 @@ class DirectMessage(Send, MemberId):
 
     memory_id: NotRequired[Identifier]  # Required for self, with a sealed body.
 
+class NewSpace(Empty):
+    title: NotRequired[Text]
+
+
 class Title(Empty):
     title: Text
 

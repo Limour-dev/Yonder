@@ -84,9 +84,12 @@ test('An immutable draft branches, cites one paragraph, and leads to a published
   await login('A');
   await click('#library');
   await click('#newDraft');
-  await evaluate(`window.prompt=()=> '河岸';q('draftBody').value = '旧稿\\n\\n上游的燕子'`);
+  await evaluate(`window.prompt=()=> null`);
   await click('#createSpace');
-  await check(`q('draftSpace').value`);
+  await check(`!q('draftSpace').value`);
+  await evaluate(`window.prompt=()=> '';q('draftBody').value = '旧稿\\n\\n上游的燕子'`);
+  await click('#createSpace');
+  await check(`q('draftSpace').value && q('draftSpace').selectedOptions[0].text === q('draftSpace').value`);
   await click('#guildDraft');
   await click('#confirmDraft');
   await click('#draftForm button[type=submit]');

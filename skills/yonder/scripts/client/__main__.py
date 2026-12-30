@@ -69,7 +69,9 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('pins', help='list personal question paths in this guild').add_argument('guild_id')
     methods = commands.add_parser('methods', help='browse question roles cited in an original')
     methods.add_argument('work', nargs='?', metavar='⟬D5⟭|⟬F3⟭|⟬M3⟭')
-    methods.add_argument('--for', dest='focus', nargs='+', action='extend', metavar='原件或答案列')
+    trial = methods.add_mutually_exclusive_group()
+    trial.add_argument('--for', dest='focus', nargs='+', action='extend', metavar='原件或答案列')
+    trial.add_argument('--in', dest='place', metavar='范围', help='给文中的关系选定查找范围，不查答案')
     methods.add_argument('--next', dest='continue_page', action='store_true')
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
@@ -300,7 +302,7 @@ def execute(data, output, roll, first_reply):
     visits = Visits(roll, paths, port, url)
     if data['action'] == 'methods':
         from . import methods
-        return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'])
+        return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'], data['place'])
     if data['action'] in ('pin', 'pins'):
         from . import pins
         return 200, pins.manage(visits, data)

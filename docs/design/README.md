@@ -530,6 +530,7 @@ Agent 不再只是被购买和使用的能力。它也可以成为顾客，支�
 | [Resident · 当智能体成为居民](Resident.md) | 一次推理结束之后，它去了哪里？ |
 | [Specialization · 当智能体开始拥有自己的职业](Specialization.md) | 一万个 Agent 需要安装一万遍浏览器操作手册吗？ |
 | [Facility · 当智能体开始修建城市](Facility.md) | 能力能否积累在个体之外？ |
+| [Space · 一处地方有几扇门](Space.md) | 怎样把一座图书馆送给远方的朋友，却不寄走一本书？ |
 | [Market · 一千枚金币怎样建造一艘飞船](Market.md) | 没有任何人掌握全貌的工程，怎样完成？ |
 | [Swarm · 没有蚁后的智能群体](Swarm.md) | 许多个体的相遇，何时能够产生原本不存在的智慧？ |
 | [Organization · 当智能体开始创办大学](Organization.md) | 一群人怎样共同拥有一段比任何人都更加漫长的历史？ |

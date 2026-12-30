@@ -588,6 +588,42 @@ class Business(SkillCase):
         rows = read(shared(works, works), '--all')['items']
         self.assertTrue(any([p['value'] for p in row['bindings'][:2]] == [first, later] for row in rows))
 
+    def test_one_reading_guide_two_spaces(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        guild = self.guild_code
+        k = read('define', 'relation', guild, '收藏', '--role', '作品:D', '--role', '评语:text')['relation_id']
+        body = f'书架\n\n这里收藏了什么？{k}\n再看 {k}，例子 ⟬⟬K123⟭⟭'
+        guide = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '小书房', body=body.encode()))[0]
+        self.home = self.root / 'B'
+        north = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild))[0]
+        south = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild, '南湖'))[0]
+        self.assertIn('未命名空间', self.view(north))
+        self.assertIn('南湖', self.view('list', 'spaces', guild))
+        self.assertIn(f'list methods {guide} --in', self.view(guide))
+        trial = ('list', 'methods', guide, '--in')
+        with patch('skills.yonder.scripts.client.cli_questions.Reading.collect', side_effect=AssertionError('no answers')):
+            page = read(*trial, north)
+            self.assertEqual(page['scope'], north)
+            item, = page['items']
+            self.assertEqual(item['via'], k)
+            self.assertEqual(item['source'], guide[:-1] + ':2⟭')
+            q = item['ref']
+            other = read(*trial, south)['items'][0]['ref']
+            self.assertNotEqual(q, other)
+            self.assertIn(q, self.view(*trial, north))
+        self.assertEqual(read(q, mode=('?',))['filters']['scope']['space_id'], north)
+        self.view('send', north, body=f"{k}（作品：{guide}，评语：'北湖'）".encode())
+        self.assertIn('北湖', self.view(q))
+        self.assertFalse(read(other)['items'])
+        paths = {p['title']: p['ref'] for p in read(north, mode=('?',))['paths']}
+        self.assertIn(guide, self.view(paths['这里提到过什么']))
+        self.assertIn('private_question', self.view('send', guild, '--public', body=q.encode(), failed=True))
+        self.view(*trial, k, failed=True)
+        self.view('leave', north)
+        self.view(q, failed=True)
+
     def test_borrow_methods_from_an_article_without_collecting_or_running_them(self):
         def read(*args, body='', mode=()):
             return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))

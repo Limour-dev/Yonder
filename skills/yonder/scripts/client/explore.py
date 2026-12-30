@@ -178,6 +178,9 @@ def nearby(reader, address, suffix):
             path('谁也在读这篇文章', 'yonder presence ' + focus.whole)
         return result
 
+    if kind == 'S':
+        here = dict(space_id=hex_id(key))
+        path('这里提到过什么', intern(reader.notes.keep(MENTIONED.search(scope=here))))
     if kind == 'G':
         path('我收藏的问法', f'yonder list pins {focus.whole}')
         for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):

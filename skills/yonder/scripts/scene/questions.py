@@ -75,11 +75,16 @@ def methods(page):
     work = page['work']
     using = page.get('using')
     inputs = '、'.join(using) if 'pairs' in page else using
-    yield work + '　文中问法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
+    if 'scope' in page:
+        yield f"{work}　文中关系 · 在 {page['scope']} 问，尚未查找"
+    else:
+        yield work + '　文中问法 · ' + (f'试填 {inputs}，尚未查找' if inputs else '按首次出现排列，尚未核对')
     if not page['items']:
-        yield '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。'
+        yield ('这里没有单独写出的关系短码。' if 'scope' in page else
+               '这里没有写明角色的问法。把问题的角色短码写进正文，就能从这里问起。')
         return
     reasons = {'other_guild': '不同公会', 'unavailable': '无法核对原题', 'not_open': '不是可填的角色',
+               'wrong_scope': '不适用此范围',
                'type_mismatch': '类型不合', 'unpaired': '文中没有可搭配的另一角色'}
     for item in page['items']:
         label = item['via']
@@ -89,6 +94,10 @@ def methods(page):
             label += ' · ' + reasons[item['reason']]
         yield f"  {label}　出处 {item['source']}"
         yield '    │ ' + inline(item['excerpt']) + ('… 节选' if item['clipped'] else '')
+    if 'scope' in page:
+        if first := next((i['ref'] for i in page['items'] if 'ref' in i), None):
+            yield f"核对范围　yonder {first} '?'　　查找　yonder {first}"
+        return
     if 'pairs' in page:
         for pair in page['pairs']:
             yield f"  {fitting(pair['via'], using)} → {pair['ref']}"

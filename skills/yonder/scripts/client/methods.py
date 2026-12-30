@@ -1,13 +1,13 @@
 """A collection is the work itself. Only a reader's explicit choice can supply an input."""
 import re
 
-from . import brief, crossings, pins, question, relation, text_refs
+from . import brief, cli_refs, crossings, pins, question, relation, text_refs
 from .cli_request import InvalidRequest
 from .reading import Original
 
 
-def entries(work, body):
-    """First occurrence of each role in reading order, with a way back to the author's words."""
+def entries(work, body, kind):
+    """First occurrence of each Q role or whole K, with a way back to the author's words."""
     seen = set()
     paragraph, blank = 0, True
     letter = work.address.kind == 'M'
@@ -18,13 +18,13 @@ def entries(work, body):
         if blank:
             paragraph += 1
             blank = False
-        for form, role in text_refs.references(line, 'Q'):
-            if not role or (form, role) in seen:
+        for form, role in text_refs.references(line, kind):
+            if bool(role) != (kind == 'Q') or (form, role) in seen:
                 continue
             seen.add((form, role))
             suffix = work.suffix or (f':L{number}' if letter else f':{paragraph}')
             excerpt = text_refs.clip(line, 100)
-            yield form, role, dict(via=form.frame(':' + role), source=work.address.frame(suffix),
+            yield form, role, dict(via=form.frame(':' + role if role else ''), source=work.address.frame(suffix),
                                    excerpt=excerpt, clipped=excerpt != line)
 
 
@@ -77,7 +77,21 @@ def discover(visits, output, reader, points, resume):
     return status, brief.References(reader.origin).render('search', result, business=True)
 
 
-def browse(visits, output, ref, using, resume=False):
+def try_scope(reader, scope, entries):
+    # Only bare relations take a new scope. A cited Q already has its own conditions.
+    for form, _, item in entries:
+        if form.origin != reader.origin:
+            item['reason'] = 'other_guild'
+            continue
+        rel = relation.known(reader.notes, form.object_id)
+        if rel is relation.EFFECTS or (rel in (relation.PUBLISHED, relation.REVISED)
+                                      and scope != 'guild' and 'article_id' not in scope):
+            item['reason'] = 'wrong_scope'
+            continue
+        item['ref'] = reader.notes.keep(rel.search(scope=scope)).frame()
+
+
+def browse(visits, output, ref, using, resume=False, place=None):
     if not ref and not using:
         raise InvalidRequest('invalid_fields', '选一篇来翻，或用 --for 带一两件原件或答案列去书架找问法。')
     if ref and resume:
@@ -88,6 +102,10 @@ def browse(visits, output, ref, using, resume=False):
     work = Original.resolve(ref) if ref else None
     if work and work.address.kind not in 'DFM':
         raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
+    if place is not None:
+        here = Original.resolve(place)
+        scope = cli_refs.search_scope(here.address, here.suffix)
+        reader = visits.at(here.address.origin).reader(local=True)
     if inputs:
         origins = {o.address.origin for o in inputs if o.address.origin}
         if len(origins) > 1:
@@ -106,11 +124,14 @@ def browse(visits, output, ref, using, resume=False):
         return status, result
     if 'body' not in result:
         raise InvalidRequest('unavailable', '当前读不到正文，无法翻看里面的问法。')
-    roles = list(entries(work, result['body']))
+    roles = list(entries(work, result['body'], 'K' if place is not None else 'Q'))
     page = dict(work=work.address.frame(work.suffix), items=[item for _, _, item in roles])
     if result.get('nearby'):
         page['nearby'] = result['nearby']
-    if inputs:
+    if place is not None:
+        page['scope'] = here.address.frame()
+        try_scope(reader, scope, roles)
+    elif inputs:
         if len(points) == 1:
             page['using'] = points[0].ref
         else:

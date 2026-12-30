@@ -146,7 +146,7 @@ async function edit({parent, citation} = {}) {
   let before;
   do {
     const page = await api('spaces', {before});
-    for (const s of page.items) options.push(new Option(`${s.title} · ${s.space_id}`, s.space_id));
+    for (const s of page.items) options.push(spaceOption(s));
     before = page.next_before;
   } while (before);
   if (origin && !origin.open) return;
@@ -171,11 +171,14 @@ async function edit({parent, citation} = {}) {
 }
 $('newDraft').onclick = () => run(() => edit());
 $('closeDraft').onclick = () => { form.hidden = true; };
+function spaceOption({title, space_id}) {
+  return new Option(title ? `${title} · ${space_id}` : space_id, space_id);
+}
 $('createSpace').onclick = () => {
-  const title = prompt('新建由你维护的空间，初始成员只有你。请填写空间名称：')?.trim();
-  if (!title) return;
-  run(() => write('create-space', {title}, ({space_id}) => {
-    spaces.add(new Option(`${title} · ${space_id}`, space_id));
+  const title = prompt('初始成员只有你。空间名称可留空；若填写，受邀人也能看到。')?.trim();
+  if (title === undefined) return;
+  run(() => write('create-space', title ? {title} : {}, ({space_id}) => {
+    spaces.add(spaceOption({title, space_id}));
     spaces.value = space_id;
     $('confirmDraft').checked = false;
     return '已创建并选中新空间。';
