@@ -346,6 +346,9 @@ def render(action, result, *, detail=False):
             else:
                 parts.append('部分操作失败。请核对各项结果。原批次可接续，不要另发已确认的项。')
         return '\n'.join(parts)
+    if action == 'mark':
+        code = result['mark']
+        return f"{code}　标记 · 不可撤销\n接着问　yonder {code} '?'"
     if action == 'form':
         return form_text(result)
     if action == 'guilds':
@@ -355,7 +358,7 @@ def render(action, result, *, detail=False):
         rows.extend(f'邀请 {x}' for x in result.get('invitations', []))
         return '\n'.join(rows) or '尚无公会。'
     if action == 'resolve':
-        return '\n'.join(f'{target}　{ref}' for target, ref in zip(result['ids'], result['refs'], strict=True))
+        return '\n'.join(f'{target}　{ref}' if target else ref for target, ref in zip(result['ids'], result['refs'], strict=True))
     text = '\n'.join(lines(action, result))
     if result.get('has_methods') and not result.get('warning'):
         if action in ('message', 'space-message'):

@@ -22,6 +22,24 @@ class Relations(GuildTest):
         self.query = dict(relation_id=self.key['relation_id'])
         self.form = self.k + f'（原作：{self.doc}，译者：{self.user}，译本：{self.doc}）'
 
+    def test_mark_outlives_its_last_claim_and_has_no_location(self):
+        label = self.call(self.a, 'define-relation', dict(title='称作', roles=[
+            dict(name='所指', kind='Z'), dict(name='名字', kind='text')]))
+        key = dict(relation_id=label['relation_id'])
+        mark = address('Z', self.book, 'article_id')
+        other = address('Z', self.book | {'node_id': '7fffffffffffffff'}, 'article_id')
+        self.reject('invalid_reference', self.b, 'publish-article',
+                    dict(body=mark[:-1] + ':1}', share_with_guild=True))
+        self.reject('invalid_relation', self.b, 'relate', key | dict(bindings=pairs(所指=self.doc, 名字="'雾'")))
+        claim = key | dict(bindings=pairs(所指=mark, 名字="'雾'"))
+        receipt = self.call(self.a, 'relate', claim)
+        self.assertFalse(self.read(self.b, 'find', **key, bindings=pairs(所指=other))['items'])
+        self.call(self.a, 'withdraw-assertion', dict(assertion_id=receipt['assertion_id']))
+        self.assertFalse(self.read(self.b, 'mentions', targets=[mark])['items'])
+        self.call(self.b, 'relate', claim)
+        uses = self.read(self.a, 'relations', focus=mark)['items']
+        self.assertIn('称作', {r['title'] for r in uses})
+
     def test_definition_and_authorship_are_independent(self):
         data = self.query | dict(bindings=pairs(译本=self.doc, 原作=self.doc, 译者=self.user), evidence=self.doc)
         receipt = self.call(self.a, 'relate', data)

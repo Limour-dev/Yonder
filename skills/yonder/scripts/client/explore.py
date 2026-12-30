@@ -16,6 +16,20 @@ def shortcuts(kind):
             yield op, cmd.title, name
 
 
+def mark(address, roll):
+    code = intern(address)
+    paths = [dict(title='查看完整地址', ref=f'yonder resolve {code}')]
+    hint = '可以直接写进信或文章。标记没有所属公会，也不能撤销。'
+    if roll.root:
+        _, memberships = roll.listing()
+        for guild in memberships['guilds']:
+            name = memberships.get('names', {}).get(guild, guild)
+            paths.append(dict(title=f'在 {name} 接着问', ref=f"yonder {code} --in {guild} '?'"))
+    if len(paths) == 1:
+        hint += f"\n选一座公会接着问（换成自己的公会短码）：yonder {code} --in ⟬G1⟭ '?'"
+    return dict(subject=code, title='标记', paths=paths, help=hint + '\n查提及或关系时，所选公会会收到标记地址。')
+
+
 def distant(address, suffix):
     """A type is enough to explain a doorway, even without a local membership."""
     focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
@@ -104,7 +118,7 @@ def describe_question(reader, address, suffix, result):
 
 
 def nearby(reader, address, suffix):
-    if address[:2] != reader.origin:
+    if address.origin not in (None, reader.origin):
         raise brief.WrongOrigin
     focus = Focus(intern(address), AddressBook().display_suffix(address, suffix))
     kind, key = address.kind, address.object_id
@@ -124,8 +138,8 @@ def nearby(reader, address, suffix):
         for target in focus.mentions():
             title = '提到这里的原件' if target == focus else '提到整件的原件'
             offer(title, 'mentions', targets=[address.frame(target.suffix)])
-        if kind == 'D':
-            guild = intern(Address(*reader.origin, 'G', address.guild))
+        if kind in 'DZ':
+            guild = intern(Address(*reader.origin, 'G', reader.origin[1]))
             path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
         if focus.has_prose:
             follow('这里提到了什么', MENTIONED, '出处')
@@ -134,7 +148,7 @@ def nearby(reader, address, suffix):
 
     if pins.accepts(kind, suffix):
         paths.extend(pins.paths(reader.notes, kind, address.frame(suffix)))
-        if kind not in 'KQ':
+        if kind not in 'KQZ':
             paths.append(pins.shelf_path(address.frame(suffix)))
     if suffix:
         path('整件', focus.whole)

@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownRefer
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVHKAQC'
+CROSS_GUILD = 'UDIVHKAQCZ'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})(:' + SUFFIX + r')?\}')
 

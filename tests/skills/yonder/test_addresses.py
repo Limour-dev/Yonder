@@ -156,12 +156,33 @@ class Addresses(unittest.TestCase):
         self.assertEqual(message['body'], '⟬⟬D5⟭⟭ {' + USER.stable + '}')
 
     def test_first_encounter_keeps_old_codes_and_clause_kind(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('Y'))):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('YZ'))):
             clause = USER._replace(kind='H')
             old = self.book.intern([clause])[clause]
         turn = USER._replace(kind='Y')
         new = self.book.intern([turn])[turn]
         self.assertEqual(self.book.lookup([old, new]), {old: clause, new: turn})
+
+    def test_mark_can_travel_without_a_member_directory(self):
+        status, result = run(dict(action='mark'))
+        self.assertEqual(status, 200)
+        mark, ref = result['mark'], result['ref']
+        self.assertEqual(run(dict(action='resolve', object_ids=[mark])), (200, dict(ids=[None], refs=[ref])))
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home):
+            status, page = run(dict(action='read', refs=[ref]))
+            self.assertEqual(status, 200)
+            self.assertEqual(page['items'][0]['result']['ref'], ref)
+            self.assertEqual(self.book.resolve(page['items'][0]['result']['mark'])[0].stable, ref)
+
+    def test_offline_mark_upgrades_a_book_without_renumbering(self):
+        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.removesuffix('Z'))):
+            old = self.book.intern([USER])[USER]
+        mark = a.Address.mark()
+        code = self.book.intern([mark])[mark]
+        self.assertIsNone(mark.origin)
+        self.assertEqual(self.book.lookup([old, code]), {old: USER, code: mark})
+        with self.book.database() as db, self.assertRaises(sqlite3.IntegrityError):
+            db.execute("DELETE FROM refs WHERE kind='Z'")
 
     def test_new_kinds_preserve_existing_numbers_and_guards(self):
         with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.KINDS, a.KINDS.replace('KA', ''))):

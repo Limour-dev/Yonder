@@ -36,6 +36,27 @@ test('Only an explicit personal view brings space work back to the desk', async 
   await check(`q('detail').textContent.includes('Studio materials') && q('detail').textContent.includes('在空间内作出承诺')`);
 });
 
+test('A mark in a letter can be quoted without inventing a local target', async t => {
+  const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const skill = skillClient('A');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const {mark, ref} = JSON.parse(skill(['mark', '--format', 'json']));
+  skill(['send', hall, '--public'], `Again: ${mark}`);
+  await login('A');
+  await click('#talk');
+  await check(`document.querySelector('#messages .objectRef')?.title === '⟬${ref}⟭'`);
+  await evaluate(`q('chatBody').value = document.querySelector('#messages .objectRef').title`);
+  await click('#sendMessage');
+  await check(`document.querySelectorAll('#messages .objectRef[title="⟬${ref}⟭"]').length === 2`);
+  await click('#compose summary');
+  await click('#markInsert');
+  await check(`/^⟬Z(:[0-7][0-9a-f]{15}){3}⟭$/.test(q('chatBody').value)`);
+  const {value: fresh} = await evaluate(`q('chatBody').value`);
+  await click('#sendMessage');
+  await check(`document.querySelector('#messages .chatLine:last-child .objectRef')?.title === '${fresh}'`);
+});
+
 test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {
   const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

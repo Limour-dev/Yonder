@@ -18,7 +18,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQC'
+PROSE_KINDS = b'UDIVHMKAQCZ'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
@@ -169,6 +169,9 @@ def check(call, body, room=None, *, space=None):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
+            # A mark is its entire opaque address. It has no issuing guild or target row.
+            if kind == 'Z':
+                continue
             if (node, guild) == origin:
                 if visitor:
                     if kind == 'U' and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',

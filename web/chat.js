@@ -348,13 +348,25 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('recipient').value = recipient;
   $('recipient').readOnly = Boolean(origin);
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
+  const insert = ref => {
+    const input = $('chatBody');
+    input.setRangeText(ref, input.selectionStart, input.selectionEnd, 'end');
+    input.focus();
+  };
   $('mentionInsert').onclick = () => {
     const id = $('mentionId').value.trim();
     const ref = `⟬${$('mentionKind').value}${id}⟭`;
     try { proseInput(ref); } catch (error) { return notice(error.message); }
-    const input = $('chatBody');
-    input.setRangeText(ref, input.selectionStart, input.selectionEnd, 'end');
-    input.focus();
+    insert(ref);
+  };
+  $('markInsert').onclick = () => {
+    // A mark has no issuing guild. Keep all three random words when quoting it.
+    const words = [];
+    while (words.length < 3) {
+      const word = crypto.getRandomValues(new BigUint64Array(1))[0] >> 1n;
+      if (word) words.push(word.toString(16).padStart(16, '0'));
+    }
+    insert(`⟬Z:${words.join(':')}⟭`);
   };
   form.onsubmit = event => {
     event.preventDefault();

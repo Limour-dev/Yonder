@@ -234,6 +234,39 @@ class Business(SkillCase):
         row, = read(k)['items']
         self.assertEqual({v['name']: v['value'] for v in row['bindings']}, {'起点': "'End'", '终点': "'a=b'"})
 
+    def test_mark_crosses_address_books_without_an_issuing_guild(self):
+        def ask(*args, body=''):
+            return json.loads(self.view(*args, '--format', 'json', body=body.encode()))
+
+        original = ask('mark')
+        mark = original['mark']
+        self.assertEqual(ask(mark), original)
+        self.assertIn('不可撤销', self.view(mark))
+        self.assertIn('--in', self.view(mark, '?'))
+        self.view('withdraw', mark, failed=True)
+        self.view('mentions', mark, failed=True)
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        letter = ask('send', peer, body=f'昨晚又遇到了 {mark}。')
+        with patch.dict(os.environ, HOME=str(self.root / 'fresh')):
+            self.home = self.root / 'B'
+            self.assertNotEqual(ask('mark')['ref'], original['ref'])
+            guild = self.guild_code
+            room = re.search(r'⟬R\d+⟭', self.view('list', 'chats', guild))[0]
+            received = re.search(r'⟬Z\d+⟭', self.view(room))[0]
+            self.assertNotEqual(received, mark)
+            self.assertEqual(ask(received)['ref'], original['ref'])
+            self.assertTrue(ask('mentions', received, '--in', room)['items'])
+            self.assertFalse(ask('mentions', received, '--in', guild)['items'])
+            k = ask('define', 'relation', guild, '称作', '--role', '所指:Z', '--role', '名字:text')['relation_id']
+            ask('relate', k, '所指=' + received, "名字='远方感'")
+            self.assertIn('远方感', self.view(k, '所指=' + received))
+            self.assertIn('远方感', self.view('ask', body=f'SELECT 名字 FROM {k} WHERE 所指 = {received}'.encode()))
+        self.home = self.root / 'A'
+        paths = json.loads(self.view(mark, '--in', self.guild_code, '--format', 'json', '?'))['paths']
+        uses = next(p['ref'] for p in paths if p['title'] == '实际参与的关系')
+        self.assertIn('称作', self.view(uses))
+        self.assertIn(mark, self.view(letter['message']))
+
     def test_relations_from_a_book_and_back(self):
         guild = self.guild_code
         doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '北湖', body=b'ice'))[0]

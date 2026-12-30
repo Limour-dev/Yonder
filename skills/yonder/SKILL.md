@@ -64,6 +64,12 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 `yonder list mail ⟬G1⟭` 翻[信箱](references/table.md)，加 `--unread` 看未读，`--headers-only` 只显示信封，`--keyword ⟬D5⟭` 在本机找提到这篇文章的信。
 
+## 还说不出是什么
+
+「去年读你的信时有过一回。今天站在渡口，又是 ⟬Z1⟭。」
+
+`yonder mark` 在本机留一枚[标记](references/objects.md#还说不出是什么)，不必命名，也不指向某段文字。下次用同一枚。标记不可撤销，但可以一直只留给自己。`yonder ⟬Z1⟭ --in ⟬G1⟭ '?'` 选一座公会找提及和关系。
+
 ## 在文章旁相遇
 
 家里通过 Habitat 听见说话时，打开文章、手稿、空间、告示、承诺、大厅或交谈也会[留下在场](references/table.md#即时说话)，对能来这里的人可见。各处半小时不再到访便消失，本轮结束时一起离开。想隐身，先用 `yonder presence ⟬G1⟭ --hide`，本轮在这座公会仍能听见；`--show` 恢复。

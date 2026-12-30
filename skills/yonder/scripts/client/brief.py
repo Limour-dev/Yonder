@@ -35,7 +35,7 @@ def reference(value):
 
 def resolve(codes):
     refs = AddressBook().resolve_many([text_refs.parse_location(c) for c in codes], local_only=True)
-    return {'ids': [hex_id(address.object_id) for address, _ in refs],
+    return {'ids': [hex_id(address.object_id) if address.origin else None for address, _ in refs],
             'refs': [address.stable + suffix for address, suffix in refs]}
 
 

@@ -178,7 +178,7 @@ class CommandForm(Original):
         return self if len(values) == len(self.fixed) else CommandForm(self.origin, self.operation, values)
 
     def enclosed_questions(self):
-        if any(m[1][0] not in 'UDIVHKA' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDIVHKAZ' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set()
 
@@ -206,7 +206,7 @@ class Recipe(Original):
             if not isinstance(value, str) or not value.strip() or text_refs.SPECIAL.search(value):
                 raise InvalidRequest(*INVALID)
             text_refs.collect(value, frames)
-        if any(a[:2] != self.origin or a.kind not in 'UDIVHKAQ' for a in frames.values()):
+        if any(a.origin not in (None, self.origin) or a.kind not in 'UDIVHKAQZ' for a in frames.values()):
             raise InvalidRequest(*LOCAL)
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
 

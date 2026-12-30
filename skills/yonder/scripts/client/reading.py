@@ -20,7 +20,12 @@ READERS = {
     'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
     'Y': ('presence', 'presence_id'),
+    'Z': ('mark', None),
 }
+
+
+def mark(address):
+    return dict(mark=cli_forms.intern(address), ref=address.stable)
 
 
 @dataclass(frozen=True)
@@ -41,6 +46,10 @@ class Original:
 
     def read(self, visits, output, *, resume=False, all_pages=False, limit=None):
         address = self.address
+        if address.kind == 'Z':
+            if resume:
+                raise InvalidRequest('no_next_page', '标记不分页。')
+            return 200, mark(address)
         session = visits.at(address[:2])
         kind = address.kind
         if kind == 'C':

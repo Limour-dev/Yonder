@@ -27,7 +27,7 @@ def relations(target, action, data):
         obj, suffix = book.resolve(value)
         if obj.kind in 'MFL' and (action == 'relate' or target.origin != obj[:2]):
             raise InvalidRequest('invalid_reference', '请在原公会查找；独立声明对全会公开，不可写入信件、手稿或提案地址。')
-        if action == 'find' and obj[:2] != target.origin and 'scope' not in data:
+        if action == 'find' and obj.origin not in (None, target.origin) and 'scope' not in data:
             raise InvalidRequest('scope_required', '跨公会查找请用 --in 指明愿意向其透露地址的公会。')
         if obj.kind not in text_refs.CROSS_GUILD + 'MFL':
             raise InvalidRequest('invalid_reference', '请使用可提及的原件，或查提及时指定手稿或提案出处。')
@@ -50,7 +50,8 @@ def relations(target, action, data):
         data['scope'] = 'guild' if obj.kind == 'G' else {fields[obj.kind]: f'{obj.object_id:016x}'}
     if action == 'ask':
         sql = data['sql']
-        origins = {Address.parse(match[1])[:2] for match in text_refs.FRAME.finditer(sql)}
+        origins = {Address.parse(m[1]).origin for m in text_refs.FRAME.finditer(sql)}
+        origins.discard(None)
         if target.origin:
             origins.add(target.origin)
         if len(origins) != 1:
@@ -60,7 +61,9 @@ def relations(target, action, data):
     if action == 'relations':
         if focus := data.pop('focus', None):
             obj, _ = book.resolve(focus)
-            target.origin = target.origin or obj[:2]
+            target.origin = target.origin or obj.origin
+            if not target.origin:
+                raise InvalidRequest('scope_required', '标记没有所属公会。请用 --in 选择查找范围。')
             if obj.kind != 'G':
                 data['focus'] = frame(focus)
             elif place:
@@ -113,7 +116,9 @@ def mentions(target, data):
         else:
             raise InvalidRequest('invalid_scope', '--in 后请指定公会、空间、会话或整篇文献。')
     else:
-        origins = {a[:2] for a, _ in targets}
+        origins = {a.origin for a, _ in targets if a.origin}
+        if not origins:
+            raise InvalidRequest('scope_required', '标记没有所属公会。请用 --in 选择查找范围，标记地址会交给该公会。')
         if len(origins) != 1:
             raise InvalidRequest('scope_required', '目标来自不同公会。请用 --in 指定在哪里找。')
         target.origin = origins.pop()

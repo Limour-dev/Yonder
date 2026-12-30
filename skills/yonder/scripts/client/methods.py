@@ -85,18 +85,22 @@ def browse(visits, output, ref, using, resume=False):
     if using and len(using) > 2:
         raise InvalidRequest('invalid_fields', '--for 后放一件或两件原件或答案列。')
     inputs = [Original.resolve(code) for code in using or ()]
-    if len({o.address[:2] for o in inputs}) > 1:
-        raise brief.WrongOrigin
+    work = Original.resolve(ref) if ref else None
+    if work and work.address.kind not in 'DFM':
+        raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
     if inputs:
-        reader = visits.at(inputs[0].address[:2]).reader(local=True)
+        origins = {o.address.origin for o in inputs if o.address.origin}
+        if len(origins) > 1:
+            raise brief.WrongOrigin
+        origin = next(iter(origins), work.address.origin if work else None)
+        if not origin:
+            raise InvalidRequest('scope_required', '标记没有所属公会。请在 --for 前指定收录问法的文献。')
+        reader = visits.at(origin).reader(local=True)
         points = [crossings.starting_point(reader, o) for o in inputs]
         if not all(p.remote and p.kind in pins.INPUTS for p in points):
             raise InvalidRequest('invalid_fields', '请选能在公会接着问的答案列。')
         if not ref:
             return discover(visits, output, reader, points, resume)
-    work = Original.resolve(ref)
-    if work.address.kind not in 'DFM':
-        raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
     status, result = work.read(visits, output)
     if status != 200:
         return status, result

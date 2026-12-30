@@ -138,7 +138,7 @@ function addTarget(dialog, targets) {
     const keyword = input.value.trim();
     if (keyword.startsWith('⟬')) {
       const ref = proseInput(keyword);
-      if (!/^\0\{[DUIVHKAQ]:[^{}]+\}$/.test(ref)) throw Error('请粘贴一个公开对象的引用。');
+      if (!/^\0\{[DUIVHKAQZ]:[^{}]+\}$/.test(ref)) throw Error('请粘贴一个公开对象的引用。');
       list.replaceChildren(candidate('同时提到 ' + keyword, ref));
     } else return relatedPage(list, 'search', {keyword: keyword || undefined},
       a => candidate(a.title || a.article_id, frame('D', a.article_id)), '没有找到文献。');

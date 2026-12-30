@@ -40,6 +40,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                                       'without explicit KEY, HOME/node.pub selects encrypted RPC')
     commands = parser.add_subparsers(dest='action', required=True)
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
+    commands.add_parser('mark', help='make a permanent mark in this address book, offline')
     cli_member.membership(commands, skill=skill)
     commands.add_parser('guilds', help='list guild references for the identities granted by the host')
     if skill:
@@ -77,7 +78,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     desk.commands(commands)
     for name in ('me', 'wake', 'wait', 'dm', 'send', 'send-space', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
                  'ask', 'show', 'name', 'pin', 'pins', 'methods', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion', 'withdraw-assertion',
-                 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
+                 'mark', 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                  'people', 'profile', 'publish-profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record'):
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
@@ -163,11 +164,19 @@ def request(data, output):
 def prepare_expression(expr, data, visits):
     original = reading.Original.resolve(expr['ref'])
     address, suffix = original.address, original.suffix
-    origin = address[:2]
+    origin = address.origin
     if refs := expr.get('alongside'):
         from .crossings import meet
         originals = [original, *map(reading.Original.resolve, refs)]
+        origin = next((o.address.origin for o in originals if o.address.origin), None)
+        if not origin:
+            raise cli_request.InvalidRequest('scope_required', '标记没有所属公会。要找同时提到它们的原件，用 mentions 加 --in。')
         return meet(visits.at(origin).reader(local=True), originals)
+    if address.kind == 'Z':
+        guild = reading.Original.resolve(expr['place']).address
+        if guild.kind != 'G':
+            raise brief.WrongType
+        return explore.nearby(visits.at(guild.origin).reader(local=True), address, '')
     try:
         visit = visits.at(origin)
     except guilds.MissingMembership:
@@ -266,8 +275,18 @@ def address_request(action, data):
 
 def execute(data, output, roll, first_reply):
     view = output.view
+    if data['action'] == 'mark':
+        return 200, reading.mark(brief.Address.mark())
     if data['action'] == 'resolve':
         return 200, brief.resolve(data['object_ids'])
+    if data['action'] == 'read' and all(ref.startswith(('⟬Z', 'Z:')) for ref in data['refs']):
+        # A bare mark, like resolve, needs only the address book, never a member file.
+        expr = data.get('expression')
+        if not expr:
+            return cli_objects.run(None, None, 'read', data, output, sys.stdin.buffer)
+        if not expr.get('place') and not expr.get('alongside'):
+            expr['action'] = 'form'
+            return 200, explore.mark(reading.Original.resolve(expr['ref']).address, roll)
     business = view == 'scene'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(roll.root or home_arg, key_arg)

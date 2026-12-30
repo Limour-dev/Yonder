@@ -37,7 +37,7 @@ FORMS = {
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
-    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBC'},
+    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZ'},
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'message-context': Form('read', 'M', ('--context',)),
@@ -113,7 +113,7 @@ def parse_expression(parser, ref, tail):
     for arg in args:
         if arg == '--format=json' or arg == '--format' and next(args, None) == 'json':
             result['output_format'] = 'json'
-        elif arg == '--in' and kind == 'K' and 'place' not in expr:
+        elif arg == '--in' and (kind == 'K' or kind == 'Z' and mode == '?') and 'place' not in expr:
             if not (place := next(args, None)) or not CODE.fullmatch(place):
                 parser.error('--in 需要一个范围短码。')
             expr['place'] = place

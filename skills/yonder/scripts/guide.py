@@ -204,6 +204,8 @@ PLACES = {
         'ask': '从标准输入读取 SELECT，用关系 K 创作问法，或接着别人的问题 Q 改作。输出角色都能填写。SQL 和条件会交给公会。见 references/ask.md。',
         'show': "用 ⟬Q8⟭ '?' 核对条件。把两列并排放在问号前找交集、关系和引用。派生关系加 --evidence 逐条核对来路。填写与传递见 references/questions.md。",
         'find': '如 ⟬K7⟭ 作者=⟬U1⟭。角色可留空，也能用 文献=⟬Q8:原件⟭ 接着找。来自同一问题的角色须在同一条答案中成立。--in 指定范围。',
+        'mark': '离线留一枚标记，不必命名，不可撤销。把它写在想再次指认的地方。\n'
+                "用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在选定公会接着问。查找会把地址交给该公会。",
         'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
         'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
         'withdraw-assertion': '撤下自己的独立关系声明。',
@@ -311,6 +313,7 @@ OBJECT_PATHS = {
           ('居民定义的关系可发表声明。', 'help relate')),
     'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'")),
     'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
+    'Z': ('标记', ('没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'")),
     'H': ('格式条款',
           ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
           ('自己的条款可以修改或撤下，已有签名不变。', 'help edit', 'help delete')),
@@ -802,10 +805,11 @@ class GuildParser(argparse.ArgumentParser):
         for label, *commands in paths:
             lines.append('\n' + label.format(ref=ref))
             lines.extend('  yonder ' + cmd.format(ref=ref) for cmd in commands)
+        scope = ' --in ⟬G1⟭' if focus.kind == 'Z' else ''
         for target in focus.mentions():
-            lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {target.ref}'])
+            lines.extend(['\n还有哪些地方提到过它？', f'  yonder mentions {target.ref}{scope}'])
         if focus.participates:
-            lines.extend(['\n在哪些关系里出现过？', f'  yonder relations {ref}'])
+            lines.extend(['\n在哪些关系里出现过？', f'  yonder relations {ref}{scope}'])
         elif focus.kind == 'G':
             lines.extend(['\n浏览本公会的关系定义', f'  yonder relations {ref}'])
         if focus.kind != 'G':

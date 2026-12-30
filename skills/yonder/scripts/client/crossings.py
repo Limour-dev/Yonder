@@ -100,7 +100,7 @@ def citation(outputs, tables, fields, *sides):
 
 
 def meet(reader, originals):
-    if any(o.address[:2] != reader.origin for o in originals):
+    if any(o.address.origin not in (None, reader.origin) for o in originals):
         raise WrongOrigin
     points = [starting_point(reader, o, implicit_column=True) for o in originals]
     columns = all(p.role for p in points)

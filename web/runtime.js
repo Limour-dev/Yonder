@@ -26,10 +26,11 @@ export function sessionOrigin() {
 
 export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQ])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
+const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQZ])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
+    if (kind === 'Z' && !origin) throw Error('请粘贴标记的完整地址。');
     const located = kind === 'M' ? /^(?:I?[1-9]\d*|L[1-9]\d*(?:-[1-9]\d*)?)$/ : /^[1-9]\d*$/;
     const valid = kind === 'Q' ? /^[_\p{ID_Start}]\p{ID_Continue}*$/u.test(paragraph) :
       ['D', 'M'].includes(kind) && located.test(paragraph);
@@ -58,6 +59,7 @@ export async function loadLobby(inspect) {
   const {node_id, guild_id} = me;
   localOrigin = `${node_id}:${guild_id}`;
   bindObjects((kind, node, guild, id, badge, paragraph) => {
+    if (kind === 'Z') return notice(`标记，没有所属公会。可转引：${badge.title}`);
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${badge.title}`);
     run(() => inspect(kind, id, badge, paragraph));
   });

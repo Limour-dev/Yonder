@@ -77,7 +77,7 @@ def structured(action, status, result):
     write = action in COMMAND_WRITES or action in ('say', 'quiet')
     if action == 'methods' and status == 200 and 'question_id' in result:
         return answers(result, 'using conditions')
-    if action in ('form', 'pin', 'pins', 'methods') and status == 200:
+    if action in ('mark', 'form', 'pin', 'pins', 'methods') and status == 200:
         return result
     if action == 'read' and 'items' in result:
         # A partial batch is not an error envelope: its successful pages must be

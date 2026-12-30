@@ -55,7 +55,7 @@ ROLES = {
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
-KINDS = ''.join(ROLES)
+KINDS = ''.join(ROLES) + 'Z'  # No API field identifies a mark by object_id alone.
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
 STABLE = re.compile(r'([' + KINDS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3))
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
@@ -111,6 +111,16 @@ class Address(NamedTuple):
     guild: int
     kind: str
     object_id: int
+
+    @classmethod
+    def mark(cls):
+        # All three words form a single opaque name, not a routing destination.
+        a, b, c = (1 + secrets.randbelow(2**63 - 1) for _ in range(3))
+        return cls(a, b, 'Z', c)
+
+    @property
+    def origin(self):
+        return None if self.kind == 'Z' else self[:2]
 
     @property
     def stable(self):
@@ -249,7 +259,7 @@ def upgrade_kinds(db):
     original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
     if KINDS in original:
         return
-    bases = (KINDS.removesuffix('Y'), KINDS.removesuffix('CY'))
+    bases = (KINDS, KINDS.removesuffix('Z'), KINDS.removesuffix('YZ'), KINDS.removesuffix('CYZ'))
     if not any(base.replace(extra, '') in original for base in bases
                for extra in ('', 'Q', 'KA', 'KAQ', 'B', 'QB', 'KAB', 'KAQB')):
         raise OSError('unrecognized address book')
@@ -351,7 +361,7 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind in 'KAQBCY' for a in missing):
+                    if any(a.kind in 'KAQBCYZ' for a in missing):
                         upgrade_kinds(db)
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:
