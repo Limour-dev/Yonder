@@ -61,6 +61,7 @@ COMMANDS = {
     'confirm-delivery': Command('确认交付', {'交付凭据': ('E', 'delivery_id'), '资金承诺': ('V', 'promise_ids')}, '不可撤销；最后一份确认会立即付款。', '确认交付'),
     'create-object': Command('创造唯一物', {'公会': ('G', 'guild_id')}, '从自己的钱包消耗 1 G，得到一件唯一物。', '创造', result='object_id'),
     'give-object': Command('交付唯一物', {'物品': ('O', 'object_id'), '接收人': ('U', 'member_id')}, '移交随身物，连同公印、钥匙等附带的能力。不能自行取回。', '交付物品', result='object_id'),
+    'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '须在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', result='object_id'),
     'open-interior': Command('开辟内部空间', {'物品': ('O', 'object_id'), '名称': ('text', 'title')}, '从自己的钱包消耗 1 G，开辟空间并取得邀请凭物。', '开辟', result='space_id'),
     'grant-entry': Command('赋予进入资格', {'空间': ('S', 'space_id'), '居民': ('U', 'member_id')}, '给对方本人进入资格，不替对方进入。', '赋予'),
     'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', result='object_id'),
@@ -72,6 +73,7 @@ COMMANDS = {
     'relate': Command('发表声明', {'关系': ('K', 'relation_id'), '填写': ('text', 'pairs')}, '按角色=值逐行填写。仅供居民定义的关系，全公会可见，不能撤回。', '公开', result='assertion_id'),
 }
 
+JOINT = frozenset({'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
 
 
@@ -326,17 +328,28 @@ class Recipe(Original):
 
 @dataclass(frozen=True)
 class Steps(Original):
-    """Flat composition. Each decision consumes just the first step."""
-    operation = 'steps'
+    """Linked steps need separate decisions. Independent inputs may be signed together."""
     forms: tuple[CommandForm, ...]
-    links: tuple[str, ...]
+    links: tuple[str, ...] | None
+
+    @property
+    def operation(self):
+        return 'together' if self.links is None else 'steps'
+
+    @property
+    def consent(self):
+        return '+'.join(form.definition.consent for form in self.forms)
 
     def __post_init__(self):
-        if len(self.forms) < 2 or len(self.links) != len(self.forms) - 1:
+        if len(self.forms) < 2 or self.links is not None and len(self.links) != len(self.forms) - 1:
             raise InvalidRequest(*INVALID)
         for form in self.forms:
             if not isinstance(form, CommandForm) or form.origin != self.origin:
                 raise InvalidRequest(*INVALID)
+        if self.links is None:
+            if any(form.operation not in JOINT for form in self.forms):
+                raise InvalidRequest('invalid_link', '可一起办的是交付物品、凭同意解开交付、赋予进入资格和确认付款。')
+            return
         for previous, role, following in zip(self.forms, self.links, self.forms[1:]):
             if role not in following.vacant or not previous.definition.result:
                 raise InvalidRequest('invalid_link', '请把上一步的结果接到下一步的空角色。')
@@ -351,13 +364,13 @@ class Steps(Original):
         values = {}
         for i, form in enumerate(self.forms):
             values[f'动作{i}'] = form.operation
-            if i:
+            if i and self.links:
                 values[f'接入{i}'] = self.links[i - 1]
             values.update({f'填{i}_{k}': v for k, v in form.wire.items()})
         return values
 
     @classmethod
-    def unpack(cls, origin, values):
+    def unpack(cls, origin, values, *, joint):
         fixed = {}
         for key, value in values.items():
             if key.startswith('填'):
@@ -365,7 +378,7 @@ class Steps(Original):
                 fixed.setdefault(index, {})[role] = value
         count = sum(key.startswith('动作') for key in values)
         forms = tuple(CommandForm.unpack(origin, values.get(f'动作{i}'), fixed.get(str(i), {})) for i in range(count))
-        return cls(origin, forms, tuple(values.get(f'接入{i}') for i in range(1, count)))
+        return cls(origin, forms, None if joint else tuple(values.get(f'接入{i}') for i in range(1, count)))
 
     def enclosed_questions(self):
         return {ref for form in self.forms for ref in form.enclosed_questions()}
@@ -385,8 +398,8 @@ class Steps(Original):
 
 
 def method(origin, operation, values):
-    if operation == 'steps':
-        return Steps.unpack(origin, values)
+    if operation in ('steps', 'together'):
+        return Steps.unpack(origin, values, joint=operation == 'together')
     return CommandForm.unpack(origin, operation, values)
 
 
@@ -394,9 +407,11 @@ def sequence(forms, links):
     return Steps(forms[0].origin, forms, links) if links else forms[0]
 
 
-def compose(left, right, role):
+def compose(left, right, role=None):
     def parts(form):
         if isinstance(form, Steps):
+            if (role is None) != (form.links is None):
+                raise InvalidRequest('invalid_link', '不能把分步决定改成一次实施。可用 --step 单独取出一步。')
             return form.forms, form.links
         if not isinstance(form, CommandForm):
             raise InvalidRequest(*INVALID)
@@ -404,6 +419,8 @@ def compose(left, right, role):
 
     a, before = parts(left)
     b, after = parts(right)
+    if role is None:
+        return Steps(left.origin, a + b, None)
     return sequence(a + b, (*before, role, *after))
 
 
@@ -441,7 +458,7 @@ def openings(form, kind):
         return
     steps = isinstance(form, Steps)
     for i, part in enumerate(form.forms if steps else (form,)):
-        linked = form.links[i - 1] if i else None
+        linked = form.links[i - 1] if i and form.links else None
         for name in part.definition.roles:
             if name != linked and name in part.vacant and part.accepts(name, kind):
                 yield f'{i + 1}.{name}' if steps else name
@@ -542,9 +559,17 @@ def preview(form):
         parts = []
         for i, step in enumerate(form.forms):
             item = describe_step(step)
-            if i:
+            if i and form.links:
                 item['into'] = form.links[i - 1]
+            if form.links is None:
+                item.pop('consent')
+                item.pop('produces', None)
+                if step.operation == 'confirm-delivery':
+                    item['effect'] = '这笔资金必须当场实付。否则不留确认，整组都不实施。'
             parts.append(item)
+        if form.links is None:
+            return dict(command_id=intern(form.address), title='一起办', steps=parts,
+                        help=f"先填完每一步，再核对整组。用 2.角色=值 改第二步。全部生效或全部不办：确认={form.consent} '!'。")
         return dict(command_id=intern(form.address), title='接着做', steps=parts,
                     help="用 2.角色=值 改第二步，--step 序号 单独取出一步。每次 '!' 只实施第一步，核对回执后再决定。")
     return dict(command_id=intern(form.address), **describe_step(form))

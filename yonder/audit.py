@@ -19,8 +19,23 @@ from .outages import validate
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
     'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
-    'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object',
+    'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
 )
+
+
+def joint_step(action, data):
+    """Recover the signed sequence from the individual receipts, not from a second copy."""
+    if action == 'confirm-delivery':
+        require(data['promise_ids'] == data['paid_ids'], 'joint settlement')
+        fields = ('delivery_id', 'promise_ids')
+    elif action == 'unfix-object':
+        fields = ('object_id', 'recipient_id', *(k for k in ('space_id', 'release_id') if k in data))
+    elif action == 'grant-entry':
+        fields = ('space_id', 'member_id')
+    else:
+        require(action == 'give-object', 'unexpected joint act')
+        fields = ('object_id', 'member_id')
+    return dict(action=action, **{k: data[k] for k in fields})
 
 
 @dataclass
@@ -114,19 +129,33 @@ class Replay:
     def receipts(self):
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
-        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash
+        parts = []
+        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash,
+                         e.request_key,e.credential_id,e.rowid
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
                       (e.action={codes.ACTION['send']} AND e.id IN
                           (SELECT message_id FROM letter_details WHERE json_type(header,'$.parcel') IS NOT NULL))
                   ORDER BY e.rowid'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
-        for event, code, actor, obj, at, receipt, signer, fingerprint in self.db.execute(sql, params):
+        for event, code, actor, obj, at, receipt, signer, fingerprint, key, credential, rowid in self.db.execute(sql, params):
             action = codes.ACTIONS[code]
             data = json.loads(receipt)
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
             require(0 < at < 253402300800000, 'event timestamp')
+            if action == 'together':
+                require(obj == event and len(parts) >= 2 and data['event_ids'] == [p[0] for p in parts], 'joint events')
+                for index, (_, _, identity) in enumerate(parts):
+                    require(identity == (actor, credential, at, rowid - len(parts) + index, f'@{event}:{index}'),
+                            'joint authority and order')
+                require(fingerprint == store.request_digest(dict(steps=[p[1] for p in parts])), 'joint request')
+                parts.clear()
+                continue
+            if key and key.startswith('@'):
+                parts.append((event, joint_step(action, data), (actor, credential, at, rowid, key)))
+            else:
+                require(not parts, 'interrupted joint acts')
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
             if action == 'set-duty':
@@ -146,6 +175,7 @@ class Replay:
                 self.promises.apply(event, action, actor, obj, at, data, fingerprint)
             else:
                 yield event, action, actor, obj, at, data, fingerprint
+        require(not parts, 'missing joint receipt')
 
     def run(self):
         for event, action, actor, obj, at, data, fingerprint in self.receipts():

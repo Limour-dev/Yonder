@@ -193,6 +193,8 @@ def lines(action, r):
                 yield f"在本机找回：list carried {r['guild_id']}"
             else:
                 yield f"本机未能保存引用。稍后可用 carry reference {r['guild_id']} {r['reference']}"
+    elif action == 'together':
+        yield '已一起办妥。按实施顺序，各项凭据：' + '、'.join(r['event_ids'])
     elif action == 'key-offers':
         for item in r['items']:
             state = {'live': '待用', 'delivered': '已交付', 'withdrawn': '已撤回', 'ended': '已失效'}[item['state']]

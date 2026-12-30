@@ -16,7 +16,7 @@ relations relation find define-relation relate assertion
 question register-question answers
 issues issue post-issue close-issue
 clauses clause create-clause edit-clause delete-clause fill-clause promises promise make-promise
-withdraw-promise fulfil-promise attach-promise detach-promise back-promise confirm-delivery
+withdraw-promise fulfil-promise attach-promise detach-promise back-promise confirm-delivery together
 records resolve-chat propose-record approve-record withdraw-record
 article-watches unwatch-article draft draft-grants drafts fund history receipt inbox invites invitation
 attention lobby me memory message message-context messages my-polls people poll polls profile

@@ -1,6 +1,6 @@
 """Member operations shared by the FastAPI routes and encrypted dispatcher."""
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import Annotated, Literal
 
@@ -12,7 +12,8 @@ from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
 from . import delivery, questions, references, witness
-from .store import Problem
+from . import access
+from .store import Problem, request_digest, uid
 
 
 class Access(Enum):
@@ -112,7 +113,7 @@ def authored(call, source):
 
 def check_text(call):
     if source := call.data.get('original_id'):
-        call.data['statement' if call.action == 'make-promise' else 'body'] = authored(call, source)
+        call.data['statement' if call.action in ('make-promise', 'back-promise') else 'body'] = authored(call, source)
 
 
 def check_dispatch(call):
@@ -145,6 +146,26 @@ def authenticated(model, result, description, *, target=None):
                      receipt_view=fund.receipt_view if result in (r.Join, r.Invite) else None)
 
 
+def together(call, event):
+    """One decision, ordinary effects. Only the outer call can replay or commit."""
+    ids = []
+    for step in call.data['steps']:
+        fields = step.copy()
+        action = fields.pop('action')
+        op = OPERATIONS[action]
+        # '@' is outside the public key alphabet. Never adopt a prior separate act.
+        part = replace(call, action=action, data=fields, key=f'@{event}:{len(ids)}')
+        access.authorize(part)
+        access.check_write(part)
+        if op.check:
+            op.check(part)
+        receipt = part.complete(uid(call.db), request_digest(fields), op.handler)
+        if action == 'confirm-delivery' and receipt['paid_ids'] != fields['promise_ids']:
+            raise Problem('not_settled', 'each named reservation must pay now; nothing committed', 409)
+        ids.append(receipt['event_id'])
+    return event, dict(event_ids=ids)
+
+
 OPERATIONS = {
     'issues': read(notices, c.IssuePage, r.Page[r.Notice], 'Open notices, or closed=true. Omit space_id for the hall. Space boards include earlier notices for all current members.'),
     'issue': read(notices, c.IssueQuery, c.IssueDetail, 'Read a notice. Closing does not settle a promise.', download=True),
@@ -167,8 +188,10 @@ OPERATIONS = {
     'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
-    'back-promise': write(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. No duty imposed on reviewers.'),
+    'back-promise': write(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', check=check_text),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
+    'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
+                          'Apply these acts of one resident in order in one transaction. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
     'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs and outstanding promises.'),
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,

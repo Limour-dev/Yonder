@@ -46,11 +46,12 @@ def discovery(commands, *, skill=False):
     for action in ('attach-promise', 'detach-promise'):
         command(action, 'promise_id', 'issue_id')
     sign = command('make-promise', help='sign this exact declaration; no transfer')
-    text = sign.add_mutually_exclusive_group(required=True)
-    text.add_argument('statement', nargs='?')
-    text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
+    back = command('back-promise', 'work_id', 'recipient_id', help='reserve G until unanimous review or expiry')
+    for parser in (sign, back):
+        text = parser.add_mutually_exclusive_group(required=True)
+        text.add_argument('statement', nargs='?')
+        text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill, signing=True)
-    back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve G until unanimous review or expiry')
     back.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
     for parser in (create, edit, fill, back):
         parser.add_argument('--amount', dest='amount_g', type=int, required=parser is back)

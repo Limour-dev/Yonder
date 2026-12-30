@@ -1,7 +1,7 @@
 """Wire vocabulary for notices, reusable declarations and independent signatures."""
-from typing import Literal, NotRequired
+from typing import Annotated, Literal, NotRequired
 
-from pydantic import model_validator, with_config
+from pydantic import Field, model_validator, with_config
 
 from . import contract as q, responses as r
 from .contract import ClauseId, IssueId, PromiseId
@@ -107,21 +107,12 @@ class ClauseResult(Clause, r.Read):
     pass
 
 
-class Signature(q.Empty):
-    statement: q.Prose
-    clause: NotRequired[Edition]
-    fields: NotRequired[list[Blank]]
-
-
 @with_config(strict=True, extra='forbid', json_schema_extra=q.original_choice('statement', {'clause', 'fields'}))
-class Declare(q.Empty, total=False):
+class Signature(q.Empty, total=False):
     statement: q.Prose
     original_id: q.OriginalId
     clause: Edition
     fields: list[Blank]
-    issue_id: q.Identifier
-    subject_promise_id: q.Identifier
-    space_id: q.Identifier
 
     @model_validator(mode='after')
     def one_text(self):
@@ -130,6 +121,12 @@ class Declare(q.Empty, total=False):
         if 'original_id' in self and self.keys() & {'clause', 'fields'}:
             raise ValueError('review and submit the filled text for a clause')
         return self
+
+
+class Declare(Signature, total=False):
+    issue_id: q.Identifier
+    subject_promise_id: q.Identifier
+    space_id: q.Identifier
 
 
 class Back(Signature):
@@ -144,6 +141,34 @@ class Back(Signature):
 class Confirm(q.Empty):
     delivery_id: q.Identifier
     promise_ids: q.Identifiers
+
+
+class HandOver(q.Give):
+    action: Literal['give-object']
+
+
+class Release(q.Deliver):
+    action: Literal['unfix-object']
+
+
+class Admit(q.PersonalEntry):
+    action: Literal['grant-entry']
+
+
+class Pay(Confirm):
+    """All listed reservations must pay now, not just record an approval."""
+    action: Literal['confirm-delivery']
+
+
+Step = Annotated[HandOver | Release | Admit | Pay, Field(discriminator='action')]
+
+
+class Together(q.Empty):
+    steps: Annotated[list[Step], Field(min_length=2)]
+
+
+class JointReceipt(r.Receipt):
+    event_ids: list[r.ID]
 
 
 class PromiseQuery(PromiseId, q.ReadOptions):

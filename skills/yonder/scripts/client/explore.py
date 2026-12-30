@@ -3,7 +3,7 @@
 from . import answers, brief, pins, question
 from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, column_scope, known
 from .addresses import Address, AddressBook
-from .cli_forms import ESTABLISHES, Steps, command_code, intern, preview, roles_for
+from .cli_forms import ESTABLISHES, JOINT, Steps, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .connections import Focus, column_paths
@@ -48,6 +48,8 @@ def command(form):
     result['help'] = "用 角色=值 填写，角色= 加 '?' 可重新留空。核对后，决定实施才在末尾加 '!'。"
     if result.get('produces'):
         result['help'] += ' 用 --then 另一份C --into 角色 连接下一步。'
+    if form.operation in JOINT:
+        result['help'] += ' 用 --together 另一份C 把两件事放在一起办，先核对，不实施。'
     if form.sources:
         result['help'] += ' 先打开答案列，再用 --pick 角色=短码 选一件。只准备，不实施。'
     elif advance := form.definition.advance:

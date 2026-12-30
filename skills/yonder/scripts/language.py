@@ -142,6 +142,11 @@ def parse_expression(parser, ref, tail):
             result['continue_page' if arg == '--next' else 'all_pages'] = True
         elif kind == 'C' and arg == '--pick' and 'pick' not in expr:
             expr['pick'] = True
+        elif kind == 'C' and arg == '--together' and 'then' not in expr:
+            other = next(args, '')
+            if not CODE.fullmatch(other) or other[1] != 'C':
+                parser.error('请写 --together ⟬C2⟭。')
+            expr['then'], expr['into'] = other, None
         elif kind in 'QC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C' or next(args, '') != '--into':

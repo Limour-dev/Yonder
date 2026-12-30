@@ -35,6 +35,7 @@ ACTIONS = (
     'transfer-grant',
     'place-reference', 'take-reference',
     'offer-key', 'withdraw-key',
+    'together',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'consumed', 'official_reward', 'promise')

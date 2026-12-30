@@ -1,4 +1,4 @@
-"""Offline, transactional v130 or v131 -> v132 conversion. Never starts or authorizes a node."""
+"""Offline, transactional v130–132 -> v133 conversion. Never starts or authorizes a node."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -42,7 +42,7 @@ def signatures(db, sql):
     statements(db, Path(store.__file__).with_name('uses.sql').read_text(encoding='utf8'))
 
 
-def key_offers(db, sql):
+def events(db, sql, version):
     # Widen only the action code range. The hidden rowid, NOT id, is replay order.
     start = sql.index('CREATE TABLE "events"')
     definition = sql[start:sql.index(') STRICT;', start) + len(') STRICT;')]
@@ -50,7 +50,8 @@ def key_offers(db, sql):
     db.execute('INSERT INTO converted(rowid,id,actor,credential_id,action,request_key,request_hash,object_id,created_at,result) '
                'SELECT rowid,* FROM events ORDER BY rowid')
     replace_table(db, 'events')
-    statements(db, sql[sql.index('CREATE TABLE key_offers ('):sql.index('-- The first space')])
+    if version < 132:
+        statements(db, sql[sql.index('CREATE TABLE key_offers ('):sql.index('-- The first space')])
 
 
 def convert(directory):
@@ -66,22 +67,22 @@ def convert(directory):
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN EXCLUSIVE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 132 or version not in (130, 131):
-            raise ValueError('expected schema 130 or 131 and server 132')
+        if store.SCHEMA_VERSION != 133 or version not in (130, 131, 132):
+            raise ValueError('expected schema 130–132 and server 133')
         store.check_rules(db)
         store.check_database(db)
         sql = Path(store.__file__).with_name('schema.sql').read_text(encoding='utf8')
         if version == 130:
             signatures(db, sql)
-        key_offers(db, sql)
+        events(db, sql, version)
         store.check_database(db)
         store.space_histories(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=132')
+        db.execute('PRAGMA user_version=133')
         db.commit()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', type=Path, help='stopped, isolated v130 or v131 directory; back up before conversion')
+    parser.add_argument('directory', type=Path, help='stopped, isolated v130–132 directory; back up before conversion')
     convert(parser.parse_args().directory)

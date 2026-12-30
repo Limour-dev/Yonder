@@ -224,7 +224,7 @@ def prepare_expression(expr, data, visits):
             if form.address != address:
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
-        if isinstance(form, cli_forms.Steps):
+        if isinstance(form, cli_forms.Steps) and form.links:
             expr['continuation'] = form
             form = form.forms[0]
         request = decisions.now(form, expr['pairs'])
@@ -298,6 +298,9 @@ def address_request(action, data):
     if action not in ('presence', 'say'):
         guilds.destination(target, data)
     cli_tasks.prepare(action, data)
+    if action == 'together':
+        for step in data['steps']:
+            target.expand(step, step['action'])
     target.expand(data, action)
     if action in ('presence', 'say'):
         cli_refs.meeting(target, action, data)

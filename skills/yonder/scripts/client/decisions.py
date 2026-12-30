@@ -13,6 +13,17 @@ ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
 def now(form, pairs):
     """Called only for a terminal !. Consume confirmation here, never as a role."""
+    if isinstance(form, Steps) and form.links is None:
+        if pairs != ['确认=' + form.consent]:
+            raise InvalidRequest('confirmation_required', '请先填完并核对整组，再逐项确认：确认=' + form.consent + " '!'")
+        steps = []
+        for part in form.forms:
+            if part.vacant or part.sources:
+                raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
+            step = _member_request(part)
+            del step['key']
+            steps.append(step)
+        return dict(action='together', key=None, steps=steps)
     if not isinstance(form, CommandForm):
         raise InvalidRequest(*INVALID)
     fields = []

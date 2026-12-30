@@ -53,6 +53,33 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_together_is_a_rewritable_method_not_a_standing_instruction(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', mode))
+
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        give = next(p['ref'] for p in inspect(bob)['paths'] if p['title'].startswith('交付唯一物'))
+        books = [re.search(r'⟬O\d+⟭', self.view('create', 'object', self.guild_code))[0] for _ in range(2)]
+        pair = inspect(give, '--together', give)['command_id']
+        self.view(give, '--together', give, '!', failed=True)
+        self.view(pair, '确认=交付物品+交付物品', '!', failed=True)
+        draft = inspect(pair, '1.物品,2.物品=' + books[0])['command_id']
+        self.view(draft, '确认=交付物品+交付物品', '!', failed=True)
+        reopened = inspect(draft, '2.物品=')['command_id']
+        ready = inspect(reopened, '2.物品=' + books[1])['command_id']
+        self.assertIn('确认=交付物品+交付物品', self.view(ready))
+        self.view(ready, '确认=交付物品', '!', failed=True)
+        letter = json.loads(self.view('send', bob, '--format', 'json', body=ready.encode()))['message']
+        self.home = self.root / 'B'
+        self.assertIn(ready, self.view(letter))
+        self.view(ready, '确认=交付物品+交付物品', '!', failed=True)
+        self.home = self.root / 'A'
+        result = inspect(ready, '确认=交付物品+交付物品', mode='!')
+        self.assertEqual(len(set(result['event_ids'])), 2)
+        self.home = self.root / 'B'
+        for obj in books:
+            self.assertIn(obj, self.view('list', 'objects', self.guild_code))
+
     def test_a_way_to_pass_a_book_does_not_pass_the_book(self):
         def inspect(ref, *args, mode='?'):
             return json.loads(self.view(ref, *args, '--format', 'json', mode))
@@ -1600,6 +1627,39 @@ class Business(SkillCase):
         self.home = self.root / 'B'
         self.assertIn('已付款', self.view('list', 'promises', self.guild_code, '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view(code('V', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))))
+
+    def test_a_seal_backs_a_letter_and_the_last_reviewer_hands_over_a_book(self):
+        def code(kind, text):
+            return re.search(rf'⟬{kind}\d+⟭', text)[0]
+
+        def path(ref, title):
+            paths = json.loads(self.view(ref, '--format', 'json', '?'))['paths']
+            return next(p['ref'] for p in paths if p['title'].startswith(title))
+
+        guild = self.guild_code
+        owner, author = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        seal = code('O', self.view('create', 'fund', guild, '--amount', '8'))
+        letter = code('M', self.view('send', author, body=b'Binding costs'))
+        book = code('O', self.view('create', 'object', guild))
+        self.home = self.root / 'B'
+        work = code('V', self.view('sign', 'Bind', guild))
+        self.view('fulfil', work, body=b'Bound')
+        self.home = self.root / 'A'
+        pledge = code('V', self.view('back', work, author, '--original', letter, '--amount', '7',
+                                    '--duration-seconds', '3600', '--reviewer', owner, '--seal', seal))
+        self.assertIn('Binding costs', self.view(pledge))
+        pending = path(guild, '等待我确认的交付')
+        pay = code('C', self.view(pending[:-1] + ':确认此项⟭'))
+        give = path(author, '交付唯一物')
+        preview = self.view(give, '物品=' + book, '--together', pay, '?')
+        self.assertIn('必须当场实付', preview)
+        result = self.view(code('C', preview), '确认=交付物品+确认交付', '!')
+        self.assertIn('已一起办妥', result)
+        self.assertIn(re.findall(r'⟬E\d+⟭', result)[1], self.view(pledge))
+        self.assertIn(seal, self.view('list', 'objects', guild))
+        self.home = self.root / 'B'
+        self.assertIn(book, self.view('list', 'objects', guild))
+        self.assertIn('7 G', self.view('read', 'wallet', guild))
 
     def test_one_delivery_two_guarantees_and_independent_reviews(self):
         self.cli('A', 'invite', self.root / 'third')
