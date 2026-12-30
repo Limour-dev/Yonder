@@ -64,6 +64,11 @@ def manage(visits, data):
     return dict(column=column, kind=kind, title=title)
 
 
+def shelf_path(*refs):
+    using = ' '.join(text_refs.local(ref) for ref in refs)
+    return dict(title='去书架找合用的问法', ref='yonder list methods --for ' + using)
+
+
 def paths(notes, kind, value):
     """Offer the same Q as hand filling. Do not open the template, even to check availability."""
     for key, role, target, title in notes.pins(kind):

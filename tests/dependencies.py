@@ -49,7 +49,7 @@ PORTS = {
     'witness': {name: 'query' for name in 'clauses economy fund members moderation notices promises social spaces'.split()},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
-                  'library': 'query', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
+                  'library': 'query search', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
     'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
     'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
     'service': {'dashboard': 'account'},

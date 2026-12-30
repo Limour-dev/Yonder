@@ -184,7 +184,7 @@ OPERATIONS = {
     'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),
-    'search': read(library, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.', check=references.check_keyword),
+    'search': read(questions, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.', check=references.check_keyword),
 
     'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),

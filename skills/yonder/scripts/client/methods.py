@@ -1,7 +1,7 @@
 """A collection is the work itself. Only a reader's explicit choice can supply an input."""
 import re
 
-from . import brief, crossings, pins, relation, text_refs
+from . import brief, crossings, pins, question, relation, text_refs
 from .cli_request import InvalidRequest
 from .reading import Original
 
@@ -62,15 +62,41 @@ def try_roles(reader, points, entries, page):
                 page['pairs'].append(pair)
 
 
-def browse(visits, output, ref, using):
-    work = Original.resolve(ref)
-    if work.address.kind not in 'DFM':
-        raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
+def discover(visits, output, reader, points, resume):
+    # The reusable shelf question knows types, not the reader's observations or column definitions.
+    kinds = [p.kind for p in points]
+    shelf = reader.notes.keep(question.describe('search', dict(method_inputs=sorted(kinds))))
+    status, result = Original(shelf).read(visits, output, resume=resume)
+    if status != 200:
+        return status, result
+    # A book fits either order. Show the example in the order the reader brought the two inputs.
+    if kinds != sorted(kinds):
+        for item in result['items']:
+            item['method_roles'].reverse()
+    result['using'] = [p.ref for p in points]
+    return status, brief.References(reader.origin).render('search', result, business=True)
+
+
+def browse(visits, output, ref, using, resume=False):
+    if not ref and not using:
+        raise InvalidRequest('invalid_fields', '选一篇来翻，或用 --for 带一两件原件或答案列去书架找问法。')
+    if ref and resume:
+        raise InvalidRequest('no_next_page', '一篇里的问法已列全。去书架找问法时才用 --next。')
     if using and len(using) > 2:
         raise InvalidRequest('invalid_fields', '--for 后放一件或两件原件或答案列。')
     inputs = [Original.resolve(code) for code in using or ()]
     if len({o.address[:2] for o in inputs}) > 1:
         raise brief.WrongOrigin
+    if inputs:
+        reader = visits.at(inputs[0].address[:2]).reader(local=True)
+        points = [crossings.starting_point(reader, o) for o in inputs]
+        if not all(p.remote and p.kind in pins.INPUTS for p in points):
+            raise InvalidRequest('invalid_fields', '请选能在公会接着问的答案列。')
+        if not ref:
+            return discover(visits, output, reader, points, resume)
+    work = Original.resolve(ref)
+    if work.address.kind not in 'DFM':
+        raise InvalidRequest('invalid_fields', '请选一篇文献、手稿或一封信，也可以只选其中一段。')
     status, result = work.read(visits, output)
     if status != 200:
         return status, result
@@ -81,10 +107,6 @@ def browse(visits, output, ref, using):
     if result.get('nearby'):
         page['nearby'] = result['nearby']
     if inputs:
-        reader = visits.at(inputs[0].address[:2]).reader(local=True)
-        points = [crossings.starting_point(reader, o) for o in inputs]
-        if not all(p.remote and p.kind in pins.INPUTS for p in points):
-            raise InvalidRequest('invalid_fields', '请选能在公会接着问的答案列。')
         if len(points) == 1:
             page['using'] = points[0].ref
         else:

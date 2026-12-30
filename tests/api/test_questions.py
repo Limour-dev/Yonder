@@ -11,6 +11,42 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
+    def test_shelf_matches_only_open_roles_cited_together_in_a_public_work(self):
+        def form(text, token):
+            q = self.call(self.a, 'register-question', dict(definitions=[text]), token)
+            return address('Q', q, 'question_id')[:-1]
+
+        def publish(title, body):
+            return self.call(self.a, 'publish-article', dict(title=title, body=body, share_with_guild=True), title)
+
+        sql = 'SELECT * FROM citations'
+        q = form(search('ask', sql=sql), 'citations')
+        a, b = q + ':文献}', q + ':所引文献}'
+        first = publish('first', f'开头\n\n这篇 {a}\n\n引用过 {b} 吗？')
+        second = publish('second', f'{b} {a} {a}')
+        other = form(search('search'), 'books')
+        publish('different', f'{a} {a} {other}:文献}} {q}}}')
+        source = address('D', first, 'article_id')
+        filled = form(search('ask', sql=sql, bindings=pairs(文献=source)), 'bound')
+        publish('bound', f'{filled}:文献}} {filled}:所引文献}}')
+        self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=f'{a} {b}'))
+        options = dict(method_inputs=['D', 'D'], page_size=1)
+        page = self.read(self.b, 'search', **options)
+        self.assertEqual(page['items'][0]['method_roles'], [b, a])
+        tail = self.read(self.b, 'search', **options, before=page['next_before'])
+        self.assertIsNone(tail['next_before'])
+        only, = tail['items']
+        self.assertEqual(only['method_roles'], [a, b])
+        self.assertEqual(only['matched_paragraph'], 2)
+        self.assertIn('这篇', only['excerpt'])
+        self.assertFalse(self.read(self.b, 'search', method_inputs=['D', 'U'])['items'])
+        self.assertEqual(self.read(self.b, 'search', method_inputs=['*'], keyword='bound')['items'][0]['method_roles'],
+                         [filled + ':所引文献}'])
+        self.call(self.a, 'withdraw-article', dict(article_id=second['article_id']))
+        text = search('search', method_inputs=['D', 'D'])
+        answers = self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)), role='文献')
+        self.assertEqual([r['source'] for r in answers['items']], [source])
+
     def test_enclosed_question_is_not_a_public_definition(self):
         self.call(self.c, 'join', self.invitation())
         peer = self.read(self.b, 'me')

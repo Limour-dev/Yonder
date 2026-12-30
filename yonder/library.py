@@ -146,7 +146,7 @@ def read_article(call):
     return originals.ARTICLE.detail(db, result, call.data.get('paragraph'))
 
 
-def search(call):
+def search(call, method=None):
     db, actor, data = call.db, call.actor, call.data
     keyword = data.get('keyword', '')
     before = data['before']
@@ -159,14 +159,26 @@ def search(call):
         manuscripts.require(db, actor, draft)
         sql = manuscripts.DERIVED + sql + ' AND a.article_id IN (SELECT article_id FROM derived)'
         params = [actor, draft, *params]
+    if method:
+        sql += """ AND EXISTS (SELECT 1 FROM mentions WHERE event_id=a.article_id AND offset IS NOT NULL
+                  AND kind='Q' AND selection IS NOT NULL AND node_id=? AND guild_id=?)"""
+        params.extend((call.guild['node_id'], call.guild['guild_id']))
     needle = keyword.encode().lower()
 
     def match(row):
-        hit = originals.passage(db, row['article_id'], keyword, originals.ARTICLE) if keyword else None
-        if not hit and (needle in row['title'].encode().lower() or historical_hit(db, row['article_id'], keyword)):
-            hit = dict(excerpt=excerpt(db, row['article_id']))
-        if hit:
-            return dict(row, guest_readable=bool(row['guest_readable']), **hit)
+        event = row['article_id']
+        item = dict(row, guest_readable=bool(row['guest_readable']))
+        if method:
+            if not (found := method(event)):
+                return
+            offset, item['method_roles'] = found
+            if not keyword:
+                paragraph = originals.ARTICLE.containing(db, event, offset, offset + 1)
+                return item | dict(matched_paragraph=paragraph.number, excerpt=paragraph.excerpt(db, event, offset))
+        if keyword and (hit := originals.passage(db, event, keyword, originals.ARTICLE)):
+            return item | hit
+        if needle in row['title'].encode().lower() or historical_hit(db, event, keyword):
+            return item | dict(excerpt=excerpt(db, event))
 
     return originals.matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match, limit=data.get('page_size'))
 
@@ -262,7 +274,6 @@ READS = {
     'article-relations': article_relations,
     'work-links': work_links,
     'revision-updates': revision_updates,
-    'search': search,
 }
 
 WRITES = {

@@ -7,7 +7,7 @@ from . import contract as q, responses as r
 
 class Role(q.Empty):
     name: q.Text
-    kind: Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', '*', 'text', 'number', 'time']
+    kind: q.RoleKind
 
 
 class Define(q.Title):

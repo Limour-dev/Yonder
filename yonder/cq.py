@@ -7,6 +7,10 @@ from . import references, statements
 from .store import Problem
 
 
+def compatible(a, b):
+    return a == b or '*' in (a, b) and a not in statements.SCALARS and b not in statements.SCALARS
+
+
 INVALID = ('invalid_question', 'check the SELECT, role names, aliases, types and scope')
 LIMIT = ('resource_unavailable', 'query exceeds this node’s evaluation budget', 503)
 # Only a frame or a named logical view can introduce a relation. No SQLite dialect fallback.
@@ -88,7 +92,7 @@ class Query:
             return statements.scalar(term).kind
 
         a, b = kind(left), kind(right)
-        if a != b and ('*' not in (a, b) or a in statements.SCALARS or b in statements.SCALARS):
+        if not compatible(a, b):
             raise Problem(*INVALID)
         # Only find's unlocated address pattern includes parts. SQL equality is always exact.
         parts = fill and left in self.located and b in ('D', 'M', 'F', 'Q', '*') and (

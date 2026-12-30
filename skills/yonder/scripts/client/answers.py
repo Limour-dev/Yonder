@@ -24,7 +24,7 @@ FIELDS = {
 }
 
 SELECTIONS = {
-    'search': {'draft_id': '追溯到手稿', 'keyword': '关键词', 'mine': '仅本人'},
+    'search': {'draft_id': '追溯到手稿', 'keyword': '关键词', 'mine': '仅本人', 'method_inputs': '问法所需类型'},
     'drafts': {'space_id': '空间', 'parent_draft_id': '续写自', 'cited_draft_id': '引用了',
                'keyword': '关键词', 'shared': '单独分享给我'},
     'article-relations': {'article_id': '原文献'},
@@ -121,6 +121,8 @@ class AnswerPage:
         for key, name in SELECTIONS[self.action].items():
             if key in self.filters:
                 value = self.field(self.filters, key) if key.endswith('_id') else self.filters[key]
+                if key == 'method_inputs':
+                    value = '、'.join(value)
                 yield dict(name=name, value=value)
 
     def label(self, key, role=''):

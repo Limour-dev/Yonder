@@ -28,11 +28,18 @@ def sample(ref, item):
 
 def shelf(page):
     yield f"公会 {page['guild_id']} · 图书馆 · 在架文献"
+    using = ' '.join(page.get('using', ()))
+    if using:
+        yield f'为 {using} 找问法 · 按类型查书，尚未试填或查答案。'
     if not page['items']:
         yield '  你翻过书目，这页没找到相符的书。'
     for item in page['items']:
         yield '\n  ' + heading(item)
         yield from sample(item['article_id'], item)
+        if roles := item.get('method_roles'):
+            yield '    例如　' + '　'.join(roles)
+            trial = ' --for ' + using if using else ''
+            yield f"    翻看这篇的问法　yonder list methods {item['article_id']}{trial}"
 
 
 def article(work):

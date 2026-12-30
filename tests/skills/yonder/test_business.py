@@ -7,6 +7,7 @@ import sqlite3
 from unittest.mock import patch
 
 from skills.yonder.scripts import scene
+from skills.yonder.scripts.client import client_rpc
 from skills.yonder.scripts.client.wait_client import WaitSession
 from .command import SkillCase
 
@@ -601,6 +602,55 @@ class Business(SkillCase):
             self.assertEqual(borrowed, personal['ref'])
         mail = read('list', 'mail', guild)['answer_roles'][0]
         self.view('list', 'methods', work, '--for', mail, failed=True)
+
+    def test_find_a_book_by_two_observations_without_sending_them(self):
+        def read(*args, body='', mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        guild = self.guild_code
+        left, right = read('ask', '--in', guild, '--save-only', body='SELECT 文献, 所引文献 FROM citations')['answer_roles']
+        book = publish('归燕', f'序\n\n从{left}问起\n\n它提到过{right}吗？')
+        self.home = self.root / 'B'
+        north, south = publish('北岸', '昨日'), publish('南岸', '今日')
+        args = ('list', 'methods', '--for', north, south)
+        with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
+            self.assertIn('yonder ' + ' '.join(args), self.view(north, south, '?'))
+            self.assertIn('yonder list methods --for ' + north, self.view(north, '?'))
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            page = read(*args)
+            self.assertEqual([c.args[4] for c in send.call_args_list], ['me', 'search'])
+            self.assertEqual(set(send.call_args.args[5]) - {'page_size', 'before'}, {'method_inputs'})
+        shelf = page['question_id']
+        self.assertEqual(page['using'], [north, south])
+        item, = page['items']
+        self.assertEqual(item['article_id'], book)
+        self.assertEqual(item['method_roles'], [left, right])
+        self.assertEqual(item['matched_paragraph'], 2)
+        self.assertIn(f'yonder list methods {book} --for {north} {south}', self.view(*args))
+        self.assertEqual(read(shelf, mode=('?',))['filters'], {'method_inputs': ['D', 'D']})
+        self.assertFalse(read('list', 'pins', guild)['items'])
+        column = read('list', 'articles', guild, '--keyword', '还没写')['answer_roles'][0]
+        self.assertEqual(read('list', 'methods', '--for', column, south)['question_id'], shelf)
+        self.assertNotEqual(read('list', 'methods', '--for', north)['question_id'], shelf)
+        later = publish('再问', f'{right} {left}')
+        self.assertEqual([r['article_id'] for r in read(shelf)['items']], [later, book])
+        for i in range(4):
+            publish(f'续问{i}', f'{left} {right}')
+        self.assertIn(' '.join(args) + ' --next', self.view(*args))
+        self.assertEqual(read(*args, '--next')['items'], [item])
+        user = self.cli('B', '--brief', 'me')['member_id']
+        doc, author = read('list', 'articles', guild)['answer_roles']
+        publish('合著', f'{author} 和 {doc}')
+        forward = read('list', 'methods', '--for', user, north)
+        backward = read('list', 'methods', '--for', north, user)
+        self.assertEqual(forward['question_id'], backward['question_id'])
+        self.assertEqual(forward['items'][0]['method_roles'], [author, doc])
+        self.assertEqual(backward['items'][0]['method_roles'], [doc, author])
+        self.view('list', 'methods', failed=True)
+        self.view('list', 'methods', book, '--next', failed=True)
 
     def test_compare_two_observations_with_a_readers_own_or_borrowed_roles(self):
         def read(*args, body='', mode=()):

@@ -122,6 +122,7 @@ def meet(reader, originals):
         a, b = points
         if remote and kinds <= pins.INPUTS:
             paths.extend(pins.paired_paths(reader.notes, a, b))
+            paths.append(pins.shelf_path(a.ref, b.ref))
         if remote and not kinds & relation.SCALARS:
             label = '同一条记录里，两边各是什么角色'
             if columns:

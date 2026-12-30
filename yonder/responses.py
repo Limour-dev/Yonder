@@ -645,6 +645,7 @@ class Shelf(Projection, total=False):
     excerpt: str
     seq: int
     matched_paragraph: int | None
+    method_roles: list[str]  # One witness in input order, as cited in the article.
     revision_id: ID
 
 

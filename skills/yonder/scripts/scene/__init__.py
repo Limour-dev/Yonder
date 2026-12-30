@@ -62,8 +62,10 @@ def lines(action, r):
             yield f"在相合的原件或答案列旁加 '?'。收藏同一题的两个角色后，也能并排放两件。取消用 yonder pin {r['column']} --off"
         return
     if action == 'methods':
-        yield from questions.methods(r)
-        return
+        if 'work' in r:
+            yield from questions.methods(r)
+            return
+        action = 'search'
     if action == 'pins':
         yield r['guild_id'] + '　我收藏的问法 · 仅在本机'
         for item in r['items']:
@@ -258,7 +260,9 @@ def lines(action, r):
         yield from entries(r)
         yield '\n公会列表 list guilds'
     if r.get('next_before'):
-        if ref := r.get('continue_ref') or r.get('question_id'):
+        if action == 'search' and r.get('using'):
+            yield '\n翻页　yonder list methods --for ' + ' '.join(r['using']) + ' --next'
+        elif ref := r.get('continue_ref') or r.get('question_id'):
             command = 'yonder ' if ref.startswith('⟬') else 'yonder read '
             yield f'\n翻页　{command}{ref} --next'
         else:

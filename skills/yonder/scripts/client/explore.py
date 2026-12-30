@@ -47,6 +47,7 @@ def continue_from(reading, address, role, kind, paths):
     reader = reading.reader
     if reading.can_project_remotely():
         paths.extend(pins.paths(reader.notes, kind, column))
+        paths.append(pins.shelf_path(column))
     scope = column_scope(kind, reading.filters)
     for title, relation, name in column_paths(kind, BUILTINS.values(), scope):
         query = relation.along(name, column, scope)
@@ -133,6 +134,8 @@ def nearby(reader, address, suffix):
 
     if pins.accepts(kind, suffix):
         paths.extend(pins.paths(reader.notes, kind, address.frame(suffix)))
+        if kind not in 'KQ':
+            paths.append(pins.shelf_path(address.frame(suffix)))
     if suffix:
         path('整件', focus.whole)
     if kind == 'M':

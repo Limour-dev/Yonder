@@ -804,10 +804,15 @@ class Revision(Empty):
     revision_id: Identifier
 
 
+RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', '*', 'text', 'number', 'time']
+
+
 class Search(Page, total=False):
     keyword: Prose
     mine: Flag
     draft_id: Identifier
+    method_inputs: Annotated[list[RoleKind | Literal['F', 'L']], Field(min_length=1, max_length=2,
+        description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
 
 
 

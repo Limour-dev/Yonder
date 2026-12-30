@@ -1,5 +1,6 @@
 """One search per address. Dependencies are evaluated under the reader's snapshot."""
 from dataclasses import replace
+from functools import lru_cache
 from hashlib import sha256
 import json
 
@@ -10,13 +11,56 @@ from .store import Problem
 from .parameters import page_size
 
 
+def shelf(call):
+    """Match only roles named in the same work. A public signature needs no reader's answers."""
+    if not (inputs := call.data.get('method_inputs')):
+        return library.search(call)
+    db = call.db
+    origin = call.guild['node_id'], call.guild['guild_id']
+
+    @lru_cache(maxsize=128)
+    def openings(key):
+        # Never borrow the enclosing search's supplied definitions or private enclosures.
+        snapshot = Snapshot(call)
+        action, data = snapshot.resolve(canonical(db, key))
+        fields = snapshot.build(action, data).schema()
+        for binding in data.get('bindings', ()):
+            fields.pop(binding['name'], None)
+        return fields
+
+    def witness(event):
+        first = {}
+        rows = db.execute('''SELECT object_id,selection,offset FROM mentions WHERE event_id=?
+                             AND offset IS NOT NULL AND kind='Q' AND selection IS NOT NULL
+                             AND node_id=? AND guild_id=? ORDER BY offset''', (event, *origin))
+        for key, role, offset in rows:
+            kind = openings(key).get(role)
+            if not kind:
+                continue
+            # Keep the spelling in the book. Two spellings are not one form to fill together.
+            ref = references.Reference(('Q', *origin, key), role).wire().decode()
+            # Prefer the first mention for the first input when both orientations fit.
+            for side in reversed(range(len(inputs))):
+                wanted = inputs[side]
+                if not cq.compatible(kind, wanted):
+                    continue
+                if len(inputs) == 1:
+                    return offset, [ref]
+                other = first.get((key, 1 - side))
+                if other and other[1] != ref:
+                    return other[0], [other[1], ref] if side else [ref, other[1]]
+                first.setdefault((key, side), (offset, ref))
+
+    return library.search(call, witness)
+
+
 # Explicit read ports, not a dispatch mechanism for arbitrary operations.
 SEARCHES = {
     'ask': (relation_api.Ask, None, {}),
     'find': (relation_api.Find, relations.query, {}),
     'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
     'relations': (relation_api.Discover, relations.query, {'关系': ('K', 'relation_id')}),
-    'search': (contract.Search, library.query, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
+    'search': (contract.Search, shelf, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
     'article-relations': (contract.Relations, library.query,
                           {'新文献': ('D', 'article_id'), '原文献': ('D', 'original'), '作者': ('U', 'author')}),
@@ -449,6 +493,8 @@ def query(call):
     if call.action == 'question':
         return load(call.db, call.data['question_id'], call.actor)
     try:
+        if call.action == 'search':
+            return shelf(call)
         if call.action == 'answers':
             return Snapshot(call).answers()
         snapshot = Snapshot(call)
