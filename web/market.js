@@ -1,6 +1,7 @@
 import {$, text, money, editable} from './ui.js';
 import {api, full, proseInput, socialButton, hold, run, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
+import {doorway} from './explore.js';
 
 // Never request the moderation queue, even if this member is a reviewer.
 $('reports').onclick = () => run(() => loadSafety('restrictions'));
@@ -222,6 +223,27 @@ async function showDisplays(space_id, place) {
   });
 }
 
+function descriptionControls(object_id, label, held) {
+  const panel = text('details', '');
+  panel.append(text('summary', '物件说明'), doorway('读当前说明', 'z', object_id));
+  if (!held) return panel;
+  const draft = text('textarea', '');
+  draft.placeholder = '写一份新说明';
+  draft.setAttribute('aria-label', `${label}的新说明`);
+  const publish = socialButton('署名公开', () => {
+    if (!draft.value.trim()) throw Error('请先写下说明。');
+    const body = proseInput(draft.value);
+    if (confirm(`用这段话替换${label}的公开说明？`)) return write('publish-profile', {object_id, body}, () => {
+      draft.value = '';
+      return '物件说明已公开。';
+    });
+  });
+  const withdraw = text('button', '撤下说明');
+  withdraw.onclick = () => objectWrite('hide-profile', {object_id}, `撤下${label}当前的公开说明？`);
+  panel.append(text('small', '全会可读。说明随物保留，接手的人可以改写或撤下。'), draft, publish, withdraw);
+  return panel;
+}
+
 async function showObjects() {
   const box = $('possessions'), select = $('objectSpace');
   const space_id = select.value, place = select.selectedOptions[0].text;
@@ -279,7 +301,9 @@ async function showObjects() {
         else button('固定', () => objectWrite('fix-object', {object_id, space_id},
           `在 ${place} 固定${label}？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
       }
-      return line;
+      const entry = document.createDocumentFragment();
+      entry.append(line, descriptionControls(object_id, label, held));
+      return entry;
     });
   }
 }

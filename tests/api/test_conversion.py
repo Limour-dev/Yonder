@@ -8,9 +8,31 @@ from yonder import audit, store
 from .guild import GuildTest
 
 
+def old_profiles(db):
+    db.execute('DROP VIEW profiles')
+    db.execute('''CREATE TABLE profiles (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, member_id INTEGER NOT NULL UNIQUE REFERENCES identities(id),
+        bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+        body_bytes INTEGER NOT NULL CHECK (body_bytes>=0), skills TEXT NOT NULL,
+        share_record INTEGER NOT NULL CHECK (share_record IN (0,1)), response TEXT) STRICT''')
+    db.execute('INSERT INTO profiles SELECT seq,member_id,bio_id,body_bytes,skills,share_record,response FROM descriptions')
+    db.execute('DROP TABLE descriptions')
+
+
 class Conversion(GuildTest):
+    def test_last_profile_withdrawn_before_upgrade(self):
+        with store.connect(self.path) as db:
+            old_profiles(db)
+            db.execute('PRAGMA user_version=133')
+            db.execute("UPDATE sqlite_sequence SET seq=14 WHERE name='profiles'")
+        convert_originals.convert(self.path)
+        self.call(self.a, 'publish-profile', dict(body='渡口'))
+        entry, = self.read(self.b, 'people')['items']
+        self.assertEqual(entry['seq'], 15)
+
     def test_preserve_private_original_escrow_and_separated_key(self):
         alice = self.read(self.a, 'me')['member_id']
+        self.call(self.a, 'publish-profile', dict(body='渡船', skills=['船工']))
         bob = self.read(self.b, 'me')['member_id']
         letter = self.call(self.b, 'send', dict(member_id=alice, body='按期归还'))['message_id']
         work = self.call(self.b, 'make-promise', dict(original_id=letter))['promise_id']
@@ -22,8 +44,10 @@ class Conversion(GuildTest):
         self.call(self.a, 'give-object', dict(object_id=key, member_id=bob))
         before = self.read(self.a, 'fund', **seal)
         self.assertEqual(before['items'][0]['escrow_g'], 9)
+        profile = self.read(self.b, 'profile', member_id=alice)
         with store.connect(self.path) as db:
             events = list(db.execute('SELECT rowid,* FROM events ORDER BY rowid'))
+            old_profiles(db)
             db.execute('DROP TRIGGER end_key_offers')
             db.execute('DROP TABLE key_offers')
             db.execute('DROP INDEX key_outcome')
@@ -39,6 +63,7 @@ class Conversion(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             self.assertEqual(events, list(db.execute('SELECT rowid,* FROM events ORDER BY rowid')))
         self.assertEqual(self.read(self.a, 'fund', **seal), before)
+        self.assertEqual(self.read(self.b, 'profile', member_id=alice), profile)
         self.assertEqual(self.read(self.a, 'promise', promise_id=work)['statement'], '按期归还')
         self.assertFalse(self.read(self.a, 'key-offers')['items'])
         self.reject('forbidden', self.a, 'unfix-object', obj)

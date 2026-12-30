@@ -61,10 +61,6 @@ export async function loadLobby(inspect) {
   bindObjects((kind, node, guild, id, badge, paragraph) => {
     if (kind === 'Z') return notice(`标记，没有所属公会。可转引：${badge.title}`);
     if (node !== node_id || guild !== guild_id) return notice(`外会对象，未联网。可转引：${badge.title}`);
-    if (kind === 'z') return run(async () => {
-      const obj = await api('object', {object_id: id});
-      return `唯一物 ${id}。转引标记 ⟬${obj.mark}⟭ 不会转交实物。`;
-    });
     run(() => inspect(kind, id, badge, paragraph));
   });
   pages.clear();

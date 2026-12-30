@@ -120,8 +120,8 @@ PLACES = {
         'people': '按昵称、自述关键词（--keyword 浏览器）或能力标签（--skill browser）找人。先查 read ⟬U1⟭ 确认响应约定。',
         'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
         'work-links': '两人作品之间的直接续写、引用和取材。只列两端现在都能读的原件，不代表共同署名。',
-        'publish-profile': '标准输入的自述与标签替换旧页，显示更新时间。未重选的公开项将停止展示。',
-        'hide-profile': '从名册撤下自述。简卡仍对同会成员可见，私信保存偏好不变。',
+        'publish-profile': '向全会公开。给 G 写自己的自述，替换旧页和标签；给 O 写随身物的说明，署名随物保留，下一位持有人能改。正文来自标准输入或 --original。',
+        'hide-profile': '给 G 撤下自己的自述，简卡仍可见；给 O 撤下随身物当前的说明。',
         'set-dm-retention': 'temporary 临时、persistent 长期。任一方选择临时即生效；改自述不改变此选择。me 查自己的偏好。',
         'lease-name': '免费租用尚未被占用的普通昵称。用 me ⟬G1⟭ --account 查看租约和到期时间。',
         'renew-name': '进入续约期后可免费续名。用 me ⟬G1⟭ --account 里的本次租约编号，核对 renew_from 和 expires_at。',
@@ -370,6 +370,7 @@ LEGEND = '''全局选项 · 放在命令或短码之前
 
 SOURCES = {
     'guild_id': ('公会', 'list guilds'), '⟬G1⟭|⟬S2⟭': ('公会或空间', 'list guilds'),
+    'profile_target': ('公会或随身物', 'list guilds'),
     'room_id': ('会话', 'list chats ⟬G1⟭'), 'space_id': ('空间', 'list spaces ⟬G1⟭'),
     'member_id': ('成员', 'list people ⟬G1⟭'), 'draft_id': ('稿', 'list drafts ⟬G1⟭'),
     'article_id': ('文献', 'list articles ⟬G1⟭'), 'poll_id': ('提案', 'list polls ⟬G1⟭'),
@@ -585,7 +586,7 @@ def result_has(args, *keys):
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
-    publish-profile hide-profile set-dm-retention publish-article lease-name
+    set-dm-retention publish-article lease-name
     enroll-recovery ubi claim-ubi reports fund objects passages authorities key-offers create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
@@ -713,6 +714,16 @@ class GuildParser(argparse.ArgumentParser):
             vars(result).pop('mine', None)
             if vars(result).pop('pending', False) and getattr(result, 'closed', False):
                 page.error('--pending 与 --closed 冲突。')
+        if hasattr(result, 'profile_target'):
+            target = vars(result).pop('profile_target')
+            if kind_of_ref(target) == 'O':
+                if result_has(result, 'skills', 'share_record', 'first_response', 'discussion', 'accepts_follow_up'):
+                    page.error('能力、履历和回应约定只能写在自己的自述里。')
+                result.object_id = target
+            elif kind_of_ref(target) == 'G':
+                result.guild_id = target
+            else:
+                page.error('请指定自己的公会 ⟬G1⟭ 或随身物 ⟬O3⟭。')
         if hasattr(result, 'guild_id') and not CODE.fullmatch(result.guild_id):
             page.error('请用 list guilds 列出的公会短码，如 ⟬G1⟭。')
         if result.action == 'citations':

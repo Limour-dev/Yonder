@@ -77,8 +77,9 @@ ARTICLE = """SELECT 'D' code, article_id ref, 'article' kind, author author_id, 
                     title, NULL inline FROM articles WHERE article_id={event}"""
 LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
                    NULL title, NULL inline FROM letters WHERE message_id={event} AND room_id={room}"""
-HALL = """SELECT 'U', member_id, 'profile', member_id, e.created_at, NULL, NULL
-          FROM profiles JOIN events e ON e.id=bio_id WHERE bio_id={event}
+HALL = """SELECT CASE WHEN d.member_id IS NULL THEN 'z' ELSE 'U' END, coalesce(d.member_id,d.object_id),
+                 CASE WHEN d.member_id IS NULL THEN 'description' ELSE 'profile' END, e.actor, e.created_at, NULL, NULL
+          FROM descriptions d JOIN events e ON e.id=bio_id WHERE bio_id={event}
           UNION ALL SELECT 'H', clause_id, 'clause', author, e.created_at, title, template
           FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id={event} AND revision_id=e.id
           UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement

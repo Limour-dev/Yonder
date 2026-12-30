@@ -125,8 +125,11 @@ def generate(spec):
     identifier = responses['me']['member_id']['pattern']
     for name in WRITES:
         schema = resolve(spec, routes[name][1]['responses']['200']['content']['application/json']['schema'])
-        if 'event_id' not in schema.get('required', ()) or responses[name]['event_id'].get('pattern') != identifier:
-            raise ValueError(f'expected a required event_id on {name}')
+        for variant in schema.get('anyOf', [schema]):
+            model = resolve(spec, variant)
+            if ('event_id' not in model.get('required', ()) or
+                    model['properties']['event_id'].get('pattern') != identifier):
+                raise ValueError(f'expected a required event_id on {name}')
     check_responses(spec, responses, fields['publish-profile'])
     sources = fields['wait']['sources']['items']['discriminator']['mapping']
     dm = resolve(spec, {'$ref': sources['dms']})

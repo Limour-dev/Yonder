@@ -11,6 +11,54 @@ def address(kind, receipt, field, suffix=''):
 
 
 class Mentions(GuildTest):
+    def test_one_original_on_a_resident_a_letter_a_space_and_a_seal(self):
+        alice = self.read(self.a, 'me')['member_id']
+        bob = self.read(self.b, 'me')['member_id']
+        obj = dict(object_id=self.seed)
+        body = '上游来信 ' + REMOTE
+        letter = self.call(self.a, 'send', dict(member_id=bob, body=body))
+        use = dict(original_id=letter['message_id'])
+        space = self.call(self.a, 'create-space')['space_id']
+        self.call(self.a, 'send-space', dict(space_id=space, version=1, **use))
+        self.call(self.a, 'publish-profile', use)
+        self.assertTrue(self.call(self.a, 'publish-profile', use, 'again')['unchanged'])
+        self.reject('not_found', self.b, 'publish-profile', use)
+        self.reject('forbidden', self.b, 'publish-profile', dict(body=body, **obj))
+        self.reject('forbidden', self.a, 'publish-profile', dict(body=body, object_id=bob), 'peer')
+        note = self.call(self.a, 'publish-profile', obj | use, 'seal')
+        self.assertEqual(self.read(self.b, 'profile', member_id=alice)['bio'], body)
+        self.assertEqual(self.read(self.b, 'object', object_id=alice)['description']['body'], body)
+        self.assertEqual(len(self.read(self.b, 'people')['items']), 1)
+        card = self.read(self.b, 'object', **obj)
+        self.assertNotIn('held', card)
+        self.assertEqual(card['description'], dict(author_id=alice, written_at=note['at'], body=body))
+        marks = dict(scope='guild', targets=[REMOTE])
+        hit, profile = self.read(self.b, 'mentions', **marks)['items']
+        self.assertEqual(profile['kind'], 'profile')
+        source = '\0{' + card['mark'] + '}'
+        self.assertEqual(hit['source'], source)
+        links = dict(relation_id='0000000000000002', bindings=[dict(name='出处', value=source)])
+        self.assertEqual(len(self.read(self.b, 'find', **links)['items']), 1)
+        self.call(self.a, 'give-object', obj | dict(member_id=bob))
+        self.reject('forbidden', self.a, 'hide-profile', obj)
+        self.assertEqual(self.read(self.a, 'object', mark=card['mark']), card)
+        self.call(self.b, 'publish-profile', obj | dict(body=body), 'replace')
+        self.assertEqual(self.read(self.a, 'object', **obj)['description']['author_id'], bob)
+        self.call(self.b, 'hide-profile', obj)
+        self.assertNotIn('description', self.read(self.b, 'object', **obj))
+        self.assertFalse(self.read(self.b, 'find', **links)['items'])
+        self.call(self.a, 'hide-profile')
+        self.assertFalse(self.read(self.b, 'mentions', **marks)['items'])
+        self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], body)
+        self.assert_ledger(1000)
+
+    def test_reusing_text_does_not_make_a_private_mention_public(self):
+        peer = self.read(self.b, 'me')['member_id']
+        letter = self.call(self.a, 'send', dict(member_id=peer, body='private'))
+        reply = self.call(self.a, 'send', dict(member_id=peer, body=address('M', letter, 'message_id')), 'reply')
+        for target in ({}, dict(object_id=self.seed)):
+            self.reject('invalid_reference', self.a, 'publish-profile', target | dict(original_id=reply['message_id']))
+
     def test_walk_both_ends_of_a_reference(self):
         book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
         target = address('D', book, 'article_id')

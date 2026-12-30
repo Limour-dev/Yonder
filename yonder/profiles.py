@@ -1,7 +1,7 @@
 """Member cards and voluntary directory entries."""
 import json
 
-from . import originals, rooms
+from . import interiors, originals, rooms
 from .common import DAY_MS
 from .parameters import page_size
 from .store import PUBLIC_ROOM, Problem, balance, object_mark
@@ -119,23 +119,35 @@ def query(call):
 
 def mutate(call, event):
     db, actor, action, data = call.db, call.actor, call.action, call.data
-    previous = db.execute('SELECT * FROM profiles WHERE member_id=?', (actor,)).fetchone()
+    if 'object_id' in data:
+        subject = data['object_id']
+        interiors.require_held(db, actor, subject)
+        field = 'object_id'
+    else:
+        subject, field = actor, 'member_id'
+    published = action == 'publish-profile'
+    result = {field: subject, 'published': published}
+    previous = db.execute(f'''SELECT d.*,e.actor FROM descriptions d JOIN events e ON e.id=d.bio_id
+                              WHERE d.{field}=?''', (subject,)).fetchone()
     record = data.get('share_record', False)
+    if published and field == 'member_id':
+        result['share_record'] = record
     terms = data.get('response') or None
     if previous:
-        if (action == 'publish-profile' and previous['share_record'] == record
+        if (published and previous['actor'] == actor and previous['share_record'] == record
                 and json.loads(previous['skills']) == data.get('skills', [])
                 and (json.loads(previous['response']) if previous['response'] else None) == terms
                 and originals.matches(db, previous['bio_id'], data['body'])):
-            return actor, dict(member_id=actor, published=True, share_record=record, unchanged=True)
+            return subject, result | dict(unchanged=True)
+        # A reused original belongs to its root. Remove only locally written blocks.
         db.execute('DELETE FROM main.originals WHERE event_id=?', (previous['bio_id'],))
-    if action == 'hide-profile':
-        db.execute('DELETE FROM profiles WHERE member_id=?', (actor,))
-        return actor, {'member_id': actor, 'published': False}
+    if not published:
+        db.execute(f'DELETE FROM descriptions WHERE {field}=?', (subject,))
+        return subject, result
     size = originals.save(db, event, data['body'])
-    db.execute('''INSERT INTO profiles(member_id,bio_id,body_bytes,skills,share_record,response)
-                  VALUES (?,?,?,?,?,?) ON CONFLICT(member_id) DO UPDATE SET
-                  bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
-                  share_record=excluded.share_record,response=excluded.response''',
-               (actor, event, size, json.dumps(data.get('skills', [])), record, json.dumps(terms) if terms else None))
-    return actor, {'member_id': actor, 'published': True, 'share_record': record}
+    db.execute(f'''INSERT INTO descriptions({field},bio_id,body_bytes,skills,share_record,response)
+                   VALUES (?,?,?,?,?,?) ON CONFLICT({field}) DO UPDATE SET
+                   bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
+                   share_record=excluded.share_record,response=excluded.response''',
+               (subject, event, size, json.dumps(data.get('skills', [])), record, json.dumps(terms) if terms else None))
+    return subject, result

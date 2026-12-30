@@ -80,6 +80,7 @@ PORTS = {
     'notices': {'spaces': 'board'},
     'promises': {'spaces': 'board'},
     'social': {'spaces': 'message message_context'},
+    'profiles': {'interiors': 'require_held'},
     'members': {'fund': 'deposit collect', 'interiors': 'admit'},
     'fund': {'moderation': 'enforce'},
     'pledges': {'fund': 'payer'},

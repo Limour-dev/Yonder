@@ -221,16 +221,21 @@ CREATE TABLE article_paragraphs (
 ) STRICT, WITHOUT ROWID;
 
 
--- Only published self-descriptions appear in member discovery.
-CREATE TABLE profiles (
+-- A current description belongs to its subject, not to its writer or current holder.
+CREATE TABLE descriptions (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    member_id INTEGER NOT NULL UNIQUE REFERENCES identities(id),
+    member_id INTEGER UNIQUE REFERENCES identities(id),
+    object_id INTEGER UNIQUE REFERENCES objects(id),
     bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
     skills TEXT NOT NULL,
     share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
-    response TEXT
+    response TEXT,
+    CHECK ((member_id IS NULL) <> (object_id IS NULL)),
+    CHECK (object_id IS NULL OR (skills='[]' AND NOT share_record AND response IS NULL))
 ) STRICT;
+CREATE VIEW profiles AS SELECT seq,member_id,bio_id,body_bytes,skills,share_record,response
+    FROM descriptions WHERE member_id IS NOT NULL;
 
 CREATE TABLE rooms (
     id INTEGER PRIMARY KEY,

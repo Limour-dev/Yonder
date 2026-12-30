@@ -37,7 +37,7 @@ function selectMessage(body, locator) {
   throw Error('原文中没有这一处。');
 }
 
-const reads = {D: ['article','article'], U: ['profile','member'], M: ['message','message'],
+const reads = {z: ['object','object'], D: ['article','article'], U: ['profile','member'], M: ['message','message'],
   Q: ['answers','question'], K: ['relation','relation'], A: ['assertion','assertion'],
   I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']};
 
@@ -115,6 +115,17 @@ export async function inspect(kind, id, badge, part) {
   if (!result && kind !== 'U') return '原件不可用。';
   const follow = kind === 'D' ? await watch(id) : null;
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
+  if (kind === 'z') {
+    const title = `唯一物 ${id}`;
+    if (!result.description) return `${title}。转引标记 ⟬${result.mark}⟭ 不会转交实物。`;
+    const {author_id, written_at, body} = result.description;
+    const dialog = sheet(title);
+    dialog.append(doorway(`说明人 · ${author_id}`, 'U', author_id),
+      text('small', `${new Date(written_at).toLocaleString()} · 全会可读，署名不表示当前持有`),
+      text('pre', body), text('small', `转引标记 ⟬${result.mark}⟭ 不会转交实物。`));
+    take(dialog, kind, result.mark.slice(1), null, result);
+    return;
+  }
   if (kind === 'Q') return showQuestion(sheet('问题'), query, result, role => mentions(kind, id, role));
   const item = result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
   if (selection) item.body = selectMessage(item.body, part);

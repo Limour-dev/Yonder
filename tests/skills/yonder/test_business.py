@@ -37,6 +37,29 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_the_same_letter_on_me_and_on_a_book(self):
+        guild = self.guild_code
+        alice, bob = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        book = re.search('⟬O[0-9]+⟭', self.view('create', 'object', guild))[0]
+        letter = re.search('⟬M[0-9]+⟭', self.view('send', bob, body=f'上游来信 {bob}'.encode()))[0]
+        for target in (guild, book):
+            self.view('publish', 'profile', target, '--original', letter)
+        self.assertIn('上游来信', self.view(alice))
+        self.assertIn('上游来信 ' + bob, self.view(book))
+        hits = self.view('mentions', bob, '--in', guild)
+        self.assertIn('自述', hits)
+        self.assertIn('物件说明', hits)
+        self.assertIn(book, self.view(re.search('⟬Z[0-9]+⟭', hits)[0]))
+        self.view('give', 'object', book, bob)
+        self.home = self.root / 'B'
+        self.assertIn('上游来信', self.view(book))
+        long = '岸' * 24000 + '终点'
+        self.view('publish', 'profile', book, body=long.encode())
+        self.assertIn(long, self.view(book))
+        self.view('withdraw', 'profile', book)
+        self.assertNotIn('终点', self.view(book))
+        self.assertIn('上游来信', self.view(alice))
+
     def test_hold_and_pass_a_public_seal(self):
         guild = self.guild_code
         receipt = self.view('create', 'fund', guild, '--amount', '15')

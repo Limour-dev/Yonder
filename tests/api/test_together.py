@@ -2,6 +2,7 @@
 from tools import convert_originals
 from yonder import audit, store
 from .guild import GuildTest
+from .test_conversion import old_profiles
 
 
 class Together(GuildTest):
@@ -120,6 +121,7 @@ class Together(GuildTest):
         self.call(self.a, 'offer-key', dict(key_id=key, peer_id=self.bob, recipient_id=self.clara, **book))
         offers = self.read(self.b, 'key-offers')
         with store.connect(self.path) as db:
+            old_profiles(db)
             db.execute('PRAGMA user_version=132')
         convert_originals.convert(self.path)
         self.assertEqual(self.read(self.b, 'key-offers'), offers)

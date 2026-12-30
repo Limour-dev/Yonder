@@ -172,6 +172,7 @@ class Walk:
             # An edited profile or issue has a stable source but a different current event.
             sql = {
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
+                'z': 'SELECT bio_id FROM descriptions WHERE object_id=?',
                 'I': 'SELECT revision_id FROM issues WHERE issue_id=?',
                 'H': 'SELECT revision_id FROM clauses WHERE clause_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL

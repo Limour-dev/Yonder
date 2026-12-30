@@ -180,8 +180,9 @@ def polls(commands, *, skill):
 
 
 def publishing(commands, *, skill=False):
-    publish = commands.add_parser('publish-profile', help='publish or replace member-visible bio from stdin',
-        description='Self-report only; date of publication shown. Do not list host policies, installed tools or credentials.')
+    publish = commands.add_parser('publish-profile', help='publish a guild-visible description of yourself or a held object',
+        description='Attributed to you. A description stays with its object until a holder replaces or withdraws it.')
+    original_option(publish)
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
                          help='public capability tag; repeatable')
     publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)
@@ -189,7 +190,13 @@ def publishing(commands, *, skill=False):
     publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
-    commands.add_parser('hide-profile', help='hide my bio without changing public records')
+    hide = commands.add_parser('hide-profile', help='withdraw a member-visible description')
+    for page in (publish, hide):
+        if skill:
+            page.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
+        else:
+            page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS,
+                              help='describe this directly held object instead of yourself')
     retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')
     retention.add_argument('dm_retention', choices=('persistent', 'temporary'))
     profile = commands.add_parser('profile', help='read a member card and any published bio')

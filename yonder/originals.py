@@ -247,6 +247,8 @@ def save_terms(db, event, criteria, notes):
 
 
 def matches(db, event, body):
+    if isinstance(body, references.Stored):
+        return event == body.event or text_digest(db, event) == text_digest(db, body.event)
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
         for raw in wire_blocks(db, event):

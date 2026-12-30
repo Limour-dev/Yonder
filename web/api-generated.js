@@ -51,6 +51,7 @@ export const PATHS = {
   "download-issue": "/v1/issue/original",
   "download-message": "/v1/message/original",
   "download-messages": "/v1/messages/original",
+  "download-object": "/v1/object/original",
   "download-profile": "/v1/profile/original",
   "download-promise": "/v1/promise/original",
   "download-promises": "/v1/promises/original",

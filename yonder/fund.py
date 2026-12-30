@@ -1,5 +1,5 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
-from . import interiors, moderation
+from . import interiors, moderation, originals
 from .codes import ACTION, TRANSFER
 from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
 
@@ -199,6 +199,12 @@ def identity(call):
     else:
         obj = data.get('member_id', data.get('object_id'))
     result = dict(object_id=obj, mark=mark(call, obj))
+    description = db.execute('''SELECT bio_id,body_bytes,actor,created_at FROM descriptions d
+                                JOIN events e ON e.id=d.bio_id WHERE d.object_id=? OR d.member_id=?''',
+                             (obj, obj)).fetchone()
+    if description:
+        event, size, author, written = description
+        result['description'] = dict(author_id=author, written_at=written, body=originals.Span(event, 0, size))
     if db.execute('SELECT 1 FROM members WHERE id=?', (obj,)).fetchone():
         return result | dict(member_id=obj)
     if 'member_id' in data:

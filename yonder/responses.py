@@ -146,10 +146,17 @@ class Held(Projection):
     unlocks_id: NotRequired[ID]
 
 
+class Description(Projection):
+    author_id: ID
+    written_at: Time
+    body: Text
+
+
 class ObjectIdentity(Read, Marked):
     member_id: NotRequired[ID]
     space_id: NotRequired[ID]
     held: NotRequired[Held]
+    description: NotRequired[Description]
 
 
 class Join(MemberReceipt, Name, Marked):
@@ -291,10 +298,19 @@ class ContactCard(Read):
 ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard | ContactCard)
 
 
-class Publication(MemberReceipt, total=False):
+class SelfPublication(MemberReceipt, total=False):
     published: bool
     share_record: bool
     unchanged: bool
+
+
+class ObjectPublication(Receipt):
+    object_id: ID
+    published: bool
+    unchanged: NotRequired[bool]
+
+
+Publication = TypeAliasType('Publication', SelfPublication | ObjectPublication)
 
 
 class Block(MemberReceipt):
@@ -893,7 +909,7 @@ class MentionPlace(Projection):
 
 class MentionSource(Projection):
     source: str
-    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'assertion', 'clause', 'promise', 'delivery', 'poll', 'vote']
+    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'description', 'assertion', 'clause', 'promise', 'delivery', 'poll', 'vote']
     author_id: ID
     written_at: Time
     title: NotRequired[str]

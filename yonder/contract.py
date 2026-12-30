@@ -1001,9 +1001,8 @@ class PendingMail(Page, total=False):
     kind: Literal['dm', 'group']
 
 
-class PublishProfile(Empty):
+class PublishProfile(Body):
     response: NotRequired[ResponseTerms]
-    body: Original
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
     share_record: NotRequired[Flag]
@@ -1014,6 +1013,14 @@ class PublishProfile(Empty):
         if any(tag.casefold() == 'ephemeral-dm' for tag in tags):
             raise ValueError('choose temporary retention with set-dm-retention')
         return tags
+
+
+class ObjectProfile(Body):
+    object_id: Identifier
+
+
+class HideProfile(Empty, total=False):
+    object_id: Identifier
 
 
 class People(Page, total=False):
