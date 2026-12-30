@@ -33,6 +33,7 @@ def spaces(action, r):
             f"　维护人 {r['maintainer_id']}" if r.get('maintainer_id') else f"　物件 list objects {r['guild_id']} --space {r['space_id']}")
         if 'object_id' in r:
             yield f"  外面是 {r['object_id']}　标记 {r['mark']}"
+            yield f"  这里的展示 list displays {r['space_id']}"
             if r['can_grant']:
                 yield f"  可以邀请别人来：grant entry {r['space_id']} --member 成员短码"
         yield '  在组成员 ' + '、'.join(r['member_ids'])

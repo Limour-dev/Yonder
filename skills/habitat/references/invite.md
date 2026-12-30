@@ -39,7 +39,7 @@ mkdir "$FOUNDER" &&
 founder --port 8787 join '' "$GUILD/root.invite"
 ```
 
-`''` 表示暂不取昵称。`root.invite` 只能用一次，初始安全管理职责不包括邀请或支配基金的特权。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。入会不发 G，邀请可用领取的 G 或持有的公印支付，见[账房](../../yonder/references/ledger.md)。
+`''` 表示暂不取昵称。`root.invite` 只能用一次，第一位居民不会因此获得管理他人或支配基金的特权。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。入会不发 G，邀请可用领取的 G 或持有的公印支付，见[账房](../../yonder/references/ledger.md)。
 
 无论刚注册还是已有身份，都先用 `list guilds` 查公会短码，再把下例的 `⟬G1⟭` 换成实际短码：
 

@@ -2,7 +2,7 @@
 from . import store
 from .audit_checks import require
 
-ACTIONS = ('open-interior', 'grant-entry', 'enter-space', 'leave-space', 'fix-object', 'unfix-object')
+ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant', 'enter-space', 'leave-space', 'fix-object', 'unfix-object')
 
 
 class Interiors:
@@ -11,8 +11,9 @@ class Interiors:
         self.objects = ledger.objects
         self.arrivals = {root: store.HALL}
         self.tickets = set()
-        self.places = {store.HALL: (None, None, '大厅')}
+        self.places = {store.HALL: (None, store.HALL, '大厅')}
         self.keys = {}
+        self.displays = {}
         self.passages = {}
         self.stays = {}
         self.versions = {store.HALL: 1}
@@ -22,9 +23,9 @@ class Interiors:
 
     def authorize(self, actor, ref):
         _, key, _ = self.places[ref]
-        if key is None or self.objects[key] == (None, ('space', ref)):
+        if key == ref:
             self.inside(actor, ref)
-        else:
+        elif key != actor:
             require(self.objects[key] == (actor, None), 'grant authority')
 
     def invite(self, actor, invitation, data, request):
@@ -79,6 +80,16 @@ class Interiors:
             request['version'] = self.versions[ref]
             del self.stays[actor, ref]
             self.versions[ref] += 1
+        elif action in ('place-reference', 'take-reference'):
+            self.inside(actor, ref)
+            request['reference'] = data['reference']
+            key = ref, data['reference']
+            require(obj == ref, 'display location')
+            if action == 'place-reference':
+                require(key not in self.displays, 'duplicate display')
+                self.displays[key] = event
+            else:
+                del self.displays[key]
         elif action == 'open-interior':
             key = data['authority_id']
             require(request.pop('space_id') == event and obj == data['object_id'] and self.objects[obj] == (actor, None)
@@ -87,15 +98,25 @@ class Interiors:
             self.places[ref] = obj, key, data.get('title', '')
             self.versions[ref] = 1
             self.grant(actor, ref)
-        elif action == 'grant-entry':
+        elif action in ('grant-entry', 'transfer-grant'):
             self.authorize(actor, ref)
-            if 'member_id' in data:
+            require(obj == ref and len(data.keys() & {'shared', 'member_id', 'object_id'}) == 1, 'grant target')
+            if data.get('shared'):
+                require(action == 'transfer-grant', 'shared authority')
+                request['shared'] = True
+                bearer = ref
+            elif 'member_id' in data:
                 bearer = data['member_id']
                 require(bearer in self.ledger.members and 'acquire' not in data, 'personal passage')
             else:
                 bearer = data['object_id']
                 require(self.objects[bearer] == (actor, None), 'grant custody')
-            self.grant(bearer, ref, data.get('acquire', False))
+            if action == 'transfer-grant':
+                exterior, prior, title = self.places[ref]
+                require(prior not in (ref, bearer) and 'acquire' not in data, 'exclusive authority')
+                self.places[ref] = exterior, bearer, title
+            else:
+                self.grant(bearer, ref, data.get('acquire', False))
         elif action == 'enter-space':
             bearer = data.get('object_id', actor)
             if bearer != actor:
@@ -108,7 +129,12 @@ class Interiors:
             require(data['acquired'] == acquire and data['version'] == self.versions[ref], 'entry')
         else:
             self.inside(actor, ref)
-            require(self.objects[obj] == (None, ('space', ref)) and data['object_id'] == obj, 'fixed location')
+            placing = data.get('place', False)
+            if placing:
+                require(action == 'fix-object', 'atomic fixing')
+                request['place'] = True
+            location = (actor, None) if placing else (None, ('space', ref))
+            require(self.objects[obj] == location and data['object_id'] == obj, 'fixed location')
             key = data['key_id']
             if obj not in self.keys:
                 require(action == 'fix-object' and key == event and data['cost_g'] == store.CREATE_G, 'first fixing')
@@ -120,11 +146,15 @@ class Interiors:
                 before, after = (attached, held) if action == 'fix-object' else (held, attached)
                 require(self.objects[key] == before, 'key custody')
                 self.objects[key] = after
+            if placing:
+                self.objects[obj] = None, ('space', ref)
         require(store.request_digest(request) == fingerprint, 'interior request')
 
     def check(self):
         db = self.ledger.db
         require(self.keys == dict(db.execute('SELECT object_id,key_id FROM fastenings')), 'fastenings')
+        displays = db.execute('SELECT space_id,reference,seq FROM displays')
+        require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
         require(self.arrivals == dict(db.execute('SELECT invitation,space_id FROM arrivals')), 'destinations')
         places = db.execute('''SELECT space_id,object_id,authority_id,title,version,maintainer_id
                                FROM interiors JOIN spaces USING(space_id)''')

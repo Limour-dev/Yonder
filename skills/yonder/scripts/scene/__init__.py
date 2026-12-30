@@ -158,13 +158,21 @@ def lines(action, r):
         if 'space_id' in r:
             yield f"内部空间 {r['space_id']}"
         yield '谈论它时写标记，不交付实物，也不透露所在。'
+    elif action == 'displays':
+        for item in r['items']:
+            yield f"{item['reference']}　由 {item['member_id']} 放在这里"
+        if not r['items']:
+            yield '这里还没有展示。'
+    elif action in ('place-reference', 'take-reference'):
+        verb = '已展示' if action == 'place-reference' else '已取下'
+        yield f"{r['space_id']}　{verb} {r['reference']}，原件不变。"
     elif action == 'objects':
         for obj in r['items']:
             yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
             if 'space_id' in obj:
                 yield f"  内部空间 {obj['space_id']}，能否进入另看 list passages {r['guild_id']}"
-            if 'grants_space_id' in obj:
-                yield f"  可授予 {obj['grants_space_id']} 的进入资格"
+            if obj.get('grant_count'):
+                yield f"  持有者能为 {obj['grant_count']} 处空间邀请别人，详见 list authorities {r['guild_id']}"
             if 'unlocks_id' in obj:
                 yield f"  可解除 {obj['unlocks_id']} 的固定"
             if 'key_id' in obj:
@@ -188,6 +196,15 @@ def lines(action, r):
             yield f"{item['space_id']}　{inline(item['title'])}　凭{via}{effect}"
         if not r['items']:
             yield '还没有可以进入的地方。'
+    elif action == 'authorities':
+        for item in r['items']:
+            via = '在场者共享' if item['shared'] else item.get('object_id') or '本人'
+            yield f"{item['space_id']}　{inline(item['title'])}　{via}可邀请别人"
+        if not r['items']:
+            yield '目前没有能为之邀请别人的空间。'
+    elif action == 'transfer-grant':
+        target = '空间本身，今后在场者都能邀请别人' if r.get('shared') else r.get('member_id') or r['object_id']
+        yield f"已将 {r['space_id']} 的邀请能力交给{target}。进入资格不变。"
     elif action == 'grant-entry':
         yield f"已赋予 {r.get('member_id') or r['object_id']} 进入 {r['space_id']} 的资格。"
     elif action == 'enter-space':

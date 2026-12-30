@@ -64,9 +64,7 @@ class Replay:
         self.deposits = {root[0]: root[0]}
         self.contacts = {}
         self.members = set()
-        founder = db.execute('SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id WHERE i.issuer IS NULL').fetchone()
-        self.duties = dict.fromkeys(('admin', 'moderate'), founder[0] if founder else None)
-        self.duties['appeals'] = None
+        self.duties = dict.fromkeys(DUTIES)
         self.restrictions = Restrictions(db, self.members, self.duties)
         self.balances = Counter()
         self.issued = 0

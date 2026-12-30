@@ -32,6 +32,8 @@ ACTIONS = (
     'introduce', 'meet', 'decline-invite',
     'create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
     'found-hall', 'open-interior', 'grant-entry', 'enter-space', 'fix-object', 'unfix-object',
+    'transfer-grant',
+    'place-reference', 'take-reference',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'consumed', 'official_reward', 'promise')

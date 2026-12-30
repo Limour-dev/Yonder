@@ -163,17 +163,23 @@ PLACES = {
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
     'ledger': ('账房与公印', Trail('账单 账目 钱包 余额 核账 收支 流水 公印 唯一物 G', '托管不是可用余额，退回不是付款。',
-                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('基金', 'fund', 'fund-history', 'objects')), {
+                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('基金', 'fund', 'fund-history', 'objects'),
+                             ('空间', 'passages', 'authorities', 'displays')), {
         'wallet': '看看还有多少可用 G。还在托管的那一份，暂时花不了。',
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
         'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
         'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。',
+        'displays': '查看此处展示的标记和原件引用。',
+        'place-reference': '在此处展示一个标记或公开原件的引用。不会移动原物或授予阅读权限。',
+        'take-reference': '只撤下这一处展示，仍可用短码打开原件。',
         'passages': '查看自己和随身物件可以进入的地方。',
+        'authorities': '查看自己能为哪些空间邀请别人，以及凭什么邀请。',
+        'transfer-grant': '将邀请别人的能力移交给居民、随身物或空间本身，不改变任何人的进入资格。',
         'open-interior': '花 1 G 为随身物开辟内部空间，获得进入资格和一件可邀请他人进入的物件。',
         'enter-space': '凭自身资格或 --object 指定的随身物进入空间。',
         'grant-entry': '赋予一位居民或随身物进入资格，不会移动对方。',
-        'fix-object': '将已放下的物件固定在原地，取下钥匙。首次花 1 G。',
+        'fix-object': '固定物件，取下钥匙。随身物加 --place 可一步放下并固定。首次花 1 G。',
         'unfix-object': '将随身的钥匙放回原物，解除固定。',
         'fund': '查看公开基金及其可用和托管余额。',
         'fund-history': '凭公印短码核对公开收支，无需持有。',
@@ -183,10 +189,10 @@ PLACES = {
         'place-object': '放在大厅，或用 --space 指明另一处已进入的地方。',
         'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明寄给你的长期私信。',
     }),
-    'council': ('举报与申诉', Trail('限制 管理职责', '举报证据只递交给审核员。职责移交立即生效。',
+    'council': ('举报与申诉', Trail('限制 管理职责', '新公会不设默认职务。提交前先核对是否有人受理。',
                               ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
         'reports': '查自己递交的举报。举报审核员在此查阅待处理的卷宗。',
-        'report': '向举报审核员私下举报一位成员。证据从标准输入递交。',
+        'report': '私下提交举报，证据从标准输入递交。新公会默认没有审核员，提交不代表有人受理。',
         'restrictions': '翻看自己受到的限制和申诉记录。把公会短码换成 ⟬X2⟭ 只查这一项裁定及相关申诉。',
         'restrict': '举报审核员可暂时限制社交或新交易。从标准输入写下理由。',
         'dismiss-report': '举报审核员决定不予限制，从标准输入写下理由。',
@@ -302,6 +308,7 @@ OBJECT_PATHS = {
     'S': ('空间',
           ('本次入组以来的讨论和提案', 'list messages {ref}', 'list polls {ref}'),
           ('现在和以后加入的成员可见', 'list issues {ref}', 'list promises {ref}'),
+          ('在大厅或物件的内部空间看展示', 'list displays {ref}'),
           ('我能读的手稿', 'list drafts {ref}'),
           ENTRANCE,
           ('等新留言，或核对名单后向全组发言', 'wait {ref}', 'send {ref}'),
@@ -371,9 +378,13 @@ NOTES = {
     '--seal': '指定用来付款或查询的公印。', '--hall': '查看大厅里的物品。',
     '--space': '指定空间，省略时为大厅。', '--outside': '只送物件和居民身份，不附带任何空间的进入资格。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
-    '--member': '赋予这位居民进入资格。', '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
+    '--place': '从身上放下并立即固定，中间无人能拿走。',
+    '--shared': '永久留在空间本身。所有在场者都可以邀请别人，不能再移交。',
+    '--member': {'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
+    '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
         'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
+        'transfer-grant': '交给这件随身物。今后只有持有者能邀请别人。',
         'invite': '寄存一件已有的唯一物。',
         'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。公印的支配权也会转移。',
         'send': '仅限立即投递的长期私信。寄出随身物及其支配权，可重复。',
@@ -559,7 +570,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
-    enroll-recovery ubi claim-ubi reports fund objects passages create-fund create-object clauses pending-mail spaces space-offers my-polls people
+    enroll-recovery ubi claim-ubi reports fund objects passages authorities create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

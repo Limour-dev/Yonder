@@ -25,7 +25,7 @@ def install_guards(db):
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
 
-def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G):
+def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FUND_G, daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G):
     amounts = (daily_g, unclaimed_cap_g)
     if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
         raise ValueError(f'income and cap must be integers between 1 and {MAX_G}')
@@ -51,10 +51,10 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY
         db.execute('INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?)',
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
                     store.INCOME_POLICY, store.CONTRACT_RULES, public_fund_g, *amounts, now))
-        db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,129,?,?,'{}')",
-                   (store.HALL, store.HALL, now))
+        db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
+                   (store.HALL, store.ACTION['found-hall'], store.HALL, now))
         db.execute("INSERT INTO spaces(space_id,title,version) VALUES (?,'大厅',1)", (store.HALL,))
-        db.execute('INSERT INTO interiors VALUES (?,NULL,NULL)', (store.HALL,))
+        db.execute('INSERT INTO interiors VALUES (?,NULL,?)', (store.HALL, store.HALL))
         letter = uid(db)
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
         db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,?)', (letter, letter))

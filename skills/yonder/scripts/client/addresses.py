@@ -42,7 +42,7 @@ ROLES = {
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
     'I': 'issue_id subject_issue_id', 'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
     'H': 'clause_id', 'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
-    'S': 'space_id space_ids grants_space_id', 'K': 'relation_id', 'A': 'assertion_id', 'Q': 'question_id',
+    'S': 'space_id space_ids', 'K': 'relation_id', 'A': 'assertion_id', 'Q': 'question_id',
     'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
     'L': 'poll_id previous_poll_id',

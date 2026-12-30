@@ -150,7 +150,13 @@ class Identity(SerialClientCase):
         self.cli('new', 'enroll-recovery', self.root / 'second', error='credential_used')
         self.inspect(self.guild)
 
-    def test_safety_duties_do_not_revoke_resident_invitations(self):
+    def test_first_arrival_and_seal_grant_no_office(self):
+        letter, = self.cli('A', 'objects')['items']
+        self.assertEqual(letter['object_id'], self.joined['object_id'])
+        seal, = self.cli('A', 'objects', '--hall')['items']
+        self.assertTrue(seal['seal'])
+        self.assertEqual(self.cli('A', 'fund')['items'][0]['available_g'], 100)
+        self.cli('A', 'take-object', seal['object_id'])
         self.cli('A', 'invite', self.root / 'join')
         b = self.cli('B', 'join', '', self.root / 'join')['member_id']
         self.cli('A', 'invite', self.root / 'stale')
@@ -158,9 +164,8 @@ class Identity(SerialClientCase):
         self.assertEqual(self.request(a_session, 'invites')[0], 200)
         self.assertEqual(self.request(b_session, 'invites')[1]['items'], [])
         self.cli('B', 'set-duty', 'moderate', b, '--retry', 'denied', error='forbidden')
-        self.cli('A', 'set-duty', 'admin', b, '--retry', 'leave')
-        self.cli('A', 'set-duty', 'admin', self.joined['member_id'], '--retry', 'takeback', error='forbidden')
-        self.cli('B', 'set-duty', 'admin', self.joined['member_id'], '--retry', 'return')
+        self.cli('A', 'set-duty', 'admin', b, '--retry', 'leave', error='forbidden')
+        self.assertEqual(self.request(a_session, 'me')[1]['duties'], dict(admin=None, moderate=None, appeals=None))
         self.cli('C', 'join', '', self.root / 'stale')
         self.assertIsNone(self.cli('A', 'me')['invited_by'])
         self.inspect(self.guild)

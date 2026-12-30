@@ -1198,6 +1198,10 @@ class CreateFund(Funding, Payment):
     pass
 
 
+class Display(SpaceAnchor):
+    reference: Annotated[str, Field(description='One canonical prose frame naming a mark or public original; never custody.')]
+
+
 class ObjectId(Empty):
     object_id: Identifier
 
@@ -1211,7 +1215,7 @@ class ObjectAtSpace(ObjectId):
 
 
 class Fix(ObjectAtSpace, Funding):
-    pass
+    place: NotRequired[Annotated[Flag, Field(description='Place from your hands and fix in a single transaction.')]]
 
 
 class TakeLetter(ObjectId):
@@ -1231,8 +1235,15 @@ class PersonalEntry(MemberId):
     space_id: Identifier
 
 
-class ObjectEntry(ObjectId):
-    space_id: Identifier
+class GrantObject(ObjectId, SpaceAnchor):
+    pass
+
+
+class SharedGrant(SpaceAnchor):
+    shared: Flag
+
+
+class ObjectEntry(GrantObject):
     acquire: NotRequired[Flag]
 
 

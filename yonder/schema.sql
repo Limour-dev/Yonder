@@ -74,7 +74,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 134 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 137 AND action NOT IN (29,50,57)), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -138,10 +138,20 @@ CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN objects k ON k.id
 CREATE TABLE interiors (
     space_id INTEGER PRIMARY KEY REFERENCES spaces(space_id),
     object_id INTEGER UNIQUE REFERENCES objects(id),
-    authority_id INTEGER UNIQUE REFERENCES objects(id),
+    authority_id INTEGER NOT NULL, -- held object, resident, or this space itself
     CHECK ((space_id=5)=(object_id IS NULL)),
-    CHECK ((space_id=5)=(authority_id IS NULL))
+    CHECK (space_id<>5 OR authority_id=space_id)
 ) STRICT;
+CREATE INDEX grant_bearers ON interiors(authority_id,space_id);
+
+-- Displays name originals. Removing one never changes an original or its custody.
+CREATE TABLE displays (
+    seq INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id INTEGER NOT NULL REFERENCES interiors(space_id),
+    reference TEXT NOT NULL,
+    UNIQUE(space_id,reference)
+) STRICT;
+CREATE INDEX display_order ON displays(space_id,seq);
 CREATE TABLE passages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id INTEGER NOT NULL REFERENCES interiors(space_id),

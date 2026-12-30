@@ -429,6 +429,7 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
 
     def test_lost_allocation_restarts_in_skill_and_deliberate_repeat_is_new(self):
+        existing = len(self.cli('B', 'fund')['items'])
         allocation = ('create-fund', '--amount', '17')
         self.lose(*allocation)
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
@@ -452,7 +453,7 @@ class Writes(SkillCase):
         self.assertNotIn('resumed', second)
         self.assertNotEqual(second['event_id'], recovered)
         self.assertEqual(self.cli('A', 'wallet')['available_g'], 933)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
 
     def test_before_dispatch_private_state_and_scope(self):
         body = b'only the guild should receive this text'

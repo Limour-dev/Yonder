@@ -67,10 +67,30 @@ class Business(SkillCase):
         self.view('fix', 'object', star, '--space', ref)
         self.assertIn('已固定', self.view('list', 'objects', guild, '--space', ref))
         self.view('unfix', 'object', star, '--space', ref)
+        self.assertIn(ref, self.view('list', 'authorities', guild))
+        self.view('transfer', 'grant', ref, '--member', bob)
+        self.assertNotIn(ref, self.view('list', 'authorities', guild))
         self.home = self.root / 'B'
         self.view('enter', ref)
         self.view('take', 'object', star, '--space', ref)
         self.assertIn(star, self.view('list', 'objects', guild))
+        self.view('fix', 'object', star, '--place', '--space', ref)
+        self.assertIn(ref, self.view('list', 'authorities', guild))
+        self.view('transfer', 'grant', ref, '--shared')
+        self.assertIn('在场者共享', self.view('list', 'authorities', guild))
+
+    def test_display_a_mark_and_a_poem(self):
+        guild = self.guild_code
+        hall = re.search(r'⟬S\d+⟭', self.view('list', 'spaces', guild))[0]
+        poem = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '星星', body=b'star'))[0]
+        mark = re.search(r'⟬Z\d+⟭', self.view('mark'))[0]
+        for code in (poem, mark):
+            self.assertIn(code, self.view('place', 'reference', hall, code))
+        self.home = self.root / 'B'
+        self.assertIn(mark, self.view('list', 'displays', hall))
+        self.assertIn(poem, self.view('take', 'reference', hall, poem))
+        self.assertNotIn(poem, self.view('list', 'displays', hall))
+        self.assertIn('star', self.view(poem))
 
     def test_letter_holds_a_star_until_its_recipient_takes_it(self):
         star = self.view('create', 'object', self.guild_code)

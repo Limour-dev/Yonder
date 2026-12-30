@@ -26,7 +26,8 @@ appeal-restriction article-access block claim-ubi take-object place-object creat
 mail-window draft-access enroll-recovery forget-memory give-object group
 hide-profile invite introduce meet decline-invite join lease-name leave-space lift-restriction mark-revision
 offer-space create-object create-fund open-poll open-space-poll poll-vote
-passages open-interior fix-object unfix-object grant-entry enter-space
+passages authorities transfer-grant open-interior fix-object unfix-object grant-entry enter-space
+displays place-reference take-reference
 publish-article publish-profile read-chat recover relay release-name renew-name
 report restrict revoke-invite revoke-recovery rotate save-memory send send-space
 set-duty unblock use-backup watch-article write-draft

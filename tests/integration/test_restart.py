@@ -25,7 +25,7 @@ def serve_source():
 
 class Restart(SerialClientCase):
     def boot(self):
-        initialize(self.guild, clock=source_time, unclaimed_cap_g=1000)
+        initialize(self.guild, clock=source_time, unclaimed_cap_g=1000, public_fund_g=0)
         self.port = '0'
 
     def start_source(self, *options):

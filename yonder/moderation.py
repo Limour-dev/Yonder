@@ -17,7 +17,7 @@ SCOPES = {
                'register-question',
                'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',
-               'grant-entry', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
+               'grant-entry', 'transfer-grant', 'place-reference', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access'},
     'trade': {'create-object', 'create-fund', 'give-object', 'place-object', 'open-interior', 'fix-object', 'invite', 'back-promise'},
 }
@@ -34,8 +34,6 @@ def officer(db, duty):
                      (DUTIES[duty],)).fetchone()
     if row:
         return json.loads(row[0])['member_id']
-    if duty != 'appeals':
-        return db.execute('SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id WHERE i.issuer IS NULL').fetchone()[0]
 
 
 def restricted(db, actor, action, now):

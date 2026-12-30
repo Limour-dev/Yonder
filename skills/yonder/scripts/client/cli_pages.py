@@ -38,6 +38,8 @@ def pages(commands, *, skill=False):
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
                               ('passages', 'entry on yourself and objects you hold'),
+                              ('displays', 'references on display in a visited space'),
+                              ('authorities', 'where you can grant entry, and how'),
                               ('issues', 'open notices in the hall or a space'),
                               ('promises', 'signed declarations and guarantees'),
                               ('clauses', 'reusable forms'),
@@ -154,7 +156,7 @@ def pages(commands, *, skill=False):
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
                                help='instead list closed and cancelled polls, most recently ended first')
-        if action in ('space-messages', 'space-polls'):
+        if action in ('displays', 'space-messages', 'space-polls'):
             page.add_argument('space_id')
         if action in ('messages', 'drafts', 'citations'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,

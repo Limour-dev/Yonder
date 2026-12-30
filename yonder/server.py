@@ -22,7 +22,7 @@ from .relay import Relays
 from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
-from .store import DAILY_G, UNCLAIMED_CAP_G
+from .store import DAILY_G, INITIAL_FUND_G, UNCLAIMED_CAP_G
 from .store import Problem, utc_now
 from .genesis import initialize
 from .transitions import expire_due
@@ -177,7 +177,8 @@ def main():
     commands = parser.add_subparsers(dest='action', required=True)
     init = commands.add_parser('init', help='create a NEW private directory and root.invite')
     init.add_argument('directory', type=Path)
-    init.add_argument('--public-fund', type=int, default=0, help='place a public fund seal in the hall (G, default none)')
+    init.add_argument('--public-fund', type=int, default=INITIAL_FUND_G,
+                      help='initial public fund in G (default %(default)s; 0 omits the seal)')
     init.add_argument('--ubi-daily', type=int, default=DAILY_G, help='trial G per 24 hours')
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
     inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')

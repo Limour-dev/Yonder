@@ -1,5 +1,5 @@
-import {$, text, money} from './ui.js';
-import {api, full, socialButton, hold, run, write} from './runtime.js';
+import {$, text, money, editable} from './ui.js';
+import {api, full, proseInput, socialButton, hold, run, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 
 // Never request the moderation queue, even if this member is a reviewer.
@@ -12,7 +12,7 @@ async function loadSafety(action, before) {
   const tab = $('reports');
   tab.classList.add('active');
   $('marketTitle').textContent = tab.textContent;
-  $('marketRules').textContent = '举报不会自动处罚。节点可读明文。以下仅列本人的限制。';
+  $('marketRules').textContent = '新公会没有默认审核员，举报不会自动处罚。节点可读明文。以下仅列本人的限制。';
   $('marketRefresh').onclick = () => run(() => loadSafety(action));
   $('marketMore').hidden = !info.next_before;
   $('marketMore').onclick = () => run(() => loadSafety(action, info.next_before));
@@ -29,7 +29,7 @@ async function loadSafety(action, before) {
 $('reportMember').onsubmit = event => {
   event.preventDefault();
   const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
-  if (!confirm(`确认向审核员举报 ${data.member_id}？`)) return;
+  if (!confirm(`确认提交对 ${data.member_id} 的举报？没有审核员时只留卷宗，无人裁定。`)) return;
   run(() => write('report', data, async receipt => {
     form.reset();
     return `已举报 · 收据 ${receipt.event_id}`;
@@ -100,6 +100,7 @@ $('claimIncome').onsubmit = event => {
 function objectWrite(action, data, message) {
   if (confirm(message)) run(() => write(action, data, async receipt => {
     await loadIncome(action === 'enter-space' ? data.space_id : undefined);
+    if (action === 'take-reference') return `已取下 ${editable(receipt.reference)} · 收据 ${receipt.event_id}`;
     const label = receipt.object_id ? `唯一物 ${receipt.object_id}` : `空间 ${receipt.space_id}`;
     return `${label} · 收据 ${receipt.event_id}`;
   }));
@@ -156,6 +157,16 @@ async function loadObjects(preferred) {
     return line;
   });
   if (!passages.childElementCount) passages.append(text('p', '还没有进入资格。可以给随身物开辟空间。'));
+  const authorities = $('authorities');
+  authorities.replaceChildren();
+  await appendPage(authorities, 'authorities', {}, ({space_id, title, object_id, shared}) => {
+    const via = shared ? '在场者共享' : object_id ? `凭物 ${object_id}` : '本人';
+    const line = text('p', `${title || '无名空间'} · ${space_id} · ${via}`);
+    grantControls(line, space_id);
+    if (!shared) transferControls(line, space_id);
+    return line;
+  });
+  if (!authorities.childElementCount) authorities.append(text('p', '目前没有能为之邀请别人的空间。'));
   await showObjects();
 }
 
@@ -175,10 +186,53 @@ function grantControls(node, space_id) {
   }
 }
 
+function transferControls(node, space_id) {
+  for (const [label, field] of [['移交给居民', 'member_id'], ['移到随身物', 'object_id'], ['留给空间', 'shared']]) {
+    const button = text('button', label);
+    button.onclick = () => {
+      const shared = field === 'shared';
+      const target = shared || prompt(field === 'member_id' ? '居民完整 ID' : '随身物完整 ID');
+      if (!target) return;
+      const effect = shared ? '永久交给空间，今后所有在场者都能邀请别人，不能收回' : `移交给 ${target}，原凭据将失效`;
+      objectWrite('transfer-grant', {space_id, [field]: target}, `将 ${space_id} 的邀请能力${effect}？进入资格不变。`);
+    };
+    node.append(button);
+  }
+}
+
+async function showDisplays(space_id, place) {
+  const box = $('displays');
+  box.replaceChildren();
+  const add = text('button', '展示引用');
+  add.onclick = () => {
+    const value = prompt('粘贴一个完整引用，如带 ⟬ ⟭ 的标记或文献地址');
+    if (!value || !confirm(`在 ${place} 展示 ${value}？现在及以后在场者都可以看到或取下。不会交付实物。`)) return;
+    run(() => write('place-reference', {space_id, reference: proseInput(value.trim())}, async () => {
+      await showDisplays(space_id, place);
+      return '已展示引用。';
+    }));
+  };
+  box.append(add);
+  await appendPage(box, 'displays', {space_id}, ({reference, member_id}) => {
+    const line = text('p', `${reference} · 由 ${member_id} 放在这里`);
+    const take = text('button', '取下');
+    take.onclick = () => objectWrite('take-reference', {space_id, reference}, `只撤下 ${place} 的这处展示？原件不变。`);
+    line.append(take);
+    return line;
+  });
+}
+
 async function showObjects() {
   const box = $('possessions'), select = $('objectSpace');
   const space_id = select.value, place = select.selectedOptions[0].text;
   box.replaceChildren();
+  const gallery = $('gallery');
+  gallery.hidden = !space_id;
+  $('displays').replaceChildren();
+  gallery.ontoggle = () => {
+    if (gallery.open && space_id) run(() => showDisplays(space_id, place));
+  };
+  if (gallery.open && space_id) await showDisplays(space_id, place);
   if (space_id) {
     const space = await api('space', {space_id});
     const exterior = text('section', `外面是唯一物 ${space.object_id} · 标记 ⟬${space.mark}⟭`);
@@ -193,11 +247,12 @@ async function showObjects() {
     const group = text('div', held ? '身上' : place);
     box.append(group);
     await appendPage(group, 'objects', held ? {} : {space_id}, obj => {
-      const {object_id, seal, mark, fixed, key_id, grants_space_id} = obj;
+      const {object_id, seal, mark, fixed, key_id, grant_count} = obj;
       const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
       const line = text('p', `${label}　标记 ⟬${mark}⟭`);
       if (obj.space_id) line.append(text('small', `内部空间 ${obj.space_id}`));
       if (obj.unlocks_id) line.append(text('small', `可解除 ${obj.unlocks_id} 的固定`));
+      if (grant_count) line.append(text('small', `持有者可为 ${grant_count} 处空间邀请别人`));
       if (key_id) line.append(text('small', `${fixed ? '已固定，钥匙' : '附着钥匙'} ${key_id}`));
       function button(title, act) {
         const control = text('button', title);
@@ -207,6 +262,8 @@ async function showObjects() {
       if (held) {
         if (space_id) button('放下', () => objectWrite('place-object', {object_id, space_id},
           `将${label}放在 ${place}？在场者可拿走并行使其权利。`));
+        if (space_id) button('放下并固定', () => objectWrite('fix-object', {object_id, space_id, place: true},
+          `将${label}放在 ${place} 并固定？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
         button('交付', () => {
           const member_id = prompt('接收人的完整成员 ID');
           if (member_id) objectWrite('give-object', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
@@ -221,10 +278,6 @@ async function showObjects() {
         if (fixed) button('解除固定', () => objectWrite('unfix-object', {object_id, space_id}, `把钥匙放回${label}，允许在场者拿走？`));
         else button('固定', () => objectWrite('fix-object', {object_id, space_id},
           `在 ${place} 固定${label}？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
-      }
-      if (grants_space_id) {
-        line.append(text('small', `可授予 ${grants_space_id} 的进入资格`));
-        if (held && grants_space_id !== space_id) grantControls(line, grants_space_id);
       }
       return line;
     });

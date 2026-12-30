@@ -6,6 +6,7 @@ import secrets
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 from yonder.common import digest
 from yonder.secret_files import invite_code
@@ -69,7 +70,9 @@ class GuildTest(unittest.TestCase):
     def appoint_appeals(self):
         self.appeals = key_hash()
         member = self.call(self.appeals, 'join', self.invitation())['member_id']
-        self.call(self.a, 'set-duty', dict(duty='appeals', member_id=member), 'appeals')
+        # Simulate an appointed panel only for tests of restrictions and appeal privacy.
+        panel = {'moderate': int(self.read(self.a, 'me')['member_id'], 16), 'appeals': int(member, 16)}
+        self.enterContext(patch('yonder.moderation.officer', side_effect=lambda db, duty: panel.get(duty)))
 
 
     def reject(self, code, *args):

@@ -399,6 +399,7 @@ class Objects(SkillCase):
         self.assertNotIn(b'needle', (self.home / 'references.sqlite3').read_bytes())
 
     def test_resume_skips_confirmed_slots_after_middle_commit(self):
+        existing = len(self.cli('B', 'fund')['items'])
         fund = dict(action='create-fund', amount_g=7)
         body = json.dumps([fund, fund, dict(action='send', member_id=self.b, body='private batch text')]).encode()
         original = client_rpc.send
@@ -427,14 +428,14 @@ class Objects(SkillCase):
             self.assertEqual(send.call_args.args[-1], keys[1])
             self.assertEqual(refused['items'][1]['result']['outcome'], 'unknown')
         self.assertNotIn(b'private batch text', (self.home / 'writes.sqlite3').read_bytes())
-        self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
         rows = self.cli('A', 'batch', body=body)['items']
         self.assertEqual([r['result'].get('skipped', False) for r in rows], [True, False, True])
         self.assertTrue(rows[1]['result']['resumed'])
         self.assertEqual(len({r['result']['event_id'] for r in rows}), 3)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
         self.cli('A', 'batch', body=body)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), 4)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 4)
 
     def test_a_refusal_only_settles_its_own_slot(self):
         fund = dict(action='create-fund', amount_g=7)

@@ -47,8 +47,10 @@ def fastening(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, space = data['object_id'], data.get('space_id', HALL)
     interiors.inside(db, actor, space)
-    row = db.execute('''SELECT key_id FROM objects LEFT JOIN fastenings ON id=object_id
-                        WHERE id=? AND space_id=?''', (obj, space)).fetchone()
+    placing = data.get('place', False)
+    location = 'holder' if placing else 'space_id'
+    row = db.execute(f'''SELECT key_id FROM objects LEFT JOIN fastenings ON id=object_id
+                         WHERE id=? AND {location}=?''', (obj, actor if placing else space)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
     key, = row
@@ -65,6 +67,8 @@ def fastening(call, event):
     elif not db.execute('UPDATE objects SET holder=?,attached_to=NULL WHERE id=? AND attached_to=?',
                         (actor, key, obj)).rowcount:
         raise Problem(*FORBIDDEN)
+    if placing:
+        interiors.place(db, actor, obj, space)
     return obj, data | dict(key_id=key, cost_g=cost)
 
 
@@ -158,15 +162,15 @@ def query(call):
             interiors.inside(db, call.actor, space)
         location = 'o.space_id' if space else 'o.holder'
         result = call.page(db, f'''SELECT o.id seq,o.id object_id,a.kind IS 5 seal,i.space_id,
-            g.space_id grants_space_id,f.key_id,k.object_id unlocks_id,EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
+            (SELECT count(*) FROM interiors WHERE authority_id=o.id) grant_count,f.key_id,k.object_id unlocks_id,EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
             FROM objects o LEFT JOIN accounts a ON a.id=o.id LEFT JOIN interiors i ON i.object_id=o.id
-            LEFT JOIN interiors g ON g.authority_id=o.id LEFT JOIN fastenings f ON f.object_id=o.id
+            LEFT JOIN fastenings f ON f.object_id=o.id
             LEFT JOIN fastenings k ON k.key_id=o.id
             WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (space or call.actor, before, before))
         for item in result['items']:
             item['seal'] = bool(item['seal'])
             item['fixed'] = bool(item['fixed'])
-            for field in ('space_id', 'grants_space_id', 'key_id', 'unlocks_id'):
+            for field in ('space_id', 'key_id', 'unlocks_id'):
                 if item[field] is None:
                     del item[field]
             item['mark'] = mark(call, item['object_id'])

@@ -101,7 +101,12 @@ def economy(commands, *, skill=False):
     interior = commands.add_parser('open-interior', help='give a held object an interior and receive its grant credential')
     interior.add_argument('object_id')
     interior.add_argument('--title', default=argparse.SUPPRESS)
+    for action in ('place-reference', 'take-reference'):
+        display = commands.add_parser(action, help='put up or remove a reference without moving the original')
+        display.add_argument('space_id')
+        display.add_argument('display_ref', metavar='⟬Z1⟭')
     fix = commands.add_parser('fix-object', help='fix in place, spending 1 G only for the first key')
+    fix.add_argument('--place', action='store_true', default=argparse.SUPPRESS, help='place from your hands and fix atomically')
     for command in (opening, mint, interior, fix):
         command.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
     give = commands.add_parser('give-object', help='transfer custody including any spending authority')
@@ -118,13 +123,16 @@ def economy(commands, *, skill=False):
             location.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
     enter = commands.add_parser('enter-space', help='visit using a personal passage or a held object')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
-    for command in (grant, enter):
+    transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
+    for command in (grant, transfer, enter):
         command.add_argument('space_id')
-        target = command.add_mutually_exclusive_group(required=True) if command is grant else command
+        target = command if command is enter else command.add_mutually_exclusive_group(required=True)
         target.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
-        if command is grant:
+        if command is not enter:
             target.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
-            command.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
+        if command is transfer:
+            target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='irrevocably share with space users')
+    grant.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     for command in (income, opening):

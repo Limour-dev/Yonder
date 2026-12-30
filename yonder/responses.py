@@ -1056,7 +1056,7 @@ class Possession(Marked):
     seal: bool
     fixed: bool
     space_id: NotRequired[ID]
-    grants_space_id: NotRequired[ID]
+    grant_count: int
     key_id: NotRequired[ID]
     unlocks_id: NotRequired[ID]
 
@@ -1069,6 +1069,25 @@ class Passage(Projection):
     acquire: bool
 
 
+class Display(Projection):
+    seq: int
+    reference: str
+    member_id: ID
+
+
+class DisplayReceipt(Receipt):
+    space_id: ID
+    reference: str
+
+
+class Authority(Projection):
+    seq: int
+    space_id: ID
+    title: str
+    object_id: ID | None
+    shared: bool
+
+
 class EntryReceipt(Receipt):
     space_id: ID
     member_id: NotRequired[ID]
@@ -1076,12 +1095,14 @@ class EntryReceipt(Receipt):
     version: NotRequired[int]
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]
+    shared: NotRequired[bool]
 
 
 class ObjectReceipt(Receipt, Marked):
     space_id: NotRequired[ID]
     key_id: NotRequired[ID]
     authority_id: NotRequired[ID]
+    place: NotRequired[bool]
     title: NotRequired[str]
     message_id: NotRequired[ID]
     member_id: NotRequired[ID]

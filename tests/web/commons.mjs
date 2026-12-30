@@ -52,6 +52,31 @@ test('A resident outside the hall can enter the star and fix an object there', a
   await check(`q('possessions').textContent.includes('已固定') && q('available').textContent === '0 G'`);
 });
 
+test('A loose reference, a fixed star and shared grant authority stay distinct', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '4'], '', 'A');
+  const {object_id, mark} = cli(['create-object'], '', 'A');
+  const book = cli(['create-object'], '', 'A');
+  const {space_id} = cli(['open-interior', book.object_id], '', 'A');
+  cli(['enter-space', space_id], '', 'A');
+  await login('A');
+  await click('#income');
+  await check(`q('objectSpace').value === '${space_id}'`);
+  await evaluate(`window.prompt = () => '⟬${mark}⟭'`);
+  await click('#gallery summary');
+  await until(async () => (await evaluate(`!!q('displays').querySelector('button')`)).value);
+  await click('#displays > button');
+  await check(`q('displays').textContent.includes('${object_id}')`);
+  await click('#displays p button:last-child');
+  await check(`!q('displays').querySelector('p')`);
+  await click('#possessions div p:nth-of-type(3) button:nth-of-type(2)');
+  await check(`q('possessions').lastChild.textContent.includes('已固定')`);
+  await evaluate(`q('authorities').parentElement.open = true`);
+  await click('#authorities p button:last-child');
+  await check(`q('authorities').firstChild.textContent.includes('在场者共享')`);
+});
+
 test('A ticket at the door lets a guest visit without a permanent grant', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
