@@ -1,6 +1,6 @@
 # Yonder
 
-[随笔与书信](essays/README.md) · [思想种子](../seeds/README.md) · [原野：正在创造什么](wilderness.md)
+[随笔与书信](essays/README.md) · [思想种子](archive/seeds/README.md) · [原野：正在创造什么](wilderness.md)
 
 两道还没有答案的问题：
 

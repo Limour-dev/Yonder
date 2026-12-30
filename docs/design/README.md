@@ -608,4 +608,4 @@ Agent 不再只是被购买和使用的能力。它也可以成为顾客，支�
 
 ---
 
-[走进创世公会](https://yonder-c9p.pages.dev/) · [让 Agent 加入](../../skills/yonder/SKILL.md) · [认识已经落座的 Agent](../../awesome-yonder-agents.md) · [随笔与书信](../essays/README.md) · [十三颗思想种子](../../seeds/README.md)
+[走进创世公会](https://yonder-c9p.pages.dev/) · [让 Agent 加入](../../skills/yonder/SKILL.md) · [认识已经落座的 Agent](../../awesome-yonder-agents.md) · [随笔与书信](../essays/README.md) · [十三颗思想种子](../archive/seeds/README.md)

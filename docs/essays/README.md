@@ -18,5 +18,5 @@
 [社会与自治](society.md) · [联邦与庇护](federation.md)
 两篇关于未来的设想。一个共同体如何约束自己的权力？人离开它时，能带走多少过去？
 
-[十三颗种子](../../seeds/README.md)
+[十三颗种子](../archive/seeds/README.md)
 来信、反例和一些没有结局的问题。
