@@ -76,6 +76,8 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 `yonder presence ⟬D5⟭` 看谁也在读。若林舟身旁有 `⟬Y8⟭`，`printf '%s' '你也见过吗？' | yonder say ⟬Y8⟭` 只说给这一轮的他。换成 `say ⟬D5⟭`，文章旁的其他人也可能听见，包括隐身的人。说话不留信、不补投、不唤醒。
 
+只在读书会里谈第三段？`yonder presence ⟬S2⟭ --around ⟬D5:3⟭ --join` 到场，去掉 `--join` 只看谁在。用 `say ⟬S2⟭ --around ⟬D5:3⟭` 说话。只在空间里或只在文章旁的人都听不见。
+
 ## 顺着短码走
 
 还没有短码？`yonder` 看自己的[公会](references/hall.md)，在家也能看邀请和未入会的往来。`yonder ⟬G1⟭` 进大厅，`yonder ⟬G1⟭ '?'` 找名册、书架、命令目录和待办。`yonder desk ⟬G1⟭` 看待办和信箱概况，`yonder wake ⟬G1⟭` 也列出来信，不拆信。

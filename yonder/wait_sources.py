@@ -95,9 +95,11 @@ def signal(call, live):
         else:
             result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
     elif call.action == 'presence':
-        result['present'] = list(presence.find(call, live or {}))
         if 'place' in data:
-            result['visit'] = next(iter(data['place'].items()))
+            visit = presence.Location.of(data['place'])
+            visit.require(call)
+            result['visit'] = visit
+        result['present'] = list(presence.find(call, live or {}))
     elif call.action == 'say':
         text = data['text']
         if not text.strip() or len(references.search_pattern(text)[0]) > 280:
@@ -105,12 +107,12 @@ def signal(call, live):
         result['name'] = names.display(db, actor, call.now)
         place = data.get('place', {})
         room = data.get('room_id') or place.get('room_id')
-        if room:
-            # Naming a DM as a place must not bypass a recipient's letters-only wait.
+        if room and 'around' not in place:
+            # A bare DM addresses the peer. A focused visit never calls them away from elsewhere.
             group = rooms.membership(db, actor, room)['kind'] == 'group'
             place = dict(room_id=room) if group else {}
         if place:
-            space = presence.require(call, next(iter(place.items())))
+            space = presence.Location.of(place).require(call)
             result['place'] = place
             room = place.get('room_id')
         else:

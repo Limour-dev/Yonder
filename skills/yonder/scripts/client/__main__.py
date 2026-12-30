@@ -271,10 +271,7 @@ def address_request(action, data):
     cli_tasks.prepare(action, data)
     target.expand(data, action)
     if action in ('presence', 'say'):
-        for field in ('guild_id', 'article_id', 'draft_id', 'issue_id', 'promise_id', 'space_id', 'room_id'):
-            if field in data and not (action == 'say' and field == 'room_id'):
-                data['place'] = {field: data.pop(field)}
-                break
+        cli_refs.meeting(target, action, data)
     return action, target
 
 
@@ -535,12 +532,23 @@ def perform(encounter, key, literal, select):
         return letters.browse(encounter)
     if action == 'wait':
         return wait_client.receive(encounter)
+    if action in ('presence', 'say') and (topic := data.get('place', {}).get('around')):
+        enclosures.check_speech(session, topic)
     if action == 'presence':
         if 'hidden' in data:
             route = session.marks.turn
             if not route or set(data.get('place', {})) != {'guild_id'}:
                 return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会。')
             data = dict(route=route, hidden=data['hidden'])
+        elif data.pop('visit_here', False):
+            route = session.marks.turn
+            if 'place' not in data or not route:
+                return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定一个地点。')
+            data['route'] = route
+            status, reply = send(member, action, data, '')
+            if status == 200:
+                reply['visited'] = data['place']
+            return status, reply
         return send(member, action, data, '')
     if action == 'say':
         route = session.marks.turn

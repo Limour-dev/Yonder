@@ -5,7 +5,14 @@ from .records import person, quote, when
 from .social import round_end, unread
 
 
+def location(place):
+    here, = (v for k, v in place.items() if k != 'around')
+    return f"{here} 围绕 {place['around']}" if 'around' in place else here
+
+
 def presence(r):
+    if 'visited' in r:
+        yield '已到场：' + location(r['visited'])
     if 'hidden' in r:
         yield '本轮在这座公会隐身，仍能听见。' if r['hidden'] else '本轮在这座公会恢复可见。'
     elif not r['present']:
@@ -13,7 +20,7 @@ def presence(r):
     else:
         yield '此刻在场'
         for row in r['present']:
-            places = '、'.join(next(iter(p.values())) for p in row['places']) or '此刻没有可见的去处'
+            places = '、'.join(location(p) for p in row['places']) or '此刻没有可见的去处'
             yield f"  {person(row)}　{row['presence_id']}　{places}"
         yield '只说给其中一轮听：say 加 Y 短码。'
 

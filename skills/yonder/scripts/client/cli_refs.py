@@ -93,6 +93,23 @@ def relations(target, action, data):
         data['evidence'] = frame(data['evidence'])
 
 
+def meeting(target, action, data):
+    """Only the place selects a credential. A focus never turns a room into a call."""
+    places = ('guild_id', 'space_id', 'room_id')
+    field = next((k for k in (*places, 'article_id', 'draft_id', 'issue_id', 'promise_id') if k in data), None)
+    if 'around' in data:
+        if field not in places or 'hidden' in data:
+            raise InvalidRequest('invalid_place', '请用 G、S 或 R 指定在哪里相遇。')
+        obj, suffix = AddressBook().resolve(data.pop('around'))
+        if obj.kind not in 'ZDFIVMLUHKAQ':
+            raise InvalidRequest('invalid_reference', '请指定一件可读的原件或一枚标记。')
+        if obj.kind != 'Z' and obj[:2] != target.origin:
+            raise WrongOrigin
+        data['place'] = {field: data.pop(field), 'around': obj.frame(suffix)}
+    elif field and not (action == 'say' and field == 'room_id'):
+        data['place'] = {field: data.pop(field)}
+
+
 def mentions(target, data):
     """Only the search location chooses a credential. Never route via an attachment."""
     refs = [parse_location(value) for value in data.pop('refs')]

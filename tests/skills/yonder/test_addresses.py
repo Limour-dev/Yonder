@@ -18,7 +18,7 @@ from skills.yonder.scripts.client.common import hex_id
 from skills.yonder.scripts.client.encounter import Encounter
 from skills.yonder.scripts.client.handoff import Delivery, Output
 from skills.yonder.scripts.client.marks import Marks
-from skills.yonder.scripts.client.__main__ import run
+from skills.yonder.scripts.client.__main__ import address_request, run
 from skills.yonder.scripts.client.client_paths import MemberPaths
 
 
@@ -62,6 +62,22 @@ class Addresses(unittest.TestCase):
         self.assertEqual((whole, passage), (code, code[:-1] + ':3⟭'))
         self.assertNotEqual(distant, code)
         self.assertEqual(text_refs.expand(letter['body']), body)
+
+    def test_the_address_of_an_encounter_round_trips_even_in_a_dm(self):
+        paper = a.Address(1, 2, 'D', 4)
+        place = dict(around=paper.frame(':3'), room_id=hex_id(5))
+        person = dict(member_id=hex_id(3), name='林舟', presence_id=hex_id(6), places=[place])
+        shown = brief.References(USER[:2]).render('presence', dict(visited=place, present=[person]), business=True)
+        here = shown['visited']
+        self.assertEqual(shown['present'][0]['places'], [here])
+        self.assertIn(f"{here['room_id']} 围绕 {here['around']}", scene.render('presence', shown))
+        args = here.copy()
+        _, target = address_request('say', args)
+        self.assertEqual(target.origin, USER[:2])
+        self.assertEqual(args, dict(place=place))
+        foreign = paper._replace(guild=7)
+        with self.assertRaises(a.WrongOrigin):
+            address_request('say', dict(here, around=self.book.intern([foreign])[foreign]))
 
     def test_one_letter_from_history_unread_and_a_question(self):
         refs = brief.References(USER[:2])

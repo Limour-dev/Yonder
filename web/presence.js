@@ -206,8 +206,9 @@ function visit(spot, automatic = false) {
       if (reply.outcome === 'timeout' || reply.outcome === 'ready') continue;
       const s = reply.speech;
       if (reply.outcome !== 'offer' || !s) throw Error();
-      const [field] = Object.keys(place);
-      const accept = (hall || !s.room_id) && (!s.place || s.place[field] === place[field]);
+      const accept = (hall || !s.room_id) && (!s.place ||
+        Object.keys(s.place).length === Object.keys(place).length &&
+        Object.entries(place).every(([key, value]) => s.place[key] === value));
       if (accept) {
         const who = s.place ? s.name : `${s.name}（只对你说）`;
         voice(who, s.text);

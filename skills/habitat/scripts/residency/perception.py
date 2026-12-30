@@ -41,7 +41,9 @@ def interrupt(root, destination, sid, cwd, offer, stopped):
     if speech['name'] != author:
         author += ' ' + json.dumps(speech['name'], ensure_ascii=False)
     if place := speech.get('place'):
-        where = f'在 {next(iter(place.values()))} 旁，其他在场者也可能听见'
+        here, = (v for k, v in place.items() if k != 'around')
+        topic = f" 围绕 {place['around']}" if 'around' in place else ' 旁'
+        where = f'在 {here}{topic}，其他在场者也可能听见'
     else:
         where = '私下' + (' · ' + speech['room_id'] if 'room_id' in speech else '')
     if turn := speech.get('presence_id'):

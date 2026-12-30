@@ -263,6 +263,95 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*polls)
         self.assertFalse(self.waits.active)
 
+    async def test_same_readers_same_article_separate_encounters(self):
+        book = self.call(self.a, 'publish-article', dict(title='Spring', body='North\n\nSouth', share_with_guild=True))
+        focus = f"\0{{D:{book['node_id']}:{book['guild_id']}:{book['article_id']}:2}}"
+        peer = self.read(self.b, 'me')['member_id']
+        def table(title):
+            return self.call(self.a, 'group', dict(member_ids=[peer], title=title), title)['room_id']
+        north, south = table('North'), table('South')
+        here = dict(around=focus, room_id=north)
+        elsewhere = [dict(room_id=south, around=focus), dict(room_id=north),
+                     dict(article_id=book['article_id']), dict(room_id=north, around=focus[:-3] + ':1}')]
+        routes = {key * 64: p for key, p in zip('abcde', [here, *elsewhere], strict=True)}
+        polls = [asyncio.create_task(self.signal(self.b, 'hear', route=k)) for k in routes]
+        await asyncio.sleep(0)
+        for route, place in routes.items():
+            await self.signal(self.b, 'presence', route=route, place=place)
+        rows = (await self.signal(self.a, 'presence', place=here))['present']
+        self.assertEqual([r['places'] for r in rows], [[dict(room_id=int(north, 16), around=focus)]])
+        self.call(self.c, 'join', self.invitation())
+        outsider = await self.signal(self.c, 'presence', peer_id=peer)
+        self.assertEqual([r['places'] for r in outsider['present']], [[dict(article_id=int(book['article_id'], 16))]])
+        with self.assertRaises(Problem):
+            await self.signal(self.c, 'say', place=here, text='not in this room')
+        await self.signal(self.a, 'say', place=here, text='second paragraph')
+        speech = (await asyncio.wait_for(polls[0], 2))['speech']
+        self.assertEqual(speech['place'], rows[0]['places'][0])
+        for key in routes:
+            await self.signal(self.b, 'hear', route=key, mode='close')
+        for result in await asyncio.gather(*polls[1:]):
+            self.assertNotIn('speech', result)
+
+    async def test_focused_dm_never_falls_back_to_a_person_or_interrupts_a_letters_only_wait(self):
+        peer = self.read(self.b, 'me')['member_id']
+        room = self.call(self.a, 'send', dict(member_id=peer, body='hi'))['room_id']
+        mark = '\0{Z:0000000000000001:0000000000000002:0000000000000003}'
+        place = dict(room_id=room, around=mark)
+        route = 'a' * 64
+        poll = asyncio.create_task(self.signal(self.b, 'hear', route=route, rooms=[room]))
+        await asyncio.sleep(0)
+        wait = Listening(int(peer, 16), 'letters', float('inf'), asyncio.Event())
+        wait.rooms.add(int(room, 16))
+        self.waits.listeners[1] = wait
+        await self.signal(self.b, 'presence', route=route, place=place)
+        result = await self.signal(self.a, 'say', place=place, text='about this mark')
+        self.assertEqual(result['outcome'], 'spoken')
+        self.assertNotIn('speech', await asyncio.wait_for(poll, 2))
+        self.assertFalse(wait.speech)
+
+    async def test_focus_is_one_address_not_prose_or_a_cross_guild_lookup(self):
+        other = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
+        mark = other.replace('D:', 'Z:')
+        hall = self.read(self.a, 'me')['guild_id']
+        for bad in (other, mark + mark, 'text' + mark):
+            with self.assertRaises(Problem):
+                await self.signal(self.a, 'presence', place=dict(guild_id=hall, around=bad))
+
+    async def test_a_letter_can_be_a_focus_elsewhere_but_never_grants_its_audience(self):
+        peer = self.read(self.b, 'me')['member_id']
+        letter = self.call(self.a, 'send', dict(member_id=peer, body='hi'))
+        topic = f"\0{{M:{letter['node_id']}:{letter['guild_id']}:{letter['message_id']}}}"
+        hall = dict(guild_id=letter['guild_id'], around=topic)
+        self.call(self.c, 'join', self.invitation())
+        route = 'a' * 64
+        listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=route, place=hall)
+        self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 1)
+        self.assertFalse((await self.signal(self.c, 'presence', peer_id=peer))['present'])
+        with self.assertRaises(Problem):
+            await self.signal(self.c, 'presence', place=hall)
+        with self.assertRaises(Problem):
+            await self.signal(self.a, 'say', place=hall, text=topic)
+        await self.signal(self.a, 'say', place=hall, text='here')
+        self.assertEqual((await asyncio.wait_for(listener, 2))['speech']['text'], 'here')
+
+    async def test_leaving_a_space_stops_encounters_even_around_a_public_mark(self):
+        space = self.call(self.a, 'create-space', {})['space_id']
+        peer = self.read(self.b, 'me')['member_id']
+        offer = self.call(self.a, 'offer-space', dict(space_id=space, version=1, kind='invite', member_id=peer))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        place = dict(space_id=space, around='\0{Z:0000000000000001:0000000000000002:0000000000000003}')
+        route = 'a' * 64
+        listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
+        await asyncio.sleep(0)
+        await self.signal(self.b, 'presence', route=route, place=place)
+        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
+        self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
+        await self.signal(self.a, 'say', place=place, text='after departure')
+        self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
+
     async def test_space_speech_can_point_back_to_the_original_here_only(self):
         space = self.call(self.a, 'create-space', dict(title='Desk'))
         message = self.call(self.a, 'send-space', dict(space_id=space['space_id'], version=space['version'], body='hello'))

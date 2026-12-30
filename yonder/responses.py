@@ -528,6 +528,7 @@ class Location(Empty):
     promise_id: NotRequired[ID]
     room_id: NotRequired[ID]
     space_id: NotRequired[ID]
+    around: NotRequired[str]
 
 
 class Present(Empty):

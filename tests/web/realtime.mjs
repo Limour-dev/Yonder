@@ -5,11 +5,9 @@ import {trial, until} from './trial.mjs';
 
 // The simulated pi-web reads the offer once, never accepts it.
 function subscribe(root, owner, room, host) {
-  const workspace = `${root}/work`;
-  mkdirSync(workspace);
   const home = `${root}/house`;
   mkdirSync(home, {mode: 0o700});
-  host('init', '--workspace', workspace);
+  host('init');
   appendFileSync(`${home}/resident/resident.toml`,
     `[signals.bell]\nkey = "${root}/B/member.key"\nowner = "${owner}"\nevents = ["room:${room}:message"]\n`);
   host('self', 'plan', '--on', 'bell');
@@ -20,7 +18,7 @@ function subscribe(root, owner, room, host) {
     ready: () => host('expect', 'new listener positions'),
     checkWake(attempt) {
       host('expect', 'ok');
-      const [prompt, id] = JSON.parse(readFileSync(`${workspace}/calls`, 'utf8'));
+      const [prompt, id] = JSON.parse(readFileSync(`${home}/calls`, 'utf8'));
       assert.equal(id, attempt);
       // The initial timer is also due. Both reasons must share a single launch.
       assert.match(prompt, /定时唤醒，订阅也有变化/);
@@ -144,11 +142,12 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await click('#shareNote');
     await check(`q('message').textContent.includes('勿重发') && q('retry').hidden`);
     attempt = worker(['sign', '研究索引', issue]).promise_id;
-    assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /没有等到新动静/);
+    assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /这次没有新通知。未读位置不变。/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
     const notice = skill(['wait', '--events-only', room, '--timeout', '1']);
-    assert.match(notice, /read ⟬M\d+⟭/);
+    assert.match(notice, /新来信 ⟬M\d+⟭ · 仅通知，不标读/);
+    assert.ok(notice.includes(`read ${room} --unread`));
     assert.doesNotMatch(notice, /private-/);
     assert.equal(worker([room, '--unread', '--ack']).items[0].body, 'private-ping');
     worker(['send', room, '--retry', 'reply'], report);

@@ -610,7 +610,10 @@ class SayMember(SayText):
 
 
 class Place(Empty):
-    """One local object. Only its current audience can see or address people here."""
+    """One local place. In G/S/R, around selects a separate encounter at one
+    object frame (local reference or opaque Z). Both audiences must admit each
+    participant. Neither the bare place nor the original joins this encounter.
+    """
     guild_id: NotRequired[Identifier]
     article_id: NotRequired[Identifier]
     draft_id: NotRequired[Identifier]
@@ -618,11 +621,14 @@ class Place(Empty):
     promise_id: NotRequired[Identifier]
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
+    around: NotRequired[Annotated[str, Field(min_length=55, max_length=4096)]]
 
     @model_validator(mode='after')
     def one_place(self):
-        if len(self) != 1:
+        if len(self.keys() - {'around'}) != 1:
             raise ValueError('choose one place')
+        if 'around' in self and not self.keys() & {'guild_id', 'space_id', 'room_id'}:
+            raise ValueError('choose a guild, space or conversation for this encounter')
         return self
 
 

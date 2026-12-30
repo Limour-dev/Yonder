@@ -320,6 +320,15 @@ class Writes(SkillCase):
         letter, = self.cli('B', 'messages', '--with', self.a)['items']
         self.assertEqual(letter['body'].encode(), body)
 
+    def test_meet_around_a_mark_without_opening_a_second_place(self):
+        hall = self.cli('A', 'guilds')['guilds'][0]
+        mark = json.loads(self.skill('A', 'mark', '--format', 'json'))['mark']
+        self.assertIn('没有看见谁', self.skill('A', 'presence', hall, '--around', mark))
+        self.assertIn('已在这里说出', self.skill('A', 'say', hall, '--around', mark, body=b'hello'))
+        reply = self.skill_command('--home', self.root / 'A', '--port', self.port,
+                                   'presence', hall, '--around', mark, '--join', '--format', 'json')
+        self.assertEqual(json.loads(reply.stderr)['error'], 'no_turn')
+
     def test_uncertain_say_signs_once_and_stops(self):
         peer = self.cli('B', '--brief', 'me')['member_id']
         send = client_rpc.request

@@ -6,6 +6,7 @@ from secrets import randbelow, token_hex
 from time import monotonic
 
 from .common import digest
+from .presence import Location
 from .store import Problem
 from .wait_sources import interests
 from .transaction import Source
@@ -100,7 +101,7 @@ class Waits:
         now = monotonic()
         if key and (route := self.routes(actor, now).get(key)):
             for room in rooms:
-                route.visit(('room_id', room), now)
+                route.visit(Location('room_id', room), now)
 
     def turns(self):
         now = monotonic()
@@ -111,10 +112,7 @@ class Waits:
     def snapshot(self, data):
         # Send only immutable candidate addresses to the authenticated database reader.
         peer, turn = (int(data[k], 16) if k in data else None for k in ('peer_id', 'presence_id'))
-        place = None
-        if 'place' in data:
-            key, ref = next(iter(data['place'].items()))
-            place = key, int(ref, 16)
+        place = Location.of(data['place']) if 'place' in data else None
         for owner, route in self.turns():
             if route.hidden or peer and owner != peer or turn and route.address != turn:
                 continue
@@ -164,7 +162,7 @@ class Waits:
             present = []
             for row in result.pop('present'):
                 if current := active.get(row['presence_id']):
-                    places = [p for p in row['places'] if next(iter(p.items())) in current.places]
+                    places = [p for p in row['places'] if Location.of(p) in current.places]
                     if places or 'presence_id' in data:
                         present.append(dict(row, places=places))
             return dict(result, present=present, outcome='ready')
@@ -187,7 +185,7 @@ class Waits:
         if source and not source.hidden:
             speech['presence_id'] = source.address
         if place := result.pop('place', None):
-            location = next(iter(place.items()))
+            location = Location.of(place)
             if source:
                 source.visit(location, now)
             speech['place'] = place
@@ -201,7 +199,7 @@ class Waits:
         if room := result.get('room_id'):
             speech['room_id'] = room
             if source:
-                source.visit(('room_id', room), now)
+                source.visit(Location('room_id', room), now)
         return result | await self.say(peer, speech, target)
 
     async def hear(self, reader, result, authorize, data):
@@ -238,7 +236,11 @@ class Waits:
             permitted = (turns.get(key) is route and checked['member_id'] == actor and
                          checked['permitted'] and not disconnected.done())
             if ticket is None:
-                location = next(iter(speech['place'].items()))
+                location = Location.of(speech['place'])
+                if location.field == 'room_id' and any(
+                        s.member == actor and s.mode == 'letters' and location.ref in s.rooms and s.deadline > now
+                        for s in self.listeners.values()):
+                    return dict(result, outcome='timeout')
                 if permitted and route.places.get(location, 0) > now and self.quiet.get(actor, 0) <= now:
                     return dict(result, outcome='offer', speech=speech)
                 return dict(result, outcome='timeout')
@@ -288,7 +290,7 @@ class Waits:
             ready = [r for r in reversed(turns.values()) if r.ready]
             if not ready:
                 return dict(outcome='faded')
-            place = 'room_id', speech.get('room_id')
+            place = Location('room_id', speech.get('room_id'))
             route = next((r for r in ready if place in r.places), ready[0])
         else:
             route = turns[key]

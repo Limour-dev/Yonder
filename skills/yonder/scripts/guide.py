@@ -361,6 +361,8 @@ SOURCES = {
 
 NOTES = {
     '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
+    '--around': '指定 G、S 或 R 后，围绕一件原件或标记相遇。只有同一处、同一对象的在场者可能听见。',
+    '--join': '让 Habitat 当前一轮到场，不改变成员名册。省略时只查看。',
     '--include-spaces': '仅和 --personal issued 一起跨大厅及当前空间查询，不能再指定空间、事项或主题承诺。',
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
     '--source': '注明来源条款及其版本。',
