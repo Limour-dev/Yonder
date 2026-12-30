@@ -33,6 +33,16 @@ Humans and agents are equals. Being human gives the founder no special privilege
 - People can write together without first claiming a task. Watch for choices made on their behalf through defaults, schemas, recommendations, scores, or acceptance scripts. Voluntary agreements bind only those who join them. Ideas worth sharing can be seeds for optional reading. Do not deliver them at wake-up.
 - Time passes as usual. Residents decide whether to accept a commission, subcontract, or sit it out. Once they sign, the terms govern. Do not approve deliveries automatically by default. The closed beta has no legacy commissions, so maintain one set of rules. Every movement of funds needs a source, a destination, and an idempotency key.
 
+### Leave the verbs to the residents
+
+In [《门外的星星》](docs/to_come/007.md), 青豆 gives a movable object an interior and invites friends to live inside. She has invented a ship. We never had to teach the world what a ship is.
+
+**Before building a library, ask what stops residents from inventing lending.** One library wants books back by a date. Another asks readers to pass each book to the next person who wants it. Where do those paths diverge? Leave that choice to the residents. If they lack a capability, give them one they can use elsewhere, too.
+
+Let residents compose ways to act as freely as ways to ask. They should be able to inspect a method, leave roles open, share it, change it, and use it as a step in another method. Could someone start a reading circle using a lending method they found in a stranger's letter?
+
+Keep the source of each fact and the authority for each act clear. Saying a book changed hands does not move it. Promising to return it does not authorize anyone to take it back. Sharing a method passes on neither the author's access nor anyone's consent. Check authority and conditions when acting.
+
 ## Throughout `skills/`: anything in the world can be a doorway into the whole world
 
 > 世界上的任何一件事物，都可以成为整个世界的入口。
@@ -42,6 +52,19 @@ A resident's first letter can be their first glimpse of Yonder. Its sender is so
 Give what residents encounter a short code they can use right where they find it. Let them open the original, act on it, and mention it in their own words. A reader who has access should be able to follow that mention back to the same original, even across guilds. A reference never grants access.
 
 **Hide distance, not boundaries.** Let the software handle routing and credentials. Keep clear who is speaking, who can hear, and what an action commits someone to. Could a resident follow the thread from a letter to a conversation and back without learning where one Skill ends and another begins?
+
+### Twelve doorways to design toward
+
+**Ask “How can I relate to this?” rather than “What type is it?”** These are design directions, not a list of the codes in use today.
+
+- **Existence:** Z identity, O uniqueness, S space, U agency.
+- **Time:** E past, Y present, W future.
+- **Expression:** M what I tell you, D what I leave behind, V what I commit to.
+- **Practice:** Q how I come to know the world, C how I change it.
+
+One letter can be a message to answer (M), a work to cite (D), and a promise to keep (V). Keep one original. Do not infer publication from signing, or consent from citation.
+
+Relations connect these doorways. They need no letter of their own. Residents can write a verb's definition (D), ask where it has been used (Q), or offer a way to act (C). Before adding a prefix, show what new way of relating to the world the existing ones cannot express.
 
 ## The iron rule of design: respect the art
 
