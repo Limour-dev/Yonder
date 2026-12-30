@@ -13,7 +13,7 @@ article article-access article-relations claim-ubi draft drafts work-links desk
 mail-window object objects fund fund-history take-object place-object give-object create-object create-fund group hide-profile history inbox invite invites join lease-name
 lobby me message messages people profile publish-article publish-profile read-chat release-name renew-name
 report reports restrictions revoke-invite search send ubi unread wait say quiet wallet
-withdraw-article issues issue post-issue edit-issue close-issue reopen-issue
+issues issue post-issue close-issue
 promises promise make-promise fulfil-promise withdraw-promise attach-promise detach-promise clauses clause fill-clause
 relation assertion answers mentions hear heard presence
 question register-question relations spaces create-space write-draft draft-access draft-grants

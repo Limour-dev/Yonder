@@ -509,35 +509,6 @@ class Writes(SkillCase):
         self.assertEqual(len(self.cli('B', 'unread', first['room_id'])['items']), 2)
 
 
-    def test_a_lost_edit_returns_to_its_edition_even_after_reading_the_result(self):
-        issue = self.cli('A', '--brief', 'post-issue', 'ice', body=b'frozen')['issue_id']
-        revision = re.search(r'⟬E\d+⟭', self.skill('A', issue))[0]
-        edit = ('edit', issue, 'water')
-        original = client_rpc.send
-        attempts = []
-
-        def disconnect(*args, **options):
-            status, result = original(*args, **options)
-            if args[-3] == 'edit-issue':
-                self.assertEqual(status, 200, result)
-                attempts.append((args[-2], args[-1], result['event_id']))
-                if len(attempts) < 3:
-                    raise TransportError('direct', ConnectionResetError())
-            return status, result
-
-        with patch.object(client_rpc, 'send', side_effect=disconnect):
-            def lost():
-                result = self.skill_command('--home', self.root / 'A', '--port', self.port, *edit, body=b'thaw')
-                self.assertNotEqual(result.returncode, 0)
-
-            lost()
-            self.assertIn('thaw', self.skill('A', issue))
-            lost()  # Neither a new reading nor an ambiguous one can replace the first.
-            self.skill('A', 'edit', issue, revision, 'water', body=b'thaw')
-        self.assertEqual(attempts, [attempts[0]] * 3)
-        # Receiving through the explicit edition also settles the implicit one.
-        again = self.skill_command('--home', self.root / 'A', '--port', self.port, *edit, body=b'thaw')
-        self.assertNotEqual(again.returncode, 0)
 
     def test_a_new_reading_cannot_retarget_an_interrupted_clause_edit(self):
         clause = self.cli('A', '--brief', 'create-clause', 'Review', 'Read {work}')['clause_id']
@@ -817,7 +788,7 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('B', 'draft', essay)['citations'], links[:1])
         self.cli('B', 'draft', left, '--paragraph', '2', error='not_found')
 
-    def test_leaving_ends_title_vote_but_not_an_explicit_invitation_to_write(self):
+    def test_leaving_preserves_votes_and_an_explicit_invitation_to_write(self):
         space = self.cli('A', 'create-space', 'Lantern')['space_id']
         offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
         self.cli('B', 'decide-space', offer['offer_id'], 'accept')
@@ -829,7 +800,9 @@ class Writes(SkillCase):
         for who in ('A', 'B'):
             self.cli(who, 'poll-vote', poll, 'yes', '--share-with-space')
         self.cli('B', 'leave-space', space, '--version', '2')
-        self.assertEqual(self.cli('A', 'poll', poll)['outcome'], 'cancelled')
+        snapshot = self.cli('A', 'poll', poll)
+        self.assertFalse(snapshot['closed'])
+        self.assertEqual(snapshot['vote_count'], 2)
         self.cli('B', 'poll', poll, error='not_found')
         self.cli('B', 'draft', base, error='not_found')
         self.assertIsNone(self.cli('B', 'draft', shared)['parent_draft_id'])

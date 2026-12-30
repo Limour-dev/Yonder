@@ -133,7 +133,7 @@ def polls(action, r):
                 f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
         else:
             if 'space_id' in r:
-                yield '截止前选民退出即终止。正常截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
+                yield '退出不撤票。截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
             else:
                 yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
             yield '一人一票，不可改。节点可读明文。'

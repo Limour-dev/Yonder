@@ -46,13 +46,6 @@ def mutate(call, event):
             raise Problem('invalid_fields', 'give each role a distinct identifier')
         db.execute('INSERT INTO relations VALUES(?,?,?,?)', (event, call.actor, data['title'], json.dumps(roles)))
         return event, dict(relation_id=event)
-    if call.action == 'withdraw-assertion':
-        key = data['assertion_id']
-        if assertion(db, key)['author_id'] != call.actor:
-            raise Problem('forbidden', 'only the author may withdraw a claim', 403)
-        db.execute('DELETE FROM assertions WHERE assertion_id=?', (key,))
-        db.execute('DELETE FROM original_references WHERE event_id=?', (key,))
-        return key, dict(assertion_id=key)
     info = statements.definition(db, data['relation_id'])
     bindings = bind(info, data['bindings'], writing=True)
     origin = call.guild['node_id'], call.guild['guild_id']
@@ -125,7 +118,7 @@ class Walk:
                 if any(pairs.get(name) != v for name, v in wanted.items()):
                     continue
                 # The very same predicates as the underlying original, including
-                # the current board, uninterrupted membership and withdrawn messages.
+                # the current board, uninterrupted membership and message retention.
                 if row := self.sources.visible(event):
                     yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
                                               written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))

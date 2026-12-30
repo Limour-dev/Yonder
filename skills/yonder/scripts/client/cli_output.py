@@ -133,7 +133,7 @@ def structured(action, status, result):
         out[place] = value
         if 'outline' in result:
             out['sections'] = result['outline']
-    elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion', 'withdraw-assertion'):
+    elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion'):
         out = fields(result, 'mathematical_id relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')

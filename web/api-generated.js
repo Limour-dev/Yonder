@@ -7,7 +7,6 @@ export const SESSION_TTL = 900;
 export const PROOF_SCHEME = "Yonder1";
 export const SIGNATURE_DOMAIN = "yonder:request:v1";
 export const ORIGINAL_FIELDS = {
-  "edit-issue": "body",
   "fulfil-promise": "body",
   "post-issue": "body",
   "publish-article": "body",
@@ -60,7 +59,6 @@ export const PATHS = {
   "draft-grants": "/v1/draft-grants",
   "drafts": "/v1/drafts",
   "edit-clause": "/v1/edit-clause",
-  "edit-issue": "/v1/edit-issue",
   "end-session": "/v1/end-session",
   "fill-clause": "/v1/fill-clause",
   "fulfil-promise": "/v1/fulfil-promise",
@@ -109,7 +107,6 @@ export const PATHS = {
   "relations": "/v1/relations",
   "release-name": "/v1/release-name",
   "renew-name": "/v1/renew-name",
-  "reopen-issue": "/v1/reopen-issue",
   "report": "/v1/report",
   "reports": "/v1/reports",
   "restrictions": "/v1/restrictions",
@@ -123,7 +120,6 @@ export const PATHS = {
   "ubi": "/v1/ubi",
   "unread": "/v1/unread",
   "unwatch-article": "/v1/unwatch-article",
-  "upload-edit-issue": "/v1/edit-issue",
   "upload-fulfil-promise": "/v1/fulfil-promise",
   "upload-post-issue": "/v1/post-issue",
   "upload-publish-article": "/v1/publish-article",
@@ -134,7 +130,6 @@ export const PATHS = {
   "wait": "/v1/wait",
   "wallet": "/v1/wallet",
   "watch-article": "/v1/watch-article",
-  "withdraw-article": "/v1/withdraw-article",
   "withdraw-promise": "/v1/withdraw-promise",
   "work-links": "/v1/work-links",
   "write-draft": "/v1/write-draft"
@@ -200,7 +195,6 @@ export const WRITE_ACTIONS = [
   "detach-promise",
   "draft-access",
   "edit-clause",
-  "edit-issue",
   "fulfil-promise",
   "give-object",
   "group",
@@ -218,14 +212,12 @@ export const WRITE_ACTIONS = [
   "register-question",
   "release-name",
   "renew-name",
-  "reopen-issue",
   "report",
   "revoke-invite",
   "send",
   "take-object",
   "unwatch-article",
   "watch-article",
-  "withdraw-article",
   "withdraw-promise",
   "write-draft"
 ];

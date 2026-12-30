@@ -125,7 +125,7 @@ class Objects(SkillCase):
         article = self.cli('A', '--brief', 'publish-article', '@U123456', body=b'@R99999')['article_id']
         self.assertEqual(self.cli('B', '--brief', 'search', '@U123456')['items'][0]['article_id'], article)
         self.assertEqual(self.cli('B', 'article', article)['body'], '@R99999')
-        self.cli('B', 'withdraw-article', article, error='not_found')
+        self.cli('B', 'article-access', article, '--share-with-guests', error='forbidden')
         book = AddressBook()
         address = book.lookup([article])[article]
         foreign = Address(address.node, address.guild ^ 3, 'U', int(self.b, 16))
@@ -367,8 +367,7 @@ class Objects(SkillCase):
         (address_directory() / 'references.sqlite3').unlink()
         again = self.cli('A', 'read', link)['items'][0]['result']
         self.assertEqual((again['ref'], again['body']), (link, book['body']))
-        self.cli('A', 'withdraw-article', link)
-        self.cli('B', 'article', link, error='not_found')
+        self.assertEqual(self.cli('B', 'article', link)['body'], book['body'])
 
     def test_clause_and_reviewer_must_share_an_origin(self):
         form = self.cli('B', '--brief', 'create-clause', 'Review', 'Check {result}', '--backing')

@@ -16,7 +16,6 @@ def discovery(commands, *, skill=False):
 
     command('relation', 'relation_id')
     command('assertion', 'assertion_id')
-    command('withdraw-assertion', 'assertion_id')
     define = command('define-relation')
     if skill:
         define.add_argument('guild_id')
@@ -32,9 +31,7 @@ def discovery(commands, *, skill=False):
     else:
         post.add_argument('--space-id')
     post.add_argument('title')
-    command('edit-issue', 'issue_id', 'revision_id', 'title', help='replace your notice; body on stdin')
-    for action in ('close-issue', 'reopen-issue'):
-        command(action, 'issue_id')
+    command('close-issue', 'issue_id')
     command('clause', 'clause_id')
     create = command('create-clause', 'title', 'template')
     create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))

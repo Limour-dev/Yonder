@@ -58,9 +58,7 @@ class Web(SerialClientCase):
         self.assertNotIn(book.encode(), self.guest('catalogue')[2])
         self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'again')
         self.assertEqual(self.guest('article', article_id=book)[0], 200)
-        self.cli('A', 'withdraw-article', book, '--retry', 'gone')
-        self.assertEqual(request(self.port, member, 'download-article', download, '')[0], 404)
-        self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
+        self.assertEqual(self.http('/v1/withdraw-article', method='POST')[0], 404)
 
     def test_guest_request_boundary(self):
         for path in ('/', '/library', '/app.js'):

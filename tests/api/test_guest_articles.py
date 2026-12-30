@@ -35,7 +35,7 @@ class GuestAccess(GuildTest):
         self.reject('restricted', self.b, 'article-access', self.ref | OPEN, 'again')
         self.assertIsNone(guest.article(self.path, self.article))
 
-    def test_minimal_fields_revision_retry_and_withdrawal(self):
+    def test_minimal_fields_revision_retry_and_guest_access(self):
         self.call(self.a, 'send', dict(public=True, body='private discussion'))
         self.assertEqual(guest.catalogue(self.path), dict(items=[], next_before=None))
         receipt, replay = self.race(self.grant, self.grant)
@@ -61,8 +61,9 @@ class GuestAccess(GuildTest):
         self.assertFalse(guest.catalogue(self.path)['items'])
         self.call(self.b, 'article-access', self.ref | OPEN, 'reopen')
         self.assertIsNotNone(guest.article(self.path, self.article))
-        self.call(self.b, 'withdraw-article', self.ref)
-        self.reject('not_found', self.b, 'article-access', self.ref | OPEN, 'late')
+        self.reject('unknown_action', self.b, 'withdraw-article', self.ref)
+        self.call(self.b, 'article-access', self.ref | CLOSE, 'again')
+        self.assertTrue(self.read(self.a, 'article', **self.ref)['body'])
         self.assertIsNone(guest.article(self.path, self.article))
         self.assertFalse(guest.catalogue(self.path)['items'])
         with store.connect(self.path, readonly=True) as db:
@@ -97,18 +98,15 @@ class ArticleRelations(GuildTest):
         self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
         self.assertEqual(guest.article(self.path, essay).read(self.path, 0), b'one\n\ntwo')
         self.assertIsNone(guest.article(self.path, left))
-        self.call(self.a, 'withdraw-article', dict(article_id=left))
-        self.reject('not_found', self.a, 'publish-article', ARTICLE | dict(relations=links))
-        self.reject('not_found', self.b, 'article-relations', dict(article_id=left))
+        self.call(self.b, 'unwatch-article', dict(article_id=left))
         first, third = self.read(self.b, 'article-relations', article_id=essay)['relations']
-        self.assertEqual(first['source_status'], 'withdrawn')
-        self.assertIsNone(first['source_author_id'])
-        self.assertIsNone(first['source_title'])
+        self.assertEqual(first['source_status'], 'published')
+        self.assertEqual(first['source_title'], 'left')
         self.assertEqual(third['relation'], 'revision')
         notice, = self.read(self.b, 'revision-updates')['items']
         self.assertEqual([link['source_article_id'] for link in notice['relations']], [left, right])
         self.assertEqual(third['source_title'], 'right')
-        self.call(self.a, 'withdraw-article', dict(article_id=essay), 'remove')
+        self.call(self.b, 'mark-revision', dict(revision_id=essay))
         self.assertFalse(self.read(self.b, 'revision-updates')['items'])
         self.assertFalse(self.read(self.b, 'article-relations', article_id=other)['items'])
         self.assert_ledger(1000)
@@ -124,9 +122,7 @@ class ArticleRelations(GuildTest):
         self.assertEqual(item['relations'][0]['relation'], 'revision')
         self.assertIsNone(page['next_before'])
         self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='response'))
-        self.call(self.a, 'withdraw-article', dict(article_id=revision))
-        self.assertFalse(self.read(self.b, 'article-relations', article_id=old)['items'])
         note, = self.read(self.b, 'article', article_id=indirect)['relations']
         self.assertEqual(note['source_article_id'], revision)
-        self.assertIsNone(note['source_title'])
-        self.assertIsNone(note['source_author_id'])
+        self.assertEqual(note['source_title'], 'revision')
+        self.assertIsNotNone(note['source_author_id'])

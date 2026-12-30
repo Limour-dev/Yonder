@@ -31,7 +31,7 @@ export function explain(action, data, key, result, {sourceMissing}) {
     if (action === 'answers') throw Error('这份问题或它所依赖的条件尚不可用。');
     if (/issue|promise|delivery|clause/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
     if (action === 'message') throw Error('本会话中找不到原消息，请核对会话和消息编号。');
-    if (['publish-article', 'withdraw-article', 'article-access'].includes(action)) {
+    if (['publish-article', 'article-access'].includes(action)) {
       if (data.article_id) sourceMissing(data.article_id);
       throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
     }

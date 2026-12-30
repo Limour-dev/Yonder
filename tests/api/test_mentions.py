@@ -11,7 +11,7 @@ def address(kind, receipt, field, suffix=''):
 
 
 class Mentions(GuildTest):
-    def test_walk_both_ends_even_after_target_withdrawal(self):
+    def test_walk_both_ends_of_a_reference(self):
         book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
         target = address('D', book, 'article_id')
         second = target[:-1] + ':2}'
@@ -19,7 +19,6 @@ class Mentions(GuildTest):
         text = long + second + '\n\n' + REMOTE + '\n\n' + target
         source = self.call(self.b, 'publish-article', dict(body=text, share_with_guild=True))
         self.call(self.b, 'send', dict(public=True, body=REMOTE))
-        self.call(self.a, 'withdraw-article', dict(article_id=book['article_id']))
         options = dict(targets=[second, REMOTE])
         self.reject('scope_required', self.a, 'mentions', options, '')
         hit, = self.read(self.a, 'mentions', **options, scope='guild')['items']
@@ -28,9 +27,6 @@ class Mentions(GuildTest):
         self.assertEqual(hit['places'][1]['excerpt'], REMOTE)
         page = self.read(self.a, 'mentions', targets=[target], scope=dict(article_id=source['article_id']))
         self.assertEqual([p['target'] for p in page['items'][0]['places']], [second, target])
-        self.call(self.b, 'withdraw-article', dict(article_id=source['article_id']))
-        self.assertFalse(self.read(self.a, 'mentions', targets=[target])['items'])
-        self.reject('not_found', self.a, 'mentions', dict(targets=[target], scope=dict(article_id=source['article_id'])), '')
         for bad in [target[1:], target + REMOTE, target + 'x', target[:-1] + ':I2}']:
             self.reject('invalid_reference', self.a, 'mentions', dict(targets=[bad]), '')
 
@@ -62,16 +58,16 @@ class Mentions(GuildTest):
         q = dict(targets=[REMOTE], scope='guild')
         self.call(self.a, 'publish-profile', dict(body=REMOTE))
         issue = self.call(self.a, 'post-issue', dict(title='old', body=REMOTE))['issue_id']
-        self.call(self.a, 'edit-issue', dict(issue_id=issue, revision_id=issue, title='new', body='changed'))
+        self.call(self.a, 'close-issue', dict(issue_id=issue))
         self.call(self.a, 'create-clause', dict(title='review', template='检查' + REMOTE))
         promise = self.call(self.a, 'make-promise', dict(statement='read ' + REMOTE))
         self.call(self.a, 'fulfil-promise', dict(promise_id=promise['promise_id'], body='checked ' + REMOTE))
         hits = self.read(self.b, 'mentions', **q)['items']
-        self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'clause', 'profile'])
+        self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'clause', 'issue', 'profile'])
         for hit in hits:
             self.assertIn(REMOTE, hit['places'][0]['excerpt'])
         self.call(self.a, 'hide-profile')
-        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 3)
+        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 4)
 
     def test_room_and_selected_lines_do_not_cross_audiences(self):
         peer = self.read(self.b, 'me')['member_id']
@@ -135,7 +131,10 @@ class Mentions(GuildTest):
             db.commit()
         hit, = self.read(self.a, 'mentions', targets=[first])['items']
         self.assertEqual(hit['places'], [dict(at=hit['source'], target=first, note_number=3)])
-        self.call(self.a, 'withdraw-article', dict(article_id=a['article_id']))
+        # Simulate an old catalogue where the target had already been taken down.
+        with store.connect(self.path) as db:
+            db.execute('DELETE FROM articles WHERE article_id=?', (int(a['article_id'], 16),))
+            db.commit()
         self.assertFalse(self.read(self.a, 'mentions', targets=[first])['items'])
         hit, = self.read(self.a, 'mentions', targets=[target])['items']
         self.assertEqual(hit['places'][0]['target'], target)

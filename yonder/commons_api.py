@@ -22,10 +22,6 @@ class NewIssue(q.Title, NoticeBody):
     space_id: NotRequired[q.Identifier]
 
 
-class EditIssue(IssueId, q.Title, NoticeBody):
-    revision_id: q.Identifier
-
-
 
 
 class IssueReceipt(r.Receipt):

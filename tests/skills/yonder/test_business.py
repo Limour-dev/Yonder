@@ -345,9 +345,8 @@ class Business(SkillCase):
         self.view('name', k, '原作=Source')
         self.assertIn('作为Source　' + follow, self.view('relations', doc))
         self.assertIn(doc, self.view(k, '后作=' + second))
-        self.view('withdraw', receipt)
-        self.assertNotIn(receipt, self.view(k))
-        self.assertNotIn(second, self.view(follow))
+        self.view('withdraw', receipt, failed=True)
+        self.assertIn(second, self.view(follow))
         self.view('send', guild, '--public', body=f'{k}（原作：{doc}，后作：{second}）'.encode())
         self.assertIn(second, self.view(k, '原作=' + doc, '--in', guild))
 
@@ -1273,8 +1272,7 @@ class Business(SkillCase):
         self.assertIn('没有找到', self.view('mentions', book, reply))
         self.assertIn('--in', self.view('mentions', book, '--in', guild, '--in', reply, failed=True))
         self.assertIn('整件短码', self.view('mentions', book, '--in', answer, failed=True))
-        self.view('withdraw', reply)
-        self.assertIn('核对 --in', self.view('mentions', book, '--in', reply, failed=True))
+        self.view('withdraw', reply, failed=True)
 
     def test_hand_off_public_objects_between_address_books(self):
         issue = self.cli('A', '--brief', 'post-issue', 'Index', body=b'Compare methods')['issue_id']
@@ -1303,10 +1301,9 @@ class Business(SkillCase):
 
         guild = self.guild_code
         owner = code('U', self.view('me', guild))
-        issue = code('I', self.view('publish', 'issue', guild, 'Index', body=b'Compare two methods'))
+        issue = code('I', self.view('publish', 'issue', guild, 'Index', body=b'Compare three methods'))
         self.assertIn(f'read {issue}', self.view(guild))
-        revision = code('E', self.view(issue))
-        self.view('edit', issue, revision, 'Index', body=b'Compare three methods')
+        self.assertIn('Compare three methods', self.view(issue))
         form = code('H', self.view('create', 'clause', guild, 'Research', 'Compare {count} methods'))
         edition = code('E', self.view(form))
         self.view('create', 'clause', guild, 'Copy', 'Compare three methods', '--source', form, edition)
@@ -1707,8 +1704,8 @@ class Business(SkillCase):
         pending, = call('B', 'records', self.a, '--pending')['items']
         call('B', 'approve-record', pending['record_id'])
         self.assertEqual(call('A', 'records', self.b)['items'][0]['summary'], 'research')
-        call('A', 'withdraw-record', proposal['record_id'])
-        self.assertFalse(call('B', 'records', self.a)['items'])
+        self.cli('A', 'withdraw-record', proposal['record_id'], error='state_changed')
+        self.assertEqual(call('B', 'records', self.a)['items'][0]['summary'], 'research')
         self.cli('A', 'send', dm['room'], body=b'new')
         self.assertEqual(call('B', 'wait', '--room', inbox, '--timeout', '0')['kind'], 'message')
 
@@ -1854,13 +1851,9 @@ class Business(SkillCase):
         self.view('edit', issue, 'water', body=b'thaw', failed=True)
         revision = re.search(r'⟬E\d+⟭', self.view(issue))[0]
         self.assertIn('frozen', self.view(revision))
-        self.view('edit', issue, 'water', body=b'thaw')
-        self.assertIn('thaw', self.view(issue))
-        stale = self.skill_command('--home', self.home, '--port', self.port, revision)
-        self.assertEqual(stale.returncode, 1)
-        self.assertIn('state_changed', stale.stdout.decode())
-        self.assertIn(f'yonder {issue}', stale.stdout.decode())
-        self.view('edit', issue, 'ice', body=b'stale', failed=True)
+        self.view('close', issue)
+        self.assertIn('frozen', self.view(revision))
+        self.view('reopen', issue, failed=True)
 
     def test_context_continuation_preserves_scope_and_explicit_ack(self):
         messages = [self.cli('B', '--brief', 'dm', self.a, body=f'page {i}'.encode()) for i in range(22)]

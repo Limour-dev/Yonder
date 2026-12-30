@@ -237,8 +237,7 @@ def decide(db, record, publish):
 
 def acknowledge(db, actor, room, ids):
     room_id, previous = room['room_id'], room['read_seq']
-    # Validate the whole selection before changing either store. Already read
-    # or withdrawn envelopes are harmless; missing and outgoing IDs are not.
+    # Already read envelopes are harmless; missing and outgoing IDs are not.
     selected = json.dumps(ids)
     count, = db.execute('''SELECT count(*) FROM json_each(?) j JOIN messages m ON m.message_id=j.value
                            WHERE m.room_id=? AND m.sender<>?''', (selected, room_id, actor)).fetchone()

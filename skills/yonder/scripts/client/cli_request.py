@@ -13,7 +13,7 @@ class InvalidRequest(ValueError):
 TEXT = {
     'publish-profile', 'publish-article', 'open-poll', 'open-space-poll', 'write-draft',
     'report', 'restrict', 'dismiss-report', 'lift-restriction', 'appeal-restriction',
-    'post-issue', 'edit-issue', 'fulfil-promise',
+    'post-issue', 'fulfil-promise',
 }
 
 

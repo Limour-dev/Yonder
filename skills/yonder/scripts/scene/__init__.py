@@ -176,8 +176,6 @@ def lines(action, r):
         yield f"已定义 {r['relation_id']} · 加 '?' 核对角色，直接打开查找事实。"
     elif action == 'relate':
         yield f"已向公会成员发表声明 {r['assertion_id']}"
-    elif action == 'withdraw-assertion':
-        yield f"已撤下声明 {r['assertion_id']}"
     elif action == 'assertion':
         yield f"{r['assertion_id']} · 声明者 {r['author_id']} · {when(r['written_at'])}"
         yield r['statement']

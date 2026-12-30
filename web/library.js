@@ -213,17 +213,7 @@ async function readArticle(article_id) {
   const follow = socialButton('查看修订', () => backlinks(article_id, later));
   follow.classList.add('backlinks');
   actions.append(mentions('D', article_id), follow, await watch(article_id));
-  if (item.author === member) {
-    actions.append(guestButton(item));
-    actions.append(socialButton('撤下文献', () => {
-      if (!confirm(`撤下文献 ${article_id}？将停止展示和检索，不能收回副本或引用。`)) return;
-      return write('withdraw-article', {article_id}, async receipt => {
-        removeArticle(article_id);
-        await findArticles();
-        return `文献已撤下。撤下收据 ${receipt.event_id}`;
-      });
-    }));
-  }
+  if (item.author === member) actions.append(guestButton(item));
   card.append(actions, passages(item), later);
   for (const link of item.relations) card.append(declaration(link));
   for (const note of item.historical_notes) card.append(historicalNote(note));

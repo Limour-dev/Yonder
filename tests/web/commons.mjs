@@ -30,7 +30,8 @@ test('A resident can discover and close a notice without a contract', async t =>
   await check(`q('detail').textContent.includes('Which approach?')`);
   await check(`!q('detail').querySelector('textarea') && !q('detail').textContent.includes('发表讨论')`);
   await click('#detail pre + button');
-  await check(`q('detail').textContent.includes('重新打开')`);
+  await check(`q('detail').textContent.includes('已关闭') && q('detail').textContent.includes('Which approach?') &&
+    !/重新打开|编辑事项|关闭事项/.test(q('detail').textContent)`);
   await click('#board');
   await check(`q('items').textContent.includes('还没有开放的事项')`);
   await click('#closed');

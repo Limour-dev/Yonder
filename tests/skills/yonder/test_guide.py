@@ -227,7 +227,7 @@ class Guide(unittest.TestCase):
                 self.guide.parse_args(command.split())
 
     def test_reference_examples_follow_the_action_and_role(self):
-        for action, example in [('edit', 'edit ⟬I4⟭ [⟬E7⟭]'), ('fill', 'fill ⟬H2⟭ [⟬E8⟭]'),
+        for action, example in [('edit', 'edit ⟬H2⟭ [⟬E8⟭]'), ('fill', 'fill ⟬H2⟭ [⟬E8⟭]'),
                                 ('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬R2⟭'),
                                 ('sign', '--clause ⟬H2⟭ ⟬E8⟭'),
                                 ('back', 'back ⟬V6⟭ ⟬U1⟭'), ('back', '--reviewer ⟬U2⟭'),

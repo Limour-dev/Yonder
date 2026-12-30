@@ -491,9 +491,8 @@ test('A reader can follow a correction without unrelated works', async t => {
   await check(`q('reader').querySelector('.later a').textContent === '勘误' && !q('reader').textContent.includes('异读')`);
   await click('#reader .later a');
   await check(`q('reader').textContent.includes('${revision}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
-  cli(['withdraw-article', log], '', 'A');
   await click('#reader .source a');
-  await check(`!q('reader').textContent.includes('签名')`);
+  await check(`q('reader').textContent.includes('${log}') && !q('reader').textContent.includes('撤下文献')`);
 });
 
 
@@ -522,8 +521,4 @@ test('An untitled work keeps its reference to the original paragraph across revi
   await click('#reader .objectRef');
   await check(`document.querySelector('.objectReader pre').textContent === '乙栏：[澄]'`);
   await click('.objectReader button');
-  cli(['withdraw-article', old], '', 'A');
-  await click('#reader .objectRef');
-  await check(`!document.querySelector('.objectReader') && q('reader').textContent.includes('第 2 段') &&
-    !q('reader').textContent.includes('新版留白') && q('message').textContent.includes('不可用')`);
 });

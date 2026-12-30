@@ -42,10 +42,9 @@ class Questions(GuildTest):
         self.assertFalse(self.read(self.b, 'search', method_inputs=['D', 'U'])['items'])
         self.assertEqual(self.read(self.b, 'search', method_inputs=['*'], keyword='bound')['items'][0]['method_roles'],
                          [filled + ':所引文献}'])
-        self.call(self.a, 'withdraw-article', dict(article_id=second['article_id']))
         text = search('search', method_inputs=['D', 'D'])
         answers = self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)), role='文献')
-        self.assertEqual([r['source'] for r in answers['items']], [source])
+        self.assertEqual([r['source'] for r in answers['items']], [address('D', second, 'article_id'), source])
 
     def test_enclosed_question_is_not_a_public_definition(self):
         self.call(self.c, 'join', self.invitation())
@@ -262,8 +261,6 @@ class Questions(GuildTest):
         self.assertEqual(len(self.read(self.c, 'answers', **args(public))['items']), 1)
         paths = self.read(self.c, 'answers', evidence=True, **args(public))['items']
         self.assertEqual({p['source'] for p in paths}, {address('A', e, 'assertion_id') for e in events})
-        self.call(self.a, 'withdraw-assertion', dict(assertion_id=events[0]['assertion_id']))
-        self.assertEqual(len(self.read(self.c, 'answers', evidence=True, **args(public))['items']), 1)
 
     def test_filling_and_reasking_page_answers_not_duplicate_declarations(self):
         info = self.call(self.a, 'define-relation', dict(title='读数', roles=[dict(name='值', kind='number')]))
@@ -306,8 +303,6 @@ class Questions(GuildTest):
         self.assertEqual(self.read(self.a, 'article', article_id=note['article_id'])['body'], body)
         self.assertFalse(self.read(self.a, 'mentions', targets=[books])['items'])
         self.assertNotIn(address('D', note, 'article_id'), [r['source'] for r in self.read(self.a, 'mentions', targets=[a])['items']])
-        self.call(self.a, 'withdraw-article', dict(article_id=first['article_id']))
-        self.assertEqual(len(self.read(self.a, 'find', **query)['items']), 1)
         self.reject('invalid_reference', self.b, 'send', dict(public=True, body=authors.replace('作者', '读者')))
 
     def test_one_witness_per_target_even_across_excerpt_pages(self):

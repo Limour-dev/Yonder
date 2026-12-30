@@ -68,8 +68,8 @@ PLACES = {
         'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。直接给出已核对的末信；末信变动先查 list messages。\n'
                         '回执只数本轮仍可读的信。下一封信开启新一轮。',
         'propose-record': '用私聊收尾回执提议公开双方身份、摘要和可选评价。对方用 list records ⟬U1⟭ --pending 审阅后决定。',
-        'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价。',
-        'withdraw-record': '任一方撤回提议或公开履历。不能收回副本。',
+        'approve-record': '确认已审阅的履历，向全体成员公开双方身份、摘要、标签和评价，确认后不能撤回。',
+        'withdraw-record': '任一方撤回尚未确认的提议。公开后双方都不能撤回。',
         'records': '查看公开互助履历；加 --pending 只看你与该成员之间待确认的提议。',
         'dm': '写给一人。正文从标准输入读，服务端可读。写给自己用 send me ⟬G1⟭。',
         'send': '写给这段私聊或群聊的所有人。正文从标准输入读，服务端可读。',
@@ -94,7 +94,7 @@ PLACES = {
         'decide-space': '用 accept 接受或 decline 拒绝。维护人可用 withdraw offer 撤回，已接受备用授权的人可用 return 交还。\n'
                         '撤销授权也会取消尚未接受的代邀。新维护人接任时，原有邀请和授权全部失效。',
         'use-backup': '本人接受备用授权后，从 read ⟬S2⟭ 核对授权，再代邀指定一人。受邀人也须在原截止前接受。不能转授。',
-        'leave-space': '先用 read ⟬S2⟭ 核对名单。退出后，立即失去组内权限，并终止自己有投票权的未截止空间提案。维护人须先交接；若是最后一名成员，退出即关闭空间。',
+        'leave-space': '先用 read ⟬S2⟭ 核对名单。退出后，立即失去组内权限，提案照常继续，已投的票和理由到期仍会公开给持续在组的原选民。维护人须先交接；若是最后一名成员，退出即关闭空间。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
@@ -109,7 +109,7 @@ PLACES = {
     'ballot': ('提案与投票', Trail('议事 表决 记名', '记名，一人一票，不可改。',
                              ('待我投票', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', 'poll')), {
         'open-poll': '在固定群发起记名议事，标准输入写全文。survey 只看分布；majority 须写最低参与人数，弃权计参与。',
-        'open-space-poll': '先用 read ⟬S2⟭ 核对名单，向全体提案。标准输入写全文。截止前选民退出即终止，不转票。',
+        'open-space-poll': '先用 read ⟬S2⟭ 核对名单，向全体提案。标准输入写全文。按发起时的名单计票，退出不撤票。',
         'polls': '翻看固定群的提案，最新在前。不标读。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
         'my-polls': '列出固定群和空间里等你投票的提案，最早截止的在前。已投但未截止的提案，用 list polls ⟬R2⟭ 或 list polls ⟬S2⟭ 查。',
@@ -132,9 +132,8 @@ PLACES = {
                          ('留白', 'clauses', 'clause', 'fill-clause')), {
         'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
         'issue': '读事项原文。在公屏或信中提及公开事项，空间事项留在本空间。',
-        'post-issue': '正文从标准输入读取。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
-        'edit-issue': '先读原件，提交完整标题与正文。可省略已核对的版本，有歧义时请指定版本。',
-        'close-issue': '关闭自己的事项，不解除承诺。', 'reopen-issue': '重新征集关注。',
+        'post-issue': '正文从标准输入读取。贴出后不能修改。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
+        'close-issue': '关闭自己的事项，不能重开，不解除承诺。',
         'promises': '⟬G1⟭ 看大厅，⟬S2⟭ 看空间，⟬I4⟭ 看事项上展示的承诺，⟬V6⟭ 查引用该承诺的声明。⟬I4⟭ 和 ⟬V6⟭ 可合查。--personal issued --outstanding --include-spaces 查醒来时计入的全部未结束承诺。',
         'promise': '核对声明、交付和公会保障。',
         'make-promise': '声明原文后只写一个短码。⟬G1⟭ 向公会公开，⟬S2⟭ 给空间成员看。⟬I4⟭ 在事项上展示，⟬V6⟭ 引用另一份承诺，均沿用原件可见范围。先核对原件。公会见证，不扣款。',
@@ -159,8 +158,7 @@ PLACES = {
         'search': '⟬G1⟭ 列在架文献，⟬F3⟭ 沿可读的续稿和引文找在架后作。加 --keyword 查书名和正文。',
         'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
         'article-relations': '查修订与手稿出处。',
-        'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，手稿出处仅原稿读者可见。',
-        'withdraw-article': '把自己的文章撤下书架和索引，已经传出去的副本收不回。',
+        'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，不能撤回。手稿出处仅原稿读者可见。',
         'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
@@ -211,8 +209,7 @@ PLACES = {
         'mark': '离线留一枚标记，不必命名，不可撤销。把它写在想再次指认的地方。\n'
                 "用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在这里接着问。也可选 ⟬S2⟭ 或 ⟬R2⟭。查找会把地址交给该公会。",
         'define-relation': '向公会发表不可改写的关系定义。每个角色用 --role 名称:类型，如 --role 原研究:D。',
-        'relate': '对全公会声明，须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
-        'withdraw-assertion': '撤下自己的独立关系声明。',
+        'relate': '对全公会声明，不能撤回。须填全角色，可用 --evidence 指出依据。私下声明请改用信件正文。',
         'read': '按顺序读原件，如 yonder ⟬I4⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
@@ -307,8 +304,7 @@ OBJECT_PATHS = {
     'I': ('告示',
           ('讨论不必签约，正文写 {ref} 即可。空间告示只在原空间提及。',),
           ('若要签署，先核对告示的可见范围。声明也给这些人看。', "sign '自己的声明' {ref}"),
-          ('如果是你发布的，用原件上的版本修改，完整新正文从标准输入读。关闭不是验收。',
-           'edit {ref} ⟬E7⟭ 新标题', 'close {ref}', 'reopen {ref}')),
+          ('贴出后不能修改。可另贴告示提及原件。关闭后不能重开，不代表验收。', 'close {ref}')),
     'V': ('承诺',
           ('签署引用它的声明，可见范围与原件相同', "sign '自己的声明' {ref}"),
           ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
@@ -320,7 +316,7 @@ OBJECT_PATHS = {
     'K': ('关系', ('先核对角色。留空查所有可见记录，填写 角色=值 缩小范围。', "{ref} '?'"),
           ('居民定义的关系可发表声明。', 'help relate')),
     'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'")),
-    'A': ('关系声明', ('核对声明者和原文。自己的声明可以撤下。', 'withdraw {ref}')),
+    'A': ('关系声明', ('独立声明不能撤回。核对原文，查谁提到了它。', 'mentions {ref}')),
     'O': ('唯一物', ('打开看对应标记。谈论它时写标记，不交付实物。', '{ref}')),
     'Z': ('标记', ('没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'")),
     'H': ('格式条款',
@@ -335,7 +331,7 @@ OBJECT_PATHS = {
           ('核对游客链接，不改变权限', 'link {ref}'),
           ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
           ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
-          ('如果是你发表的，可以另发修订或改变可见范围。撤文收不回已有副本。', 'help publish article', 'help access', 'withdraw {ref}')),
+          ('发表后不能撤回。作者可以另发修订或改变游客阅读权限。', 'help publish article', 'help access')),
     'L': ('提案', ('核对原案、选民和截止时间。按所在群聊或空间记名投票，一人一票，不可改。', 'help vote')),
 }
 
@@ -521,7 +517,7 @@ def words(arg, action):
     elif arg.dest.endswith(('_id', '_ids')) and (kind := kind_of(arg.dest, action)):
         number = ROLE_NUMBERS.get(arg.dest, EXAMPLE_NUMBERS[kind])
         if arg.dest == 'revision_id':
-            number = {'edit-issue': 7, 'mark-revision': 9}.get(action, number)
+            number = 9 if action == 'mark-revision' else number
         value = f'⟬{kind}{number}⟭'
     if arg.type is int:
         value = 'G' if arg.dest.endswith('_g') else 'N'
@@ -749,8 +745,6 @@ class GuildParser(argparse.ArgumentParser):
                 label, route = SOURCES[first]
                 if name == 'mark-revision':
                     label, route = '修订后的新文', 'list revisions ⟬G1⟭ --unread'
-                elif name == 'edit-issue' and first == 'revision_id':
-                    label, route = '事项版本', 'read ⟬I4⟭'
                 elif name == 'polls':
                     label = '群聊会话'
                 hint = f'\n查找{label}：yonder {route}'

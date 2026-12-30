@@ -18,7 +18,7 @@ WARNING = 'address book unavailable; using full IDs'
 
 def kind_of(key, action=None):
     """Expected kind for a command argument, before its destination is known."""
-    if key == 'revision_id' and action in ('edit-issue', 'edit-clause', 'delete-clause', 'fill-clause', 'clause'):
+    if key == 'revision_id' and action in ('edit-clause', 'delete-clause', 'fill-clause', 'clause'):
         return 'E'
     return TYPE.get(key)
 

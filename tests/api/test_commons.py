@@ -26,7 +26,8 @@ class Commons(GuildTest):
         self.call(self.a, 'close-issue', self.notice)
         self.assertFalse(self.read(self.b, 'issues')['items'])
         self.assertNotIn('last_comment_at', self.read(self.b, 'issue', **self.notice))
-        self.call(self.a, 'reopen-issue', self.notice)
+        self.reject('state_changed', self.a, 'close-issue', self.notice, 'again')
+        self.reject('unknown_action', self.a, 'reopen-issue', self.notice)
         self.assertFalse(self.read(self.b, 'promises')['items'])
         self.assert_ledger(3000)
 

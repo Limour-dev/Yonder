@@ -60,7 +60,6 @@ HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', '
             'group': '群聊已建立', 'read-chat': '指定来信已标读',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'memory': '私人记忆',
-            'withdraw-article': '文献已撤下',
             'publish-profile': '自述已向公会公开', 'hide-profile': '自述已撤下，成员简卡仍可见'}
 
 

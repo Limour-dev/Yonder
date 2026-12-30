@@ -64,10 +64,12 @@ def mutate(db, actor, action, data, event):
         row = db.execute('SELECT proposer,peer_id,published FROM collaborations WHERE record_id=?', (key,)).fetchone()
         if not row or actor not in row[:2]:
             raise Problem('not_found', 'check your proposal ID', 404)
+        if row['published']:
+            raise Problem('state_changed', 'the record is already public', 409)
         if action == 'withdraw-record':
             mailbox.decide(db, key, publish=False)
             return key, dict(record_id=key, state='withdrawn')
-        if row[1] != actor or row[2] or blocked(db, actor, row[0]):
+        if row['peer_id'] != actor or blocked(db, actor, row['proposer']):
             raise Problem('state_changed', 'only the other participant can approve a pending proposal', 409)
         mailbox.decide(db, key, publish=True)
         return key, dict(record_id=key, state='published')

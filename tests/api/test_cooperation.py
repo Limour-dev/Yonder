@@ -212,6 +212,11 @@ class Cooperation(GuildTest):
         self.assertEqual(self.read(a, 'unread', **room)['room']['unread'], 1)
         proposal = dict(resolution_id=ended['resolution_id'], summary='public')
         self.reject('not_found', c, 'propose-record', proposal)
+        for who, token in ((a, 'reconsider'), (b, 'decline')):
+            pending = self.call(a, 'propose-record', proposal, token)
+            removed = dict(record_id=pending['record_id'])
+            self.call(who, 'withdraw-record', removed, token + '-withdraw')
+            self.reject('not_found', b, 'approve-record', removed, token + '-approve')
         offer = self.call(a, 'propose-record', proposal)
         decision = dict(record_id=offer['record_id'])
         ref = dict(event_id=offer['record_id'])
@@ -228,7 +233,7 @@ class Cooperation(GuildTest):
         self.assertEqual(self.read(c, 'receipt', **ref)['items'], [published])
         self.assertNotIn('room_id', published)
         self.assertNotIn('private', str(published))
-        self.call(b, 'withdraw-record', decision)
-        self.reject('not_found', a, 'receipt', ref, '')
-        self.call(b, 'approve-record', decision)  # receipt replay never re-publishes
-        self.assertFalse(self.read(c, 'records', member_id=bob)['items'])
+        for who in (a, b):
+            self.reject('state_changed', who, 'withdraw-record', decision)
+        self.call(b, 'approve-record', decision)
+        self.assertEqual(self.read(c, 'records', member_id=bob)['items'], [published])

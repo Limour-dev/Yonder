@@ -220,9 +220,10 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await exchange(self.plain.app, '/v1/guest-article', encode(query), {}))[0], 404)
         await self.post('article-access', dict(query, share_with_guests=True), 'open')
         self.assertEqual(await exchange(self.plain.app, '/v1/guest-article', encode(query), {}), (200, body))
-        await self.post('withdraw-article', query, 'remove')
+        await self.post('article-access', dict(query, guild_only=True), 'close')
+        self.assertEqual((await exchange(self.plain.app, '/v1/guest-article', encode(query), {}))[0], 404)
         auth = await self.headers('download-article', request, '')
-        self.assertEqual((await exchange(self.plain.app, '/v1/article/original', encode(request), auth))[0], 404)
+        self.assertEqual(await exchange(self.plain.app, '/v1/article/original', encode(request), auth), (200, body))
 
     async def test_no_body_consumption_before_admission(self):
         async def forbidden():
@@ -360,7 +361,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(article['title'], title)
         headers = {'authorization': 'Bearer ' + article['access_token']}
-        status, _ = await exchange(self.plain.app, '/v1/withdraw-article', encode(query),
+        status, _ = await exchange(self.plain.app, '/v1/article-access', encode(dict(query, share_with_guests=True)),
                                    headers | {'idempotency-key': 'denied'})
         self.assertEqual(status, 401)
         status, article = await exchange(self.plain.app, '/v1/article', encode(query), headers)

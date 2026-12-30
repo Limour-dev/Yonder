@@ -27,7 +27,7 @@ class Receipts(GuildTest):
         self.assertEqual(self.read(self.b, 'receipt', **offer)['items'], self.read(self.b, 'space-offers')['items'])
         posted = self.call(self.a, 'post-issue', dict(scope, title='First', body='private'))
         issue = dict(issue_id=posted['issue_id'])
-        changed = self.call(self.a, 'edit-issue', dict(issue, revision_id=posted['event_id'], title='Next', body='new'))
+        self.reject('unknown_action', self.a, 'edit-issue', dict(issue, revision_id=posted['event_id'], title='Next', body='new'))
         signed = self.call(self.a, 'make-promise', dict(issue, statement='Review'))
         body = '燕子' * 15000
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed['promise_id'], body=body))
@@ -36,11 +36,10 @@ class Receipts(GuildTest):
         self.reject('not_found', self.b, 'receipt', first, '')
         self.call(self.b, 'decide-space', dict(offer_id=offer['entry_id'], response='accept'))
         self.reject('not_found', self.b, 'receipt', offer, '')
-        self.reject('state_changed', self.b, 'receipt', first, '')
+        self.assertEqual(self.read(self.b, 'receipt', **first)['body'], 'private')
         letter = self.call(self.a, 'send-space', dict(scope, version=2, body='inside'))
         message = dict(event_id=letter['event_id'])
         self.assertEqual(self.read(self.b, 'receipt', **message)['body'], 'inside')
-        self.assertEqual(self.read(self.b, 'receipt', event_id=changed['event_id'])['body'], 'new')
         item = self.read(self.b, 'receipt', **delivery)
         self.assertEqual(item['promise_id'], signed['promise_id'])
         source = item['delivery']['source']

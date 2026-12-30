@@ -9,7 +9,7 @@ import {ask} from './questions.js';
 import {nearby} from './presence.js';
 import {revisionInbox} from './revisions.js';
 
-import {clauseCard, compose, editIssue, offer, outcome, recordPromise, review} from './declarations.js';
+import {clauseCard, compose, offer, outcome, recordPromise, review} from './declarations.js';
 
 const relations = {
   promises: {personal: 'issued'}, outstanding: {personal: 'issued', include_spaces: true, outstanding: true},
@@ -146,9 +146,9 @@ async function showIssue(issue_id, space_id) {
     text('small', `${issue.author} · ${issue.closed_at ? '已关闭' : '开放'} · ${issue_id}`), text('pre', issue.body));
   if (space_id) box.append(text('strong', `空间 ${space_id} · 当前及以后加入的成员可见`));
   const reload = () => showIssue(issue_id, space_id);
-  if (issue.author === member) box.append(socialButton(issue.closed_at ? '重新打开' : '关闭事项', () =>
-    write(issue.closed_at ? 'reopen-issue' : 'close-issue', query, reload)));
-  if (issue.author === member) box.append(socialButton('编辑事项', () => editIssue(issue, reload)));
+  if (issue.author === member && !issue.closed_at) box.append(socialButton('关闭事项', () => {
+    if (confirm('关闭后不能重开。原文和承诺仍保留。')) return write('close-issue', query, reload);
+  }));
   const trails = text('div', '', 'trails');
   trails.append(doorway('探索事项', 'I', issue_id), nearby(box, {issue_id}, issue.title));
   box.append(trails);

@@ -102,16 +102,15 @@ class Marks:
                 previous, = row
         return Bookmark(path, query, previous, seen)
 
-    def edition(self, kind, target):
-        return index(self.scope, kind, [self.turn, target])
+    def clause_edition(self, target):
+        return index(self.scope, 'clause', [self.turn, target])
 
     def condition(self, action, data):
         if 'version' in data and data['version'] is None:
             source, target = ('backup', data['offer_id']) if action == 'use-backup' else ('space', data['space_id'])
             return Observation(index(self.scope, source, target), 'version')
-        if action in ('edit-issue', 'edit-clause', 'fill-clause', 'delete-clause') and 'revision_id' not in data:
-            kind = action.split('-')[1]
-            return Observation(self.edition(kind, data[kind + '_id']), 'revision_id')
+        if action in ('edit-clause', 'fill-clause', 'delete-clause') and 'revision_id' not in data:
+            return Observation(self.clause_edition(data['clause_id']), 'revision_id')
 
     def revise(self, action, data):
         """A preview has no pending decision. Use the reader's current edition."""
@@ -121,8 +120,8 @@ class Marks:
 
     def observe(self, action, result, seen):
         """Only a delivered original can supply an edit guard."""
-        if action in ('issue', 'clause') and valid_id(result.get('revision_id')):
-            key = self.edition(action, result[action + '_id'])
+        if action == 'clause' and valid_id(result.get('revision_id')):
+            key = self.clause_edition(result['clause_id'])
             rows = [(key, int(result['revision_id'], 16))]
             seen.append(partial(self.save, rows, ambiguous=not self.turn))
         elif action == 'space':

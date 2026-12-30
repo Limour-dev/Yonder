@@ -32,7 +32,7 @@ def conversations(commands, *, skill=False):
     create.add_argument('title', nargs='?', default=argparse.SUPPRESS, help='optional plaintext title visible to invitees')
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
     nominate = commands.add_parser('offer-space', help='invite a nonmember, nominate a successor or authorize one timed invitation')
-    leave = commands.add_parser('leave-space', help='release work, leave and cancel open space polls where you are a voter; last departure closes the space')
+    leave = commands.add_parser('leave-space', help='end membership without cancelling polls or votes; last departure closes the space')
     if not skill:
         space_message = commands.add_parser('space-message', help='require a message to belong to this space')
         space_message.add_argument('space_id')
@@ -100,8 +100,8 @@ def conversations(commands, *, skill=False):
     proposal.add_argument('--summary', required=True)
     proposal.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS)
     proposal.add_argument('--review', default=argparse.SUPPRESS)
-    for op in ('approve-record', 'withdraw-record'):
-        commands.add_parser(op, help='publish reviewed summary to guild / remove it').add_argument('record_id')
+    commands.add_parser('approve-record', help='publish the reviewed summary to the guild without recall').add_argument('record_id')
+    commands.add_parser('withdraw-record', help='cancel a pending proposal before approval').add_argument('record_id')
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
@@ -182,7 +182,7 @@ def publishing(commands, *, skill=False):
     publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
     publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
                          help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
-    commands.add_parser('hide-profile', help='withdraw my bio and stop sharing my record')
+    commands.add_parser('hide-profile', help='hide my bio without changing public records')
     retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')
     retention.add_argument('dm_retention', choices=('persistent', 'temporary'))
     profile = commands.add_parser('profile', help='read a member card and any published bio')
@@ -202,8 +202,6 @@ def publishing(commands, *, skill=False):
         commands.add_parser(op, help='manage direct revision notices').add_argument('article_id')
     article.add_argument('--paragraph', type=int, default=argparse.SUPPRESS)
     share.set_defaults(share_with_guild=True)
-    withdraw = commands.add_parser('withdraw-article', help='remove my article from reading and search, not copies')
-    withdraw.add_argument('article_id')
     access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',
                                  description='Check the entire article first. Anyone can save and redistribute public '
                                              'copies; closing access cannot recall them. Recheck with article after retry.')

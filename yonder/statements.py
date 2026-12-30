@@ -57,7 +57,7 @@ PUBLISHED, MENTIONED, REVISED = 1, 2, 3
 FOUNDING = {
     PUBLISHED: Builtin('发表', {'作者': 'U', '文献': 'D'}, ('publish-article',)),
     MENTIONED: Builtin('提及', {'出处': '*', '目标': '*'}, (
-        'publish-article', 'publish-profile', 'post-issue', 'edit-issue', 'create-clause', 'edit-clause',
+        'publish-article', 'publish-profile', 'post-issue', 'create-clause', 'edit-clause',
         'send', 'send-space', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
         'open-poll', 'open-space-poll', 'poll-vote')),
     REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),

@@ -42,10 +42,7 @@ class Manuscripts(GuildTest):
         self.call(self.a, 'draft-access', dict(draft_id=base, space_only=True))
         self.assertFalse(self.read(self.b, 'work-links', before=page['next_before'], **options)['items'])
         self.assertIsNone(self.read(self.b, 'work-links', **options)['next_before'])
-        self.call(self.a, 'withdraw-article', dict(article_id=old))
-        empty = self.read(self.b, 'work-links', **options)
-        self.assertFalse(empty['items'])
-        self.assertNotIn(new, str(empty))
+        self.assertIn(new, str(self.read(self.b, 'work-links', **options)))
 
     def test_find_a_line_only_in_readable_versions(self):
         hidden = self.write(self.a, self.first, '灯油 private')
@@ -159,9 +156,8 @@ class Manuscripts(GuildTest):
         self.assertNotIn(first, str(self.read(self.b, 'article', **ref)))
         self.reject('not_found', self.b, 'search', dict(target))
         self.assertTrue(self.read(self.a, 'draft', **target)['has_articles'])
-        self.call(self.b, 'withdraw-article', ref)
-        self.assertFalse(self.read(self.a, 'draft', **target)['has_articles'])
-        self.assertEqual(self.read(self.a, 'search', **target)['items'], [])
+        self.call(self.b, 'article-access', dict(ref, guild_only=True), 'private')
+        self.assertEqual(self.read(self.a, 'search', **target)['items'][0]['article_id'], ref['article_id'])
         self.assertIsNone(guest_library.article(self.path, ref['article_id']))
         self.assert_ledger(1000)
 

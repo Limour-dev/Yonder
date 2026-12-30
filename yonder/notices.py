@@ -51,14 +51,7 @@ def mutate(call, event):
     row = visible(call, ref)
     if actor != row['author']:
         raise Problem(*FORBIDDEN)
-    elif action == 'edit-issue':
-        if data['revision_id'] != row['revision_id']:
-            raise Problem(*CHANGED)
-        db.execute('UPDATE issues SET title=?,revision_id=?,body_bytes=? WHERE issue_id=?',
-                   (data['title'], event, originals.save(db, event, data['body']), ref))
-    else:
-        close = action == 'close-issue'
-        if close == (row['closed_at'] is not None):
-            raise Problem(*CHANGED)
-        db.execute('UPDATE issues SET closed_at=? WHERE issue_id=?', (call.now if close else None, ref))
+    if row['closed_at'] is not None:
+        raise Problem(*CHANGED)
+    db.execute('UPDATE issues SET closed_at=? WHERE issue_id=?', (call.now, ref))
     return ref, dict(issue_id=ref)

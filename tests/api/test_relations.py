@@ -1,6 +1,7 @@
 """A definition opens all of its roles, but never grants access to a statement."""
 from unittest.mock import patch
 
+from yonder import store
 from .guild import GuildTest
 from .test_mentions import address
 
@@ -34,8 +35,8 @@ class Relations(GuildTest):
         claim = key | dict(bindings=pairs(所指=mark, 名字="'雾'"))
         receipt = self.call(self.a, 'relate', claim)
         self.assertFalse(self.read(self.b, 'find', **key, bindings=pairs(所指=other))['items'])
-        self.call(self.a, 'withdraw-assertion', dict(assertion_id=receipt['assertion_id']))
-        self.assertFalse(self.read(self.b, 'mentions', targets=[mark])['items'])
+        self.reject('unknown_action', self.a, 'withdraw-assertion', dict(assertion_id=receipt['assertion_id']))
+        self.assertTrue(self.read(self.b, 'mentions', targets=[mark])['items'])
         self.call(self.b, 'relate', claim)
         uses = self.read(self.a, 'relations', focus=mark)['items']
         self.assertIn('称作', {r['title'] for r in uses})
@@ -51,12 +52,6 @@ class Relations(GuildTest):
         self.assertEqual(hit['source'], address('A', receipt, 'assertion_id'))
         self.assertNotEqual(hit['author_id'], found['relation']['creator_id'])
         self.assertEqual(self.read(self.b, 'relations', focus=self.doc)['items'][0]['occupied'], ['原作', '译本'])
-        arg = dict(assertion_id=receipt['assertion_id'])
-        self.reject('forbidden', self.b, 'withdraw-assertion', arg)
-        self.call(self.a, 'withdraw-assertion', arg)
-        self.assertFalse(self.read(self.b, 'find', **self.query)['items'])
-        self.assertFalse(self.read(self.b, 'mentions', targets=[self.k])['items'])
-        self.reject('not_found', self.a, 'assertion', arg, '')
 
     def test_claims_follow_visibility_and_are_not_cross_joined(self):
         letter = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=self.form))
@@ -77,8 +72,6 @@ class Relations(GuildTest):
             self.assertEqual(second['items'][0]['source'], address('D', doc, 'article_id', ':3'))
             self.assertIsNone(second['next_before'])
             self.assertEqual(len(self.read(self.b, 'find', **self.query, bindings=pairs(译本=self.k))['items']), 1)
-        self.call(self.b, 'withdraw-article', dict(article_id=doc['article_id']))
-        self.assertFalse(self.read(self.b, 'find', **self.query)['items'])
 
     def test_reserved_roles_and_complete_claims(self):
         roles = [dict(name='原作', kind='D')] * 2
@@ -115,7 +108,7 @@ class Relations(GuildTest):
         self.now = '2030-01-02T03:04:35.000+00:00'
         check(self.a, True)
 
-    def test_cancelled_poll_does_not_publish_a_departing_members_reason(self):
+    def test_departure_ends_access_but_not_the_vote_or_its_disclosure_at_close(self):
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
         peer = self.read(self.b, 'me')['member_id']
         offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
@@ -125,12 +118,28 @@ class Relations(GuildTest):
         key = dict(poll_id=poll['poll_id'])
         self.call(self.b, 'poll-vote', dict(key, choice='yes', share_with_space=True, body=self.form))
         self.assertTrue(self.read(self.b, 'find', scope=scope, **self.query)['items'])
-        self.call(self.b, 'leave-space', dict(scope, version=2))
+        old = self.call(self.a, 'open-space-poll', dict(scope, version=2, title='old', body='why?',
+                                                       rule='survey', duration_seconds=30), 'old')
+        historical = dict(poll_id=old['poll_id'])
+        self.call(self.b, 'poll-vote', dict(historical, choice='yes', share_with_space=True, body='private'), 'old')
+        left = self.call(self.b, 'leave-space', dict(scope, version=2))
+        # An earlier node cancelled this other poll on departure; its ballots stay sealed.
+        with store.connect(self.path) as db:
+            db.execute('INSERT INTO poll_cancellations SELECT ?,id,created_at FROM events WHERE id=?',
+                       (int(old['poll_id'], 16), int(left['event_id'], 16)))
+            db.commit()
+        self.reject('not_found', self.b, 'poll', key, '')
+        self.assertFalse(self.read(self.a, 'poll', **key)['closed'])
+        self.assertFalse(self.read(self.a, 'find', scope=scope, **self.query)['items'])
+        self.call(self.a, 'poll-vote', dict(key, choice='no', share_with_space=True))
         self.now = '2030-01-02T03:05:05.000+00:00'
         detail = self.read(self.a, 'poll', **key)
-        self.assertEqual((detail['outcome'], detail['votes']), ('cancelled', []))
-        self.assertFalse(self.read(self.a, 'mentions', scope=scope, targets=[self.k])['items'])
-        self.assertFalse(self.read(self.a, 'find', scope=scope, **self.query)['items'])
+        self.assertEqual(detail['eligible_count'], 2)
+        self.assertEqual({v['choice'] for v in detail['votes']}, {'yes', 'no'})
+        self.assertTrue(self.read(self.a, 'mentions', scope=scope, targets=[self.k])['items'])
+        self.assertTrue(self.read(self.a, 'find', scope=scope, **self.query)['items'])
+        sealed = self.read(self.a, 'poll', **historical)
+        self.assertEqual((sealed['outcome'], sealed['votes']), ('cancelled', []))
 
     def test_read_mentions_from_a_private_source_without_widening_its_audience(self):
         peer = self.read(self.b, 'me')['member_id']

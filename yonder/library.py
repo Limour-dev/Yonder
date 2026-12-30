@@ -222,15 +222,6 @@ def guest_access(call, event):
     return article, dict(article_id=article, guest_readable=share)
 
 
-def withdraw(call, event):
-    db, article = call.db, call.data['article_id']
-    deleted = db.execute('DELETE FROM articles WHERE article_id=? AND author=?', (article, call.actor))
-    if not deleted.rowcount:
-        raise Problem(*MISSING)
-    db.execute('DELETE FROM main.originals WHERE event_id=?', (article,))
-    return article, {'article_id': article, 'published': False}
-
-
 def publish(call, event):
     db, actor, data = call.db, call.actor, call.data
     relations = data.get('relations', [])
@@ -282,7 +273,6 @@ WRITES = {
     'mark-revision': mark_revision,
     'article-access': guest_access,
     'publish-article': publish,
-    'withdraw-article': withdraw,
 }
 
 

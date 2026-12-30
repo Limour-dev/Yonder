@@ -84,7 +84,7 @@ VISITS = {
     'promise': 'promise_id', 'space': 'space_id', 'messages': 'room_id', 'message': 'room_id', 'message-context': 'room_id',
     'dm': 'room_id', 'send': 'room_id', 'send-space': 'space_id', 'space-messages': 'space_id',
     'space-message': 'space_id', 'publish-article': 'article_id', 'post-issue': 'issue_id',
-    'edit-issue': 'issue_id', 'write-draft': 'draft_id', 'make-promise': 'promise_id',
+    'write-draft': 'draft_id', 'make-promise': 'promise_id',
     'unread': 'room_id', 'group': 'room_id', 'create-space': 'space_id',
 }
 

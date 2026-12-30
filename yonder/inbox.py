@@ -18,7 +18,7 @@ PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
 
 
 def deliveries(db, actor, after, exclude, limit):
-    # Page by the oldest unseen delivery. A later withdrawal must never move
+    # Page by the oldest unseen delivery. A later expiry must never move
     # an unreported room behind the cursor. Collapse only within this window.
     rows = db.execute('''WITH pending AS (
                           SELECT m.room_id,m.message_id FROM unread_mail m JOIN rooms r ON r.id=m.room_id

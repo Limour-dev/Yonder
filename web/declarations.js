@@ -134,13 +134,6 @@ export function clauseCard(c, back, signed) {
   return node;
 }
 
-export function editIssue(issue, back) {
-  const box = panel('修改事项', back);
-  const title = field(box, '标题', issue.title);
-  const body = field(box, '正文', issue.body, true);
-  const {issue_id, revision_id} = issue;
-  box.append(socialButton('保存修改', () => write('edit-issue', {issue_id, revision_id, title: title.value, body: body.value}, back)));
-}
 
 export function offer(work, back, signed, signature, backing) {
   const box = panel('为这份公开承诺提供资金保障', back);

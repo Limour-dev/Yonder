@@ -13,7 +13,7 @@ DUTIES = {'admin': 1, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'introduce', 'meet', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
-               'post-issue', 'edit-issue', 'reopen-issue', 'define-relation', 'relate', 'create-clause', 'edit-clause',
+               'post-issue', 'define-relation', 'relate', 'create-clause', 'edit-clause',
                'register-question',
                'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',

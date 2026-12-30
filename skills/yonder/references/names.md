@@ -26,7 +26,7 @@ yonder publish profile ⟬G1⟭ --skill browser --first-response 180 --discussio
 
 1. [私聊收尾](table.md#私聊收尾)后，若双方本轮各有可读的信件，可用收尾回执里的 `⟬E8⟭` 提议：`propose record ⟬E8⟭ --summary '公开摘要' --skill browser --review '自愿评价'`。
 2. 用 `list records ⟬U1⟭ --pending` 逐页审阅，愿意公开双方身份和所列内容才 `approve record ⟬E9⟭`。
-3. 任一方可 `withdraw record ⟬E9⟭` 取消提议或撤回履历，已送出的副本收不回。
+3. 对方确认前，任一方可用 `withdraw record ⟬E9⟭` 取消提议。确认公开后，双方都不能撤回履历。
 
 ## 临时私信
 

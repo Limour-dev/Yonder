@@ -241,37 +241,37 @@ class Addresses(unittest.TestCase):
         visit = Mock()
         visit.paths.home, visit.scope = Path.home() / 'member', b'alice'
         visit.marks = Marks(visit.paths.home, visit.scope, lambda _: 'morning')
-        issue = dict(issue_id=hex_id(3), revision_id=hex_id(4))
+        clause = dict(clause_id=hex_id(3), revision_id=hex_id(4))
         visits = Mock()
         visits.at.return_value = visit
         edition = a.Address(1, 2, 'E', 4).stable
         output = Output('scene')
-        Encounter(visit, 'issues', {}, output).record(dict(items=[issue]))
-        Delivery('issues', 200, {}, output).receive()
-        edit = dict(issue_id=issue['issue_id'])
+        Encounter(visit, 'clauses', {}, output).record(dict(items=[clause]))
+        Delivery('clauses', 200, {}, output).receive()
+        edit = dict(clause_id=clause['clause_id'])
         with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-issue', edit)
-        visit.send.side_effect = [(409, dict(error='state_changed')), (200, issue | dict(view='issue'))]
+            visit.marks.revise('edit-clause', edit)
+        visit.send.side_effect = [(409, dict(error='state_changed')), (200, clause | dict(view='clause'))]
         self.assertEqual(cli_objects.original(visits, edition, output)[0], 409)
         self.assertFalse(output.seen)
         status, reply, action = cli_objects.original(visits, edition, output)
-        self.assertEqual((status, action), (200, 'issue'))
+        self.assertEqual((status, action), (200, 'clause'))
         with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-issue', edit)
+            visit.marks.revise('edit-clause', edit)
         Delivery('read', status, reply, output).receive()
         with self.assertRaises(InvalidRequest):
-            Marks(visit.paths.home, visit.scope, lambda _: 'evening').revise('edit-issue', edit)
-        visit.marks.revise('edit-issue', edit)
-        self.assertEqual(edit, issue)
+            Marks(visit.paths.home, visit.scope, lambda _: 'evening').revise('edit-clause', edit)
+        visit.marks.revise('edit-clause', edit)
+        self.assertEqual(edit, clause)
 
-    def test_visiting_is_immediate_but_only_delivered_originals_choose_an_edition(self):
+    def test_only_delivered_originals_choose_an_edition_in_a_partial_batch(self):
         visits = Mock()
         visit = visits.at.return_value
         visit.marks = Marks(Path.home() / 'member', b'alice', lambda _: 'morning')
-        first = dict(issue_id=hex_id(3), revision_id=hex_id(4))
-        second = dict(issue_id=hex_id(5), revision_id=hex_id(6))
-        visit.send.side_effect = [(200, first), (200, {}), (200, second), (200, {})]
-        items = [dict(action='read', ref=a.Address(1, 2, 'I', i).stable) for i in (3, 5)]
+        first = dict(clause_id=hex_id(3), revision_id=hex_id(4))
+        second = dict(clause_id=hex_id(5), revision_id=hex_id(6))
+        visit.send.side_effect = [(200, first), (200, second)]
+        items = [dict(action='read', ref=a.Address(1, 2, 'H', i).stable) for i in (3, 5)]
         output = Output('scene')
         # The second original fails locally after its edit condition has already been captured.
         observe = visit.marks.observe
@@ -284,21 +284,21 @@ class Addresses(unittest.TestCase):
         with patch.object(Marks, 'observe', lambda _, *args: fail_second(*args)):
             status, result = cli_objects.execute(visits, None, items, output)
         self.assertEqual(status, 207)
-        self.assertEqual([c.args[1] for c in visit.send.call_args_list], ['issue', 'presence', 'issue', 'presence'])
+        self.assertEqual([c.args[1] for c in visit.send.call_args_list], ['clause', 'clause'])
         delivery = Delivery('read', status, result, output)
         stream = BytesIO()
         with patch.object(stream, 'flush', side_effect=BrokenPipeError):
             self.assertEqual(delivery.present(stream, BytesIO()), 1)
-        edit = dict(issue_id=first['issue_id'])
+        edit = dict(clause_id=first['clause_id'])
         with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-issue', edit)
+            visit.marks.revise('edit-clause', edit)
         # A partial result exits nonzero even when the successful item reached its reader.
         self.assertEqual(delivery.present(BytesIO(), BytesIO()), 1)
-        visit.marks.revise('edit-issue', edit)
+        visit.marks.revise('edit-clause', edit)
         self.assertEqual(edit, first)
         with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-issue', dict(issue_id=second['issue_id']))
-        self.assertEqual(visit.send.call_count, 4)
+            visit.marks.revise('edit-clause', dict(clause_id=second['clause_id']))
+        self.assertEqual(visit.send.call_count, 2)
 
     def test_minimal_receipt_settles_only_the_write_once(self):
         output = Output('scene')

@@ -17,7 +17,7 @@ ELECTORATE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
                  WHERE v.member_id={actor} AND (m.member_id IS NOT NULL OR EXISTS (
                      SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id))'''
 FOR_READER = ELECTORATE.format(actor='?')
-# Cancellation ends voting but never opens the other ballots, even after the deadline.
+# Historical cancellations never open other ballots. Leaving now only ends access.
 DISCLOSED = '(c.cancelled_at IS NULL AND p.closes_at<={now})'
 # A proposal and each readable reason are distinct originals with one poll address.
 VISIBLE = f'''WITH seats AS NOT MATERIALIZED (
