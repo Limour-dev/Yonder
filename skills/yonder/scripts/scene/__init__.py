@@ -139,6 +139,7 @@ def lines(action, r):
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
+        yield f"  每日 {r['daily_g']} G　入会邀请 {r['invite_g']} G（新建邀请信另付 {r['create_g']} G）"
         yield f"  可领取 {r['pending_g']} G　未领上限 {r['unclaimed_cap_g']} G　钱袋 {r['available_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'

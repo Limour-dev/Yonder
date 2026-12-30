@@ -299,7 +299,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'me')['invited_by'], first['member_id'])
         self.cli('C', 'join', '丙', body=code, error='invalid_invite')
         self.cli('B', 'invite', self.root / 'c.invite', error='insufficient_funds')
-        self.check_funds(997, 0, 0)
+        self.check_funds(969, 0, 0)
 
     def test_invite_withdrawal_and_two_new_members_trade(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
@@ -349,4 +349,4 @@ class Restart(SerialClientCase):
         self.recreate()
         self.assertEqual(self.cli('B', *sign), signed)
         self.assertEqual(self.cli('A', 'promise', signed['promise_id'])['statement'], 'Translate Tides')
-        self.check_funds(997, 0, 0)
+        self.check_funds(969, 0, 0)

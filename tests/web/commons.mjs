@@ -1,12 +1,24 @@
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 
+test('An invitation quotes the guild rate before charging the wallet', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t, ['--ubi-daily', '7']);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '22'], '', 'A');
+  await login('A');
+  await evaluate(`window.prompt = text => { (window.prompts ??= []).push(text); return ''; };
+    window.confirm = text => { window.quote = text; return true; }`);
+  await click('#invite');
+  await check(`prompts[0].includes('21 G') && quote.includes('22 G') && q('issued').open`);
+  if (cli(['wallet'], '', 'A').available_g !== 0) throw Error('incorrect admission fee');
+});
+
 test('A resident can claim income and put a new seal in the hall', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   await login('A');
   await click('#income');
-  await check(`q('incomeAmount').max === '1003' && q('available').textContent === '0 G'`);
+  await check(`q('incomeAmount').max === '1031' && q('available').textContent === '0 G'`);
   await evaluate(`q('incomeAmount').value='12'; window.prompt=()=> '10'`);
   await click('#collect');
   await check(`q('available').textContent === '12 G'`);
@@ -58,7 +70,7 @@ test('Only an explicit personal view brings space work back to the desk', async 
 test('Only the recipient can take an object from a letter and send it back', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '3'], '', 'A');
+  cli(['claim-ubi', '--amount', '31'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const {member_id} = cli(['join', 'B', `${root}/B.invite`]);
   const [{object_id}] = cli(['objects'], '', 'A').items;
@@ -136,7 +148,7 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
 test('A published reservation form can be filled without authorizing a transfer', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
-  cli(['claim-ubi', '--amount', '1003'], '', 'A');
+  cli(['claim-ubi', '--amount', '1031'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare two indexes']).promise_id;
@@ -160,7 +172,7 @@ test('A published reservation form can be filled without authorizing a transfer'
 test('Read an immutable delivery before approving one specific reservation', async t => {
   const {cli, guild, root, login, click, check} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
-  cli(['claim-ubi', '--amount', '1003'], '', 'A');
+  cli(['claim-ubi', '--amount', '1031'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare indexes']).promise_id;

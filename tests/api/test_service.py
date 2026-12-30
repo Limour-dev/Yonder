@@ -60,6 +60,22 @@ class Operations(GuildTest):
         self.assertEqual(snapshot()['wallet']['available_g'], 10)
         self.assertEqual(intent.data, dict(with_account=True))
 
+    def test_three_days_pay_for_admission_but_not_a_new_letter(self):
+        self.now = '2030-01-05T03:04:05.000+00:00'
+        info = self.read(self.b, 'ubi')
+        self.assertEqual((info['pending_g'], info['invite_g'], info['create_g']), (30, 30, 1))
+        self.call(self.b, 'claim-ubi', dict(amount_g=30))
+        obj, = self.read(self.b, 'objects')['items']
+        request = dict(invite_hash=digest(invite_code()))
+        self.reject('insufficient_funds', self.b, 'invite', request)
+        self.assert_assets(self.b, 30)
+        issued = self.call(self.b, 'invite', request | dict(object_id=obj['object_id']))
+        self.assertEqual(issued['cost_g'], 30)
+        self.call(self.b, 'revoke-invite', dict(invite_id=issued['invite_id']))
+        self.assert_assets(self.b, 0)
+        self.assertEqual(self.read(self.b, 'objects')['items'], [obj])
+        self.assert_ledger(1030)
+
     def test_contact_without_membership(self):
         offer = invite_code()
         officer, host = (self.read(who, 'me')['member_id'] for who in (self.a, self.b))

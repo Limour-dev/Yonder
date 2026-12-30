@@ -2,7 +2,7 @@ import {$, download, hex, readFile} from './ui.js';
 import {createMember} from './identity.js';
 import {GENESIS, LIBRARY, articlePath, choose, libraryURL, preferred} from './guild.js';
 import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN, MAX_G} from './api-generated.js';
-import {active, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
+import {active, api, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
 import {removeArticle, restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
@@ -160,10 +160,12 @@ async function enter(joined = false) {
 }
 
 $('invite').onclick = () => run(async () => {
-  const object = prompt('留空创造新邀请信（3 G），或输入要寄存的随身物完整 ID（2 G）。若寄存公印，基金支配权也将交给来人。');
+  const {invite_g, create_g} = await api('ubi');
+  const newLetter = invite_g + create_g;
+  const object = prompt(`留空创造新邀请信（${newLetter} G），或输入要寄存的随身物完整 ID（${invite_g} G）。若寄存公印，基金支配权也将交给来人。`);
   if (object === null) return;
   const seal = prompt('留空用钱包，或输入随身公印完整 ID 从公共基金支付。');
-  if (seal === null || !confirm(`${object ? '寄存 ' + object + ' 及其权利' : '创造邀请信'}，从${seal ? '公印 ' + seal : '钱包'}消耗 ${object ? 2 : 3} G？撤回不退费。`)) return;
+  if (seal === null || !confirm(`${object ? '寄存 ' + object + ' 及其权利' : '创造邀请信'}，从${seal ? '公印 ' + seal : '钱包'}消耗 ${object ? invite_g : newLetter} G？撤回不退费。`)) return;
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
   const data = {invite_hash: hash, ...(seal ? {seal_id: seal} : {}), ...(object ? {object_id: object} : {})};

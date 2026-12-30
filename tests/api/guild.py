@@ -34,8 +34,8 @@ class GuildTest(unittest.TestCase):
         self.path = Path(tmp.name) / 'guild'
         policy = self.policy.copy()
         if self.funded:
-            self.now = '2030-01-01T03:04:05.000+00:00'
-            policy.update(daily_g=1000, unclaimed_cap_g=1000)
+            self.now = '2029-12-23T03:04:05.000+00:00'
+            policy.update(daily_g=100, unclaimed_cap_g=1000)
         initialize(self.path, clock=lambda: self.now, **policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
         self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()

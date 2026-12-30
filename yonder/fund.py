@@ -1,6 +1,6 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
 from .codes import TRANSFER
-from .store import CONSUMED, CREATE_G, FORBIDDEN, INVITE_G, Problem, balance, transfer
+from .store import CONSUMED, CREATE_G, FORBIDDEN, INVITE_DAYS, Problem, balance, invite_fee, transfer
 
 
 def mark(call, obj):
@@ -31,7 +31,8 @@ def create(call, event, source):
 
 def deposit(call, event, invite):
     source = payer(call)
-    cost = INVITE_G
+    fee = invite_fee(call.guild['daily_g'])
+    cost = fee
     if 'object_id' not in call.data:
         create(call, event, source)
         cost += CREATE_G
@@ -39,8 +40,8 @@ def deposit(call, event, invite):
     if not call.db.execute('UPDATE objects SET holder=NULL,deposit=? WHERE id=? AND holder=?',
                            (invite, obj, call.actor)).rowcount:
         raise Problem(*FORBIDDEN)
-    transfer(call.db, event, 'invite', event, source, CONSUMED, INVITE_G)
-    result = dict(object_id=obj, cost_g=cost)
+    transfer(call.db, event, 'invite', event, source, CONSUMED, fee)
+    result = dict(object_id=obj, cost_g=cost, invite_days=INVITE_DAYS)
     if source != call.actor:
         result['seal_id'] = source
     return result

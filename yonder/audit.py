@@ -89,11 +89,12 @@ class Replay:
         self.accounts[account] = kind, owner
 
     def move(self, kind, ref, src, dst, amount):
-        require(type(amount) is int and 0 < amount <= store.MAX_G, 'invalid receipt amount')
+        limit = store.transfer_limit(kind)
+        require(type(amount) is int and 0 < amount <= limit, 'invalid receipt amount')
         row = next(self.rows, None)
         require(row is not None, 'missing transfer', self.seq + 1)
         seq, event, actual_kind, reference, source, destination, value = row
-        require(seq > self.seq and type(value) is int and 0 < value <= store.MAX_G, 'invalid transfer', seq)
+        require(seq > self.seq and type(value) is int and 0 < value <= limit, 'invalid transfer', seq)
         require(source in self.accounts and destination in self.accounts and source != destination,
                 'invalid endpoint', seq)
         require(source == store.ISSUANCE or self.balances[source] >= value, 'overdraft', seq)
@@ -205,8 +206,14 @@ class Replay:
                 require(self.objects[letter] == (actor, None), 'invitation custody')
                 self.objects[letter] = None, obj
                 self.deposits[obj] = letter
-                require(data['cost_g'] == store.INVITE_G + (store.CREATE_G if letter == event else 0), 'invite cost')
-                self.move('invite', event, source, store.CONSUMED, store.INVITE_G)
+                # Receipts predating daily pricing recorded a flat 2 G admission charge.
+                if 'invite_days' in data:
+                    require(data['invite_days'] == store.INVITE_DAYS, 'invite rate')
+                    fee = self.income_policy[0] * store.INVITE_DAYS
+                else:
+                    fee = 2
+                require(data['cost_g'] == fee + (store.CREATE_G if letter == event else 0), 'invite cost')
+                self.move('invite', event, source, store.CONSUMED, fee)
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
             self.restrictions.check_trade(actor, at)

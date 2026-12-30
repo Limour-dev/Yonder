@@ -197,7 +197,7 @@ class Outgoing(unittest.TestCase):
 
 class Writes(SkillCase):
     def boot(self):
-        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.start(self.guild)
         self.a = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
         self.cli('A', 'claim-ubi', '--amount', '1000')
@@ -426,12 +426,12 @@ class Writes(SkillCase):
             self.assertEqual(self.invoke(*allocation)[1]['error'], 'invalid_receipt')
         self.assertEqual(keys[0], keys[1])
         self.assertTrue(self.cli('A', *allocation)['resumed'])
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 979)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
 
     def test_lost_allocation_restarts_in_skill_and_deliberate_repeat_is_new(self):
         allocation = ('create-fund', '--amount', '17')
         self.lose(*allocation)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 979)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
         # A refusal before receipt lookup must not discard the key.
         with patch.object(client_rpc, 'send', return_value=(403, {'error': 'forbidden'})):
             refused = self.invoke(*allocation, call=prepare)
@@ -447,11 +447,11 @@ class Writes(SkillCase):
         self.assertIn('接续', receipt)
         event = re.search(r'⟬E[1-9][0-9]*⟭', receipt)[0]
         recovered = self.cli('A', 'resolve', event)['ids'][0]
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 979)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
         second = self.cli('A', *allocation)
         self.assertNotIn('resumed', second)
         self.assertNotEqual(second['event_id'], recovered)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 961)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 933)
         self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
 
     def test_before_dispatch_private_state_and_scope(self):
@@ -486,7 +486,7 @@ class Writes(SkillCase):
         self.assertEqual([status for status, _ in replies], [200, 200])
         self.assertEqual(len({r['event_id'] for _, r in replies}), 1)
         self.assertEqual(sum(bool(r.get('resumed')) for _, r in replies), 1)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 989)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 961)
 
     def test_overlapping_processes_and_late_output_do_not_erase_next_intent(self):
         message = ('dm', self.b)

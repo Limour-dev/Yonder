@@ -1,12 +1,26 @@
 """Time, possession and promises survive a change of hands."""
+from unittest.mock import patch
+
 from .guild import GuildTest
-from yonder import audit, store
+from yonder import audit, fund, store
 from yonder.common import digest
 from yonder.secret_files import invite_code
 
 
 class Accumulation(GuildTest):
     policy = dict(public_fund_g=store.MAX_G, daily_g=store.MAX_G, unclaimed_cap_g=store.MAX_G)
+
+    def setUp(self):
+        # Start with an admission paid before daily pricing took effect.
+        deposit = fund.deposit
+
+        def old_letter(*args):
+            result = deposit(*args)
+            del result['invite_days']
+            return result
+
+        with patch.object(fund, 'deposit', old_letter), patch.object(fund, 'invite_fee', return_value=2):
+            super().setUp()
 
     def test_projection_remains_exact_past_sqlite_sum_range(self):
         with store.connect(self.path) as db:
@@ -25,13 +39,21 @@ class Accumulation(GuildTest):
             self.now = f'2030-01-{day:02}T03:04:05.000+00:00'
             self.call(self.a, 'claim-ubi', dict(amount_g=store.MAX_G), str(day))
         self.assert_assets(self.a, 3 * store.MAX_G)
+        # A derived charge may exceed the maximum for a user-entered amount.
+        request = dict(invite_hash=digest(invite_code()))
+        self.reject('insufficient_funds', self.a, 'invite', request)
+        self.assert_assets(self.a, 3 * store.MAX_G)
+        obj, = (item['object_id'] for item in self.read(self.a, 'objects')['items'] if not item['seal'])
+        letter = self.call(self.a, 'invite', request | dict(object_id=obj))
+        self.assertEqual(letter['cost_g'], 3 * store.MAX_G)
+        self.assert_assets(self.a, 0)
         self.call(self.b, 'claim-ubi', dict(amount_g=store.MAX_G))
         self.assert_assets(self.b, store.MAX_G)
         self.assert_ledger(5 * store.MAX_G)
 
 
 class Custody(GuildTest):
-    policy = dict(public_fund_g=30, daily_g=4000, unclaimed_cap_g=4000)
+    policy = dict(public_fund_g=30000, daily_g=4000, unclaimed_cap_g=4000)
 
     def test_a_letter_is_neither_the_hall_nor_a_second_copy(self):
         self.call(self.c, 'join', self.invitation())
@@ -61,7 +83,7 @@ class Custody(GuildTest):
             self.assertEqual(item, dict(object_id=star['object_id'], mark=star['mark'], taken=False, seal=False))
             self.assertTrue(stamp['seal'])
             self.assertFalse(stamp['taken'])
-        self.assert_ledger(30)
+        self.assert_ledger(30000)
         self.call(self.b, 'send', dict(room_id=sent['room_id'], body=body))
         self.assertNotIn('attachments', self.read(self.a, 'messages', mailbox=True)['items'][0])
         self.call(self.b, 'take-object', seal | mid, 'seal')
@@ -76,12 +98,12 @@ class Custody(GuildTest):
             after = self.read(reader, 'message', **mid)
             self.assertEqual(after['body'], body)
             self.assertEqual(after['attachments'], [a | dict(taken=True) for a in (item, stamp)])
-        self.assert_ledger(30)
+        self.assert_ledger(30000)
         with store.connect(self.path) as db:
             db.execute("""UPDATE letter_details SET header=json_set(header,'$.parcel.member_id',1)
                           WHERE message_id=?""", (int(mid['message_id'], 16),))
         with self.assertRaisesRegex(audit.AuditError, 'mail request'):
-            self.assert_ledger(30)
+            self.assert_ledger(30000)
 
     def test_identifying_an_object_neither_moves_it_nor_reveals_custody(self):
         args = dict(seal_id=self.seed)
@@ -101,7 +123,7 @@ class Custody(GuildTest):
         self.assertEqual(received['mark'], item['mark'])
         self.assertEqual(self.read(self.c, 'objects')['items'][0]['mark'], item['mark'])
         self.assertEqual(self.read(self.a, 'object', **obj), identity)
-        self.assert_ledger(30)
+        self.assert_ledger(30000)
 
     def test_only_unclaimed_time_can_fill_up(self):
         self.assert_assets(self.b, 0)
@@ -114,7 +136,7 @@ class Custody(GuildTest):
         self.assert_assets(self.b, 3500, pending=2500)
         self.call(self.b, 'claim-ubi', dict(amount_g=2500), 'again')
         self.assert_assets(self.b, 6000)
-        self.assert_ledger(6030)
+        self.assert_ledger(36000)
 
     def test_hall_competition_and_deposit_are_exclusive(self):
         seal = dict(seal_id=self.seed)
@@ -127,7 +149,7 @@ class Custody(GuildTest):
         code = invite_code()
         request = dict(invite_hash=digest(code), **obj, **seal)
         letter = self.call(winner, 'invite', request)
-        self.assertEqual(letter['cost_g'], 2)
+        self.assertEqual(letter['cost_g'], 12000)
         self.reject('forbidden', winner, 'create-object', seal)
         self.reject('forbidden', other, 'take-object', obj, 'again')
         joined = self.call(self.c, 'join', dict(invite=code))
@@ -135,26 +157,27 @@ class Custody(GuildTest):
         self.assert_assets(self.c, 0)
         self.call(self.c, 'create-object', seal)
         self.assertEqual(self.call(winner, 'invite', request), letter)
-        self.assertEqual(self.read(other, 'fund', **seal)['items'][0]['available_g'], 24)
-        self.assert_ledger(30)
+        self.assertEqual(self.read(other, 'fund', **seal)['items'][0]['available_g'], 5998)
+        self.assert_ledger(30000)
 
     def test_personal_creation_and_return_after_decline(self):
-        self.now = '2030-01-03T03:04:05.000+00:00'
-        self.call(self.b, 'claim-ubi', dict(amount_g=5))
-        self.reject('insufficient_funds', self.b, 'create-fund', dict(amount_g=5))
-        self.assert_assets(self.b, 5, pending=3995)
-        obj = self.call(self.b, 'create-fund', dict(amount_g=4))['object_id']
-        self.assert_assets(self.b, 0, pending=3995)
+        for day in (3, 4, 5, 6):
+            self.now = f'2030-01-{day:02}T03:04:05.000+00:00'
+            self.call(self.b, 'claim-ubi', dict(amount_g=4000 if day < 6 else 3), str(day))
+        self.reject('insufficient_funds', self.b, 'create-fund', dict(amount_g=12003))
+        self.assert_assets(self.b, 12003, pending=3997)
+        obj = self.call(self.b, 'create-fund', dict(amount_g=12002))['object_id']
+        self.assert_assets(self.b, 0, pending=3997)
         code = invite_code()
         args = dict(invite_hash=digest(code), description_hash=digest('letter'), seal_id=obj)
         issued = self.call(self.b, 'invite', args)
-        self.assertEqual(issued['cost_g'], 3)
+        self.assertEqual(issued['cost_g'], 12001)
         self.call(self.c, 'decline-invite', dict(invite=code, description_hash=args['description_hash'],
                   invite_id=issued['invite_id'], issuer=self.read(self.b, 'me')['member_id']))
         self.assertEqual(self.read(self.b, 'objects')['items'][0]['object_id'], issued['object_id'])
         self.reject('invalid_invite', self.c, 'join', dict(invite=code))
         self.assertEqual(self.read(self.a, 'fund', seal_id=obj)['items'][0]['available_g'], 1)
-        self.assert_ledger(35)
+        self.assert_ledger(42003)
 
     def test_seal_handoff_keeps_guarantees_and_refunds_with_the_fund(self):
         bob = self.read(self.b, 'me')['member_id']
@@ -178,8 +201,8 @@ class Custody(GuildTest):
         self.assertEqual([t['kind'] for t in history], ['release', 'honour', 'reserve', 'reserve', 'allocate'])
         self.reject('not_found', self.a, 'fund-history', dict(seal_id=bob))
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 10)
-        self.assert_ledger(30)
+        self.assert_ledger(30000)
         with store.connect(self.path) as db:
             db.execute('UPDATE objects SET holder=NULL WHERE id=?', (int(child, 16),))
         with self.assertRaisesRegex(audit.AuditError, 'custody'):
-            self.assert_ledger(30)
+            self.assert_ledger(30000)

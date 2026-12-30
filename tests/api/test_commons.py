@@ -226,6 +226,6 @@ class Commons(GuildTest):
         self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
         self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers']['due_count'], 1)
         self.assertEqual(self.call(self.a, 'scan'), 1)
-        self.assert_assets(self.a, 900, remainder=60_000_000)
+        self.assert_assets(self.a, 900, remainder=6_000_000)
         self.assertEqual(self.read(self.b, 'history', payments=True)['items'][0]['kind'], 'honour')
         self.assert_ledger(3000)

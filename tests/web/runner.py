@@ -12,7 +12,7 @@ import time
 import traceback
 from unittest.mock import patch
 
-from tests.client import cli_parser, routes
+from tests.client import cli_parser, fast_income, routes, wait_for_income
 from tests.skills.yonder.command import SkillCase
 from skills.yonder.scripts.guide import GuildParser
 from yonder import limits, outages, server, store
@@ -28,7 +28,8 @@ class Trial(SkillCase):
         cli_parser(GuildParser)
 
     def init(self, guild, *policy):
-        self.server_command('init', guild, '--ubi-daily', '86400000000', '--ubi-cap', '1003', *policy)
+        self.enterContext(fast_income())
+        self.server_command('init', guild, '--ubi-cap', '1031', *policy)
         return sys.executable
 
     def start(self, guild, port, *options):
@@ -79,6 +80,7 @@ class Trial(SkillCase):
             self.control.close()
 
     def cli(self, home, args, body):
+        wait_for_income(args)
         result = self.client_command('--port', self.port, '--home', home, *args, body=body.encode())
         if result.returncode:
             raise ValueError(result.stderr.decode())

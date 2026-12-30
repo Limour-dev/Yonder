@@ -1,6 +1,7 @@
 """Isolated loopback server, client homes and ephemeral port for each test."""
 
 from collections import defaultdict
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from http.client import HTTPConnection
@@ -14,10 +15,32 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'skills/yonder/scripts'
+
+
+@contextmanager
+def fast_income():
+    # Accelerate accrual, not the guild's daily rate: it also prices admission.
+    with patch('yonder.income.DAY_MS', 1), patch('yonder.audit.DAY_MS', 1):
+        yield
+
+
+def wait_for_income(args):
+    if 'claim-ubi' in args:
+        time.sleep(0.11)  # Fill the trial reservoir at 10 G per millisecond.
+
+
+def run_server():
+    from yonder import server
+    with fast_income():
+        server.main()
+
+
+SERVER = ('-c', 'from tests.client import run_server; run_server()')
 
 
 class ClientCase(unittest.TestCase):
@@ -29,6 +52,7 @@ class ClientCase(unittest.TestCase):
         return member.authorize(json.loads(reply)['challenge'], action, data, key)
 
     def setUp(self):
+        self.enterContext(fast_income())
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -39,18 +63,18 @@ class ClientCase(unittest.TestCase):
         self.boot()
 
     def boot(self):
-        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.start(self.guild)
 
     def server_command(self, *args):
-        subprocess.run([sys.executable, '-m', 'yonder.server', *args], check=True, timeout=10)
+        subprocess.run([sys.executable, *SERVER, *args], check=True, timeout=10)
 
     def inspect(self, directory, *options):
         return json.loads(subprocess.check_output(
-            [sys.executable, '-m', 'yonder.server', 'inspect', directory, *options], timeout=10))
+            [sys.executable, *SERVER, 'inspect', directory, *options], timeout=10))
 
     def assert_serve_refused(self, directory, message, *options, code=1):
-        refused = subprocess.run([sys.executable, '-m', 'yonder.server', 'serve', directory,
+        refused = subprocess.run([sys.executable, *SERVER, 'serve', directory,
                                   '--port', '0', *options], capture_output=True, timeout=10)
         self.assertEqual(refused.returncode, code)
         self.assertFalse(refused.stdout)
@@ -69,7 +93,7 @@ class ClientCase(unittest.TestCase):
         self.serve(guild, *options)
 
     def serve(self, guild, *options):
-        self.start_process('-m', 'yonder.server', 'serve', guild, *options)
+        self.start_process(*SERVER, 'serve', guild, *options)
 
     def start_process(self, *args):
         self.server = subprocess.Popen([sys.executable, *args, '--port', '0'],
@@ -86,6 +110,7 @@ class ClientCase(unittest.TestCase):
         self.server = None
 
     def cli(self, who, *args, body=b'', error=None):
+        wait_for_income(args)
         python = os.getenv('YONDER_TEST_PYTHON', sys.executable) if who == 'B' else sys.executable
         result = subprocess.run(
             [python, '-m', 'skills.yonder.scripts.client', '--port', self.port, '--home', self.root / who, *args],
@@ -116,7 +141,7 @@ class ClientCase(unittest.TestCase):
         wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
         self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
                          (a, b, locked))
-        self.assertEqual(a + b + locked + 3, 1000)  # one admission paid from claimed income
+        self.assertEqual(a + b + locked + 31, 1000)  # one admission paid from claimed income
 
     def guest(self, action, **data):
         return self.http('/v1/guest-' + action, data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'})
@@ -228,6 +253,7 @@ class SerialClientCase(ClientCase):
     def cli(self, who, *args, body=b'', error=None):
         if threading.current_thread() != threading.main_thread() or (who == 'B' and os.getenv('YONDER_TEST_PYTHON')):
             return super().cli(who, *args, body=body, error=error)
+        wait_for_income(args)
         result = self.client_command('--port', self.port, '--home', self.root / who, *args, body=body)
         return self.client_reply(result, error)
 

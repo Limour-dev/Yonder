@@ -32,7 +32,7 @@ function subscribe(root, owner, room, host) {
 test('A hall visit follows the page, not a sheet, and can be declined or ended', async t => {
   const {guild, root, cli, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '3'], '', 'A');
+  cli(['claim-ubi', '--amount', '31'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const waitFor = async (client, expr) => {
@@ -101,7 +101,7 @@ test('Scrolling up prepends older messages without moving the current reading po
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, skillClient, resident, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
-  cli(['claim-ubi', '--amount', '3']);
+  cli(['claim-ubi', '--amount', '31']);
   cli(['invite', `${root}/worker.invite`]);
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient('C');

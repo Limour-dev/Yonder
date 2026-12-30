@@ -19,7 +19,7 @@ class Objects(SkillCase):
         return super().skill_command(*self.selection, *args, **kwargs)
 
     def boot(self):
-        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.start(self.guild)
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         self.cli('A', 'claim-ubi', '--amount', '1000')
@@ -50,7 +50,7 @@ class Objects(SkillCase):
             self.cli('A', 'invite', self.root / guest)
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', other, '--ubi-cap', '1000')
         self.start(other)
         try:
             with patch.object(self, 'selection', ('--resident', alice)):
@@ -157,7 +157,7 @@ class Objects(SkillCase):
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', other, '--ubi-cap', '1000')
         self.start(other)
         try:
             self.cli('C', 'join', 'C', other / 'root.invite')
@@ -212,7 +212,7 @@ class Objects(SkillCase):
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', other, '--ubi-cap', '1000')
         self.start(other)
         try:
             second = self.cli('C', 'join', 'C', other / 'root.invite')
@@ -478,7 +478,7 @@ class CrossGuildMentions(SkillCase):
         self.halls = {}
         for guild, members in [('x', 'A'), ('y', 'AB'), ('z', 'BC'), ('q', 'CA')]:
             path = self.root / guild
-            self.server_command('init', path, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+            self.server_command('init', path, '--ubi-cap', '1000')
             # Keep all four servers live; unwind stop() against each in reverse order.
             self.enterContext(patch.object(self, 'server', None))
             self.addCleanup(self.stop)
@@ -487,7 +487,7 @@ class CrossGuildMentions(SkillCase):
             for who in members:
                 if who != members[0]:
                     invite = self.root / f'{guild}.invite'
-                    self.skill(members[0], 'claim', 'ubi', self.halls[members[0], guild], '--amount', '10')
+                    self.skill(members[0], 'claim', 'ubi', self.halls[members[0], guild], '--amount', '31')
                     self.skill(members[0], 'invite', self.halls[members[0], guild], invite)
                 joined = self.skill(who, '--port', self.port, 'join', who, invite, '--as', guild)
                 self.halls[who, guild] = re.search(r'⟬G\d+⟭', joined)[0]

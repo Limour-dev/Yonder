@@ -1,6 +1,6 @@
 """Only joining and claiming affect the unclaimed reservoir. Never round between claims."""
 from .common import DAY_MS
-from .store import ISSUANCE, Problem, transfer, wallet
+from .store import CREATE_G, ISSUANCE, Problem, invite_fee, transfer, wallet
 
 
 def status(db, actor, now):
@@ -8,6 +8,7 @@ def status(db, actor, now):
     previous, = db.execute('SELECT joined_at FROM members WHERE id=?', (actor,)).fetchone()
     ceiling = policy['unclaimed_cap_g'] * DAY_MS
     daily = policy['daily_g']
+    policy.update(invite_g=invite_fee(daily), create_g=CREATE_G)
     units = 0
     for at, amount in db.execute('''SELECT e.created_at,t.amount_g FROM transfers t JOIN events e ON e.id=t.event_id
                                     WHERE t.destination=? AND t.kind=7 ORDER BY t.seq''', (actor,)):

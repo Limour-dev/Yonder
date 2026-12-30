@@ -34,7 +34,7 @@ def membership(commands, *, skill):
     join.add_argument('--lock', action='store_true', help='protect new member.key with a passphrase (interactive)')
     join.add_argument('name', nargs='?', default='', help="optional free nickname; use '' before FILE for ID only")
     join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
-    invite = commands.add_parser('invite', help='deposit an object for admission (2 G, or 3 G including creation)')
+    invite = commands.add_parser('invite', help='deposit an object for admission (three days of UBI, plus 1 G if creating an object)')
     invite.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
     invite.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='deposit this held object including any authority')
     invite.add_argument('file', type=Path, help='new private file; same file retries')

@@ -169,6 +169,7 @@ class Invite(Receipt):
     mark: NotRequired[ObjectMark]
     seal_id: NotRequired[ID]
     cost_g: NotRequired[int]
+    invite_days: NotRequired[int]
     state: NotRequired[Literal['revoked']]
 
 
@@ -994,6 +995,8 @@ class RulingReceipt(Receipt, total=False):
 
 class Income(Overview):
     daily_g: int
+    invite_g: int
+    create_g: int
     unclaimed_cap_g: int
     effective_at: Time
     as_of: Time

@@ -14,6 +14,7 @@ from .guild import GuildTest, key_hash
 class Budgets(GuildTest):
     job = dict(title='topic', body='details')
     funded = True
+    policy = dict(public_fund_g=10000)
 
     def fund(self, key):
         bob = self.read(self.b, 'me')['member_id']
@@ -58,7 +59,7 @@ class Budgets(GuildTest):
             self.assertEqual(self.scan(), ExpiryBatch(1, True))
             self.assertEqual(self.scan(), ExpiryBatch(1, False))
             self.assertEqual(self.scan(), ExpiryBatch(0, False))
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_stream_chunks_do_not_set_inline_or_storage_boundaries(self):
         text = '海🌊' * 9
@@ -76,7 +77,7 @@ class Budgets(GuildTest):
             source = service.invoke(self.path, self.b, 'message', data, source=ref['source'], clock=lambda: self.now)
             self.assertEqual(ref['source'], originals.Span(int(receipt['message_id'], 16), 0, len(raw)).name)
             self.assertEqual(b''.join(source.read(self.path, i) for i in range(0, len(raw), 5)), raw)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_leases_alone_can_keep_the_scanner_running(self):
         self.call(self.b, 'lease-name', dict(name='second'))
@@ -129,4 +130,4 @@ class Budgets(GuildTest):
             for table in ('name_leases', 'reservations'):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM messages').fetchone()[0], count - 1)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)

@@ -14,7 +14,7 @@ from .command import SkillCase
 
 class Business(SkillCase):
     def boot(self):
-        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.start(self.guild)
         self.a = self.cli('A', 'join', 'Ada', self.guild / 'root.invite')['member_id']
         self.cli('A', 'claim-ubi', '--amount', '1000')
@@ -1619,7 +1619,7 @@ class Business(SkillCase):
         self.assertIn(f'messages {sender}', letter)
         profile = self.view(sender)
         self.assertIn(f'messages {sender}', profile)
-        self.assertIn('997 G · 入会 0d', profile)
+        self.assertIn('969 G · 入会 0d', profile)
         self.assertNotRegex(profile, 'not_found|letter|later')
         room = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertIn('later', self.view(room))

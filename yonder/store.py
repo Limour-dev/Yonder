@@ -19,7 +19,16 @@ CONTRACT_RULES = 1
 
 
 ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM, CONSUMED = 1, 2, 3, 4
-CREATE_G, INVITE_G = 1, 2
+CREATE_G, INVITE_DAYS = 1, 3
+
+
+def invite_fee(daily_g):
+    return daily_g * INVITE_DAYS
+
+
+def transfer_limit(kind):
+    # The derived admission fee is one posting, even at the maximum daily rate.
+    return invite_fee(MAX_G) if kind == 'invite' else MAX_G
 
 
 def uid(db):
@@ -135,8 +144,9 @@ def balance(db, account):
 
 
 def transfer(db, event, kind, ref, source, destination, amount):
-    if type(amount) is not int or not 0 < amount <= MAX_G:
-        raise Problem('invalid_amount', f'use 1 to {MAX_G} whole G per transfer')
+    limit = transfer_limit(kind)
+    if type(amount) is not int or not 0 < amount <= limit:
+        raise Problem('invalid_amount', f'use 1 to {limit} whole G per transfer')
     if source != ISSUANCE and amount > balance(db, source):
         raise Problem('insufficient_funds', 'check wallet and contract amounts', 409)
     cursor = db.execute('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)

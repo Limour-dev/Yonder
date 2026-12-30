@@ -142,7 +142,7 @@ class WalRecovery(GuildTest):
         self.assertEqual(result['outcome'], 'refunded')
         if committed:
             self.assertEqual(int(result['completion_id'], 16), event)
-        self.assert_assets(self.a, 1000, remainder=60_000_000)
+        self.assert_assets(self.a, 1000, remainder=6_000_000)
         self.assert_ledger(3000)
 
     def test_exit_before_post_commit(self):

@@ -75,7 +75,7 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
         self.assertEqual(self.guest('article', article_id=book)[0], 404)
         self.assertEqual(self.guest('article', article_id=citation)[0], 200)
-        self.check_funds(997, 0, 0)
+        self.check_funds(969, 0, 0)
 
     def test_exclusive_claim(self):
         source = self.root / 'synthetic-input'

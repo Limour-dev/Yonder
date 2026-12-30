@@ -8,7 +8,7 @@ test('Signing an edition freezes the exact words, not a payment', async t => col
 test('A search goes by letter, changes with its reader, and can be published separately', async t => {
   const {cli, guild, root, clients} = await trial(t, [], ['firefox', 'firefox']);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/B.invite`]).member_id;
   const original = cli(['publish-article', '北岸'], '燕子回来了', 'A').article_id;
@@ -139,7 +139,7 @@ test('An immutable draft branches, cites one paragraph, and leads to a published
 test('A private author can grant continuation without publishing or granting access to the branch', async t => {
   const {cli, guild, root, clients} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/B.invite`]).member_id;
   const [a, b] = clients;
@@ -177,7 +177,7 @@ test('A private author can grant continuation without publishing or granting acc
 test('From a passage to its mentions and back to an unfinished reply, then read a correction', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const id = cli(['publish-article', '上游'], '前言\n\n第一只燕子', 'A').article_id;
@@ -308,7 +308,7 @@ test('Only the current object follows public online status, including nested ref
 test('Readers meet before opening the roster, keep listening until navigation and can hide', async t => {
   const {cli, guild, root, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   cli(['publish-article', '上游'], '第一只燕子', 'A');
@@ -476,7 +476,7 @@ test('A handwritten note opens only the named paragraph', async t => {
 test('A reader can follow a correction without unrelated works', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const log = cli(['publish-article', '交接册 <img>'], '前言\n\n乙栏是签名。', 'A').article_id;
@@ -499,7 +499,7 @@ test('A reader can follow a correction without unrelated works', async t => {
 test('An untitled work keeps its reference to the original paragraph across revisions', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '6'], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const old = cli(['publish-article', '交接册'], '前言\n\n乙栏：[澄]', 'A').article_id;

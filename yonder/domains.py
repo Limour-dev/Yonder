@@ -144,7 +144,7 @@ OPERATIONS = {
     'lobby': read(dashboard, q.Lobby, r.Lobby,
                   'Explore the board, rules and chat alongside your queues. Set issue_limit or chat_limit to zero to omit that preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': authenticated(q.Invitation, r.Invite, 'Deposit a held object (2 G) or create and deposit one (3 G). Optional seal_id pays. Submit SHA256 hex of a random invitation code.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Submit SHA256 hex of a random invitation code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
     'meet': authenticated(q.Meet, r.MemberReceipt, 'Establish a private contact without joining.'),
     'decline-invite': authenticated(q.Meet, r.Invite, 'Relinquish an invitation; keep existing correspondence.'),

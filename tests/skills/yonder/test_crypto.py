@@ -72,7 +72,7 @@ class PrivateBodies(SerialClientCase):
 
     def boot(self):
         # Key creation is offline. Only start the listener once its RPC key exists.
-        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
+        self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.port = '1'  # Valid parser input for offline commands; no listener.
 
     def setUp(self):
@@ -228,6 +228,6 @@ class PrivateBodies(SerialClientCase):
         self.assertEqual(remote('A', 'promise', work)['delivery'].encode(), body)
         self.assertEqual(remote('B', *args, body=body), receipt)
         remote('B', *args, body=b'changed', error='idempotency_conflict')
-        for who, available in [('A', 997), ('B', 0)]:
+        for who, available in [('A', 969), ('B', 0)]:
             wallet = remote(who, 'wallet')
             self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))

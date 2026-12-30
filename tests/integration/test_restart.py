@@ -3,8 +3,8 @@
 import shutil
 import sys
 
-from tests.client import SerialClientCase
-from yonder import server, store
+from tests.client import SerialClientCase, run_server
+from yonder import store
 from yonder.genesis import initialize
 
 
@@ -20,12 +20,12 @@ def serve_source():
     start = monotonic_ns()
     store.time_ns = lambda: epoch_ms(source_time()) * 1_000_000 + monotonic_ns() - start
     outages.monotonic = lambda: 0
-    server.main()
+    run_server()
 
 
 class Restart(SerialClientCase):
     def boot(self):
-        initialize(self.guild, clock=source_time, daily_g=86_400_000_000, unclaimed_cap_g=1000)
+        initialize(self.guild, clock=source_time, unclaimed_cap_g=1000)
         self.port = '0'
 
     def start_source(self, *options):
@@ -219,4 +219,4 @@ class Restart(SerialClientCase):
         self.assertEqual(self.remote(*args), receipt)
         self.assertEqual(self.remote('history'), history)
         wallet = self.remote('wallet')
-        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (997, 0))
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (969, 0))
