@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass
 import json
 
-from . import income, store
+from . import income, originals, store
 from .audit_promises import PromiseReplay
 from .audit_checks import AuditError, require
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
@@ -110,7 +110,10 @@ class Replay:
         # Custody changes need append order even for clock ties and zero postings.
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
-                  WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) ORDER BY e.rowid'''
+                  WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
+                      (e.action={codes.ACTION['send']} AND e.id IN
+                          (SELECT message_id FROM letter_details WHERE json_type(header,'$.parcel') IS NOT NULL))
+                  ORDER BY e.rowid'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
         for event, code, actor, obj, at, receipt, signer, fingerprint in self.db.execute(sql, params):
             action = codes.ACTIONS[code]
@@ -205,6 +208,21 @@ class Replay:
                 require(data['cost_g'] == store.INVITE_G + (store.CREATE_G if letter == event else 0), 'invite cost')
                 self.move('invite', event, source, store.CONSUMED, store.INVITE_G)
             require(fingerprint == store.request_digest(request), 'invitation request')
+        elif action == 'send':
+            self.restrictions.check_trade(actor, at)
+            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header FROM main.letters m
+                JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+                WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
+            require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
+                    and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
+            request = json.loads(row['header'])['parcel']
+            recipient = row[1] if actor == row[0] else row[0]
+            require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
+                    and request['object_ids'] == data['object_ids'] and fingerprint == originals.stored_digest(
+                        self.db, event, request | dict(body=row['body_bytes']), 'body'), 'mail request')
+            for item in data['object_ids']:
+                require(self.objects[item] == (actor, None), 'mail custody')
+                self.objects[item] = None, ('mail', event)
         elif action == 'meet':
             require(self.contacts[obj] == (None, False) and actor != self.issuers[obj] and
                     data['member_id'] == actor, 'introduction')
@@ -238,7 +256,14 @@ class Replay:
             else:
                 request = dict(object_id=obj)
                 expected = None if action == 'take-object' else actor
-                require(self.objects[obj] == (expected, None), 'object custody')
+                deposit = None
+                if action == 'take-object' and 'message_id' in data:
+                    mid = request['message_id'] = data['message_id']
+                    deposit = ('mail', mid)
+                    require(self.db.execute('''SELECT 1 FROM main.messages m JOIN rooms r ON r.id=m.room_id
+                        WHERE m.message_id=? AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
+                        (mid, actor, actor)).fetchone(), 'mail recipient')
+                require(self.objects[obj] == (expected, deposit), 'object custody')
                 recipient = actor if action == 'take-object' else None
                 if action == 'give-object':
                     recipient = request['member_id'] = data['member_id']
@@ -254,7 +279,9 @@ class Replay:
     def check_escrows(self):
         self.owned, self.associated, self.reserved = Counter(), Counter(), Counter()
         require(self.members == {m for m, in self.db.execute('SELECT id FROM members')}, 'member wallets')
-        require(self.objects == {o: (h, d) for o, h, d in self.db.execute('SELECT * FROM objects')}, 'custody')
+        actual = {o: (h, ('mail', mid) if mid is not None else d)
+                  for o, h, d, mid in self.db.execute('SELECT id,holder,deposit,message_id FROM objects')}
+        require(self.objects == actual, 'custody')
         require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invites')), 'invitations')
         contacts = self.db.execute('SELECT invitation,recipient,declined FROM letters_of_introduction')
         require(self.contacts == {ref: (who, declined) for ref, who, declined in contacts}, 'introductions')

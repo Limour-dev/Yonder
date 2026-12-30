@@ -6,7 +6,7 @@ from tests.api.guild import GuildTest
 
 
 class PrivateIndex(GuildTest):
-    def test_reference_index_and_withdrawal(self):
+    def test_reference_index_and_forgetting(self):
         me = self.read(self.b, 'me')
         home = self.path.parent
         mail.generate(home / 'memory.key')
@@ -42,6 +42,7 @@ class PrivateIndex(GuildTest):
         raw = (home / 'memory-cache.sqlite3').read_bytes()
         for text in (marker, address, ids[0]):
             self.assertNotIn(text.encode(), raw)
-        self.call(self.b, 'withdraw-message', dict(message_id=ids[-1]))
+        mid = self.read(self.b, 'message', message_id=ids[-1])['memory_id']
+        self.call(self.b, 'forget-memory', dict(memory_id=mid), mid)
         self.assertEqual(find(address)['items'][0]['message_id'], ids[-2])
         self.assertEqual(find(marker)['items'][0]['message_id'], ids[-2])

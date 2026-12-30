@@ -114,11 +114,12 @@ CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
 
 
 -- A seal is the unique object with the same ID as a public account.
--- Neither holder nor deposit means directly in the hall. No duplicate custody.
+-- With no holder, invitation or permanent letter, the object is in the hall.
 CREATE TABLE objects (
     id INTEGER PRIMARY KEY,
     holder INTEGER REFERENCES identities(id),
     deposit INTEGER UNIQUE REFERENCES invites(id),
+    message_id INTEGER REFERENCES messages(message_id) CHECK (message_id IS NULL OR (holder IS NULL AND deposit IS NULL)),
     CHECK (holder IS NULL OR deposit IS NULL)
 ) STRICT;
 CREATE INDEX possessions ON objects(holder,id);
@@ -481,7 +482,7 @@ CREATE VIEW unread_mail AS
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     ));
 
--- Collaboration metadata follows the original's visibility and withdrawal.
+-- Optional envelope metadata; the original body stays in originals.
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
     header TEXT NOT NULL

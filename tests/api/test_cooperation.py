@@ -11,18 +11,16 @@ class Cooperation(GuildTest):
                for i in range(15)]
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'message-context', dict(message_id=ids[6]), '')
-        self.call(self.a, 'withdraw-message', dict(message_id=ids[7]))
-        self.reject('not_found', self.b, 'message-context', dict(message_id=ids[7]), '')
         unread = self.read(self.b, 'inbox')['total_unread']
         page = self.read(self.b, 'message-context', message_id=ids[6])
         self.assertEqual(page['room_kind'], 'dm')
         self.assertTrue(page['has_earlier'] and page['has_later'])
-        self.assertEqual([m['body'] for m in page['items']], ['3', '4', '5', '6', '8', '9', '10'])
+        self.assertEqual([m['body'] for m in page['items']], ['3', '4', '5', '6', '7', '8', '9'])
         earlier = self.read(self.b, 'message-context', message_id=ids[3], direction='earlier')
-        later = self.read(self.b, 'message-context', message_id=ids[10], direction='later')
+        later = self.read(self.b, 'message-context', message_id=ids[9], direction='later')
         self.assertFalse(earlier['has_earlier'] or later['has_later'])
         items = earlier['items'] + page['items'] + later['items']
-        self.assertEqual([m['message_id'] for m in items], ids[:7] + ids[8:])
+        self.assertEqual([m['message_id'] for m in items], ids)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], unread)
 
     def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
@@ -43,8 +41,7 @@ class Cooperation(GuildTest):
         self.assertNotIn('follow_up', item)
         for field in (dict(request={'goal': 'other'}), dict(follow_up='question'), dict(resolve=True)):
             self.reject('invalid_fields', self.b, 'send', dict(room_id=room, body='new', **field), 'invalid')
-        self.call(self.a, 'withdraw-message', dict(message_id=mid))
-        self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
+        self.assertEqual(self.read(self.b, 'message', message_id=mid), original)
 
 
     def test_multiple_mentions_are_not_delivery_instructions(self):
@@ -59,9 +56,6 @@ class Cooperation(GuildTest):
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 2)
         self.reject('invalid_reference', self.b, 'send', dict(public=True, body=body), 'private')
         self.reject('invalid_fields', self.b, 'send', dict(reply_to_id=mid, body='no audience'), 'old')
-        self.call(self.a, 'withdraw-message', dict(message_id=mid))
-        self.reject('not_found', self.b, 'message', dict(message_id=mid, paragraph=2))
-        self.assertEqual(self.read(self.a, 'message', message_id=reply['message_id'])['body'], body)
 
     def test_untitled_publication_and_revision_watch(self):
         data = dict(body='🌊', share_with_guild=True)
@@ -111,10 +105,9 @@ class Cooperation(GuildTest):
         self.assertEqual((card['available_g'], card['membership_days'], card['public']), (0, 8, []))
         self.assertFalse(self.read(self.a, 'people')['items'])
         for i in range(5):
-            sent = self.call(self.b, 'send', dict(public=True, body=str(i) * 150), str(i))
-        self.call(self.b, 'withdraw-message', dict(message_id=sent['message_id']))
+            self.call(self.b, 'send', dict(public=True, body=str(i) * 150), str(i))
         excerpts = self.read(self.a, 'profile', **who)['public']
-        self.assertEqual([item['preview'] for item in excerpts], [n * 100 for n in '321'])
+        self.assertEqual([item['preview'] for item in excerpts], [n * 100 for n in '432'])
         self.assertTrue(all(item['truncated'] for item in excerpts))
         self.call(self.b, 'publish-profile', dict(body='about me'))
         bio = self.read(self.a, 'profile', **who)

@@ -62,11 +62,8 @@ class Questions(GuildTest):
             with self.assertRaisesRegex(store.Problem, 'not_found'):
                 self.read(self.c, action, **key)
         self.reject('invalid_reference', self.b, 'send', dict(public=True, body=frame), 'public')
-        self.call(self.a, 'withdraw-message', dict(message_id=sent['message_id']))
-        with self.assertRaisesRegex(store.Problem, 'not_found'):
-            self.read(self.b, 'question', **key)
-        with store.connect(self.path) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM enclosures').fetchone()[0], 0)
+        self.call(self.b, 'read-chat', dict(message_ids=[sent['message_id']]))
+        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
 
     def test_space_question_requires_the_actual_message_audience(self):
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Lab'))['space_id'])

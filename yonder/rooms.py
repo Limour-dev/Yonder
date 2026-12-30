@@ -18,7 +18,7 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
 
 def message(db, row, *, details=False):
     item = dict(row)
-    item.update(mailbox.lifetime(db, item['message_id']))
+    mailbox.describe(db, item)
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
     if details:

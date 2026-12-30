@@ -26,7 +26,7 @@ def payer(call):
 
 def create(call, event, source):
     transfer(call.db, event, 'create', event, source, CONSUMED, CREATE_G)
-    call.db.execute('INSERT INTO objects VALUES (?,?,NULL)', (event, call.actor))
+    call.db.execute('INSERT INTO objects(id,holder) VALUES (?,?)', (event, call.actor))
 
 
 def deposit(call, event, invite):
@@ -71,8 +71,14 @@ def mutate(call, event):
             raise Problem('invalid_recipient', 'choose another resident')
     elif action == 'take-object':
         old, new = None, actor
-    if not db.execute('UPDATE objects SET holder=? WHERE id=? AND holder IS ? AND deposit IS NULL',
-                      (new, obj, old)).rowcount:
+    letter = data.get('message_id')
+    if letter is not None and not db.execute('''SELECT 1 FROM main.letters m JOIN rooms r ON r.id=m.room_id
+            WHERE m.message_id=? AND r.kind=1 AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
+            (letter, actor, actor)).fetchone():
+        raise Problem(*FORBIDDEN)
+    if not db.execute('''UPDATE objects SET holder=?,message_id=NULL
+                         WHERE id=? AND holder IS ? AND deposit IS NULL AND message_id IS ?''',
+                      (new, obj, old, letter)).rowcount:
         raise Problem(*FORBIDDEN)
     return obj, data
 
@@ -88,7 +94,7 @@ def query(call):
     if call.action == 'objects':
         holder = None if data.get('hall') else call.actor
         result = call.page(db, '''SELECT o.id seq,o.id object_id,a.kind IS 5 seal FROM objects o
-            LEFT JOIN accounts a USING(id) WHERE holder IS ? AND deposit IS NULL
+            LEFT JOIN accounts a USING(id) WHERE holder IS ? AND deposit IS NULL AND message_id IS NULL
             AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (holder, before, before))
         for item in result['items']:
             item['seal'] = bool(item['seal'])

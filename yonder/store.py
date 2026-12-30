@@ -13,7 +13,7 @@ from .common import encode
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
-SCHEMA_VERSION = 127
+SCHEMA_VERSION = 128
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -58,12 +58,13 @@ def guard_publications(db):
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
     db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
+    immutable = ','.join(str(ACTION[name]) for name in ('fulfil-promise', 'send', 'send-space'))
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
-                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action={ACTION['fulfil-promise']})
+                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action IN ({immutable}))
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
         db.execute(f'''CREATE TEMP TRIGGER immutable_refs_{op} BEFORE {op} ON main.original_references
-                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action={ACTION['fulfil-promise']})
+                       WHEN EXISTS (SELECT 1 FROM events WHERE id IN ({ids}) AND action IN ({immutable}))
                          OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 

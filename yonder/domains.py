@@ -208,7 +208,6 @@ OPERATIONS = {
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space discussion since joining. An optional conversation scope restricts the read.', download=True),
     'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or uninterrupted space stay. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
-    'withdraw-message': write(social, q.MessageId, r.Sent, 'Withdraw a message you sent.'),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
@@ -260,7 +259,7 @@ OPERATIONS = {
     'create-fund': write(fund, q.CreateFund, r.ObjectReceipt, 'Spend 1 G creating a new seal and commit amount_g to its public account.'),
     'give-object': write(fund, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
     'place-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Leave in the hall for anyone to take.'),
-    'take-object': write(fund, q.ObjectId, r.ObjectReceipt, 'Pick up an object from the hall.'),
+    'take-object': write(fund, q.Take, r.ObjectReceipt, 'Take from the hall, or from a letter addressed to you with message_id.'),
 
     'set-duty': write(moderation, q.Duty, r.Duty, 'Assign a guild duty.'),
     'report': prose(moderation, q.Report, r.RulingReceipt, 'Submit a private report.'),

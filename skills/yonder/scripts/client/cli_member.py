@@ -101,6 +101,8 @@ def economy(commands, *, skill=False):
         command.add_argument('object_id')
         if action == 'give-object':
             command.add_argument('member_id')
+        elif action == 'take-object':
+            command.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
     for command in (income, opening):

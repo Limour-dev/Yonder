@@ -169,7 +169,7 @@ def search(db, rows, keyword, limit, headers, preview):
 
 
 def receipt_view(call, result):
-    if 'record_id' in result or call.action in ('resolve-chat', 'read-chat', 'withdraw-message'):
+    if 'record_id' in result or call.action in ('resolve-chat', 'read-chat'):
         result.update(mailbox.lifetime(call.db, result['event_id']))
     if 'resolution_id' in result:
         room = result['room_id']
@@ -223,6 +223,11 @@ def send_to_room(call, event):
     temporary = check_letter(call, room_id, peer)
     if peer is not None:
         mailbox.address(db, room_id, data, temporary=temporary)
+    if 'object_ids' in data:
+        if peer is None or db.schema != 'main':
+            raise Problem('invalid_fields', 'objects require a persistent direct message')
+        if not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+            raise Problem('invalid_recipient', 'choose another resident')
 
     # A reply can mark selected letters read and close the round in the same transaction.
     read_seq = acknowledge(call, room) if 'message_ids' in data else None
@@ -232,6 +237,9 @@ def send_to_room(call, event):
         mailbox.arrived(db, peer, actor, call.now)
 
     receipt = dict(room_id=room_id, message_id=event, seq=seq)
+    if 'object_ids' in data:
+        mailbox.enclose(db, event, actor, data)
+        receipt['object_ids'] = data['object_ids']
     receipt.update(mailbox.delivery(db, call.now))
     if boundary is not None:
         receipt.update(close_round(call, room_id, boundary, event))
@@ -303,13 +311,6 @@ def mutate(call, event, *, scheduled=False):
         return read_chat(call)
     if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
         return correspondence.mutate(db, actor, action, data, event)
-    if action == 'withdraw-message':
-        mid = data['message_id']
-        message = db.execute('SELECT room_id FROM messages WHERE message_id=? AND sender=?', (mid, actor)).fetchone()
-        if not message:
-            return post.mark(call, mid, remove=True)
-        mailbox.withdraw(db, message['room_id'], mid)
-        return mid, dict(message_id=mid, withdrawn=True)
     if action in ('block', 'unblock'):
         peer = data['member_id']
         if peer == actor or not reachable(db, actor, peer):

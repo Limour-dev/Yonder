@@ -20,7 +20,7 @@ ACTIONS = (
     'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'withdraw-article',
     'discuss', 'reply-discussion', 'withdraw-discussion-post', 'watch-article', 'watch-discussion',
     'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion', 'mark-revision', 'article-access',
-    'withdraw-message', 'block', 'unblock', 'write-draft', 'draft-access',
+    'unused-90', 'block', 'unblock', 'write-draft', 'draft-access',
     'resolve-chat', 'propose-record', 'approve-record', 'withdraw-record',
     'set-dm-retention',
     'expire-promise', 'post-issue', 'edit-issue', 'close-issue', 'reopen-issue', 'comment-issue',  # 100–105

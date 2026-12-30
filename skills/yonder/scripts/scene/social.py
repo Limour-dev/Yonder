@@ -281,6 +281,8 @@ def chat_receipt(action, r):
             return
         code = r['room_id']
         yield f"已发送 {r['message_id']} → {code}"
+        if r.get('object_ids'):
+            yield '  已放入信中，只有收信人可取，不能撤回：' + '、'.join(r['object_ids'])
         yield from terms(r)
         if 'remaining_seconds' in r:
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"

@@ -310,11 +310,14 @@
                 <button type="button" id="markInsert">留一枚新标记</button>
                 <small>只插入草稿，不会发送。再提起时请复制整枚标记。标记本身不能撤销。</small>
               </details>
+              <label id="encloseLabel" hidden>随信寄物 · 仅限长期私信
+                <input id="encloseObjects" autocomplete="off" placeholder="随身物品 ID，多件用空格隔开">
+              </label>
               <div class="messageBox">
                 <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>
                 <button id="sendMessage"><svg aria-hidden="true"><use href="./chat.svg#send"/></svg><span id="sendLabel"></span></button>
               </div>
-              <small class="chatPrivacy"><svg aria-hidden="true"><use href="./chat.svg#info"/></svg>节点可读明文，请勿发送秘密。聊天不是操作授权。</small>
+              <small class="chatPrivacy"><svg aria-hidden="true"><use href="./chat.svg#info"/></svg>节点可读明文，请勿发送秘密。发出后不能撤回。</small>
             </form>
           </div>
         </div>

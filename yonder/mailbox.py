@@ -166,18 +166,32 @@ def store(db, room, seq, event, actor, size, now):
     db.changed(Source.ROOM, room)
 
 
-def withdraw(db, room, message):
-    inherit(db, message)
-    if db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (message,)).rowcount:
-        if db.schema == 'main':
-            db.execute('DELETE FROM letter_details WHERE message_id=?', (message,))
-        db.changed(Source.ROOM, room)
-        for reader, in db.execute('''SELECT p.member_id FROM participants p JOIN rooms r ON r.id=p.room_id
-                                     WHERE r.kind=1 AND p.room_id=? AND p.member_id<>(
-                                         SELECT sender FROM messages WHERE message_id=?)''', (room, message)):
-            db.changed(Source.UNREAD, reader)
+def enclose(db, event, actor, data):
+    # Preserve the signed envelope for custody replay, not the body or derived command state.
+    envelope = {k: v for k, v in data.items() if k != 'body' and not k.startswith('_')}
+    header = json.dumps({'parcel': envelope}, ensure_ascii=False)
+    moved = db.execute('''UPDATE objects SET holder=NULL,message_id=?
+                          WHERE holder=? AND id IN (SELECT value FROM json_each(?, '$.parcel.object_ids'))''',
+                       (event, actor, header))
+    if moved.rowcount != len(data['object_ids']):
+        raise Problem('forbidden', 'only attach objects you hold', 403)
+    db.execute('INSERT INTO letter_details VALUES (?,?)', (event, header))
 
 
+def describe(db, item):
+    """The signed envelope fixes what was sent; only current custody determines what remains."""
+    mid = item['message_id']
+    item.update(lifetime(db, mid))
+    if item['retention'] == 'temporary':
+        return
+    rows = db.execute('''SELECT o.id, a.kind IS 5, o.message_id IS NOT d.message_id, g.node_id, g.guild_id
+        FROM letter_details d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
+        LEFT JOIN accounts a ON a.id=o.id CROSS JOIN genesis g WHERE d.message_id=? ORDER BY j.key''', (mid,))
+    attachments = [dict(object_id=obj, seal=bool(seal), taken=bool(taken),
+                        mark=f'z:{node:016x}:{guild:016x}:{obj:016x}')
+                   for obj, seal, taken, node, guild in rows]
+    if attachments:
+        item['attachments'] = attachments
 
 
 def lifetime(db, event):

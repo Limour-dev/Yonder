@@ -69,8 +69,7 @@ class Objects(SkillCase):
                 self.assertIn('尚未送达', skill('send', 'me', sea, '--after', '5h', body=b'Wake later'))
                 self.assertNotIn('Wake later', skill('list', 'mail', sea))
                 skill('ack', own)
-                skill('withdraw', own)
-                self.assertNotIn('Private tide', skill('list', 'mail', sea))
+                self.assertIn('Private tide', skill('list', 'mail', sea))
                 issue = re.search(r'⟬I\d+⟭', skill('publish', 'issue', sea, 'Tide', body=b'High'))[0]
                 # The guild accepted, but the registration reply never arrived.
                 send = client_rpc.send

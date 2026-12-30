@@ -53,6 +53,22 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_letter_holds_a_star_until_its_recipient_takes_it(self):
+        star = self.view('create', 'object', self.guild_code)
+        obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        body = f'那颗星星 {mark}，送给你。'.encode()
+        self.view('send', peer, '--object', obj, '--temporary', body=body, failed=True)
+        self.view('send', peer, '--object', obj, body=body)
+        self.home = self.root / 'B'
+        mid = re.search(r'⟬M\d+⟭', self.view('list', 'mail', self.guild_code))[0]
+        self.assertIn(f'take object {obj} --from {mid}', self.view(mid))
+        self.view('take', 'object', obj, '--from', mid)
+        text = self.view(mid)
+        self.assertIn('已取走', text)
+        self.assertEqual(text.count(mark), 2)
+        self.assertIn(body.decode(), text)
+
     def test_a_star_can_be_named_in_another_book_without_changing_hands(self):
         star = self.view('create', 'object', self.guild_code)
         obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')
@@ -737,9 +753,9 @@ class Business(SkillCase):
         self.assertFalse(read(south_page['mentions'])['items'])
         self.home = self.root / 'A'
         self.assertNotIn('旧友', self.view(north, '?'))
-        self.view('withdraw', letter)
+        self.view('withdraw', letter, failed=True)
         self.home = self.root / 'B'
-        self.view(*pin['ref'].split()[1:], failed=True)
+        self.view(*pin['ref'].split()[1:])
 
     def test_borrow_an_enclosed_destination_not_another_persons_decision(self):
         def read(*args, body='', mode=()):
@@ -971,10 +987,6 @@ class Business(SkillCase):
         wrong, = read('list', 'methods', msg, '--for', peer, book)['pairs']
         self.assertFalse(read(wrong['ref'])['items'])
         self.assertFalse(read('list', 'methods', msg, '--for', own, book)['pairs'])
-        self.home = self.root / 'A'
-        self.view('withdraw', msg)
-        self.home = self.root / 'B'
-        self.view(pair['ref'], failed=True)
 
     def test_methods_follow_the_original_letter_not_a_copy(self):
         def read(*args, body=''):
@@ -983,7 +995,7 @@ class Business(SkillCase):
         guild = self.guild_code
         peer = self.cli('B', '--brief', 'me')['member_id']
         role = read('ask', '--in', guild, '--save-only', body='SELECT * FROM citations')['answer_roles'][0]
-        message = read('send', peer, body=f'翻到这里\n- {role}')['message']
+        message = read('send', peer, '--temporary', body=f'翻到这里\n- {role}')['message']
         self.home = self.root / 'B'
         self.assertIn('list methods ' + message, self.view(message))
         docs = read('list', 'articles', guild)['answer_roles'][0]
@@ -993,9 +1005,8 @@ class Business(SkillCase):
         self.assertIn('list methods ' + path['source'], self.view(path['source']))
         self.assertFalse(read('list', 'methods', message[:-1] + ':L1⟭')['items'])
         self.assertFalse(read(path['ref'])['items'])
-        self.home = self.root / 'A'
-        self.view('withdraw', message)
-        self.home = self.root / 'B'
+        self.stop()
+        self.start(self.guild)
         self.view('list', 'methods', message, failed=True)
         self.view(path['ref'], failed=True)
 
@@ -1010,7 +1021,7 @@ class Business(SkillCase):
         peer = self.cli('B', '--brief', 'me')['member_id']
         sql = 'SELECT a.文献 AS 左篇, b.文献 AS 右篇, a.所引文献 AS 出处 FROM citations a JOIN citations b ON a.所引文献 = b.所引文献'
         q = read('ask', '--in', guild, '--save-only', body=sql)['question_id']
-        message = read('send', peer, body=q)['message']
+        message = read('send', peer, '--temporary', body=q)['message']
         seed, paper = [re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=b'paper'))[0]
                        for title in ('旧记', '闲谈')]
         self.home = self.root / 'B'
@@ -1044,7 +1055,8 @@ class Business(SkillCase):
         self.assertEqual(len(read('list', 'pins', guild)['items']), 2)
         self.home = self.root / 'A'
         self.assertFalse(paths(seed))
-        self.view('withdraw', message)
+        self.stop()
+        self.start(self.guild)
         self.home = self.root / 'B'
         self.view(q, '?', failed=True)
         self.view(future, failed=True)

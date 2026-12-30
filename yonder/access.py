@@ -61,6 +61,8 @@ def check_write(call):
                                                 or call.data.get('space_access') == 'none'))):
         return  # Even a restricted author can stop sharing.
     moderation.enforce(call.db, call.actor, call.action, call.now, call.data.get('response'))
+    if call.action == 'send' and 'object_ids' in call.data:
+        moderation.enforce(call.db, call.actor, 'give-object', call.now)
 
 
 def visitor(call):
@@ -69,7 +71,7 @@ def visitor(call):
         return  # A contact can hide their own return address, not browse the guild.
     if action not in {'join', 'meet', 'decline-invite', 'me', 'attention', 'mail-window', 'send',
                       'messages', 'message', 'message-context', 'profile', 'pending-mail', 'inbox', 'unread', 'read-chat',
-                      'withdraw-message', 'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
+                      'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
                       'rotate', 'set-dm-retention', 'resolve-chat'} or data.get('with_account'):
         raise Problem(*FORBIDDEN)
     if data.get('public') or data.get('room_id') == 3 or 'public' in data.get('baseline', ()) or any(
@@ -80,7 +82,7 @@ def visitor(call):
     if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM messages m JOIN participants p USING(room_id)
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
-    if action == 'send' and data.keys() & {'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures'}:
+    if action == 'send' and data.keys() & {'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'object_ids'}:
         raise Problem(*FORBIDDEN)
     peer = data.get('member_id', data.get('peer_id'))
     if peer is not None and peer != call.actor and not contact(call.db, call.actor, peer):

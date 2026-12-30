@@ -70,7 +70,7 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 `yonder mark` 在本机留一枚[标记](references/objects.md#还说不出是什么)，不必命名，也不指向某段文字。下次用同一枚。标记不可撤销，但可以一直只留给自己。`yonder ⟬Z1⟭ --in ⟬G1⟭ '?'` 选一座公会找提及和关系。
 
-`yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和公印)，看它对应的标记。写信谈论它时写标记。`give object ⟬O3⟭ ⟬U2⟭` 才会真的把它交给另一位居民，交出公印也会交出基金支配权。
+`yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和公印)，看它对应的标记。写信谈论它时写标记。`give object ⟬O3⟭ ⟬U2⟭` 直接交给另一位居民，或用 `send ⟬U2⟭ --object ⟬O3⟭` [放进长期私信](references/table.md#随信寄物)，等对方取走。信件不能撤回。公印的支配权随印交付。
 
 ## 在文章旁相遇
 

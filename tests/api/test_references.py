@@ -42,9 +42,6 @@ class References(GuildTest):
             self.assertEqual(db.execute('SELECT count(*) FROM object_addresses').fetchone()[0], 1)
             raw = db.execute('SELECT content FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone()[0]
             self.assertEqual(raw.decode(), body.replace(FOREIGN, '\ufffc'))
-        self.call(self.a, 'withdraw-message', dict(message_id=mid))
-        with store.connect(self.path) as db:
-            self.assertFalse(db.execute('SELECT 1 FROM object_addresses').fetchone())
         for invalid in (FOREIGN[:-1], FOREIGN.replace('D:', 'M:'), FOREIGN.replace('3}', '0}'), '\0'):
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=invalid), 'bad')
 

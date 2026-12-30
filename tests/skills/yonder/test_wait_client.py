@@ -391,24 +391,22 @@ class Waiting(SerialClientCase):
         self.assertEqual(item['body'], body)
         self.assertFalse(self.cli('A', 'inbox')['total_unread'])
 
-    def test_the_reply_survives_the_letter(self):
+    def test_original_and_reply_survive_restart(self):
         group = self.cli('A', 'group', 'harbour', self.B, self.C)['room_id']
         original = self.cli('A', 'send', group, body=('潮' * 70000 + '夜航').encode())['message_id']
         source = self.cli('C', '--brief', 'message', original)
         self.assertTrue(source['body'].endswith('夜航'))
         reply = self.cli('C', 'send', group, body=f"{source['message_id']} At dawn.".encode())['message_id']
-        self.cli('C', 'withdraw-message', original, error='not_found')
-        self.cli('A', 'withdraw-message', original)
         self.stop()
         self.start(self.guild)
-        self.cli('B', 'message', original, error='not_found')
-        self.assertFalse(self.cli('B', 'messages', group, '--keyword', '夜航')['items'])
+        self.assertTrue(self.cli('B', 'message', original)['body'].endswith('夜航'))
+        self.assertTrue(self.cli('B', 'messages', group, '--keyword', '夜航')['items'])
         history = self.cli('B', 'messages', group)
         self.assertIn(original, self.cli('B', 'message', reply)['body'])
         wait = ('wait', '--room', group, '--timeout', '0')
         event, = self.cli('B', *wait)['events']
-        self.assertEqual((event['incoming_count'], event['message_id']), (1, reply))
-        self.assertEqual(event['mail']['items'], history['items'])
+        self.assertEqual((event['incoming_count'], event['message_id']), (2, reply))
+        self.assertEqual(event['mail']['items'], history['items'][::-1])
         self.assertTrue(history['items'][0]['body'].endswith('At dawn.'))
 
         sender = self.cli('A', 'me')['member_id']
@@ -417,7 +415,9 @@ class Waiting(SerialClientCase):
         self.cli('A', 'dm', self.B, body=b'private', error='dm_blocked')
         self.assertEqual(self.cli('B', *wait)['status'], 'timeout')
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
-        self.assertEqual(self.cli('C', 'unread', group)['items'][0]['body'], 'tide')
+        prior, current = self.cli('C', 'unread', group)['items']
+        self.assertEqual(prior['message_id'], original)
+        self.assertEqual(current['body'], 'tide')
         self.cli('C', 'send', group, body=b'light')
         event, = self.cli('B', *wait)['events']
         self.assertEqual([m['body'] for m in event['mail']['items']], ['light'])
@@ -460,7 +460,6 @@ class Waiting(SerialClientCase):
         delivery = prepare(dict(home=self.root / 'B', port=int(self.port), action='unread', room_id=self.room))
         self.assertEqual(delivery.status, 200)
         self.cli('B', 'read-chat', self.room, first)
-        self.cli('C', 'withdraw-message', second)
         self.cli('C', 'send', self.room, body=b'd')
         delivery.receive()
         page = self.cli('B', 'unread', self.room)

@@ -3,6 +3,7 @@ import base64
 from io import BytesIO
 
 from . import originals
+from .codes import ACTION
 from .common import MEMORY_PREFIX
 from .parameters import STREAM_CHUNK_BYTES
 from .store import Problem
@@ -78,8 +79,9 @@ def mutate(call, event):
     mid = data['memory_id']
     previous = data.get('previous_memory_id')
     if action == 'forget-memory' or previous is not None:
-        removed = db.execute('DELETE FROM memories WHERE owner=? AND memory_id=? RETURNING event_id',
-                             (actor, previous or mid)).fetchone()
+        removed = db.execute('''DELETE FROM memories WHERE owner=? AND memory_id=? AND EXISTS
+            (SELECT id FROM events WHERE id=memories.event_id AND action=?) RETURNING event_id''',
+            (actor, previous or mid, ACTION['save-memory'])).fetchone()
         if not removed:
             raise Problem(*MISSING)
         db.execute('DELETE FROM main.originals WHERE event_id=?', (removed[0],))

@@ -54,6 +54,28 @@ test('Only an explicit personal view brings space work back to the desk', async 
   await check(`q('detail').textContent.includes('Studio materials') && q('detail').textContent.includes('在空间内作出承诺')`);
 });
 
+test('Only the recipient can take an object from a letter and send it back', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '3'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const {member_id} = cli(['join', 'B', `${root}/B.invite`]);
+  const [{object_id}] = cli(['objects'], '', 'A').items;
+  const {room_id} = cli(['dm', member_id, '--object', object_id], 'A star', 'A');
+  await login('B');
+  await click('#talk');
+  await click('#inbox button');
+  await check(`!q('encloseLabel').hidden && q('messages').textContent.includes('${object_id}')`);
+  await click('#messages .chatLine small button');
+  await check(`q('messages').textContent.includes('已取走')`);
+  await evaluate(`q('encloseObjects').value = '${object_id}'; q('chatBody').value = 'Returning it'`);
+  await click('#sendMessage');
+  await check(`q('messages').textContent.includes('Returning it') && !q('encloseObjects').value`);
+  const [back, first] = cli(['messages', room_id], '', 'A').items;
+  if (!first.attachments[0].taken || back.attachments[0].object_id !== object_id || back.attachments[0].taken)
+    throw Error('the second deposit must not refill the original');
+});
+
 test('A mark in a letter can be quoted without inventing a local target', async t => {
   const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

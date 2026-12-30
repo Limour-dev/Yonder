@@ -192,7 +192,7 @@ class Guide(unittest.TestCase):
         self.assertIn('--field', self.guide.visit('fill'))
         self.assertIn('--personal', self.guide.visit('list promises'))
         self.assertIn('restrictions ⟬G1⟭|⟬X2⟭', self.guide.visit('list restrictions'))
-        self.assertIn('withdraw ⟬M7⟭', self.guide.visit('⟬M7⟭'))
+        self.assertIn('take object ⟬O3⟭ --from ⟬M7⟭', self.guide.visit('⟬M7⟭'))
 
     def test_short_codes_as_originals_and_sources(self):
         parse = self.guide.parse_args

@@ -54,8 +54,10 @@ A queued receipt is not a letter. Pending envelopes and conditions are volatile.
 node rechecks access; only the delivered letter gets a message_id. temporary governs retention
 after delivery. Subscribe to self for unread conditional deliveries, not immediate self mail.
 Use messages with mailbox=true for chronological correspondence, optionally unread_only=true.
-Decrypt entries carrying memory_id and search locally. Use message and withdraw-message with
-the letter's message_id. For read-chat supply message_ids from one conversation, or one
+Decrypt entries carrying memory_id and search locally. Delivered letters cannot be recalled.
+Only immediate, persistent DMs between residents accept object_ids. The objects stay in the letter
+until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
+custody. For read-chat supply message_ids from one conversation, or one
 self-delivery. A supplied room_id restricts the operation to that conversation.
 For wait and snapshot merge each event.position into the corresponding source. Notification
 positions never acknowledge mail. In unread/context use after_id (exclusive) and through_id
@@ -368,6 +370,7 @@ class PublicLetter(Body):
 
 
 class Send(Body):
+    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any seal authority, in an immediate persistent DM. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
@@ -1186,6 +1189,10 @@ class CreateFund(Funding, Payment):
 
 class ObjectId(Empty):
     object_id: Identifier
+
+
+class Take(ObjectId):
+    message_id: NotRequired[Identifier]
 
 
 class Give(ObjectId, MemberId):

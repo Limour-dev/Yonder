@@ -145,9 +145,7 @@ class Published(SerialClientCase):
 
     def test_missing_original_refreshes_instead_of_denied(self):
         self.cli('A', 'join', 'member', self.guild / 'root.invite')
-        letter = self.cli('A', 'chat', body=b'original')
-        query = dict(message_id=letter['message_id'])
-        self.cli('A', 'withdraw-message', letter['message_id'])
+        query = dict(message_id='0000000000000001')
         headers = {'Content-Type': 'application/json', 'Authorization': self.proof('A', 'message', query)}
         status, _, raw = self.http('/v1/message', headers=headers, data=json.dumps(query).encode())
         self.assertEqual((status, json.loads(raw)['recovery']), (404, 'refresh'))
@@ -155,6 +153,7 @@ class Published(SerialClientCase):
     def test_docs_and_signed_body_boundary(self):
         self.assertEqual(self.http('/docs')[0], 200)
         status, headers, body = self.http('/openapi.json')
+        self.assertNotIn('/v1/withdraw-message', json.loads(body)['paths'])
         self.assertEqual((status, headers.get_content_type()), (200, 'application/json'))
         document = json.loads(body)
         paths = document['paths']

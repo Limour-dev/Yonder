@@ -38,6 +38,41 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
                          for table in ('messages', 'originals', 'letter_details', 'events'))
 
+    async def expire_mail(self):
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        await self.writer.run(expire_due)
+
+    async def test_unique_objects_never_enter_a_disappearing_mailbox(self):
+        mark = self.read(self.a, 'object', object_id=self.seed)['mark']
+        body = '\0{' + mark + '}'
+        data = dict(body=body, object_ids=[self.seed])
+        direct = dict(member_id=self.peer, **data)
+        group = await self.write(self.a, 'group', title='group', member_ids=[self.peer])
+        for request in (direct | dict(temporary=True), direct | dict(after_seconds=60),
+                        direct | dict(on_sender_id=self.peer), data | dict(room_id=group['room_id']),
+                        data | dict(public=True), data | dict(member_id=self.read(self.a, 'me')['member_id'], memory_id=self.seed)):
+            with self.assertRaisesRegex(Problem, 'invalid_fields'):
+                await self.write(self.a, 'send', **request)
+        for actor in self.a, self.b:
+            await self.write(actor, 'set-dm-retention', dm_retention='temporary')
+            with self.assertRaisesRegex(Problem, 'invalid_fields'):
+                await self.write(self.a, 'send', **direct)
+            await self.write(actor, 'set-dm-retention', 'restore', dm_retention='persistent')
+        note = await self.write(self.b, 'send', member_id=self.read(self.a, 'me')['member_id'], body=body, temporary=True)
+        mid = note['message_id']
+        ref = '\0{M:%s:%s:%s}' % (note['node_id'], note['guild_id'], mid)
+        room = dict(room_id=note['room_id'])
+        for reply in (dict(body=ref), dict(message_ids=[mid]), dict(resolve_through_id=mid)):
+            with self.assertRaisesRegex(Problem, 'invalid_fields'):
+                await self.write(self.a, 'send', **(room | data | reply))
+        self.assertEqual(self.live(self.a, 'unread', **room)['items'][0]['body'], body)
+        self.assertFalse(self.live(self.b, 'messages', mailbox=True, unread_only=True)['items'])
+        sent = await self.write(self.a, 'send', **room, **data)
+        await self.writer.dispatch(self.writer.discard)
+        self.assertFalse(self.read(self.b, 'messages', mailbox=True)['items'][0]['attachments'][0]['taken'])
+        await self.write(self.b, 'take-object', object_id=self.seed, message_id=sent['message_id'])
+        self.assert_ledger(1000)
+
     async def test_context_spans_live_and_stored_letters_but_not_retired_ones(self):
         first = await self.write(self.a, 'send', member_id=self.peer, body='first')
         ref = dict(room_id=first['room_id'])
@@ -47,7 +82,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         page = self.live(self.a, 'message-context', **mid)
         self.assertEqual([m['body'] for m in page['items']], ['first', 'brief', 'last'])
         self.assertEqual(page['items'][1]['retention'], 'temporary')
-        await self.write(self.b, 'withdraw-message', **mid)
+        await self.expire_mail()
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.a, 'message-context', **mid)
         page = self.live(self.a, 'message-context', message_id=first['message_id'])
@@ -61,12 +96,12 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         text = search('search', keyword='quiet')
         key = dict(question_id=hex_id(questions.identity(text)))
         body = address('Q', self.read(self.a, 'me') | key, 'question_id')
-        msg = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body=body, enclosures=[text])
+        await self.write(self.a, 'send', member_id=self.peer, temporary=True, body=body, enclosures=[text])
         self.assertTrue(self.live(self.b, 'question', **key)['enclosed'])
         with connect(self.path, readonly=True) as db:
             for table in ('questions', 'enclosures'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM {table}').fetchone())
-        await self.write(self.a, 'withdraw-message', message_id=msg['message_id'])
+        await self.expire_mail()
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'question', **key)
 
@@ -81,7 +116,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.live(self.b, 'find', **options)['items']), 1)
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM claims').fetchone()[0], 0)
-        await self.write(self.a, 'withdraw-message', message_id=msg['message_id'])
+        await self.expire_mail()
         self.assertFalse(self.live(self.b, 'find', **options)['items'])
 
     async def test_self_delivery_is_one_unread_letter_not_a_room(self):
@@ -121,8 +156,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.write(self.b, 'read-chat', message_ids=[letter['message_id']])
         self.assertFalse(self.live(self.b, 'wait', **poll)['events'])
         self.assertEqual(self.live(self.b, 'message', **ref)['body'], data['body'])
-        await self.write(self.b, 'withdraw-message', **ref)
-        self.assertFalse(self.live(self.b, 'messages', mailbox=True)['items'])
+        with self.assertRaisesRegex(Problem, 'memory_missing'):
+            await self.write(self.b, 'forget-memory', mid, memory_id=mid)
+        self.assertEqual(self.live(self.b, 'messages', mailbox=True)['items'][0]['message_id'], letter['message_id'])
 
     async def test_revision_rings_once_and_restart_drops_unsent_and_temporary_mail(self):
         from .test_memory import save
@@ -319,7 +355,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             view = result.get('context', result)
             self.assertEqual([i['message_id'] for i in view['items']], [bound])
             self.assertEqual((view['skipped'], view['remaining'], view['next_after_id']), (1, 0, None))
-        await self.write(self.a, 'withdraw-message', message_id=bound)
+        await self.write(self.b, 'read-chat', message_ids=[bound])
         self.assertEqual(self.live(self.b, 'unread', **room, after_id=first['message_id'], through_id=bound)['items'], [])
 
     async def test_live_only_both_directions_and_restart(self):
@@ -420,7 +456,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         ref = '\0{M:%s:%s:%s}' % (last['node_id'], last['guild_id'], last['message_id'])
         reply = await self.write(self.b, 'send', room_id=last['room_id'], body=ref)
         self.assertEqual(reply['retention'], 'temporary')
-        await self.write(self.b, 'withdraw-message', message_id=reply['message_id'])
+        await self.expire_mail()
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
         await self.write(self.a, 'send', 'persistent', room_id=room, body='permanent')
         self.assertEqual([m['body'] for m in self.read(self.b, 'messages', room_id=room)['items']], ['permanent'])
@@ -478,8 +514,8 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'invalid_fields'):
             await self.write(self.b, 'propose-record', **room, resolution_id=before['resolution_id'], summary='not joint')
 
-    async def test_letter_download_outlives_unread_position_but_not_withdrawal(self):
-        sent = await self.write(self.a, 'send', member_id=self.peer, body='a' * 70000)
+    async def test_letter_download_outlives_unread_position_but_not_expiry(self):
+        sent = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body='a' * 70000)
         room, mid = sent['room_id'], sent['message_id']
         spec = self.live(self.b, 'unread', room_id=room)['items'][0]['body']
         self.assertEqual(spec['owner'], 'message')
@@ -487,7 +523,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.live(self.b, 'unread', room_id=room)['items'])
         source = self.live(self.b, 'message', source=spec['source'], message_id=mid)
         self.assertEqual(source.size, spec['size'])
-        await self.write(self.a, 'withdraw-message', message_id=mid)
+        await self.expire_mail()
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'message', source=spec['source'], message_id=mid)
 

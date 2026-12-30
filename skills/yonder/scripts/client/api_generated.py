@@ -213,7 +213,6 @@ PATHS = {'answers': '/v1/answers',
  'watch-article': '/v1/watch-article',
  'withdraw-article': '/v1/withdraw-article',
  'withdraw-assertion': '/v1/withdraw-assertion',
- 'withdraw-message': '/v1/withdraw-message',
  'withdraw-promise': '/v1/withdraw-promise',
  'withdraw-record': '/v1/withdraw-record',
  'work-links': '/v1/work-links',
@@ -275,8 +274,8 @@ WRITES = frozenset(['appeal-restriction', 'approve-record', 'article-access', 'a
  'recover', 'register-question', 'relate', 'release-name', 'renew-name', 'reopen-issue', 'report',
  'resolve-chat', 'restrict', 'revoke-invite', 'revoke-recovery', 'rotate', 'save-memory', 'send',
  'send-space', 'set-dm-retention', 'set-duty', 'take-object', 'unblock', 'unwatch-article',
- 'use-backup', 'watch-article', 'withdraw-article', 'withdraw-assertion', 'withdraw-message',
- 'withdraw-promise', 'withdraw-record', 'write-draft'])
+ 'use-backup', 'watch-article', 'withdraw-article', 'withdraw-assertion', 'withdraw-promise',
+ 'withdraw-record', 'write-draft'])
 READ_ACTIONS = frozenset(['answers', 'article', 'article-relations', 'article-watches', 'assertion', 'attention', 'clause',
  'clauses', 'desk', 'draft', 'draft-grants', 'drafts', 'fill-clause', 'find', 'fund',
  'fund-history', 'history', 'inbox', 'invitation', 'invites', 'issue', 'issues', 'lobby',

@@ -33,6 +33,56 @@ class Accumulation(GuildTest):
 class Custody(GuildTest):
     policy = dict(public_fund_g=30, daily_g=4000, unclaimed_cap_g=4000)
 
+    def test_a_letter_is_neither_the_hall_nor_a_second_copy(self):
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')['member_id']
+        star = self.call(self.a, 'create-object', dict(seal_id=self.seed))
+        body = '星星 \0{' + star['mark'] + '}'
+        data = dict(member_id=peer, body=body, object_ids=[star['object_id'], self.seed])
+        other = self.read(self.b, 'objects')['items'][0]['object_id']
+        self.reject('forbidden', self.a, 'send', data | dict(object_ids=[self.seed, other]))
+        self.reject('invalid_fields', self.a, 'send', data | dict(object_ids=[self.seed, self.seed]))
+        self.assertFalse(self.read(self.b, 'messages', mailbox=True)['items'])
+        sent = self.call(self.a, 'send', data)
+        mid = dict(message_id=sent['message_id'])
+        seal = dict(object_id=self.seed)
+        self.assertEqual(sent['object_ids'], data['object_ids'])
+        self.assertFalse(self.read(self.a, 'objects', hall=True)['items'])
+        self.reject('forbidden', self.b, 'take-object', seal)
+        self.reject('forbidden', self.a, 'take-object', seal | mid)
+        self.reject('forbidden', self.c, 'take-object', seal | mid)
+        self.reject('forbidden', self.a, 'create-object', dict(seal_id=self.seed), 'late')
+        self.reject('unknown_action', self.a, 'withdraw-message', mid)
+        self.call(self.b, 'read-chat', dict(message_ids=[mid['message_id']]))
+        for reader in self.a, self.b:
+            original = self.read(reader, 'message', **mid)
+            self.assertEqual(original['body'], body)
+            item, stamp = original['attachments']
+            self.assertEqual(item, dict(object_id=star['object_id'], mark=star['mark'], taken=False, seal=False))
+            self.assertTrue(stamp['seal'])
+            self.assertFalse(stamp['taken'])
+        self.assert_ledger(30)
+        self.call(self.b, 'send', dict(room_id=sent['room_id'], body=body))
+        self.assertNotIn('attachments', self.read(self.a, 'messages', mailbox=True)['items'][0])
+        self.call(self.b, 'take-object', seal | mid, 'seal')
+        self.call(self.b, 'create-object', dict(seal_id=self.seed))
+        take = dict(object_id=star['object_id'], **mid)
+        results = self.race(*[(self.b, 'take-object', take, key) for key in ('once', 'twice')])
+        self.assertEqual(results.count('forbidden'), 1)
+        self.call(self.b, 'place-object', dict(object_id=star['object_id']))
+        self.assertEqual(self.call(self.a, 'send', data), sent)
+        self.assertEqual(self.read(self.a, 'objects', hall=True)['items'][0]['object_id'], star['object_id'])
+        for reader in self.a, self.b:
+            after = self.read(reader, 'message', **mid)
+            self.assertEqual(after['body'], body)
+            self.assertEqual(after['attachments'], [a | dict(taken=True) for a in (item, stamp)])
+        self.assert_ledger(30)
+        with store.connect(self.path) as db:
+            db.execute("""UPDATE letter_details SET header=json_set(header,'$.parcel.member_id',1)
+                          WHERE message_id=?""", (int(mid['message_id'], 16),))
+        with self.assertRaisesRegex(audit.AuditError, 'mail request'):
+            self.assert_ledger(30)
+
     def test_identifying_an_object_neither_moves_it_nor_reveals_custody(self):
         args = dict(seal_id=self.seed)
         item = self.call(self.a, 'create-object', args)

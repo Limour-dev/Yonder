@@ -128,7 +128,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         summary = self.read(self.b, 'attention')
         self.assertEqual(summary['dm_unread'], 2)
         poll = await self.park(self.b, sources=[dict(kind='dm_state', state=summary['dm_state'])])
-        await self.writer.run(service.invoke, self.a, 'withdraw-message', dict(message_id=old['message_id']), 'gone')
+        await self.writer.run(service.invoke, self.b, 'read-chat', dict(message_ids=[old['message_id']]), 'read')
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['status'], 'changed')
         self.assertEqual(result['events'], [dict(kind='dm_state', position=dict(state=self.read(self.b, 'attention')['dm_state']))])
@@ -154,7 +154,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(after, letter['message_id'])
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 3)
 
-    async def test_newest_withdrawn_between_dm_pages_does_not_hide_older_mail(self):
+    async def test_newest_acknowledged_between_dm_pages_does_not_hide_older_mail(self):
         self.call(self.c, 'join', self.invitation())
         peer = self.read(self.b, 'me')['member_id']
         old = self.call(self.a, 'send', dict(member_id=peer, body='old'))
@@ -162,7 +162,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         new = self.call(self.a, 'send', dict(member_id=peer, body='new'), 'again')
         with patch('yonder.wait_sources.QUERY_PAGE_SIZE', 1):
             first = self.dm_batch()
-            self.call(self.a, 'withdraw-message', dict(message_id=new['message_id']))
+            self.call(self.b, 'read-chat', dict(message_ids=[new['message_id']]))
             second = self.dm_batch(first['position']['after'])
         self.assertEqual({e['room_id'] for e in first['items'] + second['items']}, {old['room_id'], quiet['room_id']})
 

@@ -16,6 +16,10 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
 
 export function explain(action, data, key, result, {sourceMissing}) {
   const {error, hint} = result;
+  if (action === 'send' && data.object_ids && error === 'invalid_fields')
+    throw Error('寄物只限长期私信。请核对双方的临时信偏好、引用的信件和物品 ID 是否重复。');
+  if (action === 'send' && data.object_ids && error === 'forbidden')
+    throw Error('没有寄出。请核对这些物品是否都在你身上。');
   if (data.before && ['cursor_lost', 'invalid_cursor'].includes(error)) throw Error('翻页位置已失效，请从首页重新查询。');
   if (action === 'profile' && error === 'state_changed') throw Error('对方刚刚改写了自述，请重新打开档案。');
   if (error === 'invalid_paragraph') throw Error('请核对来源段号。按原文空行分段，从 1 起。');

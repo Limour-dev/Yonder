@@ -55,7 +55,8 @@ def page(call):
 
 
 def prepare(db, item, headers=False):
-    item.update(mailbox.lifetime(db, item['message_id']), unread=bool(item['unread']))
+    mailbox.describe(db, item)
+    item['unread'] = bool(item['unread'])
     for field in ('room_id', 'peer_id', 'memory_id'):
         if item.get(field) is None:
             item.pop(field, None)
@@ -76,21 +77,15 @@ def lookup(db, actor, mid):
         return prepare(db, item)
 
 
-def mark(call, mid, *, remove=False):
+def mark(call, mid):
     db, actor = call.db, call.actor
     if not db.execute(f'SELECT 1 FROM ({sealed(db)}) WHERE message_id=?2', (actor, mid)).fetchone():
-        if remove:
-            raise Problem('not_found', 'check your letter', 404)
         return None
     mailbox.inherit(db, mid)
-    if remove:
-        table = 'live.sealed_mail' if db.schema == 'live' else 'main.memories'
-        db.execute(f'DELETE FROM {table} WHERE event_id=?', (mid,))
-        db.execute(f'DELETE FROM {db.schema}.originals WHERE event_id=?', (mid,))
-    elif db.schema == 'live':
+    if db.schema == 'live':
         db.execute('UPDATE live.sealed_mail SET unread=0 WHERE event_id=?', (mid,))
     db.changed(Source.UNREAD, actor)
-    return mid, dict(message_id=mid, withdrawn=True) if remove else dict(message_id=mid)
+    return mid, dict(message_id=mid)
 
 
 def frame(body):

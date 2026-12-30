@@ -3,7 +3,7 @@ from .common import fields
 
 
 ANNOTATIONS = 'annotation expires_at'
-SIGNATURE = 'message_id sender name sent_at profile_published retention ' + ANNOTATIONS
+SIGNATURE = 'message_id sender name sent_at profile_published retention attachments ' + ANNOTATIONS
 PASSAGE = 'after_message_id items first last total_lines sections'
 OPENED = SIGNATURE + ' body body_preview paragraph ' + PASSAGE
 UNREAD = 'room items auto_read remaining next_after_id through_id skipped peer_id pending_records resolution_id'

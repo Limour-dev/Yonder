@@ -52,7 +52,7 @@ FORMS = {
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
     'publish-article': Form('publish article'),
-    'hide-profile': Form('withdraw profile'), 'withdraw-message': Form('withdraw', 'M'),
+    'hide-profile': Form('withdraw profile'),
     'withdraw-article': Form('withdraw', 'D'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
     'edit-clause': Form('edit', 'H'), 'edit-issue': Form('edit', 'I'), 'delete-clause': Form('delete', 'H'),

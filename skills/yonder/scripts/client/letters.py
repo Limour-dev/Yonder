@@ -20,12 +20,14 @@ class Correspondence:
     on_article_id: str | None = None
     temporary: bool | None = None
     message_ids: tuple[str, ...] = ()
+    object_ids: tuple[str, ...] = ()
     resolve_through_id: str | None = None
 
     def fields(self):
-        data = {k: v for k, v in vars(self).items() if v is not None and k != 'message_ids'}
-        if self.message_ids:
-            data['message_ids'] = list(self.message_ids)
+        data = {k: v for k, v in vars(self).items() if v is not None and k not in ('message_ids', 'object_ids')}
+        for name in ('message_ids', 'object_ids'):
+            if values := getattr(self, name):
+                data[name] = list(values)
         return data
 
 
@@ -79,6 +81,8 @@ class Letter:
             if status != 200:
                 return status, me
             if self.to.member_id in ('me', me['member_id']):
+                if self.to.object_ids:
+                    raise InvalidRequest('invalid_fields', '自寄信不能寄物。')
                 if isinstance(self.source, cli_writes.Original):
                     raise WrongOrigin  # A first reply to a visitor cannot be a note to self.
                 fields = self.to.fields() | dict(member_id=me['member_id'])
@@ -110,8 +114,9 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
         raise WrongOrigin  # A bare ID only makes sense with an explicitly chosen member.
     target.expand(fields)
     fields.update(recipient)
-    if 'message_ids' in fields:
-        fields['message_ids'] = tuple(fields['message_ids'])
+    for name in ('message_ids', 'object_ids'):
+        if name in fields:
+            fields[name] = tuple(fields[name])
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
     return Letter(AUDIENCES[action](**fields), stdin if body is None else body, literal, target.origin)

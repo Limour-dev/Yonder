@@ -53,12 +53,12 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY
                     store.INCOME_POLICY, store.CONTRACT_RULES, public_fund_g, *amounts, now))
         letter = uid(db)
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
-        db.execute('INSERT INTO objects VALUES (?,NULL,?)', (letter, letter))
+        db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,?)', (letter, letter))
         db.execute('INSERT INTO accounts VALUES (?,4,NULL)', (ISSUANCE,))
         db.execute('INSERT INTO accounts VALUES (?,6,NULL)', (CONSUMED,))
         if public_fund_g:
             db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (PUBLIC_FUND,))
-            db.execute('INSERT INTO objects VALUES (?,NULL,NULL)', (PUBLIC_FUND,))
+            db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,NULL)', (PUBLIC_FUND,))
             seed = uid(db)
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                           VALUES (?,0,?,?,?)''',

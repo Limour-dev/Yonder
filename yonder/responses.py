@@ -292,7 +292,13 @@ class MessageIdentity(Projection):
     sent_at: Time
 
 
+class Attachment(Marked):
+    seal: bool
+    taken: bool
+
+
 class Message(MessageIdentity, total=False):
+    attachments: list[Attachment]
     memory_id: ID
     unread: bool
     peer_id: ID
@@ -428,7 +434,7 @@ class Sent(RoundView):
     space_id: NotRequired[ID]
     seq: NotRequired[int]
     version: NotRequired[int]
-    withdrawn: NotRequired[bool]
+    object_ids: NotRequired[list[ID]]
 
 
 class RoomReceipt(RoundView):
@@ -1040,6 +1046,7 @@ class Possession(Marked):
 
 
 class ObjectReceipt(Receipt, Marked):
+    message_id: NotRequired[ID]
     member_id: NotRequired[ID]
     seal_id: NotRequired[ID]
     amount_g: NotRequired[int]

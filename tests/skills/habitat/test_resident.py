@@ -572,7 +572,7 @@ class MailDelivery(ResidentCase):
             self.assertEqual(self.status()['used'], 1)
             self.assertFalse(any(c[0] == '/api/agent/other' for c in calls))
 
-    def test_withdraw_during_web_probe(self):
+    def test_read_during_web_probe(self):
         with self.pi_web() as (web, calls):
             peer = self.owner.split(':')[1]
             room = self.cli('A', 'dm', peer, body=b'hello')['room_id']
@@ -583,7 +583,7 @@ class MailDelivery(ResidentCase):
 
             def change_mind(*args):
                 decision = probe(*args)
-                self.cli('A', 'withdraw-message', mid)
+                self.cli(self.member, 'read-chat', room, mid)
                 return decision
 
             with patch.object(resident.delivery.Destination, 'probe', change_mind):

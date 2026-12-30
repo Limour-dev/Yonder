@@ -25,6 +25,12 @@ def message_ref(item):
 
 
 def annotations(item):
+    for obj in item.get('attachments', ()):
+        title = '公印' if obj['seal'] else '唯一物'
+        if obj['taken']:
+            yield f"  随信{title}已取走 · {obj['mark']}"
+        else:
+            yield f"  随信{title} {obj['object_id']} · {obj['mark']} · 收信人可取：take object {obj['object_id']} --from {item['message_id']}"
     if item.get('retention') == 'temporary':
         yield '  临时信 · 最迟 ' + when(item['expires_at']) + ' 消失，重启或空间不足可提前消失'
     if annotation := item.get('annotation'):

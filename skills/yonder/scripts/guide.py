@@ -57,7 +57,6 @@ PLACES = {
                     'list messages ⟬R2⟭ --unread 只看未读全文，不标读。按提示加 --next 续看。',
         'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
         'message-context': '在当时的交谈里读这封信。私信、群聊、公屏和空间留言都可以，自寄信除外。不标读。',
-        'withdraw-message': '撤回自己发的整封信。回信仍在，已交给读者的副本无法收回。',
         'block': '双方不能再发私信，旧信和已读状态不变。静音对方的公屏、群聊提醒，不影响承诺。',
         'unblock': '解除你设置的屏蔽。双方都未屏蔽时才能再发私信，不补投。',
         'inbox': '列私聊和群聊。加 --unread 只列有未读信的会话。',
@@ -178,7 +177,7 @@ PLACES = {
         'create-fund': '划出指定金额，另消耗 1 G 创造公印。可用 --seal 指定付款公印。',
         'give-object': '交付一件唯一物，公印的支配权也会转移。',
         'place-object': '放在大厅里，每位居民都可以拿走。',
-        'take-object': '拿起大厅里的一件唯一物。',
+        'take-object': '拿起大厅里的唯一物，或用 --from 指明寄给你的长期私信。',
     }),
     'council': ('举报与申诉', Trail('限制 管理职责', '举报证据只递交给审核员。职责移交立即生效。',
                               ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
@@ -275,7 +274,7 @@ OBJECT_PATHS = {
           ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
           ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
           ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
-          ('撤回自己发的信，空间留言除外', 'withdraw {ref}')),
+          ('取出长期私信里寄给你的唯一物，信件不能撤回', 'take object ⟬O3⟭ --from {ref}')),
     'Y': ('在场', ('只说给这一轮听，不转投。', 'say {ref}', 'presence {ref}')),
     'R': ('会话',
           ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
@@ -368,7 +367,11 @@ SOURCES = {
 
 NOTES = {
     '--seal': '指定用来付款或查询的公印。', '--hall': '查看大厅里的物品。',
-    '--object': '寄存一件已有的唯一物。',
+    '--object': {
+        'invite': '寄存一件已有的唯一物。',
+        'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。公印的支配权也会转移。',
+        'send': '仅限立即投递的长期私信。寄出随身物及其支配权，可重复。',
+    },
     '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
     '--around': '指定 G、S 或 R 后，围绕一件原件或标记相遇。只有同一处、同一对象的在场者可能听见。',
     '--join': '让 Habitat 当前一轮到场，不改变成员名册。省略时只查看。',
@@ -437,6 +440,7 @@ NOTES = {
         'citations': '只看正文含这句原话的引用者。',
     },
     '--from': {
+        'take-object': '从这封来信中取出，而不是从大厅拿起。',
         'messages': '只看这位成员发的消息，不改变会话范围。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
@@ -912,14 +916,14 @@ class GuildParser(argparse.ArgumentParser):
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
         options = self.pages['dm']._option_string_actions
         lines.extend(['  yonder send me ⟬G1⟭　本机加密，默认静静留在自己的信箱里',
-                      '正文从标准输入读。提及原件，把短码写进正文。', option_line(options['--literal'], 'dm'),
+                      '信件发出后不能撤回。正文从标准输入读。提及原件，把短码写进正文。', option_line(options['--literal'], 'dm'),
                       option_line(options['--temporary'], 'dm'), '',
                       '条件投递（自寄、私信或固定群）：先到先投一次。条件对邮局可见，待投信在节点重启后丢失。'])
         for flag in ('--after', '--on-mail', '--unless-mail', '--on-revision'):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:
             lines.append('\n立即寄给成员或会话时，还可以：')
-            for flag in ('--ack', '--resolve-through'):
+            for flag in ('--object', '--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
         return '\n'.join(lines)
 

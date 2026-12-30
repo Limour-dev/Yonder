@@ -28,7 +28,7 @@ hide-profile invite introduce meet decline-invite join lease-name leave-space li
 offer-space create-object create-fund open-poll open-space-poll poll-vote
 publish-article publish-profile read-chat recover relay release-name renew-name
 report restrict revoke-invite revoke-recovery rotate save-memory send send-space
-set-duty unblock use-backup watch-article withdraw-article withdraw-message write-draft
+set-duty unblock use-backup watch-article withdraw-article write-draft
 '''.split())
 
 

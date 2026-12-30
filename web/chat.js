@@ -44,6 +44,21 @@ function chatLine(item, origin, room) {
   line.append(meta);
   const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
   line.append(content);
+  for (const {object_id, seal, mark, taken} of item.attachments ?? []) {
+    const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
+    const note = text('small', taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
+    line.append(note);
+    if (taken || member === sender) continue;
+    const take = text('button', '取出', 'quiet');
+    take.onclick = () => {
+      if (confirm(`从这封信里取出${label}？`)) run(() => write('take-object', {object_id, message_id}, () => {
+        take.remove();
+        note.textContent = `已取走 · ⟬${mark}⟭`;
+        return `已取出${label}`;
+      }));
+    };
+    note.append(take);
+  }
   function passages(value) {
     if (!room || !value?.includes('\n')) return;
     const rows = value.split('\n');
@@ -344,6 +359,8 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('compose').hidden = action === 'group';
   $('thread').hidden = action === 'dm' || action === 'group';
   $('recipientLabel').hidden = action !== 'dm';
+  $('encloseLabel').hidden = action !== 'dm' && !(action === 'send' && recipient);
+  $('encloseObjects').value = '';
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
   $('recipient').readOnly = Boolean(origin);
@@ -375,6 +392,12 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
     if (action === 'send') data.room_id = room_id;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     if (action === 'chat') data.public = true;
+    const objects = $('encloseObjects').value.trim();
+    if (!$('encloseLabel').hidden && objects) {
+      data.object_ids = objects.split(/\s+/);
+      if (!data.object_ids.every(id => /^[0-7][0-9a-f]{15}$/.test(id))) return notice('请填写完整的随身物品 ID。');
+      if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。公印的支配权也会随物交出。`)) return;
+    }
     run(async () => {
       if (!data.public) data.mail_epoch = (await api('mail-window', {})).mail_epoch;
       data.body = proseInput(data.body);

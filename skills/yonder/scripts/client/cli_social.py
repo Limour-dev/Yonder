@@ -102,8 +102,6 @@ def conversations(commands, *, skill=False):
     proposal.add_argument('--review', default=argparse.SUPPRESS)
     for op in ('approve-record', 'withdraw-record'):
         commands.add_parser(op, help='publish reviewed summary to guild / remove it').add_argument('record_id')
-    withdraw = commands.add_parser('withdraw-message', help='withdraw my original; replies and delivered copies remain')
-    withdraw.add_argument('message_id')
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
@@ -113,6 +111,8 @@ def conversations(commands, *, skill=False):
         command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
         command.add_argument('--temporary', action='store_true', default=argparse.SUPPRESS)
+        command.add_argument('--object', dest='object_ids', action='append', default=argparse.SUPPRESS,
+                             help='deposit a held object including seal authority; immediate persistent DM only, no recall')
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

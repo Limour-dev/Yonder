@@ -26,6 +26,8 @@ def scheduled(call):
     if own and 'enclosures' in data:
         raise Problem('invalid_fields', 'self letters are sealed')
     later = bool(mailbox.CONDITIONS & data.keys())
+    if 'object_ids' in data and (own or later):
+        raise Problem('invalid_fields', 'objects require immediate delivery to another resident')
     if (own or later) and data.keys() & {'message_ids', 'resolve_through_id'}:
         raise Problem('invalid_fields', 'acknowledge separately')
     return later
