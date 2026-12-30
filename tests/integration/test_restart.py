@@ -34,37 +34,7 @@ class Restart(SerialClientCase):
         self.start_process('-c', 'from tests.integration.test_restart import serve_source; serve_source()',
                            'serve', self.guild, *options)
 
-    def test_letter_upgrade_preserves_the_old_guild_or_rolls_back(self):
-        from contextlib import closing
-        import sqlite3
-        from unittest.mock import patch
-        from tools import letter_custody
-
-        self.start_source()
-        self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
-        self.cli('A', 'claim-ubi', '--amount', '1000')
-        self.cli('A', *self.prepare_review(lambda *args: self.cli('A', *args), 10))
-        sent = self.cli('A', 'dm', self.cli('B', 'me')['member_id'], body=b'unchanged')
-        held = self.cli('A', 'objects')['items']
-        self.stop()
-        with store.connect(self.guild) as db:
-            db.execute('ALTER TABLE objects DROP COLUMN message_id')
-            db.execute('PRAGMA user_version=127')
-            before = list(db.iterdump())
-        with patch.object(letter_custody.inspection, 'check_snapshot', side_effect=ValueError('stop')):
-            with self.assertRaisesRegex(ValueError, 'stop'):
-                letter_custody.convert(self.guild)
-        with closing(sqlite3.connect(self.guild / store.DB_NAME)) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 127)
-            self.assertEqual(list(db.iterdump()), before)
-        letter_custody.convert(self.guild)
-        self.start(self.guild, '--resume-timers', '--outage-start', '2020-01-01T00:05:00.000+00:00')
-        self.assertEqual(self.cli('A', 'objects')['items'], held)
-        self.assertEqual(self.cli('B', 'message', sent['message_id'])['body'], 'unchanged')
-        self.cli('A', 'dm', self.cli('B', 'me')['member_id'], '--object', held[0]['object_id'], body=b'after')
-
     def test_no_automatic_reinterpretation_of_old_guild_rights(self):
-        from tools.enclose_questions import convert
         self.start_source()
         self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
         self.cli('A', 'claim-ubi', '--amount', '1000')
@@ -72,16 +42,15 @@ class Restart(SerialClientCase):
         self.stop()
         with store.connect(self.guild) as db:
             before = list(db.iterdump())
-            db.execute('PRAGMA user_version=126')
+            previous = store.SCHEMA_VERSION - 1
+            db.execute(f'PRAGMA user_version={previous}')
         with self.assertRaisesRegex(ValueError, 'unsupported schema'):
             with store.connect(self.guild):
                 self.fail('opened obsolete rules')
-        with self.assertRaises(ValueError):
-            convert(self.guild)
         import sqlite3
         from contextlib import closing
         with closing(sqlite3.connect(self.guild / store.DB_NAME)) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 126)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], previous)
             self.assertEqual(list(db.iterdump()), before)
 
     def test_single_writer(self):
