@@ -52,8 +52,8 @@ OBJECT_CODES = {'message_id': '留言', 'article_id': '文献'}
 LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite': '邀请', 'message': '留言',
           'room': '会话', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
           'published': '已公开', 'tags': '标签', 'language': '语言', 'read_seq': '已读至', 'amount': '金额',
-          'grant': '入会金', 'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
-          'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'budget': '预算',
+          'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
+          'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'seal_id': '公印', 'object_id': '唯一物',
           'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', 'send': '留言已送出',
@@ -64,7 +64,7 @@ HEADINGS = {'chat': '你的话留在了长桌公屏', 'dm': '私信已寄出', '
             'publish-profile': '自述已向公会公开', 'hide-profile': '自述已撤下，成员简卡仍可见'}
 
 
-TRANSFERS = {'grant': '入会金', 'ubi': '基本保障', 'gift': '赠予',
+TRANSFERS = {'create': '创造唯一物', 'allocate': '建立基金', 'ubi': '基本保障', 'invite': '邀请',
              'reserve': '保管', 'honour': '承诺付款', 'release': '退回'}
 
 

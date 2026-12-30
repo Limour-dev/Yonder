@@ -14,9 +14,10 @@ from .command import SkillCase
 
 class Business(SkillCase):
     def boot(self):
-        self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
+        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(self.guild)
         self.a = self.cli('A', 'join', 'Ada', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         self.cli('A', 'invite', self.root / 'inv')
         self.b = self.cli('B', 'join', 'Bob', self.root / 'inv')['member_id']
         self.home = self.root / 'A'
@@ -35,6 +36,22 @@ class Business(SkillCase):
         output = (reply.stderr if failed else reply.stdout).decode()
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
+
+    def test_hold_and_pass_a_public_seal(self):
+        guild = self.guild_code
+        receipt = self.view('create', 'fund', guild, '--amount', '15')
+        seal = re.search('⟬O[0-9]+⟭', receipt)[0]
+        self.assertIn(seal, self.view('list', 'objects', guild))
+        self.view('create', 'object', guild, '--seal', seal)
+        self.assertIn('14 G', self.view('read', 'fund', guild))
+        self.assertIn('15 G', self.view('list', 'fund-history', seal))
+        self.view('place', 'object', seal)
+        self.assertIn(seal, self.view('list', 'objects', guild, '--table'))
+        self.view('take', 'object', seal)
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        self.view('give', 'object', seal, bob)
+        self.assertNotIn(seal, self.view('list', 'objects', guild))
+        self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
     def test_explore_local_rules_and_read_a_question_one_page_at_a_time(self):
         def read(*args, mode=()):
@@ -212,10 +229,10 @@ class Business(SkillCase):
         self.assertIn(issue, self.view(display[:-1] + ':告示⟭', '承诺=' + promise))
         self.view('relate', display, '告示=' + issue, '承诺=' + promise, failed=True)
         peer = self.cli('B', '--brief', 'me')['member_id']
-        gift = path(peer, '赠送')
-        self.view(gift, '金额=1', '确认=付款', failed=True)
-        self.assertIn('confirmation_required', self.view(gift, '金额=1', '!', failed=True))
-        self.view('send', guild, '--public', body=gift.encode(), failed=True)
+        fund = path(guild, '建立基金')
+        self.view(fund, '金额=1', '确认=出资', failed=True)
+        self.assertIn('confirmation_required', self.view(fund, '金额=1', '!', failed=True))
+        self.view('send', guild, '--public', body=fund.encode(), failed=True)
 
     def test_a_prepared_claim_does_not_reverse_when_names_change(self):
         def read(*args, mode=()):
@@ -1492,7 +1509,7 @@ class Business(SkillCase):
         code = self.cli('B', '--brief', 'me')['member_id']
         first = self.view(code)
         self.assertIn('「Bob」', first)
-        self.assertIn('1000 G · 入会 0d', first)
+        self.assertIn('0 G · 入会 0d', first)
         self.assertNotRegex(first, '公屏|not_found|旧信|作品往来')
         mid = self.cli('B', '--brief', 'chat', body=b'hello')['message_id']
         card = self.view('read', code)
@@ -1501,12 +1518,12 @@ class Business(SkillCase):
         self.assertIn('hello', self.view(mid))
         data = json.loads(self.view('read', code, '--format', 'json'))
         self.assertEqual(data['public'][0]['message_id'], mid)
-        self.assertEqual(data['available_g'], 1000)
-        self.cli('A', 'gift', code, '--amount', '17')
+        self.assertEqual(data['available_g'], 0)
+        self.cli('B', 'claim-ubi', '--amount', '17')
         self.cli('B', 'publish-profile', body=b'about me')
         signed = self.view(code)
-        self.assertLess(signed.index('about me'), signed.index('1017 G'))
-        self.assertLess(signed.index('1017 G'), signed.index('「hello」'))
+        self.assertLess(signed.index('about me'), signed.index('17 G'))
+        self.assertLess(signed.index('17 G'), signed.index('「hello」'))
         self.assertNotRegex(signed, 'payments-with|翻旧信|私信 send')
 
     def test_membership_duration_uses_whole_units(self):
@@ -1569,7 +1586,7 @@ class Business(SkillCase):
         self.assertIn(f'messages {sender}', letter)
         profile = self.view(sender)
         self.assertIn(f'messages {sender}', profile)
-        self.assertIn('1000 G · 入会 0d', profile)
+        self.assertIn('997 G · 入会 0d', profile)
         self.assertNotRegex(profile, 'not_found|letter|later')
         room = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertIn('later', self.view(room))

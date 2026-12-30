@@ -6,14 +6,11 @@ CREATE TABLE genesis (
     node_id INTEGER NOT NULL,
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
-    policy INTEGER NOT NULL CHECK (policy=1), -- income-test-v1
+    policy INTEGER NOT NULL CHECK (policy=2),
     contract_rules INTEGER NOT NULL CHECK (contract_rules=1), -- settlement-v1
     public_fund_g INTEGER NOT NULL CHECK (public_fund_g >= 0),
-    grant_g INTEGER NOT NULL CHECK (grant_g > 0),
     daily_g INTEGER NOT NULL CHECK (daily_g > 0),
     unclaimed_cap_g INTEGER NOT NULL CHECK (unclaimed_cap_g > 0),
-    asset_limit_g INTEGER NOT NULL CHECK (asset_limit_g > 0),
-    gift_threshold_g INTEGER NOT NULL CHECK (gift_threshold_g > asset_limit_g),
     created_at INTEGER NOT NULL
 ) STRICT;
 
@@ -29,7 +26,7 @@ CREATE TABLE id_sequence (
     singleton INTEGER PRIMARY KEY CHECK (singleton=1),
     last_id INTEGER NOT NULL CHECK (last_id>=3)
 ) STRICT;
-INSERT INTO id_sequence VALUES (1,3);
+INSERT INTO id_sequence VALUES (1,4); -- 4 records irreversible consumption
 CREATE TABLE invites (
     id INTEGER PRIMARY KEY,
     digest BLOB NOT NULL UNIQUE CHECK (length(digest)=32),
@@ -77,7 +74,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 123), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 128 AND action NOT IN (29,50,57)), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -116,14 +113,15 @@ CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
     WHERE action IN (24,25);
 
 
--- Only the designated officer can release a budget.
-CREATE TABLE budgets (
-    seq INTEGER PRIMARY KEY,
-    budget_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    title TEXT NOT NULL,
-    reviewer_id INTEGER NOT NULL REFERENCES identities(id)
+-- A seal is the unique object with the same ID as a public account.
+-- Neither holder nor deposit means on the public table. No duplicate custody.
+CREATE TABLE objects (
+    id INTEGER PRIMARY KEY,
+    holder INTEGER REFERENCES identities(id),
+    deposit INTEGER UNIQUE REFERENCES invites(id),
+    CHECK (holder IS NULL OR deposit IS NULL)
 ) STRICT;
-CREATE UNIQUE INDEX close_budget_once ON events(object_id) WHERE action=29;
+CREATE INDEX possessions ON objects(holder,id);
 
 
 -- Only actively shared articles. A citation keeps the publication ID, not a copy.
@@ -376,7 +374,7 @@ CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
     kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8), -- codes.ACCOUNT
     owner INTEGER REFERENCES identities(id),
-    CHECK ((kind BETWEEN 4 AND 7) = (owner IS NULL))
+    CHECK (kind=8 OR ((kind BETWEEN 4 AND 7) = (owner IS NULL)))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -385,7 +383,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,7,8,9,10,11,12,13,14,15,16,17,18,19)), -- codes.TRANSFER
+    kind INTEGER NOT NULL CHECK (kind IN (7,15,16,17,18,19,20,21)), -- codes.TRANSFER
     reference INTEGER NOT NULL,
     source INTEGER NOT NULL REFERENCES accounts(id),
     destination INTEGER NOT NULL REFERENCES accounts(id),
@@ -407,12 +405,9 @@ CREATE VIEW invite_status AS
     SELECT i.rowid seq,i.id invite_id,i.issuer,i.digest,i.created_at,
            CASE WHEN e.id IS NOT NULL OR l.declined THEN 'revoked'
                 WHEN m.id IS NOT NULL OR (l.admission=0 AND l.recipient IS NOT NULL) THEN 'used'
-                WHEN coalesce(l.admission,1) AND i.issuer IS NOT NULL AND issued.rowid < (SELECT max(rowid) FROM events
-                     WHERE action=21 AND object_id=2) THEN 'revoked'
                 ELSE 'unused' END state
     FROM invites i
     LEFT JOIN letters_of_introduction l ON l.invitation=i.id
-    LEFT JOIN events issued ON issued.object_id=i.id AND issued.action=19
     LEFT JOIN members m ON m.invite_id=i.id
     LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
 

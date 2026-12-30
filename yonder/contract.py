@@ -1065,6 +1065,8 @@ class Join(Empty):
 class Invitation(Empty):
     invite_hash: Digest
     description_hash: NotRequired[Digest]
+    seal_id: NotRequired[Identifier]
+    object_id: NotRequired[Identifier]
 
 
 class Introduction(Empty):
@@ -1173,22 +1175,32 @@ class Payment(Empty):
     amount_g: Annotated[Version, Field(description='Positive amount in whole G, never fractional')]
 
 
-class Gift(Payment, MemberId):
+class Funding(Empty, total=False):
+    seal_id: Identifier
+
+
+class CreateFund(Funding, Payment):
     pass
 
 
+class ObjectId(Empty):
+    object_id: Identifier
 
 
-class BudgetId(Empty):
-    budget_id: Identifier
-
-
-class Budget(AccountPage, BudgetId):
+class Give(ObjectId, MemberId):
     pass
 
 
-class OpenBudget(Title, Payment):
-    reviewer_id: Identifier
+class FundPage(AccountPage, total=False):
+    seal_id: Identifier
+
+
+class FundHistory(AccountPage):
+    seal_id: Identifier
+
+
+class Objects(AccountPage, total=False):
+    table: Flag
 
 
 

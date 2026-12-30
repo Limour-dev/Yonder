@@ -32,6 +32,7 @@ function subscribe(root, owner, room, host) {
 test('A hall visit follows the page, not a sheet, and can be declined or ended', async t => {
   const {guild, root, cli, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '3'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const waitFor = async (client, expr) => {
@@ -100,6 +101,7 @@ test('Scrolling up prepends older messages without moving the current reading po
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, skillClient, resident, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
+  cli(['claim-ubi', '--amount', '3']);
   cli(['invite', `${root}/worker.invite`]);
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient('C');
@@ -184,6 +186,6 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   await click('#items button');
   await check(`q('detail').textContent.includes('${attempt}')`);
   assert.equal(cli(['promise', attempt]).delivery, 'public-delivery');
-  assert.equal(cli(['wallet'], '', 'C').available_g, 1000);
-  assert.equal(cli(['wallet']).available_g, 1000);
+  assert.equal(cli(['wallet'], '', 'C').available_g, 0);
+  assert.equal(cli(['wallet']).available_g, 0);
 });

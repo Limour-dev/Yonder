@@ -19,9 +19,10 @@ class Objects(SkillCase):
         return super().skill_command(*self.selection, *args, **kwargs)
 
     def boot(self):
-        self.server_command('init', self.guild, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
+        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(self.guild)
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         self.cli('A', 'invite', self.root / 'invite')
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
@@ -49,7 +50,7 @@ class Objects(SkillCase):
             self.cli('A', 'invite', self.root / guest)
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--grant', '1000')
+        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(other)
         try:
             with patch.object(self, 'selection', ('--resident', alice)):
@@ -131,12 +132,12 @@ class Objects(SkillCase):
         foreign = Address(address.node, address.guild ^ 3, 'U', int(self.b, 16))
         code = book.intern([foreign])[foreign]
         with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
-            self.cli('A', 'gift', code, '--amount', '3', error='wrong_reference_origin')
+            self.cli('A', 'give-object', '0000000000000005', code, error='wrong_reference_origin')
             self.assertEqual([c.args[-3] for c in send.call_args_list], ['me'])
             send.reset_mock()
             self.cli('A', 'dm', code, body=article.encode(), error='wrong_reference_origin')
             self.assertFalse(any(c.args[-3] == 'send' for c in send.call_args_list))
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1000)
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 0)
 
     @contextmanager
     def residences(self, first_port, second_port):
@@ -157,7 +158,7 @@ class Objects(SkillCase):
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--grant', '1000', '--ubi-limit', '700', '--gift-threshold', '800')
+        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(other)
         try:
             self.cli('C', 'join', 'C', other / 'root.invite')
@@ -212,10 +213,11 @@ class Objects(SkillCase):
         local = self.cli('A', '--brief', 'post-issue', 'Here', body=b'here')['issue_id']
         previous = self.server, self.port
         other = self.root / 'other'
-        self.server_command('init', other, '--grant', '1000')
+        self.server_command('init', other, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(other)
         try:
             second = self.cli('C', 'join', 'C', other / 'root.invite')
+            self.cli('C', 'claim-ubi', '--amount', '1000')
             self.cli('C', 'invite', self.root / 'other.invite')
             peer = self.cli('D', '--brief', 'join', 'D', self.root / 'other.invite')['member_id']
             space = self.cli('C', '--brief', 'create-space', 'study')['space_id']
@@ -234,7 +236,7 @@ class Objects(SkillCase):
                 self.assertIn(second['member_id'], skill('me', second_code))
                 # A visit elsewhere in the middle of a batch cannot take over its pen.
                 batch = [dict(action='read', ref=local), dict(action='read', ref=second_code),
-                         dict(action='gift', member_id=peer, amount_g=1),
+                         dict(action='send', member_id=peer, body='wrong origin'),
                          dict(action='publish', object='article', title='Home', body='at home')]
                 with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', wraps=client_rpc.send) as calls:
                     stdin.buffer.read.side_effect = [json.dumps(batch).encode(), b'']
@@ -318,14 +320,15 @@ class Objects(SkillCase):
         sent = self.cli('A', 'dm', self.b, '--literal', body='⟬D1⟭'.encode())
         self.assertEqual(self.cli('B', '--brief', 'message', sent['message_id'])['body'], '⟬⟬D1⟭⟭')
 
-    def test_completed_gift_with_missing_book(self):
+    def test_completed_transfer_with_missing_book(self):
         code = self.cli('B', '--brief', 'me')['member_id']
+        obj = self.cli('A', 'create-object')['object_id']
         (address_directory() / 'references.sqlite3').unlink()
-        self.cli('A', 'gift', code, '--amount', '5', error='reference_cache_unavailable')
-        receipt = self.cli('A', '--brief', 'gift', self.b, '--amount', '5')
+        self.cli('A', 'give-object', obj, code, error='reference_cache_unavailable')
+        receipt = self.cli('A', '--brief', 'give-object', obj, self.b)
         self.assertRegex(receipt['event_id'], r'^[a-f0-9]{16}$')
         self.assertIn('warning', receipt)
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1005)
+        self.assertEqual(self.cli('B', 'objects')['items'][0]['object_id'], obj)
 
     def test_read_paragraph_and_reuse_without_creating_an_address(self):
         book = self.cli('A', '--brief', 'publish-article', 'Math', body=b'before\n\nresult\n\nafter')['article_id']
@@ -347,7 +350,7 @@ class Objects(SkillCase):
         code = self.cli('A', '--brief', 'issues')['items'][0]['issue_id']
         self.assertRegex(article, r'^⟬D[1-9][0-9]*⟭$')
         self.assertRegex(code, r'^⟬I[1-9][0-9]*⟭$')
-        self.cli('A', 'gift', article, '--amount', '3', error='wrong_reference_type')
+        self.cli('A', 'give-object', article, self.b, error='wrong_reference_type')
         link = self.cli('A', 'resolve', article)['refs'][0]
         self.cli('A', 'issue', link, error='wrong_reference_type')
         self.assertEqual(self.cli('B', 'article', link)['body'], 'abc' * 500)
@@ -398,8 +401,8 @@ class Objects(SkillCase):
         self.assertNotIn(b'needle', (self.home / 'references.sqlite3').read_bytes())
 
     def test_resume_skips_confirmed_slots_after_middle_commit(self):
-        gift = dict(action='gift', member_id=self.b, amount_g=7)
-        body = json.dumps([gift, gift, dict(action='send', member_id=self.b, body='private batch text')]).encode()
+        fund = dict(action='create-fund', amount_g=7)
+        body = json.dumps([fund, fund, dict(action='send', member_id=self.b, body='private batch text')]).encode()
         original = client_rpc.send
         keys = []
 
@@ -416,7 +419,7 @@ class Objects(SkillCase):
             self.assertEqual((status, partial['failed']), (207, 1))
             self.assertEqual([row['status'] for row in partial['items']], [200, 1, 200])
             self.assertEqual(partial['items'][1]['result']['outcome'], 'unknown')
-        # Refusing this connection cannot undo the second gift. The other two
+        # Refusing this connection cannot undo the second fund. The other two
         # receipts already exist; neither needs another trip to the guild.
         with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', return_value=(403, dict(error='forbidden'))) as send:
             stdin.buffer.read.side_effect = [body, b'']
@@ -426,18 +429,18 @@ class Objects(SkillCase):
             self.assertEqual(send.call_args.args[-1], keys[1])
             self.assertEqual(refused['items'][1]['result']['outcome'], 'unknown')
         self.assertNotIn(b'private batch text', (self.home / 'writes.sqlite3').read_bytes())
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1014)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
         rows = self.cli('A', 'batch', body=body)['items']
         self.assertEqual([r['result'].get('skipped', False) for r in rows], [True, False, True])
         self.assertTrue(rows[1]['result']['resumed'])
         self.assertEqual(len({r['result']['event_id'] for r in rows}), 3)
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1014)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), 2)
         self.cli('A', 'batch', body=body)
-        self.assertEqual(self.cli('B', 'wallet')['available_g'], 1028)
+        self.assertEqual(len(self.cli('B', 'fund')['items']), 4)
 
     def test_a_refusal_only_settles_its_own_slot(self):
-        gift = dict(action='gift', member_id=self.b, amount_g=7)
-        body = json.dumps([gift, gift]).encode()
+        fund = dict(action='create-fund', amount_g=7)
+        body = json.dumps([fund, fund]).encode()
         refused = 403, dict(error='forbidden', outcome='rejected')
 
         def submit(*replies):
@@ -477,7 +480,7 @@ class CrossGuildMentions(SkillCase):
         self.halls = {}
         for guild, members in [('x', 'A'), ('y', 'AB'), ('z', 'BC'), ('q', 'CA')]:
             path = self.root / guild
-            self.server_command('init', path, '--grant', '1000')
+            self.server_command('init', path, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
             # Keep all four servers live; unwind stop() against each in reverse order.
             self.enterContext(patch.object(self, 'server', None))
             self.addCleanup(self.stop)
@@ -486,6 +489,7 @@ class CrossGuildMentions(SkillCase):
             for who in members:
                 if who != members[0]:
                     invite = self.root / f'{guild}.invite'
+                    self.skill(members[0], 'claim', 'ubi', self.halls[members[0], guild], '--amount', '10')
                     self.skill(members[0], 'invite', self.halls[members[0], guild], invite)
                 joined = self.skill(who, '--port', self.port, 'join', who, invite, '--as', guild)
                 self.halls[who, guild] = re.search(r'⟬G\d+⟭', joined)[0]
@@ -494,7 +498,7 @@ class CrossGuildMentions(SkillCase):
         published = self.skill('A', 'publish', 'article', self.halls['A', 'x'], 'Tide', body='First\n\nEarlier\n\nOnly on x')
         original = code = re.search(r'⟬D\d+⟭', published)[0][:-1] + ':3⟭'
         # Give each address book a different history before the first mention arrives.
-        for who, guild in [('B', 'y'), ('C', 'z'), ('C', 'q'), ('C', 'z'), ('C', 'q')]:
+        for who, guild in [('B', 'y')] * 8 + [('C', 'z'), ('C', 'q')] * 8:
             self.skill(who, 'publish', 'article', self.halls[who, guild], 'Local', body='Unrelated')
         codes = {original}
         for sender, guild, reader in [('A', 'y', 'B'), ('B', 'z', 'C'), ('C', 'q', 'A')]:

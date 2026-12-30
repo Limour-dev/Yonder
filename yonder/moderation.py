@@ -7,10 +7,9 @@ from .common import deadline_after
 from . import originals
 from .store import Problem
 
-REQUIRED = {'set-duty': 'admin', 'invite': 'invite',
-            'open-budget': 'budget', 'close-budget': 'budget', 'restrict': 'moderate',
+REQUIRED = {'set-duty': 'admin', 'restrict': 'moderate',
             'dismiss-report': 'moderate', 'lift-restriction': 'appeals'}
-DUTIES = {'admin': 1, 'invite': 2, 'budget': 3, 'moderate': 4, 'appeals': 5}
+DUTIES = {'admin': 1, 'moderate': 4, 'appeals': 5}
 # Do not bar fulfilment, closing, withdrawal, data access or personal redress.
 SCOPES = {
     'social': {'introduce', 'meet', 'group', 'send', 'open-poll', 'open-space-poll', 'poll-vote',
@@ -20,7 +19,7 @@ SCOPES = {
                'resolve-chat', 'propose-record', 'approve-record',
                'create-space', 'offer-space', 'decide-space', 'use-backup', 'send-space', 'write-draft', 'draft-access',
                'publish-profile', 'publish-article', 'article-access'},
-    'trade': {'gift', 'back-promise'},
+    'trade': {'create-object', 'create-fund', 'give-object', 'place-object', 'invite', 'back-promise'},
 }
 JOINS = ''' FROM reports r LEFT JOIN rulings d USING(report_id)
             LEFT JOIN events v ON v.id=d.ruling_id

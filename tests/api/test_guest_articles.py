@@ -67,7 +67,7 @@ class GuestAccess(GuildTest):
         self.assertFalse(guest.catalogue(self.path)['items'])
         with store.connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT * FROM guest_articles').fetchall())
-        self.assert_ledger(2000)
+        self.assert_ledger(1000)
 
 
 class ArticleRelations(GuildTest):
@@ -111,7 +111,7 @@ class ArticleRelations(GuildTest):
         self.call(self.a, 'withdraw-article', dict(article_id=essay), 'remove')
         self.assertFalse(self.read(self.b, 'revision-updates')['items'])
         self.assertFalse(self.read(self.b, 'article-relations', article_id=other)['items'])
-        self.assert_ledger(2000)
+        self.assert_ledger(1000)
 
     def test_filter_later_works_before_paging(self):
         old = self.publish(self.a, 'old')

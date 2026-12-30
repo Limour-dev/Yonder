@@ -22,7 +22,7 @@ from .relay import Relays
 from .waiting import Waits
 from .sealed import node_private_key
 from .service import execute
-from .store import ASSET_LIMIT_G, DAILY_G, GIFT_THRESHOLD_G, UNCLAIMED_CAP_G
+from .store import DAILY_G, UNCLAIMED_CAP_G
 from .store import Problem, utc_now
 from .genesis import initialize
 from .transitions import expire_due
@@ -177,12 +177,9 @@ def main():
     commands = parser.add_subparsers(dest='action', required=True)
     init = commands.add_parser('init', help='create a NEW private directory and root.invite')
     init.add_argument('directory', type=Path)
-    init.add_argument('--grant', required=True, type=int, help='test G issued once per registration')
-    init.add_argument('--public-fund', type=int, default=0, help='one-time public construction fund in G (default 0)')
+    init.add_argument('--public-fund', type=int, default=0, help='place a public fund seal on the table (G, default none)')
     init.add_argument('--ubi-daily', type=int, default=DAILY_G, help='trial G per 24 hours')
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
-    init.add_argument('--ubi-limit', type=int, default=ASSET_LIMIT_G, help='stop accruing at this total wealth in G')
-    init.add_argument('--gift-threshold', type=int, default=GIFT_THRESHOLD_G, help='only wealth above this line can be given')
     inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')
     inspect.add_argument('directory', type=Path)
     inspect.add_argument('--credential-id', action='append', default=[], metavar='ID',
@@ -207,9 +204,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == 'init':
-            initialize(args.directory, args.grant, daily_g=args.ubi_daily,
-                       unclaimed_cap_g=args.ubi_cap, asset_limit_g=args.ubi_limit,
-                       gift_threshold_g=args.gift_threshold, public_fund_g=args.public_fund)
+            initialize(args.directory, daily_g=args.ubi_daily, unclaimed_cap_g=args.ubi_cap, public_fund_g=args.public_fund)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
                                    invite_ids=args.invite_id, event_ids=args.event_id)

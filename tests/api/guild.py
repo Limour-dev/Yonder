@@ -25,18 +25,28 @@ def key_hash():
 
 class GuildTest(unittest.TestCase):
     now = NOW
-    grant_g = 1000
-    policy = {}
+    funded = False
+    policy = dict(public_fund_g=1000)
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / 'guild'
-        initialize(self.path, self.grant_g, clock=lambda: NOW, **self.policy)
+        policy = self.policy.copy()
+        if self.funded:
+            self.now = '2030-01-01T03:04:05.000+00:00'
+            policy.update(daily_g=1000, unclaimed_cap_g=1000)
+        initialize(self.path, clock=lambda: self.now, **policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
         self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()
         self.call(self.a, 'join', dict(invite=self.root, name='same'))
+        self.seed = self.read(self.a, 'objects', table=True)['items'][0]['object_id']
+        self.call(self.a, 'take-object', dict(object_id=self.seed), 'seed')
         self.call(self.b, 'join', self.invitation())
+        if self.funded:
+            self.now = NOW
+            for actor in (self.a, self.b):
+                self.call(actor, 'claim-ubi', dict(amount_g=1000), 'initial-claim')
 
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
@@ -53,7 +63,7 @@ class GuildTest(unittest.TestCase):
 
     def invitation(self):
         code = invite_code()
-        self.call(self.a, 'invite', {'invite_hash': digest(code)}, key=secrets.token_hex(8))
+        self.call(self.a, 'invite', {'invite_hash': digest(code), 'seal_id': self.seed}, key=secrets.token_hex(8))
         return dict(invite=code)
 
     def appoint_appeals(self):
@@ -80,14 +90,13 @@ class GuildTest(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(max_workers=len(operations)) as pool:
             return list(pool.map(compete, operations))
 
-    def assert_assets(self, actor, available, *, frozen=0, escrow=0, reserved=0, pending=0, remainder=0, giftable=0):
+    def assert_assets(self, actor, available, *, frozen=0, escrow=0, reserved=0, pending=0, remainder=0):
         """Frozen includes own reservations; associated escrow can belong to someone else."""
         wallet = self.read(actor, 'wallet')
         self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, escrow))
         owned = available + frozen
         expected = dict(available_g=available, owned_g=owned, reserved_sponsorship_g=reserved,
-                        pending_g=pending, pending_remainder=remainder, total_whole_g=owned + pending,
-                        giftable_g=giftable)
+                        pending_g=pending, pending_remainder=remainder, total_whole_g=owned + pending)
         info = self.read(actor, 'ubi')
         self.assertEqual({k: info[k] for k in expected}, expected)
 

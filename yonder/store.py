@@ -12,13 +12,14 @@ from .common import encode
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
-DAILY_G, UNCLAIMED_CAP_G, ASSET_LIMIT_G, GIFT_THRESHOLD_G = 10, 300, 3000, 5000  # trial defaults
-SCHEMA_VERSION = 126
-INCOME_POLICY = 1
+DAILY_G, UNCLAIMED_CAP_G = 10, 300
+SCHEMA_VERSION = 127
+INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
 
-ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM = 1, 2, 3
+ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM, CONSUMED = 1, 2, 3, 4
+CREATE_G, INVITE_G = 1, 2
 
 
 def uid(db):
@@ -157,10 +158,6 @@ def escrow_balance(db, actor):
     return db.execute(_ESCROW_SQL, (actor,)).fetchone()[0]
 
 
-def budget_balance(db):
-    sql = f'''SELECT coalesce(sum(({_BALANCE.format(account='a.id')})),0)
-              FROM accounts a WHERE a.owner IS NULL AND a.kind=6 '''
-    return db.execute(sql).fetchone()[0]
 
 
 def wallet(db, actor):

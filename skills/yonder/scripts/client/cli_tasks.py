@@ -50,7 +50,8 @@ def discovery(commands, *, skill=False):
         command(action, 'promise_id', 'issue_id')
     sign = command('make-promise', 'statement', help='sign this exact declaration; no transfer')
     promise_refs(sign, skill=skill, signing=True)
-    back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve surplus until unanimous review or expiry')
+    back = command('back-promise', 'work_id', 'recipient_id', 'statement', help='reserve G until unanimous review or expiry')
+    back.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
     for parser in (create, edit, fill, back):
         parser.add_argument('--amount', dest='amount_g', type=int, required=parser is back)
         parser.add_argument('--duration-seconds', type=int, required=parser is back)

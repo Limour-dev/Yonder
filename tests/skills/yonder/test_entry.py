@@ -47,6 +47,7 @@ class Entries(SerialClientCase):
         call(tool, '--port', self.port, 'join', 'Alice', self.guild / 'root.invite', '--as', 'sea')
         guild = call(tool, 'list', 'guilds').split()[0]
         call(tool, 'create', 'memory-key', guild)
+        call(tool, 'claim', 'ubi', guild, '--amount', '3')
         call(tool, 'invite', guild, 'guest')
         self.assertTrue((work / 'guest').is_file())
         self.assertTrue((alice / 'yonder/guilds/sea/memory.key').is_file())

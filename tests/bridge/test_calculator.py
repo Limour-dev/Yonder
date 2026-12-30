@@ -38,6 +38,7 @@ class Calculator(ClientCase):
         members = []
         for guild, origin in zip((self, other), origins):
             guild.cli('A', 'join', 'A', guild.guild / 'root.invite')
+            guild.cli('A', 'claim-ubi', '--amount', '1000')
             invite = guild.root / 'invite'
             guild.cli('A', 'invite', invite)
             home = guild.root / 'station'
@@ -60,6 +61,7 @@ class Calculator(ClientCase):
 
     def test_discover_describe_invoke(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'test.invite'
         self.cli('A', 'invite', invite)
         join = ('join', f'http://127.0.0.1:{self.port}', invite, '--name', '计算站')

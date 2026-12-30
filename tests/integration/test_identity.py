@@ -11,6 +11,7 @@ class Identity(SerialClientCase):
     def setUp(self):
         super().setUp()
         self.joined = self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         self.file = self.root / 'A' / 'member.key'
         self.member = Member.load(self.file)
 
@@ -149,19 +150,18 @@ class Identity(SerialClientCase):
         self.cli('new', 'enroll-recovery', self.root / 'second', error='credential_used')
         self.inspect(self.guild)
 
-    def test_existing_sessions_observe_duty_transfer_and_outstanding_invites_die(self):
+    def test_safety_duties_do_not_revoke_resident_invitations(self):
         self.cli('A', 'invite', self.root / 'join')
         b = self.cli('B', 'join', '', self.root / 'join')['member_id']
         self.cli('A', 'invite', self.root / 'stale')
         a_session, b_session = self.bearer(), self.bearer('B')
-        self.cli('A', 'set-duty', 'invite', b, '--retry', 'transfer')
-        self.assertEqual(self.request(a_session, 'invites')[0], 403)
-        self.assertEqual(self.request(b_session, 'invites')[0], 200)
-        self.cli('B', 'set-duty', 'budget', b, '--retry', 'denied', error='forbidden')
+        self.assertEqual(self.request(a_session, 'invites')[0], 200)
+        self.assertEqual(self.request(b_session, 'invites')[1]['items'], [])
+        self.cli('B', 'set-duty', 'moderate', b, '--retry', 'denied', error='forbidden')
         self.cli('A', 'set-duty', 'admin', b, '--retry', 'leave')
-        self.cli('A', 'set-duty', 'invite', self.joined['member_id'], '--retry', 'takeback', error='forbidden')
-        self.cli('B', 'set-duty', 'invite', self.joined['member_id'], '--retry', 'return')
-        self.cli('C', 'join', '', self.root / 'stale', error='invalid_invite')
+        self.cli('A', 'set-duty', 'admin', self.joined['member_id'], '--retry', 'takeback', error='forbidden')
+        self.cli('B', 'set-duty', 'admin', self.joined['member_id'], '--retry', 'return')
+        self.cli('C', 'join', '', self.root / 'stale')
         self.assertIsNone(self.cli('A', 'me')['invited_by'])
         self.inspect(self.guild)
 
@@ -171,11 +171,7 @@ class Identity(SerialClientCase):
         joined = self.cli('B', 'join', 'B', invitation)
         a, b = self.bearer(), self.bearer('B')
         self.assertEqual(self.request(b, 'me')[1]['member_id'], joined['member_id'])
-        self.assertEqual(self.request(b, 'invites')[0], 403)
-        data = {'read_session': True}
-        status, result = self.request(self.proof('B', 'invites', data), 'invites', data)
-        self.assertEqual(status, 403)
-        self.assertNotIn('access_token', result)
+        self.assertEqual(self.request(b, 'invites')[1]['items'], [])
         self.cli('A', 'rotate', '--credential-id', self.cli('A', 'me')['credential_id'])
         self.assertEqual(self.request(a, 'wallet')[0], 401)
         self.assertEqual(self.request(b, 'wallet')[0], 200)

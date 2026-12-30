@@ -5,7 +5,7 @@ from yonder.store import Problem
 
 
 class Receipts(GuildTest):
-    policy = dict(gift_threshold_g=100, asset_limit_g=90, public_fund_g=10)
+    funded = True
 
     def test_an_edition_is_not_a_redirect_to_the_latest(self):
         form = self.call(self.a, 'create-clause', dict(title='First', template='Do {what}'))
@@ -59,15 +59,12 @@ class Receipts(GuildTest):
         invite = dict(entry_id=issued['invite_id'])
         self.assertEqual(self.read(self.a, 'receipt', **invite)['items'], [issued])
         self.reject('not_found', self.b, 'receipt', invite, '')
-        bob = self.read(self.b, 'me')['member_id']
-        opened = self.call(self.a, 'open-budget', dict(title='Research', reviewer_id=bob, amount_g=1))
-        entry = dict(entry_id=opened['budget_id'])
-        self.assertEqual(self.read(self.b, 'receipt', **entry)['budget']['title'], 'Research')
-        self.reject('not_found', self.b, 'receipt', dict(event_id=entry['entry_id']), '')
-        gift = self.call(self.a, 'gift', dict(member_id=bob, amount_g=2))
-        ref = dict(event_id=gift['event_id'])
-        for actor in (self.a, self.b):
-            self.assertEqual(self.read(actor, 'receipt', **ref), self.read(actor, 'history', **ref) | dict(view='history'))
+        opened = self.call(self.a, 'create-fund', dict(amount_g=1))
+        entry = dict(entry_id=opened['object_id'])
+        self.assertEqual(self.read(self.b, 'receipt', **entry)['items'][0]['available_g'], 1)
+        ref = dict(event_id=opened['event_id'])
+        self.reject('not_found', self.b, 'receipt', ref, '')
+        self.assertEqual(self.read(self.a, 'receipt', **ref), self.read(self.a, 'history', **ref) | dict(view='history'))
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'receipt', ref, '')
 

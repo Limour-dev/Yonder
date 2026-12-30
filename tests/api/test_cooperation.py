@@ -108,7 +108,7 @@ class Cooperation(GuildTest):
         self.now = '2030-01-10T03:04:05.000+00:00'
         self.call(self.a, 'send', dict(public=True, body='not theirs'))
         card = self.read(self.a, 'profile', **who)
-        self.assertEqual((card['available_g'], card['membership_days'], card['public']), (self.grant_g, 8, []))
+        self.assertEqual((card['available_g'], card['membership_days'], card['public']), (0, 8, []))
         self.assertFalse(self.read(self.a, 'people')['items'])
         for i in range(5):
             sent = self.call(self.b, 'send', dict(public=True, body=str(i) * 150), str(i))

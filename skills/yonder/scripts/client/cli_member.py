@@ -34,7 +34,9 @@ def membership(commands, *, skill):
     join.add_argument('--lock', action='store_true', help='protect new member.key with a passphrase (interactive)')
     join.add_argument('name', nargs='?', default='', help="optional free nickname; use '' before FILE for ID only")
     join.add_argument('file', nargs='?', type=Path, help='omit to enter the code privately or read it from stdin')
-    invite = commands.add_parser('invite', help='issue an invitation (invitation officer only)')
+    invite = commands.add_parser('invite', help='deposit an object for admission (2 G, or 3 G including creation)')
+    invite.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
+    invite.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='deposit this held object including any authority')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     invite.add_argument('--letter', action='store_true', help='write an introduction from stdin, with an admission offer')
     invite.add_argument('--contact', action='store_true', help='offer correspondence only, text on stdin')
@@ -66,7 +68,7 @@ def economy(commands, *, skill=False):
     for command in (release, renew):
         command.add_argument('lease_id', help='current name_lease.lease_id from me')
     duty = commands.add_parser('set-duty', help='admin: transfer one duty and revoke the previous holder')
-    duty.add_argument('duty', choices=('admin', 'invite', 'budget', 'moderate', 'appeals'))
+    duty.add_argument('duty', choices=('admin', 'moderate', 'appeals'))
     duty.add_argument('member_id')
     for action, description in [('enroll-recovery', 'register a fresh offline recovery file'),
                                 ('recover', 'consume recovery file into a fresh member home')]:
@@ -90,14 +92,16 @@ def economy(commands, *, skill=False):
     for command in (lift, contest):
         command.add_argument('ruling_id')
     restrict.add_argument('--duration-seconds', type=int, required=True)
-    opening = commands.add_parser('open-budget', help='budget officer: allocate public funds to a project reviewer')
-    opening.add_argument('title')
-    object_arg(opening, 'reviewer_id', skill=skill, required=True, help='project reviewer')
-    closing = commands.add_parser('close-budget', help='budget officer: stop new posts and release unused G')
-    closing.add_argument('budget_id')
-    commands.add_parser('ubi', help='show my accrued basic income, trial policy and gift allowance')
+    opening = commands.add_parser('create-fund', help='allocate G to a public fund and consume 1 G for its seal')
+    mint = commands.add_parser('create-object', help='consume 1 G to create a unique object')
+    for command in (opening, mint):
+        command.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
+    for action in ('give-object', 'take-object', 'place-object'):
+        command = commands.add_parser(action, help='move a unique object including any spending authority')
+        command.add_argument('object_id')
+        if action == 'give-object':
+            command.add_argument('member_id')
+    commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')
-    gift = commands.add_parser('gift', help='irreversibly give available surplus to another member')
-    gift.add_argument('member_id', help='recipient ID or ⟬U1⟭')
-    for command in (income, gift, opening):
+    for command in (income, opening):
         command.add_argument('--amount', dest='amount_g', type=int, required=True, help='positive whole test G')

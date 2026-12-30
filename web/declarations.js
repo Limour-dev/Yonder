@@ -145,16 +145,19 @@ export function editIssue(issue, back) {
 export function offer(work, back, signed, signature, backing) {
   const box = panel('为这份公开承诺提供资金保障', back);
   box.append(text('small', `收款人 ${work.issuer} · 工作 ${work.promise_id}`), text('pre', work.statement),
-    text('p', '立即从可赠余额保管，不可撤回。所有人须在期限内明确确认，否则退回。指定确认人不使其负有义务。'));
+    text('p', '立即从可用余额保管，不可撤回。所有人须在期限内明确确认，否则退回。指定确认人不使其负有义务。'));
   const read = reservationFields(box, backing, true);
   const criteria = field(box, '公开确认标准', signature?.statement, true);
   criteria.readOnly = !!signature;
+  const seal = field(box, '付款公印完整 ID（留空用钱包）', '');
   box.append(socialButton('核对并保管', () => {
     const terms = read();
     const declaration = signature ?? {statement: criteria.value};
     if (!terms.amount_g || !terms.duration_seconds || !terms.reviewer_ids || !declaration.statement.trim())
       throw Error('请填写金额、期限、确认人和确认标准。');
-    if (confirm(`为工作 ${work.promise_id} 立即保管，收款人 ${work.issuer}，不可撤回。\n${reservationText(terms)}\n${declaration.statement}`))
+    if (seal.value.trim()) terms.seal_id = seal.value.trim();
+    const payer = terms.seal_id ? `公共基金 ${terms.seal_id}` : '个人钱包';
+    if (confirm(`从${payer}为工作 ${work.promise_id} 立即保管，收款人 ${work.issuer}，不可撤回。\n${reservationText(terms)}\n${declaration.statement}`))
       return recordPromise('back-promise', {work_id: work.promise_id, recipient_id: work.issuer, ...terms, ...declaration}, signed);
   }));
 }
@@ -165,6 +168,7 @@ export async function review(promise_id, back) {
   const g = pledge.guarantee;
   const box = panel('核对资金承诺与交付', back);
   box.append(text('small', `${promise_id} · ${pledge.issuer} → ${g.recipient_id}`),
+    text('small', g.seal_id ? `公共基金 ${g.seal_id}` : '个人钱包'),
     text('strong', `${money(g.amount_g)} · ${g.deadline_at} 前须全部确认`), text('pre', pledge.statement),
     text('small', '须全部确认：' + g.reviewer_ids.join('、')),
     ...g.confirmations.map(c => text('small', `${c.member_id} 已确认 · 凭据 ${c.event_id} · ${c.at}`)),

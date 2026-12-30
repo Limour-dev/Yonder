@@ -51,7 +51,8 @@ ROLES = {
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'lease_id credential_id revoked_credential_id recovery_id invite invite_id report_id ruling_id '
-         'budget budget_id offer_id sent_offer_id watch_id',
+         'offer_id sent_offer_id watch_id',
+    'O': 'object_id seal_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}

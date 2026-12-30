@@ -76,7 +76,7 @@
           <button id="invite" class="quiet" hidden>生成邀请码</button>
         </div>
         <div><strong>钱包</strong>
-          <button id="income" class="tab">基本保障与赠予</button>
+          <button id="income" class="tab">基本保障与公印</button>
           <button id="ledger" class="tab">交易流水</button>
         </div>
         <div><strong>身份与安全</strong>
@@ -137,16 +137,14 @@
           <label>领取金额（整 G）<input type="number" id="incomeAmount" min="1" required></label>
           <button id="collect">领到钱包</button>
         </form>
-        <small>不需签到。封顶或停发期间不补发，已积累部分保留。领取才发行，不增加总资产。</small>
-        <h2>赠予</h2>
-        <p id="giftLimit"></p>
-        <small>总资产含本人冻结款和未领权益，不含代管款。赠予和资金承诺共用超额部分，只能从可用余额支付。</small>
-        <form id="gift" autocomplete="off">
-          <label>收款成员完整 ID<input id="giftMember" required data-id spellcheck="false"></label>
-          <div class="row"><label>金额（整 G）<input id="giftAmount" type="number" min="1" required></label>
-            <button id="sendGift">确认赠予</button></div>
-        </form>
-        <small>直接到账，不可撤回。请先核对收款人。</small>
+        <small>从入会时开始积攒。未领满额后暂停，领取后继续。钱包余额不影响积累。</small>
+        <h2>随身与长桌</h2>
+        <small>公印随物交接。放在长桌上，任何居民都能拿走，原持有人不能收回。</small>
+        <div id="possessions"></div>
+        <button id="mint">创造唯一物 · 1 G</button>
+        <button id="newFund">建立公共基金 · 另付 1 G</button>
+        <h2>公开账册</h2>
+        <div id="publicFunds"></div>
       </section>
       <div class="hall">
         <section id="square" hidden>

@@ -41,4 +41,4 @@ def query(call):
 
 
 def mutate(call, event):
-    return income.mutate(call.db, call.actor, call.action, call.data, event, call.now)
+    return income.mutate(call, event)

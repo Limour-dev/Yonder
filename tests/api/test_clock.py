@@ -32,7 +32,7 @@ class SettlementClock(GuildTest):
     def start(self, node, **options):
         asyncio.run(node.serve('127.0.0.1', 0, **options))
 
-    policy = dict(asset_limit_g=90, gift_threshold_g=100)
+    funded = True
 
     def backing(self):
         bob = self.read(self.b, 'me')['member_id']
@@ -55,7 +55,7 @@ class SettlementClock(GuildTest):
         invitation, = self.read(self.a, 'promises', personal='review')['items']
         self.assertEqual(invitation['promise_id'], pending)
         self.assertEqual(invitation['guarantee']['deadline_at'], iso_time(self.wall + 5000))
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_slow_recovery_pauses_only_the_confirmed_interval(self):
         terms = self.backing()
@@ -92,7 +92,7 @@ class SettlementClock(GuildTest):
         with self.assertRaisesRegex(ValueError, 'unverified outage'):
             self.start(server.GuildServer(self.path), **resume)
         self.assertEqual(inspection.inspect_guild(self.path)['outages']['intervals'], 1)
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_startup_faults_precede_outage_and_sweep(self):
         self.call(self.a, 'back-promise', self.backing())

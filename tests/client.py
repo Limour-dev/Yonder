@@ -39,7 +39,7 @@ class ClientCase(unittest.TestCase):
         self.boot()
 
     def boot(self):
-        self.server_command('init', self.guild, '--grant', '1000')
+        self.server_command('init', self.guild, '--ubi-daily', '86400000000', '--ubi-cap', '1000')
         self.start(self.guild)
 
     def server_command(self, *args):
@@ -116,7 +116,7 @@ class ClientCase(unittest.TestCase):
         wa, wb = self.cli('A', 'wallet'), self.cli('B', 'wallet')
         self.assertEqual((wa['available_g'], wb['available_g'], wa['escrow_g'] + wb['escrow_g']),
                          (a, b, locked))
-        self.assertEqual(a + b + locked, 2000)
+        self.assertEqual(a + b + locked + 3, 1000)  # one admission paid from claimed income
 
     def guest(self, action, **data):
         return self.http('/v1/guest-' + action, data=json.dumps(data).encode(), headers={'Content-Type': 'application/json'})

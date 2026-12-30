@@ -20,17 +20,18 @@ from yonder.transitions import expire_due
 def guild():
     with TemporaryDirectory() as root:
         path = Path(root) / 'guild'
-        initialize(path, 100000, asset_limit_g=100, gift_threshold_g=200)
+        initialize(path, public_fund_g=100000)
         a, b = key_hash(), key_hash()
         invite = (path / 'root.invite').read_text().strip()
         invoke(path, a, 'join', dict(invite=invite), 'founder')
+        invoke(path, a, 'take-object', dict(object_id='0000000000000002'), 'take')
         join(path, a, b)
         yield path, a, b
 
 
 def join(path, founder, member):
     code = invite_code()
-    invoke(path, founder, 'invite', dict(invite_hash=digest(code)), digest(code))
+    invoke(path, founder, 'invite', dict(seal_id='0000000000000002', invite_hash=digest(code)), digest(code))
     invoke(path, member, 'join', dict(invite=code), 'join')
 
 
@@ -43,7 +44,7 @@ def seed(path, a, b, history, active=0, pending=0):
     for i in range(history + active + pending):
         key = str(i)
         work = invoke(path, b, 'make-promise', dict(statement=f'Experiment {i}'), key)['promise_id']
-        terms = dict(statement='Reproduce', work_id=work, amount_g=1, recipient_id=bob,
+        terms = dict(seal_id='0000000000000002', statement='Reproduce', work_id=work, amount_g=1, recipient_id=bob,
                      reviewer_ids=[alice], duration_seconds=86400)
         pledge = invoke(path, a, 'back-promise', terms, key)['promise_id']
         if i >= history + pending:

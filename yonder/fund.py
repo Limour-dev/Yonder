@@ -1,73 +1,97 @@
-"""Single-guild construction fund. Budgets are funded accounts, not spending limits on a wallet."""
-
-from .store import PUBLIC_FUND, Problem, balance, budget_balance, transfer
-
-
-BUDGETS = '''SELECT b.*,a.amount_g allocated_g,e.actor authorizer_id,e.created_at,
-                    c.id closing_event_id,c.created_at closed_at
-             FROM budgets b JOIN events e ON e.id=b.budget_id
-             JOIN transfers a ON a.kind=16 AND a.reference=b.budget_id
-             LEFT JOIN events c ON c.action=29 AND c.object_id=b.budget_id'''
+"""A public account has the same ID as its seal. Only custody authorizes new spending."""
+from .codes import TRANSFER
+from .store import CONSUMED, CREATE_G, FORBIDDEN, INVITE_G, Problem, balance, transfer
 
 
+def payer(call):
+    if 'seal_id' not in call.data:
+        return call.actor
+    seal = call.data['seal_id']
+    if not call.db.execute('''SELECT 1 FROM objects JOIN accounts USING(id)
+                              WHERE id=? AND kind=5 AND holder=?''', (seal, call.actor)).fetchone():
+        raise Problem(*FORBIDDEN)
+    return seal
 
 
-def lookup(db, budget_id):
-    row = db.execute(BUDGETS + ' WHERE b.budget_id=?', (budget_id,)).fetchone()
+def create(call, event, source):
+    transfer(call.db, event, 'create', event, source, CONSUMED, CREATE_G)
+    call.db.execute('INSERT INTO objects VALUES (?,?,NULL)', (event, call.actor))
+
+
+def deposit(call, event, invite):
+    source = payer(call)
+    cost = INVITE_G
+    if 'object_id' not in call.data:
+        create(call, event, source)
+        cost += CREATE_G
+    obj = call.data.get('object_id', event)
+    if not call.db.execute('UPDATE objects SET holder=NULL,deposit=? WHERE id=? AND holder=?',
+                           (invite, obj, call.actor)).rowcount:
+        raise Problem(*FORBIDDEN)
+    transfer(call.db, event, 'invite', event, source, CONSUMED, INVITE_G)
+    result = dict(object_id=obj, cost_g=cost)
+    if source != call.actor:
+        result['seal_id'] = source
+    return result
+
+
+def collect(db, invite, recipient):
+    row = db.execute('UPDATE objects SET holder=?,deposit=NULL WHERE deposit=? RETURNING id',
+                     (recipient, invite)).fetchone()
     if not row:
-        raise Problem('not_found', 'check the budget ID', 404)
-    return dict(row)
-
-
-def active(db, budget_id):
-    row = lookup(db, budget_id)
-    if row['closing_event_id']:
-        raise Problem('budget_closed', 'this budget is closed to new commitments', 409)
-    return row
+        raise Problem('invalid_invite', 'no object at the door', 409)
+    return row[0]
 
 
 def mutate(call, event):
-    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action == 'open-budget':
-        reviewer = data['reviewer_id']
-        if reviewer == actor:
-            raise Problem('invalid_reviewer', 'choose a reviewer other than the budget authorizer')
-        if not db.execute('SELECT 1 FROM members WHERE id=?', (reviewer,)).fetchone():
-            raise Problem('invalid_reviewer', 'choose a member of this guild')
-        db.execute('INSERT INTO budgets(budget_id,title,reviewer_id) VALUES (?,?,?)',
-                   (event, data['title'], reviewer))
-        db.execute("INSERT INTO accounts VALUES (?,6,NULL)", (event,))
-        transfer(db, event, 'allocate', event, PUBLIC_FUND, event, data['amount_g'])
-        return event, data | {'budget_id': event}
-    budget_id = data['budget_id']
-    active(db, budget_id)
-    account = budget_id
-    unused = balance(db, account)
-    if unused:
-        transfer(db, event, 'release_budget', budget_id, account, PUBLIC_FUND, unused)
-    return budget_id, data | {'released_g': unused}
-
-
-def describe(db, row):
-    row.update(escrow_g=0, spent_g=0)
-    row['available_g'] = balance(db, row['budget_id'])
-    row['released_g'] = row['allocated_g'] - row['available_g'] - row['escrow_g'] - row['spent_g']
-    return row
+    db, actor, action, data = call.db, call.actor, call.action, call.data
+    if action in ('create-object', 'create-fund'):
+        source = payer(call)
+        create(call, event, source)
+        if action == 'create-fund':
+            db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (event,))
+            transfer(db, event, 'allocate', event, source, event, data['amount_g'])
+        return event, data | dict(object_id=event, cost_g=CREATE_G)
+    obj = data['object_id']
+    old, new = actor, None
+    if action == 'give-object':
+        new = data['member_id']
+        if new == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (new,)).fetchone():
+            raise Problem('invalid_recipient', 'choose another resident')
+    elif action == 'take-object':
+        old, new = None, actor
+    if not db.execute('UPDATE objects SET holder=? WHERE id=? AND holder IS ? AND deposit IS NULL',
+                      (new, obj, old)).rowcount:
+        raise Problem(*FORBIDDEN)
+    return obj, data
 
 
 def query(call):
-    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
-    before = data['before']
-    if action == 'budget':
-        budget_id = data['budget_id']
-        budget = describe(db, lookup(db, budget_id))
-        return {'budget': budget}
-    seed = db.execute("SELECT event_id,amount_g FROM transfers WHERE kind=15").fetchone()
-    event, initial = seed or (None, 0)
-    funds = dict(escrow_g=0, spent_g=0)
-    available = balance(db, PUBLIC_FUND)
-    reserved = budget_balance(db)
-    result = page(db, BUDGETS + ' WHERE (?=0 OR b.seq<?) ORDER BY b.seq DESC LIMIT ?', (before, before))
-    for row in result['items']:
-        describe(db, row)
-    return result | funds | dict(seed_event_id=event, initial_g=initial, available_g=available, budgeted_g=reserved)
+    db, data = call.db, call.data
+    before, seal = data['before'], data.get('seal_id')
+    if call.action == 'objects':
+        holder = None if data.get('table') else call.actor
+        result = call.page(db, '''SELECT o.id seq,o.id object_id,a.kind IS 5 seal FROM objects o
+            LEFT JOIN accounts a USING(id) WHERE holder IS ? AND deposit IS NULL
+            AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (holder, before, before))
+        for item in result['items']:
+            item['seal'] = bool(item['seal'])
+        return result
+    if call.action == 'fund-history':
+        if not db.execute('SELECT 1 FROM accounts WHERE id=? AND kind=5', (seal,)).fetchone():
+            raise Problem('not_found', 'choose a public account', 404)
+        result = call.page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
+            WHERE (t.source=? OR t.destination=? OR t.source IN
+                   (SELECT destination FROM transfers WHERE source=? AND kind=17))
+            AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''', (seal, seal, seal, before, before))
+        for item in result['items']:
+            item['kind'] = TRANSFER[item['kind']]
+        return result
+    result = call.page(db, '''SELECT id seq,id seal_id FROM accounts WHERE kind=5 AND (? IS NULL OR id=?)
+                              AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?''', (seal, seal, before, before))
+    for item in result['items']:
+        item['available_g'] = balance(db, item['seal_id'])
+        item['escrow_g'], = db.execute('''SELECT coalesce(sum(r.amount_g),0) FROM transfers t
+            JOIN reservations r ON r.promise_id=t.destination WHERE t.kind=17 AND t.source=?''',
+                                      (item['seal_id'],)).fetchone()
+    return result

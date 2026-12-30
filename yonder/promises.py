@@ -55,6 +55,8 @@ def guarantee(db, ref, receipt):
                               JOIN events e ON e.id=r.confirmation_id
                               WHERE r.promise_id=? ORDER BY e.id''', (ref,))
     result = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
+    if 'seal_id' in terms:
+        result['seal_id'] = terms['seal_id']
     result['confirmations'] = [dict(r) for r in confirmed]
     return result
 

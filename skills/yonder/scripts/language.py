@@ -27,7 +27,7 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds history reports restrictions issues promises clauses spaces
+    **{name: Form('list ' + name) for name in '''guilds objects fund-history history reports restrictions issues promises clauses spaces
         drafts citations people records work-links invites pins methods'''.split()},
     'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
@@ -36,7 +36,7 @@ FORMS = {
     'polls': Form('list polls', 'R'), 'space-polls': Form('list polls', 'S'), 'my-polls': Form('list polls', 'G'),
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
-    **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'budget', 'attention')},
+    **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'attention')},
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZ'},
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
@@ -47,7 +47,8 @@ FORMS = {
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'define-relation': Form('define relation'), 'withdraw-assertion': Form('withdraw', 'A'),
     'group': Form('create group'), 'create-space': Form('create space'), 'create-clause': Form('create clause'),
-    'write-draft': Form('create draft'), 'open-budget': Form('create budget'),
+    'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
+    'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),
     'publish-article': Form('publish article'),
@@ -55,7 +56,7 @@ FORMS = {
     'withdraw-article': Form('withdraw', 'D'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
     'edit-clause': Form('edit', 'H'), 'edit-issue': Form('edit', 'I'), 'delete-clause': Form('delete', 'H'),
-    'close-issue': Form('close', 'I'), 'close-budget': Form('close', 'X'), 'reopen-issue': Form('reopen', 'I'),
+    'close-issue': Form('close', 'I'), 'reopen-issue': Form('reopen', 'I'),
     'draft-access': Form('access', 'F'), 'article-access': Form('access', 'D'),
     'offer-space': Form('offer', 'S'), 'leave-space': Form('leave', 'S'), 'poll-vote': Form('vote', 'L'),
     'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'), 'fill-clause': Form('fill', 'H'),

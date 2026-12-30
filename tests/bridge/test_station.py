@@ -33,6 +33,7 @@ class Station(ClientCase):
         self.home = self.root / 'station'
         shutil.copyfile(Path(station.__file__), self.root / 'plugin.py')
         owner = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'test.invite'
         self.cli('A', 'invite', invite)
         member = self.bridge('join', f'http://127.0.0.1:{self.port}', invite)['member_id']

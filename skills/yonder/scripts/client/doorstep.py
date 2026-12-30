@@ -73,7 +73,9 @@ def save(path, doc):
     cli_credentials.sync_directory(path.parent)
 
 
-def issue(path, me, member, send, contact, title):
+def issue(path, me, member, send, contact, title, **funding):
+    if contact and funding:
+        raise ValueError('a contact letter cannot spend G or deposit an object')
     status, owner = me
     if status != 200:
         return me
@@ -95,7 +97,7 @@ def issue(path, me, member, send, contact, title):
     if (origin_of(letter) != origin_of(owner) or owner['member_id'] != letter['issuer'] or
             letter['admission'] == contact or letter['connection'] != member.connection):
         raise WrongOrigin
-    args = commitment(doc)
+    args = commitment(doc) | funding
     reply = send(member, 'introduce' if contact else 'invite', args, args['invite_hash'])
     if reply[0] == 200:
         doc['invite_id'] = reply[1]['invite_id']

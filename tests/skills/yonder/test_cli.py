@@ -37,6 +37,7 @@ def serve_timed(offset=86_400_000):
 class TwoClients(SerialClientCase):
     def join_members(self, *others):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         ids = {}
         for member in others:
             path = self.root / f'{member}.invite'
@@ -284,6 +285,7 @@ class TwoClients(SerialClientCase):
         self.assertRegex(root, rb'^(?:[A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}\n$')
         first = self.cli('A', 'join', '甲', body=root.lower().replace(b'-', b''))
         self.assertEqual(first, self.cli('A', 'join', '甲', self.guild / 'root.invite'))
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         path = self.root / 'b.invite'
         issued = self.cli('A', 'invite', path)
         code = path.read_bytes().strip()
@@ -296,11 +298,12 @@ class TwoClients(SerialClientCase):
         self.assertEqual(joined, self.cli('B', 'join', '乙', path))
         self.assertEqual(self.cli('B', 'me')['invited_by'], first['member_id'])
         self.cli('C', 'join', '丙', body=code, error='invalid_invite')
-        self.cli('B', 'invite', self.root / 'c.invite', error='forbidden')
-        self.check_funds(1000, 1000, 0)
+        self.cli('B', 'invite', self.root / 'c.invite', error='insufficient_funds')
+        self.check_funds(997, 0, 0)
 
     def test_invite_withdrawal_and_two_new_members_trade(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         lost = self.root / 'lost.invite'
         issued = self.cli('A', 'invite', lost)
         revoke = ('revoke-invite', issued['invite_id'])
@@ -321,7 +324,7 @@ class TwoClients(SerialClientCase):
         work = self.cli('C', 'make-promise', 'draft', '--issue-id', ref)['promise_id']
         self.cli('C', 'fulfil-promise', work, body=b'done')
         self.assertEqual(self.cli('A', 'promise', work)['delivery'], 'done')
-        self.assertEqual(self.cli('C', 'wallet')['available_g'], 1000)
+        self.assertEqual(self.cli('C', 'wallet')['available_g'], 0)
 
 
 class Restart(SerialClientCase):
@@ -331,6 +334,7 @@ class Restart(SerialClientCase):
 
     def test_round_trip_restart(self):
         a = self.cli('A', 'join', '甲', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'b.invite'
         self.cli('A', 'invite', invite)
         b = self.cli('B', 'join', 'باء', invite)
@@ -345,4 +349,4 @@ class Restart(SerialClientCase):
         self.recreate()
         self.assertEqual(self.cli('B', *sign), signed)
         self.assertEqual(self.cli('A', 'promise', signed['promise_id'])['statement'], 'Translate Tides')
-        self.check_funds(1000, 1000, 0)
+        self.check_funds(997, 0, 0)

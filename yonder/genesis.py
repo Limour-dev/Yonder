@@ -11,12 +11,12 @@ from . import ownership, store
 from .statements import FOUNDING
 from .common import encode, epoch_ms
 from .secret_files import create_invite, private_file
-from .store import (ASSET_LIMIT_G, DAILY_G, DB_NAME, GIFT_THRESHOLD_G, ISSUANCE, MAX_G, PUBLIC_FUND,
-                    UNCLAIMED_CAP_G, check_database, transfer, uid, utc_now)
+from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UNCLAIMED_CAP_G,
+                    check_database, transfer, uid, utc_now)
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'budgets', 'invites', 'reports', 'rulings',
+    for table in ('genesis', 'outages', 'invites', 'reports', 'rulings',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):
@@ -25,16 +25,12 @@ def install_guards(db):
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
 
-def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
-               daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G,
-               asset_limit_g=ASSET_LIMIT_G, gift_threshold_g=GIFT_THRESHOLD_G):
-    amounts = (grant_g, daily_g, unclaimed_cap_g, asset_limit_g, gift_threshold_g)
+def initialize(directory: Path, *, clock=utc_now, public_fund_g=0, daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G):
+    amounts = (daily_g, unclaimed_cap_g)
     if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
-        raise ValueError(f'grant and policy amounts must be integers between 1 and {MAX_G}')
-    if type(public_fund_g) is not int or not 0 <= public_fund_g <= MAX_G - grant_g:
-        raise ValueError('public fund must be whole nonnegative G and leave room for the founding grant')
-    if gift_threshold_g <= asset_limit_g:
-        raise ValueError('gift threshold must exceed UBI asset limit')
+        raise ValueError(f'income and cap must be integers between 1 and {MAX_G}')
+    if type(public_fund_g) is not int or not 0 <= public_fund_g < MAX_G:
+        raise ValueError('public fund must be whole nonnegative G and leave room for UBI')
     directory.mkdir(mode=0o700)
     bootstrap = create_invite(directory / 'root.invite')
     path = directory / DB_NAME
@@ -52,13 +48,17 @@ def initialize(directory: Path, grant_g: int, clock=utc_now, *, public_fund_g=0,
         db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
         install_guards(db)
         now = epoch_ms(clock())
-        db.execute("INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?,?,?,?)",
+        db.execute('INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?)',
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,
                     store.INCOME_POLICY, store.CONTRACT_RULES, public_fund_g, *amounts, now))
-        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (uid(db), sha256(bootstrap.encode()).digest(), now // 1000))
-        db.execute("INSERT INTO accounts VALUES (?,4,NULL)", (ISSUANCE,))
-        db.execute("INSERT INTO accounts VALUES (?,5,NULL)", (PUBLIC_FUND,))
+        letter = uid(db)
+        db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
+        db.execute('INSERT INTO objects VALUES (?,NULL,?)', (letter, letter))
+        db.execute('INSERT INTO accounts VALUES (?,4,NULL)', (ISSUANCE,))
+        db.execute('INSERT INTO accounts VALUES (?,6,NULL)', (CONSUMED,))
         if public_fund_g:
+            db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (PUBLIC_FUND,))
+            db.execute('INSERT INTO objects VALUES (?,NULL,NULL)', (PUBLIC_FUND,))
             seed = uid(db)
             db.execute('''INSERT INTO events(id,action,object_id,created_at,result)
                           VALUES (?,0,?,?,?)''',

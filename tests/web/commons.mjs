@@ -1,5 +1,23 @@
 import {test} from 'node:test';
-import {trial} from './trial.mjs';
+import {trial, until} from './trial.mjs';
+
+test('A resident can claim income and put a new seal on the long table', async t => {
+  const {cli, guild, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  await login('A');
+  await click('#income');
+  await check(`q('incomeAmount').max === '1003' && q('available').textContent === '0 G'`);
+  await evaluate(`q('incomeAmount').value='12'; window.prompt=()=> '10'`);
+  await click('#collect');
+  await check(`q('available').textContent === '12 G'`);
+  await click('#newFund');
+  await check(`q('available').textContent === '1 G' && q('publicFunds').textContent.includes('可用 10 G')`);
+  await click('#publicFunds summary');
+  await until(async () => (await evaluate(`q('publicFunds').textContent.includes('凭据')`)).value);
+  await click('#possessions p button');
+  await check(`q('possessions').lastChild.textContent.includes('拿起')`);
+  if (!cli(['objects', '--table'], '', 'A').items[0].seal) throw Error('no seal on table');
+});
 
 test('A resident can discover and close a notice without a contract', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
@@ -86,8 +104,9 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
 });
 
 test('A published reservation form can be filled without authorizing a transfer', async t => {
-  const {cli, guild, root, login, click, check, evaluate} = await trial(t, ['--ubi-limit', '700', '--gift-threshold', '800']);
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['claim-ubi', '--amount', '1003'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare two indexes']).promise_id;
@@ -109,8 +128,9 @@ test('A published reservation form can be filled without authorizing a transfer'
 });
 
 test('Read an immutable delivery before approving one specific reservation', async t => {
-  const {cli, guild, root, login, click, check} = await trial(t, ['--ubi-limit', '700', '--gift-threshold', '800']);
+  const {cli, guild, root, login, click, check} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['claim-ubi', '--amount', '1003'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare indexes']).promise_id;
@@ -125,7 +145,7 @@ test('Read an immutable delivery before approving one specific reservation', asy
   await click('#detail button:last-child');
   await check(`q('detail').textContent.includes('已付款')`);
   await check(`q('escrow').textContent === '0 G' && q('outstanding').textContent.includes('未结束 0')`);
-  if (cli(['wallet']).available_g !== 1025) throw Error('payment not received');
+  if (cli(['wallet']).available_g !== 25) throw Error('payment not received');
   await click('#myJobs');
   await click('#promises');
   await check(`q('items').textContent.includes('已付款')`);

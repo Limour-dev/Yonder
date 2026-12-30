@@ -2,8 +2,8 @@
 
 from hashlib import sha256
 
-from . import names
-from .store import FORBIDDEN, ISSUANCE, Problem, transfer, uid
+from . import fund, names
+from .store import FORBIDDEN, Problem, uid
 from .transaction import Source
 
 
@@ -31,17 +31,18 @@ def mutate_authenticated(call, event):
         db.execute('UPDATE identities SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
         return actor, data
     if action == 'join':
-        admit(call)
-        grant = call.guild['grant_g']
-        transfer(db, event, 'grant', actor, ISSUANCE, actor, grant)
+        obj = admit(call)
         identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
                     else {'name': actor, 'name_lease': None})
-        return actor, {'member_id': actor, 'grant_g': grant} | identity
+        return actor, {'member_id': actor, 'object_id': obj} | identity
     if action in ('meet', 'decline-invite'):
         row = find_invitation(db, actor, data)
         if action == 'decline-invite':
             db.execute('UPDATE letters_of_introduction SET declined=1 WHERE invitation=?', (row['invite_id'],))
-            return row['invite_id'], dict(invite_id=row['invite_id'])
+            result = dict(invite_id=row['invite_id'])
+            if row['admission']:
+                result['object_id'] = fund.collect(db, row['invite_id'], row['issuer'])
+            return row['invite_id'], result
         if row['issuer'] == actor:
             raise Problem(*FORBIDDEN)
         db.execute('UPDATE letters_of_introduction SET recipient=? WHERE invitation=?', (actor, row['invite_id']))
@@ -54,17 +55,22 @@ def mutate_authenticated(call, event):
         if 'description_hash' in data:
             db.execute('INSERT INTO letters_of_introduction(invitation,description_hash,admission) VALUES (?,?,?)',
                        (invitation, bytes.fromhex(data['description_hash']), action == 'invite'))
-        return invitation, {'invite_id': invitation}
+        result = fund.deposit(call, event, invitation) if action == 'invite' else {}
+        return invitation, result | {'invite_id': invitation}
     if action == 'revoke-invite':
         invitation = data['invite_id']
-        row = db.execute('SELECT state FROM invite_status WHERE invite_id=? AND issuer=?',
-                         (invitation, actor)).fetchone()
+        row = db.execute('''SELECT s.state,coalesce(l.admission,1) admission FROM invite_status s
+                            LEFT JOIN letters_of_introduction l ON l.invitation=s.invite_id
+                            WHERE s.invite_id=? AND s.issuer=?''', (invitation, actor)).fetchone()
         if not row:
             raise Problem('not_found', 'check invite_id in invites', 404)
         if row['state'] != 'unused':
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
         # The receipt itself is the revocation, under the same lock as join.
-        return invitation, {'invite_id': invitation, 'state': 'revoked'}
+        result = dict(invite_id=invitation, state='revoked')
+        if row['admission']:
+            result['object_id'] = fund.collect(db, invitation, actor)
+        return invitation, result
     return change_key(db, actor, call.credential, action, data, now)
 
 
@@ -96,6 +102,7 @@ def admit(call):
         raise Problem(*FORBIDDEN)
     db.execute('UPDATE identities SET invite_id=?,joined_at=? WHERE id=?', (row['invite_id'], call.now, actor))
     db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
+    return fund.collect(db, row['invite_id'], actor)
 
 def change_key(db, actor, credential, action, data, now):
     recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",

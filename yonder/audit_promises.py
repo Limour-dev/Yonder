@@ -17,6 +17,7 @@ class PromiseReplay:
         self.remaining = {}
         self.delivered_at = {}
         self.signers = {}
+        self.sources = {}
 
     def apply(self, event, action, actor, obj, at, data, fingerprint):
         book = self.ledger
@@ -57,9 +58,11 @@ class PromiseReplay:
                 require(data['deadline_at'] == end > clock, 'reservation deadline')
                 self.live[obj] = work, amount, end, at
                 self.remaining[obj] = len(reviewers)
-                book.entitlements[actor].give(at, amount, reserve=True)
-                book.open(obj, 'promise', actor)
-                book.move('reserve', obj, actor, obj, amount)
+                source = self.sources[obj] = book.payer(actor, data)
+                if source != actor:
+                    request['seal_id'] = source
+                book.open(obj, 'promise', actor if source == actor else None)
+                book.move('reserve', obj, source, obj, amount)
         elif action in ('fulfil-promise', 'withdraw-promise'):
             require(obj in self.work and obj not in self.closed and actor == self.signers[obj], 'delivery signer')
             request = dict(promise_id=obj)
@@ -74,9 +77,7 @@ class PromiseReplay:
         elif action == 'expire-promise':
             work, amount, end, last = self.live.pop(obj)
             require(actor is None and at >= last and clock >= end and data == dict(refund_g=amount), 'refund authority')
-            owner = self.signers[obj]
-            book.entitlements[owner].reserved -= amount
-            book.move('release', obj, obj, owner, amount)
+            book.move('release', obj, obj, self.sources[obj], amount)
             self.closed[obj] = event
             return
         else:
@@ -92,11 +93,7 @@ class PromiseReplay:
                 if self.remaining[ref]:
                     self.live[ref] = work, amount, end, at
                     continue
-                owner, recipient = self.signers[ref], self.signers[work]
-                book.entitlements[owner].reserved -= amount
-                book.entitlements[owner].change(at, -amount)
-                book.entitlements[recipient].change(at, amount)
-                book.move('honour', ref, ref, recipient, amount)
+                book.move('honour', ref, ref, self.signers[work], amount)
                 paid.append(ref)
                 del self.live[ref]
                 self.closed[ref] = event

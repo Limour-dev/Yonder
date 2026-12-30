@@ -43,6 +43,7 @@ class Waiting(SerialClientCase):
     def boot(self):
         super().boot()
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         for who in 'BC':
             self.cli('A', 'invite', self.root / who.lower())
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])

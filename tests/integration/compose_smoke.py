@@ -39,7 +39,7 @@ class ComposeRestart(test_cli.Restart):
         self.port = str(port['published'])
         self.addCleanup(self.compose, 'down', '--volumes', '--rmi', 'local')
         self.compose('build', timeout=600)
-        self.compose('run', '--rm', '-T', 'guild', 'init', '/data/guild', '--grant', '1000')
+        self.compose('run', '--rm', '-T', 'guild', 'init', '/data/guild')
         self.up()
         self.guild.mkdir(mode=0o700)
         invite = self.guild / 'root.invite'

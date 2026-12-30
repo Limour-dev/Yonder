@@ -63,7 +63,7 @@ function renderAccount(me, funds) {
   $('name').textContent = me.name;
   renderReminders(me);
   $('outstanding').textContent = `未结束 ${me.outstanding_promises}（含空间）`;
-  $('invite').hidden = $('invites').hidden = me.duties.invite !== me.member_id;
+  $('invite').hidden = $('invites').hidden = false;
   if (!$('leases').hidden) renderLease(me);
   $('available').textContent = money(funds.available_g);
   $('escrow').textContent = money(funds.escrow_g);

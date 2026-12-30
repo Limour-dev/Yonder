@@ -70,7 +70,7 @@ def crash_writer():
 
 
 class WalRecovery(GuildTest):
-    policy = dict(asset_limit_g=90, gift_threshold_g=100)
+    funded = True
 
     def backing(self):
         work = self.call(self.b, 'make-promise', dict(statement='research'))['promise_id']
@@ -98,7 +98,7 @@ class WalRecovery(GuildTest):
             for ident, expected in [(int(previous['event_id'], 16), previous), (event, attempted if committed else None)]:
                 row = db.execute('SELECT result FROM events WHERE id=?', (ident,)).fetchone()
                 self.assertEqual(receipt(json.loads(row[0])) if row else None, expected)
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
         self.assertEqual(self.call(*first), previous)
         return report['timers'], previous, event, attempted
 
@@ -129,7 +129,7 @@ class WalRecovery(GuildTest):
             self.assertEqual(receipt, attempted)
         self.assertEqual(self.call(*retry), receipt)
         self.assert_funded_posts(first, receipt)
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def check_expiry(self, committed):
         timers, claim, event, attempted = self.recover(committed, (self.a, 'back-promise', self.backing(), 'fund'))
@@ -142,8 +142,8 @@ class WalRecovery(GuildTest):
         self.assertEqual(result['outcome'], 'refunded')
         if committed:
             self.assertEqual(int(result['completion_id'], 16), event)
-        self.assert_assets(self.a, 1000, giftable=900)
-        self.assert_ledger(2000)
+        self.assert_assets(self.a, 1000, remainder=60_000_000)
+        self.assert_ledger(3000)
 
     def test_exit_before_post_commit(self):
         self.check_posts(False)

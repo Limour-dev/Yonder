@@ -28,7 +28,7 @@ class Trial(SkillCase):
         cli_parser(GuildParser)
 
     def init(self, guild, *policy):
-        self.server_command('init', guild, '--grant', '1000', *policy)
+        self.server_command('init', guild, '--ubi-daily', '86400000000', '--ubi-cap', '1003', *policy)
         return sys.executable
 
     def start(self, guild, port, *options):

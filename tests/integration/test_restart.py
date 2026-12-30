@@ -16,14 +16,16 @@ def serve_source():
     # Start in the past so the reservation is due when restarting with the real UTC clock.
     from yonder import outages
     from yonder.common import epoch_ms
-    store.time_ns = lambda: epoch_ms(source_time()) * 1_000_000
+    from time import monotonic_ns
+    start = monotonic_ns()
+    store.time_ns = lambda: epoch_ms(source_time()) * 1_000_000 + monotonic_ns() - start
     outages.monotonic = lambda: 0
     server.main()
 
 
 class Restart(SerialClientCase):
     def boot(self):
-        initialize(self.guild, 1000, clock=source_time, asset_limit_g=90, gift_threshold_g=100)
+        initialize(self.guild, clock=source_time, daily_g=86_400_000_000, unclaimed_cap_g=1000)
         self.port = '0'
 
     def start_source(self, *options):
@@ -32,45 +34,26 @@ class Restart(SerialClientCase):
         self.start_process('-c', 'from tests.integration.test_restart import serve_source; serve_source()',
                            'serve', self.guild, *options)
 
-    def test_enclosures_upgrade_preserves_the_active_guild(self):
+    def test_no_automatic_reinterpretation_of_old_guild_rights(self):
         from tools.enclose_questions import convert
-        from unittest.mock import patch
-        from yonder import inspection
         self.start_source()
         self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
-        self.cli('A', 'invite', self.root / 'inv')
-        peer = self.cli('B', 'join', 'Bob', self.root / 'inv')['member_id']
-        mid = self.cli('A', 'dm', peer, body=b'private original')['message_id']
-        work = self.cli('B', 'make-promise', 'Read the map')['promise_id']
-        self.cli('A', 'back-promise', work, peer, 'Review', '--reviewer', peer,
-                 '--amount', '10', '--duration-seconds', '3600')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
+        self.cli('A', *self.prepare_review(lambda *args: self.cli('A', *args), 10))
         self.stop()
         with store.connect(self.guild) as db:
-            # Model the previous parent table and its foreign keys, not a v126
-            # database with a different version number. No historical contacts.
-            for view in ('contacts', 'invite_status', 'members'):
-                db.execute('DROP VIEW ' + view)
-            db.execute('DROP TABLE letters_of_introduction')
-            db.execute('ALTER TABLE identities RENAME TO members')
-            db.execute('CREATE VIEW invite_status AS SELECT id invite_id FROM invites')
-            db.execute('DROP TABLE enclosures')  # synthetic 124 fixture, no pre-existing attachments
-            db.execute('PRAGMA user_version=124')
-            before = [line.replace('INTO "members"', 'INTO "identities"') for line in db.iterdump()
-                      if line.startswith('INSERT')]
-            before.sort()
-        with patch.object(inspection, 'check_snapshot', side_effect=[0, ValueError('interrupted')]):
-            with self.assertRaisesRegex(ValueError, 'interrupted'):
-                convert(self.guild)
-        convert(self.guild)  # both the version and the new table rolled back
-        with store.connect(self.guild) as db:
-            self.assertEqual(before, sorted(line for line in db.iterdump() if line.startswith('INSERT')))
-            self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 2)
-        inspection.inspect_guild(self.guild)
-        self.start(self.guild, '--resume-timers', '--outage-start', source_time())
-        self.assertEqual(self.cli('B', 'message', mid)['body'], 'private original')
-        self.stop()
+            before = list(db.iterdump())
+            db.execute('PRAGMA user_version=126')
+        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
+            with store.connect(self.guild):
+                self.fail('opened obsolete rules')
         with self.assertRaises(ValueError):
             convert(self.guild)
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect(self.guild / store.DB_NAME)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 126)
+            self.assertEqual(list(db.iterdump()), before)
 
     def test_single_writer(self):
         self.start_source()
@@ -102,6 +85,8 @@ class Restart(SerialClientCase):
             if who != 'A':
                 self.cli('A', 'invite', path)
             ids[who] = self.cli(who, 'join', who, path)['member_id']
+            if who == 'A':
+                self.cli('A', 'claim-ubi', '--amount', '1000')
         work = self.cli('B', 'make-promise', 'Compare maps')['promise_id']
         ref = self.cli('A', 'back-promise', work, ids['B'], 'Check landmarks', '--reviewer', ids['C'],
                        '--amount', '15', '--duration-seconds', '3600')['promise_id']
@@ -123,7 +108,7 @@ class Restart(SerialClientCase):
         delivery = self.cli('B', 'fulfil-promise', work, body=b'Landmarks')['event_id']
         capture('delivered')
         self.stop()
-        self.start(self.guild, '--resume-timers', '--outage-start', source_time())
+        self.start(self.guild, '--resume-timers', '--outage-start', '2020-01-01T00:05:00.000+00:00')
         capture('review')
         self.cli('C', 'confirm-delivery', delivery, ref)
         capture('payer')
@@ -136,6 +121,7 @@ class Restart(SerialClientCase):
     def test_wrong_promise_reference_blocks_inspection_and_startup_sweep(self):
         self.start_source()
         self.cli('A', 'join', '', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         post = self.cli('A', *self.prepare_review(lambda *args: self.cli('A', *args), 40))
         self.stop()
         self.assertEqual(self.inspect(self.guild)['timers']['due_count'], 1)
@@ -152,7 +138,7 @@ class Restart(SerialClientCase):
                 result = self.refused_command(*args)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b'')
-                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 3\n')
+                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 4\n')
                 self.assertEqual(path.read_bytes(), before)
         with store.connect(self.guild, readonly=True) as db:
             self.assertEqual(store.balance(db, int(post['promise_id'], 16)), 40)
@@ -174,6 +160,7 @@ class Restart(SerialClientCase):
         options = ('--rpc-home', node, '--rpc-fingerprint', fp)
         self.start_source(*options)
         member = self.remote('join', '', self.guild / 'root.invite')
+        self.remote('claim-ubi', '--amount', '1000')
         (self.root / 'B').mkdir(mode=0o700)
         shutil.copy2(pin, self.root / 'B' / 'node.pub')
         args = self.prepare_review(self.remote, 70)
@@ -203,4 +190,4 @@ class Restart(SerialClientCase):
         self.assertEqual(self.remote(*args), receipt)
         self.assertEqual(self.remote('history'), history)
         wallet = self.remote('wallet')
-        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000, 0))
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (997, 0))

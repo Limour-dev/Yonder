@@ -10,11 +10,11 @@ ACTIONS = (
     'abandon', 'submit', 'proxy-submit', 'extend', 'proxy-extend', 'settle', 'cancel', 'sponsor',
     'decline-priority', 'invite',  # 18–19
     'revoke-invite', 'set-duty', 'volunteer-jury', 'withdraw-jury', 'lift-restriction', 'appeal-restriction',
-    'award-bounty', 'cancel-bounty', 'reject-entry', 'close-budget',  # 26–29
+    'award-bounty', 'cancel-bounty', 'reject-entry', 'unused-29',  # 26–29
     'revoke-delegation', 'join', 'delegate', 'restrict', 'chat', 'vote', 'appeal', 'propose', 'dispute', 'recuse',
     'bookmark', 'claim-ubi', 'create-space', 'decide-space', 'dismiss', 'dismiss-report', 'dm',
-    'enroll-recovery', 'enter-bounty', 'forget-memory', 'gift', 'group', 'hide-profile', 'lease-name',
-    'leave-space', 'mark-seen', 'offer-space', 'open-budget', 'open-poll', 'open-space-poll',
+    'enroll-recovery', 'enter-bounty', 'forget-memory', 'unused-50', 'group', 'hide-profile', 'lease-name',
+    'leave-space', 'mark-seen', 'offer-space', 'unused-57', 'open-poll', 'open-space-poll',
     'poll-vote', 'post-bounty', 'publish-article', 'publish-profile', 'read-chat', 'recover',
     'release-name', 'renew-name', 'report', 'revoke-recovery', 'rotate', 'save-memory', 'send', 'send-space',
     'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'withdraw-article',
@@ -30,12 +30,12 @@ ACTIONS = (
     'define-relation', 'relate', 'withdraw-assertion',
     'register-question',
     'introduce', 'meet', 'decline-invite',
+    'create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
-ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'budget', 'official_reward', 'promise')
-TRANSFER = {0: 'fund', 1: 'return', 2: 'lock', 3: 'pay', 4: 'grant', 7: 'ubi', 8: 'gift', 9: 'sponsor',
-            10: 'sponsor_refund', 11: 'release_budget', 12: 'bounty_fund', 13: 'bounty_pay', 14: 'bounty_refund',
-            15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release'}
+ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'consumed', 'official_reward', 'promise')
+TRANSFER = {7: 'ubi', 15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release',
+            20: 'create', 21: 'invite'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')

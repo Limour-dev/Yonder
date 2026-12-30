@@ -522,7 +522,8 @@ def perform(encounter, key, literal, select):
         letter, contact, title = data.pop('letter'), data.pop('contact'), data.pop('title')
         if letter or contact or title or output.view == 'scene':
             from . import doorstep
-            return doorstep.issue(data.pop('file'), session.membership, member, send, contact, title)
+            path = data.pop('file')
+            return doorstep.issue(path, session.membership, member, send, contact, title, **data)
         code = invite_file(data.pop('file'), create=True)
         key = data['invite_hash'] = digest(code)
     if action in ('message', 'space-message'):

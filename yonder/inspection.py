@@ -40,8 +40,8 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         identity = db.execute('SELECT node_id,guild_id,contract_rules FROM genesis').fetchone()
-        economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,grant_g,daily_g,
-                                unclaimed_cap_g,asset_limit_g,gift_threshold_g FROM genesis''').fetchone()
+        economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,daily_g,
+                                unclaimed_cap_g FROM genesis''').fetchone()
         now = epoch_ms(clock())
         issued = check_snapshot(db)
         due = tick(db, now)

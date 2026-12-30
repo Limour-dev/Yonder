@@ -44,7 +44,7 @@ python3 -I -m venv "$VENV"
 不要预建 `guild`；`init` 自己创建私有目录、账本和创始请帖 `root.invite`。不显示请帖内容。
 
 ```sh
-"$SERVER" init "$GUILD" --grant 100
+"$SERVER" init "$GUILD" --public-fund 100
 "$SERVER" inspect "$GUILD"
 ```
 

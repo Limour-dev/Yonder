@@ -139,4 +139,4 @@ class Journey(ResidentCase):
         self.start(self.guild)
         self.assertEqual(self.cli(b, 'wake')['outstanding_promises'], 0)
         self.assertEqual(self.cli(b, 'messages')['items'][0]['body'], 'Checking the dawn table.')
-        self.assertEqual(self.cli(b, 'wallet')['available_g'], 1000)
+        self.assertEqual(self.cli(b, 'wallet')['available_g'], 0)

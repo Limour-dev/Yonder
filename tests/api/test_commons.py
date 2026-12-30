@@ -6,7 +6,7 @@ from yonder.inspection import inspect_guild
 
 
 class Commons(GuildTest):
-    policy = dict(gift_threshold_g=100, asset_limit_g=90)
+    funded = True
 
     def setUp(self):
         super().setUp()
@@ -28,7 +28,7 @@ class Commons(GuildTest):
         self.assertNotIn('last_comment_at', self.read(self.b, 'issue', **self.notice))
         self.call(self.a, 'reopen-issue', self.notice)
         self.assertFalse(self.read(self.b, 'promises')['items'])
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_scoped_links_and_replay(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
@@ -41,7 +41,7 @@ class Commons(GuildTest):
         self.assertFalse(self.read(self.b, 'promises')['items'])
         for link in (dict(issue_id=secret), dict(promise_id=p['promise_id'])):
             self.reject('invalid_fields', self.a, 'send', dict(member_id=self.bob, body='look', references=[link]))
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_subject_sets_board_without_changing_the_signed_request(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
@@ -61,7 +61,7 @@ class Commons(GuildTest):
         self.reject('not_found', self.b, 'promises', about, '')
         self.reject('not_found', self.b, 'make-promise', args)
         self.assertFalse(self.read(self.a, 'promises')['items'])
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_waking_queue_follows_current_membership_even_across_pages(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
@@ -97,8 +97,8 @@ class Commons(GuildTest):
         self.reject('state_changed', self.a, 'back-promise', terms, 'after-withdrawal')
         self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
         self.assertIsNone(self.read(self.a, 'promise', promise_id=ref)['outcome'])
-        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25, giftable=875)
-        self.assert_ledger(2000)
+        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25)
+        self.assert_ledger(3000)
 
     def test_no_late_binding(self):
         c = self.call(self.a, 'create-clause', dict(title='review', template='Review {work} by {date}'))['clause_id']
@@ -115,7 +115,7 @@ class Commons(GuildTest):
         self.call(self.a, 'delete-clause', dict(clause_id=c, revision_id=new['event_id']))
         self.assertEqual(self.read(self.a, 'clause', clause_id=copy['clause_id'])['template'], 'Review index by {date}')
         self.assertEqual(self.read(self.a, 'promise', promise_id=p['promise_id'])['statement'], args['statement'])
-        self.assert_ledger(2000)
+        self.assert_ledger(3000)
 
     def test_specialize_reservation_without_authorizing_payment(self):
         base = dict(title='Review grant', template='Check {result}', backing=dict(duration_seconds=300))
@@ -139,15 +139,15 @@ class Commons(GuildTest):
             clause=dict(clause_id=plain, revision_id=plain), fields=[]))
         for change in (dict(reviewer_ids=[self.bob]), dict(duration_seconds=1), dict(statement='Something else')):
             self.reject('invalid_fields', self.a, 'back-promise', request | change)
-        self.assert_assets(self.a, 1000, giftable=900)
+        self.assert_assets(self.a, 1000)
         signed = self.call(self.a, 'back-promise', request)
         self.call(self.a, 'edit-clause', ref | dict(title='Free', template='No payment'))
         self.assertNotIn('backing', self.read(self.a, 'clause', clause_id=child))
         self.assertEqual(self.call(self.a, 'back-promise', request), signed)
         guarantee = self.read(self.b, 'promise', promise_id=signed['promise_id'])['guarantee']
         self.assertEqual({k: guarantee[k] for k in preview['backing']}, preview['backing'])
-        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25, giftable=875)
-        self.assert_ledger(2000)
+        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25)
+        self.assert_ledger(3000)
 
     def test_backing_delivered_work_still_requires_unanimous_review(self):
         reviewer = self.call(self.c, 'join', self.invitation())['member_id']
@@ -169,8 +169,8 @@ class Commons(GuildTest):
         first = self.call(self.a, 'confirm-delivery', approval)
         self.assertEqual(first['paid_ids'], [])
         self.reject('forbidden', self.a, 'confirm-delivery', approval, 'again')
-        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25, giftable=875)
-        self.assert_assets(self.b, 1000, giftable=900)
+        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25)
+        self.assert_assets(self.b, 1000)
 
         last = self.call(self.c, 'confirm-delivery', approval)
         self.assertEqual(last['paid_ids'], [ref])
@@ -180,8 +180,8 @@ class Commons(GuildTest):
         self.assertNotIn('delivery_id', paid)
         self.assertEqual([r['event_id'] for r in paid['guarantee']['confirmations']],
                          [first['event_id'], last['event_id']])
-        self.assert_assets(self.a, 975, giftable=875)
-        self.assert_assets(self.b, 1025, giftable=925)
+        self.assert_assets(self.a, 975)
+        self.assert_assets(self.b, 1025)
         self.assert_ledger(3000)
 
     def test_shared_delivery_and_explicit_scope(self):
@@ -195,7 +195,7 @@ class Commons(GuildTest):
                      reviewer_ids=[david], duration_seconds=60)
         ref = self.call(self.a, 'back-promise', terms)['promise_id']
         other = self.call(self.a, 'back-promise', terms | dict(reviewer_ids=[self.alice, david]), 'two')['promise_id']
-        self.assert_assets(self.a, 800, frozen=200, escrow=200, reserved=200, giftable=700)
+        self.assert_assets(self.a, 800, frozen=200, escrow=200, reserved=200)
         self.call(self.a, 'attach-promise', self.notice | dict(promise_id=ref))
         self.call(self.a, 'detach-promise', self.notice | dict(promise_id=ref))
         self.call(self.a, 'close-issue', self.notice)
@@ -206,7 +206,7 @@ class Commons(GuildTest):
         self.reject('state_changed', self.c, 'confirm-delivery', batch | dict(promise_ids=[ref, work]))
         # The invalid second reservation rolls back even a unanimous first approval.
         self.assertEqual(self.read(self.a, 'promise', promise_id=ref)['guarantee']['confirmations'], [])
-        self.assert_assets(self.a, 800, frozen=200, escrow=200, reserved=200, giftable=700)
+        self.assert_assets(self.a, 800, frozen=200, escrow=200, reserved=200)
         self.assert_ledger(3000)
         signed = self.call(self.c, 'confirm-delivery', batch)
         self.assertEqual(signed['paid_ids'], [ref])
@@ -225,6 +225,6 @@ class Commons(GuildTest):
         self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
         self.assertEqual(inspect_guild(self.path, clock=lambda: self.now)['timers']['due_count'], 1)
         self.assertEqual(self.call(self.a, 'scan'), 1)
-        self.assert_assets(self.a, 900, giftable=800)
+        self.assert_assets(self.a, 900, remainder=60_000_000)
         self.assertEqual(self.read(self.b, 'history', payments=True)['items'][0]['kind'], 'honour')
         self.assert_ledger(3000)

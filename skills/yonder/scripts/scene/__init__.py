@@ -127,7 +127,7 @@ def lines(action, r):
         else:
             yield '公会身份　' + person(r)
             yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
-        yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'grant_g', 'event_id') if k in r})
+        yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
         if r.get('name_lease'):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])
@@ -139,10 +139,31 @@ def lines(action, r):
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
-        yield f"  可领取 {r['pending_g']} G　钱袋 {r['available_g']} G　可赠予或用于资金承诺 {r['giftable_g']} G"
+        yield f"  可领取 {r['pending_g']} G　未领上限 {r['unclaimed_cap_g']} G　钱袋 {r['available_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
         yield '公会列表 list guilds'
+    elif action == 'objects':
+        for obj in r['items']:
+            yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}"
+        if not r['items']:
+            yield '没有物品。'
+    elif action == 'fund':
+        for item in r['items']:
+            yield f"公印 {item['seal_id']}　可用 {item['available_g']} G　保管 {item['escrow_g']} G"
+        if not r['items']:
+            yield '没有基金。'
+    elif action == 'fund-history':
+        for item in r['items']:
+            yield f"{item['event_id']}　{item['kind']} {item['amount_g']} G　{item['source']} → {item['destination']}"
+        if not r['items']:
+            yield '没有收支。'
+    elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object'):
+        yield f"{'公印' if action == 'create-fund' else '唯一物'} {r['object_id']}　凭据 {r['event_id']}"
+        if 'amount_g' in r:
+            yield f"划入公共基金 {r['amount_g']} G"
+        if 'cost_g' in r:
+            yield f"消耗 {r['cost_g']} G"
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)

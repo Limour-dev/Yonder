@@ -15,6 +15,7 @@ class Doorstep(ClientCase):
         self.run_cli(self.habitat, 'settle', 'Alice')
         self.run_cli('skills/yonder/yonder', 'install', self.home)
         self.cli('A', 'join', 'Lin', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
 
     def run_cli(self, *argv, text=''):
         result = subprocess.run(argv, capture_output=True, input=text, text=True, timeout=15)
@@ -153,8 +154,8 @@ class Doorstep(ClientCase):
         q = pick('发表的文献', self.run_cli(y, authors, '?'))
         start = pick('留意每一个新答案', self.run_cli(y, q, '?'))
         dm = pick('寄信', self.run_cli(y, u, '?'))
-        gift = pick('赠送', self.run_cli(y, u, '?'))
-        refused = subprocess.run([h, start, '便=' + gift, '填金额=1', '!'], capture_output=True, timeout=15)
+        fund = pick('建立基金', self.run_cli(y, g, '?'))
+        refused = subprocess.run([h, start, '便=' + fund, '填金额=1', '!'], capture_output=True, timeout=15)
         self.assertNotEqual(refused.returncode, 0)
         schedule = self.run_cli(h, start, '准备=' + dm, '填正文=读读{这次.文献}', '!')
         w = pick('已建立', schedule)

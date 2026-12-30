@@ -63,7 +63,7 @@ class Target:
             if self.origin not in (None, address[:2]):
                 raise WrongOrigin
             self.origin = address[:2]
-            if key != 'object_id' and kind_of(key, action) != address.kind:
+            if not (key == 'object_id' and action == 'name') and kind_of(key, action) != address.kind:
                 raise WrongType
             return hex_id(address.object_id)
 

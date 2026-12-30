@@ -21,6 +21,7 @@ class Everyday(SerialClientCase):
         os.environ.pop('YONDER_TEST_PYTHON', None)
         super().setUp()
         self.author = self.cli('A', 'join', 'author', self.guild / 'root.invite')['member_id']
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'reader.invite'
         self.cli('A', 'invite', invite)
         self.reader = self.cli('B', 'join', 'reader', invite)['member_id']
@@ -74,7 +75,7 @@ class Everyday(SerialClientCase):
         self.assertEqual(self.cli('B', 'article', book)['body'], 'Two peaks')
         self.assertEqual(self.guest('article', article_id=book)[0], 404)
         self.assertEqual(self.guest('article', article_id=citation)[0], 200)
-        self.check_funds(1000, 1000, 0)
+        self.check_funds(997, 0, 0)
 
     def test_exclusive_claim(self):
         source = self.root / 'synthetic-input'

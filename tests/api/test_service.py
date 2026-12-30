@@ -18,10 +18,10 @@ class Issuance(GuildTest):
         claim = (self.a, 'claim-ubi', dict(amount_g=10))
         receipt = self.call(*claim)
         self.assertEqual(self.call(*claim), receipt)
-        self.assert_assets(self.a, 1010, pending=2, remainder=DAY_MS // 2)
+        self.assert_assets(self.a, 10, pending=2, remainder=DAY_MS // 2)
         self.now = '2030-02-02T03:04:05.000+00:00'
-        self.assert_assets(self.b, 1000, pending=300)
-        self.assert_ledger(102010)
+        self.assert_assets(self.b, 0, pending=300)
+        self.assert_ledger(100010)
 
     def test_balanced_transfers_cannot_hide_an_early_claim(self):
         # Simulate a faulty projection authorizing issuance one millisecond early.
@@ -31,7 +31,7 @@ class Issuance(GuildTest):
         self.now = '2030-01-04T03:04:05.000+00:00'
         self.call(self.a, 'claim-ubi', dict(amount_g=1))
         with self.assertRaisesRegex(audit.AuditError, 'unearned basic income'):
-            self.assert_ledger(102002)
+            self.assert_ledger(100002)
 
     def test_audit_detects_missing_fractional_accrual(self):
         self.now = '2030-01-02T04:16:05.000+00:00'
@@ -43,7 +43,7 @@ class Issuance(GuildTest):
 
         with patch.object(income, 'status', rounded):
             with self.assertRaisesRegex(audit.AuditError, 'basic income projection'):
-                self.assert_ledger(102000)
+                self.assert_ledger(100000)
 
 
 class Operations(GuildTest):
@@ -53,18 +53,18 @@ class Operations(GuildTest):
         def snapshot():
             return service.execute(self.path, intent, clock=lambda: self.now)
 
-        self.assertEqual(snapshot()['wallet']['available_g'], 1000)
+        self.assertEqual(snapshot()['wallet']['available_g'], 0)
         self.now = '2030-01-03T03:04:05.000+00:00'
         self.assertEqual(snapshot()['pending_g'], 10)
         self.call(self.a, 'claim-ubi', dict(amount_g=10))
-        self.assertEqual(snapshot()['wallet']['available_g'], 1010)
+        self.assertEqual(snapshot()['wallet']['available_g'], 10)
         self.assertEqual(intent.data, dict(with_account=True))
 
     def test_contact_without_membership(self):
         offer = invite_code()
         officer, host = (self.read(who, 'me')['member_id'] for who in (self.a, self.b))
         hashes = dict(invite_hash=digest(offer), description_hash=digest('map'))
-        self.reject('forbidden', self.b, 'invite', hashes)
+        self.reject('insufficient_funds', self.b, 'invite', hashes)
         ref = self.call(self.b, 'introduce', hashes)['invite_id']
         receipt = self.read(self.c, 'invitation', **hashes)
         self.assertFalse(receipt['admission'])
@@ -104,13 +104,15 @@ class Operations(GuildTest):
         self.assertEqual(self.call(self.b, 'send', dict(member_id=visitor, body='yes'))['room_id'], first['room_id'])
         self.assertEqual(self.read(self.c, 'message', message_id=first['message_id'])['body'], 'hello')
 
+        self.assert_ledger(1000)
+
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()
-        data = {'invite_hash': digest(code)}
+        data = dict(invite_hash=digest(code), seal_id=self.seed)
         issued = self.call(self.a, 'invite', data)
         ref = {'invite_id': issued['invite_id']}
-        self.reject('forbidden', self.b, 'invites', {})
-        self.reject('forbidden', self.b, 'revoke-invite', ref)
+        self.assertEqual(self.read(self.b, 'invites')['items'], [])
+        self.reject('not_found', self.b, 'revoke-invite', ref)
         self.reject('unauthorized', self.c, 'revoke-invite', ref)
         self.reject('invalid_key', self.a, 'revoke-invite', ref, '')
         self.reject('invalid_fields', self.a, 'revoke-invite', {'invite_id': code})
@@ -130,8 +132,8 @@ class Operations(GuildTest):
         self.reject('duplicate_invite', self.a, 'invite', data, 'again')
         self.reject('invalid_invite', self.c, 'join', {'invite': code, 'name': 'C'})
         self.reject('unauthorized', self.c, 'me')
-        self.assertEqual(self.call(self.b, 'wallet')['available_g'], 1000)
-        self.assert_ledger(2000)
+        self.assert_assets(self.b, 0)
+        self.assert_ledger(1000)
 
     def test_join_and_revoke_have_one_winner(self):
         pending = self.invitation()
@@ -142,12 +144,12 @@ class Operations(GuildTest):
         if state == 'used':
             self.assertEqual(revoked, 'invite_unavailable')
             self.assertEqual(joined, self.call(self.c, 'join', pending))
-            self.assert_ledger(3000)
+            self.assert_ledger(1000)
         else:
             self.assertEqual(state, 'revoked')
             self.assertEqual(joined, 'invalid_invite')
             self.assertEqual(revoked, self.call(self.a, 'revoke-invite', ref))
-            self.assert_ledger(2000)
+            self.assert_ledger(1000)
 
     def test_refuse_unrecognized_database(self):
         for field, error in (('SCHEMA_VERSION', 'unsupported schema'),
@@ -159,9 +161,9 @@ class Operations(GuildTest):
 
     def test_genesis_racing_join_and_immutable_records(self):
         with self.assertRaises(FileExistsError):
-            initialize(self.path, 999)
+            initialize(self.path)
         self.reject('invalid_invite', self.c, 'join', dict(invite=self.root, name='C'))
-        self.reject('forbidden', self.b, 'invite', {'invite_hash': digest('code')})
+        self.reject('insufficient_funds', self.b, 'invite', {'invite_hash': digest('code')})
         invite = self.invitation()
         results = self.race(*[(key_hash(), 'join', invite) for _ in range(5)])
         self.assertEqual(results.count('invalid_invite'), 4)
@@ -174,7 +176,7 @@ class Operations(GuildTest):
             dump = '\n'.join(db.iterdump())
             for secret in (invite['invite'], self.root):
                 self.assertNotIn(secret, dump)
-        self.assert_ledger(3000)
+        self.assert_ledger(1000)
 
     def test_concurrent_identical_retries_and_no_overdraft(self):
         self.now = '2030-01-03T03:04:05.000+00:00'
@@ -183,5 +185,5 @@ class Operations(GuildTest):
         self.assertEqual(len({r['event_id'] for r in results}), 1)
         results = self.race(*[(*claim, str(i)) for i in range(4)])
         self.assertEqual(sum(isinstance(r, dict) for r in results), 1)
-        self.assert_assets(self.a, 1010)
-        self.assert_ledger(2010)
+        self.assert_assets(self.a, 10)
+        self.assert_ledger(1010)

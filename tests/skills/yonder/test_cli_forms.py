@@ -42,14 +42,14 @@ class CommandForms(unittest.TestCase):
             self.assertEqual(decisions.now(received, [])['sql'], sql.replace(code, k.frame()).replace('p.Work', 'p.文献'))
 
     def test_confirmation_never_belongs_to_the_form(self):
-        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {'收款人': self.peer.frame()})
+        fund = cli_forms.CommandForm(self.reader.origin, 'create-fund', {'公会': Address(1, 2, 'G', 2).frame()})
         with self.assertRaises(InvalidRequest):
-            decisions.now(gift, ['金额=1', '确认=付款', '确认=付款'])
+            decisions.now(fund, ['金额=1', '确认=出资', '确认=出资'])
         with self.assertRaises(InvalidRequest):
-            cli_forms.fill(gift, ['金额=1', '确认=付款'])
-        self.assertEqual(decisions.now(gift, ['金额=1', '确认=付款'])['amount_g'], 1)
-        self.assertEqual(gift.vacant, {'金额'})
-        filled = cli_forms.fill(gift, ['金额=1'])
+            cli_forms.fill(fund, ['金额=1', '确认=出资'])
+        self.assertEqual(decisions.now(fund, ['金额=1', '确认=出资'])['amount_g'], 1)
+        self.assertEqual(fund.vacant, {'金额'})
+        filled = cli_forms.fill(fund, ['金额=1'])
         self.assertNotIn('确认', filled.text())
         with self.assertRaises(InvalidRequest) as error:
             decisions.now(filled, [])
@@ -98,7 +98,7 @@ class CommandForms(unittest.TestCase):
 
     def test_an_enclosed_command_cannot_hide_a_second_effect_or_private_references(self):
         for values in ({'动作': 'dm', '方式': '准备', '便': '留给我'}, {'方式': '便'}, {'已填收件人': self.peer.frame()},
-                       {'动作': 'arrange', '方式': '便'}, {'动作': 'gift', '方式': '便', '已填确认': '付款'},
+                       {'动作': 'arrange', '方式': '便'}, {'动作': 'create-fund', '方式': '便', '已填确认': '出资'},
                        {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 2, 'Q', 5).frame()},
                        {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 3, 'D', 5).frame()},
                        {'便': Address(1, 2, 'C', 5).frame()}, {'便': '⟬C01⟭'}, {'当': Address(1, 2, 'M', 5).frame()}):
@@ -156,9 +156,9 @@ class CommandForms(unittest.TestCase):
             decisions.Delegation(letter, {'正文': '{这次.新作}'}, draft=False)
 
     def test_only_a_member_role_can_defer_the_word_me(self):
-        gift = cli_forms.CommandForm(self.reader.origin, 'gift', {})
+        fund = cli_forms.CommandForm(self.reader.origin, 'create-fund', {})
         with self.assertRaises(InvalidRequest):
-            decisions.Delegation(gift, {'金额': '我'}, draft=True).check_fixed()
+            decisions.Delegation(fund, {'金额': '我'}, draft=True).check_fixed()
         letter = cli_forms.CommandForm(self.reader.origin, 'dm', {})
         plan = decisions.Delegation(letter, {'正文': '我', '收件人': '我'}, draft=True)
         plan.check_fixed()

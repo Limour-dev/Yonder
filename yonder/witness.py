@@ -17,7 +17,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A budget, issued invitation, incoming offer, report or restriction."""
+    """A fund, issued invitation, incoming offer, report or restriction."""
     entry_id: q.Identifier
 
 
@@ -42,8 +42,9 @@ class Collaboration(r.PageInfo):
     view: Literal['records']
 
 
-class Allocation(r.BudgetResult):
-    view: Literal['budget']
+class Allocation(r.PageInfo):
+    items: list[r.PublicFund]
+    view: Literal['fund']
 
 
 class Issued(r.PageInfo):
@@ -108,8 +109,8 @@ def event(call, ref, action, parent):
 
 
 def entry(call, ref, action):
-    if action == 'open-budget':
-        return read(call, fund.query, 'budget', budget_id=ref)
+    if action == 'create-fund':
+        return read(call, fund.query, 'fund', seal_id=ref)
     if action in ('offer-space', 'use-backup'):
         return read(call, spaces.query, 'space-offers', offer_id=ref)
     if action == 'report':

@@ -34,7 +34,7 @@ PLACES = {
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '签发私有请帖。加 --contact 或 --letter 才从标准输入读信。普通成员可邀请相识；附入会机会须有邀请职责。重试沿用原文件。',
+        'invite': '每位居民都能发请帖。新建并寄存花 3 G；--object 指定随身物只花 2 G，公印的支配权也会随物交付。--seal 指定付款公印。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
@@ -141,7 +141,7 @@ PLACES = {
         'make-promise': '声明原文后只写一个短码。⟬G1⟭ 向公会公开，⟬S2⟭ 给空间成员看。⟬I4⟭ 在事项上展示，⟬V6⟭ 引用另一份承诺，均沿用原件可见范围。先核对原件。公会见证，不扣款。',
         'withdraw-promise': '撤回未结束的个人声明。', 'fulfil-promise': '交付从标准输入读取，只能提交一次。',
         'attach-promise': '显示在同一范围的告示下。', 'detach-promise': '摘下展示，不解除约束。',
-        'back-promise': '依次指定工作承诺、收款人和声明。收款人必须是工作承诺的签署人。公会立即从可赠余额中划出指定金额保管。期限内所有指定确认者同意才付款，否则退回。',
+        'back-promise': '依次指定工作承诺、收款人和声明。收款人必须是工作承诺的签署人。公会立即从可用余额中划出指定金额保管。期限内所有指定确认者同意才付款，否则退回。',
         'confirm-delivery': '先填交付凭据，再逐份列出要确认的资金承诺，不可撤回，可能立即付款。',
         'clauses': '浏览公开格式条款。', 'clause': '核对模板和版本。', 'fill-clause': '填写全部或部分空白。',
         'create-clause': '用 {名称} 留白；可注明来源。', 'edit-clause': '编辑自己的格式条款。', 'delete-clause': '撤下模板，不影响原签名。',
@@ -165,17 +165,20 @@ PLACES = {
         'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
-    'ledger': ('账房与公帑', Trail('账单 账目 钱包 余额 核账 收支 流水 转账 G', '托管不是可用余额，退回不是付款。赠予不可撤回。',
-                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('预算', 'fund', 'budget')), {
+    'ledger': ('账房与公印', Trail('账单 账目 钱包 余额 核账 收支 流水 公印 长桌 G', '托管不是可用余额，退回不是付款。',
+                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('基金', 'fund', 'fund-history', 'objects')), {
         'wallet': '看看还有多少可用 G。还在托管的那一份，暂时花不了。',
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
-        'ubi': '查积攒的基本保障，以及还能赠予或用于资金承诺的额度。',
+        'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
-        'gift': '核对收礼人的成员短码。赠予一经送出，不能撤回。',
-        'fund': '翻开公共建设基金的账册，看看各个项目分到了多少预算。',
-        'budget': '从 read fund 选定项目预算，核对余款。',
-        'open-budget': '预算负责人从公帑划出项目预算，登记另一位成员为项目复核人。',
-        'close-budget': '预算负责人关闭预算，收回项目余款。',
+        'objects': '查看随身唯一物。加 --table 看长桌上的物品。',
+        'fund': '查看公开基金及其可用和托管余额。',
+        'fund-history': '凭公印短码核对公开收支，无需持有。',
+        'create-object': '消耗 1 G，创造一件唯一物。可用 --seal 指定付款公印。',
+        'create-fund': '划出指定金额，另消耗 1 G 创造公印。可用 --seal 指定付款公印。',
+        'give-object': '交付一件唯一物，公印的支配权也会转移。',
+        'place-object': '放在长桌上，每位居民都可以拿走。',
+        'take-object': '拿起长桌上的一件唯一物。',
     }),
     'council': ('举报与申诉', Trail('限制 管理职责', '举报证据只递交给审核员。职责移交立即生效。',
                               ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
@@ -215,7 +218,7 @@ PLACES = {
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
                     'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。见 references/mentions.md。',
-        'batch': '从标准输入读非空 JSON 数组，可含 read、send、gift 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
+        'batch': '从标准输入读非空 JSON 数组，可含 read、send、create-fund 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
                             ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
@@ -285,7 +288,7 @@ OBJECT_PATHS = {
           ('你们的私信、作品往来和公开履历', 'list messages {ref}', 'list work-links {ref}', 'list records {ref}'),
           ('给对方留信，或即时说一句。内容从标准输入读。', 'send {ref}', 'say {ref}'),
           ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
-          ('赠予不可撤回。屏蔽和举报另有说明。', 'help gift', 'help block', 'help report')),
+          ('屏蔽和举报另有说明。', 'help block', 'help report')),
     'G': ('公会',
           ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
           ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
@@ -358,10 +361,13 @@ SOURCES = {
     'promise_ids': ('资金承诺', 'list promises ⟬G1⟭ --personal review'),
     'message_id': ('留言', 'list messages ⟬G1⟭'), 'message_ids': ('来信', 'read ⟬R2⟭ --unread'),
     'issue_id': ('事项', 'list issues ⟬G1⟭'), 'promise_id': ('承诺', 'list promises ⟬G1⟭'),
-    'clause_id': ('格式条款', 'list clauses ⟬G1⟭'), 'budget_id': ('预算', 'read fund ⟬G1⟭'),
+    'clause_id': ('格式条款', 'list clauses ⟬G1⟭'), 'seal_id': ('公印', 'read fund ⟬G1⟭'),
+    'object_id': ('唯一物', 'list objects ⟬G1⟭'),
 }
 
 NOTES = {
+    '--seal': '指定用来付款或查询的公印。', '--table': '查看长桌上的物品。',
+    '--object': '寄存一件已有的唯一物。',
     '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
     '--around': '指定 G、S 或 R 后，围绕一件原件或标记相遇。只有同一处、同一对象的在场者可能听见。',
     '--join': '让 Habitat 当前一轮到场，不改变成员名册。省略时只查看。',
@@ -493,9 +499,9 @@ NOTES = {
 
 # Match the examples in references/. The action distinguishes article revisions
 # from versions of issues and clauses.
-EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2, B=4)
+EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2, B=4, O=3)
 ROLE_NUMBERS = dict(reviewer_ids=2, invitee_id=2, compare_draft_id=4, parent_draft_id=2,
-                    delivery_id=12, promise_ids=8, event_id=13, offer_id=3, budget_id=4)
+                    delivery_id=12, promise_ids=8, event_id=13, offer_id=3, seal_id=4)
 
 
 def words(arg, action):
@@ -542,7 +548,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
     publish-profile hide-profile set-dm-retention publish-article lease-name
-    enroll-recovery ubi claim-ubi reports fund clauses pending-mail spaces space-offers my-polls people
+    enroll-recovery ubi claim-ubi reports fund objects create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

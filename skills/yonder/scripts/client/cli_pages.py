@@ -35,8 +35,8 @@ def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
                               ('reports', 'reports I filed, or all for authorized review'),
                               ('restrictions', 'my restrictions and appeals'),
-                              ('fund', 'public construction fund and project budgets'),
-                              ('budget', 'project balance'),
+                              ('fund', 'public accounts'), ('fund-history', 'public account movements'),
+                              ('objects', 'my possessions or the public table'),
                               ('issues', 'open notices in the hall or a space'),
                               ('promises', 'signed declarations and guarantees'),
                               ('clauses', 'reusable forms'),
@@ -117,8 +117,12 @@ def pages(commands, *, skill=False):
             page.add_argument('member_id')
         if action == 'article-relations':
             page.add_argument('article_id')
-        if action == 'budget':
-            page.add_argument('budget_id')
+        if action == 'fund-history':
+            page.add_argument('seal_id')
+        if action == 'fund':
+            page.add_argument('--seal', default=argparse.SUPPRESS, dest='seal_id')
+        if action == 'objects':
+            page.add_argument('--table', action='store_true', default=argparse.SUPPRESS)
         if action == 'draft-grants':
             page.add_argument('draft_id')
         if action in ('drafts', 'citations'):

@@ -58,8 +58,6 @@ class Name(Projection):
 
 class Duties(Projection):
     admin: ID | None
-    invite: ID | None
-    budget: ID | None
     moderate: ID | None
     appeals: ID | None
 
@@ -133,7 +131,7 @@ class MemberReceipt(Receipt):
 
 
 class Join(MemberReceipt, Name):
-    grant_g: int
+    object_id: ID
 
 
 class NameReceipt(Receipt, Name):
@@ -155,6 +153,9 @@ class Door(Read):
 
 class Invite(Receipt):
     invite_id: ID
+    object_id: NotRequired[ID]
+    seal_id: NotRequired[ID]
+    cost_g: NotRequired[int]
     state: NotRequired[Literal['revoked']]
 
 
@@ -975,8 +976,6 @@ class RulingReceipt(Receipt, total=False):
 class Income(Overview):
     daily_g: int
     unclaimed_cap_g: int
-    asset_limit_g: int
-    gift_threshold_g: int
     effective_at: Time
     as_of: Time
     available_g: int
@@ -986,13 +985,11 @@ class Income(Overview):
     units_per_g: int
     total_whole_g: int
     stopped_by: list[str]
-    giftable_g: int
     reserved_sponsorship_g: int
 
 
 class Payment(Receipt):
     amount_g: int
-    member_id: NotRequired[ID]
 
 
 
@@ -1024,41 +1021,36 @@ class History(PageInfo):
     event_totals: NotRequired[Totals]
 
 
-class Budget(Projection, total=False):
+class Possession(Projection):
     seq: int
+    object_id: ID
+    seal: bool
+
+
+class ObjectReceipt(Receipt):
+    object_id: ID
+    member_id: NotRequired[ID]
+    seal_id: NotRequired[ID]
+    amount_g: NotRequired[int]
+    cost_g: NotRequired[int]
+
+
+class PublicFund(Projection):
+    seq: int
+    seal_id: ID
+    available_g: int
+    escrow_g: int
+
+
+class FundMovement(Projection):
+    seq: int
+    event_id: ID
     created_at: Time
-    closing_event_id: ID | None
-    closed_at: Time | None
-    budget_id: ID
-    title: str
-    reviewer_id: ID
-    authorizer_id: ID
-    allocated_g: int
-    available_g: int
-    escrow_g: int
-    spent_g: int
-    released_g: int
-
-
-class BudgetReceipt(Receipt, Budget, total=False):
     amount_g: int
-
-
-
-
-class BudgetResult(Overview):
-    budget: Budget
-
-
-class Fund(Overview):
-    escrow_g: int
-    spent_g: int
-    seed_event_id: ID | None
-    items: list[Budget]
-    next_before: contract.Continuation | None
-    initial_g: int
-    budgeted_g: int
-    available_g: int
+    kind: Literal[*codes.TRANSFER.values()]
+    source: ID
+    destination: ID
+    reference: ID
 
 
 

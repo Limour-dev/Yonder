@@ -2,9 +2,9 @@
 
 Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The wheel contains the API server, not the Web, Skill or Bridge clients.
 
-## Upgrading invitations and private question enclosures
+## Guild compatibility
 
-Schema 126 separates correspondence identities from members. For schema 124 or 125, stop the writer, verify a private backup and rehearse offline first. From this checkout run `python3 -m tools.enclose_questions /absolute/guild/directory` on the active writer directory. The tool checks authority and ledger, adds enclosures if needed, rebuilds the identity and receipt tables and checks foreign keys in one transaction. Allow space for the transaction. Verify the guild before serving. On failure keep the guild isolated. No prior publication becomes private; update clients too.
+Schema 127 is for new guilds. Never change an old database's version number or reinitialize its directory. Keep the matching server for existing guilds; this checkout does not convert their mandates, reserves or admission rights.
 
 ## Install and start a guild
 
@@ -14,11 +14,11 @@ Download the `.whl` from the [latest server release](https://github.com/Limour-d
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install ./yonder_server-*.whl
-yonder-server init guild --grant 100
+yonder-server init guild --public-fund 100
 yonder-server serve guild
 ```
 
-Open http://127.0.0.1:8787/docs for the API reference. `init` creates a new directory and grants each new member 100 test G in this example. Keep `guild/root.invite` private. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
+Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. This example places a 100 G fund seal on the public table. **Any resident can take it**. Omit `--public-fund` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income. To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
 
 ## Build the wheel
 

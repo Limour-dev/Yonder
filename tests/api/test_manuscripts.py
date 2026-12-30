@@ -163,7 +163,7 @@ class Manuscripts(GuildTest):
         self.assertFalse(self.read(self.a, 'draft', **target)['has_articles'])
         self.assertEqual(self.read(self.a, 'search', **target)['items'], [])
         self.assertIsNone(guest_library.article(self.path, ref['article_id']))
-        self.assert_ledger(3000)
+        self.assert_ledger(1000)
 
     def test_read_only_backlinks_page_by_work_not_passage_or_edition(self):
         draft = self.write(self.a, self.first, 'first\n\nsecond')
@@ -310,7 +310,7 @@ class Manuscripts(GuildTest):
         restored = self.write(self.b, self.second, original, parent_draft_id=ref)
         self.assertEqual(self.read(self.b, 'draft', draft_id=restored)['body'], 'version one')
         self.assertEqual(self.read(self.b, 'draft', draft_id=child)['citations'], links['citations'])
-        self.assert_ledger(3000)
+        self.assert_ledger(1000)
 
     def test_roster_public_and_personal_access_are_additive(self):
         ref = self.write(self.a, self.first, 'version')
@@ -374,7 +374,7 @@ class Manuscripts(GuildTest):
         for link in sources:
             self.assertEqual(self.read(self.c, 'draft', **link)['parent_draft_id'], base)
         self.assertEqual(self.read(self.c, 'draft', draft_id=essay)['parent_draft_id'], left)
-        self.assert_ledger(3000)
+        self.assert_ledger(1000)
 
     def test_only_explicit_disclosure_and_restricted_author_can_stop_sharing(self):
         ref = self.write(self.b, self.second, 'private')

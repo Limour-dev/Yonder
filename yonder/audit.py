@@ -17,60 +17,34 @@ from .outages import validate
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
-ACTIONS = DECISIONS + PROMISES + ('seed-fund', 'join', 'claim-ubi', 'gift', 'open-budget', 'close-budget',
-                                 'set-duty', 'invite', 'revoke-invite')
+ACTIONS = DECISIONS + PROMISES + ('seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite',
+                                 'introduce', 'meet', 'decline-invite', 'create-object', 'create-fund',
+                                 'give-object', 'take-object', 'place-object')
 
 
 @dataclass
 class Entitlement:
-    """Replay asset changes at UTC event times, independent of the ledger projection."""
-    owned: int
     last: int
     daily: int
     cap: int
-    limit: int
-    threshold: int
     units: int = 0
-    reserved: int = 0
 
     def advance(self, at):
-        elapsed = max(0, at - self.last)
-        ceiling = DAY_MS * min(self.cap, self.limit - self.owned)
-        # Receiving a payment may pause accrual but never erases an earned fraction.
-        if self.units < ceiling:
-            self.units = min(ceiling, self.units + elapsed * self.daily)
-        self.last += elapsed
-
-    def change(self, at, value):
-        self.advance(at)
-        self.owned += value
-        require(self.owned >= 0, 'negative ownership')
+        require(at >= self.last, 'income clock')
+        self.units = min(DAY_MS * self.cap, self.units + (at - self.last) * self.daily)
+        self.last = at
 
     def claim(self, at, amount):
-        self.change(at, amount)
+        self.advance(at)
         self.units -= DAY_MS * amount
         require(self.units >= 0, 'unearned basic income')
 
-    def surplus(self):
-        return max(0, self.owned + self.units // DAY_MS - self.threshold - self.reserved)
-
-    def give(self, at, amount, *, reserve=False):
-        self.advance(at)
-        require(amount <= self.surplus(), 'insufficient surplus')
-        if reserve:
-            self.reserved += amount
-        else:
-            self.owned -= amount
-
-    def check(self, at, available, status):
+    def check(self, at, owned, status):
         self.advance(at)
         whole, fraction = divmod(self.units, DAY_MS)
         require(status['pending_g'] == whole and status['pending_remainder'] == fraction
-                and status['total_whole_g'] == self.owned + whole
-                and status['giftable_g'] == min(available, self.surplus())
-                and status['owned_g'] == self.owned and status['reserved_sponsorship_g'] == self.reserved,
+                and status['total_whole_g'] == owned + whole and status['owned_g'] == owned,
                 'basic income projection')
-
 
 class Replay:
     """Consume raw postings in seq order, in lockstep with independent receipt expectations."""
@@ -80,25 +54,35 @@ class Replay:
         self.rows = db.execute('''SELECT seq,event_id,kind,reference,source,destination,amount_g
                                   FROM transfers ORDER BY seq''')
         self.seq = 0
-        self.accounts = {store.ISSUANCE: ('issuance', None), store.PUBLIC_FUND: ('public_fund', None)}
+        self.accounts = {store.ISSUANCE: ('issuance', None), store.CONSUMED: ('consumed', None)}
+        root = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()
+        require(root, 'founding letter')
+        self.objects = {root[0]: (None, root[0])}
+        self.issuers = {root[0]: None}
+        self.deposits = {root[0]: root[0]}
+        self.contacts = {}
         self.members = set()
         founder = db.execute('SELECT m.id FROM members m JOIN invites i ON i.id=m.invite_id WHERE i.issuer IS NULL').fetchone()
-        self.duties = dict.fromkeys(('admin', 'invite', 'budget', 'moderate'), founder[0] if founder else None)
+        self.duties = dict.fromkeys(('admin', 'moderate'), founder[0] if founder else None)
         self.duties['appeals'] = None
         self.restrictions = Restrictions(db, self.members, self.duties)
         self.balances = Counter()
         self.issued = 0
-        self.public_in = 0
         validate(db)
-        self.grant, self.created_at, self.guild, self.seed_due = db.execute(
-            'SELECT grant_g,created_at,guild_id,public_fund_g FROM genesis').fetchone()
+        self.created_at, self.seed_due = db.execute('SELECT created_at,public_fund_g FROM genesis').fetchone()
         self.as_of = self.created_at
-        self.income_policy = tuple(db.execute('''SELECT daily_g,unclaimed_cap_g,asset_limit_g,gift_threshold_g
-                                                FROM genesis''').fetchone())
+        self.income_policy = tuple(db.execute('SELECT daily_g,unclaimed_cap_g FROM genesis').fetchone())
         self.entitlements = {}
         self.promises = PromiseReplay(self)
-        self.budgets = {}
-        self.closed_budgets = set()
+
+    def payer(self, actor, data):
+        require(actor in self.members, 'spending membership')
+        if 'seal_id' not in data:
+            return actor
+        seal = data['seal_id']
+        require(self.accounts.get(seal) == ('public_fund', None) and self.objects[seal] == (actor, None),
+                'seal authority')
+        return seal
 
     def open(self, account, kind, owner=None):
         require(account not in self.accounts, 'duplicate account')
@@ -118,16 +102,13 @@ class Replay:
         self.seq = seq
         self.balances[source] -= value
         self.balances[destination] += value
-        if kind == 'seed_fund':
-            self.public_in += amount
         if src == store.ISSUANCE:
             self.issued += amount
             require(self.issued <= store.MAX_G, 'issuance limit', seq)
 
     def receipts(self):
         # In this schema successful writes append events under one writer lock.
-        # Use append order even for zero-release budget closures and clock ties;
-        # transfer order itself is always checked against the explicit seq.
+        # Custody changes need append order even for clock ties and zero postings.
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) ORDER BY e.rowid'''
@@ -138,10 +119,8 @@ class Replay:
             if actor is not None:
                 require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
             require(0 < at < 253402300800000, 'event timestamp')
-            if action in ('claim-ubi', 'gift', 'open-budget', 'close-budget'):
-                fields = {'claim-ubi': ('amount_g',), 'gift': ('member_id', 'amount_g'),
-                          'open-budget': ('title', 'reviewer_id', 'amount_g'), 'close-budget': ('budget_id',)}
-                require(fingerprint == store.request_digest({k: data[k] for k in fields[action]}), 'funds request')
+            if action == 'claim-ubi':
+                require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
             if action == 'set-duty':
                 require(obj == DUTIES.get(data['duty']), 'duty reference')
                 obj = data['duty']
@@ -151,11 +130,6 @@ class Replay:
                         data['member_id'] != self.duties[obj] and fingerprint == store.request_digest(request),
                         'duty transfer')
                 self.duties[obj] = data['member_id']
-            elif action in ('invite', 'revoke-invite'):
-                contact = action == 'revoke-invite' and self.db.execute('''SELECT 1 FROM letters_of_introduction l
-                    JOIN invites i ON i.id=l.invitation WHERE l.admission=0 AND i.id=? AND i.issuer=?''',
-                    (obj, actor)).fetchone()
-                require((actor == self.duties['invite'] or contact) and obj == data['invite_id'], 'invitation authority')
             elif action in DECISIONS:
                 self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action in PROMISES:
@@ -163,15 +137,15 @@ class Replay:
                 self.as_of = max(self.as_of, at)
                 self.promises.apply(event, action, actor, obj, at, data, fingerprint)
             else:
-                yield event, action, actor, obj, at, data, False
+                yield event, action, actor, obj, at, data, fingerprint
 
     def run(self):
-        for event, action, actor, obj, at, data, immediate in self.receipts():
+        for event, action, actor, obj, at, data, fingerprint in self.receipts():
             self.event = event
             self.as_of = max(self.as_of, at)
             if action in TRADES:
                 self.restrictions.check_trade(actor, at)
-            self.other(action, actor, obj, data, at)
+            self.other(action, actor, obj, data, at, fingerprint)
         require(not self.seed_due, 'missing seed fund')
         self.restrictions.check_exhausted()
         self.promises.finish()
@@ -184,53 +158,110 @@ class Replay:
                 sum(n for key, n in self.balances.items() if key != store.ISSUANCE) == self.issued, 'net issuance')
         self.check_escrows()
 
-    def other(self, action, actor, obj, data, at):
+    def other(self, action, actor, obj, data, at, fingerprint):
         event = self.event
         if action == 'seed-fund':
             require(obj == store.PUBLIC_FUND and self.seq == 0 and at == self.created_at and
                     data['amount_g'] == self.seed_due > 0, 'seed fund commitment')
+            self.open(obj, 'public_fund')
+            self.objects[obj] = None, None
             self.move('seed_fund', obj, store.ISSUANCE, obj, data['amount_g'])
             self.seed_due = 0
         elif action == 'join':
-            require(actor == obj == data['member_id'] and self.grant == data['grant_g'], 'member grant')
+            row = self.db.execute('SELECT invite_id,joined_at FROM members WHERE id=?', (actor,)).fetchone()
+            letter = data['object_id']
+            require(actor == obj == data['member_id'] and row and row[1] == at and
+                    self.deposits.pop(row[0]) == letter and self.objects[letter] == (None, row[0]) and
+                    self.contacts.get(row[0], (None, False))[0] in (None, actor), 'admission')
+            self.objects[letter] = actor, None
             self.open(actor, 'wallet', actor)
             self.members.add(actor)
-            self.move('grant', actor, store.ISSUANCE, actor, self.grant)
-            self.entitlements[actor] = Entitlement(self.grant, at, *self.income_policy)
+            self.entitlements[actor] = Entitlement(at, *self.income_policy)
         elif action == 'claim-ubi':
             require(actor == obj, 'claim recipient')
             self.move('ubi', event, store.ISSUANCE, actor, data['amount_g'])
             self.entitlements[actor].claim(at, data['amount_g'])
-        elif action == 'gift':
-            require(obj == data['member_id'], 'gift recipient')
-            self.move('gift', event, actor, obj, data['amount_g'])
-            self.entitlements[actor].give(at, data['amount_g'])
-            self.entitlements[obj].change(at, data['amount_g'])
-        elif action == 'open-budget':
-            require(event == obj == data['budget_id'], 'budget reference')
-            require(actor == self.duties['budget'] and actor != data['reviewer_id'] and
-                    data['reviewer_id'] in self.members, 'budget authorizer')
-            self.budgets[obj] = dict(budget_id=obj, authorizer_id=actor, reviewer_id=data['reviewer_id'],
-                                     title=data['title'])
-            self.open(obj, 'budget')
-            self.move('allocate', obj, store.PUBLIC_FUND, obj, data['amount_g'])
-        elif action == 'close-budget':
-            account = obj
-            require(obj in self.budgets and actor == self.duties['budget'], 'budget authorizer')
-            require(obj == data['budget_id'] and
-                    self.balances[account] == data['released_g'], 'budget release')
-            self.closed_budgets.add(account)
-            if data['released_g']:
-                self.move('release_budget', obj, account, store.PUBLIC_FUND, data['released_g'])
+        elif action in ('invite', 'introduce'):
+            row = self.db.execute('''SELECT issuer,digest,description_hash,coalesce(admission,1) FROM invites
+                                     LEFT JOIN letters_of_introduction ON id=invitation WHERE id=?''', (obj,)).fetchone()
+            require(row and row[0] == actor in self.members and row[3] == (action == 'invite')
+                    and obj == data['invite_id'] not in self.issuers, 'invitation authority')
+            self.issuers[obj] = actor
+            request = dict(invite_hash=row[1].hex())
+            if row[2] is not None:
+                request['description_hash'] = row[2].hex()
+                self.contacts[obj] = None, False
+            if action == 'invite':
+                letter = data['object_id']
+                source = self.payer(actor, data)
+                if source != actor:
+                    request['seal_id'] = source
+                if letter == event:
+                    self.mint(actor, source)
+                else:
+                    request['object_id'] = letter
+                require(self.objects[letter] == (actor, None), 'invitation custody')
+                self.objects[letter] = None, obj
+                self.deposits[obj] = letter
+                require(data['cost_g'] == store.INVITE_G + (store.CREATE_G if letter == event else 0), 'invite cost')
+                self.move('invite', event, source, store.CONSUMED, store.INVITE_G)
+            require(fingerprint == store.request_digest(request), 'invitation request')
+        elif action == 'meet':
+            require(self.contacts[obj] == (None, False) and actor != self.issuers[obj] and
+                    data['member_id'] == actor, 'introduction')
+            self.contacts[obj] = actor, False
+        elif action in ('revoke-invite', 'decline-invite'):
+            issuer = self.issuers[obj]
+            require(obj == data['invite_id'] and issuer, 'return')
+            if action == 'revoke-invite':
+                require(actor == issuer and fingerprint == store.request_digest(dict(invite_id=obj)), 'revocation')
+            else:
+                recipient, declined = self.contacts[obj]
+                require(not declined and recipient in (None, actor), 'declined letter')
+                self.contacts[obj] = recipient, True
+            if obj in self.deposits:
+                letter = self.deposits.pop(obj)
+                require(letter == data['object_id'] and self.objects[letter] == (None, obj), 'deposit')
+                self.objects[letter] = issuer, None
+            else:
+                require(obj in self.contacts and 'object_id' not in data, 'missing deposit')
+        else:
+            require(actor in self.members and obj == data['object_id'], 'object identity')
+            if action in ('create-object', 'create-fund'):
+                require(obj == event and data['cost_g'] == store.CREATE_G, 'creation')
+                source = self.payer(actor, data)
+                self.mint(actor, source)
+                request = {} if source == actor else dict(seal_id=source)
+                if action == 'create-fund':
+                    self.open(obj, 'public_fund')
+                    request['amount_g'] = data['amount_g']
+                    self.move('allocate', obj, source, obj, data['amount_g'])
+            else:
+                request = dict(object_id=obj)
+                expected = None if action == 'take-object' else actor
+                require(self.objects[obj] == (expected, None), 'object custody')
+                recipient = actor if action == 'take-object' else None
+                if action == 'give-object':
+                    recipient = request['member_id'] = data['member_id']
+                    require(actor != recipient in self.members, 'recipient')
+                self.objects[obj] = recipient, None
+            require(fingerprint == store.request_digest(request), 'object request')
+
+    def mint(self, actor, source):
+        require(self.event not in self.objects, 'duplicate object')
+        self.objects[self.event] = actor, None
+        self.move('create', self.event, source, store.CONSUMED, store.CREATE_G)
 
     def check_escrows(self):
         self.owned, self.associated, self.reserved = Counter(), Counter(), Counter()
         require(self.members == {m for m, in self.db.execute('SELECT id FROM members')}, 'member wallets')
-        budgets = self.db.execute('SELECT budget_id,reviewer_id,title FROM budgets')
-        require({k: (v['reviewer_id'], v['title']) for k, v in self.budgets.items()} ==
-                {k: (reviewer, title) for k, reviewer, title in budgets}, 'budget mandate')
-        require(all(not self.balances[b] for b in self.closed_budgets), 'closed budget')
-        require(self.public_in == self.balances[store.PUBLIC_FUND] + sum(self.balances[b] for b in self.budgets), 'public funds')
+        require(self.objects == {o: (h, d) for o, h, d in self.db.execute('SELECT * FROM objects')}, 'custody')
+        require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invites')), 'invitations')
+        contacts = self.db.execute('SELECT invitation,recipient,declined FROM letters_of_introduction')
+        require(self.contacts == {ref: (who, declined) for ref, who, declined in contacts}, 'introductions')
+        live = self.db.execute('''SELECT s.invite_id FROM invite_status s LEFT JOIN letters_of_introduction l
+                                  ON s.invite_id=l.invitation WHERE s.state='unused' AND coalesce(l.admission,1)''')
+        require(set(self.deposits) == {ref for ref, in live}, 'unclaimed invitations')
         for account, (kind, owner) in self.accounts.items():
             if owner is not None:
                 self.owned[owner] += self.balances[account]
@@ -251,8 +282,7 @@ def check_credentials(db):
             WHERE actor IS NOT NULL ORDER BY rowid'''):
         action = codes.ACTIONS[action]
         login, offline = (actor, 'login'), (actor, 'recovery')
-        if action == 'join':
-            require(login not in current, 'duplicate login')
+        if action in ('join', 'meet', 'decline-invite') and login not in current:
             current[login] = signer
             expected[signer] = (*login, None)
             continue
@@ -301,8 +331,6 @@ def verify(db):
     # Production projections are observations only. Never feed them into replay.
     for account in replay.accounts:
         require(store.balance(db, account) == replay.balances[account], 'account projection')
-    budgeted = sum(replay.balances[key] for key in replay.budgets)
-    require(store.budget_balance(db) == budgeted, 'budget projection')
     for member in replay.members:
         available = replay.balances[member]
         require(store.wallet(db, member) == dict(available_g=available, escrow_g=replay.associated[member]),
@@ -313,5 +341,5 @@ def verify(db):
             raise AuditError('invalid ownership history') from None
         require(status['owned_g'] == replay.owned[member] and status['available_g'] == available and
                 status['reserved_sponsorship_g'] == replay.reserved[member], 'ownership projection')
-        replay.entitlements[member].check(replay.as_of, available, status)
+        replay.entitlements[member].check(replay.as_of, replay.owned[member], status)
     return replay.issued

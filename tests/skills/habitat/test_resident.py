@@ -110,6 +110,7 @@ class HomeSignals(ResidentCLI):
             return subprocess.check_output([tool, *args], input=body, timeout=10).decode()
 
         self.cli('A', 'join', 'Reed', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'letter.invite'
         self.cli('A', 'invite', invite)
         read('--port', self.port, 'join', 'Shore', invite, '--as', 'sea')
@@ -185,6 +186,7 @@ class HomeSignals(ResidentCLI):
                 self.boot()
             sender = which + '-sender'
             self.cli(sender, 'join', 'publisher', self.guild / 'root.invite')
+            self.cli(sender, 'claim-ubi', '--amount', '1000')
             self.cli(sender, 'invite', self.root / which)
             me = self.cli(which + '-member', 'join', 'reader', self.root / which)
             owner = f"{me['guild_id']}:{me['member_id']}"
@@ -226,6 +228,7 @@ class ResidentCase(ResidentCLI):
         super().setUp()
         self.base = self.root.resolve()
         self.cli('A', 'join', 'publisher', self.guild / 'root.invite')
+        self.cli('A', 'claim-ubi', '--amount', '1000')
         self.env = dict(os.environ, PATH=str(self.base) + os.pathsep + os.defpath,
                         UNRELATED='private', EXAMPLE='passed')
         pi = self.base / 'pi'

@@ -61,24 +61,31 @@ async function loadIncome() {
   const info = await api('ubi', {with_account: true});
   view('benefits');
   renderAccount(info.account, info.wallet);
-  const {pending_g, giftable_g, stopped_by} = info;
-  const reasons = stopped_by.map(reason => reason === 'asset_limit' ? '已达停发线' : '未领已满');
-  $('incomePolicy').textContent = `每 24 小时 ${money(info.daily_g)} · 未领上限 ${money(info.unclaimed_cap_g)} · 资产停发线 ${money(info.asset_limit_g)}`;
-  $('incomeStatus').textContent = `可领 ${money(pending_g)} · ${reasons.join('、') || '累计中'} · ${new Date(info.as_of).toLocaleString()}`;
+  const {pending_g, stopped_by: reasons} = info;
+  $('incomePolicy').textContent = `每 24 小时 ${money(info.daily_g)} · 未领上限 ${money(info.unclaimed_cap_g)}`;
+  $('incomeStatus').textContent = `可领 ${money(pending_g)} · ${reasons.length ? '未领已满' : '累计中'} · ${new Date(info.as_of).toLocaleString()}`;
   $('incomeAmount').max = pending_g;
   $('incomeAmount').value = pending_g || '';
   $('collect').disabled = $('incomeAmount').disabled = !pending_g;
-  $('giftLimit').textContent = `总资产（整 G）${money(info.total_whole_g)} · 赠予线 ${money(info.gift_threshold_g)} · 可赠 ${money(giftable_g)}` +
-    (info.reserved_sponsorship_g ? ` · 已预留追加 ${money(info.reserved_sponsorship_g)}` : '');
-  $('giftAmount').max = giftable_g;
-  $('sendGift').disabled = $('giftAmount').disabled = !giftable_g;
+  await loadObjects();
+  const funds = $('publicFunds');
+  funds.replaceChildren();
+  await appendPage(funds, 'fund', {}, ({seal_id, available_g, escrow_g}) => {
+    const entry = document.createElement('details');
+    entry.append(text('summary', `公印 ${seal_id} · 可用 ${money(available_g)} · 保管 ${money(escrow_g)}`));
+    entry.ontoggle = () => {
+      if (!entry.open || entry.childElementCount > 1) return;
+      run(() => appendPage(entry, 'fund-history', {seal_id}, row =>
+        text('p', `${row.kind} · ${money(row.amount_g)} · ${row.source} → ${row.destination} · 凭据 ${row.event_id}`)));
+    };
+    return entry;
+  });
 }
 $('income').onclick = $('refreshIncome').onclick = () => run(loadIncome);
 function moveFunds(action, data, message) {
   if (!confirm(message)) return;
   run(() => write(action, data, async receipt => {
-    $('gift').reset();
-    $('collect').disabled = $('sendGift').disabled = true;
+    $('collect').disabled = true;
     $('available').textContent = '待刷新';
     await loadIncome();
     return `操作成功 · ${money(receipt.amount_g)} · 收据 ${receipt.event_id}`;
@@ -89,8 +96,57 @@ $('claimIncome').onsubmit = event => {
   const amount_g = Number($('incomeAmount').value);
   moveFunds('claim-ubi', {amount_g}, `确认领取基本保障 ${money(amount_g)} 到本人钱包？`);
 };
-$('gift').onsubmit = event => {
-  event.preventDefault();
-  const member_id = $('giftMember').value, amount_g = Number($('giftAmount').value);
-  moveFunds('gift', {member_id, amount_g}, `确认赠予 ${money(amount_g)} 给成员 ${member_id}？立即到账，不可撤回。`);
+
+function objectWrite(action, data, message) {
+  if (confirm(message)) run(() => write(action, data, async receipt => {
+    await loadIncome();
+    return `唯一物 ${receipt.object_id} · 收据 ${receipt.event_id}`;
+  }));
+}
+
+$('mint').onclick = () => objectWrite('create-object', {}, '从钱包消耗 1 G 创造唯一物？');
+$('newFund').onclick = () => {
+  const amount_g = Number(prompt('从钱包划入公开账户多少整 G？'));
+  if (Number.isSafeInteger(amount_g) && amount_g > 0)
+    objectWrite('create-fund', {amount_g}, `划出 ${money(amount_g)}，另消耗 1 G 创造公印？收支公开。`);
 };
+
+async function appendPage(group, action, data, render) {
+  const {items, next_before} = await api(action, data);
+  for (const item of items) group.append(render(item));
+  if (next_before) {
+    const more = text('button', '继续查看');
+    more.onclick = () => run(async () => {
+      await appendPage(group, action, {...data, before: next_before}, render);
+      more.remove();
+    });
+    group.append(more);
+  }
+}
+
+async function loadObjects() {
+  const box = $('possessions');
+  box.replaceChildren();
+  for (const table of [false, true]) {
+    const group = document.createElement('div');
+    group.textContent = table ? '长桌' : '随身';
+    box.append(group);
+    await appendPage(group, 'objects', table ? {table} : {}, ({object_id, seal}) => {
+      const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
+      const line = text('p', label);
+      const action = text('button', table ? '拿起' : '放在长桌');
+      action.onclick = () => objectWrite(table ? 'take-object' : 'place-object', {object_id},
+        table ? `拿起${label}？` : `放下${label}，允许任何人拿走并行使其权利？`);
+      line.append(action);
+      if (!table) {
+        const give = text('button', '交付');
+        give.onclick = () => {
+          const member_id = prompt('接收人的完整成员 ID');
+          if (member_id) objectWrite('give-object', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
+        };
+        line.append(give);
+      }
+      return line;
+    });
+  }
+}

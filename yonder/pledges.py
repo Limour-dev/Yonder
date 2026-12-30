@@ -1,5 +1,5 @@
-"""One finite guarantee: reserve voluntary surplus for an explicitly approved delivery."""
-from . import clauses, income, promises
+"""Reserve available G for an explicitly approved delivery. Refund the original account."""
+from . import clauses, fund, promises
 from .codes import ACTION
 from .common import deadline_after, encode
 from .notices import CHANGED, MISSING
@@ -26,17 +26,19 @@ def reserve(call, event):
         if not db.execute('SELECT 1 FROM members WHERE id=?', (reviewer,)).fetchone():
             raise Problem(*MISSING)
     amount = data['amount_g']
-    income.check_surplus(db, actor, amount, call.now)
+    source = fund.payer(call)
     deadline = deadline_after(tick(db, call.now), data['duration_seconds'])
 
     terms = {k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids')}
     revision = clauses.signed_revision(db, data, backing=terms)
     promises.sign(call, event, subject=work['promise_id'], space=work['space_id'], revision=revision)
-    db.execute('INSERT INTO accounts VALUES (?,8,?)', (event, actor))
-    transfer(db, event, 'reserve', event, actor, event, amount)
+    db.execute('INSERT INTO accounts VALUES (?,8,?)', (event, actor if actor == source else None))
+    transfer(db, event, 'reserve', event, source, event, amount)
     db.execute('INSERT INTO reservations VALUES (?,?,?,?,?)', (event, work['promise_id'], amount, deadline, call.now))
     db.executemany('INSERT INTO reviewers VALUES (?,?,NULL)', ((event, member) for member in data['reviewer_ids']))
     result = {k: data[k] for k in ('work_id', 'amount_g', 'recipient_id', 'reviewer_ids', 'duration_seconds')}
+    if source != actor:
+        result['seal_id'] = source
     return event, result | dict(promise_id=event, deadline_at=deadline)
 
 
@@ -94,7 +96,8 @@ def mutate(call, event):
 
 
 def due(db, at, limit):
-    return db.execute('''SELECT promise_id,issuer,amount_g FROM reservations JOIN promises USING(promise_id)
+    return db.execute('''SELECT r.promise_id,t.source,r.amount_g FROM reservations r
+                         JOIN transfers t ON t.kind=17 AND t.reference=r.promise_id
                          WHERE deadline_at<=? ORDER BY deadline_at,promise_id LIMIT ?''', (at, limit)).fetchall()
 
 
