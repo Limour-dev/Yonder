@@ -90,17 +90,21 @@ def admit(call, invitation, event, obj):
     return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)
 
 
+def require_held(db, actor, obj):
+    if not db.execute('SELECT 1 FROM objects WHERE id=? AND holder=?', (obj, actor)).fetchone():
+        raise Problem(*FORBIDDEN)
+
+
 def target(db, actor, data):
     if data.get('shared'):
         return data['space_id']
     if 'member_id' in data:
         bearer = data['member_id']
-        row = db.execute('SELECT 1 FROM members WHERE id=?', (bearer,)).fetchone()
+        if not db.execute('SELECT 1 FROM members WHERE id=?', (bearer,)).fetchone():
+            raise Problem(*FORBIDDEN)
     else:
         bearer = data['object_id']
-        row = db.execute('SELECT 1 FROM objects WHERE id=? AND holder=?', (bearer, actor)).fetchone()
-    if not row:
-        raise Problem(*FORBIDDEN)
+        require_held(db, actor, bearer)
     return bearer
 
 
@@ -140,15 +144,18 @@ def mutate(call, event):
         return ref, data
 
     bearer = data.get('object_id', actor)
-    passage = db.execute('''SELECT acquire FROM passages WHERE space_id=? AND bearer=?
-                            AND (bearer=? OR bearer IN (SELECT id FROM objects WHERE holder=?))''',
-                         (ref, bearer, actor, actor)).fetchone()
-    if not passage or ('object_id' in data and bearer == actor):
+    if 'object_id' in data:
+        require_held(db, actor, bearer)
+    passage = db.execute('SELECT acquire FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
+    acquiring = data.get('acquire_only', False)
+    if not passage or (acquiring and not passage[0]):
         raise Problem(*FORBIDDEN)
-    version = arrive(call, ref, event)
+    receipt = data | dict(acquired=bool(passage[0]))
+    if not acquiring:
+        receipt['version'] = arrive(call, ref, event)
     if passage[0]:
         acquire(db, actor, ref, bearer)
-    return ref, data | dict(version=version, acquired=bool(passage[0]))
+    return ref, receipt
 
 
 def query(call):
@@ -158,18 +165,23 @@ def query(call):
         inside(call.db, call.actor, space)
         return call.page(call.db, '''SELECT d.seq,d.reference,e.actor member_id FROM displays d JOIN events e ON e.id=d.seq
             WHERE d.space_id=? AND (?=0 OR d.seq<?) ORDER BY d.seq DESC LIMIT ?''', (space, before, before))
+    obj = call.data.get('object_id')
+    if obj is not None:
+        require_held(call.db, call.actor, obj)
+    args = call.actor, before, obj
     if call.action == 'authorities':
         result = call.page(call.db, f'''SELECT a.space_id seq,a.space_id,s.title,
             CASE WHEN authority_id NOT IN (?1,a.space_id) THEN authority_id END object_id,
             authority_id=a.space_id shared FROM ({AUTHORITIES}) a JOIN spaces s USING(space_id)
-            WHERE ?2=0 OR a.space_id<?2 ORDER BY a.space_id DESC LIMIT ?''', (call.actor, before))
+            WHERE (?2=0 OR a.space_id<?2) AND (?3 IS NULL OR authority_id=?3)
+            ORDER BY a.space_id DESC LIMIT ?''', args)
         for row in result['items']:
             row['shared'] = bool(row['shared'])
         return result
     result = call.page(call.db, '''SELECT p.seq,p.space_id,s.title,nullif(p.bearer,?1) object_id,p.acquire
         FROM passages p JOIN spaces s USING(space_id)
         WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM objects WHERE holder=?1))
-        AND (?2=0 OR p.seq<?2) ORDER BY p.seq DESC LIMIT ?''', (call.actor, before))
+        AND (?2=0 OR p.seq<?2) AND (?3 IS NULL OR p.bearer=?3) ORDER BY p.seq DESC LIMIT ?''', args)
     for row in result['items']:
         row['acquire'] = bool(row['acquire'])
     return result
@@ -192,6 +204,13 @@ def place(db, actor, obj, space):
     check_parent(db, obj, space)
 
 
+def take(db, actor, obj, space):
+    if not db.execute('''UPDATE objects SET holder=?,space_id=NULL WHERE id=? AND space_id=?
+                         AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=objects.id)''',
+                      (actor, obj, space)).rowcount:
+        raise Problem(*FORBIDDEN)
+
+
 def move(call):
     db, actor, data = call.db, call.actor, call.data
     obj, letter = data['object_id'], data.get('message_id')
@@ -210,9 +229,9 @@ def move(call):
         inside(db, actor, space)
         if call.action == 'place-object':
             place(db, actor, obj, space)
-            return obj, data
-        moved = db.execute('''UPDATE objects SET holder=?,space_id=NULL WHERE id=? AND space_id=?
-                              AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=objects.id)''', (actor, obj, space))
+        else:
+            take(db, actor, obj, space)
+        return obj, data
     if not moved.rowcount:
         raise Problem(*FORBIDDEN)
     return obj, data

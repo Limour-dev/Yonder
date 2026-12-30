@@ -79,6 +79,30 @@ class Business(SkillCase):
         self.view('transfer', 'grant', ref, '--shared')
         self.assertIn('在场者共享', self.view('list', 'authorities', guild))
 
+    def test_a_star_can_bring_an_invitation_and_a_fund(self):
+        guild = self.guild_code
+        star = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        book = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        ref = re.search(r'⟬S\d+⟭', self.view('open', 'interior', book))[0]
+        self.view('grant', 'entry', ref, '--object', star, '--acquire')
+        self.view('transfer', 'grant', ref, '--object', star)
+        self.assertIn('消耗 0 G', self.view('create', 'fund', guild, '--object', star, '--amount', '1'))
+        self.view('fix', 'object', star, '--place')
+        self.assertIn('取回', self.view('unfix', 'object', star, '--take'))
+        self.view('give', 'object', star, self.cli('B', '--brief', 'me')['member_id'])
+        self.home = self.root / 'B'
+        details = self.view(star)
+        self.assertIn('随身公印', details)
+        for page in ('passages', 'authorities'):
+            self.assertIn(f'list {page} {guild} --object {star}', details)
+            listing = self.view('list', page, guild, '--object', star)
+            self.assertIn(ref, listing)
+            if page == 'passages':
+                self.assertIn(f'enter {ref} --object {star} --acquire-only', listing)
+        self.assertIn('已取得', self.view('enter', ref, '--object', star, '--acquire-only'))
+        self.assertNotIn(ref, self.view('list', 'spaces', guild))
+        self.assertIn('已进入', self.view('enter', ref))
+
     def test_display_a_mark_and_a_poem(self):
         guild = self.guild_code
         hall = re.search(r'⟬S\d+⟭', self.view('list', 'spaces', guild))[0]
@@ -91,6 +115,25 @@ class Business(SkillCase):
         self.assertIn(poem, self.view('take', 'reference', hall, poem))
         self.assertNotIn(poem, self.view('list', 'displays', hall))
         self.assertIn('star', self.view(poem))
+        stanza = poem[:-1] + ':1⟭'
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('local references must not use the network')):
+            self.assertIn(poem, self.view('list', 'carried', guild))
+            for code in (stanza, mark, mark):
+                self.view('carry', 'reference', guild, code)
+            self.view('carry', 'reference', guild, poem, '--off')
+            carried = self.view('list', 'carried', guild)
+            self.assertNotIn(poem, carried)
+            self.assertIn(stanza, carried)
+            self.assertEqual(carried.count(mark), 1)
+            self.assertNotIn(mark, self.view('list', 'pins', guild))
+        self.assertIn(mark, self.view('list', 'displays', hall))
+        self.home = self.root / 'A'
+        self.assertNotIn(mark, self.view('list', 'carried', guild))
+        with patch('skills.yonder.scripts.client.notebook.Notebook.carry', side_effect=OSError):
+            taken = self.view('take', 'reference', hall, mark)
+        self.assertIn('已取下', taken)
+        self.assertIn(f'carry reference {guild} {mark}', taken)
+        self.assertNotIn(mark, self.view('list', 'displays', hall))
 
     def test_letter_holds_a_star_until_its_recipient_takes_it(self):
         star = self.view('create', 'object', self.guild_code)

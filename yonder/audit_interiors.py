@@ -2,7 +2,8 @@
 from . import store
 from .audit_checks import require
 
-ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant', 'enter-space', 'leave-space', 'fix-object', 'unfix-object')
+ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
+           'enter-space', 'leave-space', 'fix-object', 'unfix-object')
 
 
 class Interiors:
@@ -119,14 +120,19 @@ class Interiors:
                 self.grant(bearer, ref, data.get('acquire', False))
         elif action == 'enter-space':
             bearer = data.get('object_id', actor)
-            if bearer != actor:
+            if 'object_id' in data:
                 require(self.objects[bearer] == (actor, None), 'entry custody')
             acquire = self.passages[bearer, ref]
+            require(obj == ref and data['acquired'] == acquire, 'entry')
             if acquire:
                 self.grant(actor, ref)
                 del self.passages[bearer, ref]
-            self.arrive(actor, ref, at)
-            require(data['acquired'] == acquire and data['version'] == self.versions[ref], 'entry')
+            if data.get('acquire_only'):
+                require(acquire and 'version' not in data, 'personal acquisition')
+                request['acquire_only'] = True
+            else:
+                self.arrive(actor, ref, at)
+                require(data['version'] == self.versions[ref], 'stay version')
         else:
             self.inside(actor, ref)
             placing = data.get('place', False)
@@ -148,6 +154,10 @@ class Interiors:
                 self.objects[key] = after
             if placing:
                 self.objects[obj] = None, ('space', ref)
+            if data.get('take'):
+                require(action == 'unfix-object', 'atomic release')
+                request['take'] = True
+                self.objects[obj] = actor, None
         require(store.request_digest(request) == fingerprint, 'interior request')
 
     def check(self):

@@ -31,8 +31,7 @@ def create(call, event, source, *, obj=None):
 def open_interior(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj = data['object_id']
-    if not db.execute('SELECT 1 FROM objects WHERE id=? AND holder=?', (obj, actor)).fetchone():
-        raise Problem(*FORBIDDEN)
+    interiors.require_held(db, actor, obj)
     if db.execute('SELECT 1 FROM interiors WHERE object_id=?', (obj,)).fetchone():
         raise Problem('already_open', 'this object already contains a space', 409)
     authority = uid(db)
@@ -59,7 +58,10 @@ def fastening(call, event):
         if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',
                           (obj, key, actor)).rowcount:
             raise Problem(*FORBIDDEN)
-        interiors.check_parent(db, key, space)
+        if data.get('take'):
+            interiors.take(db, actor, obj, space)
+        else:
+            interiors.check_parent(db, key, space)
     elif key is None:
         create(call, event, payer(call))
         key, cost = event, CREATE_G
@@ -107,16 +109,36 @@ def mutate(call, event):
     db, action, data = call.db, call.action, call.data
     if action in ('create-object', 'create-fund'):
         source = payer(call)
-        create(call, event, source)
+        if 'object_id' in data:
+            obj, cost = data['object_id'], 0
+            interiors.require_held(db, call.actor, obj)
+        else:
+            obj, cost = event, CREATE_G
+            create(call, event, source)
         if action == 'create-fund':
-            db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (event,))
-            transfer(db, event, 'allocate', event, source, event, data['amount_g'])
-        return event, data | dict(object_id=event, cost_g=CREATE_G)
+            if not db.execute('INSERT INTO accounts VALUES (?,5,NULL) ON CONFLICT(id) DO NOTHING', (obj,)).rowcount:
+                raise Problem('already_seal', 'this object already controls a fund', 409)
+            transfer(db, event, 'allocate', obj, source, obj, data['amount_g'])
+        return obj, data | dict(object_id=obj, cost_g=cost)
     if action == 'open-interior':
         return open_interior(call, event)
     if action in ('fix-object', 'unfix-object'):
         return fastening(call, event)
     return interiors.move(call)
+
+
+# Use the same facts for a held object's detail and the list of possessions.
+PROPERTIES = '''a.kind IS 5 seal, f.key_id, k.object_id unlocks_id,
+    (SELECT count(*) FROM interiors WHERE authority_id=o.id) grant_count,
+    CASE WHEN o.holder IS NOT NULL THEN (SELECT count(*) FROM passages WHERE bearer=o.id) END passage_count'''
+OBJECTS = '''objects o LEFT JOIN accounts a ON a.id=o.id
+    LEFT JOIN fastenings f ON f.object_id=o.id LEFT JOIN fastenings k ON k.key_id=o.id'''
+
+
+def properties(row):
+    result = {k: v for k, v in dict(row).items() if v is not None}
+    result['seal'] = bool(result['seal'])
+    return result
 
 
 def identity(call):
@@ -125,8 +147,7 @@ def identity(call):
     if 'space_id' in data:
         ref = data['space_id']
         obj = interiors.inside(db, call.actor, ref)
-        return dict(object_id=obj, mark=mark(call, obj), space_id=ref)
-    if 'mark' in data:
+    elif 'mark' in data:
         obj = int(data['mark'].split(':')[-1], 16)
         if data['mark'] != mark(call, obj):
             raise missing
@@ -146,6 +167,10 @@ def identity(call):
         if not row:
             raise missing
         ref = row[0]
+        held = db.execute(f'SELECT {PROPERTIES} FROM {OBJECTS} WHERE o.id=? AND o.holder=?',
+                          (obj, call.actor)).fetchone()
+        if held:
+            result['held'] = properties(held)
     if ref and db.execute('SELECT 1 FROM space_members WHERE space_id=? AND member_id=?', (ref, call.actor)).fetchone():
         result['space_id'] = ref
     return result
@@ -161,18 +186,13 @@ def query(call):
         if space:
             interiors.inside(db, call.actor, space)
         location = 'o.space_id' if space else 'o.holder'
-        result = call.page(db, f'''SELECT o.id seq,o.id object_id,a.kind IS 5 seal,i.space_id,
-            (SELECT count(*) FROM interiors WHERE authority_id=o.id) grant_count,f.key_id,k.object_id unlocks_id,EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
-            FROM objects o LEFT JOIN accounts a ON a.id=o.id LEFT JOIN interiors i ON i.object_id=o.id
-            LEFT JOIN fastenings f ON f.object_id=o.id
-            LEFT JOIN fastenings k ON k.key_id=o.id
+        result = call.page(db, f'''SELECT o.id seq,o.id object_id,i.space_id,{PROPERTIES},
+            EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
+            FROM {OBJECTS} LEFT JOIN interiors i ON i.object_id=o.id
             WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (space or call.actor, before, before))
+        result['items'] = [properties(row) for row in result['items']]
         for item in result['items']:
-            item['seal'] = bool(item['seal'])
             item['fixed'] = bool(item['fixed'])
-            for field in ('space_id', 'key_id', 'unlocks_id'):
-                if item[field] is None:
-                    del item[field]
             item['mark'] = mark(call, item['object_id'])
         return result
     if call.action == 'fund-history':

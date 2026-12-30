@@ -33,11 +33,21 @@ def suggestions(reading, fields, refs, suffix):
 
 def manage(visits, data):
     book = AddressBook()
-    if data['action'] == 'pins':
+    if data['action'] in ('pins', 'carried', 'carry-reference'):
         guild, _ = book.resolve(data['guild_id'])
         if guild.kind != 'G':
             raise WrongType
-        notes = visits.at(guild[:2]).reader(local=True).notes
+        notes = visits.at(guild.origin).reader(local=True).notes
+        if data['action'] == 'carried':
+            return dict(guild_id=data['guild_id'], items=[text_refs.local(frame) for frame in notes.carried()])
+        if data['action'] == 'carry-reference':
+            address, suffix = book.resolve(data['display_ref'])
+            if address.kind == 'O':
+                raise InvalidRequest('invalid_reference', '携带引用请用标记；实物须有实际去处。')
+            frame = address.frame(suffix)
+            ref = text_refs.local(frame)
+            notes.carry(frame, release=data['off'])
+            return dict(guild_id=data['guild_id'], reference=ref, carried=not data['off'])
         items = [dict(column=text_refs.local(Address.parse(key).frame(':' + role)), kind=kind, title=title)
                  for key, role, kind, title in notes.pins()]
         return dict(guild_id=data['guild_id'], items=items)

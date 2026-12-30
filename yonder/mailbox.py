@@ -184,9 +184,12 @@ def describe(db, item):
     item.update(lifetime(db, mid))
     if item['retention'] == 'temporary':
         return
-    rows = db.execute('''SELECT o.id, a.kind IS 5, o.message_id IS NOT d.message_id, g.node_id, g.guild_id
+    # An object may only have become a seal after the recipient took it.
+    rows = db.execute('''SELECT o.id, EXISTS(SELECT 1 FROM transfers t
+            WHERE t.kind IN (15,16) AND t.reference=o.id AND t.event_id<d.message_id),
+            o.message_id IS NOT d.message_id, g.node_id, g.guild_id
         FROM letter_details d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
-        LEFT JOIN accounts a ON a.id=o.id CROSS JOIN genesis g WHERE d.message_id=? ORDER BY j.key''', (mid,))
+        CROSS JOIN genesis g WHERE d.message_id=? ORDER BY j.key''', (mid,))
     attachments = [dict(object_id=obj, seal=bool(seal), taken=bool(taken),
                         mark=object_mark(node, guild, obj))
                    for obj, seal, taken, node, guild in rows]

@@ -256,10 +256,15 @@ class Replay:
         else:
             require(actor in self.members and obj == data['object_id'], 'object identity')
             if action in ('create-object', 'create-fund'):
-                require(obj == event and data['cost_g'] == store.CREATE_G, 'creation')
                 source = self.payer(actor, data)
-                self.mint(actor, source)
                 request = {} if source == actor else dict(seal_id=source)
+                if obj == event:
+                    require(data['cost_g'] == store.CREATE_G, 'creation')
+                    self.mint(actor, source)
+                else:
+                    require(action == 'create-fund' and data['cost_g'] == 0 and self.objects[obj] == (actor, None),
+                            'existing seal custody')
+                    request['object_id'] = obj
                 if action == 'create-fund':
                     self.open(obj, 'public_fund')
                     request['amount_g'] = data['amount_g']

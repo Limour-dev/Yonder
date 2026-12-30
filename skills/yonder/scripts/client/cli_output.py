@@ -96,7 +96,7 @@ def structured(action, status, result):
         return out
 
     if action == 'object':
-        return fields(result, 'object_id mark member_id space_id')
+        return fields(result, 'object_id mark member_id space_id held')
     if action == 'presence':
         return fields(result, 'present hidden visited')
     if action == 'link':

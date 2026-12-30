@@ -72,22 +72,37 @@ class Notebook:
         """A role follows compatible objects. A guide stays beside one chosen place."""
         owner = self._pin_index(beside.stable) if beside else self._pin_index()
         slot = self._pin_index(address.stable, role, beside.stable) if beside else self._pin_index(address.stable, role)
+        value = [address.stable, role, kind, title] if title is not None else None
+        return self._save_pin(owner, slot, kind, value)
+
+    def carry(self, frame, *, release=False):
+        # Separate from role pins and guides. Store the address alone, not an edition or a grant.
+        return self._save_pin(self._pin_index('carried'), self._pin_index('carried', frame),
+                              None, None if release else frame)
+
+    def _save_pin(self, owner, slot, kind, value):
         with private_database(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS pins(
                 owner BLOB, slot BLOB, bucket BLOB, payload BLOB NOT NULL, PRIMARY KEY(owner,slot))''')
-            if title is None:
+            if value is None:
                 return bool(db.execute('DELETE FROM pins WHERE owner=? AND slot=?', (owner, slot)).rowcount)
-            payload = self._seal(slot, [address.stable, role, kind, title])
+            payload = self._seal(slot, value)
             db.execute('INSERT OR REPLACE INTO pins VALUES (?,?,?,?)', (owner, slot, self._pin_index(kind), payload))
             return True
 
     def pins(self, kind=None, *, beside=None):
+        owner = self._pin_index(beside.stable) if beside else self._pin_index()
+        return self._load_pins(owner, kind)
+
+    def carried(self):
+        return self._load_pins(self._pin_index('carried'), None)
+
+    def _load_pins(self, owner, kind):
         if not self.path.exists():
             return []
         with private_database(self.path) as db:
             if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='pins'").fetchone():
                 return []
-            owner = self._pin_index(beside.stable) if beside else self._pin_index()
             query, args = 'SELECT slot,payload FROM pins WHERE owner=?', [owner]
             if kind and kind != '*':
                 query += ' AND bucket IN (?,?)'

@@ -138,9 +138,18 @@ class Marked(Projection):
     mark: ObjectMark
 
 
+class Held(Projection):
+    seal: bool
+    grant_count: int
+    passage_count: NotRequired[int]
+    key_id: NotRequired[ID]
+    unlocks_id: NotRequired[ID]
+
+
 class ObjectIdentity(Read, Marked):
     member_id: NotRequired[ID]
     space_id: NotRequired[ID]
+    held: NotRequired[Held]
 
 
 class Join(MemberReceipt, Name, Marked):
@@ -1051,14 +1060,10 @@ class History(PageInfo):
     event_totals: NotRequired[Totals]
 
 
-class Possession(Marked):
+class Possession(Marked, Held):
     seq: int
-    seal: bool
     fixed: bool
     space_id: NotRequired[ID]
-    grant_count: int
-    key_id: NotRequired[ID]
-    unlocks_id: NotRequired[ID]
 
 
 class Passage(Projection):
@@ -1095,6 +1100,7 @@ class EntryReceipt(Receipt):
     version: NotRequired[int]
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]
+    acquire_only: NotRequired[bool]
     shared: NotRequired[bool]
 
 
@@ -1103,6 +1109,7 @@ class ObjectReceipt(Receipt, Marked):
     key_id: NotRequired[ID]
     authority_id: NotRequired[ID]
     place: NotRequired[bool]
+    take: NotRequired[bool]
     title: NotRequired[str]
     message_id: NotRequired[ID]
     member_id: NotRequired[ID]

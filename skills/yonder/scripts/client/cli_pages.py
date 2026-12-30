@@ -78,6 +78,8 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action in ('passages', 'authorities'):
+            page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='only on this held object')
         if action == 'ask':
             page.add_argument('--in', dest='place', default=argparse.SUPPRESS)
             page.add_argument('--save-only', action='store_true', default=argparse.SUPPRESS)

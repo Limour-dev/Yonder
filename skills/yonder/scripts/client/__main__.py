@@ -68,6 +68,11 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     pin.add_argument('caption', nargs='?', metavar='称呼')
     pin.add_argument('--off', action='store_true')
     commands.add_parser('pins', help='list personal question paths in this guild').add_argument('guild_id')
+    carry = commands.add_parser('carry-reference', help='keep a reference privately on this device')
+    carry.add_argument('guild_id')
+    carry.add_argument('display_ref', metavar='⟬Z1⟭')
+    carry.add_argument('--off', action='store_true')
+    commands.add_parser('carried', help='list locally carried references').add_argument('guild_id')
     methods = commands.add_parser('methods', help='browse question roles cited in an original')
     methods.add_argument('work', nargs='?', metavar='⟬D5⟭|⟬F3⟭|⟬M3⟭')
     trial = methods.add_mutually_exclusive_group()
@@ -305,7 +310,7 @@ def execute(data, output, roll, first_reply):
     if data['action'] == 'methods':
         from . import methods
         return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'], data['place'])
-    if data['action'] in ('pin', 'pins'):
+    if data['action'] in ('pin', 'pins', 'carry-reference', 'carried'):
         from . import pins
         return 200, pins.manage(visits, data)
     if expression := data.pop('expression', None):

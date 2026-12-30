@@ -96,7 +96,8 @@ def economy(commands, *, skill=False):
     for command in (lift, contest):
         command.add_argument('ruling_id')
     restrict.add_argument('--duration-seconds', type=int, required=True)
-    opening = commands.add_parser('create-fund', help='allocate G to a public fund and consume 1 G for its seal')
+    opening = commands.add_parser('create-fund', help='allocate G to a public fund; a new seal costs 1 G')
+    opening.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='make a held object its seal instead')
     mint = commands.add_parser('create-object', help='consume 1 G to create a unique object')
     interior = commands.add_parser('open-interior', help='give a held object an interior and receive its grant credential')
     interior.add_argument('object_id')
@@ -115,6 +116,7 @@ def economy(commands, *, skill=False):
     take = commands.add_parser('take-object', help='take from a place or received letter')
     place = commands.add_parser('place-object', help='leave in a space you have entered')
     release = commands.add_parser('unfix-object', help='return the matching key to a fixed object')
+    release.add_argument('--take', action='store_true', default=argparse.SUPPRESS, help='release and take atomically')
     for command in (fix, release, place, take):
         command.add_argument('object_id')
         location = command.add_mutually_exclusive_group() if command is take else command
@@ -122,6 +124,8 @@ def economy(commands, *, skill=False):
         if command is take:
             location.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
     enter = commands.add_parser('enter-space', help='visit using a personal passage or a held object')
+    enter.add_argument('--acquire-only', action='store_true', default=argparse.SUPPRESS,
+                       help='redeem a one-use passage on --object without visiting')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):

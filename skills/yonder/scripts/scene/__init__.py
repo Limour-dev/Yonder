@@ -37,6 +37,17 @@ def waking(r):
         yield f"\n去大厅 read {r['guild_id']}"
 
 
+def capabilities(guild, obj, facts):
+    if facts.get('passage_count'):
+        yield f"  可凭它去 {facts['passage_count']} 处：list passages {guild} --object {obj}"
+    if facts.get('grant_count'):
+        yield f"  持有者能为 {facts['grant_count']} 处邀请别人：list authorities {guild} --object {obj}"
+    if 'unlocks_id' in facts:
+        yield f"  可解除 {facts['unlocks_id']} 的固定"
+    if 'key_id' in facts:
+        yield f"  {'已固定，钥匙' if facts.get('fixed') else '未固定，附着的钥匙'} {facts['key_id']}"
+
+
 def lines(action, r):
     if action in ('relay', 'parcel'):
         if r.get('operation') == 'revoke':
@@ -157,7 +168,18 @@ def lines(action, r):
             yield f"居民 {r['member_id']}，只能自己决定去哪里。"
         if 'space_id' in r:
             yield f"内部空间 {r['space_id']}"
+        if held := r.get('held'):
+            if held['seal']:
+                yield f"随身公印，支配权随物交付。核对收支：list fund-history {r['object_id']}"
+            else:
+                yield '在你身上。'
+            yield from capabilities(r['guild_id'], r['object_id'], held)
         yield '谈论它时写标记，不交付实物，也不透露所在。'
+    elif action == 'carried':
+        yield f"{r['guild_id']}　随身引用 · 仅在本机"
+        yield from r['items'] or ['还没有携带引用。']
+    elif action == 'carry-reference':
+        yield f"{r['reference']}　" + ('已在本机携带。' if r['carried'] else '已松手，原件和展示不变。')
     elif action == 'displays':
         for item in r['items']:
             yield f"{item['reference']}　由 {item['member_id']} 放在这里"
@@ -166,17 +188,17 @@ def lines(action, r):
     elif action in ('place-reference', 'take-reference'):
         verb = '已展示' if action == 'place-reference' else '已取下'
         yield f"{r['space_id']}　{verb} {r['reference']}，原件不变。"
+        if action == 'take-reference':
+            if r['carried']:
+                yield f"在本机找回：list carried {r['guild_id']}"
+            else:
+                yield f"本机未能保存引用。稍后可用 carry reference {r['guild_id']} {r['reference']}"
     elif action == 'objects':
         for obj in r['items']:
             yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
             if 'space_id' in obj:
                 yield f"  内部空间 {obj['space_id']}，能否进入另看 list passages {r['guild_id']}"
-            if obj.get('grant_count'):
-                yield f"  持有者能为 {obj['grant_count']} 处空间邀请别人，详见 list authorities {r['guild_id']}"
-            if 'unlocks_id' in obj:
-                yield f"  可解除 {obj['unlocks_id']} 的固定"
-            if 'key_id' in obj:
-                yield f"  {'已固定，钥匙' if obj['fixed'] else '未固定，附着的钥匙'} {obj['key_id']}"
+            yield from capabilities(r['guild_id'], obj['object_id'], obj)
         if not r['items']:
             yield '没有物品。'
     elif action == 'fund':
@@ -191,9 +213,13 @@ def lines(action, r):
             yield '没有收支。'
     elif action == 'passages':
         for item in r['items']:
-            via = item.get('object_id') or '本人'
-            effect = '取得个人资格一次' if item['acquire'] else '进入'
-            yield f"{item['space_id']}　{inline(item['title'])}　凭{via}{effect}"
+            obj, space = item.get('object_id'), item['space_id']
+            command = f'enter {space}' + (f' --object {obj}' if obj else '')
+            if item['acquire']:
+                yield f"{inline(item['title'])}　一次邀请，进入并取得个人资格：{command}"
+                yield f"  只收下邀请，改天再去：{command} --acquire-only"
+            else:
+                yield f"{inline(item['title'])}　{'凭物进入' if obj else '凭本人进入'}：{command}"
         if not r['items']:
             yield '还没有可以进入的地方。'
     elif action == 'authorities':
@@ -206,9 +232,15 @@ def lines(action, r):
         target = '空间本身，今后在场者都能邀请别人' if r.get('shared') else r.get('member_id') or r['object_id']
         yield f"已将 {r['space_id']} 的邀请能力交给{target}。进入资格不变。"
     elif action == 'grant-entry':
-        yield f"已赋予 {r.get('member_id') or r['object_id']} 进入 {r['space_id']} 的资格。"
+        if r.get('acquire'):
+            yield f"凭 {r['object_id']} 可取得 {r['space_id']} 的个人进入资格一次。"
+        else:
+            yield f"已赋予 {r.get('member_id') or r['object_id']} 进入 {r['space_id']} 的资格。"
     elif action == 'enter-space':
-        yield f"已进入 {r['space_id']}　版本 {r['version']}"
+        if r.get('acquire_only'):
+            yield f"已取得 {r['space_id']} 的进入资格，未改变到访状态。"
+        else:
+            yield f"已进入 {r['space_id']}　版本 {r['version']}"
         if r['acquired']:
             yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
     elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
@@ -220,6 +252,8 @@ def lines(action, r):
             yield f"已固定，钥匙 {r['key_id']} 在你身上。"
         elif action == 'unfix-object':
             yield f"已解除固定，钥匙 {r['key_id']} 附着于原物。"
+            if r.get('take'):
+                yield '原物已一起取回。'
         if 'amount_g' in r:
             yield f"划入公共基金 {r['amount_g']} G"
         if 'cost_g' in r:

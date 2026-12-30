@@ -1195,7 +1195,7 @@ class Funding(Empty, total=False):
 
 
 class CreateFund(Funding, Payment):
-    pass
+    object_id: NotRequired[Annotated[Identifier, Field(description='Make this held object the public seal instead of minting one.')]]
 
 
 class Display(SpaceAnchor):
@@ -1218,6 +1218,14 @@ class Fix(ObjectAtSpace, Funding):
     place: NotRequired[Annotated[Flag, Field(description='Place from your hands and fix in a single transaction.')]]
 
 
+class Unfix(ObjectAtSpace):
+    take: NotRequired[Annotated[Flag, Field(description='Take the released object with its key in a single transaction.')]]
+
+
+class BearerPage(Page, total=False):
+    object_id: Identifier
+
+
 class TakeLetter(ObjectId):
     message_id: Identifier
 
@@ -1237,6 +1245,10 @@ class PersonalEntry(MemberId):
 
 class GrantObject(ObjectId, SpaceAnchor):
     pass
+
+
+class AcquireOnly(GrantObject):
+    acquire_only: Flag
 
 
 class SharedGrant(SpaceAnchor):

@@ -38,6 +38,13 @@ class Encounter:
         session, action, data = self.session, self.action, self.data
         home, scope = session.paths.home, session.scope
         origin = brief.origin_of(result) or session.expected
+        if action == 'take-reference':
+            # No further network request: the display is already down, even if the notebook fails.
+            notes = cli_questions.QuestionReader(home, scope, session.member, session.send, origin).notes
+            try:
+                result['carried'] = notes.carry(data['reference'])
+            except OSError:
+                result['carried'] = False
         if self.page and origin and action in question.PUBLIC | question.LOCAL:
             reader = cli_questions.QuestionReader(home, scope, session.member, session.send, origin)
             reader.annotate(action, data, result, self.bookmark)

@@ -105,6 +105,20 @@ class Custody(GuildTest):
         with self.assertRaisesRegex(audit.AuditError, 'mail request'):
             self.assert_ledger(30000)
 
+    def test_a_seal_in_an_old_letter_is_described_as_sent(self):
+        peer = self.read(self.b, 'me')['member_id']
+        star = self.call(self.a, 'create-object', dict(seal_id=self.seed))['object_id']
+        sent = self.call(self.a, 'send', dict(member_id=peer, body='a star', object_ids=[star]))
+        mid = dict(message_id=sent['message_id'])
+        self.call(self.b, 'take-object', dict(object_id=star, **mid))
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.call(self.b, 'claim-ubi', dict(amount_g=1))
+        self.call(self.b, 'create-fund', dict(object_id=star, amount_g=1))
+        self.assertFalse(self.read(self.a, 'message', **mid)['attachments'][0]['seal'])
+        reply = self.call(self.b, 'send', dict(room_id=sent['room_id'], body='the seal', object_ids=[star]))
+        self.assertTrue(self.read(self.a, 'message', message_id=reply['message_id'])['attachments'][0]['seal'])
+        self.assert_ledger(30001)
+
     def test_identifying_an_object_neither_moves_it_nor_reveals_custody(self):
         args = dict(seal_id=self.seed)
         item = self.call(self.a, 'create-object', args)

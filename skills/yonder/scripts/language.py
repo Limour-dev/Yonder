@@ -53,6 +53,7 @@ FORMS = {
     'grant-entry': Form('grant entry', 'S'), 'enter-space': Form('enter', 'S'),
     'transfer-grant': Form('transfer grant', 'S'),
     'place-reference': Form('place reference', 'S'), 'take-reference': Form('take reference', 'S'),
+    'carry-reference': Form('carry reference'), 'carried': Form('list carried'),
     'displays': Form('list displays', 'S'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
     'post-issue': Form('publish issue'), 'publish-profile': Form('publish profile'),

@@ -108,9 +108,9 @@ def event(call, ref, action, parent):
     return item
 
 
-def entry(call, ref, action):
+def entry(call, ref, action, parent):
     if action == 'create-fund':
-        return read(call, fund.query, 'fund', seal_id=ref)
+        return read(call, fund.query, 'fund', seal_id=parent)
     if action in ('offer-space', 'use-backup'):
         return read(call, spaces.query, 'space-offers', offer_id=ref)
     if action == 'report':
@@ -126,10 +126,11 @@ def query(call):
     ref = call.data.get('event_id') or call.data['entry_id']
     row = call.db.execute('SELECT action,object_id FROM events WHERE id=?', (ref,)).fetchone()
     action = ACTIONS[row['action']] if row else None
+    parent = row['object_id'] if row else None
     try:
         if 'event_id' in call.data:
-            return event(call, ref, action, row['object_id'] if row else None)
-        return entry(call, ref, action)
+            return event(call, ref, action, parent)
+        return entry(call, ref, action, parent)
     except Problem as exc:
         # Neither the type nor the former audience of an inaccessible object is public.
         if exc.status in (403, 404):
