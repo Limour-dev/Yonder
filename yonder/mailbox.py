@@ -9,7 +9,7 @@ import secrets
 from hashlib import sha256
 
 from .common import DAY_MS
-from .store import Problem
+from .store import Problem, object_mark
 from .transaction import Source
 
 
@@ -188,7 +188,7 @@ def describe(db, item):
         FROM letter_details d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
         LEFT JOIN accounts a ON a.id=o.id CROSS JOIN genesis g WHERE d.message_id=? ORDER BY j.key''', (mid,))
     attachments = [dict(object_id=obj, seal=bool(seal), taken=bool(taken),
-                        mark=f'z:{node:016x}:{guild:016x}:{obj:016x}')
+                        mark=object_mark(node, guild, obj))
                    for obj, seal, taken, node, guild in rows]
     if attachments:
         item['attachments'] = attachments

@@ -29,15 +29,15 @@ class Original:
 
 
 @contextmanager
-def prepare(action, stream, *, literal, ciphertext=None):
+def prepare(action, stream, *, literal, ciphertext=None, parcels=()):
     first = stream.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(stream)
     if ciphertext is None and (action not in ORIGINAL_WRITES or len(first) <= BLOCK):
-        yield Original(text_refs.expand(cli_request.body(action, first), verbatim=literal))
+        yield Original(text_refs.expand(cli_request.body(action, first), verbatim=literal, parcels=parcels))
         return
     with TemporaryFile() as source:
         references = set()
         if ciphertext is None:
-            digest = spool(source, first, stream, references, literal=literal)
+            digest = spool(source, first, stream, references, literal=literal, parcels=parcels)
         else:
             spool_sealed(source, first, stream, ciphertext)
             digest = ciphertext
@@ -52,12 +52,12 @@ def write(session, action, data, key, literal, stdin, receipts):
         return submit(session, action, data, key, receipts, original)
 
 
-def spool(source, first, stream, references, *, literal):
+def spool(source, first, stream, references, *, literal, parcels=()):
     digest = hashlib.sha256()
     nonblank = False
     try:
         chunks = chain([first], iter(lambda: stream.read(BLOCK), b''))
-        for raw in text_refs.expand_chunks(chunks, verbatim=literal):
+        for raw in text_refs.expand_chunks(chunks, verbatim=literal, parcels=parcels):
             # Expansion emits whole frames, even when a short code crossed input blocks.
             text = raw.decode()
             references.update(frames(text, 'QC'))

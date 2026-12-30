@@ -10,6 +10,7 @@ class Interiors:
         self.ledger = ledger
         self.objects = ledger.objects
         self.arrivals = {root: store.HALL}
+        self.tickets = set()
         self.places = {store.HALL: (None, None, '大厅')}
         self.keys = {}
         self.passages = {}
@@ -31,7 +32,12 @@ class Interiors:
             request['outside'] = True
             return
         ref = data.get('space_id', store.HALL)
-        if not self.passages.get((data['object_id'], ref)):
+        passage = self.passages.get((data['object_id'], ref))
+        if data.get('ticket'):
+            require(passage is False, 'reusable ticket')
+            request['ticket'] = True
+            self.tickets.add(invitation)
+        elif not passage:
             self.authorize(actor, ref)
         self.arrivals[invitation] = ref
         if 'space_id' in data:
@@ -49,11 +55,17 @@ class Interiors:
     def join(self, actor, invitation, data, at):
         ref = self.arrivals.get(invitation)
         require(data.get('space_id') == ref, 'arrival destination')
-        if ref:
+        ticket = invitation in self.tickets
+        require(data.get('ticket', False) == ticket, 'arrival mode')
+        if not ref:
+            return
+        if ticket:
+            require(self.passages.get((data['object_id'], ref)) is False, 'ticket entry')
+        else:
             self.grant(actor, ref)
             if self.passages.get((data['object_id'], ref)):
                 del self.passages[data['object_id'], ref]
-            self.arrive(actor, ref, at)
+        self.arrive(actor, ref, at)
 
     def apply(self, action, actor, obj, data, at, fingerprint):
         event = self.ledger.event

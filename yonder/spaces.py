@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from . import originals, rooms
+from . import interiors, originals, rooms
 from .codes import OFFER
 from .common import deadline_after
 from .store import Problem
@@ -324,6 +324,7 @@ def query(call):
         space = current(db, actor, ref)
         result = dict(space_id=ref, room_id=space.room_id, title=space.title, maintainer_id=space.maintainer_id,
                       version=space.version, joined_version=space.joined_version, member_ids=roster(db, ref))
+        result.update(interiors.describe(call, ref))
         if not db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
                           (space.room_id, actor)).fetchone():
             del result['room_id']

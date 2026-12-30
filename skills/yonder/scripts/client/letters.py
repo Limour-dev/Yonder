@@ -7,7 +7,7 @@ import secrets
 from typing import BinaryIO
 
 from . import brief, cli_writes, guilds, mail, memory_client
-from .addresses import WrongOrigin
+from .addresses import Address, WrongOrigin
 from .cli_request import InvalidRequest
 
 
@@ -93,7 +93,10 @@ class Letter:
     def original(self):
         if isinstance(self.source, cli_writes.Original):
             return nullcontext(self.source)  # Validated before making first contact.
-        return cli_writes.prepare(self.to.action, self.source, literal=self.literal)
+        parcels = set()
+        if self.origin and isinstance(self.to, Correspondence):
+            parcels = {Address(*self.origin, 'O', int(obj, 16)) for obj in self.to.object_ids}
+        return cli_writes.prepare(self.to.action, self.source, literal=self.literal, parcels=parcels)
 
 
 def compose(action, stdin, *, literal=False, body=None, resident=False, **fields):

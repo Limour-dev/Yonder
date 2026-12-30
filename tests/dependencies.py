@@ -76,7 +76,7 @@ PORTS = {
                      'names': 'display', 'social': 'round_state', 'correspondence': 'blocked require_open',
                      'spaces': 'current locate Correspondent Stay'},
     'polls': {'rooms': 'membership'},
-    'spaces': {'rooms': 'membership'},
+    'spaces': {'rooms': 'membership', 'interiors': 'describe'},
     'notices': {'spaces': 'board'},
     'promises': {'spaces': 'board'},
     'social': {'spaces': 'message message_context'},

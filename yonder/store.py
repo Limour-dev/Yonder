@@ -37,6 +37,11 @@ def uid(db):
     return db.execute('UPDATE id_sequence SET last_id=last_id+1 RETURNING last_id').fetchone()[0]
 
 
+def object_mark(node, guild, obj):
+    # Lowercase z keeps a birth mark distinct from every freely chosen Z.
+    return f'z:{node:016x}:{guild:016x}:{obj:016x}'
+
+
 def request_digest(data):
     return sha256(encode(data)).digest()
 

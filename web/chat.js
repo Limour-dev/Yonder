@@ -42,9 +42,13 @@ function chatLine(item, origin, room) {
     if (!room) meta.append(text('small', hint, 'noProfile'));
   }
   line.append(meta);
-  const content = text('p', body ?? item.body_preview ?? (preview + (truncated ? '…' : '')));
+  const content = text('p', '');
+  let shown = body ?? item.body_preview ?? (preview + (truncated ? '…' : ''));
+  const attachments = (item.attachments ?? []).map(obj => ({...obj}));
+  prose(content, shown, attachments);
   line.append(content);
-  for (const {object_id, seal, mark, taken} of item.attachments ?? []) {
+  for (const obj of attachments) {
+    const {object_id, seal, mark, taken} = obj;
     const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
     const note = text('small', taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
     line.append(note);
@@ -53,6 +57,8 @@ function chatLine(item, origin, room) {
     take.onclick = () => {
       if (confirm(`从这封信里取出${label}？`)) run(() => write('take-object', {object_id, message_id}, () => {
         take.remove();
+        obj.taken = true;
+        prose(content, shown, attachments);
         note.textContent = `已取走 · ⟬${mark}⟭`;
         return `已取出${label}`;
       }));
@@ -100,7 +106,8 @@ function chatLine(item, origin, room) {
   if (room && item.body_preview !== undefined) {
     const open = socialButton('节选 · 阅读全文', async () => {
       const message = await full('message', {room_id: room.room_id, message_id});
-      prose(content, message.body);
+      shown = message.body;
+      prose(content, shown, attachments);
       passages(message.body);
       open.remove();
     });
@@ -116,9 +123,10 @@ function chatLine(item, origin, room) {
   return line;
 }
 
-function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at}, origin) {
+function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at, object_id, mark}, origin) {
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
+  if (mark) card.append(text('small', `唯一物 ${object_id} · 标记 ⟬${mark}⟭`));
   if (bio_updated_at) {
     card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
     if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));

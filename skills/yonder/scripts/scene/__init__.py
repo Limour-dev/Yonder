@@ -130,6 +130,8 @@ def lines(action, r):
             if 'object_id' in r:
                 if 'space_id' in r:
                     yield f"  已抵达 {r['space_id']}"
+                    if r.get('ticket'):
+                        yield '  这次凭物进入。离开后再来，仍须持有它或另有进入资格。'
                 else:
                     yield f"  未指定落脚处。查看可进入的地方：list passages {r['guild_id']}"
         yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
@@ -138,7 +140,7 @@ def lines(action, r):
             yield from entries(r['name_lease'])
         if r.get('outstanding_promises'):
             yield queue(r)
-        yield f"\n告示板 list issues {r['guild_id']}　回大厅 read {r['guild_id']}"
+        yield f"\n告示板 list issues {r['guild_id']}　查看公会 read {r['guild_id']}"
     elif action == 'wallet':
         yield wallet(r)
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
@@ -151,6 +153,10 @@ def lines(action, r):
         yield '公会列表 list guilds'
     elif action == 'object':
         yield f"唯一物 {r['object_id']}　标记 {r['mark']}"
+        if 'member_id' in r:
+            yield f"居民 {r['member_id']}，只能自己决定去哪里。"
+        if 'space_id' in r:
+            yield f"内部空间 {r['space_id']}"
         yield '谈论它时写标记，不交付实物，也不透露所在。'
     elif action == 'objects':
         for obj in r['items']:
@@ -302,6 +308,8 @@ def lines(action, r):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
         yield from profiles(action, r)
+        if action == 'profile' and 'mark' in r:
+            yield f"  唯一物 {r['object_id']}　标记 {r['mark']}"
     elif action in ('article-watches', 'revision-updates'):
         for item in r['items']:
             ref = item.get('revision_id') or item['article_id']

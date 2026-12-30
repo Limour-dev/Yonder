@@ -15,7 +15,7 @@ def literal(text):
     return text.replace('⟬', '⟬⟬').replace('⟭', '⟭⟭')
 
 
-def expand_chunks(chunks, *, verbatim=False, private=False):
+def expand_chunks(chunks, *, verbatim=False, private=False, parcels=()):
     decoder = codecs.getincrementaldecoder('utf8')()
     tail = ''
     for chunk in chunks:
@@ -54,7 +54,10 @@ def expand_chunks(chunks, *, verbatim=False, private=False):
                 raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
             for code, (address, suffix) in zip(codes, AddressBook().resolve_many(refs), strict=True):
                 if address.kind == 'O':
-                    raise InvalidRequest('invalid_reference', f'唯一物 {code} 不能作为普通引用。打开它，用对应的标记谈论它。尚未发送。')
+                    if address not in parcels:
+                        raise InvalidRequest('invalid_reference', f'谈论 {code} 请写标记；要寄出实物须另加 --object {code}。尚未发送。')
+                    # Only the envelope carries custody. The original always says Z.
+                    address = address._replace(tag='z')
                 if address.kind == 'C' and address.node == address.guild:
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':
@@ -176,6 +179,16 @@ def openings(text):
         if (kind == 'Q' and suffix or kind == 'C'
                 or kind == 'K' and not suffix and not CLAIM.match(text, match.end())):
             yield Address.parse(match[1]), (suffix or '')[1:]
+
+
+def with_parcels(text, attachments, origin):
+    """Show one live object at its first exact mark, never at a literal or a foreign Z."""
+    live = {}
+    for obj in attachments:
+        if not obj['taken']:
+            address = Address(*origin, 'O', int(obj['object_id'], 16))
+            live[address._replace(tag='z').frame()] = address.frame()
+    return FRAME.sub(lambda m: live.pop(m[0], m[0]), text) if live else text
 
 
 def collect(text, frames):

@@ -159,10 +159,36 @@ async function loadObjects(preferred) {
   await showObjects();
 }
 
+function grantControls(node, space_id) {
+  for (const [title, field, acquire] of [
+    ['邀请居民', 'member_id'], ['制作钥匙', 'object_id'], ['制作一次性邀请', 'object_id', true]
+  ]) {
+    const control = text('button', title);
+    control.onclick = () => {
+      const person = field === 'member_id';
+      const id = prompt(person ? '授予永久进入资格的成员完整 ID' : '要赋予资格的随身物完整 ID');
+      if (!id) return;
+      const effect = person ? '本人随时可以进入' : acquire ? '使用一次后，持有人取得永久资格' : '持有人可反复凭物进入';
+      objectWrite('grant-entry', {space_id, [field]: id, acquire}, `赋予 ${id} 进入 ${space_id} 的资格？${effect}。`);
+    };
+    node.append(control);
+  }
+}
+
 async function showObjects() {
   const box = $('possessions'), select = $('objectSpace');
   const space_id = select.value, place = select.selectedOptions[0].text;
   box.replaceChildren();
+  if (space_id) {
+    const space = await api('space', {space_id});
+    const exterior = text('section', `外面是唯一物 ${space.object_id} · 标记 ⟬${space.mark}⟭`);
+    const leave = text('button', '离开');
+    leave.onclick = () => objectWrite('leave-space', {space_id, version: space.version},
+      `离开 ${place}？将无法回看本次停留的讨论，再次进入仍需资格。`);
+    exterior.append(leave);
+    if (space.can_grant) grantControls(exterior, space_id);
+    box.append(exterior);
+  }
   for (const held of space_id ? [true, false] : [true]) {
     const group = text('div', held ? '身上' : place);
     box.append(group);
@@ -196,12 +222,9 @@ async function showObjects() {
         else button('固定', () => objectWrite('fix-object', {object_id, space_id},
           `在 ${place} 固定${label}？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
       }
-      if (grants_space_id && (held || grants_space_id === space_id)) {
-        button(`邀请到 ${grants_space_id}`, () => {
-          const member_id = prompt('授予永久进入资格的成员完整 ID');
-          if (member_id) objectWrite('grant-entry', {space_id: grants_space_id, member_id},
-            `允许 ${member_id} 随时进入 ${grants_space_id}？不会替对方进入。`);
-        });
+      if (grants_space_id) {
+        line.append(text('small', `可授予 ${grants_space_id} 的进入资格`));
+        if (held && grants_space_id !== space_id) grantControls(line, grants_space_id);
       }
       return line;
     });

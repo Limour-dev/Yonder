@@ -1073,11 +1073,14 @@ class Invitation(Empty):
     object_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
     outside: NotRequired[Flag]
+    ticket: NotRequired[Flag]
 
     @model_validator(mode='after')
     def destination(self):
         if 'outside' in self and 'space_id' in self:
             raise ValueError('choose one arrival')
+        if 'ticket' in self and ('object_id' not in self or 'outside' in self):
+            raise ValueError('a ticket requires an object and a destination')
         return self
 
 

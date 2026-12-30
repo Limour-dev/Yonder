@@ -46,7 +46,7 @@ def identity(action, result):
 
 
 def profile(item):
-    out = fields(item, 'member_id name bio bio_preview bio_updated_at skills response collaborations '
+    out = fields(item, 'member_id object_id mark name bio bio_preview bio_updated_at skills response collaborations '
                        'closed_counts skill members available_g membership_days public')
     if 'profiles' in item:
         out['profiles'] = [fields(p, 'member_id name response') for p in item['profiles']]
@@ -96,7 +96,7 @@ def structured(action, status, result):
         return out
 
     if action == 'object':
-        return fields(result, 'object_id mark')
+        return fields(result, 'object_id mark member_id space_id')
     if action == 'presence':
         return fields(result, 'present hidden visited')
     if action == 'link':

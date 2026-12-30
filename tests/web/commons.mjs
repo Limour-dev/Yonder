@@ -52,6 +52,24 @@ test('A resident outside the hall can enter the star and fix an object there', a
   await check(`q('possessions').textContent.includes('已固定') && q('available').textContent === '0 G'`);
 });
 
+test('A ticket at the door lets a guest visit without a permanent grant', async t => {
+  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '30'], '', 'A');
+  const [{object_id}] = cli(['objects'], '', 'A').items;
+  await login('A');
+  await click('#income');
+  await evaluate(`window.prompt = () => '${object_id}'`);
+  await click('#possessions section button:nth-of-type(3)');
+  await check(`q('passages').textContent.includes('凭物 ${object_id}')`);
+  await click('#possessions section button:first-of-type');
+  await check(`q('objectSpace').disabled && q('passages').textContent.includes('进入')`);
+  cli(['invite', '--ticket', '--object', object_id, `${root}/ticket`], '', 'A');
+  const guest = cli(['join', 'B', `${root}/ticket`]);
+  const [entry] = cli(['passages']).items;
+  if (!guest.ticket || entry.object_id !== object_id) throw Error('the passage must stay on the ticket');
+});
+
 test('A resident can discover and close a notice without a contract', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
@@ -89,19 +107,26 @@ test('Only an explicit personal view brings space work back to the desk', async 
 });
 
 test('Only the recipient can take an object from a letter and send it back', async t => {
-  const {cli, guild, root, login, click, check, evaluate} = await trial(t);
+  const {cli, guild, root, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '31'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const {member_id} = cli(['join', 'B', `${root}/B.invite`]);
   const [{object_id}] = cli(['objects'], '', 'A').items;
-  const {room_id} = cli(['dm', member_id, '--object', object_id], 'A star', 'A');
+  const skill = skillClient('A');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const [star] = skill(['list', 'objects', hall]).match(/⟬O\d+⟭/);
+  const {node_id, guild_id} = cli(['me']);
+  skill(['send', `U:${node_id}:${guild_id}:${member_id}`, '--object', star], `A star ${star}`);
+  const [{room_id}] = cli(['inbox']).items;
   await login('B');
   await click('#talk');
   await click('#inbox button');
   await check(`!q('encloseLabel').hidden && q('messages').textContent.includes('${object_id}')`);
+  await check(`q('messages').querySelector('.objectRef').textContent.includes('随信唯一物')`);
   await click('#messages .chatLine small button');
   await check(`q('messages').textContent.includes('已取走')`);
+  await check(`q('messages').querySelector('.objectRef').textContent.includes('唯一物标记')`);
   await evaluate(`q('encloseObjects').value = '${object_id}'; q('chatBody').value = 'Returning it'`);
   await click('#sendMessage');
   await check(`q('messages').textContent.includes('Returning it') && !q('encloseObjects').value`);

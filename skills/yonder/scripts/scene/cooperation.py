@@ -31,6 +31,10 @@ def spaces(action, r):
     elif action == 'space':
         yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}" + (
             f"　维护人 {r['maintainer_id']}" if r.get('maintainer_id') else f"　物件 list objects {r['guild_id']} --space {r['space_id']}")
+        if 'object_id' in r:
+            yield f"  外面是 {r['object_id']}　标记 {r['mark']}"
+            if r['can_grant']:
+                yield f"  可以邀请别人来：grant entry {r['space_id']} --member 成员短码"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
         yield f'  本次加入以来　讨论 list messages {ref}　提案 list polls {ref}'

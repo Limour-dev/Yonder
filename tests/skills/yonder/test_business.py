@@ -76,17 +76,19 @@ class Business(SkillCase):
         star = self.view('create', 'object', self.guild_code)
         obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')
         peer = self.cli('B', '--brief', 'me')['member_id']
-        body = f'那颗星星 {mark}，送给你。'.encode()
+        body = f'那颗星星 {obj}，送给你。再看一眼 {mark}。'.encode()
         self.view('send', peer, '--object', obj, '--temporary', body=body, failed=True)
         self.view('send', peer, '--object', obj, body=body)
         self.home = self.root / 'B'
         mid = re.search(r'⟬M\d+⟭', self.view('list', 'mail', self.guild_code))[0]
-        self.assertIn(f'take object {obj} --from {mid}', self.view(mid))
+        original = self.view(mid)
+        self.assertIn(f'take object {obj} --from {mid}', original)
+        self.assertIn(body.decode(), original)
         self.view('take', 'object', obj, '--from', mid)
         text = self.view(mid)
         self.assertIn('已取走', text)
-        self.assertEqual(text.count(mark), 2)
-        self.assertIn(body.decode(), text)
+        self.assertNotIn(obj, text)
+        self.assertIn(body.decode().replace(obj, mark), text)
 
     def test_a_star_can_be_named_in_another_book_without_changing_hands(self):
         star = self.view('create', 'object', self.guild_code)

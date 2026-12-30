@@ -39,14 +39,16 @@ export function position(kind, part) {
   return ` · 第 ${part} 段`;
 }
 
-export function prose(node, value) {
+export function prose(node, value, attachments = []) {
+  const live = new Set(attachments.filter(obj => !obj.taken).map(obj => obj.mark));
   node.replaceChildren();
   let start = 0;
   for (const match of value.matchAll(frame)) {
     const [raw, kind, source, guild, id, paragraph] = match;
     const place = position(kind, paragraph);
     const open = inspect && objects[kind];
-    const badge = text(open ? 'button' : 'span', `${objects[kind] ?? '存档'} · ${id}${place}`, 'objectRef');
+    const label = kind === 'z' && live.delete(raw.slice(2, -1)) ? '随信唯一物' : objects[kind] ?? '存档';
+    const badge = text(open ? 'button' : 'span', `${label} · ${id}${place}`, 'objectRef');
     badge.title = editable(raw);
     if (open) {
       badge.type = 'button';

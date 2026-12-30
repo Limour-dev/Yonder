@@ -1,22 +1,39 @@
 """Being able to carry a place, visit it and invite others are three independent facts."""
-from .store import FORBIDDEN, HALL, Problem
+from .codes import ACTION
+from .store import FORBIDDEN, HALL, Problem, object_mark
 from .transaction import Source
 
 
 def inside(db, actor, space):
-    if not db.execute('''SELECT 1 FROM interiors JOIN space_members USING(space_id)
-                         WHERE member_id=? AND space_id=?''', (actor, space)).fetchone():
+    row = db.execute('''SELECT coalesce(object_id,space_id) FROM interiors JOIN space_members USING(space_id)
+                        WHERE member_id=? AND space_id=?''', (actor, space)).fetchone()
+    if not row:
         raise Problem(*FORBIDDEN)
+    return row[0]
 
 
-def authorize(db, actor, space):
+def can_grant(db, actor, space):
     # A credential left (possibly fixed) in its own space is available to its users.
-    if not db.execute('''SELECT 1 FROM interiors i LEFT JOIN objects k ON k.id=i.authority_id
+    return db.execute('''SELECT 1 FROM interiors i LEFT JOIN objects k ON k.id=i.authority_id
                          LEFT JOIN space_members m ON m.space_id=i.space_id AND m.member_id=?1
                          WHERE i.space_id=?2 AND (k.holder=?1 OR
                          (m.member_id IS NOT NULL AND (i.authority_id IS NULL OR k.space_id=i.space_id)))''',
-                      (actor, space)).fetchone():
+                      (actor, space)).fetchone() is not None
+
+
+def authorize(db, actor, space):
+    if not can_grant(db, actor, space):
         raise Problem(*FORBIDDEN)
+
+
+def describe(call, space):
+    # Caller has already verified a current stay. Discussion groups have no exterior.
+    row = call.db.execute('SELECT coalesce(object_id,space_id) FROM interiors WHERE space_id=?', (space,)).fetchone()
+    if not row:
+        return {}
+    obj, = row
+    return dict(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj),
+                can_grant=can_grant(call.db, call.actor, space))
 
 
 def grant(db, space, bearer, acquire=False):
@@ -35,8 +52,16 @@ def arrive(call, space, event):
     return version
 
 
-def has_invitation(db, obj, ref):
-    return db.execute('SELECT 1 FROM passages WHERE bearer=? AND space_id=? AND acquire=1', (obj, ref)).fetchone()
+def check_arrival(call, space):
+    # A messenger may deposit a pre-authorized object. A reusable ticket must
+    # never be sufficient to give the recipient a permanent personal passage.
+    passage = call.db.execute('SELECT acquire FROM passages WHERE bearer=? AND space_id=?',
+                              (call.data.get('object_id'), space)).fetchone()
+    if call.data.get('ticket'):
+        if not passage or passage[0]:
+            raise Problem(*FORBIDDEN)
+    elif not passage or not passage[0]:
+        authorize(call.db, call.actor, space)
 
 
 def acquire(db, actor, ref, obj):
@@ -45,12 +70,22 @@ def acquire(db, actor, ref, obj):
 
 
 def admit(call, invitation, event, obj):
-    row = call.db.execute('SELECT space_id FROM arrivals WHERE invitation=?', (invitation,)).fetchone()
+    # The immutable deposit receipt records which promise was made. A resident
+    # may also have deposited a ticket *with* a separate permanent grant.
+    row = call.db.execute(f'''SELECT a.space_id,json_extract(e.result,'$.ticket') FROM arrivals a
+                              LEFT JOIN events e ON e.object_id=a.invitation AND e.action={ACTION['invite']}
+                              WHERE a.invitation=?''', (invitation,)).fetchone()
     if not row:
         return {}
-    acquire(call.db, call.actor, row[0], obj)
-    arrive(call, row[0], event)
-    return dict(space_id=row[0])
+    space, ticket = row
+    if ticket:
+        if not call.db.execute('SELECT 1 FROM passages WHERE bearer=? AND space_id=? AND acquire=0',
+                               (obj, space)).fetchone():
+            raise Problem(*FORBIDDEN)
+    else:
+        acquire(call.db, call.actor, space, obj)
+    arrive(call, space, event)
+    return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)
 
 
 def mutate(call, event):

@@ -1,13 +1,11 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
 from . import interiors
 from .codes import TRANSFER
-from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, transfer, uid
+from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
 
 
 def mark(call, obj):
-    # A separate wire tag keeps even a deliberately identical free Z distinct.
-    # No registry to bind or rewrite: the object's birth fixes its mark forever.
-    return f"z:{call.guild['node_id']:016x}:{call.guild['guild_id']:016x}:{obj:016x}"
+    return object_mark(call.guild['node_id'], call.guild['guild_id'], obj)
 
 
 def receipt_view(call, receipt):
@@ -73,9 +71,7 @@ def fastening(call, event):
 def deposit(call, event, invite):
     if not call.data.get('outside'):
         destination = call.data.get('space_id', HALL)
-        # A transferable one-use passage can be mailed by someone other than its issuer.
-        if not interiors.has_invitation(call.db, call.data.get('object_id'), destination):
-            interiors.authorize(call.db, call.actor, destination)
+        interiors.check_arrival(call, destination)
         call.db.execute('INSERT INTO arrivals VALUES (?,?)', (invite, destination))
     source = payer(call)
     fee = invite_fee(call.guild['daily_g'])
@@ -89,7 +85,7 @@ def deposit(call, event, invite):
         raise Problem(*FORBIDDEN)
     transfer(call.db, event, 'invite', event, source, CONSUMED, fee)
     result = dict(object_id=obj, cost_g=cost, invite_days=INVITE_DAYS)
-    result.update({k: call.data[k] for k in ('space_id', 'outside') if k in call.data})
+    result.update({k: call.data[k] for k in ('space_id', 'outside', 'ticket') if k in call.data})
     if source != call.actor:
         result['seal_id'] = source
     return result
@@ -119,22 +115,42 @@ def mutate(call, event):
     return interiors.move(call)
 
 
+def identity(call):
+    db, data = call.db, call.data
+    missing = Problem('not_found', 'check the object address', 404)
+    if 'space_id' in data:
+        ref = data['space_id']
+        obj = interiors.inside(db, call.actor, ref)
+        return dict(object_id=obj, mark=mark(call, obj), space_id=ref)
+    if 'mark' in data:
+        obj = int(data['mark'].split(':')[-1], 16)
+        if data['mark'] != mark(call, obj):
+            raise missing
+    else:
+        obj = data.get('member_id', data.get('object_id'))
+    result = dict(object_id=obj, mark=mark(call, obj))
+    if db.execute('SELECT 1 FROM members WHERE id=?', (obj,)).fetchone():
+        return result | dict(member_id=obj)
+    if 'member_id' in data:
+        raise missing
+    # The hall is its own immovable exterior. Never reveal a private space via a public mark.
+    if obj == HALL:
+        ref = HALL
+    else:
+        row = db.execute('''SELECT i.space_id FROM objects o LEFT JOIN interiors i ON i.object_id=o.id
+                            WHERE o.id=?''', (obj,)).fetchone()
+        if not row:
+            raise missing
+        ref = row[0]
+    if ref and db.execute('SELECT 1 FROM space_members WHERE space_id=? AND member_id=?', (ref, call.actor)).fetchone():
+        result['space_id'] = ref
+    return result
+
+
 def query(call):
     db, data = call.db, call.data
     if call.action == 'object':
-        if 'mark' in data:
-            obj = int(data['mark'].split(':')[-1], 16)
-            if data['mark'] != mark(call, obj):
-                raise Problem('not_found', 'check mark origin', 404)
-        else:
-            obj = data.get('member_id', data.get('object_id'))
-        member = db.execute('SELECT 1 FROM members WHERE id=?', (obj,)).fetchone()
-        if not member and ('member_id' in data or not db.execute('SELECT 1 FROM objects WHERE id=?', (obj,)).fetchone()):
-            raise Problem('not_found', 'check the object address', 404)
-        result = dict(object_id=obj, mark=mark(call, obj))
-        if member:
-            result['member_id'] = obj
-        return result
+        return identity(call)
     before, seal = data['before'], data.get('seal_id')
     if call.action == 'objects':
         space = HALL if data.get('hall') else data.get('space_id')

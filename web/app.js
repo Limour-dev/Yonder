@@ -168,13 +168,22 @@ $('invite').onclick = () => run(async () => {
   if (seal === null) return;
   const destination = prompt('来人在哪里落脚？留空为大厅，输入空间完整 ID 直达该处，输入 - 则不授予任何进入资格。');
   if (destination === null) return;
-  const arrival = destination === '-' ? '不授予进入资格' : `进入 ${destination || '大厅'}`;
+  let ticket = false;
+  if (object && destination !== '-') {
+    const choice = prompt('留空授予本人永久资格；输入 1 仅凭所寄物件已有的可重复资格进入。');
+    if (choice === null) return;
+    if (choice !== '' && choice !== '1') return '请留空或输入 1，尚未寄出。';
+    ticket = choice === '1';
+  }
+  const arrival = destination === '-' ? '不另授进入资格' :
+    `${ticket ? '凭物进入' : '授予本人永久资格并进入'} ${destination || '大厅'}`;
   if (!confirm(`${object ? '寄存 ' + object + ' 及其权利' : '创造邀请信'}，${arrival}，从${seal ? '公印 ' + seal : '钱包'}消耗 ${object ? invite_g : newLetter} G？撤回不退费。`)) return;
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
   const data = {invite_hash: hash, ...(seal ? {seal_id: seal} : {}), ...(object ? {object_id: object} : {})};
   if (destination === '-') data.outside = true;
   else if (destination) data.space_id = destination;
+  if (ticket) data.ticket = true;
   return write('invite', data, async receipt => {
     $('issuedCode').value = value;
     $('issuedId').textContent = `邀请 ID ${receipt.invite_id} · 可在「邀请记录」撤回未用码`;

@@ -140,10 +140,12 @@ class Marked(Projection):
 
 class ObjectIdentity(Read, Marked):
     member_id: NotRequired[ID]
+    space_id: NotRequired[ID]
 
 
 class Join(MemberReceipt, Name, Marked):
     space_id: NotRequired[ID]
+    ticket: NotRequired[bool]
 
 
 class NameReceipt(Receipt, Name):
@@ -171,6 +173,7 @@ class Invite(Receipt):
     cost_g: NotRequired[int]
     invite_days: NotRequired[int]
     outside: NotRequired[bool]
+    ticket: NotRequired[bool]
     space_id: NotRequired[ID]
     state: NotRequired[Literal['revoked']]
 
@@ -253,7 +256,7 @@ class PublicExcerpt(Projection):
     truncated: bool
 
 
-class CardDetails(Read):
+class CardDetails(Read, Marked):
     available_g: int
     membership_days: Annotated[int, Field(ge=0)]
     public: Annotated[list[PublicExcerpt], Field(max_length=3)]
@@ -724,6 +727,9 @@ class SpaceOffer(Space, Offer):
 
 
 class SpaceResult(Read, Space):
+    object_id: NotRequired[ID]
+    mark: NotRequired[ObjectMark]
+    can_grant: NotRequired[bool]
     version: int
     joined_version: int
     member_ids: list[ID]

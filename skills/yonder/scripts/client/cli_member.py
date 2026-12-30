@@ -40,6 +40,7 @@ def membership(commands, *, skill):
     arrival = invite.add_mutually_exclusive_group()
     arrival.add_argument('--space', dest='space_id', default=argparse.SUPPRESS, help='grant entry here instead of the hall')
     arrival.add_argument('--outside', action='store_true', default=argparse.SUPPRESS, help='admit without granting entry anywhere')
+    invite.add_argument('--ticket', action='store_true', default=argparse.SUPPRESS, help='use the deposited object’s reusable passage without granting personal entry')
     invite.add_argument('file', type=Path, help='new private file; same file retries')
     invite.add_argument('--letter', action='store_true', help='write an introduction from stdin, with an admission offer')
     invite.add_argument('--contact', action='store_true', help='offer correspondence only, text on stdin')
