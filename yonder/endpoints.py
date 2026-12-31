@@ -36,10 +36,11 @@ def preflight(reader, intent: Intent):
         mailbox.snapshot(db)
         now = epoch_ms(utc_now())
         actor, credential, registered = access.authenticate(db, access.fingerprint(intent.handle), intent.action)
-        call = Call(db, actor, credential, registered, {}, now, intent.action, intent.data, intent.key)
+        guild = dict(db.execute('SELECT * FROM genesis').fetchone())
+        call = Call(db, actor, credential, registered, guild, now, intent.action, intent.prepare(), intent.key)
         access.authorize(call)
         if mailbox.receipt(db, call.receipt_scope) is None:
-            access.check_write(call)
+            access.check_activity(call)
         return actor, mailbox.private_upload(db, intent.action, intent.data)
 
 

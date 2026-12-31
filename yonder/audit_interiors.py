@@ -88,16 +88,14 @@ class Interiors:
         choices[pair] = ref
         return dict(key_id=key, object_id=obj, peer_id=pair[0], recipient_id=pair[1])
 
-    def release(self, actor, obj, key, data, request, at):
+    def release(self, actor, obj, key, data, request):
         holder = actor
         recipient = data.get('recipient_id')
         if recipient is not None:
-            self.ledger.restrictions.check_trade(actor, at)
             require(recipient in self.ledger.members and 'take' not in data, 'direct delivery')
             request['recipient_id'] = recipient
             if 'release_id' in data:
                 holder = data['issuer']
-                self.ledger.restrictions.check_trade(holder, at)
                 request['release_id'] = data['release_id']
                 require(holder != actor and self.offers.get(key, {}).get((actor, recipient)) == data['release_id'],
                         'exact key offer')
@@ -217,7 +215,7 @@ class Interiors:
             else:
                 require(key == self.keys[obj] and data['cost_g'] == 0, 'same key')
                 if action == 'unfix-object':
-                    self.release(actor, obj, key, data, request, at)
+                    self.release(actor, obj, key, data, request)
                 else:
                     require(self.objects[key] == (None, ('attached', obj)), 'key custody')
                     self.ledger.relocate(key, actor, None)

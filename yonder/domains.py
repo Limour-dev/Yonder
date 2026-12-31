@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, moderation, names,
+from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, names,
                inbox, interiors, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
@@ -192,7 +192,7 @@ def together(call, event):
         # '@' is outside the public key alphabet. Never adopt a prior separate act.
         part = replace(call, action=action, data=fields, key=f'@{event}:{len(ids)}')
         access.authorize(part)
-        access.check_write(part)
+        access.check_activity(part)
         if op.check:
             op.check(part)
         receipt = part.complete(uid(call.db), request_digest(fields), op.handler)
@@ -382,10 +382,6 @@ OPERATIONS = {
     'place-object': write(fund, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
     'take-object': write(fund, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
 
-    'report': prose(moderation, q.Report, r.ReportReceipt, 'Record your private statement about another member. It does not establish a finding or impose a restriction.'),
-    'reports': read(moderation, q.Reports, r.Reports, 'Read your own reports and any recorded outcomes.', paged=True),
-    'restrictions': read(moderation, q.Restrictions, r.Restrictions, 'Read restrictions on you, their reasons and your appeals, including ended restrictions.', paged=True),
-    'appeal-restriction': prose(moderation, q.Appeal, r.AppealReceipt, 'Record one private appeal against an active restriction on you. This does not lift it.'),
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),
     'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayTurn | q.SayHere, r.Signal,

@@ -7,7 +7,6 @@ import json
 from . import audit_interiors, income, originals, store
 from .audit_promises import PromiseReplay
 from .audit_checks import AuditError, require
-from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from . import codes
 from .common import DAY_MS
 from .outages import validate
@@ -16,8 +15,9 @@ from .outages import validate
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
-ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
-    'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
+UNPROVEN = ('restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
+ACTIONS = audit_interiors.ACTIONS + UNPROVEN + PROMISES + (
+    'seed-fund', 'join', 'claim-ubi', 'report', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
 )
 
@@ -78,7 +78,6 @@ class Replay:
         self.deposits = {root[0]: root[0]}
         self.contacts = {}
         self.members = set()
-        self.restrictions = Restrictions(db, self.members)
         self.balances = Counter()
         self.issued = 0
         validate(db)
@@ -128,6 +127,7 @@ class Replay:
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
         parts = []
+        reports = self.db.execute('SELECT report_id,reporter_id,member_id,body_bytes FROM reports ORDER BY seq')
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash,
                          e.request_key,e.credential_id,e.rowid
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
@@ -158,8 +158,15 @@ class Replay:
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
             # No founding grant exists. Never ignore a purported appointment in the ledger.
             require(action != 'set-duty', 'unsupported appointment')
-            if action in DECISIONS:
-                self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
+            require(action not in UNPROVEN, 'unproven ruling authority')
+            if action == 'report':
+                # Reconcile sealed facts without replaying any administrative powers.
+                row = next(reports, None)
+                target = data['member_id']
+                require(obj == event == data['report_id'] and actor in self.members and target in self.members
+                        and target != actor and row is not None and row[:3] == (event, actor, target), 'report record')
+                request = dict(member_id=target, body=row['body_bytes'])
+                require(originals.stored_digest(self.db, event, request, 'body') == fingerprint, 'report request')
             elif action in PROMISES:
                 self.event = event
                 self.as_of = max(self.as_of, at)
@@ -167,16 +174,15 @@ class Replay:
             else:
                 yield event, action, actor, obj, at, data, fingerprint
         require(not parts, 'missing joint receipt')
+        require(next(reports, None) is None, 'unexpected reports')
+        require(not self.db.execute('SELECT 1 FROM rulings LIMIT 1').fetchone(), 'unproven ruling authority')
 
     def run(self):
         for event, action, actor, obj, at, data, fingerprint in self.receipts():
             self.event = event
             self.as_of = max(self.as_of, at)
-            if action in TRADES:
-                self.restrictions.check_trade(actor, at)
             self.other(action, actor, obj, data, at, fingerprint)
         require(not self.seed_due, 'missing seed fund')
-        self.restrictions.check_exhausted()
         self.promises.finish()
         extra = next(self.rows, None)
         if extra is not None:
@@ -246,7 +252,6 @@ class Replay:
                 self.move('invite', event, source, store.CONSUMED, fee)
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
-            self.restrictions.check_trade(actor, at)
             row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header FROM main.letters m
                 JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()

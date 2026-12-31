@@ -88,7 +88,7 @@ CREATE TABLE "events" (
 ) STRICT;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 
--- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.
+-- Sealed history only. Keep original scopes and event codes; no new cases.
 CREATE TABLE reports (
     seq INTEGER PRIMARY KEY,
     report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

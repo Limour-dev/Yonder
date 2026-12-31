@@ -339,16 +339,16 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_upload_admission_and_replay_use_the_same_mailbox(self):
         from yonder.endpoints import preflight
-        self.call(self.c, 'join', self.invitation())
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
         data = dict(member_id=self.read(self.a, 'me')['member_id'], body='original')
         sent = await self.write(self.b, 'send', **data)
-        report = self.call(self.c, 'report', dict(member_id=self.peer, body='report'))
-        self.historical_ruling(report, 'social')
+        data['mail_epoch'] = self.live(self.b, 'mail-window')['mail_epoch']
+        self.limit_activity(self.b)
         with patch('yonder.endpoints.utc_now', return_value=self.now):
             preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'test'))
+            preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'new'))
             with self.assertRaisesRegex(Problem, 'restricted'):
-                preflight(self.writer.reader, service.Intent(self.b, 'send', data, 'new'))
+                preflight(self.writer.reader, service.Intent(self.b, 'send', dict(public=True, body='hello'), 'new'))
         self.assertEqual(await self.write(self.b, 'send', **data), sent)
         with self.assertRaisesRegex(Problem, 'idempotency_conflict'):
             await self.write(self.b, 'send', **(data | {'body': 'different'}))

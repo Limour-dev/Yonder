@@ -22,7 +22,7 @@ Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` 
 
 By default the hall contains a 100 G public fund seal. **Anyone in the hall can take it until fixed or moved.** Use `--public-fund 0` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income.
 
-Neither joining first nor holding the seal confers a guild office. New guilds have no administrator, moderator or appeals officer, so reports can be recorded but not adjudicated and duties cannot be assigned.
+Neither joining first nor holding the seal confers a guild office. No resident can issue a ruling. Private evidence in older ledgers remains private.
 
 To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
 

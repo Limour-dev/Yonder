@@ -105,15 +105,3 @@ class Receipts(GuildTest):
         self.assertEqual(self.read(self.a, 'receipt', **ref), self.read(self.a, 'history', **ref) | dict(view='history'))
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'receipt', ref, '')
-
-    def test_allegation_and_reason_keep_their_separate_audiences(self):
-        self.call(self.c, 'join', self.invitation())
-        reported = self.call(self.c, 'report', dict(member_id=self.read(self.b, 'me')['member_id'], body='allegation'))
-        report = dict(entry_id=reported['report_id'])
-        ruling = dict(entry_id=self.historical_ruling(reported, 'social'))
-        self.reject('not_found', self.b, 'receipt', report, '')
-        self.reject('not_found', self.c, 'receipt', ruling, '')
-        self.reject('not_found', self.a, 'receipt', report, '')
-        self.reject('not_found', self.a, 'receipt', ruling, '')
-        for actor, address, view in [(self.c, report, 'reports'), (self.b, ruling, 'restrictions')]:
-            self.assertEqual(self.read(actor, 'receipt', **address), self.read(actor, view) | dict(view=view))

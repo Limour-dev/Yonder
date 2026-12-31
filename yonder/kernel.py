@@ -100,7 +100,7 @@ def _record(call, intent, access):
         access.check_replay(call)
         return _present(call, op, json.loads(prior['result']))
 
-    access.check_write(call)
+    access.check_activity(call)
     if op.check:
         op.check(call)
     event = uid(db)
