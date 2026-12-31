@@ -116,17 +116,24 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_relation_index_shares_the_lifetime_of_temporary_letters(self):
         from .test_mentions import address
+        from .test_counts import query, rows
+        from .test_questions import search
         info = await self.write(self.a, 'define-relation', title='读者', roles=[dict(name='谁', kind='U')])
         user = address('U', self.live(self.b, 'me'), 'member_id')
         form = address('K', info, 'relation_id') + f'（谁：{user}）'
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
-        msg = await self.write(self.a, 'send', member_id=self.peer, body=form)
+        msg = await self.write(self.a, 'send', member_id=self.peer, body=form + form)
         options = dict(relation_id=info['relation_id'], scope=dict(room_id=msg['room_id']))
         self.assertEqual(len(self.live(self.b, 'find', **options)['items']), 1)
+        counts = query(search('ask', scope=options['scope'], sql=(
+            'SELECT COUNT(DISTINCT 记录) AS 声明, COUNT(DISTINCT 出处) AS 位置 FROM bindings '
+            f"WHERE 关系={address('K', info, 'relation_id')}")))
+        self.assertEqual(rows(self.live(self.b, 'answers', **counts)), [('2', '1')])
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM claims').fetchone()[0], 0)
         await self.expire_mail()
         self.assertFalse(self.live(self.b, 'find', **options)['items'])
+        self.assertEqual(rows(self.live(self.b, 'answers', **counts)), [('0', '0')])
 
     async def test_self_delivery_is_one_unread_letter_not_a_room(self):
         from .test_memory import save

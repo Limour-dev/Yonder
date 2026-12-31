@@ -16,9 +16,13 @@ LIMIT = ('resource_unavailable', 'query exceeds this node’s evaluation budget'
 # Only a frame or a named logical view can introduce a relation. No SQLite dialect fallback.
 SQL = Lark(r'''
     ?start: query ";"?
-    query: "select"i "distinct"i? outputs "from"i source join* ["where"i conditions]
+    query: "select"i "distinct"i? outputs "from"i source join* ["where"i conditions] [grouping]
     outputs: item ("," item)*
     item: "*" | NAME "." "*" -> star | column ["as"i NAME]
+        | _COUNT "(" ("*" | "distinct"i column) ")" "as"i NAME -> count
+    grouping: _GROUP_BY column ("," column)*
+    _COUNT.1: /count(?=\s*\()/i
+    _GROUP_BY.1: /group\s+by\b/i
     source: (FRAME | NAME) ["as"i? NAME]
     join: "inner"i? "join"i source "on"i conditions
     conditions: predicate ("and"i predicate)*
@@ -58,13 +62,16 @@ class Atom:
 
 class Query:
     """Each FROM occurrence introduces fresh variables. Constants are canonical wire strings."""
-    def __init__(self, origin):
+    def __init__(self, origin, key=None):
+        self.key = key
         self.origin = origin
         self.atoms = []
         self.kinds = []
         self.located = set()
         self.tests = []
         self.head = {}
+        self.group_by = []
+        self.counts = {}  # Fresh output column -> distinct input column, or None for every match.
 
     def atom(self, predicate, roles, source, *, located=True):
         # Count expanded occurrences, including joins written directly in one SELECT.
@@ -78,6 +85,11 @@ class Query:
             if located and kind in ('D', 'M', 'F', 'Q', '*'):
                 self.located.add(index)
         self.atoms.append(Atom(predicate, columns, source))
+        return columns
+
+    def include(self, index, child):
+        columns = self.atom(index, child.schema(), child, located=False)
+        self.located.update(columns[name] for name, col in child.head.items() if col in child.located)
         return columns
 
     def schema(self):
@@ -99,8 +111,11 @@ class Query:
             isinstance(right, int) or not reference(right).locator)
         self.tests.append((left, right, parts))
 
-    def select(self, tree, resolve):
+    def select(self, tree, resolve, *, nested=False):
         outputs, first, *rest = tree.children
+        counting = any(item.data == 'count' for item in outputs.children)
+        if counting and nested:
+            raise Problem(*INVALID)
         tables = {}
 
         def introduce(source):
@@ -132,7 +147,10 @@ class Query:
                 return
             a, b = node.children
             if node.data == 'member':
-                sub = self.select(b, resolve)
+                # Flattening IN preserves existence, not the number of matches.
+                if counting:
+                    raise Problem(*INVALID)
+                sub = self.select(b, resolve, nested=True)
                 if len(sub) != 1:
                     raise Problem(*INVALID)
                 self.compare(term(a), next(iter(sub.values())))
@@ -141,13 +159,26 @@ class Query:
 
         introduce(first)
         for clause in rest:
+            if clause.data == 'grouping':
+                if not counting:
+                    raise Problem(*INVALID)
+                self.group_by = list(map(term, clause.children))
+                continue
             if clause.data == 'join':
                 source, clause = clause.children
                 introduce(source)
             where(clause)
         head = {}
         for item in outputs.children:
-            if item.data == 'star':
+            if item.data == 'count':
+                *argument, alias = item.children
+                index = len(self.kinds)
+                if index >= 65536:
+                    raise Problem(*LIMIT)
+                self.counts[index] = term(argument[0]) if argument else None
+                self.kinds.append('number')
+                pairs = [(str(alias), index)]
+            elif item.data == 'star':
                 alias = str(item.children[0])
                 if alias not in tables:
                     raise Problem(*INVALID)
@@ -161,17 +192,21 @@ class Query:
                 if name in head or not name.isidentifier():
                     raise Problem(*INVALID)
                 head[name] = index
+        if counting and set(head.values()) - self.counts.keys() - set(self.group_by):
+            raise Problem(*INVALID)
         return head
 
     def outline(self):
         return dict(sources=[a.predicate for a in self.atoms], widths=[len(a.columns) for a in self.atoms],
                     head=list(self.head.values()), kinds=list(self.schema().values()),
+                    **(dict(group_by=self.group_by, counts=list(self.counts.values())) if self.counts else {}),
                     equal=[[a, b] for a, b, part in self.tests if not part],
                     parts=[[a, b] for a, b, part in self.tests if part])
 
     def instantiate(self, earlier):
         """Inline already verified children, freshening every occurrence independently."""
-        if all(isinstance(a.predicate, str) for a in self.atoms):
+        # A count consumes whole answer sets, never inlined derivations.
+        if self.counts or all(isinstance(a.predicate, str) for a in self.atoms):
             return self
         result = Query(self.origin)
 
@@ -183,7 +218,7 @@ class Query:
 
         columns = {}
         for atom in self.atoms:
-            if isinstance(atom.predicate, str):
+            if isinstance(atom.predicate, str) or earlier[atom.predicate].counts:
                 output = copy(atom, self)
             else:
                 child = earlier[atom.predicate]

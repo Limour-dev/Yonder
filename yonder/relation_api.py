@@ -82,11 +82,14 @@ class Discover(q.Page, Scoped):
 
 
 class Expression(r.Projection):
-    """One CQ, dependencies first; the last is the question. Sources are opaque scoped
+    """One stage, dependencies first; the last is the question. Sources are opaque scoped
     predicates or zero-based earlier expression indices. Concatenate source columns in
     order, numbering from zero. Terms are column numbers or canonical literal strings.
     Equalities unify terms. Parts are ordered (located value, whole-or-exact pattern).
     Head and kinds give the ordered result columns and types.
+    At a count stage, group_by lists input columns. Append one number column per
+    counts entry: null counts matches, an index counts distinct values of that
+    input. The next stage can bind and project the result like any other source.
     """
     sources: list[str | int]
     widths: list[int]
@@ -94,6 +97,8 @@ class Expression(r.Projection):
     parts: list[list[int | str]]
     head: list[int]
     kinds: list[str]
+    group_by: NotRequired[list[int]]
+    counts: NotRequired[list[int | None]]
 
 
 class Planning(q.Empty):
@@ -102,7 +107,7 @@ class Planning(q.Empty):
         'Optional retractions in outline order. Inline reduced dependencies with fresh variables, keeping source order. '
         'For each expression use [] for identity or one zero-based surviving leaf index per leaf. '
         'Keep survivors (including leaf zero) fixed. Preserve predicates, outputs, equalities and parts. '
-        'Evidence enumeration always uses the original expression.'))]]
+        'Evidence enumeration always uses the original expression. Programs with counts cannot be reduced or merged.'))]]
 
 
 class Find(q.PairPage, Scoped, RelationId, Planning):
@@ -162,7 +167,9 @@ class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
     role: NotRequired[q.Text]
     questions: NotRequired[list[q.Text]]
-    evidence: NotRequired[q.Flag]
+    evidence: NotRequired[Annotated[q.Flag, Field(description=(
+        'Enumerate proofs instead of distinct answers. A count is one derived fact per result tuple, '
+        'citing its Q, not a representative original. Inspect the inputs separately for individual records.'))]]
 
 
 class Ask(Scoped):

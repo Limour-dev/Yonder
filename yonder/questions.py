@@ -323,15 +323,14 @@ class Snapshot:
             self.cache[key] = (action, data)
         return self.cache[key]
 
-    def build(self, action, data):
+    def build(self, action, data, key=None):
         self.program = []
         self.indices = {}
-        return self.compile(action, data)
+        return self.compile(action, data, key)
 
-    def compile(self, action, data):
-        graph = cq.Query(self.origin)
+    def compile(self, action, data, key):
         try:
-            graph.head = self.expand(graph, action, data)
+            graph = self.expand(cq.Query(self.origin, key), action, data)
         except RecursionError:
             raise Problem(*cq.LIMIT) from None
         self.program.append(graph)
@@ -345,6 +344,9 @@ class Snapshot:
 
     def fold(self, plans, *, execution):
         if len(plans) != len(self.program):
+            raise Problem(*INVALID)
+        # CQ retractions and address merges prove set equivalence, not multiplicity.
+        if (not execution or any(plans)) and any(q.counts for q in self.program):
             raise Problem(*INVALID)
         earlier = []
         for template, targets in zip(self.program, plans):
@@ -361,15 +363,12 @@ class Snapshot:
         if key not in self.indices:
             self.active.add(key)
             try:
-                self.compile(*self.resolve(key))
+                self.compile(*self.resolve(key), key)
                 self.indices[key] = len(self.program) - 1
             finally:
                 self.active.remove(key)
         index = self.indices[key]
-        child = self.program[index]
-        columns = graph.atom(index, child.schema(), None, located=False)
-        graph.located.update(columns[name] for name, col in child.head.items() if col in child.located)
-        return columns
+        return graph.include(index, self.program[index])
 
     def expand(self, graph, action, data):
         call = replace(self.call, action=action, data=data)
@@ -394,7 +393,14 @@ class Snapshot:
                 for i, (row, path) in enumerate(self.iterate(action, data)):
                     yield -i, list(row.values()), path
             fields = {name: kind for name, (kind, _) in SEARCHES[action][2].items()}
-            return graph.atom(encode([action, data]).decode(), fields, records)
+            graph.head = graph.atom(encode([action, data]).decode(), fields, records)
+            return graph
+
+        def literal(value):
+            if isinstance(value, str) and value.startswith('\0{Q:'):
+                return references.resolve(call.db, cq.reference(value)).wire().decode()
+            return value
+
         literals, groups = split(data)
         if action == 'find':
             info = statements.definition(call.db, data['relation_id'])
@@ -402,27 +408,29 @@ class Snapshot:
             head = base(data['relation_id'], wanted)
         else:
             head = graph.select(cq.parse(data['sql']), table)
+            graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
+            if graph.counts:
+                # Bindings constrain the resulting answers, never the input to a count.
+                graph.head = head
+                self.program.append(graph)
+                outer = cq.Query(self.origin, graph.key)
+                head = outer.include(len(self.program) - 1, graph)
+                graph = outer
         for pair in literals:
             name, value = pair['name'], pair['value']
             if name not in head:
                 raise Problem(*INVALID)
             if not value.startswith('\0'):
                 value = statements.scalar(value).literal
-            graph.compare(head[name], value, fill=True)
+            graph.compare(head[name], literal(value), fill=True)
         for address, pairs in groups.items():
             upstream = self.dependency(graph, address)
             for name, role in pairs:
                 if role not in upstream or name not in head:
                     raise Problem(*INVALID)
                 graph.compare(head[name], upstream[role], fill=True)
-
-        def literal(value):
-            if isinstance(value, str) and value.startswith('\0{Q:'):
-                return references.resolve(call.db, cq.reference(value)).wire().decode()
-            return value
-
-        graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
-        return head
+        graph.head = head
+        return graph
 
     def iterate(self, action, data):
         _, reader, fields = SEARCHES[action]
@@ -451,7 +459,7 @@ class Snapshot:
         key = canonical(self.call.db, key)
         registered = self.call.db.execute('SELECT 1 FROM questions WHERE question_id=?', (key,)).fetchone()
         action, args = self.resolve(key)
-        graph = self.build(action, args)
+        graph = self.build(action, args, key)
         roles = graph.schema()
         if selected and selected not in roles:
             raise Problem(*INVALID)

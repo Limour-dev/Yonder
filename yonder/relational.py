@@ -1,4 +1,4 @@
-"""Lower a resolved relation graph to a single reader-scoped SQLite join."""
+"""Reader-scoped joins, with set boundaries at the inputs and outputs of counts."""
 from dataclasses import dataclass
 import json
 import sqlite3
@@ -94,10 +94,10 @@ def frame(value):
 
 
 class Plan:
-    def __init__(self, db, query):
+    def __init__(self, db, query, materialized=None):
         self.db, self.query = db, query
         self.args = {}
-        self.materialized = {}
+        self.materialized = {} if materialized is None else materialized
 
     def param(self, value):
         name = f'p{len(self.args)}'
@@ -144,6 +144,11 @@ class Plan:
         return f'(SELECT {proof},{fields} FROM {tables} WHERE {where})'
 
     def table(self, atom):
+        if isinstance(atom.predicate, int):
+            child = atom.source
+            if child not in self.materialized:
+                Plan(self.db, child, self.materialized).derive()
+            return self.materialized[child]
         if (isinstance(atom.source, Source) and isinstance(atom.source.key, int)
                 and atom.source.key != relations.MENTIONED and atom.source.key not in statements.BUILTINS):
             return self.native(atom)
@@ -166,6 +171,9 @@ class Plan:
                         col, value = (a, b) if isinstance(a, int) else (b, a)
                         wanted[roles[col]] = mentions.parse(value, source=True)
             rows = atom.source.records(wanted)
+            if wanted:
+                # A sibling count may scan this same relation with different restrictions.
+                return self.leaf((atom.predicate, tuple(sorted(wanted.items()))), len(atom.columns), rows)
         else:
             rows = atom.source()
         return self.leaf(atom.predicate, len(atom.columns), rows)
@@ -181,8 +189,7 @@ class Plan:
                                 ((event, json.dumps(path), *map(wire, vals)) for event, vals, path in rows))
         return self.materialized[predicate]
 
-    def rows(self, head, limit, skip, *, evidence=False, ceiling=None):
-        facts = ceiling is not None
+    def inputs(self):
         sources, columns, proofs = [], {}, []
         for i, atom in enumerate(self.query.atoms):
             sources.append(f'{self.table(atom)} r{i}')
@@ -200,6 +207,32 @@ class Plan:
                 # A wire address without its leading NUL has 54 characters, including braces.
                 test = f"({test} OR (length({y})=54 AND substr({x},1,53)||'}}'={y}))"
             tests.append(test)
+        sql = ' FROM ' + ','.join(sources)
+        if tests:
+            sql += ' WHERE ' + ' AND '.join(tests)
+        return sql, columns, proofs
+
+    def derive(self):
+        # A referenced Q contributes one row per distinct answer, not one per
+        # possible proof. A direct K or catalog leaf retains every occurrence.
+        query = self.query
+        inputs, columns, _ = self.inputs()
+        for index, argument in query.counts.items():
+            what = '*' if argument is None else 'DISTINCT ' + columns[argument]
+            columns[index] = f'CAST(count({what}) AS TEXT)'
+        if query.group_by:
+            inputs += ' GROUP BY ' + ','.join(columns[i] for i in query.group_by)
+        fields = ','.join(f'{columns[col]} c{i}' for i, col in enumerate(query.head.values()))
+        # No single record proves a count (in particular, zero). Cite the method.
+        proof = self.param(json.dumps([mentions.frame(query.origin, 'Q', query.key)]))
+        name = f'temp.leaf{len(self.materialized)}'
+        sql = f'CREATE TEMP TABLE {name} AS SELECT DISTINCT 0 e,{proof} pos,{fields}{inputs}'
+        self.db.execute(sql, self.args)
+        self.materialized[query] = name
+
+    def rows(self, head, limit, skip, *, evidence=False, ceiling=None):
+        facts = ceiling is not None
+        inputs, columns, proofs = self.inputs()
         outputs = ','.join(columns[col] for col in head.values())
         # Pick one complete witness per tuple, never independent minima from
         # different proofs. Page *after* choosing, or older claims can reappear.
@@ -207,9 +240,7 @@ class Plan:
         sql = f'SELECT {outputs},' + ','.join(proofs)
         if not evidence:
             sql += f',row_number() OVER (PARTITION BY {outputs} ORDER BY {order}) AS witness'
-        sql += ' FROM ' + ','.join(sources)
-        if tests:
-            sql += ' WHERE ' + ' AND '.join(tests)
+        sql += inputs
         if evidence:
             sql += f' ORDER BY {order},{outputs}'
         else:

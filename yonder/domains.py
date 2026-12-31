@@ -225,7 +225,15 @@ OPERATIONS = {
     'find': read(questions, k.Find, k.Facts, 'Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly.'),
     'register-question': write(questions, k.Register, k.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
     'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
-    'answers': read(questions, k.AnswersQuery, k.Answers, 'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with K/Q frames via questions. SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. describe_only returns a typed outline without evaluation. Submit verified reductions for distinct answers; evidence enumerates all visible witnesses of the original.'),
+    'answers': read(questions, k.AnswersQuery, k.Answers, (
+        'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with K/Q frames via questions. '
+        'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '
+        'Example: SELECT 所引文献, COUNT(*) AS 次数, COUNT(DISTINCT 文献) AS 篇数 FROM citations GROUP BY 所引文献. '
+        'Count all matching combinations before paging (K and named tables retain occurrences; Q inputs are distinct answers) '
+        'or distinct values of one column. Name each count with AS. Group by all non-count columns selected. '
+        'Empty input yields zero without grouping, no groups otherwise. Bindings filter the results. '
+        'Keep IN and counts in separate Qs. describe_only returns a typed outline without evaluation. '
+        'Verified reductions apply only to programs without counts; evidence enumerates visible proofs.')),
     'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone, irrevocable member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
     'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
     'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
