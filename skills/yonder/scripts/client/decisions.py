@@ -13,6 +13,9 @@ ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
 def prepare(form, pairs):
     """A last-minute shared input belongs to the rest as well, unlike a confirmation."""
+    first = form.forms[0] if isinstance(form, Steps) else form
+    if first.wording and any(not p.startswith('确认=') for p in pairs):
+        raise InvalidRequest('invalid_form', '请先填写并核对写成的原文，再单独决定是否实施。')
     if isinstance(form, Steps) and form.first_end == 1:
         fields = [p for p in pairs if not p.startswith('确认=')]
         if any(not any(i == 0 for i, _ in form.slots(p.partition('=')[0])) for p in fields):
@@ -120,8 +123,12 @@ def _member_request(form):
     # The reader may have renamed a role since filling this form. Keep the original wording.
     operation = form.operation
     request = dict(action=operation, key=None)
+    if form.wording:
+        request[form.wording.field] = form.written()
     for name, value in form.fixed.items():
         kind, field = form.definition.roles[name]
+        if field == 'mention':
+            continue
         if field == 'sql':
             request[field] = value.strip()
             continue

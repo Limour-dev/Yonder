@@ -1,5 +1,6 @@
 """Commands fix content, not decisions. A reader can open or keep an original."""
 import json
+import re
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from types import MappingProxyType
@@ -11,6 +12,7 @@ from .answers import Answer, common
 from .cli_request import InvalidRequest
 from .enclosures import LOCAL
 from .common import SEND_FORMS, encode, hex_id, valid_receipt
+from .secret_files import require_memory
 
 
 class Advance(Enum):
@@ -48,7 +50,6 @@ COMMANDS = {
     'mark-revision': Command('标读修订', {'新文献': ('D', 'revision_id')}, '只标读这一篇修订。'),
     'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，含后来加入的成员。', '空间分享', results=dict(手稿='draft_id')),
     'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', results=dict(手稿='draft_id')),
-    'create-clause': Command('发布格式条款', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '模板': ('text', 'template')}, '向公会提供一种写法，不签署。', '公开', results=dict(条款='clause_id')),
     'publish-profile': Command('自述能力', {'公会': ('G', 'guild_id'), '能力': ('text', 'skills'), '正文': ('text', 'body')}, '替换自己的公开自述，不展示履历。', '公开', results=dict(版本='event_id')),
     'describe-object': Command('给物件写说明', {'物件': ('O', 'object_id'), '正文': ('text', 'body')}, '替换直接持有物的公开说明，署名随物保留。', '公开', results=dict(版本='event_id')),
     'ask': Command('留下问题', {'公会': ('G', 'place'), '查询': ('text', 'sql')}, '把 SELECT 和条件交给公会检查；保存问题，不执行查询。'),
@@ -66,7 +67,7 @@ COMMANDS = {
     'open-interior': Command('开辟内部空间', {'物品': ('O', 'object_id'), '名称': ('text', 'title')}, '从自己的钱包消耗 1 G，开辟空间并取得邀请凭物。', '开辟', results=dict(空间='space_id', 邀请凭物='authority_id', 物品='object_id')),
     'grant-entry': Command('赋予进入资格', {'空间': ('S', 'space_id'), '居民': ('U', 'member_id')}, '给对方本人进入资格，不替对方进入。', '赋予'),
     'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', results=dict(物品='object_id')),
-    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '立即划出资金保管，全体确认后付款。', '出资', results=dict(承诺='promise_id')),
+    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '全公会可见。立即从自己的钱包划出资金保管；期限内全体确认后付款，否则退回。', '出资', results=dict(承诺='promise_id')),
     'poll-vote': Command('群内表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，截止后群内可见。', '群内公开'),
     'space-vote': Command('空间表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，正常截止后仍在场的原选民可见。', '空间表决'),
     'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读所列信件。'),
@@ -121,8 +122,73 @@ def multiple(field):
     return field.endswith('_ids') or field == 'original'
 
 
-def validate(origin, operation, values, reuse):
+# Skip complete references before looking for braces. A frame's braces belong
+# to the address, even immediately beside an escaped brace or another role.
+_TOKEN = re.compile(text_refs.FRAME.pattern + r'|\{\{|\}\}|\{[^{}]*\}|[{}]')
+_BRACE = re.compile(text_refs.FRAME.pattern + r'|[{}]')
+INVALID_WORDING = ('invalid_wording', '请用 {名称}、{材料:D} 或本步已有的角色；原样写括号用 {{ 和 }}。不能填入确认。')
+_CITABLE = text_refs.CROSS_GUILD + 'M'
+
+
+@dataclass(frozen=True)
+class Wording:
+    field: str
+    parts: tuple[tuple[str, str], ...]  # literal prefix, then an optional role
+
+    @classmethod
+    def read(cls, text, roles):
+        """Replace the prose destination by its inputs in this step's signature."""
+        target = next((name for name, (_, key) in roles.items() if key in ('body', 'statement')), None)
+        if not target or not text.strip() or text_refs.expand(text_refs.local(text)) != text:
+            raise InvalidRequest(*INVALID_WORDING)
+        _, field = roles.pop(target)
+        parts = []
+        start = 0
+        for match in _TOKEN.finditer(text):
+            token = match[0]
+            if token.startswith('\0'):
+                continue
+            prefix = text[start:match.start()]
+            start = match.end()
+            if token in ('{{', '}}'):
+                parts.append((prefix + token[0], ''))
+                continue
+            name, colon, annotation = token[1:-1].partition(':')
+            if (not name.isidentifier() or name.startswith('取_')
+                    or name in ('确认', '复用', '写入', '原文', '正文', '声明')):
+                raise InvalidRequest(*INVALID_WORDING)
+            kind, _ = roles.setdefault(name, (annotation if colon else 'text', 'mention'))
+            if kind not in ('text', 'number', 'O', *_CITABLE) or colon and annotation != kind:
+                raise InvalidRequest(*INVALID_WORDING)
+            parts.append((prefix, name))
+        parts.append((text[start:], ''))
+        return cls(field, tuple(parts))
+
+    def render(self, values, *, draft):
+        if not draft and any(name and name not in values for _, name in self.parts):
+            return None
+        # A short received definition can repeat one long value thousands of times.
+        require_memory(4 * sum(len(prefix) + len(values.get(name, '')) for prefix, name in self.parts))
+        if draft:
+            # Even if the value itself says {书}, only an unfilled role gets single braces.
+            def literal(text):
+                return _BRACE.sub(lambda m: m[0] * 2 if len(m[0]) == 1 else m[0], text)
+
+            def slot(name):
+                return literal(values[name]) if name in values else '{' + name + '}'
+
+            return ''.join(literal(prefix) + (slot(name) if name else '') for prefix, name in self.parts)
+        return ''.join(prefix + (values[name] if name else '') for prefix, name in self.parts)
+
+
+def signature(operation, reuse, writing):
     cmd = COMMANDS.get(operation)
+    if not cmd or reuse and writing:
+        raise InvalidRequest(*INVALID)
+    if writing:
+        roles = cmd.roles.copy()
+        wording = Wording.read(writing, roles)
+        return replace(cmd, roles=roles, advance=None), wording
     if reuse:
         if operation not in REUSABLE:
             raise InvalidRequest(*INVALID)
@@ -130,9 +196,11 @@ def validate(origin, operation, values, reuse):
         cmd = replace(cmd, roles=roles | {'原文': (ORIGINAL_KINDS, 'original_id')}, advance=None,
                       effect=cmd.effect + '复用自己写的整份原文，不是引用。请先读完，核对新受众。',
                       consent='+'.join(filter(None, (cmd.consent, '复用原文'))))
-    if not isinstance(values, dict):
-        raise InvalidRequest(*INVALID)
-    if not cmd or not values.keys() <= cmd.roles.keys():
+    return cmd, None
+
+
+def validate(origin, cmd, values):
+    if not values.keys() <= cmd.roles.keys():
         raise InvalidRequest(*INVALID)
     for name, value in values.items():
         kind, field = cmd.roles[name]
@@ -162,9 +230,8 @@ def validate(origin, operation, values, reuse):
                     values[name] = address.citation.frame()
                 if address.kind not in kind:
                     raise InvalidRequest(*INVALID)
-                if address.origin != origin:
+                if address.origin != origin and not (kind == 'Z' and address.origin is None):
                     raise brief.WrongOrigin
-    return cmd
 
 
 @dataclass(frozen=True)
@@ -186,11 +253,16 @@ class CommandForm(Original):
     fixed: dict
     sources: dict = field(default_factory=dict)  # A column to choose from, never a value or a grant.
     reuse: bool = False
+    writing: str = ''
+    wording: Wording | None = field(init=False, compare=False)
     definition: Command = field(init=False, compare=False)
 
     def __post_init__(self):
         values = dict(self.fixed)
-        object.__setattr__(self, 'definition', validate(self.origin, self.operation, values, self.reuse))
+        cmd, wording = signature(self.operation, self.reuse, self.writing)
+        validate(self.origin, cmd, values)
+        object.__setattr__(self, 'definition', cmd)
+        object.__setattr__(self, 'wording', wording)
         object.__setattr__(self, 'fixed', MappingProxyType(values))
         object.__setattr__(self, 'sources', MappingProxyType(dict(self.sources)))
         for name, ref in self.sources.items():
@@ -205,6 +277,8 @@ class CommandForm(Original):
     @property
     def wire(self):
         values = self.fixed | {'取_' + k: v for k, v in self.sources.items()}
+        if self.writing:
+            values['写入'] = self.writing
         return values | {'复用': '原文'} if self.reuse else values
 
     @classmethod
@@ -212,20 +286,27 @@ class CommandForm(Original):
         fixed = dict(values)
         sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
         reuse = fixed.pop('复用', None) == '原文'
-        return cls(origin, operation, fixed, sources, reuse)
+        writing = fixed.pop('写入', '')
+        return cls(origin, operation, fixed, sources, reuse, writing)
 
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
-        if any(m[1][0] not in 'UDIVHKAZz' for v in self.fixed.values() for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDIVHKAZz' for v in (*self.fixed.values(), self.writing) for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set(question.frames(dict(self.sources)))
 
     def accepts(self, name, kind):
         """A column may contain a suitable address. Check the actual pick separately."""
         accepted, field = self.definition.roles.get(name, ('', ''))
-        if field in ('body', 'statement'):
-            accepted = text_refs.CROSS_GUILD + 'M'
+        if field in ('body', 'statement') or field == 'mention' and accepted == 'text':
+            accepted = _CITABLE
         return accepted.isupper() and (kind == '*' or kind in accepted or kind == 'Z' and accepted == 'O')
+
+    def written(self, *, draft=False):
+        """Local spelling of the exact prose sent through the ordinary write path."""
+        values = {k: str(int(v)) if self.definition.roles[k][0] == 'number' else v for k, v in self.fixed.items()}
+        text = self.wording.render(values, draft=draft)
+        return text_refs.local(text) if text is not None else None
 
     def local(self, name):
         kind, field = self.definition.roles[name]
@@ -595,6 +676,26 @@ def compose(left, right, role=None, source=None):
     return Steps(a.origin, a.forms + b.forms, links, combine(a.roles, b.roles), combine(a.results, b.results), joined)
 
 
+def write(form, text):
+    """Rewrite only the first step. Retain bindings by name and type, never by position."""
+    plan = parts(form)
+    part = plan.forms[0]
+    if part.reuse or not text and not part.writing:
+        raise InvalidRequest('invalid_wording', '请先留空正文或声明，不与复用原文合用。')
+    writing = text_refs.expand(text)
+    cmd, _ = signature(part.operation, False, writing)
+    old = part.definition.roles
+    if any(old[k] != cmd.roles[k] for k in old.keys() & cmd.roles.keys() - part.vacant):
+        raise InvalidRequest('invalid_wording', '角色类型改变了，请先留空或另起一个名字。')
+    removed = old.keys() - cmd.roles.keys()
+    other = replace(part, writing=writing,
+                    fixed={k: v for k, v in part.fixed.items() if k not in removed},
+                    sources={k: v for k, v in part.sources.items() if k not in removed})
+    # A connection to an earlier receipt cannot end at the first step.
+    roles = {s: v for s, v in plan.roles.items() if s[0] or s[1] not in removed}
+    return replace(plan, forms=(other, *plan.forms[1:]), roles=roles).compact()
+
+
 def reuse_text(form):
     plan = parts(form)
     part = plan.forms[0]
@@ -749,7 +850,7 @@ def fill(form, pairs):
     fields = []
     for pair in pairs:
         name, _, raw = pair.partition('=')
-        if form.operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
+        if name not in form.definition.roles and form.operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
             if raw[1:2] != {'告示': 'I', '引据': 'V', '公会': 'G', '空间': 'S'}[name]:
                 raise InvalidRequest(*INVALID)
             name = '对象'
@@ -825,6 +926,11 @@ def describe_step(form):
             role['choose_from'] = text_refs.local(form.sources[name])
         roles.append(role)
     result = dict(title=cmd.title, roles=roles, effect=form.effect(), consent=cmd.consent)
+    if form.wording:
+        result.update(writing=text_refs.local(form.writing), written=form.written(),
+                      destination='声明' if form.wording.field == 'statement' else '正文')
+        if result['written'] is None:
+            result['draft'] = form.written(draft=True)
     if cmd.results:
         result['results'] = [dict(name=k, kind=brief.TYPE[v]) for k, v in cmd.results.items()]
     return result

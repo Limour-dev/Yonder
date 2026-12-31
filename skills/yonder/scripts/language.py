@@ -47,7 +47,7 @@ FORMS = {
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'define-relation': Form('define relation'),
-    'group': Form('create group'), 'create-space': Form('create space'), 'create-clause': Form('create clause'),
+    'group': Form('create group'), 'create-space': Form('create space'),
     'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
@@ -166,6 +166,10 @@ def parse_expression(parser, ref, tail):
             if not spec.partition('=')[0].isidentifier() or '=' not in spec:
                 parser.error('请写 名称=角色 或 名称=结果。')
             expr.setdefault(arg[2:], []).append(spec)
+        elif kind == 'C' and arg == '--write' and 'write' not in expr:
+            if (text := next(args, None)) is None:
+                parser.error("请写 --write '含{角色}的正文'，或用 --write - 从标准输入读。")
+            expr['write'] = text
         elif kind == 'C' and arg == '--original' and 'reuse' not in expr:
             expr['reuse'] = True
         elif kind == 'C' and arg == '--step' and 'step' not in expr:
@@ -190,7 +194,9 @@ def parse_expression(parser, ref, tail):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
     if ('source' in expr or kind in 'KQ' and 'then' in expr) and not expr.get('into'):
         parser.error('请用 --then ⟬C2⟭ --into 角色 指定接入位置。')
-    editing = expr.keys() & {'then', 'step', 'role', 'result', 'reuse'}
+    editing = expr.keys() & {'then', 'step', 'role', 'result', 'reuse', 'write'}
+    if {'write', 'reuse'} <= editing:
+        parser.error('请在写正文和复用整篇原文之间选一种。')
     if editing and (mode == '!' or 'alongside' in expr):
         parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
     if kind in 'KQ' and 'then' in expr and (expr['pairs'] or 'place' in expr or 'page_size' in expr

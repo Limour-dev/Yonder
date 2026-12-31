@@ -97,6 +97,7 @@ class Guide(unittest.TestCase):
             'watch ⟬D1⟭': 'watch-article', 'watch ⟬C1⟭': None,
             'send ⟬U1⟭ --live': None, 'send ⟬G1⟭ -- --public': None, 'send ⟬M3⟭ ⟬U1⟭': None,
             '-- chat ⟬G1⟭': None, '-- dm ⟬U1⟭': None, 'unread ⟬R1⟭': None, 'read-chat ⟬R1⟭ ⟬M3⟭': None,
+            'create clause ⟬G1⟭ 新条款 {材料}': None, 'create-clause ⟬G1⟭ 新条款 {材料}': None,
             'read ⟬M3⟭ --ack': None, 'ack ⟬C1⟭ ⟬P2⟭': None, 'watch ⟬X2⟭': None,
         }.items():
             with self.subTest(command=command), redirect_stderr(StringIO()):

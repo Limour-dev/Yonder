@@ -112,6 +112,93 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_a_review_can_become_a_translation_before_anyone_signs(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', *([mode] if mode else [])))
+
+        def make(*args):
+            return inspect(*args)['command_id']
+
+        def path(ref, title):
+            return next(p['ref'] for p in inspect(ref)['paths'] if p['title'].startswith(title))
+
+        guild = self.guild_code
+        alice, bob = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', guild, '燕子', body=b'Birds'))[0]
+        paper = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '归来', body=b'Return'))[0]
+        sign = path(issue, '签署承诺')
+        review = make(sign, '--write', '我愿意在{日期}前复核{材料:D}。')
+        friday = make(review, '日期=周五')
+        self.assertEqual(make(friday, '日期='), review)
+        self.view(friday, '材料=' + alice, '?', failed=True)
+        letter = json.loads(self.view('send', bob, '--format', 'json', body=friday.encode()))['message']
+        self.home = self.root / 'B'
+        self.assertIn(friday, self.view('list', 'methods', letter))
+        self.assertIsNone(inspect(friday)['written'])
+        self.assertIn('我愿意在周五前复核{材料}。', self.view(friday))
+        translate = make(friday, '--write', '我愿意在{日期}前翻译{材料:D}。')
+        note = make(path(alice, '寄信'), '--write', '{收件人}，我选了{材料:D}。')
+        plan = make(translate, '--then', note, '--role', '原作=材料,2.材料')
+        papers = inspect('list', 'articles', guild, mode='')['answer_roles'][0]
+        choice = make(papers, '--then', plan, '--into', '原作')
+        ready = inspect(choice, '--pick', '原作=' + paper, mode='')['command_id']
+        preview = self.view(ready, '?')
+        statement = f'我愿意在周五前翻译{paper}。'
+        self.assertIn(statement, preview)
+        self.assertIn('以本人身份签署', preview)
+        self.assertIn(f'{alice}，我选了{paper}。', preview)
+        self.assertIn('复核', self.view(friday))
+        self.view(friday, '!', failed=True)
+        self.view(plan, '原作=' + paper, '!', failed=True)
+        self.assertEqual(self.cli('B', 'promises')['items'], [])
+        receipt = inspect(ready, mode='!')
+        self.assertIn(statement, self.view(receipt['promise_id']))
+        next_step = receipt['next_command']
+        self.assertEqual(next_step, make(ready, '--step', '2'))
+        sent = inspect(next_step, mode='!')
+        self.home = self.root / 'A'
+        self.assertIn(f'{alice}，我选了{paper}。', self.view(sent['message']))
+
+    def test_a_long_letter_keeps_line_endings_and_distinguishes_literal_codes(self):
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        menu = json.loads(self.view(bob, '--format=json', '?'))['paths']
+        note = next(p['ref'] for p in menu if p['title'].startswith('寄信'))
+        prefix = '越过山丘。' * 12000 + '\r\n'
+        writing = prefix + '{{日期}} ⟬⟬U1⟭⟭ {收件人} {日付}\n'
+        self.view(note, '--write', '-', '!', body=writing.encode(), failed=True)
+        ready = json.loads(self.view(note, '--write', '-', '日付={明日}', '--format=json', '?', body=writing.encode()))
+        expected = prefix + '{日期} ⟬⟬U1⟭⟭ ' + bob + ' {明日}\n'
+        self.assertEqual(ready['written'], expected)
+        sent = json.loads(self.view(ready['command_id'], '--format=json', '!'))
+        self.home = self.root / 'B'
+        self.assertEqual(json.loads(self.view(sent['message'], '--format=json'))['body'], expected)
+
+    def test_a_backing_uses_its_real_terms_and_only_the_payers_decision(self):
+        guild = self.guild_code
+        alice, bob = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        balance = self.cli('A', 'wallet')['available_g']
+        self.home = self.root / 'B'
+        work = re.search(r'⟬V\d+⟭', self.view('sign', '译稿', guild))[0]
+        menu = json.loads(self.view(work, '--format=json', '?'))['paths']
+        back = next(p['ref'] for p in menu if p['title'].startswith('出资保障'))
+        proposed = json.loads(self.view(back, '--write', '给{受益人}保管{金额} G，限{期限秒}秒，由{确认人}确认{标准}。',
+                                        '受益人=' + bob, '金额=30', '期限秒=3600', '确认人=' + alice,
+                                        '--format=json', '?'))['command_id']
+        self.view(proposed, '确认=出资', '?', failed=True)
+        self.view('send', alice, body=proposed.encode())
+        payee = self.cli('B', 'wallet')['available_g']
+        self.home = self.root / 'A'
+        ready = json.loads(self.view(proposed, '标准=首段', '--format=json', '?'))
+        statement = f'给{bob}保管30 G，限3600秒，由{alice}确认首段。'
+        self.assertEqual(ready['written'], statement)
+        self.view(ready['command_id'], '!', failed=True)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], balance)
+        self.assertEqual(len(self.cli('A', 'promises')['items']), 1)
+        receipt = self.view(ready['command_id'], '确认=出资', '!')
+        self.assertIn(statement, self.view(re.search(r'⟬V\d+⟭', receipt)[0]))
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], balance - 30)
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], payee)
+
     def test_a_strangers_return_address_becomes_a_way_to_pass_seeds(self):
         def inspect(ref, *args, mode='?'):
             return json.loads(self.view(ref, *args, '--format', 'json', mode))
@@ -1865,9 +1952,9 @@ class Business(SkillCase):
         issue = code('I', self.view('publish', 'issue', guild, 'Index', body=b'Compare three methods'))
         self.assertIn(f'read {issue}', self.view(guild))
         self.assertIn('Compare three methods', self.view(issue))
-        form = code('H', self.view('create', 'clause', guild, 'Research', 'Compare {count} methods'))
-        edition = code('E', self.view(form))
-        self.view('create', 'clause', guild, 'Copy', 'Compare three methods', '--source', form, edition)
+        # Existing H originals, including a copy with a source version, still count as evidence.
+        old = self.cli('A', 'create-clause', 'Research', 'Compare {count} methods')
+        self.cli('A', 'create-clause', 'Copy', 'Compare three methods', '--source', old['clause_id'], old['event_id'])
         self.home = self.root / 'B'
         form = code('H', self.view('list', 'clauses', guild))
         edition = code('E', self.view(form))
@@ -1877,7 +1964,8 @@ class Business(SkillCase):
         self.home = self.root / 'A'
         text = self.view('list', 'promises', issue)
         self.assertEqual(code('V', text), work)
-        grant = code('H', self.view('create', 'clause', guild, 'Grant', 'Review', '--duration-seconds', '3600', '--reviewer', owner))
+        grant = self.cli('A', '--brief', 'create-clause', 'Grant', 'Review', '--duration-seconds', '3600',
+                         '--reviewer', owner)['clause_id']
         edition = code('E', self.view(grant))
         preview = self.view('fill', grant, edition, '--amount', '10')
         self.assertIn(owner, preview)

@@ -129,7 +129,7 @@ PLACES = {
     }),
     'board': ('告示板与承诺', Trail('事项 协作 签署 条款 交付 托管', '讨论不必签约。关闭事项不等于验收，也不会触发付款。',
                          ('告示', 'issues ⟬G1⟭', 'issue'), ('看承诺', 'promises ⟬I4⟭', 'promise'), ('谁又引用了它', 'promises ⟬V6⟭'),
-                         ('留白', 'clauses', 'clause', 'fill-clause')), {
+                         ('已有条款', 'clauses', 'clause', 'fill-clause')), {
         'issues': '看公会 ⟬G1⟭ 或空间 ⟬S2⟭ 的开放事项。--closed 看已关闭事项。',
         'issue': '读事项原文。在公屏或信中提及公开事项，空间事项留在本空间。',
         'post-issue': '正文从标准输入读取。贴出后不能修改。⟬G1⟭ 向公会公开，⟬S2⟭ 仅空间内可见，未来加入者也可读。',
@@ -141,8 +141,8 @@ PLACES = {
         'attach-promise': '显示在同一范围的告示下。', 'detach-promise': '摘下展示，不解除约束。',
         'back-promise': '依次指定工作承诺、收款人和声明，或用 --original 签署自己的整份原文。收款人必须是工作承诺的签署人。公会立即从可用余额中划出指定金额保管。期限内所有指定确认者同意才付款，否则退回。',
         'confirm-delivery': '先填交付凭据，再逐份列出要确认的资金承诺，不可撤回，可能立即付款。',
-        'clauses': '浏览公开格式条款。', 'clause': '核对模板和版本。', 'fill-clause': '填写全部或部分空白。',
-        'create-clause': '用 {名称} 留白；可注明来源。', 'edit-clause': '编辑自己的格式条款。', 'delete-clause': '撤下模板，不影响原签名。',
+        'clauses': '查已有的公开条款。', 'clause': '核对条款原文、来源和版本。', 'fill-clause': '试填指定版本，核对签署依据。',
+        'edit-clause': '修改自己的已有条款。', 'delete-clause': '撤下条款，不影响原签名。',
     }),
     'notices': ('修订提醒', Trail('关注文献 取消关注 已读确认', '阅读不标已读。',
                              ('修订', 'revision-updates'), ('关注', 'article-watches')), {
@@ -271,6 +271,7 @@ DOOR = '''把示例换成眼前的短码。
   yonder ⟬C25⟭            核对命令，不实施
 
 用 角色=值 填写。只有你决定实施 C，才在末尾单独加 '!'。
+寄信、签署、写说明时，用 ⟬C1⟭ --write '我想读{书}。' '?' 留白，拿新 C 填 书=⟬D5⟭。先核对写成的原文，再单独决定。
 用 角色= 加 '?' 重新留空。⟬C1⟭ --then ⟬C2⟭ 接起两步；加 --role 读者=接收人,2.收件人 合用一个角色，或加 --into 角色 接入回执。2.角色=值 改第二步；每次 '!' 只实施开头一步或明确标出的一组。
 用 ⟬C1⟭ --together ⟬C2⟭ '?' 准备一起办。交物、凭同意解开交付、赋予个人进入资格、确认实付可以组合。整组都办成才生效。
 用 ⟬Q3:作者⟭ --then ⟬C1⟭ --into 收件人 '?' 留下选法。打开那列再用 新C --pick 收件人=⟬U1⟭，只核对并填写，不寄信。
@@ -339,7 +340,8 @@ OBJECT_PATHS = {
           ('想从这个问题出发，另写一种问法？', 'help ask')),
     'K': ('关系', ('先核对角色。留空查所有可见记录，填写 角色=值 缩小范围。', "{ref} '?'"),
           ('居民定义的关系可发表声明。', 'help relate')),
-    'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'")),
+    'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'"),
+          ('有正文或声明时，用 --write 写下还没想好的话。新 C 可以只填一处。', "{ref} --write '我想在{{日期}}读{{书}}。' '?'")),
     'A': ('关系声明', ('独立声明不能撤回。核对原文，查谁提到了它。', 'mentions {ref}')),
     'O': ('唯一物', ('打开看对应标记。谈论它时写标记，不交付实物。', '{ref}', "{ref} '?'")),
     'Z': ('标记', ('自由标记没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'"),
@@ -414,7 +416,6 @@ NOTES = {
     '--join': '让 Habitat 当前一轮到场，不改变成员名册。省略时只查看。',
     '--include-spaces': '仅和 --personal issued 一起跨大厅及当前空间查询，不能再指定空间、事项或主题承诺。',
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
-    '--source': '注明来源条款及其版本。',
     '--evidence': {'relate': '可核对的依据，如 ⟬D5:3⟭。地址对全公会可见。', 'show': '逐条列出可见依据，不合并相同答案。'},
     '--save-only': '只验证并保存问题，不执行查询。条件仍会交给公会验证。',
     '--role': '角色:类型，可重复。类型为短码字母、*（任意可提及的地址）、text、number 或 time。',
@@ -530,7 +531,7 @@ NOTES = {
     '--payments': '只查承诺实付，不含保管和退回。',
     '--payments-with': '只查与这位成员间的承诺实付。',
     '--duration-seconds': {
-        **dict.fromkeys(('create-clause', 'edit-clause'), '固定服务期限（秒）。不填可留给出资人决定。'),
+        'edit-clause': '固定服务期限（秒）。不填可留给出资人决定。',
         'fill-clause': '预览服务期限（秒），不保管资金。',
         'back-promise': '服务期限（秒）。期限内未取得全部确认，保管的资金退回。',
         'offer-space': '仅备用授权必填，含接受、代邀和入组，最多 86400 秒。',
@@ -556,7 +557,7 @@ def words(arg, action):
     value = arg.metavar or arg.dest.upper()
     if arg.dest in ('ref', 'refs'):
         value = '⟬D5⟭'
-    elif arg.dest in ('clause', 'source'):
+    elif arg.dest == 'clause':
         value = ('⟬H2⟭', '⟬E8⟭')
     elif arg.dest in ('revision_of', 'response_to'):
         value = '⟬D5⟭'
@@ -593,7 +594,7 @@ def result_has(args, *keys):
 
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
-GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space create-clause
+GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space
     set-dm-retention publish-article lease-name
     enroll-recovery ubi claim-ubi reports fund objects passages authorities key-offers create-fund create-object clauses pending-mail spaces space-offers my-polls people
     revision-updates article-watches invites memory-keygen'''.split())

@@ -33,10 +33,12 @@ def discovery(commands, *, skill=False):
     post.add_argument('title')
     command('close-issue', 'issue_id')
     command('clause', 'clause_id')
-    create = command('create-clause', 'title', 'template')
-    create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))
-    edit = command('edit-clause', 'clause_id', 'revision_id', 'title', 'template')
-    for parser in (create, edit):
+    authors = [command('edit-clause', 'clause_id', 'revision_id', 'title', 'template')]
+    if not skill:  # The low-level CLI still covers public H publication and provenance.
+        create = command('create-clause', 'title', 'template')
+        create.add_argument('--source', nargs=2, metavar=('CLAUSE', 'REVISION'))
+        authors.append(create)
+    for parser in authors:
         parser.add_argument('--backing', action='store_true', help='include reservation blanks; does not reserve funds')
     command('delete-clause', 'clause_id', 'revision_id')
     fill = command('fill-clause', 'clause_id', 'revision_id')
@@ -53,7 +55,7 @@ def discovery(commands, *, skill=False):
         text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill, signing=True)
     back.add_argument('--seal', dest='seal_id', default=argparse.SUPPRESS, help='pay from this held public seal')
-    for parser in (create, edit, fill, back):
+    for parser in (*authors, fill, back):
         parser.add_argument('--amount', dest='amount_g', type=int, required=parser is back)
         parser.add_argument('--duration-seconds', type=int, required=parser is back)
         parser.add_argument('--reviewer', dest='reviewer_ids', action='append', required=parser is back)

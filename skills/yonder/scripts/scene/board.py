@@ -122,7 +122,7 @@ def page(action, r):
 
 RECEIPTS = {
     'post-issue': '告示已贴出', 'close-issue': '告示已关闭，不代表验收',
-    'create-clause': '条款已发布', 'edit-clause': '条款已修改',
+    'edit-clause': '条款已修改',
     'delete-clause': '条款已删除', 'make-promise': '承诺已签署', 'withdraw-promise': '承诺已撤回',
     'attach-promise': '承诺已展示在告示上', 'detach-promise': '已撤下展示，原承诺不变',
     'back-promise': '资金已交公会保管', 'confirm-delivery': '已记录你的确认',

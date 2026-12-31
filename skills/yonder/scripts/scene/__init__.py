@@ -1,5 +1,6 @@
 """Text views of one authorized Skill summary. No additional requests or local clock."""
 
+import json
 from itertools import groupby
 
 from ..client.cli_output import question_view
@@ -492,6 +493,15 @@ def form_text(result):
                 name += f'（{target}）'
             many = '（可用逗号分隔）' if role.get('many') else ''
             rows.append(f"  {name}:{role['kind']}{many}　{value}")
+        if 'writing' in step:
+            def quoted(text):
+                return inline(json.dumps(text, ensure_ascii=False))
+
+            rows.append('写法　' + quoted(step['writing']))
+            if step['written'] is None:
+                rows.append('试读（还没写完）　' + quoted(step['draft']))
+            else:
+                rows.append('写成的' + step['destination'] + '　' + quoted(step['written']))
         rows.append('尚未实施。' + step['effect'])
         for output in step.get('results', ()):
             label = output.get('output', output['name'])

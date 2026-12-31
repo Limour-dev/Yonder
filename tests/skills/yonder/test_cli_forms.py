@@ -21,6 +21,73 @@ class CommandForms(unittest.TestCase):
         self.reader.notes.store = Mock()
         self.peer = Address(1, 2, 'U', 4)
 
+    def test_only_the_writer_marks_holes_and_values_are_never_parsed_again(self):
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
+        peer = cli_forms.intern(self.peer)
+        plain = cli_forms.fill(dm, ['正文={收件人}'])
+        self.assertEqual(decisions.now(plain, [])['body'], '{收件人}')
+        poem = cli_forms.write(plain, '🌙{{月}} {收件人} {λόγος}\n{λόγος} ⟬⟬U1⟭⟭ ' + peer)
+        words = '  A=B, {收件人} ! $(exit) \\n\r\n'
+        draft = cli_forms.fill(cli_forms.write(dm, '{甲} / {乙}'), ['甲={乙}' + peer])
+        self.assertEqual(cli_forms.preview(draft)['draft'], '{{乙}}' + peer + ' / {乙}')
+        ready = cli_forms.fill(poem, ['λόγος=' + words])
+        self.assertEqual(cli_forms.preview(ready)['written'], f'🌙{{月}} {peer} {words}\n{words} ⟬⟬U1⟭⟭ {peer}')
+        self.assertEqual(decisions.prepare(ready, [])[1]['body'], ready.written())
+        self.assertEqual(cli_forms.write(ready, ''), dm)
+        self.assertEqual(cli_forms.write(ready, '改成{别的}').fixed, dm.fixed)
+        self.assertEqual(cli_forms.revise(ready, [], ['λόγος']), poem)
+        with self.assertRaises(InvalidRequest):
+            cli_forms.write(ready, '{λόγος:D}')
+        self.assertEqual(cli_forms.write(poem, '{λόγος:D}').definition.roles['λόγος'][0], 'D')
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(ready, {}, draft=False)
+        for bad in ('{确认}', '{复用}', '{取_甲}', '{正文}', '{x}{x:U}', '{收件人:text}', '{x!r}', '{}', '{a.b}', '}', '{'):
+            with self.subTest(bad=bad), self.assertRaises(InvalidRequest):
+                cli_forms.write(dm, bad)
+        with self.assertRaises(InvalidRequest):
+            cli_forms.fill(poem, ['λόγος=  '])
+        with self.assertRaises(InvalidRequest):
+            cli_forms.write(cli_forms.reuse_text(dm), '{谁}')
+        with self.assertRaises(InvalidRequest):
+            cli_forms.write(dm, cli_forms.intern(Address(1, 2, 'M', 10)) + ' {谁}').enclosed_questions()
+
+    def test_another_notebook_can_rewrite_without_retargeting_a_citation(self):
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {})
+        book = Address(1, 2, 'D', 7)
+        here = cli_forms.intern(book)
+        note = cli_forms.write(dm, f'{here} · {{摘录}} · ⟬⟬D1⟭⟭')
+        note = cli_forms.fill(note, ['摘录=' + here[:-1] + ':2⟭'])
+        self.reader.send.return_value = 200, dict(definition=note.text())
+        with TemporaryDirectory() as other, address_scope(Path(other)):
+            cli_forms.intern(Address(1, 2, 'D', 8))
+            there = cli_forms.intern(book)
+            self.assertNotEqual(there, here)
+            received = self.reader.command(note.address)
+            view = cli_forms.preview(received)
+            self.assertEqual(view['written'], there + ' · ' + there[:-1] + ':2⟭ · ⟬⟬D1⟭⟭')
+            self.assertEqual(cli_forms.write(received, view['writing']).address, note.address)
+
+    def test_receipt_and_whole_roles_are_inputs_not_extra_request_fields(self):
+        publish = cli_forms.CommandForm(self.reader.origin, 'publish-article', {})
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {})
+        note = cli_forms.name_roles(cli_forms.write(dm, '{谁:U}，请读{书}。'), ['读者=谁,收件人'], [])
+        pair = cli_forms.compose(note, note, '')
+        self.assertEqual(set(pair.roles.values()), {'读者', '读者_2'})
+        person = cli_forms.intern(self.peer)
+        first = cli_forms.revise(pair, ['读者=' + person], None)
+        self.assertEqual(first.forms[1], note.forms[0])
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(publish, note, '读者')
+        plan = cli_forms.compose(publish, first.section(0, 1), '书')
+        self.reader.send.return_value = 200, dict(definition=plan.text())
+        received = self.reader.command(plan.address)
+        self.assertEqual(received.section(1, 2), first.section(0, 1))
+        tail = received.rest(dict(node_id='0000000000000001', guild_id='0000000000000002',
+                                  event_id='0000000000000005', article_id='0000000000000006'))
+        book = cli_forms.intern(Address(1, 2, 'D', 6))
+        self.assertEqual(decisions.prepare(tail, [])[1], dict(action='dm', key=None, member_id=person,
+                                                              body=f'{person}，请读{book}。'))
+
     def test_a_question_keeps_its_subject_when_a_reader_reuses_a_name(self):
         k = Address(1, 2, 'K', 1)
         code = cli_forms.intern(k)

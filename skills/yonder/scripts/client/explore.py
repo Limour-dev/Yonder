@@ -50,6 +50,8 @@ def command(form):
         return result
     result['help'] = "用 角色=值 填写，角色= 加 '?' 可重新留空。核对后，决定实施才在末尾加 '!'。"
     result['help'] += ' 用 --then 另一份C 接着做，--role 名称=角色 留下整体角色。'
+    if form.wording or {'正文', '声明'} & form.vacant:
+        result['help'] += " 用 --write '关于{材料}，我想……' 写或改，留白也用 角色=值 填。"
     if result.get('results'):
         result['help'] += ' 加 --into 角色 接入回执。'
     if form.operation in JOINT:
@@ -219,7 +221,7 @@ def nearby(reader, address, suffix, *, scope=None):
         path('我收藏的问法', f'yonder list pins {focus.whole}')
         for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
             path(relation.title, intern(relation.address(reader.origin)))
-        for title, action in [('名册', 'people'), ('书架', 'search'), ('格式条款', 'clauses'),
+        for title, action in [('名册', 'people'), ('书架', 'search'), ('已有条款', 'clauses'),
                               ('关系目录', 'relations'), ('空间邀请', 'space-offers'), ('未读修订', 'revision-updates')]:
             offer(title, action)
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)

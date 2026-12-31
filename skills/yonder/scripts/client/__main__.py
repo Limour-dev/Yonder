@@ -219,7 +219,7 @@ def prepare_expression(expr, data, visits):
     if address.kind == 'C':
         form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
-            if expr.keys() & {'then', 'step', 'blanks', 'pick', 'role', 'result', 'reuse'}:
+            if expr.keys() & {'then', 'step', 'blanks', 'pick', 'role', 'result', 'reuse', 'write'}:
                 raise cli_request.InvalidRequest(*cli_forms.INVALID)
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
@@ -230,6 +230,11 @@ def prepare_expression(expr, data, visits):
                 form = form.section(*step)
             if expr.get('reuse'):
                 form = cli_forms.reuse_text(form)
+            if 'write' in expr:
+                text = expr['write']
+                if text == '-':
+                    text = cli_request.body('send', read_input(sys.stdin.buffer))
+                form = cli_forms.write(form, text)
             if expr.get('pick'):
                 form = cli_forms.pick(visit.reader(), form, expr['pairs'])
             elif expr['pairs'] or expr.get('blanks'):
