@@ -3,6 +3,7 @@ import {$, text} from './ui.js';
 import {api, full, member, proseInput, run, socialButton, write} from './runtime.js';
 import {passagePicker, pickMember, related, relatedPage} from './related.js';
 import {sheet, closeSheets} from './sheet.js';
+import {offerOriginal} from './reuse.js';
 import {nearby} from './presence.js';
 import {view} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
@@ -98,6 +99,7 @@ async function openDraft({draft_id, paragraph}, origin) {
     if (draft.can_continue) actions.append(socialButton('从这一版续写', () => edit({parent: draft})));
     actions.append(socialButton('选另一版对照', () => shelf(draft_id)));
     if (draft.author_id === member) actions.append(socialButton('管理阅读与续写', () => permissions(draft_id)));
+    offerOriginal(actions, 'draft', draft);
   }
   actions.append(socialButton('注明出处写文献', () => {
     closeSheets();

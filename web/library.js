@@ -10,6 +10,7 @@ import {draftLink, articleSources} from './drafts.js';
 import {ask} from './questions.js';
 import {nearby} from './presence.js';
 import {watch} from './revisions.js';
+import {offerOriginal, publication} from './reuse.js';
 
 const reader = $('reader'), form = $('articleForm');
 const relationLabels = {revision: '修订'};
@@ -214,6 +215,7 @@ async function readArticle(article_id) {
   follow.classList.add('backlinks');
   actions.append(mentions('D', article_id), follow, await watch(article_id));
   if (item.author === member) actions.append(guestButton(item));
+  offerOriginal(actions, 'article', item);
   card.append(actions, passages(item), later);
   for (const link of item.relations) card.append(declaration(link));
   for (const note of item.historical_notes) card.append(historicalNote(note));
@@ -302,7 +304,7 @@ form.onsubmit = event => {
   event.preventDefault();
   if (form.hidden || !$('shareArticle').checked) return;
   run(() => {
-    const data = {title: $('articleTitle').value || undefined, body: proseInput($('articleBody').value), share_with_guild: true};
+    const data = {...publication($('articleTitle').value), body: proseInput($('articleBody').value)};
     if (articleSources.size) data.draft_sources = [...articleSources.values()];
     return write('publish-article', data, async receipt => {
       form.reset();

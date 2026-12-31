@@ -8,6 +8,7 @@ import {nearby} from './presence.js';
 import {sheet} from './sheet.js';
 import {watch} from './revisions.js';
 import {articleBody} from './reader.js';
+import {offerOriginal} from './reuse.js';
 
 // List items and table data rows share a 1-based ordinal; fenced examples are not items.
 function selectMessage(body, locator) {
@@ -107,11 +108,12 @@ export function passages(article) {
 
 function timelines(dialog, object_id) {
   const scope = {object_id};
-  dialog.append(related('故事 · 当前说明和自己的旧稿', 'story', scope, item => {
+  dialog.append(related('故事 · 当前说明、公开旧稿和自己的旧稿', 'story', scope, item => {
     const entry = text('section', '', 'panel entry');
-    const status = item.current ? '当前说明' : item.published ? '我的旧稿' : '我撤下了说明';
+    const status = item.current ? '当前说明' : item.published ? (item.keep_public ? '公开旧稿' : '我的旧稿') : '我撤下了说明';
     entry.append(text('small', `${new Date(item.written_at).toLocaleString()} · ${status} · ${item.author_id}`));
     if (item.published) entry.append(text('pre', item.body));
+    if (item.published) offerOriginal(entry, 'description', item);
     if (item.skills) entry.append(text('small', `当时的标签：${item.skills.join('、')}`));
     return entry;
   }, '没有可见的说明。'));
@@ -173,6 +175,8 @@ export async function inspect(kind, id, badge, part) {
   dialog.append(details, line);
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :
     text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+  const edition = {M: 'message', D: 'article', V: 'signature', I: 'issue', U: 'profile'}[kind];
+  if (!part && edition) offerOriginal(dialog, edition, item);
   take(dialog, kind, id, part, item);
   if (kind === 'U' && item.object_id) timelines(dialog, item.object_id);
   if (kind === 'D') {

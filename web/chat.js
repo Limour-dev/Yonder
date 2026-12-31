@@ -1,5 +1,5 @@
 import {$, avatar, editable, prose, text} from './ui.js';
-import {active, api, full, hold, member, notice, pending, preview, proseInput, remember, run, socialButton, write} from './runtime.js';
+import {active, api, full, hold, mailEpoch, member, notice, pending, preview, proseInput, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
@@ -8,6 +8,7 @@ import {workLink} from './library.js';
 import {related, relatedPage} from './related.js';
 
 import {doorway, mentions} from './explore.js';
+import {offerOriginal} from './reuse.js';
 import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
 import {nearby} from './presence.js';
@@ -120,10 +121,12 @@ function chatLine(item, origin, room) {
     line.append(insert);
   }
   if (message_id) meta.append(doorway('探索', 'M', message_id));
+  if (room) offerOriginal(meta, 'message', item);
   return line;
 }
 
-function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at, object_id, mark}, origin) {
+function profileCard(item, origin) {
+  const {member_id, name, bio, bio_preview, skills, bio_updated_at, object_id, mark} = item;
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (mark) card.append(text('small', `唯一物 ${object_id} · 标记 ⟬${mark}⟭`));
@@ -139,6 +142,7 @@ function profileCard({member_id, name, bio, bio_preview, skills, bio_updated_at,
       card.append(open);
     }
     card.append(text('pre', bio_preview ?? bio, 'biography'));
+    if (!bio_preview) offerOriginal(card, 'profile', item);
   } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
     const dm = text('button', origin ? `私聊${origin.role}` : '私聊');
@@ -407,7 +411,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
       if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。公印的支配权也会随物交出。`)) return;
     }
     run(async () => {
-      if (!data.public) data.mail_epoch = (await api('mail-window', {})).mail_epoch;
+      if (!data.public) data.mail_epoch = await mailEpoch();
       data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';

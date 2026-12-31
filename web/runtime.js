@@ -15,7 +15,7 @@ export function bindErrors(onUnauthorized, onMissingSource) {
 
 export async function openSession(value, password) {
   const identity = await loadMember(value, password);
-  session?.close();
+  if (session) clearIdentity();
   session = memberSession(identity);
   return session.origin;
 }
@@ -24,6 +24,11 @@ export function sessionOrigin() {
   return session.origin;
 }
 
+// Readers may outlive a login. Bind their actions to this session, not just a reusable member ID.
+export function readingHere() {
+  const login = session, author = member, origin = localOrigin;
+  return () => Boolean(origin && login === session && author === member && origin === localOrigin);
+}
 export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
 const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
@@ -47,10 +52,18 @@ export function proseInput(value) {
 }
 
 export function closeSession() {
+  active?.controller.abort();
+  clearIdentity();
+}
+
+function clearIdentity() {
+  pages.clear();
+  member = null;
   localOrigin = null;
   bindObjects(null);
   document.querySelectorAll('dialog.objectReader').forEach(box => box.close());
   session?.close();
+  session = null;
 }
 
 export async function loadLobby(inspect) {
@@ -162,6 +175,12 @@ function api(action, data = {}) {
   return request(action, data);
 }
 
+// Capture once per private delivery, never inside a receipt retry.
+export async function mailEpoch() {
+  const {member_id, mail_epoch} = await api('mail-window');
+  if (member_id !== member || !mail_epoch) throw Error('请重新核对寄信身份。');
+  return mail_epoch;
+}
 export async function full(action, data) {
   const op = active;
   const read = (name, query) => {
@@ -174,6 +193,7 @@ export async function full(action, data) {
 async function request(action, data, key, upload) {
   const op = active;
   const signal = AbortSignal.any([op.controller.signal, AbortSignal.timeout(15000)]);
+  const login = session;
   const {response, result} = await session.request(action, data, key, signal, upload).catch(error => {
     if (action === 'say') throw Error('无法确认这句话是否递达，请勿重发。');
     throw error;
@@ -182,10 +202,12 @@ async function request(action, data, key, upload) {
     throw Error('无法确认这句话是否递达，请勿重发。');
   // Even a response already buffered when navigation cancelled cannot mutate the next view or pending write.
   signal.throwIfAborted();
+  if (login !== session || (response.ok && localOrigin && result?.node_id &&
+      `${result.node_id}:${result.guild_id}` !== localOrigin)) throw Error('身份或公会已变化，请重新登录。');
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
-    if (key && (result.error === 'receipt_lost' || (!pending?.uncertain && response.status >= 400 && response.status < 500))) pending = null;
+    if (key && (result.error === 'receipt_lost' || (!pending?.uncertain && result.outcome === 'rejected'))) pending = null;
     if (response.status === 401) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();
@@ -194,14 +216,16 @@ async function request(action, data, key, upload) {
       sourceMissing: invalidateSource,
     });
   }
-  if (key && response.status !== 200) throw Error('未收到有效收据');
+  if (key && (response.status !== 200 || result?.error || result?.outcome === 'unknown')) throw Error('未收到有效收据');
   return result;
 }
 
 function write(action, data, done, key = crypto.randomUUID()) {
   lock();
   pages.clear();
+  const login = session;
   pending = async () => {
+    if (session !== login) throw Error('身份已变化，不能代为重试。');
     let receipt;
     try {
       receipt = await deliver(request, action, data, key);
