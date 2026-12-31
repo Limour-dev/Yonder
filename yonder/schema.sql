@@ -379,15 +379,10 @@ CREATE TABLE polls (
     space_id INTEGER REFERENCES spaces(space_id),
     space_version INTEGER,
     seq INTEGER NOT NULL,
-    proposer_id INTEGER NOT NULL REFERENCES identities(id),
     title TEXT NOT NULL,
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    rule INTEGER NOT NULL CHECK (rule IN (0,1)), -- survey, majority
-    quorum INTEGER CHECK (quorum > 0),
-    opened_at INTEGER NOT NULL,
-    closes_at INTEGER NOT NULL CHECK (closes_at > opened_at),
+    closes_at INTEGER NOT NULL,
     previous_poll_id INTEGER REFERENCES polls(poll_id),
-    CHECK ((rule=1) = (quorum IS NOT NULL)),
     CHECK ((room_id IS NULL) != (space_id IS NULL)),
     CHECK ((space_version IS NULL) = (space_id IS NULL)),
     UNIQUE (space_id,seq),
@@ -409,7 +404,6 @@ CREATE TABLE poll_votes (
     poll_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    choice INTEGER NOT NULL CHECK (choice BETWEEN 0 AND 2), -- yes, no, abstain
     body_bytes INTEGER CHECK (body_bytes>0),
     PRIMARY KEY (poll_id,member_id),
     FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)

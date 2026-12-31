@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import NamedTuple
 
-from .store import Problem
+from .store import READABLE_RESPONSE, Problem
 
 
 INVALID = ('invalid_relation', 'use each named role once with a matching reference; only resident definitions accept claims')
@@ -63,6 +63,9 @@ FOUNDING = {
     REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),
 }
 
+RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
+                 WHERE p.reader=:actor AND p.room_id IS :room AND p.space_id IS :space
+                 AND {READABLE_RESPONSE.format(now=':now')}'''
 # The upper end of the K namespace names derived views, not event IDs.
 # These definitions live in the reader so existing guilds need no backfill.
 BUILTINS = {
@@ -86,6 +89,10 @@ BUILTINS = {
                                 '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                                    JOIN promises w ON p.subject_promise_id=w.promise_id
                                    WHERE EXISTS (SELECT 1 FROM reviewers r WHERE r.promise_id=p.promise_id)'''),
+    0x7fffffffffffff09: Builtin('回应', {'问题': 'E', '回应人': 'U', '回应': 'E'}, ('poll-vote',),
+                                'SELECT b.event_id,p.poll_id,b.member_id,b.event_id' + RESPONSES),
+    0x7fffffffffffff0a: Builtin('选择', {'回应': 'E', '选项': 'text'}, ('poll-vote',),
+                                'SELECT b.event_id,b.event_id,b.choice' + RESPONSES + ' AND b.choice IS NOT NULL'),
 }
 
 

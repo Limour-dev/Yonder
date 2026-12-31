@@ -83,7 +83,7 @@ class Contract(unittest.TestCase):
             plan = request_model(action)
             survey = dict(scope, title='Question', body='text', duration_seconds=1, rule='survey')
             majority = dict(survey, rule='majority', quorum=1)
-            for data in (survey, majority):
+            for data in (dict(scope, title='Question', body='text', duration_seconds=1), survey, majority):
                 self.assertEqual(plan.validate_python(data), data)
             for data in (dict(survey, quorum=1), dict(survey, rule='majority'), dict(majority, quorum=True)):
                 with self.subTest(action=action, data=data), self.assertRaises(ValidationError):
@@ -295,16 +295,21 @@ class Contract(unittest.TestCase):
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
-        for action, discriminator, variant, field in [('offer-space', 'kind', 'backup', 'invitee_id'),
-                                                      ('open-poll', 'rule', 'majority', 'quorum'),
-                                                      ('open-space-poll', 'rule', 'majority', 'quorum')]:
+        selector = api['paths']['/v1/offer-space']['post']['requestBody']['content']['application/json']['schema']['discriminator']
+        self.assertEqual(selector['propertyName'], 'kind')
+        for key, ref in selector['mapping'].items():
+            schema = models[ref.split('/')[-1]]
+            self.assertEqual('invitee_id' in schema['required'], key == 'backup')
+            self.assertEqual('invitee_id' in schema['properties'], key == 'backup')
+            self.assertFalse(schema['additionalProperties'])
+        for action in ('open-poll', 'open-space-poll'):
             op = api['paths']['/v1/' + action]['post']
-            selector = op['requestBody']['content']['application/json']['schema']['discriminator']
-            self.assertEqual(selector['propertyName'], discriminator)
-            for key, ref in selector['mapping'].items():
-                schema = models[ref.split('/')[-1]]
-                self.assertEqual(field in schema['required'], key == variant)
-                self.assertEqual(field in schema['properties'], key == variant)
+            for ref in op['requestBody']['content']['application/json']['schema']['anyOf']:
+                schema = models[ref['$ref'].split('/')[-1]]
+                majority = schema['properties']['rule']['const'] == 'majority'
+                self.assertEqual('rule' in schema['required'], majority)
+                self.assertEqual('quorum' in schema['required'], majority)
+                self.assertEqual('quorum' in schema['properties'], majority)
                 self.assertFalse(schema['additionalProperties'])
         for action, required in [('space', {'joined_version', 'backup', 'member_ids'}),
                                  ('poll', {'visibility', 'voter_ids', 'votes', 'outcome', 'counts'}),

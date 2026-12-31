@@ -864,7 +864,7 @@ class DraftReceipt(Receipt, Draft, Grant):
 class PollPlan(Projection, total=False):
     poll_id: ID
     closes_at: Time
-    rule: Literal[*codes.RULE]
+    rule: Literal[*codes.RULE] | None
     eligible_count: int
     quorum: int | None
     previous_poll_id: ID | None
@@ -879,6 +879,7 @@ class Poll(PollPlan, total=False):
     closed: bool
     vote_count: int
     my_choice: Literal[*codes.CHOICE] | None
+    my_response_id: ID | None
     room_title: str
     space_title: str
     space_version: int
@@ -889,8 +890,9 @@ class Poll(PollPlan, total=False):
 class Vote(Empty):
     vote_id: ID
     member_id: ID
-    choice: Literal[*codes.CHOICE]
-    reason: Text | None
+    created_at: Time
+    choice: Literal[*codes.CHOICE] | None
+    body: Text | None
 
 
 class PollResult(Read, Poll):
@@ -910,7 +912,7 @@ class PersonalPolls(Read):
 
 
 class PollReceipt(Receipt, PollPlan, total=False):
-    choice: Literal[*codes.CHOICE]
+    choice: Literal[*codes.CHOICE] | None
 
 
 

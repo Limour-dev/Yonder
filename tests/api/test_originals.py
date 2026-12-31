@@ -69,7 +69,7 @@ class Originals(GuildTest):
         vote = dict(poll_id=poll, choice='yes', share_with_space=True, original_id=poll)
         self.reject('invalid_fields', self.a, 'poll-vote', vote | dict(body='also'))
         reason = self.call(self.a, 'poll-vote', vote)['event_id']
-        self.assertEqual(self.read(self.a, 'poll', poll_id=poll)['votes'][0]['reason'], '同意')
+        self.assertEqual(self.read(self.a, 'poll', poll_id=poll)['votes'][0]['body'], '同意')
         first = self.call(self.a, 'post-issue', dict(title='first', original_id=reason))['issue_id']
         second = self.call(self.a, 'post-issue', dict(title='second', body='同意'), 'new')['issue_id']
         self.call(self.b, 'post-issue', dict(title='third', body='同意'))

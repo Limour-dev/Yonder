@@ -120,7 +120,7 @@ class Walk:
         if spec := statements.BUILTINS.get(relation):
             if self.scope[0] not in ('G', 'R', 'S'):
                 return
-            params = dict(room=None, membership=None) | self.sources.params
+            params = dict(room=None, membership=None, actor=None, space=None, now=None) | self.sources.params
             for event, *values in self.db.execute(spec.sql, params):
                 if event > ceiling:
                     continue
