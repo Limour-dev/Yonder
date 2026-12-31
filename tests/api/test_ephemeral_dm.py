@@ -45,8 +45,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_using_a_temporary_original_cannot_make_it_persistent(self):
         note = await self.write(self.a, 'send', member_id=self.peer, body='gone', temporary=True)
         before = self.counts()
-        for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True)),
-                               ('post-issue', dict(title='lost'))]:
+        for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True))]:
             with self.assertRaises(Problem) as error:
                 await self.write(self.a, action, original_id=note['message_id'], **fields)
             self.assertEqual(error.exception.code, 'not_found')
@@ -215,7 +214,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'uses', event_id=letter['message_id'])
         with self.assertRaisesRegex(Problem, 'not_found'):
-            await self.write(self.b, 'post-issue', title='private', original_id=letter['message_id'])
+            await self.write(self.b, 'make-promise', original_id=letter['message_id'])
         self.assertEqual(self.live(self.b, 'attention'), attention)
         chat = self.live(self.b, 'desk')['chat']
         self.assertEqual(chat['unread'], dict(dm=0, group=0, self=1))

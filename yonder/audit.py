@@ -17,7 +17,7 @@ from .outages import validate
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
 ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
-    'seed-fund', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
+    'seed-fund', 'found-interior', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
     'make-eternal',
 )
@@ -254,7 +254,10 @@ class Replay:
         event = self.event
         if action in ACCUSATIONS:
             return self.accusation(action, actor, obj, data, fingerprint)
-        if action == 'seed-fund':
+        if action == 'found-interior':
+            require(at == self.created_at and not self.members and actor is None, 'founding time')
+            self.interiors.found(event, obj, data)
+        elif action == 'seed-fund':
             require(obj == store.PUBLIC_FUND and self.seq == 0 and at == self.created_at and
                     data['amount_g'] == self.seed_due > 0, 'seed fund commitment')
             self.open(obj, 'public_fund')
@@ -444,7 +447,7 @@ def check_credentials(db):
             SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events ORDER BY rowid'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('seed-fund', 'expire-promise', 'found-hall')
+        system = action in ('seed-fund', 'expire-promise', 'found-hall', 'found-interior')
         require((actor is None) == system and (signer is None) == system, 'event authority')
         if actor is None:
             continue

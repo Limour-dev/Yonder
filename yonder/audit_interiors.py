@@ -20,6 +20,16 @@ class Interiors:
         self.stays = {}
         self.versions = {store.HALL: 1}
 
+    def found(self, ref, obj, data):
+        key, origin = data['key_id'], data['via_space_id']
+        require(obj == data['object_id'] == ref + 1 and key == obj + 1 and origin == store.HALL
+                and ref not in self.places and obj not in self.objects and key not in self.objects, 'initial interior')
+        self.objects[obj] = self.objects[key] = None, ('space', origin)
+        self.keys[obj] = key
+        self.places[ref] = obj, obj, data['title']
+        self.versions[ref] = 1
+        self.grant(origin, ref)
+
     def inside(self, actor, ref):
         require((actor, ref) in self.stays, 'space participation')
 
@@ -154,11 +164,15 @@ class Interiors:
             self.grant(actor, ref)
         elif action in ('grant-entry', 'transfer-grant'):
             self.authorize(actor, ref)
-            require(obj == ref and len(data.keys() & {'shared', 'member_id', 'object_id'}) == 1, 'grant target')
+            require(obj == ref and len(data.keys() & {'shared', 'via_space_id', 'member_id', 'object_id'}) == 1, 'grant target')
             if data.get('shared'):
                 require(action == 'transfer-grant', 'shared authority')
                 request['shared'] = True
                 bearer = ref
+            elif 'via_space_id' in data:
+                bearer = request['via_space_id'] = data['via_space_id']
+                require(action == 'grant-entry' and 'acquire' not in data, 'space passage')
+                self.inside(actor, bearer)
             elif 'member_id' in data:
                 bearer = data['member_id']
                 require(bearer in self.ledger.members and 'acquire' not in data, 'personal passage')
@@ -175,6 +189,9 @@ class Interiors:
             bearer = data.get('object_id', actor)
             if 'object_id' in data:
                 require(self.objects[bearer] == (actor, None), 'entry custody')
+            elif 'via_space_id' in data:
+                bearer = data['via_space_id']
+                self.inside(actor, bearer)
             acquire = self.passages[bearer, ref]
             require(obj == ref and data['acquired'] == acquire, 'entry')
             if acquire:

@@ -64,7 +64,7 @@ NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'cre
        'make-promise', 'back-promise'}
 # Both signatures on a public record matter. A private conversation does not
 # itself authorize either participant to initiate its publication.
-PUBLIC = {'publish-article', 'create-clause', 'edit-clause', 'define-relation', 'relate',
+PUBLIC = {'publish-article', 'define-relation', 'relate',
           'register-question', 'propose-record', 'approve-record'}
 
 
@@ -73,10 +73,6 @@ def public_place(call, place):
     # meeting at an original, follow its actual audience, never just its ID.
     if 'guild_id' in place or 'article_id' in place or place.get('room_id') == PUBLIC_ROOM:
         return True
-    if 'issue_id' in place:
-        return call.db.execute('''SELECT 1 FROM issues WHERE issue_id=? AND (space_id IS NULL OR
-            (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=issues.space_id)))''',
-            (place['issue_id'], HALL, call.actor)).fetchone() is not None
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR
             (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=promises.space_id)))''',
@@ -106,12 +102,12 @@ def paused(call):
             return call.db.execute('''SELECT 1 FROM drafts d JOIN events e ON e.id=d.draft_id
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, HALL)).fetchone() is not None
         return 'share_with_guild' in data
-    if action == 'attach-promise':
-        return public_place(call, data)
     if action == 'poll-vote':
         return call.db.execute('SELECT 1 FROM poll_seats WHERE poll_id=? AND reader=? AND space_id=?',
                                (data['poll_id'], call.actor, HALL)).fetchone() is not None
-    if action in ('open-space-poll', 'post-issue', 'place-reference', 'place-object'):
+    if action == 'grant-entry':
+        return data.get('via_space_id') == HALL
+    if action in ('open-space-poll', 'place-reference', 'place-object'):
         return data.get('space_id', HALL) == HALL
     if action == 'fix-object':
         # First fastening mints a unique key, even inside a private space.

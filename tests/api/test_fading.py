@@ -35,8 +35,7 @@ class Fading(GuildTest):
         space = self.call(self.a, 'create-space')['space_id']
         draft = self.call(self.a, 'write-draft', dict(original_id=mid, space_id=space, share_with_future=True))['draft_id']
         article = self.call(self.a, 'publish-article', dict(original_id=draft, share_with_guild=True))['article_id']
-        issue = self.call(self.a, 'post-issue', dict(title='风', original_id=article))['issue_id']
-        self.call(self.a, 'send', dict(describe='self', original_id=issue), 'profile')
+        self.call(self.a, 'send', dict(describe='self', original_id=article), 'profile')
         public = dict(scope='guild', targets=[REMOTE])
         self.assertTrue(self.read(self.b, 'mentions', **public)['items'])
         new = self.call(self.a, 'send', dict(member_id=self.peer, body=text), 'new')['message_id']
@@ -53,8 +52,7 @@ class Fading(GuildTest):
         with self.assertRaises(store.Problem):
             service.invoke(self.path, self.b, 'article', args, source=handle, clock=self.clock)
         self.reject('not_found', self.a, 'send', dict(original_id=article, public=True), 'late')
-        for action, query in [('article', args), ('draft', dict(draft_id=draft)), ('message', dict(message_id=mid)),
-                              ('issue', dict(issue_id=issue))]:
+        for action, query in [('article', args), ('draft', dict(draft_id=draft)), ('message', dict(message_id=mid))]:
             self.assertEqual(self.read(self.a, action, **query)['body'], {'faded': True})
         self.assertEqual(self.read(self.b, 'article', **args, paragraph=2)['body'], {'faded': True})
         self.assertFalse(self.read(self.b, 'mentions', **public)['items'])
@@ -69,7 +67,7 @@ class Fading(GuildTest):
         self.drain()
         with store.connect(self.path) as db:
             self.assertFalse(db.execute('SELECT 1 FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone())
-            self.assertEqual(originals.root(db, int(issue, 16)), int(mid, 16))
+            self.assertEqual(originals.root(db, int(article, 16)), int(mid, 16))
         later = self.call(self.a, 'send', dict(public=True, body='秋分'), 'later')
         self.assertNotEqual(later['message_id'], mid)
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
@@ -201,14 +199,10 @@ class Fading(GuildTest):
         ended = self.call(self.a, 'resolve-chat', dict(message_id=answer['message_id']))
         proposal = self.call(self.a, 'propose-record', dict(resolution_id=ended['resolution_id'], summary='一起'))
         decision = dict(record_id=proposal['record_id'])
-        clause = self.call(self.a, 'create-clause', dict(title='书', template='读完{书}'))['clause_id']
-        ref = dict(clause_id=clause, revision_id=clause)
         self.now += 30 * DAY_MS
         self.reject('not_found', self.b, 'approve-record', decision)
-        self.reject('not_found', self.b, 'fill-clause', dict(ref, fields=[]), '')
         self.drain()
         self.assertEqual(self.read(self.a, 'records', member_id=self.peer, pending=True)['items'][0]['summary'], {'faded': True})
-        self.assertEqual(self.read(self.a, 'clause', clause_id=clause)['template'], {'faded': True})
 
     def test_inline_claims_and_scalar_indexes(self):
         relation = self.call(self.a, 'define-relation', dict(title='称作', roles=[

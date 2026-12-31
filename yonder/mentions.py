@@ -36,10 +36,8 @@ def native(call, address):
             return 'S', row['space_id']
         room = rooms.message_room(call.db, call.actor, ref)
         return ('G', guild) if room == PUBLIC_ROOM else ('R', room)
-    if kind in ('I', 'V'):
-        sql = ('SELECT space_id FROM issues WHERE issue_id=?' if kind == 'I' else
-               'SELECT space_id FROM promises WHERE promise_id=?')
-        row = call.db.execute(sql, (ref,)).fetchone()
+    if kind == 'V':
+        row = call.db.execute('SELECT space_id FROM promises WHERE promise_id=?', (ref,)).fetchone()
         if not row:
             raise Problem(*spaces.MISSING)
         if space := spaces.board(call, row[0]):
@@ -82,13 +80,9 @@ LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, s
 HALL = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
                  CASE WHEN m.id IS NULL THEN 'description' ELSE 'profile' END, e.actor, e.created_at, NULL, NULL
           FROM descriptions d JOIN events e ON e.id=bio_id LEFT JOIN members m ON m.id=d.subject_id WHERE bio_id={event}
-          UNION ALL SELECT 'H', clause_id, 'clause', author, e.created_at, title, template
-          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id={event} AND revision_id=e.id
           UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement
           FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id={event}"""
-BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
-           FROM issues JOIN events e ON e.id=issue_id WHERE issue_id={event} AND space_id IS {space}
-           UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
+SIGNATURES = """SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
            FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
            FROM events e JOIN promises ON promise_id=e.object_id
@@ -103,9 +97,9 @@ LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
 POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
            WHERE room_id IS {{room}} AND space_id IS {{space}}"""
 
-GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, BOARD, LISTED_DRAFT))
+GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, SIGNATURES, LISTED_DRAFT))
 CONVERSATION = ' UNION ALL '.join((LETTER, POLL))
-DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, BOARD, LISTED_DRAFT, POLL))
+DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, POLL))
 
 
 def sources(call, kind, ref):

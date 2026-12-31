@@ -1,9 +1,9 @@
 """Reserve available G for an explicitly approved delivery. Refund the original account."""
-from . import clauses, fund, promises
+from . import fund, promises
 from .codes import ACTION
 from .common import deadline_after, encode
-from .notices import CHANGED, MISSING
 from .outages import tick
+from .promises import CHANGED, MISSING
 from .store import FORBIDDEN, Problem, transfer, uid
 
 
@@ -28,9 +28,7 @@ def reserve(call, event):
     source = fund.payer(call)
     deadline = deadline_after(tick(db, call.now), data['duration_seconds'])
 
-    terms = {k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids')}
-    revision = clauses.signed_revision(db, data, backing=terms)
-    promises.sign(call, event, subject=work['promise_id'], space=work['space_id'], revision=revision)
+    promises.sign(call, event, subject=work['promise_id'], space=work['space_id'])
     db.execute('INSERT INTO accounts VALUES (?,8,?)', (event, actor if actor == source else None))
     transfer(db, event, 'reserve', event, source, event, amount)
     db.execute('INSERT INTO reservations VALUES (?,?,?,?,?)', (event, work['promise_id'], amount, deadline, call.now))

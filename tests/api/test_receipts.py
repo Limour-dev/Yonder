@@ -50,32 +50,18 @@ class Receipts(GuildTest):
         self.reject('not_found', self.b, 'receipt', dict(event_id=invite['event_id']), '')
         self.reject('forbidden', self.a, 'grant-entry', space | who, 'again')
 
-    def test_an_edition_is_not_a_redirect_to_the_latest(self):
-        form = self.call(self.a, 'create-clause', dict(title='First', template='Do {what}'))
-        original = dict(clause_id=form['clause_id'])
-        first = dict(event_id=form['event_id'])
-        self.assertEqual(self.read(self.b, 'receipt', **first), self.read(self.b, 'clause', **original) | dict(view='clause'))
-        changed = self.call(self.a, 'edit-clause', dict(original, revision_id=form['event_id'], title='Next', template='Try'))
-        self.reject('state_changed', self.b, 'receipt', first, '')
-        self.assertEqual(self.read(self.b, 'receipt', event_id=changed['event_id'])['template'], 'Try')
-        self.call(self.a, 'delete-clause', dict(original, revision_id=changed['event_id']))
-        self.reject('not_found', self.b, 'receipt', first, '')
-
-    def test_edition_and_delivery_follow_current_membership(self):
+    def test_signature_and_delivery_follow_current_membership(self):
         bob = self.read(self.b, 'me')['member_id']
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='studio'))['space_id'])
         self.call(self.a, 'grant-entry', dict(scope, member_id=bob))
-        posted = self.call(self.a, 'post-issue', dict(scope, title='First', body='private'))
-        issue = dict(issue_id=posted['issue_id'])
-        self.assertEqual(posted['event_id'], posted['issue_id'])
-        signed = self.call(self.a, 'make-promise', dict(issue, statement='Review'))
+        signed = self.call(self.a, 'make-promise', dict(scope, statement='Review'))
         body = '燕子' * 15000
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed['promise_id'], body=body))
         delivery = dict(event_id=delivered['event_id'])
-        first = dict(event_id=posted['event_id'])
+        first = dict(event_id=signed['event_id'])
         self.reject('not_found', self.b, 'receipt', first, '')
         self.call(self.b, 'enter-space', scope)
-        self.assertEqual(self.read(self.b, 'receipt', **first)['body'], 'private')
+        self.assertEqual(self.read(self.b, 'receipt', **first)['statement'], 'Review')
         letter = self.call(self.a, 'send', dict(scope, version=2, body='inside'))
         message = dict(event_id=letter['event_id'])
         self.assertEqual(self.read(self.b, 'receipt', **message)['body'], 'inside')
@@ -86,7 +72,6 @@ class Receipts(GuildTest):
         self.assertEqual(b''.join(stream.chunks(self.path)), body.encode())
         self.call(self.b, 'leave-space', dict(scope, version=2))
         self.reject('not_found', self.b, 'receipt', message, '')
-        self.reject('not_found', self.b, 'receipt', dict(event_id=signed['event_id']), '')
         self.reject('not_found', self.b, 'receipt', first, '')
         self.reject('not_found', self.b, 'receipt', delivery, '')
         with self.assertRaisesRegex(Problem, 'not_found'):

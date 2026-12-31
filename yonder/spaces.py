@@ -109,7 +109,7 @@ def enter(call, kind, ref) -> Participation:
 
 
 def board(call, ref):
-    """The common board is addressed by the guild itself, stored as NULL."""
+    """A NULL space addresses the guild itself."""
     if ref is None:
         enter(call, 'G', call.guild['guild_id'])
     else:

@@ -3,6 +3,7 @@ import sqlite3
 
 from .guild import GuildTest
 from yonder import audit, store
+from yonder.genesis import initialize
 from yonder.common import digest
 from yonder.secret_files import invite_code
 
@@ -23,6 +24,83 @@ class Interiors(GuildTest):
         code = invite_code()
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
         return self.call(self.c, 'join', dict(invite=code))
+
+    def test_founding_without_money(self):
+        self.path = self.path.with_name('unfunded')
+        initialize(self.path, public_fund_g=0, clock=lambda: self.now)
+        with store.connect(self.path, readonly=True) as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM transfers').fetchone())
+            self.assertIsNone(db.execute('SELECT 1 FROM events WHERE actor IS NOT NULL').fetchone())
+        self.assert_ledger(0)
+        self.call(self.a, 'join', dict(invite=(self.path / 'root.invite').read_text().strip()))
+        passage, = [p for p in self.read(self.a, 'passages')['items'] if p['title'] == '告示板']
+        self.call(self.a, 'enter-space', dict(space_id=passage['space_id']))
+        floor = self.read(self.a, 'objects', hall=True)['items']
+        self.assertFalse(any(o['seal'] for o in floor))
+        shell, = [o for o in floor if o['fixed']]
+        self.assertEqual(shell['space_id'], passage['space_id'])
+        self.call(self.a, 'take-object', dict(object_id=shell['key_id']))
+        self.assert_assets(self.a, 0)
+        self.assert_ledger(0)
+
+    def test_founding_interior_is_an_ordinary_movable_place(self):
+        hall = self.read(self.b, 'spaces')['items'][0]['space_id']
+        floor = {o['object_id']: o for o in self.read(self.b, 'objects', hall=True)['items']}
+        for actor in (self.a, self.b):
+            passage, = [p for p in self.read(actor, 'passages')['items'] if p['title'] == '告示板']
+            self.assertEqual(passage['via_space_id'], hall)
+            room = dict(space_id=passage['space_id'])
+            visit = self.call(actor, 'enter-space', room)
+            self.assertFalse(visit['acquired'])
+            self.assertEqual(visit['via_space_id'], hall)
+        interior = self.read(self.b, 'space', **room)
+        shell = dict(object_id=interior['object_id'])
+        board = floor[shell['object_id']]
+        self.assertTrue(board['fixed'])
+        self.assertEqual(board['space_id'], room['space_id'])
+        key = floor[board['key_id']]
+        self.assertEqual(key['unlocks_id'], board['object_id'])
+        self.assertFalse(key['fixed'])
+        self.call(self.a, 'send', dict(room, version=visit['version'], body='寻人'))
+        message, = self.read(self.b, 'space-messages', **room)['items']
+        self.assertEqual(message['body'], '寻人')
+        frame = '\0{' + board['mark'] + '}'
+        self.call(self.b, 'place-reference', dict(room, reference=frame))
+        self.assertEqual(self.read(self.a, 'displays', **room)['items'][0]['reference'], frame)
+
+        self.reject('forbidden', self.b, 'take-object', shell)
+        self.call(self.b, 'take-object', dict(object_id=key['object_id']))
+        self.assertFalse(self.read(self.b, 'space', **room)['can_grant'])
+        self.reject('forbidden', self.a, 'unfix-object', shell)
+        self.call(self.b, 'unfix-object', dict(shell, take=True))
+        self.assertTrue(self.read(self.b, 'space', **room)['can_grant'])
+        self.call(self.b, 'transfer-grant', dict(room, shared=True))
+        self.assertTrue(self.read(self.a, 'space', **room)['can_grant'])
+        other = self.call(self.b, 'create-space')['space_id']
+        fixed = self.call(self.b, 'fix-object', dict(shell, place=True, space_id=other))
+        self.assertEqual((fixed['key_id'], fixed['cost_g']), (board['key_id'], 0))
+        self.assert_ledger(1000)
+        self.assertFalse(self.read(self.b, 'objects', hall=True)['items'])
+        moved, = self.read(self.b, 'objects', space_id=other)['items']
+        self.assertEqual(moved['mark'], board['mark'])
+        self.assertEqual(self.read(self.a, 'space', **room)['object_id'], moved['object_id'])
+
+    def test_a_passage_through_a_stay_does_not_become_personal(self):
+        source = self.call(self.a, 'create-space')['space_id']
+        target = dict(space_id=self.call(self.b, 'create-space')['space_id'])
+        grant = dict(target, via_space_id=source)
+        self.reject('forbidden', self.a, 'grant-entry', grant)
+        self.reject('forbidden', self.b, 'grant-entry', grant)
+        self.call(self.a, 'grant-entry', dict(space_id=source, member_id=self.bob))
+        self.call(self.b, 'enter-space', dict(space_id=source))
+        receipt = self.call(self.b, 'grant-entry', grant)
+        self.assertEqual(self.read(self.b, 'receipt', event_id=receipt['event_id'])['via_space_id'], source)
+        self.call(self.a, 'enter-space', target)
+        self.call(self.a, 'leave-space', dict(space_id=source, version=2))
+        self.call(self.a, 'leave-space', dict(target, version=2), 'leave')
+        self.reject('forbidden', self.a, 'enter-space', target, 'return')
+        self.assertNotIn(target['space_id'], [p['space_id'] for p in self.read(self.a, 'passages')['items']])
+        self.assert_ledger(1000)
 
     def test_a_space_needs_grant_authority_but_not_an_exterior(self):
         space = self.call(self.a, 'create-space')
@@ -176,11 +254,12 @@ class Interiors(GuildTest):
         self.assertEqual(thief, 'forbidden')
         self.assertEqual(released['key_id'], fixed['key_id'])
         self.assertEqual(self.read(self.b, 'object', **book)['held']['key_id'], fixed['key_id'])
-        self.assertFalse(self.read(self.a, 'objects', hall=True)['items'])
+        self.assertNotIn(book['object_id'], [o['object_id'] for o in self.read(self.a, 'objects', hall=True)['items']])
         again = self.call(self.b, 'fix-object', dict(place=True, **book))
         self.assertEqual(again['cost_g'], 0)
         self.assertEqual(released, self.call(self.b, 'unfix-object', request))
-        self.assertTrue(self.read(self.a, 'objects', hall=True)['items'][0]['fixed'])
+        floor = {o['object_id']: o for o in self.read(self.a, 'objects', hall=True)['items']}
+        self.assertTrue(floor[book['object_id']]['fixed'])
         self.assert_ledger(1000)
 
     def test_presence_and_key_can_contribute_to_one_exact_delivery(self):

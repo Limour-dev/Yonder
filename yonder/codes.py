@@ -14,9 +14,8 @@ ACTIONS = {
     83: 'watch-article', 88: 'mark-revision', 89: 'article-access',
     91: 'block', 92: 'unblock', 93: 'write-draft', 94: 'draft-access',
     95: 'resolve-chat', 96: 'propose-record', 97: 'approve-record', 98: 'withdraw-record',
-    99: 'set-dm-retention', 100: 'expire-promise', 101: 'post-issue', 103: 'close-issue',
-    106: 'create-clause', 107: 'edit-clause', 108: 'delete-clause', 109: 'make-promise',
-    110: 'withdraw-promise', 111: 'fulfil-promise', 112: 'attach-promise', 113: 'detach-promise',
+    99: 'set-dm-retention', 100: 'expire-promise', 109: 'make-promise',
+    110: 'withdraw-promise', 111: 'fulfil-promise',
     114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
     117: 'define-relation', 118: 'relate', 120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
@@ -25,6 +24,7 @@ ACTIONS = {
     133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
+    145: 'found-interior',
 }
 ACTION = {name: code for code, name in ACTIONS.items()}
 ACCOUNT = {0: 'wallet', 4: 'issuance', 5: 'public_fund', 6: 'consumed', 8: 'promise'}

@@ -13,11 +13,11 @@ class References(GuildTest):
     def test_space_mentions_keep_the_original_audience(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
         audience = dict(space_id=space, version=1)
-        issue = self.call(self.a, 'post-issue', dict(space_id=space, title='draft', body='private'))
+        promise = self.call(self.a, 'make-promise', dict(space_id=space, statement='private'))
         letter = self.call(self.a, 'send', dict(audience, body='first\n\n- second'), 'first')
         mid = letter['message_id']
         origin = f"{letter['node_id']}:{letter['guild_id']}"
-        body = f"\0{{I:{origin}:{issue['issue_id']}}} \0{{M:{origin}:{mid}:I1}} \0{{M:{origin}:{mid}:L3}}"
+        body = f"\0{{V:{origin}:{promise['promise_id']}}} \0{{M:{origin}:{mid}:I1}} \0{{M:{origin}:{mid}:L3}}"
         note = self.call(self.a, 'send', dict(audience, body=body), 'note')
         self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=note['message_id'])['body'], body)
         self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=mid, paragraph=2)['body'], '- second')
@@ -126,20 +126,18 @@ class References(GuildTest):
         self.reject('idempotency_conflict', self.a, 'publish-article', changed)
         self.reject('invalid_reference', self.a, 'publish-article', changed, 'new')
 
-    def test_signature_checks_precede_resolving_the_edition_or_work(self):
+    def test_signature_checks_precede_resolving_the_work(self):
         member = self.read(self.a, 'me')['member_id']
         backing = dict(work_id=member, recipient_id=member, amount_g=1, duration_seconds=300, reviewer_ids=[member])
         for action, terms in (('make-promise', {}), ('back-promise', backing)):
             with self.subTest(action=action):
                 self.reject('invalid_reference', self.a, action, dict(terms, statement=FOREIGN[:-1]))
-                blank = dict(name='work', value=FOREIGN[:-1])
-                self.reject('invalid_reference', self.a, action, dict(terms, statement='review', fields=[blank]))
 
     def test_validate_expression_not_destination(self):
         for invalid in ('0', '03', '-1', '1-3', '9' * 5000, '1000000000000001', '４', ''):
             body = FOREIGN[:-1] + ':' + invalid + '}'
             self.reject('invalid_reference', self.a, 'send', dict(public=True, body=body))
-        for kind in ('I', 'F', 'U', 'P', 'C'):
+        for kind in ('V', 'F', 'U', 'P', 'C'):
             body = FOREIGN.replace('D:', kind + ':')[:-1] + ':2}'
             self.reject('invalid_reference', self.a, 'search', dict(keyword=body))
         article = dict(title='old', body='first', share_with_guild=True)
@@ -157,15 +155,9 @@ class References(GuildTest):
         self.assertTrue(page['next_before'])
         self.assertEqual(self.read(self.a, 'search', keyword=place, before=page['next_before'])['items'][0]['excerpt'], place)
 
-    def test_edition_and_signed_statement(self):
-        c = self.call(self.a, 'create-clause', dict(title='Read', template=FOREIGN + '{work}'))
-        edition = dict(clause_id=c['clause_id'], revision_id=c['event_id'])
-        fields = [dict(name='work', value='见' + FOREIGN)]
-        statement = self.read(self.a, 'fill-clause', **edition, fields=fields)['statement']
-        self.assertEqual(statement, FOREIGN + '见' + FOREIGN)
-        data = dict(clause=edition, fields=fields, statement=statement)
-        self.reject('invalid_fields', self.a, 'make-promise', data | dict(statement=statement.replace(FOREIGN, '\ufffc')))
-        receipt = self.call(self.a, 'make-promise', data)
+    def test_signed_references_are_immutable(self):
+        statement = FOREIGN + '见' + FOREIGN
+        receipt = self.call(self.a, 'make-promise', dict(statement=statement))
         self.assertEqual(self.read(self.b, 'promise', promise_id=receipt['promise_id'])['statement'], statement)
         with store.connect(self.path) as db, self.assertRaises(sqlite3.IntegrityError):
             db.execute('DELETE FROM original_references WHERE event_id=?', (int(receipt['promise_id'], 16),))

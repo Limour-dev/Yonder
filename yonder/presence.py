@@ -1,7 +1,7 @@
 """Project live locations through the same snapshot as the viewer's credential."""
 from dataclasses import dataclass, replace
 
-from . import correspondence, manuscripts, mentions, names, notices, promises, references, rooms, spaces
+from . import correspondence, manuscripts, mentions, names, promises, references, rooms, spaces
 from .codes import ACTION
 from .store import Problem
 
@@ -42,7 +42,7 @@ class Location:
             return
         if (node, guild) != (call.guild['node_id'], call.guild['guild_id']):
             raise Problem(*references.INVALID)
-        # Both readers must be entitled to this original. A draft, issue or
+        # Both readers must be entitled to this original. A draft or
         # promise can have a narrower audience than the surrounding place.
         if kind in ORIGINALS:
             return require_original(call, ORIGINALS[kind], ref)
@@ -78,7 +78,7 @@ class Visit:
             return False
 
 
-ORIGINALS = {'F': 'draft_id', 'I': 'issue_id', 'V': 'promise_id', 'D': 'article_id'}
+ORIGINALS = {'F': 'draft_id', 'V': 'promise_id', 'D': 'article_id'}
 
 
 def require_original(call, field, ref):
@@ -86,8 +86,6 @@ def require_original(call, field, ref):
     member = spaces.enter(call, 'G', call.guild['guild_id'])
     if field == 'draft_id':
         manuscripts.require(db, actor, ref)
-    elif field == 'issue_id':
-        notices.visible(call, ref)
     elif field == 'promise_id':
         promises.visible(call, ref)
     elif field != 'article_id' or not db.execute('SELECT 1 FROM events WHERE id=? AND action=?',

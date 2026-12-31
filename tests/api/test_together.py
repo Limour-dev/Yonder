@@ -19,7 +19,7 @@ class Together(GuildTest):
         work = self.call(self.c, 'make-promise', dict(statement='装订'))['promise_id']
         terms = dict(original_id=letter, work_id=work, recipient_id=self.clara, duration_seconds=60,
                      amount_g=3, reviewer_ids=[self.bob], **self.seal)
-        for extra in [dict(statement=text), dict(fields=[]), dict(original_id=work)]:
+        for extra in [dict(statement=text), dict(original_id=work)]:
             self.reject('not_found' if 'original_id' in extra else 'invalid_fields', self.a, 'back-promise', terms | extra)
         backed = self.call(self.a, 'back-promise', terms)
         self.assertEqual(self.call(self.a, 'back-promise', terms), backed)

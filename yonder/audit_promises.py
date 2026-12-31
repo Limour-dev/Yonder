@@ -1,5 +1,4 @@
 """Independent replay of signed declarations, approvals and ledger movements."""
-import json
 
 from . import originals, store
 from .audit_checks import require, reused
@@ -29,27 +28,21 @@ class PromiseReplay:
         if action in ('make-promise', 'back-promise'):
             row = book.db.execute('SELECT * FROM promises WHERE promise_id=?', (obj,)).fetchone()
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')
-            request = json.loads(row['form_input'])
             size = row['statement_bytes']
-            if 'original_id' in request:
-                source = reused(book.db, event, actor, size, request.pop('text_digest', None))
-                require(source == request['original_id'], 'signature source')
+            if row['text_digest'] is not None:
+                request = dict(original_id=reused(book.db, event, actor, size, row['text_digest']))
             else:
-                request['statement'] = size
-            require(row['clause_revision_id'] == request.get('clause', {}).get('revision_id'), 'clause edition')
+                request = dict(statement=size)
             self.signers[obj] = actor
             if action == 'make-promise':
-                for key in ('subject_issue_id', 'subject_promise_id', 'space_id'):
+                for key in ('subject_promise_id', 'space_id'):
                     if row[key] is not None:
-                        request['issue_id' if key == 'subject_issue_id' else key] = row[key]
-                if row['subject_issue_id'] is not None:
-                    issue = book.db.execute('SELECT space_id FROM issues WHERE issue_id=?', (row['subject_issue_id'],)).fetchone()
-                    require(issue and issue[0] == row['space_id'], 'issue audience')
-                elif row['subject_promise_id'] is not None:
+                        request[key] = row[key]
+                if row['subject_promise_id'] is not None:
                     subject = book.db.execute('SELECT space_id FROM promises WHERE promise_id=?', (row['subject_promise_id'],)).fetchone()
                     require(subject and subject[0] == row['space_id'], 'promise audience')
-                if request.pop('inherited_space', False):
-                    require('space_id' in request and ('issue_id' in request or 'subject_promise_id' in request),
+                if row['inherited_space']:
+                    require('space_id' in request and 'subject_promise_id' in request,
                             'inherited audience')
                     del request['space_id']
                 self.work[obj] = row['space_id'], None
@@ -58,7 +51,7 @@ class PromiseReplay:
                 work, amount = data['work_id'], data['amount_g']
                 require(work in self.work and self.work[work][0] is None and self.work[work][1] is not False
                         and self.signers[work] == data['recipient_id'] != actor and row['subject_promise_id'] == work
-                        and row['space_id'] is None and row['subject_issue_id'] is None, 'beneficiary')
+                        and row['space_id'] is None and not row['inherited_space'], 'beneficiary')
                 reviewers = data['reviewer_ids']
                 require(reviewers and len(set(reviewers)) == len(reviewers) and set(reviewers) <= book.members, 'reviewers')
                 for member in reviewers:

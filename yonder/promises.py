@@ -1,18 +1,19 @@
-"""A signature survives removal from the board. Only the signer can report delivery."""
+"""Independent declarations. Only the signer can report delivery."""
 import json
 
-from . import clauses, notices, originals, spaces
+from . import originals, spaces
 from .codes import ACTION
-from .notices import CHANGED, MISSING
 from .outages import tick
 from .store import FORBIDDEN, Problem
 
+MISSING = ('not_found', 'check the reference and its audience', 404)
+CHANGED = ('state_changed', 'read the current declaration again', 409)
 SIGNATURES = '''FROM promises p JOIN events e ON e.id=p.promise_id
                 LEFT JOIN events c ON c.id=p.completion_id '''
 # Checking authority or a subject's audience does not require loading the signed text or receipt.
 STATUS = 'p.promise_id,p.issuer,p.space_id,p.completion_id,e.action,c.action closing'
-PUBLICATION = '''p.promise_id,p.issuer,p.space_id,p.subject_issue_id,p.subject_promise_id,
-                 p.clause_revision_id,p.statement_bytes,p.completion_id,p.delivery_bytes,
+PUBLICATION = '''p.promise_id,p.issuer,p.space_id,p.subject_promise_id,
+                 p.statement_bytes,p.completion_id,p.delivery_bytes,
                  e.created_at issued_at,e.action,e.result,c.action closing,c.created_at completed_at'''
 OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled', ACTION['withdraw-promise']: 'withdrawn',
            ACTION['confirm-delivery']: 'paid', ACTION['expire-promise']: 'refunded'}
@@ -62,19 +63,14 @@ def guarantee(db, ref, receipt):
     return result
 
 
-def board(call, subject):
-    """Subjects fix the audience. An explicit space is always a constraint."""
-    data = call.data
-    boards = set()
-    if 'issue_id' in data:
-        boards.add(notices.visible(call, data['issue_id'])['space_id'])
-    if subject:
-        boards.add(visible(call, subject)['space_id'])
-    if 'space_id' in data:
-        boards.add(spaces.board(call, data['space_id']))
-    if len(boards) > 1:
+def audience(call, subject):
+    """A subject fixes the audience. An explicit space is always a constraint."""
+    if not subject:
+        return spaces.board(call, call.data.get('space_id'))
+    space = visible(call, subject)['space_id']
+    if 'space_id' in call.data and spaces.board(call, call.data['space_id']) != space:
         raise Problem(*MISSING)
-    return next(iter(boards), None)
+    return space
 
 
 def query(call):
@@ -85,12 +81,9 @@ def query(call):
     before = data['before'] or (1 << 63) - 1
     if data.get('include_spaces'):
         return page(call, MINE + ' AND p.promise_id<?', (actor, actor, before))
-    space = board(call, data.get('subject_promise_id'))
+    space = audience(call, data.get('subject_promise_id'))
     sql = 'p.space_id IS ? AND p.promise_id<? '
     args = (space, before)
-    if 'issue_id' in data:
-        sql += 'AND p.promise_id IN (SELECT promise_id FROM promise_links WHERE issue_id=?) '
-        args += (data['issue_id'],)
     if 'subject_promise_id' in data:
         sql += 'AND p.subject_promise_id=? '
         args += (data['subject_promise_id'],)
@@ -130,7 +123,7 @@ def page(call, where, args, *, select=f'SELECT {PUBLICATION} {SIGNATURES}'):
 
 def evidence(db, source):
     """The same wire bytes need hashing only once. Audit independently re-reads them."""
-    row = db.execute('''SELECT p.form_input->>'text_digest' FROM original_uses u
+    row = db.execute('''SELECT p.text_digest FROM original_uses u
                         JOIN promises p ON p.promise_id=u.event_id WHERE u.root_id=?1
                         UNION ALL SELECT e.result->>'text_digest' FROM original_uses u
                         JOIN events e ON e.id=u.event_id WHERE u.root_id=?1 AND e.action=?2 LIMIT 1''',
@@ -138,45 +131,19 @@ def evidence(db, source):
     return row[0] if row else originals.text_digest(db, source)
 
 
-def sign(call, event, *, subject, space, revision):
-    """Keep the signed words and form inputs, independent of later edits and display links."""
+def sign(call, event, *, subject, space):
     data, db = call.data, call.db
-    form = {k: data[k] for k in ('clause', 'fields') if k in data}
-    if 'original_id' in data:
-        form['original_id'] = data['original_id']
-        form['text_digest'] = evidence(db, data['original_id'])
-    if space is not None and 'space_id' not in data:
-        form['inherited_space'] = True  # Replay the exact signed input, not the resolved scope.
-    db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-               (event, call.actor, space, data.get('issue_id'), subject, revision,
-                originals.save(db, event, data['statement']), json.dumps(form, ensure_ascii=False)))
+    digest = evidence(db, data['original_id']) if 'original_id' in data else None
+    # Replay the exact signed input, not just the resolved audience.
+    inherited = space is not None and 'space_id' not in data
+    db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,NULL,NULL)',
+               (event, call.actor, space, subject, originals.save(db, event, data['statement']), digest, inherited))
 
 
 def declare(call, event):
-    data = call.data
-    revision = clauses.signed_revision(call.db, data)
-    issue, subject = data.get('issue_id'), data.get('subject_promise_id')
-    if issue and subject:
-        raise Problem('invalid_fields', 'choose one subject')
-    sign(call, event, subject=subject, space=board(call, subject), revision=revision)
-    if issue:
-        call.db.execute('INSERT INTO promise_links VALUES (?,?)', (issue, event))
+    subject = call.data.get('subject_promise_id')
+    sign(call, event, subject=subject, space=audience(call, subject))
     return event, dict(promise_id=event)
-
-
-LINKS = {
-    'attach-promise': 'INSERT OR IGNORE INTO promise_links VALUES (?,?)',
-    'detach-promise': 'DELETE FROM promise_links WHERE issue_id=? AND promise_id=?',
-}
-
-
-def change_link(call, row):
-    """The signer can change where a signature is displayed even after it closes."""
-    issue = call.data['issue_id']
-    if notices.visible(call, issue)['space_id'] != row['space_id']:
-        raise Problem(*MISSING)
-    if not call.db.execute(LINKS[call.action], (issue, row['promise_id'])).rowcount:
-        raise Problem(*CHANGED)
 
 
 def complete(call, event, row):
@@ -195,10 +162,7 @@ def mutate(call, event):
     row = visible(call, ref)
     if row['issuer'] != call.actor:
         raise Problem(*FORBIDDEN)
-    if call.action in LINKS:
-        change_link(call, row)
-    else:
-        complete(call, event, row)
+    complete(call, event, row)
     receipt = dict(promise_id=ref)
     if 'original_id' in call.data:
         receipt['text_digest'] = evidence(call.db, call.data['original_id'])

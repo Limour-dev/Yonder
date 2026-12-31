@@ -8,45 +8,44 @@ from .test_mentions import REMOTE, address
 
 
 class Originals(GuildTest):
-    def test_private_history_across_boards_and_delivery(self):
+    def test_private_history_across_audiences_and_delivery(self):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.c, 'join', self.invitation())
         text = '青豆' * originals.BLOCK + REMOTE
         letter = self.call(self.a, 'send', dict(member_id=peer, body=text))['message_id']
         article = self.call(self.a, 'publish-article', dict(share_with_guild=True, original_id=letter))['article_id']
         space = self.call(self.a, 'create-space')['space_id']
-        post = dict(title='想法', space_id=space, original_id=article)
-        issue = self.call(self.a, 'post-issue', post)['issue_id']
-        signature = self.call(self.a, 'make-promise', dict(issue_id=issue, original_id=issue))['promise_id']
+        post = dict(space_id=space, original_id=article)
+        signature = self.call(self.a, 'make-promise', post)['promise_id']
         submit = dict(promise_id=signature, original_id=signature)
         with patch.object(originals, 'wire_blocks', side_effect=AssertionError('already signed')):
             delivery = self.call(self.a, 'fulfil-promise', submit)
         done = delivery['event_id']
         last = self.call(self.a, 'send', dict(describe='self', original_id=done), 'bio')['event_id']
-        for action, args in [('post-issue', post), ('fulfil-promise', submit)]:
-            self.reject('invalid_fields', self.a, action, args | dict(body=text), 'both')
+        for action, args, field in [('make-promise', post, 'statement'), ('fulfil-promise', submit, 'body')]:
+            self.reject('invalid_fields', self.a, action, args | {field: text}, 'both')
             self.reject('invalid_fields', self.a, action, {k: v for k, v in args.items() if k != 'original_id'}, 'neither')
             self.reject('idempotency_conflict', self.a, action, args | dict(original_id=letter))
         with patch.object(originals, 'INLINE_BYTES', 1):
-            for action, args, field in [('issue', dict(issue_id=issue), 'body'),
-                                        ('promise', dict(promise_id=signature), 'delivery')]:
+            for field in ('statement', 'delivery'):
+                action, args = 'promise', dict(promise_id=signature)
                 handle = self.read(self.a, action, **args)[field]['source']
                 stream = service.invoke(self.path, self.a, action, args, source=handle, clock=lambda: self.now)
                 self.assertEqual(b''.join(stream.chunks(self.path)), text.encode())
                 self.reject('not_found', self.b, action, args, '')
-        history = self.read(self.a, 'uses', event_id=issue)['items']
+        history = self.read(self.a, 'uses', event_id=signature)['items']
         self.assertEqual([(x['kind'], x['event_id']) for x in history], [
             ('description', last), ('delivery', done), ('signature', signature),
-            ('issue', issue), ('article', article), ('message', letter)])
+            ('article', article), ('message', letter)])
         self.assertEqual(history[1]['record_id'], signature)
         for actor in (self.b, self.c):  # Even a correspondent who can read both endpoints.
-            for event in (article, issue, letter, self.seed):
+            for event in (article, signature, letter, self.seed):
                 self.reject('not_found', actor, 'uses', dict(event_id=event), '')
         self.call(self.a, 'leave-space', dict(space_id=space, version=1))
         self.assertEqual(self.call(self.a, 'fulfil-promise', submit), delivery)
-        for event in (issue, signature, done):
+        for event in (signature, done):
             self.reject('not_found', self.a, 'uses', dict(event_id=event), '')
-            self.reject('not_found', self.a, 'post-issue', dict(title='again', original_id=event), 'hidden')
+            self.reject('not_found', self.a, 'make-promise', dict(original_id=event), 'hidden')
         page = self.read(self.a, 'uses', event_id=last, page_size=2)
         self.assertEqual([x['event_id'] for x in page['items']], [last, article])
         page = self.read(self.a, 'uses', event_id=article, before=page['next_before'])
@@ -70,9 +69,9 @@ class Originals(GuildTest):
         self.reject('invalid_fields', self.a, 'poll-vote', vote | dict(body='also'))
         reason = self.call(self.a, 'poll-vote', vote)['event_id']
         self.assertEqual(self.read(self.a, 'poll', poll_id=poll)['votes'][0]['body'], '同意')
-        first = self.call(self.a, 'post-issue', dict(title='first', original_id=reason))['issue_id']
-        second = self.call(self.a, 'post-issue', dict(title='second', body='同意'), 'new')['issue_id']
-        self.call(self.b, 'post-issue', dict(title='third', body='同意'))
+        first = self.call(self.a, 'make-promise', dict(original_id=reason), 'first')['promise_id']
+        second = self.call(self.a, 'make-promise', dict(statement='同意'), 'new')['promise_id']
+        self.call(self.b, 'make-promise', dict(statement='同意'))
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=reason)['items']],
                          [first, reason, poll, letter])
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=second)['items']], [second])
@@ -132,7 +131,7 @@ class Originals(GuildTest):
         source = dict(original_id=second['message_id'])
         work = self.call(self.a, 'make-promise', dict(statement='work'), 'work')
         for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True)),
-                               ('post-issue', dict(title='notice')), ('fulfil-promise', dict(promise_id=work['promise_id'])),
+                               ('fulfil-promise', dict(promise_id=work['promise_id'])),
                                ('send', dict(public=True))]:
             self.reject('not_found', self.b, action, source | fields, 'other')
             self.reject('invalid_reference', self.a, action, source | fields, 'wider')

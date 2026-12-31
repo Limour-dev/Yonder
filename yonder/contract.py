@@ -9,7 +9,7 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
 
 from . import codes, common, rpc, relay_stream
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
-from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, QUERY_PAGE_SIZE
+from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS
 from .store import MAX_G
 from .projection import Cursor, TagCursor, TagContinuation, SortedCursor, Continuation, PageSize, position
 
@@ -121,8 +121,6 @@ class Error(BaseModel, strict=True, extra='forbid'):
     error: str = Field(description='Machine-readable code. New values may appear.',
                        examples=['invalid_fields', 'invalid_token', 'not_found', 'state_changed', 'idempotency_conflict'])
     hint: str | None = Field(default=None, description='Optional human-readable guidance')
-    original: str | None = Field(default=None, pattern='^[IH](:' + common.ID.pattern + '){3}$',
-                                 description='Visible parent of a superseded edition. Reading it is a separate request.')
 
 
 def error_payload(exc):
@@ -139,8 +137,7 @@ def error_payload(exc):
                     410: 'denied', 429: 'retry', 500: 'retry', 503: 'unavailable'}.get(exc.status, 'correct_input')
     # An interrupted transfer or server failure is not proof of a rollback.
     outcome = 'unknown' if exc.status == 408 or exc.status >= 500 else 'rejected'
-    return Error(error=exc.code, hint=exc.hint, recovery=recovery, outcome=outcome,
-                 original=exc.original).model_dump(exclude_none=True)
+    return Error(error=exc.code, hint=exc.hint, recovery=recovery, outcome=outcome).model_dump(exclude_none=True)
 
 
 class Challenge(BaseModel, strict=True, extra='forbid'):
@@ -310,7 +307,7 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'K is U,D,E,I,V,H,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
+    'K is U,D,E,V,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
     'E cites an event_id without verifying its existence. Use receipt at its origin to check it with your own access. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
@@ -338,25 +335,13 @@ class ResponseTerms(Empty, total=False):
     accepts_follow_up: bool
 
 
-
-
-class IssueId(Empty):
-    issue_id: Identifier
-
-
 class PromiseId(Empty):
     promise_id: Identifier
 
 
-class ClauseId(Empty):
-    clause_id: Identifier
-
-
-
-
 UseId = Annotated[Identifier, Field(description=(
     'Exact readable edition: message_id, article_id, draft_id, description event_id (bio_id), '
-    'issue_id for a notice, promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
+    'promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
     'Not a subject, paragraph or download handle.'))]
 
 
@@ -371,7 +356,7 @@ class MakeEternal(Empty):
 
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
-    'description, notice, signature, delivery, question or response. Only the complete text travels; '
+    'description, signature, delivery, question or response. Only the complete text travels; '
     'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
@@ -414,7 +399,7 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-RoleKind = Literal['U', 'D', 'E', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
+RoleKind = Literal['U', 'D', 'E', 'V', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Role(Empty):
@@ -616,8 +601,6 @@ class Me(ReadOptions, total=False):
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
-    issue_limit: Annotated[int, Field(ge=0, le=QUERY_PAGE_SIZE, description='Zero omits the board preview.',
-                                     json_schema_extra={'default': QUERY_PAGE_SIZE})]
 
 
 class DeskWithContext(ReadOptions, Context):
@@ -692,7 +675,6 @@ class Place(Empty):
     guild_id: NotRequired[Identifier]
     article_id: NotRequired[Identifier]
     draft_id: NotRequired[Identifier]
-    issue_id: NotRequired[Identifier]
     promise_id: NotRequired[Identifier]
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
@@ -1346,6 +1328,10 @@ class Enter(Empty):
 
 class PersonalEntry(MemberId):
     space_id: Identifier
+
+
+class SpaceEntry(SpaceAnchor):
+    via_space_id: Identifier
 
 
 class GrantObject(ObjectId, SpaceAnchor):

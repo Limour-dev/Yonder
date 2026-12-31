@@ -25,7 +25,7 @@ def install_guards(db):
 
     # Bodies and references are assembled before the event seals them.
     publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'make-promise',
-                    'back-promise', 'post-issue', 'open-poll', 'open-space-poll', 'poll-vote')
+                    'back-promise', 'open-poll', 'open-space-poll', 'poll-vote')
     actions = ','.join(str(store.ACTION[name]) for name in publications)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM description_changes))'
@@ -48,6 +48,19 @@ def create_schema(db):
     db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main') + uses)
     install_guards(db)
     db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
+
+
+def furnish(db, now, title):
+    """Found a fixed interior without a resident, a purchase or a transfer."""
+    space, shell, key = uid(db), uid(db), uid(db)
+    facts = dict(title=title, object_id=shell, key_id=key, via_space_id=store.HALL)
+    db.execute('INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)',
+               (space, store.ACTION['found-interior'], shell, now, encode(facts).decode()))
+    db.executemany('INSERT INTO objects(id,space_id) VALUES (?,?)', ((shell, store.HALL), (key, store.HALL)))
+    db.execute('INSERT INTO fastenings VALUES (?,?)', (shell, key))
+    # Carrying the exterior confers grant authority. The key only releases it.
+    db.execute('INSERT INTO spaces VALUES (?,?,1,?,?)', (space, title, shell, shell))
+    db.execute('INSERT INTO passages(space_id,bearer,acquire) VALUES (?,?,0)', (space, store.HALL))
 
 
 def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FUND_G, daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G):
@@ -75,6 +88,7 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FU
                    (store.HALL, store.ACTION['found-hall'], store.HALL, now))
         db.execute("INSERT INTO spaces(space_id,title,version,authority_id) VALUES (?,'大厅',1,?)",
                    (store.HALL, store.HALL))
+        furnish(db, now, '告示板')
         letter = uid(db)
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
         db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,?)', (letter, letter))

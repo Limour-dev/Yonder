@@ -101,6 +101,9 @@ def require_held(db, actor, obj):
 def target(db, actor, data):
     if data.get('shared'):
         return data['space_id']
+    if 'via_space_id' in data:
+        inside(db, actor, data['via_space_id'])
+        return data['via_space_id']
     if 'member_id' in data:
         bearer = data['member_id']
         if not db.execute('SELECT 1 FROM members WHERE id=?', (bearer,)).fetchone():
@@ -116,7 +119,7 @@ def display(call, event, space):
     inside(db, call.actor, space)
     frame = call.data['reference']
     match = references.FRAME.fullmatch(frame.encode())
-    if not match or references.from_frame(match).kind not in 'ZUDIVHKAQ':
+    if not match or references.from_frame(match).kind not in 'ZUDVKAQ':
         raise Problem(*references.INVALID)
     if call.action == 'place-reference':
         references.check(call, frame)
@@ -154,11 +157,17 @@ def mutate(call, event):
     bearer = data.get('object_id', actor)
     if 'object_id' in data:
         require_held(db, actor, bearer)
-    passage = db.execute('SELECT acquire FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
+    passage = db.execute('SELECT acquire,bearer FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
+    if not passage and bearer == actor:
+        # This stay authorizes a visit, not a new personal passage. Record the route for replay.
+        passage = db.execute('''SELECT p.acquire,p.bearer FROM space_members m JOIN passages p ON p.bearer=m.space_id
+                                WHERE m.member_id=? AND p.space_id=? ORDER BY p.bearer LIMIT 1''', (actor, ref)).fetchone()
     acquiring = data.get('acquire_only', False)
     if not passage or (acquiring and not passage[0]):
         raise Problem(*FORBIDDEN)
     receipt = data | dict(acquired=bool(passage[0]))
+    if passage['bearer'] != bearer:
+        receipt['via_space_id'] = passage['bearer']
     if not acquiring:
         receipt['version'] = arrive(call, ref, event)
     if passage[0]:
@@ -186,12 +195,16 @@ def query(call):
         for row in result['items']:
             row['shared'] = bool(row['shared'])
         return result
-    result = call.page(call.db, '''SELECT p.seq,p.space_id,s.title,nullif(p.bearer,?1) object_id,p.acquire
-        FROM passages p JOIN spaces s USING(space_id)
-        WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM objects WHERE holder=?1))
+    result = call.page(call.db, '''SELECT p.seq,p.space_id,s.title,p.acquire,
+            CASE WHEN origin.space_id IS NULL THEN nullif(p.bearer,?1) END object_id,origin.space_id via_space_id
+        FROM passages p JOIN spaces s USING(space_id) LEFT JOIN spaces origin ON origin.space_id=p.bearer
+        WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM objects WHERE holder=?1)
+               OR p.bearer IN (SELECT space_id FROM space_members WHERE member_id=?1))
         AND (?2=0 OR p.seq<?2) AND (?3 IS NULL OR p.bearer=?3) ORDER BY p.seq DESC LIMIT ?''', args)
     for row in result['items']:
         row['acquire'] = bool(row['acquire'])
+        if row['via_space_id'] is None:
+            del row['via_space_id']
     return result
 
 

@@ -4,7 +4,7 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 
-from . import clauses, commons_api, contract, library, mentions, notices, profiles, promises
+from . import commons_api, contract, library, mentions, profiles, promises
 from . import cq, references, relation_api, relational, relations, statements
 from .common import encode
 from .store import Problem
@@ -64,8 +64,6 @@ SEARCHES = {
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
     'article-relations': (contract.Relations, library.query,
                           {'新文献': ('D', 'article_id'), '原文献': ('D', 'original'), '作者': ('U', 'author')}),
-    'issues': (commons_api.IssuePage, notices.query, {'告示': ('I', 'issue_id')}),
-    'clauses': (contract.Page, clauses.query, {'条款': ('H', 'clause_id')}),
     'promises': (commons_api.PromisePage, promises.query, {'承诺': ('V', 'promise_id')}),
 }
 INVALID = ('invalid_question', 'use a canonical repeatable search and existing roles')
@@ -360,7 +358,7 @@ def definitions(call, texts, *, private=False):
             raise Problem(*PRIVATE)
         if action == 'ask':
             references.check(call, data['sql'])
-        for name, kind in [('article_id', 'D'), ('issue_id', 'I'), ('subject_promise_id', 'V')]:
+        for name, kind in [('article_id', 'D'), ('subject_promise_id', 'V')]:
             if name in data:
                 references.check(call, mentions.frame(origin, kind, data[name]))
         if isinstance(scope, dict):

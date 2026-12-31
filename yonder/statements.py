@@ -57,7 +57,7 @@ PUBLISHED, MENTIONED, REVISED = 1, 2, 3
 FOUNDING = {
     PUBLISHED: Builtin('发表', {'作者': 'U', '文献': 'D'}, ('publish-article',)),
     MENTIONED: Builtin('提及', {'出处': '*', '目标': '*'}, (
-        'publish-article', 'post-issue', 'create-clause', 'edit-clause',
+        'publish-article',
         'send', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
         'open-poll', 'open-space-poll', 'poll-vote')),
     REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),
@@ -69,12 +69,8 @@ RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
 # The upper end of the K namespace names derived views, not event IDs.
 # These definitions live in the reader so existing guilds need no backfill.
 BUILTINS = {
-    0x7fffffffffffff01: Builtin('张贴', {'居民': 'U', '告示': 'I'}, ('post-issue',),
-                                'SELECT issue_id,author,issue_id FROM issues'),
     0x7fffffffffffff02: Builtin('签署', {'签署人': 'U', '承诺': 'V'}, ('make-promise', 'back-promise'),
                                 'SELECT promise_id,issuer,promise_id FROM promises'),
-    0x7fffffffffffff03: Builtin('展示', {'告示': 'I', '承诺': 'V'}, ('attach-promise', 'make-promise'),
-                                'SELECT promise_id,issue_id,promise_id FROM promise_links'),
     0x7fffffffffffff04: Builtin('引据', {'原承诺': 'V', '新承诺': 'V'}, ('make-promise', 'back-promise'),
                                 'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     0x7fffffffffffff05: Builtin('指定确认', {'资金承诺': 'V', '确认人': 'U'}, ('back-promise',),

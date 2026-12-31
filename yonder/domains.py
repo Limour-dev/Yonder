@@ -9,7 +9,7 @@ from pydantic import Field
 from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, names,
                inbox, interiors, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
-from . import notices, clauses, promises, pledges, commons_api as c
+from . import promises, pledges, commons_api as c
 from . import relations, relation_api as k
 from . import delivery, questions, references, witness
 from . import access, originals
@@ -96,7 +96,7 @@ class Invocation:
 # Point checks on the named edition, never on its potentially inaccessible root.
 # The public room has no participant rows. main.letters excludes temporary and sealed mail.
 READABLE = manuscripts.FOR_READER + f''',
-    boards AS (SELECT space_id FROM space_members WHERE member_id=?1),
+    stays AS (SELECT space_id FROM space_members WHERE member_id=?1),
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM main.letters WHERE message_id=?2
@@ -107,12 +107,10 @@ READABLE = manuscripts.FOR_READER + f''',
         UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
-        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=?2
-            AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
-            AND (space_id IS NULL OR space_id IN boards)
+            AND (space_id IS NULL OR space_id IN stays)
         UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
-            AND completion_id=?2 AND (space_id IS NULL OR space_id IN boards)
+            AND completion_id=?2 AND (space_id IS NULL OR space_id IN stays)
         UNION ALL SELECT 'poll',poll_id,body_bytes,proposer_id FROM poll_seats WHERE poll_id=?2 AND reader=?1
         UNION ALL SELECT 'vote',b.poll_id,b.body_bytes,b.member_id FROM poll_votes b JOIN poll_seats p USING(poll_id)
             WHERE b.event_id=?2 AND p.reader=?1 AND {READABLE_RESPONSE.format(now='?3')}
@@ -210,8 +208,6 @@ def prose(owner, model, result, description, *, field='body'):
             questions.publish_commands(call)
         if field in call.data:  # A vote need not give a reason.
             references.check(call, call.data[field])
-        for blank in call.data.get('fields', ()):
-            references.check(call, blank['value'])
 
     return write(owner, model, result, description, upload='body' if field == 'body' else None, check=check)
 
@@ -242,25 +238,13 @@ def together(call, event):
 
 
 OPERATIONS = {
-    'issues': read(notices, c.IssuePage, r.Page[r.Notice], 'Open notices, or closed=true. Omit space_id for the hall. Space boards include earlier notices for all current members.'),
-    'issue': read(notices, c.IssueQuery, c.IssueDetail, 'Read a notice. Closing does not settle a promise.', download=True),
-    'post-issue': prose(notices, c.NewIssue, c.IssueReceipt, 'Post an immutable notice in the hall or on a space board visible to present and future members.'),
-    'close-issue': write(notices, c.IssueId, c.IssueReceipt, 'Close your notice permanently without changing any promises.'),
-    'clauses': read(clauses, q.Page, r.Page[c.Clause], 'Browse reusable declaration forms.'),
-    'clause': read(clauses, c.ClauseQuery, c.ClauseResult, 'Read a form and its current revision.'),
-    'create-clause': write(clauses, c.Compose, c.ClauseReceipt, 'Publish a form with {named} blanks. Optional backing fixes any subset of amount, service duration and unanimous reviewers for back-promise. Publishing never reserves funds.'),
-    'edit-clause': write(clauses, c.Amend, c.ClauseReceipt, 'Edit your form; signed text and copies stay unchanged.'),
-    'delete-clause': write(clauses, c.Edition, c.ClauseReceipt, 'Retire your form without revoking signatures.'),
-    'fill-clause': read(clauses, c.Fill, c.Rendering, 'Fill any subset of blanks. Preview the statement and any backing separately. Copy both to specialize. Signing a backing form requires back-promise with all terms explicit.'),
     'make-promise': prose(promises, c.Declare, c.PromiseReceipt,
-                          'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', field='statement'),
+                          'Witness your exact statement. A subject promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', field='statement'),
     'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
-                     'List declarations on the subject’s board, or the hall by default. All supplied scopes must agree. For your signatures across all current boards, use personal=issued with include_spaces=true. '
+                     'List declarations for a subject promise, in a space, or in the hall by default. Scopes must agree. For your signatures across audiences, use personal=issued with include_spaces=true. '
                      'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
                      'Set outstanding=true to omit completed declarations.', download=True, paged=True),
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
-    'attach-promise': write(promises, c.Link, c.PromiseReceipt, 'Display your promise on an issue with the same audience.'),
-    'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
     'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
@@ -272,7 +256,7 @@ OPERATIONS = {
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
                  'Your work, queues and inbox. Supply all three context IDs to open a DM.', download=True),
     'lobby': read(dashboard, q.Lobby, r.Lobby,
-                  'Explore the board, rules and chat alongside your queues. Set issue_limit or chat_limit to zero to omit that preview.'),
+                  'Explore rules and chat alongside your queues. Set chat_limit to zero to omit the preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Grant arrival at space_id (default hall), or set outside=true for no passage. With ticket=true arrive using the deposited object’s reusable passage instead of granting personal entry. Submit SHA256 hex of a random invitation code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
@@ -394,7 +378,7 @@ OPERATIONS = {
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
                     'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
                     'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
-                    'Originals keep their own audience. Replaced clauses conflict. An address grants no access.', download=True),
+                    'Originals keep their own audience. An address grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
@@ -420,13 +404,15 @@ OPERATIONS = {
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
     'open-interior': write(fund, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
-    'grant-entry': write(interiors, q.PersonalEntry | q.ObjectEntry, r.EntryReceipt, 'Grant a resident or a held object entry. With acquire=true the object grants one resident permanent entry once.'),
+    'grant-entry': write(interiors, q.PersonalEntry | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
+                         'Grant entry to a resident, a held object, or all current and future occupants of a space you are in (via_space_id). '
+                         'With acquire=true the object grants one resident permanent entry once.'),
     'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant, r.EntryReceipt,
                             'Move exclusive grant authority to a resident or held object, or irrevocably share it with the space. Does not grant entry.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),
-    'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal and carried passages. Optionally filter by a held object.'),
+    'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
     'enter-space': write(interiors, q.Enter | q.AcquireOnly, r.EntryReceipt,
-                         'Visit with a personal or held passage. With acquire_only=true, redeem a held one-use invitation without a visit.'),
+                         'Visit using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
     'fix-object': write(fund, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
     'offer-key': write(fund, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
     'withdraw-key': write(fund, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),

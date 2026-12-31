@@ -12,7 +12,6 @@ from .guild import GuildTest, key_hash
 
 
 class Budgets(GuildTest):
-    job = dict(title='topic', body='details')
     funded = True
     policy = dict(public_fund_g=10000)
 
@@ -28,33 +27,28 @@ class Budgets(GuildTest):
     def test_small_query_pages_do_not_shrink_previews_prefetch_or_expiry(self):
         me = self.read(self.b, 'me')
         for i in range(5):
-            self.call(self.a, 'post-issue', self.job, str(i))
             self.call(self.a, 'send', dict(public=True, body='public'), str(i))
             sent = self.call(self.a, 'send', dict(member_id=me['member_id'], body='private'), f'dm:{i}')
         room = sent['room_id']
         with patch.object(parameters, 'QUERY_PAGE_SIZE', 2):
-            for action, data in [('issues', {}), ('messages', {}), ('unread', dict(room_id=room))]:
+            for action, data in [('messages', {}), ('unread', dict(room_id=room))]:
                 self.assertEqual(len(self.read(self.b, action, **data)['items']), 2)
             lobby = self.read(self.b, 'lobby', chat_limit=5)
             desk = self.read(self.b, 'desk', context_room_id=room, context_prefetch=True,
                              context_member_id=me['member_id'], context_guild_id=me['guild_id'])
             self.assertFalse(desk['chat']['public'])
-            self.assertNotIn('issues', desk)
             self.assertEqual(len(lobby['chat']['public']), 5)
-            self.assertEqual(len(lobby['issues']['items']), 5)
             self.assertEqual([item['body'] for item in desk['context']['items']], ['private'] * 5)
-            with patch('yonder.notices.query', side_effect=AssertionError('unrequested board')):
-                self.assertNotIn('issues', self.read(self.b, 'lobby', issue_limit=0))
             self.now = '2030-01-16T03:04:05.000+00:00'
             self.assertEqual(self.scan(), ExpiryBatch(0, False))
 
     def test_small_expiry_batches_do_not_shrink_pages_or_sleep_on_a_new_release(self):
         for i in range(5):
-            self.call(self.a, 'post-issue', self.job, str(i))
+            self.call(self.a, 'send', dict(public=True, body='details'), str(i))
         self.fund('first')
         self.fund('second')
         with patch.object(parameters, 'EXPIRY_BATCH_SIZE', 1):
-            self.assertEqual(len(self.read(self.b, 'issues')['items']), 5)
+            self.assertEqual(len(self.read(self.b, 'messages')['items']), 5)
             self.now = '2030-01-05T03:04:05.000+00:00'
             self.assertEqual(self.scan(), ExpiryBatch(1, True))
             self.assertEqual(self.scan(), ExpiryBatch(1, False))

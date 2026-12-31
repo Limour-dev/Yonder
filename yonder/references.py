@@ -17,12 +17,12 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQCZzE'
+PROSE_KINDS = b'UDVMKAQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the K frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V, L or profile can have several originals.
 CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
-CLAIM_SOURCES = frozenset('DMFLUzIHV')
+CLAIM_SOURCES = frozenset('DMFLUzV')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
 SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'FL'))
@@ -97,7 +97,7 @@ def from_frame(match):
     if address[0] in CLAIM_SOURCES and CLAIM.fullmatch(locator):
         ref = Reference(address, locator.decode())
         event, _ = ref.position
-        if not event or address[0] in 'DMFI' and event != address[3]:
+        if not event or address[0] in 'DMF' and event != address[3]:
             raise Problem(*INVALID)
         return ref
     if kind in (b'Q', b'K'):
@@ -159,9 +159,7 @@ PUBLIC = {
              UNION ALL SELECT 1 WHERE target.value={HALL}''',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
-    'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
-    'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
     'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
     'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
     'Q': '''SELECT 1 FROM questions WHERE question_id=target.value AND json_extract(definition,'$[0]')!='command'
@@ -205,11 +203,10 @@ def check_position(db, ref):
     # validate a guessed event in isolation, or a private index becomes an oracle.
     event, offset = ref.position
     kind, _, _, target = ref.address
-    if kind not in 'DMI':  # These addresses already fix the event in from_frame.
+    if kind not in 'DM':  # These addresses already fix the event in from_frame.
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
             'z': 'SELECT 1 FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
-            'H': 'SELECT 1 FROM clauses WHERE clause_id=? AND revision_id=?',
             'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
         }[kind]
         if not db.execute(sql, (target, event)).fetchone():
@@ -284,9 +281,9 @@ def check(call, body, room=None, *, space=None):
                 count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
                     SELECT 1 FROM discussion WHERE message_id=target.value AND membership_id=?)''',
                                     (ids, space.membership_id)).fetchone()
-            elif kind == 'I' and space is not None:
-                count, = db.execute('''SELECT count(*) FROM issues WHERE (space_id IS NULL OR space_id=?)
-                    AND issue_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
+            elif kind == 'V' and space is not None:
+                count, = db.execute('''SELECT count(*) FROM promises WHERE (space_id IS NULL OR space_id=?)
+                    AND promise_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
             elif kind == 'C':  # Only locally published forms. A foreign C cannot be verified here.
                 count, = db.execute('''SELECT count(*) FROM json_each(?) t JOIN questions q ON q.question_id=t.value
                                        WHERE json_extract(q.definition,'$[0]')='command' ''', (ids,)).fetchone()

@@ -44,7 +44,7 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             wallet.validate_python(fields | {'secret': 3})
         with self.assertRaises(ValidationError):
-            request_model('issues').validate_python({'before': 0})
+            request_model('messages').validate_python({'before': 0})
         model = request_model('send')
         raw = dict(body='000000000000000a', room_id='000000000000000a', mail_epoch='b' * 64)
         self.assertEqual(model.dump_python(model.validate_python(raw)), dict(raw, room_id=10))
@@ -218,7 +218,7 @@ class Contract(unittest.TestCase):
             ref = op['requestBody']['content']['application/json']['schema']['$ref']
             return models[ref.split('/')[-1]]
 
-        for name, required in [('post-issue', 'title'), ('fulfil-promise', 'promise_id')]:
+        for name, required in [('publish-article', 'share_with_guild'), ('fulfil-promise', 'promise_id')]:
             schema = request_schema(name)
             self.assertEqual(schema['required'], [required])
             self.assertEqual([choice['required'] for choice in schema['oneOf']], [['body'], ['original_id']])
@@ -253,7 +253,7 @@ class Contract(unittest.TestCase):
         parameters = models[protocol['$ref'].split('/')[-1]]['properties']
         self.assertTrue({'id_roles', 'id_cursors', 'original_fields'}.isdisjoint(parameters))
         self.assertNotIn('409', api['paths']['/v1/protocol']['post']['responses'])
-        self.assertIn('409', api['paths']['/v1/post-issue']['post']['responses'])
+        self.assertIn('409', api['paths']['/v1/make-promise']['post']['responses'])
         self.check_originals(api)
         self.check_combinations(api)
         encrypted = rpc.openapi()
