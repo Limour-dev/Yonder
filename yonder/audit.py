@@ -10,7 +10,6 @@ from .audit_checks import AuditError, require
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from . import codes
 from .common import DAY_MS
-from .moderation import DUTIES
 from .outages import validate
 
 
@@ -18,7 +17,7 @@ from .outages import validate
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
-    'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
+    'seed-fund', 'join', 'claim-ubi', 'unused-21', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
 )
 
@@ -79,8 +78,7 @@ class Replay:
         self.deposits = {root[0]: root[0]}
         self.contacts = {}
         self.members = set()
-        self.duties = dict.fromkeys(DUTIES)
-        self.restrictions = Restrictions(db, self.members, self.duties)
+        self.restrictions = Restrictions(db, self.members)
         self.balances = Counter()
         self.issued = 0
         validate(db)
@@ -158,16 +156,9 @@ class Replay:
                 require(not parts, 'interrupted joint acts')
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
-            if action == 'set-duty':
-                require(obj == DUTIES.get(data['duty']), 'duty reference')
-                obj = data['duty']
-                request = dict(duty=obj, member_id=data['member_id'])
-                require(actor == self.duties['admin'] and obj in self.duties and data['duty'] == obj and
-                        data['member_id'] in self.members and data['previous_member_id'] == self.duties[obj] and
-                        data['member_id'] != self.duties[obj] and fingerprint == store.request_digest(request),
-                        'duty transfer')
-                self.duties[obj] = data['member_id']
-            elif action in DECISIONS:
+            # No founding grant exists. Never ignore a purported appointment in the ledger.
+            require(action != 'unused-21', 'unsupported appointment')
+            if action in DECISIONS:
                 self.restrictions.review(event, action, actor, obj, at, data, fingerprint)
             elif action in PROMISES:
                 self.event = event

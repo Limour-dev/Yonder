@@ -8,7 +8,7 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
                       model_validator, with_config)
 
 from . import codes, common, rpc, relay_stream
-from . import spaces, moderation
+from . import spaces
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, QUERY_PAGE_SIZE
 from .store import MAX_G
@@ -1228,29 +1228,13 @@ class Lease(Empty):
     lease_id: Identifier
 
 
-class Duty(MemberId):
-    duty: Literal[*moderation.DUTIES]
-
-
 class Report(MemberId):
     body: Original
 
 
-class DismissReport(Empty):
-    report_id: Identifier
-    body: Original
-
-
-class Restrict(DismissReport):
-    scope: Literal[*moderation.SCOPES]
-    duration_seconds: Duration
-
-
-class Ruling(Empty):
+class Appeal(Empty):
     ruling_id: Identifier
     body: Original
-
-
 
 
 class Reports(AccountPage):

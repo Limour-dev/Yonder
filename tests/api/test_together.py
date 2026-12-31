@@ -110,12 +110,11 @@ class Together(GuildTest):
             self.reject('not_found', self.b, 'receipt', dict(event_id=closed['completion_id']), '')
 
     def test_combination_cannot_bypass_a_restriction_on_one_act(self):
-        self.appoint_appeals()
         pay = self.reservations()
         self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
         self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
         report = self.call(self.c, 'report', dict(member_id=self.bob, body='report'))
-        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade', duration_seconds=60, body='reason'))
+        self.historical_ruling(report, 'trade')
         self.reject('restricted', self.b, 'together', dict(steps=[pay, self.give]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 0)
         self.assertIn('held', self.read(self.b, 'object', object_id=self.book))

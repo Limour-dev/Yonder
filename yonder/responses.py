@@ -56,17 +56,10 @@ class Name(Projection):
     name_lease: Lease | None
 
 
-class Duties(Projection):
-    admin: ID | None
-    moderate: ID | None
-    appeals: ID | None
-
-
 class Identity(Name):
     member_id: ID
     invited_by: ID | None
     joined_at: Time
-    duties: Duties
 
 
 class Account(Identity):
@@ -231,11 +224,6 @@ class Credential(MemberReceipt, total=False):
 
 class Recovery(Receipt):
     recovery_id: ID
-
-
-class Duty(MemberReceipt):
-    duty: str
-    previous_member_id: ID | None
 
 
 class MutualRecord(Projection):
@@ -917,28 +905,6 @@ class PollReceipt(Receipt, PollPlan, total=False):
 
 
 
-class Evidence(Projection, total=False):
-    actor: ID | None
-    created_at: Time
-    initial_until: Time
-    body_bytes: int
-    reason_bytes: int
-    appeal_bytes: int
-    lift_reason_bytes: int
-    event_id: ID
-    submitted_at: Time | None
-    body: Text | None
-    reason: Text | None
-    appeal: Text | None
-    lift_reason: Text | None
-    body_preview: str
-    reason_preview: str
-    appeal_preview: str
-    lift_reason_preview: str
-
-
-
-
 class MentionPlace(Projection):
     claim: NotRequired[str]  # Exact frame when the mention starts a declaration.
     at: str  # Reference frame for the source, including its paragraph when addressable.
@@ -1031,38 +997,53 @@ class Lobby(OverviewQueues):
     rules: Rules
 
 
-
-
-class ReportRecord(Evidence, total=False):
+class ReportRecord(Projection):
     seq: int
-    scope: Literal[*codes.SCOPE] | None
-    expires_at: Time | None
-    decided_at: Time | None
-    lifted_at: Time | None
-    appealed_at: Time | None
+    report_id: ID
     reporter_id: ID
-    appeal_id: ID
-    lift_reason_id: ID
-    report_id: ID
     member_id: ID
-    ruling_id: ID | None
+    created_at: Time
+    body: NotRequired[Text]
+    body_preview: NotRequired[str]
+    scope: Literal[*codes.SCOPE] | None
+    decided_at: Time | None
+    expires_at: Time | None
+    lifted_at: Time | None
     active: bool
-    can_rule: bool
-    can_lift: bool
 
 
-class Reports(Overview):
-    items: list[ReportRecord]
-    next_before: contract.Continuation | None
-    reviewer: bool
-
-
-class RulingReceipt(Receipt, total=False):
-    report_id: ID
+class Restriction(Projection):
+    seq: int
     ruling_id: ID
     member_id: ID
-    scope: str | None
-    expires_at: Time | None
+    scope: Literal['social', 'trade']
+    decided_at: Time
+    expires_at: Time
+    appealed_at: Time | None
+    lifted_at: Time | None
+    active: bool
+    reason: NotRequired[Text]
+    reason_preview: NotRequired[str]
+    appeal: NotRequired[Text]
+    appeal_preview: NotRequired[str]
+    lift_reason: NotRequired[Text]
+    lift_reason_preview: NotRequired[str]
+
+
+class Reports(PageInfo):
+    items: list[ReportRecord]
+
+
+class Restrictions(PageInfo):
+    items: list[Restriction]
+
+
+class ReportReceipt(MemberReceipt):
+    report_id: ID
+
+
+class AppealReceipt(Receipt):
+    ruling_id: ID
     body_bytes: int
 
 

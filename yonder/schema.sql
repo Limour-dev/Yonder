@@ -86,8 +86,6 @@ CREATE TABLE "events" (
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
     UNIQUE (actor,action,request_key)
 ) STRICT;
--- Seek in append order rather than the request-key order of the receipt index.
-CREATE INDEX duty_changes ON events(object_id) WHERE action=21;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 
 -- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.

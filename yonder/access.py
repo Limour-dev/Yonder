@@ -1,4 +1,4 @@
-"""Credential and role policy at the three authorization points of an RPC."""
+"""Credential and access checks at the three authorization points of an RPC."""
 
 import re
 
@@ -42,9 +42,6 @@ def authorize(call):
         raise Problem('context_owner_mismatch', 'verify guild, member and room before opting in', 403)
     if call.action in ('enroll-recovery', 'recover') and any(call.data[k] != v for k, v in (
             ('node_id', call.guild['node_id']), ('guild_id', call.guild['guild_id']), ('member_id', call.actor))):
-        raise Problem(*FORBIDDEN)
-    duty = moderation.REQUIRED.get(call.action)
-    if duty and moderation.officer(call.db, duty) != call.actor:
         raise Problem(*FORBIDDEN)
 
 

@@ -62,8 +62,12 @@ class Incoming(r.PageInfo):
     view: Literal['space-offers']
 
 
-class Evidence(r.Reports):
-    view: Literal['reports', 'restrictions']
+class Statement(r.Reports):
+    view: Literal['reports']
+
+
+class Restriction(r.Restrictions):
+    view: Literal['restrictions']
 
 
 class Letter(r.MessageResult):
@@ -176,7 +180,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Incoming | Statement | Restriction
     | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers,
     Field(discriminator='view'),
 ]

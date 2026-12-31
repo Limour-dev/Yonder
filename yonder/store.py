@@ -75,7 +75,8 @@ def guard_publications(db):
     db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
     actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise',
-               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote')
+               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote',
+               'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'

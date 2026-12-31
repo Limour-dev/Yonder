@@ -201,7 +201,6 @@ class Interiors(GuildTest):
 
     def test_key_offer_does_not_bypass_a_later_trade_restriction(self):
         self.call(self.c, 'join', self.invitation())
-        self.appoint_appeals()
         alice = self.read(self.a, 'me')['member_id']
         book = dict(object_id=self.mint('book'))
         key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
@@ -210,7 +209,7 @@ class Interiors(GuildTest):
         ref = dict(release_id=self.call(self.b, 'offer-key', terms)['release_id'])
         self.reject('forbidden', self.c, 'unfix-object', dict(recipient_id=alice, **book, **ref))
         report = self.call(self.c, 'report', dict(member_id=self.bob, body='report'))
-        self.call(self.a, 'restrict', dict(report_id=report['report_id'], scope='trade', duration_seconds=60, body='reason'))
+        self.historical_ruling(report, 'trade')
         self.reject('restricted', self.a, 'unfix-object', dict(recipient_id=alice, **book, **ref))
         self.call(self.b, 'withdraw-key', ref)
         self.reject('restricted', self.b, 'offer-key', terms, 'again')

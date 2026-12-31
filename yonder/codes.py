@@ -9,7 +9,7 @@ ACTIONS = (
     'post', 'take', 'accept',  # 7–9
     'abandon', 'submit', 'proxy-submit', 'extend', 'proxy-extend', 'settle', 'cancel', 'sponsor',
     'decline-priority', 'invite',  # 18–19
-    'revoke-invite', 'set-duty', 'volunteer-jury', 'withdraw-jury', 'lift-restriction', 'appeal-restriction',
+    'revoke-invite', 'unused-21', 'volunteer-jury', 'withdraw-jury', 'lift-restriction', 'appeal-restriction',
     'award-bounty', 'cancel-bounty', 'reject-entry', 'unused-29',  # 26–29
     'revoke-delegation', 'join', 'delegate', 'restrict', 'chat', 'vote', 'appeal', 'propose', 'dispute', 'recuse',
     'bookmark', 'claim-ubi', 'create-space', 'decide-space', 'dismiss', 'dismiss-report', 'dm',
