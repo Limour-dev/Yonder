@@ -273,11 +273,10 @@ CREATE TABLE messages (
 -- Live space access is separate from fixed room participation. Events retain receipts only.
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER REFERENCES rooms(id), -- historical source, not an access grant
     title TEXT NOT NULL,
     version INTEGER NOT NULL CHECK (version>0),
     object_id INTEGER UNIQUE REFERENCES objects(id), -- optional movable exterior
-    authority_id INTEGER, -- resident, object, space itself, or none in a closed historical space
+    authority_id INTEGER NOT NULL, -- resident, object or the space itself
     CHECK (space_id<>5 OR (object_id IS NULL AND authority_id IS space_id))
 ) STRICT;
 CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
@@ -369,12 +368,6 @@ CREATE TABLE poll_voters (
     PRIMARY KEY (poll_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX member_polls ON poll_voters(member_id,poll_id);
-CREATE INDEX space_poll_deadlines ON polls(space_id,closes_at);
-CREATE TABLE poll_cancellations (
-    poll_id INTEGER PRIMARY KEY REFERENCES polls(poll_id),
-    leave_event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    cancelled_at INTEGER NOT NULL
-) STRICT;
 CREATE TABLE poll_votes (
     poll_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,

@@ -1,4 +1,6 @@
 """A star outside, an inhabited ship and a key that can change hands."""
+import sqlite3
+
 from .guild import GuildTest
 from yonder import audit, store
 from yonder.common import digest
@@ -21,6 +23,13 @@ class Interiors(GuildTest):
         code = invite_code()
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
         return self.call(self.c, 'join', dict(invite=code))
+
+    def test_a_space_needs_grant_authority_but_not_an_exterior(self):
+        space = self.call(self.a, 'create-space')
+        self.assertEqual(space['authority_id'], self.read(self.a, 'me')['member_id'])
+        with store.connect(self.path) as db:
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute('UPDATE spaces SET authority_id=NULL WHERE space_id=?', (int(space['space_id'], 16),))
 
     def test_an_empty_library_keeps_its_books_not_an_audience(self):
         possessions = self.read(self.a, 'objects')

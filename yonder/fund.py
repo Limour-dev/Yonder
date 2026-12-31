@@ -254,11 +254,10 @@ def key_offers(call):
 def movements(call, subject):
     # Read only the resident's own receipts, never infer a route from present custody.
     if subject == call.actor:
-        # Being offered or acquiring a passage is not an arrival.
-        moved = f'''action={ACTION['leave-space']}
+        # Acquiring a passage alone does not begin a stay.
+        moved = f'''action IN ({ACTION['create-space']},{ACTION['leave-space']})
             OR (action={ACTION['enter-space']} AND NOT coalesce(result->>'acquire_only',0))
-            OR (action IN ({ACTION['join']},{ACTION['create-space']}) AND result->>'space_id' IS NOT NULL)
-            OR (action={ACTION['decide-space']} AND result->>'kind'='invite' AND result->>'response'='accept')'''
+            OR (action={ACTION['join']} AND result->>'space_id' IS NOT NULL)'''
     else:
         # A fastening can move just the key. Letters may move several subjects at once.
         moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},

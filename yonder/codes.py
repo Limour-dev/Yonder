@@ -12,9 +12,9 @@ ACTIONS = (
     'revoke-invite', 'set-duty', 'volunteer-jury', 'withdraw-jury', 'lift-restriction', 'appeal-restriction',
     'award-bounty', 'cancel-bounty', 'reject-entry', 'unused-29',  # 26–29
     'revoke-delegation', 'join', 'delegate', 'restrict', 'chat', 'vote', 'appeal', 'propose', 'dispute', 'recuse',
-    'bookmark', 'claim-ubi', 'create-space', 'decide-space', 'dismiss', 'dismiss-report', 'dm',
+    'bookmark', 'claim-ubi', 'create-space', 'unused-43', 'dismiss', 'dismiss-report', 'dm',
     'enroll-recovery', 'enter-bounty', 'forget-memory', 'unused-50', 'group', 'hide-profile', 'lease-name',
-    'leave-space', 'mark-seen', 'offer-space', 'unused-57', 'open-poll', 'open-space-poll',
+    'leave-space', 'mark-seen', 'unused-56', 'unused-57', 'open-poll', 'open-space-poll',
     'poll-vote', 'post-bounty', 'publish-article', 'publish-profile', 'read-chat', 'recover',
     'release-name', 'renew-name', 'report', 'revoke-recovery', 'rotate', 'save-memory', 'send', 'send-space',
     'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'withdraw-article',

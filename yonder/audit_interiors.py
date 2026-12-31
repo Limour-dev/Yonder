@@ -3,8 +3,7 @@ from . import store
 from .audit_checks import require
 
 ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
-           'create-space', 'decide-space',
-           'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key', 'withdraw-key')
+           'create-space', 'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key', 'withdraw-key')
 
 
 class Interiors:
@@ -124,23 +123,11 @@ class Interiors:
             # The title was signed but is not repeated in a creation receipt.
             title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (ref,)).fetchone()
             request = dict(title=title) if title else {}
-            authority = data.get('authority_id')
-            if authority is not None:
-                require(authority == actor, 'initial grant authority')
-                self.grant(actor, ref)
-            self.places[ref] = None, authority, title
+            require(data['authority_id'] == actor, 'initial grant authority')
+            self.grant(actor, ref)
+            self.places[ref] = None, actor, title
             self.versions[ref] = 1
             self.stays[actor, ref] = event, at, 1
-        elif action == 'decide-space':
-            # Historical receipts: only accepting an invitation began a stay.
-            require(obj == ref and self.places[ref][1] is None, 'historical space decision')
-            request = dict(offer_id=data['offer_id'], response=data['response'])
-            if data['response'] == 'accept':
-                if data['kind'] == 'invite':
-                    self.arrive(actor, ref, at)
-                elif data['kind'] == 'maintain':
-                    self.inside(actor, ref)
-                    self.versions[ref] += 1
         elif action == 'leave-space':
             require(obj == ref, 'departure location')
             self.inside(actor, ref)

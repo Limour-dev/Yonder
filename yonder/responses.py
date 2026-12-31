@@ -820,13 +820,15 @@ class SpaceResult(Read, Space):
     version: int
     joined_version: int
     member_ids: list[ID]
-    room_id: NotRequired[ID]
 
 
 class SpaceReceipt(Receipt):
     space_id: ID
-    version: NotRequired[int]
-    authority_id: NotRequired[ID]
+
+
+class CreatedSpace(SpaceReceipt):
+    version: int
+    authority_id: ID
 
 
 class Draft(Projection, total=False):
@@ -902,7 +904,6 @@ class Poll(PollPlan, total=False):
     room_title: str
     space_title: str
     space_version: int
-    cancelled_at: Time | None
     seq: int
 
 
@@ -919,8 +920,8 @@ class PollResult(Read, Poll):
     voter_ids: list[ID]
     votes: list[Vote]
     counts: NotRequired[dict[Literal['yes', 'no', 'abstain'], int]]
-    outcome: NotRequired[Literal['cancelled', 'survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']]
-    visibility: Literal['own_vote_only', 'named_in_space_after_close', 'named_in_group_after_close']
+    outcome: NotRequired[Literal['survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']]
+    visibility: Literal['named_in_space_after_close', 'named_in_group_after_close']
 
 
 class PersonalPolls(Read):

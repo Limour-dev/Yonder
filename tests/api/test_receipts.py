@@ -43,6 +43,7 @@ class Receipts(GuildTest):
         seen = self.read(self.b, 'receipt', event_id=redeemed['event_id'])
         self.assertTrue(seen['acquired'] and seen['acquire_only'])
         self.assertNotIn('version', seen)
+        self.assertNotIn(redeemed['event_id'], [m['event_id'] for m in self.read(self.b, 'movements', **who)['items']])
         self.assertFalse(self.read(self.b, 'passages', **card)['items'])
         self.assertTrue(self.read(self.a, 'receipt', event_id=invite['event_id'])['acquire'])
         self.assertEqual(self.read(self.a, 'receipt', event_id=handoff['event_id'])['action'], 'transfer-grant')

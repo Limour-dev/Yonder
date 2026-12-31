@@ -90,7 +90,6 @@ PASSAGES = {
     'enter-space': ('object_id', 'acquired', 'acquire_only', 'version'),
     'leave-space': (),
     'create-space': ('version', 'authority_id'),
-    'decide-space': ('kind', 'response'),
 }
 MOVES = {
     'give-object': ('member_id',),
@@ -138,8 +137,6 @@ class Passage(Effect):
     acquired: NotRequired[bool]
     acquire_only: NotRequired[bool]
     version: NotRequired[int]
-    kind: NotRequired[str]
-    response: NotRequired[str]
 
 
 class Movement(Effect, r.Marked):
@@ -244,8 +241,6 @@ def own_act(call, ref, action):
             raise Problem(*MISSING)
         return dict(act, view='parcel', message_id=ref, object_ids=data['object_ids'])
     if action in PASSAGES:
-        if action == 'decide-space' and (data['kind'], data['response']) != ('invite', 'accept'):
-            raise Problem(*MISSING)  # Only the arrival belongs to the resident's movements.
         return dict(act, view='passage', space_id=data['space_id'],
                     **{k: data[k] for k in PASSAGES[action] if k in data})
     return movement(call, act, data)

@@ -67,7 +67,7 @@ def project(db, result, as_of):
             for child in item:
                 visit(child, cutoff)
         elif isinstance(item, dict):
-            cutoff = item.get('closed_at') or item.get('completed_at') or item.get('cancelled_at') or cutoff
+            cutoff = item.get('closed_at') or item.get('completed_at') or cutoff
             for key, value in item.items():
                 if key in DEADLINES:
                     if value:

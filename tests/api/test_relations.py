@@ -1,7 +1,6 @@
 """A definition opens all of its roles, but never grants access to a statement."""
 from unittest.mock import patch
 
-from yonder import store
 from .guild import GuildTest
 from .test_mentions import address
 
@@ -140,16 +139,7 @@ class Relations(GuildTest):
         key = dict(poll_id=poll['poll_id'])
         self.call(self.b, 'poll-vote', dict(key, choice='yes', share_with_space=True, body=self.form))
         self.assertTrue(self.read(self.b, 'find', scope=scope, **self.query)['items'])
-        old = self.call(self.a, 'open-space-poll', dict(scope, version=2, title='old', body='why?',
-                                                       rule='survey', duration_seconds=30), 'old')
-        historical = dict(poll_id=old['poll_id'])
-        self.call(self.b, 'poll-vote', dict(historical, choice='yes', share_with_space=True, body='private'), 'old')
-        left = self.call(self.b, 'leave-space', dict(scope, version=2))
-        # An earlier node cancelled this other poll on departure; its ballots stay sealed.
-        with store.connect(self.path) as db:
-            db.execute('INSERT INTO poll_cancellations SELECT ?,id,created_at FROM events WHERE id=?',
-                       (int(old['poll_id'], 16), int(left['event_id'], 16)))
-            db.commit()
+        self.call(self.b, 'leave-space', dict(scope, version=2))
         self.reject('not_found', self.b, 'poll', key, '')
         self.assertFalse(self.read(self.a, 'poll', **key)['closed'])
         self.assertFalse(self.read(self.a, 'find', scope=scope, **self.query)['items'])
@@ -160,8 +150,6 @@ class Relations(GuildTest):
         self.assertEqual({v['choice'] for v in detail['votes']}, {'yes', 'no'})
         self.assertTrue(self.read(self.a, 'mentions', scope=scope, targets=[self.k])['items'])
         self.assertTrue(self.read(self.a, 'find', scope=scope, **self.query)['items'])
-        sealed = self.read(self.a, 'poll', **historical)
-        self.assertEqual((sealed['outcome'], sealed['votes']), ('cancelled', []))
 
     def test_read_mentions_from_a_private_source_without_widening_its_audience(self):
         peer = self.read(self.b, 'me')['member_id']

@@ -97,9 +97,8 @@ VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.eve
     LEFT JOIN descriptions d ON d.bio_id=c.event_id
     WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
-# A snapshot grants no access by itself. Even after close, a historical cancellation
-# keeps every response visible to its author alone (and only with a current seat).
-READABLE_RESPONSE = '(b.member_id=p.reader OR (p.cancelled_at IS NULL AND p.closes_at<={now}))'
+# poll_seats establishes current access. Until close, only the author can read a response.
+READABLE_RESPONSE = '(b.member_id=p.reader OR p.closes_at<={now})'
 
 def space_histories(db):
     # A letter belongs to the roster at sending; a proposal to the roster at opening.
@@ -113,9 +112,8 @@ def space_histories(db):
     # A ballot remains readable only during the uninterrupted stay that opened it.
     db.execute('''CREATE TEMP VIEW poll_seats AS
                   SELECT v.member_id reader,p.*,e.actor proposer_id,e.created_at opened_at,
-                         e.result->>'rule' rule,e.result->>'quorum' quorum,c.cancelled_at
+                         e.result->>'rule' rule,e.result->>'quorum' quorum
                   FROM poll_voters v JOIN polls p USING(poll_id) JOIN events e ON e.id=p.poll_id
-                  LEFT JOIN poll_cancellations c USING(poll_id)
                   WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
                      OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id)''')
     db.execute('''CREATE TEMP VIEW poll_responses AS
